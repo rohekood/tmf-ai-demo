@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-order-management-cancel-handler review",
   "description": "Non-blocking findings from the review of gap-005-order-management-cancel-handler (PR #637, https://github.com/rohekood/tmf-ai-demo/pull/637).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/order-management, scripts/rabbitmq",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -36,5 +35,12 @@
     "pr_number": 642,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/642",
     "pushed_at": "2026-12-24T15:10:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:15:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/642",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full tests/e2e suite passed 3 of 3 runs, Test8 alone -count=3 passed, gofmt/vet/golangci-lint clean on tests/e2e, order-management.json valid JSON, merge with main clean. Skipped messages sit on Test8's own auto-ack exclusive queues, so there is no requeue or redelivery. Cross-task edit to gap-002-order-management-chart is accurate and additive; whether such edits are allowed is still the open owner question (harness-rules-cross-task-checklist-edits). One non-blocking follow-up filed."
   }
 }
