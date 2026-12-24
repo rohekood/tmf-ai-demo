@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-agreement-management-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #686 (https://github.com/rohekood/tmf-ai-demo/pull/686), task gap-025-agreement-management-followups-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "gap-025-agreement-management-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add the same WARN (orderId, sagaId) for an empty customerId to services/product-inventory/internal/adapter/handler/rabbitmq_handler.go with warn/no-warn tests, for symmetry with Agreement (area services/product-inventory)",
+      "done": false
+    },
+    {
+      "step": "In services/agreement rabbitmq_handler.go HandleOrderCompleted, consider logging the empty-customerId WARN only after the event passes validation (the use case), so an event that is dead-lettered does not also warn",
+      "done": false
+    }
+  ]
+}
