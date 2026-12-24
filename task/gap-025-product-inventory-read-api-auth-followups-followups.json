@@ -19,13 +19,19 @@
       "recorded_by": "task-worker",
       "decision": "Email search now uses LOWER(value) = LOWER(?) plus the partial index predicate (value IS NOT NULL AND value <> ''). It is the only place party-management compares emails; the duplicate check is the DB unique index on LOWER(value), and no contact-medium update path compares values in SQL.",
       "rationale": "Migration 000012 does not normalise stored values, so case-folding at query time is required. EXPLAIN with seqscan off showed the planner picks uq_party_contact_mediums_email only when the query includes the partial index's value <> '' predicate (it cannot imply it from LOWER(value)=...), so that predicate was added; a test asserts the index is used. Rejected: a data migration lowercasing values (changes stored data, risks collisions) and a plain LOWER() without the predicate (index unusable)."
+    },
+    {
+      "timestamp": "2026-12-24T19:48:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Planner test asserts 'Index Cond: (lower(' and no 'Seq Scan' in plain-text EXPLAIN output.",
+      "rationale": "Rejected EXPLAIN (FORMAT JSON): text output carries the same Index Cond vs Filter distinction with simpler parsing. Verified by temporarily swapping emailMatchClause to plain 'value = ?': plan showed 'Filter: (value = ...)' and the test failed; clause restored via git checkout."
     }
   ],
   "git": {
     "branch": "task/gap-025-product-inventory-read-api-auth-followups-followups",
     "pr_number": 675,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/675",
-    "pushed_at": "2026-12-24T19:42:11Z"
+    "pushed_at": "2026-12-24T19:48:18Z"
   },
   "review": {
     "reviewed_at": "2026-12-24T19:45:46Z",
@@ -39,5 +45,5 @@
     ],
     "notes": "Predicate matches migration 000012 partial index WHERE (medium_type='email' AND value IS NOT NULL AND value<>''). Old-code check: CaseInsensitive test fails on the old query; planner test fails when the value<>'' predicate is dropped. Reviewer extracted the clause into const emailMatchClause shared by SearchParties and the planner test. Coverage 100% all packages, vet and golangci-lint clean. pr-decision override: the reviewer-filed non-blocking finding (planner test cannot detect a missing LOWER()) is a small test fix in the same PR and the follow-up chain is 3 deep, so it is blocking."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

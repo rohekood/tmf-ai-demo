@@ -273,7 +273,12 @@ func TestSearchParties_ByEmail_UsesLowerIndex(t *testing.T) {
 			Where(emailMatchClause, "email", "A@B.com")
 		var plan []string
 		require.NoError(t, tx.Raw("EXPLAIN ?", sub).Scan(&plan).Error)
-		assert.Contains(t, strings.Join(plan, "\n"), "uq_party_contact_mediums_email")
+		text := strings.Join(plan, "\n")
+		assert.Contains(t, text, "uq_party_contact_mediums_email")
+		// A plain `value = ?` can also scan this index (as a filter); require
+		// the LOWER() expression to be the index condition itself.
+		assert.Contains(t, text, "Index Cond: (lower(")
+		assert.NotContains(t, text, "Seq Scan")
 		return nil
 	}))
 }
