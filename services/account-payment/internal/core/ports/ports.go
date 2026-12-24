@@ -37,6 +37,12 @@ type Repository interface {
 	// released when fn returns or the process or its database connection dies, so a crashed
 	// holder never blocks the key. An error of fn is returned unchanged.
 	WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error
+	// LockAccount returns the account with the id, or domain.ErrNotFound, and keeps its row
+	// from changing until the surrounding WithPaymentLock ends (SELECT ... FOR SHARE in the
+	// lock's transaction): a state change waits for the capture, or the capture sees it. Call it
+	// only inside WithPaymentLock's fn. Lock order: the payment lock first, then the account row;
+	// state changes take only the row, so the two cannot deadlock.
+	LockAccount(ctx context.Context, id string) (domain.Account, error)
 	// GetPayment returns the payment with the id, or domain.ErrNotFound.
 	GetPayment(ctx context.Context, id string) (domain.Payment, error)
 	// GetPaymentByKey returns the account's payment for the idempotency key, or

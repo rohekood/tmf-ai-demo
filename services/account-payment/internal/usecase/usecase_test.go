@@ -33,6 +33,9 @@ type fakeRepo struct {
 	// commitErr, when set, makes WithPaymentLock lose what fn saved and fail, as a failed commit
 	// of the lock's transaction does.
 	commitErr error
+	// afterLock, when set, runs once the lock is taken and before fn, as a concurrent change
+	// that lands between a caller's earlier read and the lock would.
+	afterLock func()
 }
 
 func newFakeRepo() *fakeRepo {
@@ -61,6 +64,13 @@ func (r *fakeRepo) GetAccount(_ context.Context, id string) (domain.Account, err
 		return domain.Account{}, domain.ErrNotFound
 	}
 	return a, nil
+}
+
+func (r *fakeRepo) LockAccount(_ context.Context, id string) (domain.Account, error) {
+	if err := r.fail["LockAccount"]; err != nil {
+		return domain.Account{}, err
+	}
+	return r.GetAccount(context.Background(), id)
 }
 
 func (r *fakeRepo) ListAccounts(_ context.Context, customerID string, offset, limit int) ([]domain.Account, error) {
@@ -126,6 +136,9 @@ func (r *fakeRepo) SavePayment(_ context.Context, p domain.Payment) (domain.Paym
 func (r *fakeRepo) WithPaymentLock(ctx context.Context, _, _ string, fn func(context.Context) error) error {
 	if err := r.fail["WithPaymentLock"]; err != nil {
 		return err
+	}
+	if r.afterLock != nil {
+		r.afterLock()
 	}
 	if r.commitErr == nil {
 		return fn(ctx)
@@ -369,9 +382,21 @@ func TestCaptureFailures(t *testing.T) {
 	})
 	t.Run("account lookup fails", func(t *testing.T) {
 		repo, _, uc := setup()
-		repo.fail["GetAccount"] = errBoom
+		repo.fail["LockAccount"] = errBoom
 		_, _, err := uc.CapturePayment(ctx, request(uuid.NewString()))
 		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("account closed after the request started but before the lock is taken", func(t *testing.T) {
+		repo, gw, uc := setup()
+		acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+		repo.afterLock = func() {
+			_, err := uc.CloseCustomerAccount(ctx, "cust-1")
+			require.NoError(t, err)
+		}
+		_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+		assert.ErrorIs(t, err, domain.ErrAccountNotActive)
+		assert.Zero(t, gw.calls)
+		assert.Empty(t, repo.payments)
 	})
 	t.Run("key lookup fails", func(t *testing.T) {
 		repo, gw, uc := setup()

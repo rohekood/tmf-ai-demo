@@ -141,6 +141,22 @@ func (r *postgresRepo) GetAccount(ctx context.Context, id string) (domain.Accoun
 	return row.domain(), nil
 }
 
+// LockAccount reads the account with a shared row lock held to the end of the lock transaction, so
+// a concurrent SetAccountState UPDATE of the row waits for the capture (and a capture that starts
+// after the update commits reads the new state). Lock order is advisory lock, then row; the
+// consumer's UPDATE takes only the row, so there is no cycle.
+func (r *postgresRepo) LockAccount(ctx context.Context, id string) (domain.Account, error) {
+	var row AccountTable
+	err := r.conn(ctx).Clauses(clause.Locking{Strength: "SHARE"}).First(&row, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("db lock account failed: %w", err)
+	}
+	return row.domain(), nil
+}
+
 func (r *postgresRepo) ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error) {
 	q := r.conn(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
 	if customerID != "" {

@@ -436,6 +436,12 @@ func TestDatabaseFailuresAreReported(t *testing.T) {
 		assert.ErrorIs(t, err, errInjected)
 		assert.False(t, ran)
 	})
+	t.Run("lock account", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "billing_accounts")
+		_, err := repository.NewRepository(db).LockAccount(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, errInjected)
+	})
 	t.Run("get payment", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "query", "payments")
@@ -615,4 +621,66 @@ func TestClosedIsTerminalInTheDatabase(t *testing.T) {
 		assert.Equal(t, domain.AccountClosed, got.State, late)
 		assert.True(t, got.UpdatedAt.Equal(t0.Add(time.Hour)), "a refused write leaves updated_at")
 	}
+}
+
+func TestLockAccountReadsTheAccountAndReportsAnUnknownOne(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	a := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+	require.NoError(t, repo.WithPaymentLock(ctx, a.ID, "k", func(ctx context.Context) error {
+		got, err := repo.LockAccount(ctx, a.ID)
+		require.NoError(t, err)
+		assert.Equal(t, a.ID, got.ID)
+		_, err = repo.LockAccount(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+		return nil
+	}))
+}
+
+// A state change waits for a capture that holds the account's row lock, and a capture that
+// starts after the change commits reads the new state: no new charge slips onto a closed account.
+func TestAccountStateChangeWaitsForAnInFlightCapture(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	a := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	holder := make(chan error, 1)
+	go func() {
+		holder <- repo.WithPaymentLock(ctx, a.ID, "k", func(ctx context.Context) error {
+			got, err := repo.LockAccount(ctx, a.ID)
+			if err == nil && got.State != domain.AccountActive {
+				err = errInjected
+			}
+			close(locked)
+			<-release
+			return err
+		})
+	}()
+	<-locked
+
+	closed := make(chan error, 1)
+	go func() {
+		_, err := repo.SetAccountState(ctx, a.CustomerID, domain.AccountClosed, t0.Add(time.Hour))
+		closed <- err
+	}()
+	select {
+	case err := <-closed:
+		t.Fatalf("the state change did not wait for the capture (err=%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	close(release)
+	require.NoError(t, <-holder)
+	require.NoError(t, <-closed)
+
+	require.NoError(t, repo.WithPaymentLock(ctx, a.ID, "k2", func(ctx context.Context) error {
+		got, err := repo.LockAccount(ctx, a.ID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.AccountClosed, got.State)
+		return nil
+	}))
 }

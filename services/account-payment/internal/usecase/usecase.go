@@ -133,21 +133,17 @@ func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest)
 	if err := req.Validate(); err != nil {
 		return domain.Payment{}, false, err
 	}
-	acc, err := u.GetAccount(ctx, req.AccountID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return domain.Payment{}, false, domain.ErrUnknownAccount
-		}
-		return domain.Payment{}, false, err
+	if _, err := uuid.Parse(req.AccountID); err != nil {
+		return domain.Payment{}, false, domain.ErrUnknownAccount // no account has that id
 	}
 
 	var (
 		p        domain.Payment
 		replayed bool
 	)
-	err = u.repo.WithPaymentLock(ctx, req.AccountID, req.IdempotencyKey, func(ctx context.Context) error {
+	err := u.repo.WithPaymentLock(ctx, req.AccountID, req.IdempotencyKey, func(ctx context.Context) error {
 		var err error
-		p, replayed, err = u.capture(ctx, req, acc.State == domain.AccountActive)
+		p, replayed, err = u.capture(ctx, req)
 		return err
 	})
 	if err != nil {
@@ -158,8 +154,10 @@ func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest)
 
 // capture is CapturePayment under the key's lock. A key that already captured is replayed even
 // when the account has since become inactive or closed (it is the stored result, not a new
-// charge); only a new charge needs an active account.
-func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest, active bool) (domain.Payment, bool, error) {
+// charge); only a new charge needs an active account. The state is read here, under the key's
+// lock, with the account row share-locked until the transaction ends, so a deletion that commits
+// before the read is seen and one that arrives later waits until this capture has finished.
+func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
 	existing, err := u.repo.GetPaymentByKey(ctx, req.AccountID, req.IdempotencyKey)
 	if err == nil {
 		return replay(existing, req)
@@ -168,7 +166,14 @@ func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest, active
 		return domain.Payment{}, false, err
 	}
 
-	if !active {
+	acc, err := u.repo.LockAccount(ctx, req.AccountID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Payment{}, false, domain.ErrUnknownAccount
+		}
+		return domain.Payment{}, false, err
+	}
+	if acc.State != domain.AccountActive {
 		return domain.Payment{}, false, domain.ErrAccountNotActive
 	}
 	res, err := u.gateway.Capture(ctx, req)
