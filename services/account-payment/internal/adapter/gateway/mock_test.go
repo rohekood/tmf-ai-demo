@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,6 +64,7 @@ func TestMockHonoursTheIdempotencyKey(t *testing.T) {
 
 	_, err = g.Capture(context.Background(), req(200, "pm-1"))
 	assert.ErrorIs(t, err, ErrKeyMismatch, "the same key with another request is refused")
+	assert.ErrorIs(t, err, domain.ErrKeyReused)
 	assert.Equal(t, 1, g.Captures())
 
 	otherAccount := req(100, "pm-1")
@@ -69,4 +72,22 @@ func TestMockHonoursTheIdempotencyKey(t *testing.T) {
 	_, err = g.Capture(context.Background(), otherAccount)
 	require.NoError(t, err)
 	assert.Equal(t, 2, g.Captures(), "keys are scoped per account")
+}
+
+func TestMockIsSafeForConcurrentUse(t *testing.T) {
+	g := NewMock()
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			r := req(100, "pm-1")
+			r.IdempotencyKey = fmt.Sprintf("k%d", i%5)
+			_, err := g.Capture(context.Background(), r)
+			assert.NoError(t, err)
+			_ = g.Captures()
+		}(i)
+	}
+	wg.Wait()
+	assert.Equal(t, 5, g.Captures(), "one capture per distinct key however many racers")
 }

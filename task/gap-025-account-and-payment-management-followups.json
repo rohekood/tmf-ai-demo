@@ -33,7 +33,7 @@
       "timestamp": "2026-12-24T20:21:53Z",
       "recorded_by": "task-worker",
       "decision": "Fixed the lost-commit double capture by making the gateway idempotent on (account id, Idempotency-Key): the port contract now requires it and the mock gateway remembers the first answer per key (same request gets it back, another request is ErrKeyMismatch, as a real PSP).",
-      "rationale": "The request already carries both ids, so no signature change is needed and a real adapter passes them as the PSP idempotency key. Rejected: committing a pending claim row before the gateway call, which needs a schema migration (outside this task's scope), a pending state in the API and crash-recovery of stale claims. Consequence: a retry of a lost commit with a different body reaches the mock's mismatch error and is 500 rather than 422; accepted as a rare edge."
+      "rationale": "The request already carries both ids, so no signature change is needed and a real adapter passes them as the PSP idempotency key. Rejected: committing a pending claim row before the gateway call, which needs a schema migration (outside this task's scope), a pending state in the API and crash-recovery of stale claims. The mock's mismatch error wraps domain.ErrKeyReused, so a retry of a lost commit with a different body is 422 idempotencyKeyReused through the existing mapping, without the use case importing the adapter (pinned by TestARetryAfterALostCommitWithAnotherBodyIsKeyReused). The mock's dedupe is per process and its seen map unbounded, documented in the mock and the contract."
     },
     {
       "timestamp": "2026-12-24T20:21:53Z",
@@ -42,7 +42,7 @@
       "rationale": "The behaviour already existed in the handler; only the contract was silent."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-account-and-payment-management-followups",
     "pr_number": 677,
@@ -60,6 +60,6 @@
         "line": 43
       }
     ],
-    "notes": "Verified: module go test -race -count=1 -cover ./... 100% everywhere (log .smoke/account-payment-cover.log); gofmt, go vet, golangci-lint clean. Mutation check done by reviewer: disabling the mock's seen-lookup makes TestACommitFailureAfterTheCaptureDoesNotCaptureTwice and TestMockHonoursTheIdempotencyKey fail (captures 2 vs 1); restored. Mock is mutex-guarded (race clean). No visible surface (API contract/mock only), no smoke run. Non-blocking findings tracked in gap-025-account-and-payment-management-followups-followups."
+    "notes": "Verified: module go test -race -count=1 -cover ./... 100% everywhere (log .smoke/account-payment-cover.log); gofmt, go vet, golangci-lint clean. Mutation check done by reviewer: disabling the mock's seen-lookup makes TestACommitFailureAfterTheCaptureDoesNotCaptureTwice and TestMockHonoursTheIdempotencyKey fail (captures 2 vs 1); restored. Mock is mutex-guarded (race clean). No visible surface (API contract/mock only), no smoke run.."
   }
 }

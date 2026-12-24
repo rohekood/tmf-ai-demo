@@ -6,7 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
+	"fmt"
 	"sync"
 
 	"tmf/services/account-payment/internal/core/domain"
@@ -23,14 +23,19 @@ const (
 )
 
 // ErrKeyMismatch is what the mock answers when an idempotency key comes again with another
-// request, as a real provider refuses it.
-var ErrKeyMismatch = errors.New("idempotency key reused with different parameters")
+// request, as a real provider refuses it. It wraps domain.ErrKeyReused, so a caller maps it as it
+// maps a key reused against a stored payment (422 idempotencyKeyReused), not as a gateway failure.
+var ErrKeyMismatch = fmt.Errorf("gateway: %w", domain.ErrKeyReused)
 
 // Mock is a deterministic in-process stand-in for a payment gateway: no network. Like a real
 // provider it honours the idempotency key (account id and Idempotency-Key): the first capture of
 // a key is performed and remembered, a repeat of the same request gets the remembered answer
 // without capturing again, and the same key with another request is ErrKeyMismatch. This is what
 // makes it safe to repeat a capture whose payment row was lost to a failed commit.
+//
+// The dedupe is per process: replicas and restarts do not share it (a real provider dedupes
+// server-side, which is what makes the guarantee hold across them), and the seen map is never
+// pruned, which is fine for a mock.
 type Mock struct {
 	mu       sync.Mutex
 	seen     map[string]seen

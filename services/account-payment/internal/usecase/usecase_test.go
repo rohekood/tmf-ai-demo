@@ -440,3 +440,22 @@ func TestALowerCaseCurrencyIsRefusedBeforeTheGateway(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 	assert.Zero(t, gw.calls)
 }
+
+func TestARetryAfterALostCommitWithAnotherBodyIsKeyReused(t *testing.T) {
+	repo := newFakeRepo()
+	gw := gateway.NewMock()
+	uc := New(repo, gw).(*useCase)
+	uc.now = func() time.Time { return t0 }
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+
+	repo.commitErr = errBoom
+	_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.ErrorIs(t, err, errBoom)
+
+	other := request(acc.ID)
+	other.AmountMinor = 9999
+	_, _, err = uc.CapturePayment(ctx, other)
+	assert.ErrorIs(t, err, domain.ErrKeyReused, "the gateway remembers the key: another body is a reused key, not a 500")
+	assert.Equal(t, 1, gw.Captures())
+}
