@@ -58,5 +58,11 @@
       "rationale": "Matches the created-event handling; ignoring a missing account avoids dead-lettering customers that predate the service."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-payment-customer-created-consumer-followups",
+    "pr_number": 695,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/695",
+    "pushed_at": "2026-12-24T23:43:19Z"
+  }
 }
