@@ -1693,6 +1693,13 @@ func (s *E2ESuite) Test18_PricingReplicaRemoval_StopsPricingCarts() {
 	version := 0
 	t0 := time.Now().UTC()
 	price := 100.0
+	// Leave no replica rows of this test in Pricing's database.
+	defer func() {
+		pricing := s.dbConn("pricing")
+		defer func() { _ = pricing.Close(s.ctx) }()
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM price_lookup WHERE id = $1", offeringID)
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM customer_tiers WHERE id = $1", customerID)
+	}()
 
 	s.publishCustomerTier(ch, customerID, "Standard")
 	s.publishOffering(ch, offeringID, &price, t0)
