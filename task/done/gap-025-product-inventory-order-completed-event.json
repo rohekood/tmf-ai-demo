@@ -88,5 +88,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests with coverage 100% (order-management, product-inventory, pkg), vet, golangci-lint, gofmt clean. Race checked: the saga COMPLETED event can only follow evt.order.management.created, which is outboxed in the same tx as the order row, so a not-yet-stored order cannot happen; unknown ids are dead-lettered correctly. Completion is row-locked and idempotent; cancelled never completes; the event is queued in the same tx via the outbox; q.order.management and q.product.inventory keep their DLX; topology tests pin the bindings. Rollout data loss (old-key events queued, pending_orders rows) is a documented demo-stage trade-off; this review added a pre-deploy pending_orders check to the gitops raise task and the drop task, and a back-fill decision follow-up. No end-to-end compose run of my own: relied on the worker smoke artifacts (.smoke/flow.log: order completed, product created, declined payment creates none) plus the testcontainers-based cmd/server tests I ran."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:49:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test with coverage for services/order-management, services/product-inventory and pkg: all packages 100.0%. gofmt, go vet, golangci-lint clean on the three modules. Merge with origin/main is clean (merge-tree, no conflicts). Read the full diff. Ran my own end-to-end compose smoke (fresh project, scripts/smoke-pocv-saga-payment.sh): authorized checkout -> order completed in Order Management, one product created in Product Inventory with the cart's customer and offering; declined checkout -> saga FAILED, no order, no product; no errors in order-management/product-inventory logs; stack torn down with down -v. Empty customerId: carts may be anonymous (customerId optional in the contract and in shopping-cart), the old Product Inventory also created products from an empty customer, so this PR introduces no new defect; the contract documents 'may be empty'. Not dead-lettered; ownership of anonymous-cart checkouts is a pre-existing upstream matter."
   }
 }
