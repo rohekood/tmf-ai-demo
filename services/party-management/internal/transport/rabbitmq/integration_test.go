@@ -245,8 +245,8 @@ func setupTestSuite(t *testing.T) *IntegrationTestSuite {
 	// Start and finish every test from empty data. The tests use fixed ids that would collide
 	// with rows an earlier run (-count=N) left behind, stale PENDING outbox rows would be
 	// published into this test's event queue, and audit rows would otherwise pile up in the shared
-	// database. The cleanup is registered before the worker's cancel so it runs after the worker
-	// is stopped.
+	// database. The cleanup is registered before the worker's stop-and-wait, so it runs after the
+	// worker goroutine has exited.
 	suite := &IntegrationTestSuite{DB: sharedDB}
 	suite.cleanData(t)
 	t.Cleanup(func() { suite.cleanData(t) })
@@ -254,8 +254,15 @@ func setupTestSuite(t *testing.T) *IntegrationTestSuite {
 	worker := postgres.NewOutboxWorker(outboxRepo, sharedPublisher)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go worker.Start(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Start(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-workerDone
+	})
 
 	handlers := NewHandlers(sharedRepo, outboxPublisher, sharedPublisher, tm)
 
