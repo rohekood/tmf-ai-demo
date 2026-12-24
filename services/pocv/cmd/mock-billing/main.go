@@ -169,6 +169,10 @@ type amount struct {
 }
 
 func (a *amount) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" { // a bare null is a missing amount, not 0
+		*a = amount{}
+		return nil
+	}
 	var v float64
 	if err := json.Unmarshal(b, &v); err == nil {
 		*a = amount{Value: &v}
