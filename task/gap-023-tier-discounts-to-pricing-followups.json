@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:36:36Z",
@@ -29,5 +29,11 @@
       "decision": "Keep CART_PRICING_SOURCE=inline as the chart and code default for now; record the flip as explicit checklist items on gap-023-pricing-cart-inline-removal and raise-gitops-pricing-deployment-items instead.",
       "rationale": "Flipping the default to pricing is unsafe today: the umbrella has pricing.enabled: false, tmf-gitops has no pricing deployment (no tmf_pricing_db, PRICING_DB_URL, q.pricing.* queues, or cmd.cart.price.update binding), and a pricing-mode cart is never priced when Pricing is not running (the chart comment says so). docker-compose already defaults to pricing, so only clusters are exposed. Rejected: flipping now (breaks cart pricing in every cluster) and only a prose note (it would be lost). The inline-removal task already depends on raise-gitops-pricing-deployment-items; the new items make the ordering explicit: set pricingSource=pricing in the cluster values together with pricing.enabled=true, before the inline path is removed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-tier-discounts-to-pricing-followups",
+    "pr_number": 638,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/638",
+    "pushed_at": "2026-12-24T14:39:08Z"
+  }
 }
