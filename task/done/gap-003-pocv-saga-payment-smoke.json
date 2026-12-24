@@ -1,7 +1,7 @@
 {
   "title": "Compose smoke: drive a real pocv saga through PAYMENT",
   "description": "Split from gap-003-mock-billing-deployable-followups. scripts/smoke-mock-billing.sh proves mock-billing in isolation with synthetic sagaIds. Once Order Management lands (gap-002), add a compose run that drives a real pocv saga through PAYMENT for both authorized and declined (compensation) outcomes.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docker-compose.yml, services/pocv, scripts/",
   "skill": null,
@@ -22,7 +22,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:47:43Z",
@@ -38,16 +37,10 @@
     "pushed_at": "2026-12-24T14:49:30Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T14:50:13Z",
+    "reviewed_at": "2026-12-24T14:51:07Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/639",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking shellcheck check fails: SC2034 'n' appears unused in publish() retry loop",
-        "file": "scripts/smoke-pocv-saga-payment.sh",
-        "line": 67
-      }
-    ],
-    "notes": "Script ran twice against a real compose stack: both authorized and declined paths pass, queue cleaned up, no log errors. Only the shellcheck warning blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (d93f2244). Only change to the script is the SC2034 fix (unused loop var replaced with _). shellcheck -x scripts/*.sh scripts/seed/*.sh (v0.10.0) is clean, bash -n passes. Earlier compose runs: authorized and declined paths pass. One non-blocking follow-up tracked in gap-003-pocv-saga-payment-smoke-followups."
   }
 }
