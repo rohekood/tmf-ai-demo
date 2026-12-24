@@ -25,15 +25,3 @@ type AgreementTable struct {
 
 // TableName is the agreements table.
 func (AgreementTable) TableName() string { return "agreements" }
-
-// PendingOrderTable is a completed order whose agreement is still to be created.
-type PendingOrderTable struct {
-	OrderID   string `gorm:"primaryKey;type:uuid"`
-	SagaID    string `gorm:"not null"`
-	LastError string `gorm:"not null"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
-// TableName is the pending order table.
-func (PendingOrderTable) TableName() string { return "pending_orders" }

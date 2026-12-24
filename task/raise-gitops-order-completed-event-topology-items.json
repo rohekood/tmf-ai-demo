@@ -1,11 +1,12 @@
 {
   "title": "Raise the order-completed event topology and env changes on the tmf-gitops board",
-  "description": "gap-025-product-inventory-order-completed-event changed the RabbitMQ topology and the service environments that tmf-gitops (a separate repository this board must not edit) has to mirror: q.order.management also binds evt.order.saga.status.changed, q.product.inventory binds evt.order.management.completed instead of evt.order.saga.status.changed, and Product Inventory no longer takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL. This task tracks getting those items onto the tmf-gitops board: a PR adding a task there, done through its own pipeline. Order Management and Product Inventory are not deployed to a cluster yet (gap-002-order-management-chart, gap-025-product-inventory-chart), so these items ride along with their deployment items if those land first.",
+  "description": "gap-025-product-inventory-order-completed-event changed the RabbitMQ topology and the service environments that tmf-gitops (a separate repository this board must not edit) has to mirror: q.order.management also binds evt.order.saga.status.changed, q.product.inventory binds evt.order.management.completed instead of evt.order.saga.status.changed, and Product Inventory no longer takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL. This task tracks getting those items onto the tmf-gitops board: a PR adding a task there, done through its own pipeline. Order Management and Product Inventory are not deployed to a cluster yet (gap-002-order-management-chart, gap-025-product-inventory-chart), so these items ride along with their deployment items if those land first. gap-025-agreement-management-followups moved Agreement Management to the same event: q.agreement binds evt.order.management.completed instead of evt.order.saga.status.changed, and the agreement service never takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL.",
   "status": "open",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
-    "gap-025-product-inventory-order-completed-event"
+    "gap-025-product-inventory-order-completed-event",
+    "gap-025-agreement-management-followups"
   ],
   "checklist": [
     {
@@ -21,6 +22,10 @@
       "done": false
     },
     {
+      "step": "Same tmf-gitops task, Agreement Management (not deployed yet, gap-025-agreement-chart): provision q.agreement with its binding ex.domain.order -> q.agreement with evt.order.management.completed (not evt.order.saga.status.changed), as in scripts/rabbitmq/definitions.json; nothing to remove if the cluster never had the old binding. Agreement needs no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL and no egress to order-management. If a cluster already ran the previous agreement image: add the new binding first, deploy the new image, remove the old evt.order.saga.status.changed binding last",
+      "done": false
+    },
+    {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
     }
@@ -32,6 +37,12 @@
       "recorded_by": "task-worker",
       "decision": "Cluster-side topology and env changes tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops."
+    },
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Extended with the q.agreement binding rather than adding a second raise-gitops task.",
+      "rationale": "Same event, same rollout order and same gitops task as Product Inventory; a separate task would split one topology change in two PRs."
     }
   ]
 }

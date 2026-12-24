@@ -2,7 +2,6 @@ package domain_test
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -17,7 +16,7 @@ var now = time.Date(2026, 12, 1, 10, 0, 0, 0, time.FixedZone("x", 3600))
 const year = 365 * 24 * time.Hour
 
 func TestAgreementOf_AwaitingSignatureForTheOrderAndItsItems(t *testing.T) {
-	order := domain.Order{ID: "o1", SagaID: "s1", CustomerID: "c1",
+	order := domain.OrderCompletedEvent{OrderID: "o1", SagaID: "s1", CustomerID: "c1",
 		Items: []byte(`[{"id":"i1","offeringId":"off-1","quantity":3},{"id":"i2","offeringId":"off-2"}]`)}
 
 	got, err := domain.AgreementOf(order, now, year)
@@ -42,7 +41,7 @@ func TestAgreementOf_AwaitingSignatureForTheOrderAndItsItems(t *testing.T) {
 }
 
 func TestAgreementOf_AnItemWithoutAnIdIsKeyedByItsPosition(t *testing.T) {
-	got, err := domain.AgreementOf(domain.Order{ID: "o1", Items: []byte(`[{"offeringId":"a"},{"offeringId":"b"}]`)}, now, year)
+	got, err := domain.AgreementOf(domain.OrderCompletedEvent{OrderID: "o1", Items: []byte(`[{"offeringId":"a"},{"offeringId":"b"}]`)}, now, year)
 
 	require.NoError(t, err)
 	assert.Equal(t, "0", got.Items[0].ID)
@@ -51,7 +50,7 @@ func TestAgreementOf_AnItemWithoutAnIdIsKeyedByItsPosition(t *testing.T) {
 
 func TestAgreementOf_NoItemsStillYieldAnAgreement(t *testing.T) {
 	for _, items := range []string{"", "[]", "null"} {
-		got, err := domain.AgreementOf(domain.Order{ID: "o1", Items: []byte(items)}, now, year)
+		got, err := domain.AgreementOf(domain.OrderCompletedEvent{OrderID: "o1", Items: []byte(items)}, now, year)
 		require.NoError(t, err, items)
 		assert.Empty(t, got.Items, items)
 		assert.NotEmpty(t, got.Terms, items)
@@ -59,7 +58,7 @@ func TestAgreementOf_NoItemsStillYieldAnAgreement(t *testing.T) {
 }
 
 func TestAgreementOf_ItemsThatAreNotAListAreInvalid(t *testing.T) {
-	_, err := domain.AgreementOf(domain.Order{ID: "o1", Items: []byte(`{"not":"a list"}`)}, now, year)
+	_, err := domain.AgreementOf(domain.OrderCompletedEvent{OrderID: "o1", Items: []byte(`{"not":"a list"}`)}, now, year)
 
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
@@ -67,7 +66,7 @@ func TestAgreementOf_ItemsThatAreNotAListAreInvalid(t *testing.T) {
 
 func awaiting(t *testing.T) domain.Agreement {
 	t.Helper()
-	a, err := domain.AgreementOf(domain.Order{ID: "o1"}, now, year)
+	a, err := domain.AgreementOf(domain.OrderCompletedEvent{OrderID: "o1"}, now, year)
 	require.NoError(t, err)
 	return a
 }
@@ -148,17 +147,9 @@ func TestOrderCompletedEvent_Validate(t *testing.T) {
 	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
 }
 
-func TestPermanent(t *testing.T) {
-	assert.True(t, domain.Permanent(domain.ErrInvalidEvent))
-	assert.True(t, domain.Permanent(fmt.Errorf("read order: %w", domain.ErrOrderNotFound)))
-	assert.True(t, domain.Permanent(fmt.Errorf("read order: %w", domain.ErrOrderRejected)))
-	assert.False(t, domain.Permanent(errors.New("connection refused")))
-	assert.False(t, domain.Permanent(nil))
-}
-
 func TestTimesAreKeptAtTheDatabasePrecision(t *testing.T) {
 	precise := time.Date(2026, 12, 1, 10, 0, 0, 123456789, time.UTC)
-	a, err := domain.AgreementOf(domain.Order{ID: "o1"}, precise, year)
+	a, err := domain.AgreementOf(domain.OrderCompletedEvent{OrderID: "o1"}, precise, year)
 	require.NoError(t, err)
 	assert.Equal(t, 123456000, a.CreatedAt.Nanosecond())
 	assert.Equal(t, 123456000, a.ValidFrom.Nanosecond())

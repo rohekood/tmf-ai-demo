@@ -1,6 +1,6 @@
 {
   "title": "Deploy Agreement Management: Helm chart, umbrella wiring and gitops items",
-  "description": "services/agreement exists (gap-025-agreement-management) and runs in docker-compose.yml, but there is no releases/charts/agreement and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, ORDER_MANAGEMENT_URL pointing at the order-management Service, AGREEMENT_VALIDITY value (default 720h), RECONCILE_INTERVAL and PENDING_ORDER_TTL, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, RabbitMQ topology q.agreement with q.agreement.dlx and q.agreement.dlq, binding ex.domain.order evt.order.saga.status.changed, as in scripts/rabbitmq/definitions.json; network policy egress to order-management). BFF/UI access and authentication of the API are separate follow-ups.",
+  "description": "services/agreement exists (gap-025-agreement-management) and runs in docker-compose.yml, but there is no releases/charts/agreement and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, AGREEMENT_VALIDITY value (default 720h); no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL, the service consumes evt.order.management.completed and calls nobody, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, RabbitMQ topology q.agreement with q.agreement.dlx and q.agreement.dlq, binding ex.domain.order evt.order.management.completed, as in scripts/rabbitmq/definitions.json; no network policy egress to order-management is needed). BFF/UI access and authentication of the API are separate follow-ups.",
   "status": "open",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
@@ -10,7 +10,7 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/agreement (Deployment, Service, probes, dbPool values, ORDER_MANAGEMENT_URL, AGREEMENT_VALIDITY, secret refs) modelled on releases/charts/pricing; helm lint passes",
+      "step": "releases/charts/agreement (Deployment, Service, probes, dbPool values, AGREEMENT_VALIDITY (no ORDER_MANAGEMENT_URL), secret refs) modelled on releases/charts/pricing; helm lint passes",
       "done": false
     },
     {
@@ -18,7 +18,7 @@
       "done": false
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, agreement.enabled=true, network policy egress if enabled",
+      "step": "Open a PR on the tmf-gitops board for: tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, agreement.enabled=true, no egress to order-management",
       "done": false
     },
     {
@@ -33,6 +33,12 @@
       "recorded_by": "task-worker",
       "decision": "Chart and gitops items tracked as their own task, like gap-025-quote-chart and gap-025-product-inventory-chart.",
       "rationale": "The chart is a shared area (releases/charts/tmf-platform) and tmf-gitops must not be edited from this board; the first slice ships compose-only."
+    },
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart no longer takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL.",
+      "rationale": "gap-025-agreement-management-followups switched the service to evt.order.management.completed and removed the REST order source and the reconciler; the depends_on on gap-002-order-management-chart stays because the event is published by Order Management, which must run for any agreement to appear."
     }
   ]
 }

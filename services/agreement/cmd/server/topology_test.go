@@ -37,7 +37,7 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
 // (its queues are declared passively), so a binding missing there silently drops every
-// evt.order.saga.status.changed and no order ever produces an agreement.
+// evt.order.management.completed and no order ever produces an agreement.
 // (TestMain runs the tests in the service directory, hence the relative path.)
 func TestDefinitionsBindTheAgreementFlow(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
@@ -59,11 +59,13 @@ func TestDefinitionsBindTheAgreementFlow(t *testing.T) {
 		got[b.Source+" -> "+b.Destination+" : "+b.Key] = true
 	}
 	for _, want := range []string{
-		"ex.domain.order -> q.agreement : evt.order.saga.status.changed",
+		"ex.domain.order -> q.agreement : evt.order.management.completed",
 		"q.agreement.dlx -> q.agreement.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
+	assert.False(t, got["ex.domain.order -> q.agreement : evt.order.saga.status.changed"],
+		"the saga's status event no longer feeds Agreement Management: it reads the order-completed event")
 	queues := map[string]map[string]any{}
 	for _, q := range defs.Queues {
 		queues[q.Name] = q.Arguments

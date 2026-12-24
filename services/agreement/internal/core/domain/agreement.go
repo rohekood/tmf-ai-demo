@@ -38,20 +38,9 @@ const (
 // contract for an order.
 const TypeCustomer = "customer"
 
-// SagaCompleted is the status of evt.order.saga.status.changed that marks an order as completed:
-// the checkout saga has reserved the resources, authorised the payment and created the order.
-const SagaCompleted = "COMPLETED"
-
 // ErrInvalidEvent marks an event that can never be processed, however often it is redelivered:
 // the caller dead-letters it instead of retrying.
 var ErrInvalidEvent = errors.New("invalid order event")
-
-// ErrOrderNotFound is returned by the order source when the completed order does not exist.
-var ErrOrderNotFound = errors.New("order not found")
-
-// ErrOrderRejected is returned by the order source when Order Management answers with a client
-// error that retrying cannot change (any 4xx but 404, 408 and 429).
-var ErrOrderRejected = errors.New("order rejected by order management")
 
 // ErrNotFound is returned when no agreement has the requested id.
 var ErrNotFound = errors.New("agreement not found")
@@ -66,44 +55,22 @@ var ErrInvalidTransition = errors.New("the agreement was already signed or decli
 // ErrExpired is returned when the agreement is past its validity and can no longer be answered.
 var ErrExpired = errors.New("the agreement is past its validity")
 
-// OrderCompletedEvent is evt.order.saga.status.changed: the checkout saga's status, and the id of
-// the order once Order Management created it.
+// OrderCompletedEvent is evt.order.management.completed (docs/interfaces/order-management.json):
+// the order Order Management completed, with the customer and the items it carries.
 type OrderCompletedEvent struct {
-	SagaID  string
-	OrderID string
-	Status  string
+	SagaID     string
+	OrderID    string
+	CustomerID string
+	// Items are the order's product order items as a JSON array, exactly as the event carries them.
+	Items []byte
 }
 
-// Validate rejects a COMPLETED event whose orderId is not a UUID: there is no order to read the
-// agreement from. Events of any other status are never validated, they are ignored.
+// Validate rejects an event whose orderId is not a UUID: no agreement could be keyed to it.
 func (e OrderCompletedEvent) Validate() error {
 	if _, err := uuid.Parse(e.OrderID); err != nil {
 		return fmt.Errorf("%w: orderId %q is not a UUID", ErrInvalidEvent, e.OrderID)
 	}
 	return nil
-}
-
-// PendingOrder is a completed order whose agreement is still to be created: the first attempt
-// failed in a way that may pass (Order Management down, the database unavailable).
-type PendingOrder struct {
-	OrderID   string
-	SagaID    string
-	LastError string
-	CreatedAt time.Time
-}
-
-// Permanent reports whether err can never pass however often the order is retried.
-func Permanent(err error) bool {
-	return errors.Is(err, ErrInvalidEvent) || errors.Is(err, ErrOrderNotFound) || errors.Is(err, ErrOrderRejected)
-}
-
-// Order is what Agreement Management needs from a completed ProductOrder: who ordered and what.
-type Order struct {
-	ID         string
-	SagaID     string
-	CustomerID string
-	// Items are the order's product order items as a JSON array, exactly as the order holds them.
-	Items []byte
 }
 
 // Item is one product order item the agreement covers.
@@ -167,18 +134,18 @@ func (a Agreement) Status() string {
 	return StatusInProgress
 }
 
-// AgreementOf builds the agreement of a completed order: awaiting signature, valid for validity
+// AgreementOf builds the agreement of a completed order (the event): awaiting signature, valid for validity
 // from now, covering one item per order item. An item's id is the order item's own id, else its
 // position. An order whose items are not a JSON array of objects can never yield an agreement
 // (ErrInvalidEvent).
-func AgreementOf(o Order, now time.Time, validity time.Duration) (Agreement, error) {
+func AgreementOf(o OrderCompletedEvent, now time.Time, validity time.Duration) (Agreement, error) {
 	var raw []struct {
 		ID         string `json:"id"`
 		OfferingID string `json:"offeringId"`
 	}
 	if len(o.Items) > 0 {
 		if err := json.Unmarshal(o.Items, &raw); err != nil {
-			return Agreement{}, fmt.Errorf("%w: order %s items: %v", ErrInvalidEvent, o.ID, err)
+			return Agreement{}, fmt.Errorf("%w: order %s items: %v", ErrInvalidEvent, o.OrderID, err)
 		}
 	}
 	items := make([]Item, len(raw))
@@ -190,8 +157,8 @@ func AgreementOf(o Order, now time.Time, validity time.Duration) (Agreement, err
 	}
 	now = stored(now)
 	return Agreement{
-		ID: uuid.NewString(), OrderID: o.ID, SagaID: o.SagaID, CustomerID: o.CustomerID,
-		Name: "Customer agreement for order " + o.ID, Type: TypeCustomer, Version: 1,
+		ID: uuid.NewString(), OrderID: o.OrderID, SagaID: o.SagaID, CustomerID: o.CustomerID,
+		Name: "Customer agreement for order " + o.OrderID, Type: TypeCustomer, Version: 1,
 		Items: items, Terms: StandardTerms(), ValidFrom: now, ValidUntil: now.Add(validity),
 		SignatureState: SignatureAwaiting, CreatedAt: now, UpdatedAt: now,
 	}, nil

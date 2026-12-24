@@ -51,18 +51,18 @@ func (f *fakeUC) SignAgreement(_ context.Context, id, state, representation stri
 	return f.agreement, f.signErr
 }
 
-func (f *fakeUC) ReconcilePending(context.Context, int) (int, error) { return 0, nil }
-
-func TestHandleSagaStatusChanged_PassesTheEventToTheUseCase(t *testing.T) {
+func TestHandleOrderCompleted_PassesTheEventToTheUseCase(t *testing.T) {
 	uc := &fakeUC{}
 
-	require.NoError(t, handler.NewEventHandler(uc).HandleSagaStatusChanged(context.Background(),
-		[]byte(`{"sagaId":"s1","cartId":"c1","status":"COMPLETED","currentStep":"ORDER_CREATION","orderId":"o1"}`)))
+	require.NoError(t, handler.NewEventHandler(uc).HandleOrderCompleted(context.Background(),
+		[]byte(`{"sagaId":"s1","orderId":"o1","cartId":"c1","customerId":"cust","items":[{"id":"i1","offeringId":"off"}]}`)))
 
-	assert.Equal(t, []domain.OrderCompletedEvent{{SagaID: "s1", OrderID: "o1", Status: "COMPLETED"}}, uc.events)
+	assert.Equal(t, []domain.OrderCompletedEvent{{
+		SagaID: "s1", OrderID: "o1", CustomerID: "cust", Items: []byte(`[{"id":"i1","offeringId":"off"}]`),
+	}}, uc.events)
 }
 
-func TestHandleSagaStatusChanged_ErrorClassification(t *testing.T) {
+func TestHandleOrderCompleted_ErrorClassification(t *testing.T) {
 	boom := errors.New("db down")
 	cases := []struct {
 		name      string
@@ -71,13 +71,12 @@ func TestHandleSagaStatusChanged_ErrorClassification(t *testing.T) {
 		permanent bool
 	}{
 		{"not JSON", "{", nil, true},
-		{"invalid event", `{"status":"COMPLETED"}`, domain.ErrInvalidEvent, true},
-		{"unknown order", `{"status":"COMPLETED"}`, domain.ErrOrderNotFound, true},
-		{"transient failure", `{"status":"COMPLETED"}`, boom, false},
+		{"invalid event", `{"orderId":"nope"}`, domain.ErrInvalidEvent, true},
+		{"transient failure", `{"orderId":"nope"}`, boom, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleSagaStatusChanged(context.Background(), []byte(tc.payload))
+			err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleOrderCompleted(context.Background(), []byte(tc.payload))
 
 			require.Error(t, err)
 			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)

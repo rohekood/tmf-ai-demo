@@ -39,7 +39,7 @@
     }
   },
   "evt.order.management.completed": {
-    "description": "Published through Order Management's transactional outbox (ex.domain.order) once the checkout saga completed the order (see evt.order.saga.status.changed above): exactly once per order however often the status is redelivered (at-least-once on the wire, so consumers must be idempotent on (orderId, item id)). It carries what a consumer needs without calling Order Management back: the customer and the order's items exactly as the cart carried them. Consumed by services/product-inventory from q.product.inventory (one product per item). Carries the X-User-ID / X-Correlation-ID of the status event that completed the order. POCV receives it through q.pocv.saga's '#' binding and discards it.",
+    "description": "Published through Order Management's transactional outbox (ex.domain.order) once the checkout saga completed the order (see evt.order.saga.status.changed above): exactly once per order however often the status is redelivered (at-least-once on the wire, so consumers must be idempotent on (orderId, item id)). It carries what a consumer needs without calling Order Management back: the customer and the order's items exactly as the cart carried them. Consumed by services/product-inventory from q.product.inventory (one product per item) and by services/agreement from q.agreement (one agreement per order). Carries the X-User-ID / X-Correlation-ID of the status event that completed the order. POCV receives it through q.pocv.saga's '#' binding and discards it.",
     "payload": {
       "sagaId": "uuid (the checkout saga that created the order)",
       "orderId": "uuid",

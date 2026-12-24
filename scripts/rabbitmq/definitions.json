@@ -1338,7 +1338,7 @@
       "vhost": "/",
       "destination": "q.agreement",
       "destination_type": "queue",
-      "routing_key": "evt.order.saga.status.changed",
+      "routing_key": "evt.order.management.completed",
       "arguments": {}
     },
     {

@@ -13,11 +13,11 @@
       "done": false
     },
     {
-      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.agreement with its q.agreement.dlx exchange and q.agreement.dlq queue, binding ex.domain.order -> q.agreement with evt.order.saga.status.changed, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.agreement with its q.agreement.dlx exchange and q.agreement.dlq queue, binding ex.domain.order -> q.agreement with evt.order.management.completed, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
       "done": false
     },
     {
-      "step": "Same tmf-gitops task: set agreement.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, and the networkPolicy egress to order-management for the agreement pods if network policies are on",
+      "step": "Same tmf-gitops task: set agreement.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist (the agreement pods need no egress to order-management)",
       "done": false
     },
     {
@@ -32,6 +32,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-credit-check-deployment-items: this board must not edit tmf-gitops."
+    },
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Binding is evt.order.management.completed; no order-management egress.",
+      "rationale": "The agreement service consumes Order Management's order-completed event and no longer calls it (gap-025-agreement-management-followups). Cluster rollout of the binding change itself is in raise-gitops-order-completed-event-topology-items."
     }
   ]
 }
