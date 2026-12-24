@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T19:16:35Z",
@@ -53,5 +53,11 @@
       "decision": "Skipped the manual smoke of /api/me/customer and /api/me/products.",
       "rationale": "The change only adds an error branch in two lookup helpers, fully covered by handler tests for all three routes; the happy paths are unchanged and their existing tests pass. Compose smoke needs Auth0 tokens for the BFF."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-read-api-auth-followups",
+    "pr_number": 672,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/672",
+    "pushed_at": "2026-12-24T19:28:23Z"
+  }
 }
