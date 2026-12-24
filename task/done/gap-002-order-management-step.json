@@ -131,5 +131,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate go: all modules 100% (order-management 100%). run-checks: gofmt, vet, golangci-lint (order-management, e2e, pkg), build pass. tests/e2e full suite passes (86s) with the real service: Test1 reaches COMPLETED and asserts the stored order (saga_id, state, cart_id), Test8 keeps its stand-in. Spec review: reply {sagaId, orderId UUID} pinned by contract_test against docs/interfaces, pocv ARCHITECTURE.md and saga-status-completed.json; idempotency per sagaId via UNIQUE(saga_id)+ON CONFLICT DO NOTHING and read-back, reply queued in the same transaction; non-UUID sagaId dead-lettered. Checklist required no POST/auth/chart: the chart/gitops split is written into the checklist item itself and tracked in gap-002-order-management-chart. definitions.json valid, one-line seams_test change correct. Smoke was API-level through BFF (checkout to COMPLETED, order read back, logs free of errors/panics); adequate because no UI surface changed. Non-blocking findings tracked in gap-002-order-management-step-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:23:36Z",
+    "verdict": "merge",
+    "notes": "Test-merged origin/main (#630-#634) into the branch: clean, no conflicts (merge aborted afterwards, branch unchanged). On the merged tree re-ran order-management go test with coverage (all packages 100%), tests/e2e full suite (pass, 68s, pricing changes do not break checkout e2e), pkg topologytest, gofmt, vet, golangci-lint (0 issues). Read the diff: ON CONFLICT(saga_id) DO NOTHING + read-back + outbox reply in one withUser transaction; reply {sagaId, orderId} matches the contract and e2e asserts stored order; DLX/DLQ definitions valid JSON; follow-up task present. API-level smoke is adequate: no UI surface changed."
   }
 }
