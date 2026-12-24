@@ -32,5 +32,11 @@
       "rationale": "No extra probe request; Sidebar change is one hook call and one conditional. Rejected a separate probe endpoint/query and hiding while loading (would flicker the item in on every load)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-customer-products-ui-followups",
+    "pr_number": 668,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/668",
+    "pushed_at": "2026-12-24T18:47:32Z"
+  }
 }
