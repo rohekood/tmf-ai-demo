@@ -483,6 +483,29 @@ services:
       order-management:
         condition: service_started
 
+  account-payment:
+    # TMF666 billing accounts (one per customer, created with a POST) and TMF676 payment capture
+    # against an in-process mock gateway (no extra container): POST payment needs an
+    # Idempotency-Key header; the same key and body return the first result, another body is 422.
+    # No broker: the service neither consumes nor publishes events. API (no authentication yet,
+    # cluster-internal only):
+    # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/accountManagement/v4/billingAccount
+    # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/paymentManagement/v4/payment
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_account_payment_db by hand on an existing one).
+    build:
+      context: .
+      dockerfile: services/account-payment/Dockerfile
+    container_name: tmf-account-payment
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ACCOUNT_PAYMENT_PORT:-8089}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_account_payment_db?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   credit-check:
     # Stateless: no database. Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc).
     build:

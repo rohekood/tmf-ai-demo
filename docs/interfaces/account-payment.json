@@ -1,0 +1,46 @@
+{
+  "POST /tmf-api/accountManagement/v4/billingAccount": {
+    "description": "TMF666 BillingAccount create: the one account of a customer. Body: {\"name\"?, \"description\"?, \"relatedParty\":[{\"id\":\"<customerId>\",\"role\":\"customer\"}]} (@type and @referredType are accepted, any other field is 400). The name defaults to 'Billing account of customer <id>'. The customer id is any non-blank string up to 255 characters: it is not checked against Customer Management (accounts are created explicitly, not from a customer event). 201 with Location; a customer that already has an account is 409 accountExists (read it with GET ...billingAccount?relatedParty.id=<customerId>). No authentication yet (gap-025-account-payment-api-auth); the API is cluster-internal only.",
+    "response": {
+      "id": "uuid",
+      "href": "string",
+      "name": "string",
+      "description": "string (omitted when empty)",
+      "state": "string (active)",
+      "relatedParty": "[{id, role: customer, @referredType: Customer}]",
+      "lastModified": "date-time",
+      "@type": "BillingAccount"
+    }
+  },
+  "GET /tmf-api/accountManagement/v4/billingAccount": {
+    "description": "Billing accounts, newest first; offset (>= 0), limit (1-500, default 100), X-Result-Count header; relatedParty.id=<customerId> lists one customer's account."
+  },
+  "GET /tmf-api/accountManagement/v4/billingAccount/{id}": {
+    "description": "One billing account; an unknown or non-UUID id is 404 {code, reason}."
+  },
+  "POST /tmf-api/paymentManagement/v4/payment": {
+    "description": "TMF676 Payment capture against the mock gateway. Header Idempotency-Key is required (1-255 visible ASCII characters). Body: {\"name\"?, \"description\"?, \"amount\":{\"unit\":\"EUR\",\"value\":12.50}, \"account\":{\"id\":\"<billingAccountId>\"}, \"paymentMethod\":{\"id\":\"<token>\"}} (@type, href and @referredType are accepted, any other field is 400). The value is a plain positive decimal with at most two fraction digits (no exponent), at most 999999999.99; the unit an ISO 4217 code. The mock gateway captures up to 1000.00 and declines above it, and always declines the payment method pm-declined. Idempotency is per (account, key): a new key creates the payment, 201 with Location, status done or declined (a decline is a stored result, not an error); the same key with the same body returns the stored payment as 200 with Idempotent-Replayed: true and asks the gateway nothing; concurrent requests with one key are serialised per (account, key) across replicas, so the gateway is asked once and the others wait, then reply as the replay or mismatch below (there is no in-progress response); amount.value is rendered exactly from minor units with two fraction digits (12.50); the same key with another body (any field above) is 422 idempotencyKeyReused. A missing or malformed key or field is 400 badRequest; an unknown account is 422 unknownAccount; a gateway that cannot be reached is 500 and stores nothing, so the same key can be retried. No authentication yet (gap-025-account-payment-api-auth); the API is cluster-internal only.",
+    "response": {
+      "id": "uuid",
+      "href": "string",
+      "correlatorId": "string (the idempotency key)",
+      "name": "string",
+      "description": "string",
+      "status": "string (done | declined)",
+      "statusReason": "string (the decline reason; omitted when done)",
+      "paymentDate": "date-time",
+      "amount": "{unit, value}",
+      "totalAmount": "{unit, value} (same as amount)",
+      "account": "{id, href, @referredType: BillingAccount}",
+      "paymentMethod": "{id, @referredType: PaymentMethod}",
+      "authorizationCode": "string (the gateway's reference)",
+      "@type": "Payment"
+    }
+  },
+  "GET /tmf-api/paymentManagement/v4/payment": {
+    "description": "Payments, newest first; offset, limit and X-Result-Count as for accounts; account.id=<billingAccountId> lists one account's payments."
+  },
+  "GET /tmf-api/paymentManagement/v4/payment/{id}": {
+    "description": "One payment; an unknown or non-UUID id is 404 {code, reason}."
+  }
+}

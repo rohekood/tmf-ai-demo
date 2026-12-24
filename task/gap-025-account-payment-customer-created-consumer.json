@@ -1,0 +1,37 @@
+{
+  "title": "Create the billing account when a customer is created",
+  "description": "In the first slice of services/account-payment a billing account is created explicitly with POST /tmf-api/accountManagement/v4/billingAccount. Customer Management publishes evt.customer.created (and evt.customer.updated, evt.customer.deleted) on customer.events; consuming it would give every customer an account without a caller having to ask, which the saga's payment step (gap-025-account-payment-saga-payment-step) needs. Add an idempotent consumer: queue, dead-letter exchange and queue and binding in scripts/rabbitmq/definitions.json (and the gitops RabbitMQ topology), the supervised consumer like services/agreement's, a topology test and the pkg/rabbitmq/topologytest/seams_test.go recordedSeams entry. A POST for a customer whose account the event created stays 409 accountExists.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/account-payment, scripts/rabbitmq, pkg/rabbitmq/topologytest",
+  "depends_on": [
+    "gap-025-account-and-payment-management"
+  ],
+  "checklist": [
+    {
+      "step": "Read services/customer-management's evt.customer.created payload and exchange; record the contract in docs/interfaces/account-payment.json; failing tests first",
+      "done": false
+    },
+    {
+      "step": "Consumer creates the account once per customer id (redelivery and the POST race create nothing twice); a malformed event is dead-lettered; queue, DLQ and binding in scripts/rabbitmq/definitions.json, pinned by a topology test",
+      "done": false
+    },
+    {
+      "step": "Raise the RabbitMQ topology on the tmf-gitops board (via raise-gitops-account-payment-deployment-items or a new item); docs updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; coverage 100%; smoke: create a customer, the account exists",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:19:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Account creation from the customer event is a follow-up, not part of the first slice.",
+      "rationale": "The first slice creates accounts with an explicit POST (decision recorded in gap-025-account-and-payment-management). Rejected here: adding the consumer, its queue, DLQ, chart and gitops topology to a slice with no caller of the account yet."
+    }
+  ]
+}
