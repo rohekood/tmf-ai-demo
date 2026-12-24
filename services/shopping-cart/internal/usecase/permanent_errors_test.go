@@ -52,7 +52,7 @@ func TestManageItemsUseCase_PermanentErrors(t *testing.T) {
 		qual.On("GetSession", ctx, "s").Return(session, nil)
 		session.On("GetOfferingPrice", "o").Return(0.0, "", false, false)
 
-		err := uc.AddItem(ctx, "c", "o", "s", 1)
+		err := uc.AddItem(ctx, "c", "", "o", "s", 1)
 
 		assert.True(t, rabbitmq.IsPermanent(err))
 	})
@@ -63,7 +63,7 @@ func TestManageItemsUseCase_PermanentErrors(t *testing.T) {
 		qual.On("GetSession", ctx, "s").Return(session, nil)
 		session.On("GetOfferingPrice", "o").Return(1.0, "EUR", false, true)
 
-		err := uc.AddItem(ctx, "c", "o", "s", 1)
+		err := uc.AddItem(ctx, "c", "", "o", "s", 1)
 
 		assert.True(t, rabbitmq.IsPermanent(err))
 	})
@@ -110,7 +110,7 @@ func TestManageItemsUseCase_TransientErrorsStayRetryable(t *testing.T) {
 		repo.On("GetPrice", ctx, "o").Return(&domain.ProductPrice{UnitAmount: 1, Currency: "EUR"}, nil)
 		uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
 
-		err := uc.AddItem(ctx, "c", "o", "", 1)
+		err := uc.AddItem(ctx, "c", "", "o", "", 1)
 
 		assert.ErrorIs(t, err, dbErr)
 		assert.False(t, rabbitmq.IsPermanent(err))
@@ -121,7 +121,7 @@ func TestManageItemsUseCase_TransientErrorsStayRetryable(t *testing.T) {
 		uc := usecase.NewManageItemsUseCase(new(MockCartRepository), qual)
 		qual.On("GetSession", ctx, "s").Return(nil, dbErr)
 
-		err := uc.AddItem(ctx, "c", "o", "s", 1)
+		err := uc.AddItem(ctx, "c", "", "o", "s", 1)
 
 		assert.ErrorIs(t, err, dbErr)
 		assert.False(t, rabbitmq.IsPermanent(err))

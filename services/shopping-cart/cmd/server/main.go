@@ -64,6 +64,26 @@ func portOf(getEnv func(string) string) (string, error) {
 	return httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
 }
 
+// Values of CART_PRICING_SOURCE.
+const (
+	pricingSourceInline  = "inline"  // the cart prices items itself (qualification session, product_prices)
+	pricingSourcePricing = "pricing" // the Pricing service prices the cart (cmd.cart.price.update)
+)
+
+// pricingOptions maps CART_PRICING_SOURCE to the manage-items options. Unset means inline: the
+// cart keeps pricing items itself until Pricing is deployed (it is not in every environment), so a
+// release of this service never leaves a cart unpriced. A value that is neither is a startup
+// error rather than silently one of them.
+func pricingOptions(value string) ([]usecase.Option, error) {
+	switch value {
+	case "", pricingSourceInline:
+		return nil, nil
+	case pricingSourcePricing:
+		return []usecase.Option{usecase.WithExternalPricing()}, nil
+	}
+	return nil, fmt.Errorf("CART_PRICING_SOURCE must be %q or %q, got %q", pricingSourceInline, pricingSourcePricing, value)
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -92,6 +112,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	pricingSource := getEnv("CART_PRICING_SOURCE")
+	pricingOpts, err := pricingOptions(pricingSource)
+	if err != nil {
+		return err
+	}
+
 	// 2. Database Connection
 	db, err := openDB(dbURL, getEnv)
 	if err != nil {
@@ -115,6 +141,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 	slog.Info("database migrations applied successfully")
+	slog.Info("Cart pricing source", "source", pricingSource, "externalPricing", len(pricingOpts) > 0)
 
 	// 4. Infrastructure (RabbitMQ)
 	pub, err := newPublisher(rabbitURL)
@@ -136,7 +163,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	qualRPCClient := rpc.NewQualificationClient(rpcClient)
 	qualClient := rpc.NewQualificationClientAdapter(qualRPCClient)
 
-	manageUC := usecase.NewManageItemsUseCase(repo, qualClient)
+	manageUC := usecase.NewManageItemsUseCase(repo, qualClient, pricingOpts...)
 	syncUC := usecase.NewSyncCatalogUseCase(repo)
 	priceUC := usecase.NewUpdatePriceUseCase(repo)
 

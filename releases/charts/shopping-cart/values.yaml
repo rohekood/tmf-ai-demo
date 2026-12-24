@@ -54,6 +54,13 @@ readinessProbe:
 
 env:
   secretName: tmf-secrets
+  # Who prices the cart (CART_PRICING_SOURCE). inline (default): the cart prices items itself from
+  # the qualification session or its synced product_prices, as before, so it works without the
+  # Pricing service. pricing: items are added unpriced and the Pricing service prices the cart
+  # (cmd.cart.price.update); a cart is then never priced if Pricing is not running. Set pricing
+  # only in an environment where the pricing chart is enabled, its RabbitMQ topology exists
+  # (including the cmd.cart.price.update binding to q.cart.commands) and its replicas are filled.
+  pricingSource: inline
   rabbitmq:
     secretName: ""
     secretKey: RABBITMQ_URL

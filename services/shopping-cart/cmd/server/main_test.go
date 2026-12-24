@@ -944,3 +944,32 @@ func TestRun_PriceUpdateCommandIsConsumedAndStaleVersionsAreDropped(t *testing.T
 		WHERE table_name = 'cart_items' AND new_data->>'id' = ? AND (new_data->>'unit_amount')::numeric = 1.11`, item.ID).Scan(&stale).Error)
 	assert.Zero(t, stale, "an answer for an outdated cart version must be dropped")
 }
+
+func TestPricingOptions(t *testing.T) {
+	for _, inline := range []string{"", "inline"} {
+		opts, err := pricingOptions(inline)
+		require.NoError(t, err)
+		assert.Empty(t, opts, "%q keeps the cart pricing items itself", inline)
+	}
+	opts, err := pricingOptions("pricing")
+	require.NoError(t, err)
+	assert.Len(t, opts, 1)
+
+	_, err = pricingOptions("Pricing ")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "CART_PRICING_SOURCE")
+}
+
+func TestRun_RejectsAnInvalidPricingSourceBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "CART_PRICING_SOURCE":
+			return "bogus"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "CART_PRICING_SOURCE")
+}

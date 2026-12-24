@@ -12,6 +12,9 @@ type CartTable struct {
 	Status             string  `gorm:"not null"`
 	Version            int     `gorm:"not null;default:1"`
 	TotalPriceAmount   float64 `gorm:"type:decimal(10,2)"`
+	TotalNetAmount     float64 `gorm:"type:decimal(10,2);not null"`
+	TotalTaxAmount     float64 `gorm:"type:decimal(10,2);not null"`
+	TaxRate            float64 `gorm:"type:decimal(7,4);not null"`
 	TotalPriceCurrency string  `gorm:"type:char(3)"`
 	ValidForEnd        time.Time
 	CreatedAt          time.Time
@@ -90,6 +93,9 @@ func toDomainCart(t *CartTable) *domain.Cart {
 		Status:             t.Status,
 		Version:            t.Version,
 		TotalPriceAmount:   t.TotalPriceAmount,
+		TotalNetAmount:     t.TotalNetAmount,
+		TotalTaxAmount:     t.TotalTaxAmount,
+		TaxRate:            t.TaxRate,
 		TotalPriceCurrency: t.TotalPriceCurrency,
 		ValidForEnd:        t.ValidForEnd,
 		Items:              items,
@@ -122,6 +128,9 @@ func toDAOCart(d *domain.Cart) *CartTable {
 		Status:             d.Status,
 		Version:            d.Version,
 		TotalPriceAmount:   d.TotalPriceAmount,
+		TotalNetAmount:     d.TotalNetAmount,
+		TotalTaxAmount:     d.TotalTaxAmount,
+		TaxRate:            d.TaxRate,
 		TotalPriceCurrency: d.TotalPriceCurrency,
 		ValidForEnd:        d.ValidForEnd,
 		Items:              items,

@@ -50,6 +50,8 @@ export interface QualificationSession {
 
 export interface CartItemRequest {
     cartId?: string;
+    /** The logged-in customer; the cart stores it and Pricing prices by it. */
+    customerId?: string;
     offeringId: string;
     qualificationSessionId?: string;
     quantity: number;

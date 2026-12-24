@@ -327,6 +327,10 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_cart_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - RABBITMQ_AUTO_DECLARE=true
+      # Who prices the cart. The service default is inline (the cart prices items itself, no
+      # Pricing service needed); compose runs the pricing service below, so the cart waits for it
+      # here. CART_PRICING_SOURCE=inline restores the cart's own pricing.
+      - CART_PRICING_SOURCE=${CART_PRICING_SOURCE:-pricing}
     depends_on:
       postgres:
         condition: service_healthy

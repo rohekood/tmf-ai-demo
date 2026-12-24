@@ -243,11 +243,14 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 		currency = defaultCurrency
 		slog.WarnContext(ctx, "Cart has no totalPriceCurrency; defaulting the payment currency", "sagaId", saga.ID, "currency", defaultCurrency)
 	}
-	if amt, ok := cart["totalPriceAmount"].(float64); !ok || amt < 0 {
+	// With the Pricing service a cart is "Pricing" from a change until Pricing's answer (gap-023):
+	// its total is not the gross the customer owes yet, so it is never charged.
+	pricing := cart["status"] == "Pricing"
+	if amt, ok := cart["totalPriceAmount"].(float64); !ok || amt < 0 || pricing {
 		// A cart with no usable total cannot be charged: the provider would only decline the
 		// command (InvalidAmount), so fail the PAYMENT step here and compensate (release the
 		// reserved inventory) without sending it. Zero is a legal free cart and is sent.
-		slog.ErrorContext(ctx, "Cart has no valid totalPriceAmount; failing the payment step and compensating", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
+		slog.ErrorContext(ctx, "Cart has no valid totalPriceAmount (or is still being priced); failing the payment step and compensating", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
 		return u.compensate(ctx, saga)
 	}
 	cmdPayload := map[string]any{

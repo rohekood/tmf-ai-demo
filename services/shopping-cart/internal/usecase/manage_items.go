@@ -15,8 +15,22 @@ import (
 )
 
 type manageItemsUseCase struct {
-	repo       ports.CartRepository
-	qualClient QualificationClient
+	repo            ports.CartRepository
+	qualClient      QualificationClient
+	externalPricing bool
+}
+
+// Option configures NewManageItemsUseCase.
+type Option func(*manageItemsUseCase)
+
+// WithExternalPricing makes the cart a reactive state machine (docs/design/03_cart_pricing_flow.md):
+// AddItem adds the item unpriced (unit price 0, cart status Pricing) and publishes
+// evt.cart.session.updated; the Pricing service answers with cmd.cart.price.update, which prices
+// the cart and publishes evt.cart.session.priced. The qualification session and the synced
+// product_prices are not read. Without the option the cart prices items itself (inline), which is
+// the default until Pricing is deployed everywhere (CART_PRICING_SOURCE).
+func WithExternalPricing() Option {
+	return func(u *manageItemsUseCase) { u.externalPricing = true }
 }
 
 // QualificationSession interface for session data
@@ -29,11 +43,39 @@ type QualificationClient interface {
 	GetSession(ctx context.Context, sessionID string) (QualificationSession, error)
 }
 
-func NewManageItemsUseCase(repo ports.CartRepository, qualClient QualificationClient) ports.ManageItemsUseCase {
-	return &manageItemsUseCase{
+func NewManageItemsUseCase(repo ports.CartRepository, qualClient QualificationClient, opts ...Option) ports.ManageItemsUseCase {
+	u := &manageItemsUseCase{
 		repo:       repo,
 		qualClient: qualClient,
 	}
+	for _, opt := range opts {
+		opt(u)
+	}
+	return u
+}
+
+// recalculate sets the totals after the items changed. Inline, the cart is its own price source:
+// the total is the sum of the item prices, with no tax (net equals the total). With external
+// pricing the sum of the (net) unit prices is not the gross the customer pays, so the cart waits
+// for Pricing: the totals are cleared and the status is Pricing until cmd.cart.price.update for
+// this version arrives (an emptied cart has nothing to price and is Active at 0).
+func (u *manageItemsUseCase) recalculate(cart *domain.Cart) {
+	if u.externalPricing {
+		cart.TotalPriceAmount, cart.TotalNetAmount, cart.TotalTaxAmount, cart.TaxRate = 0, 0, 0, 0
+		cart.Status = domain.CartStatusPricing
+		if len(cart.Items) == 0 {
+			cart.Status = domain.CartStatusActive
+		}
+		return
+	}
+	var total float64
+	for _, item := range cart.Items {
+		total += item.UnitAmount * float64(item.Quantity)
+	}
+	cart.TotalPriceAmount = total
+	cart.TotalNetAmount = total
+	cart.TotalTaxAmount = 0
+	cart.TaxRate = 0
 }
 
 // RemoveItem runs under the cart lock: the read-modify-write of the cart must not interleave
@@ -76,11 +118,7 @@ func (u *manageItemsUseCase) removeItem(ctx context.Context, cartID, itemID stri
 	cart.Items = newItems
 
 	// 3. Recalculate Totals
-	var total float64
-	for _, item := range cart.Items {
-		total += item.UnitAmount * float64(item.Quantity)
-	}
-	cart.TotalPriceAmount = total
+	u.recalculate(cart)
 	cart.Version++
 
 	// 4. Prepare Outbox Event
@@ -106,55 +144,63 @@ func (u *manageItemsUseCase) removeItem(ctx context.Context, cartID, itemID stri
 	return nil
 }
 
-// AddItem resolves the price first (a qualification RPC must not run while the cart lock is
-// held), then adds the item under the cart lock so concurrent commands cannot lose an update.
-func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, offeringID, qualificationSessionID string, qty int) error {
-	// 1. Determine Price Source
+// AddItem adds the item under the cart lock so concurrent commands cannot lose an update. Inline,
+// it resolves the price first (a qualification RPC must not run while the cart lock is held).
+// With external pricing it resolves nothing: the item is added unpriced and Pricing answers.
+func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, customerID, offeringID, qualificationSessionID string, qty int) error {
 	var unitAmount float64
 	var currency = "EUR"
+	if !u.externalPricing {
+		var err error
+		unitAmount, currency, err = u.inlinePrice(ctx, cartID, offeringID, qualificationSessionID)
+		if err != nil {
+			return err
+		}
+	}
 
+	return u.repo.WithCartLock(ctx, cartID, func(ctx context.Context) error {
+		return u.addItem(ctx, cartID, customerID, offeringID, qty, unitAmount, currency)
+	})
+}
+
+// inlinePrice is the cart's own pricing, used until the cart runs with external pricing: the
+// qualification session's price, else the price synced from the catalog.
+func (u *manageItemsUseCase) inlinePrice(ctx context.Context, cartID, offeringID, qualificationSessionID string) (float64, string, error) {
 	if qualificationSessionID != "" {
 		// Use qualification session price
 		slog.InfoContext(ctx, "Using qualification session for pricing", "sessionId", qualificationSessionID)
 		session, err := u.qualClient.GetSession(ctx, qualificationSessionID)
 		if err != nil {
-			return fmt.Errorf("failed to get qualification session: %w", err)
+			return 0, "", fmt.Errorf("failed to get qualification session: %w", err)
 		}
 
 		price, curr, eligible, found := session.GetOfferingPrice(offeringID)
 		if !found {
-			return rabbitmq.Permanent(fmt.Errorf("offering %s not found in qualification session", offeringID))
+			return 0, "", rabbitmq.Permanent(fmt.Errorf("offering %s not found in qualification session", offeringID))
 		}
 		if !eligible {
-			return rabbitmq.Permanent(fmt.Errorf("offering %s is not eligible in this session", offeringID))
+			return 0, "", rabbitmq.Permanent(fmt.Errorf("offering %s is not eligible in this session", offeringID))
 		}
-		unitAmount = price
-		currency = curr
-	} else {
-		// Fallback: the price synced from the catalog. A synced price of 0 is a legal free
-		// offering and is added as such; a missing row means the sync has not happened (yet), and
-		// pricing the item at 0 would silently yield a free cart, so the add fails instead.
-		price, err := u.repo.GetPrice(ctx, offeringID)
-		if err != nil {
-			return fmt.Errorf("failed to look up price for offering %s: %w", offeringID, err)
-		}
-		if price == nil {
-			// Retryable (not rabbitmq.Permanent): the evt.catalog.offering.created that syncs the
-			// price may still be in flight, so the consumer's bounded retry gives it time; after
-			// the retries the command is dead-lettered.
-			slog.WarnContext(ctx, "Item not added: no price synced for offering yet", "cartId", cartID, "offeringId", offeringID)
-			return fmt.Errorf("%w: %s", ports.ErrPriceNotSynced, offeringID)
-		}
-		unitAmount = price.UnitAmount
-		currency = price.Currency
+		return price, curr, nil
 	}
-
-	return u.repo.WithCartLock(ctx, cartID, func(ctx context.Context) error {
-		return u.addItem(ctx, cartID, offeringID, qty, unitAmount, currency)
-	})
+	// Fallback: the price synced from the catalog. A synced price of 0 is a legal free
+	// offering and is added as such; a missing row means the sync has not happened (yet), and
+	// pricing the item at 0 would silently yield a free cart, so the add fails instead.
+	price, err := u.repo.GetPrice(ctx, offeringID)
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to look up price for offering %s: %w", offeringID, err)
+	}
+	if price == nil {
+		// Retryable (not rabbitmq.Permanent): the evt.catalog.offering.created that syncs the
+		// price may still be in flight, so the consumer's bounded retry gives it time; after
+		// the retries the command is dead-lettered.
+		slog.WarnContext(ctx, "Item not added: no price synced for offering yet", "cartId", cartID, "offeringId", offeringID)
+		return 0, "", fmt.Errorf("%w: %s", ports.ErrPriceNotSynced, offeringID)
+	}
+	return price.UnitAmount, price.Currency, nil
 }
 
-func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, offeringID string, qty int, unitAmount float64, currency string) error {
+func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, customerID, offeringID string, qty int, unitAmount float64, currency string) error {
 	// 2. Load Cart
 	cart, err := u.repo.Get(ctx, cartID)
 	if err != nil {
@@ -170,6 +216,11 @@ func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, offeringID str
 		}
 	}
 
+	// The customer Pricing needs to price the cart (its tier); the latest non-empty one wins.
+	if customerID != "" {
+		cart.CustomerID = customerID
+	}
+
 	// 3. Add Item Logic
 	newItem := domain.CartItem{
 		ID:         uuid.New().String(),
@@ -181,23 +232,20 @@ func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, offeringID str
 	}
 	cart.Items = append(cart.Items, newItem)
 
-	// 4. Recalculate Totals (Inline Pricing)
-	var total float64
-	for _, item := range cart.Items {
-		total += item.UnitAmount * float64(item.Quantity)
+	// 4. Recalculate Totals (inline) or wait for Pricing (external)
+	u.recalculate(cart)
+	if !u.externalPricing {
+		cart.TotalPriceCurrency = currency // Simplify: assume single currency
 	}
-	cart.TotalPriceAmount = total
-	cart.TotalPriceCurrency = currency // Simplify: assume single currency
-
 	cart.Version++
-	// Status remains Active because pricing is done!
 
-	// 5. Prepare Outbox Event (Cart Updated & Priced)
+	// 5. Prepare Outbox Event: evt.cart.session.updated carries the whole cart (customer, items,
+	// version) to Pricing, which prices exactly this version.
 	eventPayload, _ := json.Marshal(cart)
 	events := []domain.OutboxEvent{
 		{
 			ID:        uuid.New().String(),
-			Topic:     rabbitmq.EvtCartSessionUpdated, // Subscribers (if any) get the full priced cart
+			Topic:     rabbitmq.EvtCartSessionUpdated,
 			Payload:   eventPayload,
 			Status:    domain.OutboxStatusPending,
 			CreatedAt: time.Now().UTC(),
