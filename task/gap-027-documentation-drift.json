@@ -64,5 +64,11 @@
       "rationale": "These are dated analysis or historical plan documents that describe the state at the time they were written; rewriting them would falsify the record. Only GAP_ANALYSIS GAP-027 got a resolution note. The link check (grep of backticked repo paths and markdown links across all tracked .md) otherwise finds only paths that are relative to the document's own folder, not missing files."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-027-documentation-drift",
+    "pr_number": 656,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/656",
+    "pushed_at": "2026-12-24T16:52:00Z"
+  }
 }
