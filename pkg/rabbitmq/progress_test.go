@@ -11,6 +11,7 @@ import (
 func TestTrackConsumerAfterConnReleaseRearmsWatcher(t *testing.T) {
 	conn := &amqp.Connection{}
 	arms := 0
+	origNotify := notifyConnClose
 	done := make(chan struct{}, 2)
 	notifyConnClose = func(*amqp.Connection) chan *amqp.Error {
 		arms++
@@ -22,9 +23,7 @@ func TestTrackConsumerAfterConnReleaseRearmsWatcher(t *testing.T) {
 	}
 	watcherDone = func(*amqp.Connection) { done <- struct{}{} }
 	t.Cleanup(func() {
-		notifyConnClose = func(c *amqp.Connection) chan *amqp.Error {
-			return c.NotifyClose(make(chan *amqp.Error, 1))
-		}
+		notifyConnClose = origNotify
 		watcherDone = nil
 	})
 

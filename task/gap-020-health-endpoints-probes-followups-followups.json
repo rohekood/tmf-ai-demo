@@ -73,5 +73,5 @@
     ],
     "notes": "Rework round 1 verified. One NotifyClose watcher per connection (guarded by the watched set, buffered channel drained by the loop, closed by amqp091 on any close including Close() and when already closed). Leak mutation (drop forgetConsumers in the watcher) fails TestConsumerRegistryReleasesEntryWhenConnectionCloses. go test -race -cover pkg and all services 100%, gofmt, vet, golangci-lint, check-modules-standalone pass. product-inventory/agreement keep evt.order.management.completed and use pkg/health. Non-blocking: narrow registration race tracked in the followups task. Branch is behind main by #683; merge-tree is conflict free. PR-decision override (rework round 2): reviewer left the registration race as a follow-up; the orchestrator and pr-decision judge it belongs in this PR."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
