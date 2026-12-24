@@ -338,7 +338,7 @@ const qualifyRoutes = {
     'POST /api/qualification/check': {
         sessionId: 'qs-1', status: 'Qualified',
         qualifiedOffers: [
-            { offeringId: 'off-1', offeringName: 'Fibre 500', price: { amount: 49.95, currency: 'EUR', taxIncluded: true }, priceType: 'customer', eligibility: 'QUALIFIED' },
+            { offeringId: 'off-1', offeringName: 'Fibre 500', price: { amount: 49.95, currency: 'EUR', taxIncluded: true }, priceType: 'generic', eligibility: 'QUALIFIED' },
             { offeringId: 'off-3', offeringName: 'Fibre 1000', price: { amount: 1234.5, currency: 'EUR', taxIncluded: false }, priceType: 'generic', eligibility: 'QUALIFIED' },
         ],
     },
@@ -433,6 +433,9 @@ async function checkQualifyOffers(page, problems) {
     const text = plainSpaces((await page.locator('main').textContent()) ?? '');
     for (const want of ['€49.95', '€1,234.50']) if (!text.includes(want)) problems.push(`offer cards lack ${want}`);
     if (/\bEUR\b/.test(text)) problems.push('offer cards still show a raw currency code');
+    // Signed in (the smoke seeds an Auth0 session): every offer is the standard price, tier pricing comes in the cart.
+    const notes = await page.locator('.offering-card__price-note').allTextContents();
+    if (notes.length !== 2 || !notes.every((n) => n.includes('your tier pricing is applied in the cart'))) problems.push(`offer cards lack the signed-in note 'your tier pricing is applied in the cart': ${JSON.stringify(notes)}`);
 }
 
 // Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is

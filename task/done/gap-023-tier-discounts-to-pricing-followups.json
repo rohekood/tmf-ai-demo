@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from gap-023-tier-discounts-to-pricing review",
+  "description": "Non-blocking findings from the review of PR #635 (https://github.com/rohekood/tmf-ai-demo/pull/635), parent task gap-023-tier-discounts-to-pricing.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/qualification",
+  "depends_on": [
+    "gap-023-tier-discounts-to-pricing"
+  ],
+  "checklist": [
+    {
+      "step": "services/demo-ui/ui/smoke/run.mjs qualifyRoutes fixture still returns priceType 'customer' (removed from the type); change to 'generic' and assert the signed-in note 'your tier pricing is applied in the cart' in checkQualifyOffers",
+      "done": true
+    },
+    {
+      "step": "Stale tier-pricing text in specs: services/demo-ui/docs/ANALYSIS_ORDERING.md (lines 67, 83, 141-144: customer tier lookup and CalculatePrice in qualification), services/qualification/docs/ANALYSIS.md (lines 38, 53 'customer-specific prices') and ARCHITECTURE.md line 130",
+      "done": true
+    },
+    {
+      "step": "Chart (releases/charts/shopping-cart) and code still default CART_PRICING_SOURCE=inline, where the cart now loses tier discounts; make sure gap-023-pricing-cart-inline-removal / gitops pricing rollout flips it before this reaches a cluster (consider a note on that task)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T14:36:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep CART_PRICING_SOURCE=inline as the chart and code default for now; record the flip as explicit checklist items on gap-023-pricing-cart-inline-removal and raise-gitops-pricing-deployment-items instead.",
+      "rationale": "Flipping the default to pricing is unsafe today: the umbrella has pricing.enabled: false, tmf-gitops has no pricing deployment (no tmf_pricing_db, PRICING_DB_URL, q.pricing.* queues, or cmd.cart.price.update binding), and a pricing-mode cart is never priced when Pricing is not running (the chart comment says so). docker-compose already defaults to pricing, so only clusters are exposed. Rejected: flipping now (breaks cart pricing in every cluster) and only a prose note (it would be lost). The inline-removal task already depends on raise-gitops-pricing-deployment-items; the new items make the ordering explicit: set pricingSource=pricing in the cluster values together with pricing.enabled=true, before the inline path is removed."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-tier-discounts-to-pricing-followups",
+    "pr_number": 638,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/638",
+    "pushed_at": "2026-12-24T14:39:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:43:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/638",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Smoke (yarn smoke) passed; qualify-offers screenshot shows both cards with 'Standard price - your tier pricing is applied in the cart'. No ui/src or Go changes, so ui coverage/lint and Go checks not affected. Verified facts: umbrella pricing.enabled false, shopping-cart chart pricingSource inline, tmf-gitops has no pricing deployment. Spec leftovers in services/*/docs and design docs are clean; remaining snapshot/plan docs tracked in -followups. FLAG: worker added checklist items to two other open tasks (gap-023-pricing-cart-inline-removal, raise-gitops-pricing-deployment-items); items are accurate, but cross-task checklist edits by workers are an unresolved owner question (harness-rules-cross-task-checklist-edits), not settled policy."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:49:22Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn smoke (passed) and viewed qualify-offers.png: both cards show 'Standard price - your tier pricing is applied in the cart'. Skimmed full diff: smoke fixture priceType->generic plus note assertion, spec doc text matches the tier-discounts-to-Pricing move, followups task covers remaining snapshot docs. No Go/ui-src changes so coverage unaffected; yarn lint clean. Branch behind main but merge-tree shows no conflicts. Cross-task checklist additions on gap-023-pricing-cart-inline-removal and raise-gitops-pricing-deployment-items are additive, unchecked, accurate, backed by a recorded decision, and carry the flip ordering that would otherwise be lost; acceptable to merge (owner policy question harness-rules-cross-task-checklist-edits remains open)."
+  }
+}

@@ -35,7 +35,7 @@ erDiagram
 *   **Scatter-Gather**: Must query multiple backends in parallel (GIS, Inventory, Catalog) to minimize user wait time.
 *   **TMF Compliance**: Must map internal logic to TMF679 standard attributes.
 *   **Idempotency**: Repeated checks for the same address/offering should yield consistent results (caching strategy).
-*   **Session Persistence**: Must store qualification sessions with customer-specific prices for reuse by Shopping Cart.
+*   **Session Persistence**: Must store qualification sessions with the catalog base prices for reuse by Shopping Cart.
 *   **Price Consistency**: Prices calculated during qualification MUST match prices used in Shopping Cart (legal requirement).
 *   **Session Expiry**: Sessions must have TTL (e.g., 24 hours) to prevent stale pricing.
 
@@ -50,7 +50,7 @@ erDiagram
     5.  **Return Result**: Qualified/Unqualified with reasons.
 
 ### 5.2 Get Qualification Session (NEW)
-*   **Get Session**: Retrieve a qualification session by ID. Used by Shopping Cart to get customer-specific prices.
+*   **Get Session**: Retrieve a qualification session by ID. Used by Shopping Cart to get the qualified base prices (tier discounts are applied by Pricing).
     1.  **Validate Session**: Check if session exists and is not expired.
     2.  **Return Session**: Return qualified offerings with prices.
 

@@ -11,6 +11,10 @@
   ],
   "checklist": [
     {
+      "step": "Before flipping the chart/code default: confirm the tmf-gitops cluster values set the cart's env.pricingSource=pricing and pricing.enabled=true (raise-gitops-pricing-deployment-items done and rolled out); until then carts in a cluster price inline and lose tier discounts (tier discounts moved to Pricing in gap-023-tier-discounts-to-pricing)",
+      "done": false
+    },
+    {
       "step": "Flip the default to pricing (code, chart, compose) and remove CART_PRICING_SOURCE and the inline option",
       "done": false
     },

@@ -25,6 +25,10 @@
       "done": false
     },
     {
+      "step": "Same tmf-gitops task: set the shopping-cart release value env.pricingSource=pricing in the same change that enables pricing, so cluster carts get tier discounts and tax from Pricing (the chart default stays inline until gap-023-pricing-cart-inline-removal)",
+      "done": false
+    },
+    {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
     }
