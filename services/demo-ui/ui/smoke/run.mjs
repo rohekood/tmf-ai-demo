@@ -991,7 +991,7 @@ const scenarios = [
             const before = requests.filter((r) => r.includes('/api/cart/cart-t')).length;
             await page.waitForTimeout(3 * 2000 + 500);
             if (requests.filter((r) => r.includes('/api/cart/cart-t')).length !== before) problems.push('the cart is still polled after the Pricing timeout');
-            await shot('cart-pricing-timeout');
+            await shot('cart-pricing-timeout-state');
             await retry.click();
             await page.waitForTimeout(500);
             if (requests.filter((r) => r.includes('/api/cart/cart-t')).length <= before) problems.push('Retry did not refetch the cart');

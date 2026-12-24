@@ -201,6 +201,25 @@ describe('useCart Pricing poll', () => {
         expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(settled + 1)
     })
 
+    it('gives a later Pricing episode a fresh budget after the cart left Pricing', async () => {
+        vi.useFakeTimers()
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockResolvedValue({ data: pricing })
+        const { wrapper } = createQueryWrapper()
+        const { result } = renderHook(() => api.useCart('c1'), { wrapper })
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_TIMEOUT_MS + 100) })
+        expect(result.current.pricingTimedOut).toBe(true)
+        vi.mocked(apiClient.get).mockResolvedValue({ data: { ...pricing, status: 'Active' } })
+        await act(async () => { await result.current.refetch(); await vi.advanceTimersByTimeAsync(1) })
+        expect(result.current.pricingTimedOut).toBe(false)
+        vi.mocked(apiClient.get).mockResolvedValue({ data: pricing })
+        await act(async () => { await result.current.refetch(); await vi.advanceTimersByTimeAsync(1) })
+        const calls = vi.mocked(apiClient.get).mock.calls.length
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_POLL_INTERVAL_MS * 2 + 100) })
+        expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(calls)
+        expect(result.current.pricingTimedOut).toBe(false)
+    })
+
     it('stops polling when a refetch fails, and does not time out once priced', async () => {
         vi.useFakeTimers()
         vi.mocked(apiClient.get).mockReset()

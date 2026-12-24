@@ -46,6 +46,18 @@
       "recorded_by": "task-worker",
       "decision": "Inline pricing (live default, tax 0 or fields missing): hide the Net and Tax rows and show only the Total; the tax rows appear only when taxAmount > 0 and netAmount is present.",
       "rationale": "Inline sends net = total and tax/rate 0, so a 'Tax EUR 0.00' line adds nothing and could mislead; the total is identical either way. Rejected: always showing 0 (noise, and indistinguishable from a real zero-rate result). While Pricing, amounts (total, line prices) are replaced by a status notice so the unpriced 0 is never shown, and Place Order / Proceed to Checkout are disabled (the checkout handler also refuses a bypassing submit)."
+    },
+    {
+      "timestamp": "2026-12-24T09:38:22Z",
+      "recorded_by": "pr-decision",
+      "decision": "Bound the cart Pricing poll at 30s (CART_PRICING_TIMEOUT_MS) in useCart, and stop polling on any fetch error",
+      "rationale": "Poll is every 2s, so 30s is 15 attempts: long enough for a slow Pricing answer, short enough to tell the user. After it the notice says Pricing is taking longer than expected and offers Retry (refetch and a fresh 30s). A fetch error already shows the page ErrorState, so polling through it was pointless. Rejected: a poll-count limit (drifts if the interval changes) and endless polling."
+    },
+    {
+      "timestamp": "2026-12-24T09:38:22Z",
+      "recorded_by": "pr-decision",
+      "decision": "Removed the legacy cart fallbacks in normalizeCart (flat totalPrice, numeric item price, unitAmount, flat currency); smoke and storybook fixtures use the real shape",
+      "rationale": "cart.go never sets totalPrice and always sends items[].price {amount,currency} (MarshalJSON); nothing else sends the flat shape. Keeping dead fallbacks could silently show 0 or a wrong total."
     }
   ],
   "git": {

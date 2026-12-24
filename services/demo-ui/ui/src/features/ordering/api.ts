@@ -106,14 +106,15 @@ export const useCart = (cartId?: string) => {
     });
     const pricing = query.data?.status === 'Pricing';
     useEffect(() => {
-        if (!pricing) {
-            setGaveUp(false);
-            return;
-        }
-        if (gaveUp) return;
+        if (!pricing || gaveUp) return;
         const timer = setTimeout(() => setGaveUp(true), CART_PRICING_TIMEOUT_MS);
         return () => clearTimeout(timer);
     }, [pricing, gaveUp]);
+    // A cart that leaves Pricing starts the next Pricing episode with a fresh budget.
+    useEffect(() => {
+        if (!pricing) return;
+        return () => setGaveUp(false);
+    }, [pricing]);
     const { refetch } = query;
     const retryPricing = useCallback(() => {
         setGaveUp(false);
