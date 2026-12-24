@@ -1,0 +1,27 @@
+{
+  "title": "Tidy go.mod/go.sum of services/quote and services/product-inventory",
+  "description": "scripts/check-modules-standalone.sh reports 'go.mod/go.sum not tidy' for services/quote and services/product-inventory on origin/main (confirmed by running GOWORK=off go mod tidy on a snapshot of origin/main: go.mod changes, the test-only requires such as testify and testcontainers are missing from the require blocks). Found while adding services/agreement, which was tidied from the start. Fix: run GOWORK=off go mod tidy in both modules and commit the result.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/quote, services/product-inventory",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "GOWORK=off go mod tidy in services/quote and services/product-inventory; scripts/check-modules-standalone.sh passes for both",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; both modules still build and keep 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:31:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Raised as its own task instead of fixing it inside gap-025-agreement-management.",
+      "rationale": "The two modules belong to other tasks' areas (quote, product-inventory are off limits for the agreement PR) and the fix is unrelated to the new service."
+    }
+  ]
+}

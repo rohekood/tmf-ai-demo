@@ -70,15 +70,14 @@
       "recorded_by": "task-worker",
       "decision": "pkg/rabbitmq/topologytest/seams_test.go (recordedSeams) needs the line agreement/cmd/server/main.go, which is a pkg/ edit I did not make.",
       "rationale": "TestEveryServiceConsumerGoesThroughARecordedSeam fails (scripts/coverage-gate.sh go, module pkg) for any new service that constructs a consumer, and the brief forbids editing pkg/ while other tasks are in flight. services/agreement already has the seam (newConsumerFunc) and cmd/server/topology_test.go using topologytest.Recorder, so the one-line addition to recordedSeams is all that is missing."
+    },
+    {
+      "timestamp": "2026-12-24T18:31:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Added agreement/cmd/server/main.go to recordedSeams in pkg/rabbitmq/topologytest/seams_test.go (one line in pkg/).",
+      "rationale": "The orchestrator allowed the edit: the constraint against editing pkg/ was its own, not an owner decision, and in-flight PR #666 touches a different pkg file (definitions_guard_test.go). Without the line the Go coverage gate fails in module pkg."
     }
   ],
   "stage": "implementing",
-  "questions": [
-    {
-      "timestamp": "2026-12-24T18:24:25Z",
-      "raised_by": "task-worker",
-      "question": "May the one-line addition \"agreement/cmd/server/main.go\" be made to recordedSeams in pkg/rabbitmq/topologytest/seams_test.go (pkg/ is a shared area, other tasks are in flight there)? Without it the full Go coverage gate fails in module pkg.",
-      "context": "Everything else of gap-025-agreement-management is done and pushed on the branch (services/agreement at 100% coverage, smoke run saved, follow-up tasks created); no PR is opened yet because the gate would fail on the pkg guard test. After the line is added (here or by a separate task that lands first) the PR can be opened."
-    }
-  ]
+  "questions": []
 }
