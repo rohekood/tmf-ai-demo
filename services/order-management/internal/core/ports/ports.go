@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"tmf/services/order-management/internal/core/domain"
 )
@@ -16,8 +17,9 @@ type Repository interface {
 	// CancelOrder cancels the order with the id and in the same transaction queues the outbox
 	// event built by answer for the result: CancelResultCancelled (it was not cancelled and is
 	// now), CancelResultAlreadyCancelled (nothing changed) or CancelResultNotFound (no such
-	// order). The event is queued in every case and the call is idempotent.
-	CancelOrder(ctx context.Context, orderID string, answer func(result string) domain.OutboxEvent) error
+	// order). The event is queued in every case and the call is idempotent. at is the cancel time
+	// stamped on the order (updated_at), so it agrees with the clock behind the event.
+	CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(result string) domain.OutboxEvent) error
 	// GetOrder returns the order with the id, or domain.ErrNotFound.
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	// ListOrders returns orders newest first.

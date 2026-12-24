@@ -26,15 +26,17 @@ type fakeRepo struct {
 
 	cancelErr    error
 	cancelledIDs []string
+	cancelledAt  []time.Time
 	result       string
 	answers      []domain.OutboxEvent
 }
 
-func (f *fakeRepo) CancelOrder(_ context.Context, id string, answer func(string) domain.OutboxEvent) error {
+func (f *fakeRepo) CancelOrder(_ context.Context, id string, at time.Time, answer func(string) domain.OutboxEvent) error {
 	if f.cancelErr != nil {
 		return f.cancelErr
 	}
 	f.cancelledIDs = append(f.cancelledIDs, id)
+	f.cancelledAt = append(f.cancelledAt, at)
 	f.answers = append(f.answers, answer(f.result))
 	return nil
 }
@@ -121,6 +123,7 @@ func TestCancelOrder_StampsTheAnswerWithItsClock(t *testing.T) {
 	require.NoError(t, uc.CancelOrder(context.Background(), domain.CancelCommand{SagaID: uuid.NewString(), OrderID: uuid.NewString()}))
 
 	assert.Equal(t, at, repo.answers[0].CreatedAt)
+	assert.Equal(t, at, repo.cancelledAt[0], "the order is stamped by the same clock")
 }
 
 func TestGetOrder_NonUUIDIdIsNotFoundWithoutAQuery(t *testing.T) {
