@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-order-completed-event-followups review",
   "description": "Non-blocking findings from the review of PR #684 (gap-025-product-inventory-order-completed-event-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:49:00Z",
@@ -93,16 +92,10 @@
     "pushed_at": "2026-12-24T21:52:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T22:18:50Z",
+    "reviewed_at": "2026-12-24T22:20:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/687",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "ANALYSIS_ORDERING.md still says the qualification/check customerId is 'tracked as a checklist item of gap-010-backend-scope-enforcement'. Under the 2026-12-24 owner rule (harness-rules-cross-task-checklist-edits) the item lives in follow-up task gap-025-product-inventory-order-completed-event-followups-followups-followups (created by the reviewer; the worker's edit to gap-010 was reverted to origin/main). Point the doc at the follow-up task (gap-010 stays named only for the staff CRM routes).",
-        "file": "services/demo-ui/docs/ANALYSIS_ORDERING.md",
-        "line": 716
-      }
-    ],
-    "notes": "Round 2: both round-1 findings fixed. BFF go test 100% statements in every package, gofmt/vet/golangci-lint clean; UI vitest 171 files/1817 tests pass, tsc clean; eslint on src/features/ordering clean (run with the a11y plugin stripped, it is missing from the shared node_modules; the change adds no JSX). Mutation: removing the cartAccessible check in GetCart, and the cartAddable check in RemoveCartItem, each fails TestCartReadAndRemove_AreTheOwners; restored. 422 CART_OF_OTHER_CUSTOMER for another's cart (not 404) judged acceptable: cart ids are random UUIDs, the reply carries no cart data, only someone who already holds the id learns it exists, and the UI needs the distinct code to reset a stale stored cart id; cart add already answers the same. GET of an unknown cart answers 200 null: pre-existing behaviour, unchanged. Only blocker is the cross-task checklist edit: gap-010 reverted and the follow-up task created by the reviewer; the doc reference remains for the worker. No UI lint or UI tests run in CI on PRs (see follow-up item)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3: the round-2 blocker is fixed. ANALYSIS_ORDERING.md:716 now points the qualification/check customerId at the -followups-followups-followups task, and gap-010 is named only for the staff CRM routes. The duplicate PR-workflow item was removed from the follow-up (pointer to ci-quality-gates in its description). Code is unchanged since c10f3148: git diff fe8e9350..HEAD touches only the doc and two task JSON files. Round 2 full run stands: BFF go test 100% statements, lint clean, UI vitest and tsc pass. Against origin/main the PR edits only its own task and the follow-up it creates; no other task file is touched. The branch is behind origin/main (#686, #689, #685) but merge-tree shows no conflicts and main touched no bff or demo-ui paths, so no rebase or re-run was needed. Follow-up: gap-025-product-inventory-order-completed-event-followups-followups-followups."
   }
 }
