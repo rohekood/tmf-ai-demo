@@ -14,6 +14,20 @@ import (
 const (
 	StateAcknowledged = "acknowledged"
 	StateCancelled    = "cancelled"
+	// StateCompleted is set when the checkout saga reports COMPLETED for the order (payment
+	// authorised, inventory reserved, order stored): the order is then fulfilled as far as this
+	// scope goes and evt.order.management.completed is published (a terminal state).
+	StateCompleted = "completed"
+)
+
+// Results of completing an order (the outcome of the saga's COMPLETED status for one order).
+const (
+	// CompleteResultCompleted: the order was acknowledged and is now completed (the event was queued).
+	CompleteResultCompleted = "completed"
+	// CompleteResultAlreadyCompleted: a redelivery, nothing changed and nothing was queued.
+	CompleteResultAlreadyCompleted = "already_completed"
+	// CompleteResultCancelled: the order was cancelled, which is terminal; it is never completed.
+	CompleteResultCancelled = "cancelled"
 )
 
 // Results of cmd.order.management.cancel, as answered in evt.order.management.cancelled
@@ -24,7 +38,7 @@ const (
 	CancelResultNotFound         = "not_found"
 )
 
-// ErrInvalidCommand marks a create command that can never be processed, however often it is
+// ErrInvalidCommand marks a command that can never be processed, however often it is
 // redelivered: the caller dead-letters it instead of retrying.
 var ErrInvalidCommand = errors.New("invalid order command")
 
@@ -63,6 +77,20 @@ type CancelCommand struct {
 func (c CancelCommand) Validate() error {
 	if _, err := uuid.Parse(c.SagaID); err != nil {
 		return fmt.Errorf("%w: sagaId %q is not a UUID", ErrInvalidCommand, c.SagaID)
+	}
+	return nil
+}
+
+// CompleteCommand is the saga's COMPLETED status for an order (evt.order.saga.status.changed).
+type CompleteCommand struct {
+	OrderID string
+}
+
+// Validate rejects a command whose orderId is not a UUID: no order can have it, however often the
+// event is redelivered.
+func (c CompleteCommand) Validate() error {
+	if _, err := uuid.Parse(c.OrderID); err != nil {
+		return fmt.Errorf("%w: orderId %q is not a UUID", ErrInvalidCommand, c.OrderID)
 	}
 	return nil
 }

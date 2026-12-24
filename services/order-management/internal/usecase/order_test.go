@@ -29,6 +29,23 @@ type fakeRepo struct {
 	cancelledAt  []time.Time
 	result       string
 	answers      []domain.OutboxEvent
+
+	completeErr    error
+	completeResult string
+	completedIDs   []string
+	completedAt    []time.Time
+	completed      []domain.OutboxEvent
+	completeOrder  domain.ProductOrder
+}
+
+func (f *fakeRepo) CompleteOrder(_ context.Context, id string, at time.Time, completed func(domain.ProductOrder) domain.OutboxEvent) (string, error) {
+	if f.completeErr != nil {
+		return "", f.completeErr
+	}
+	f.completedIDs = append(f.completedIDs, id)
+	f.completedAt = append(f.completedAt, at)
+	f.completed = append(f.completed, completed(f.completeOrder))
+	return f.completeResult, nil
 }
 
 func (f *fakeRepo) CancelOrder(_ context.Context, id string, at time.Time, answer func(string) domain.OutboxEvent) error {
@@ -190,5 +207,57 @@ func TestCancelOrder_ReturnsRepositoryFailures(t *testing.T) {
 
 	err := NewOrderUseCase(&fakeRepo{cancelErr: boom}).CancelOrder(context.Background(), domain.CancelCommand{SagaID: uuid.NewString(), OrderID: uuid.NewString()})
 
+	assert.ErrorIs(t, err, boom)
+}
+
+func TestCompleteOrder_QueuesTheEventWithCustomerAndItems(t *testing.T) {
+	orderID, sagaID := uuid.NewString(), uuid.NewString()
+	repo := &fakeRepo{completeResult: domain.CompleteResultCompleted, completeOrder: domain.ProductOrder{
+		ID: orderID, SagaID: sagaID, CartID: "cart-1", CustomerID: "cust-1",
+		Cart: []byte(`{"id":"cart-1","items":[{"id":"i1","offeringId":"o1","quantity":2}]}`),
+	}}
+
+	err := NewOrderUseCase(repo).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: orderID})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{orderID}, repo.completedIDs)
+	require.Len(t, repo.completed, 1)
+	evt := repo.completed[0]
+	assert.Equal(t, rabbitmq.EvtOrderManagementCompleted, evt.Topic)
+	assert.Equal(t, domain.OutboxStatusPending, evt.Status)
+	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+orderID+`","cartId":"cart-1","customerId":"cust-1","items":[{"id":"i1","offeringId":"o1","quantity":2}]}`, string(evt.Payload))
+}
+
+func TestCompleteOrder_AnOrderWithoutItemsCompletesWithAnEmptyList(t *testing.T) {
+	for _, cart := range []string{`{}`, `{"items":null}`} {
+		repo := &fakeRepo{completeResult: domain.CompleteResultCompleted, completeOrder: domain.ProductOrder{ID: "o", Cart: []byte(cart)}}
+
+		require.NoError(t, NewOrderUseCase(repo).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: uuid.NewString()}))
+
+		var p struct {
+			Items []any `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(repo.completed[0].Payload, &p))
+		assert.NotNil(t, p.Items, cart)
+		assert.Empty(t, p.Items)
+	}
+}
+
+func TestCompleteOrder_RepeatedOrCancelledOrdersAreNotAnError(t *testing.T) {
+	for _, result := range []string{domain.CompleteResultAlreadyCompleted, domain.CompleteResultCancelled} {
+		repo := &fakeRepo{completeResult: result}
+
+		assert.NoError(t, NewOrderUseCase(repo).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: uuid.NewString()}))
+	}
+}
+
+func TestCompleteOrder_RejectsANonUUIDOrderIdAndReturnsRepositoryFailures(t *testing.T) {
+	repo := &fakeRepo{}
+	err := NewOrderUseCase(repo).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: "nope"})
+	require.ErrorIs(t, err, domain.ErrInvalidCommand)
+	assert.Empty(t, repo.completedIDs)
+
+	boom := errors.New("db down")
+	err = NewOrderUseCase(&fakeRepo{completeErr: boom}).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: uuid.NewString()})
 	assert.ErrorIs(t, err, boom)
 }

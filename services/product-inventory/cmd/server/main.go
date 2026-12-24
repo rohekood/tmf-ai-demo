@@ -15,9 +15,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-inventory/internal/adapter/handler"
 	"tmf/services/product-inventory/internal/adapter/health"
-	"tmf/services/product-inventory/internal/adapter/ordersource"
 	"tmf/services/product-inventory/internal/adapter/repository"
-	"tmf/services/product-inventory/internal/adapter/worker"
 	"tmf/services/product-inventory/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -30,25 +28,11 @@ import (
 // connectionName is the name the broker UI lists the service's connection under.
 const connectionName = "tmf-product-inventory"
 
-// The exchange the service consumes the checkout saga's status events from, and the queue bound
+// The exchange the service consumes Order Management's order-completed events from, and the queue bound
 // to it (provisioned in scripts/rabbitmq/definitions.json).
 const (
 	orderExchange = "ex.domain.order"
 	productQueue  = "q.product.inventory"
-)
-
-// defaultOrderManagementURL is where Order Management is reached unless ORDER_MANAGEMENT_URL says
-// otherwise (its compose and cluster service name).
-const defaultOrderManagementURL = "http://order-management:8080"
-
-// Reconciler settings: how often the pending orders are retried unless RECONCILE_INTERVAL says
-// otherwise, and how many are retried per sweep.
-const (
-	defaultReconcileInterval = time.Minute
-	reconcileBatch           = 100
-	// defaultPendingOrderTTL is how long a pending order is retried unless PENDING_ORDER_TTL says
-	// otherwise; after it the order is logged and dropped.
-	defaultPendingOrderTTL = 7 * 24 * time.Hour
 )
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
@@ -87,26 +71,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
 	}
-	orderURL := getEnv("ORDER_MANAGEMENT_URL")
-	if orderURL == "" {
-		orderURL = defaultOrderManagementURL
-	}
-	reconcileInterval := defaultReconcileInterval
-	if v := getEnv("RECONCILE_INTERVAL"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("RECONCILE_INTERVAL %q must be a positive duration such as 30s", v)
-		}
-		reconcileInterval = d
-	}
-	pendingTTL := defaultPendingOrderTTL
-	if v := getEnv("PENDING_ORDER_TTL"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("PENDING_ORDER_TTL %q must be a positive duration such as 168h", v)
-		}
-		pendingTTL = d
-	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
@@ -141,7 +105,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 4. Layers
 	repo := repository.NewRepository(db)
-	uc := usecase.NewProductUseCase(repo, ordersource.New(orderURL), pendingTTL)
+	uc := usecase.NewProductUseCase(repo)
 	events := handler.NewEventHandler(uc)
 
 	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
@@ -152,9 +116,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", productQueue, err)
 		}
-		if err := c.Subscribe(rabbitmq.EvtOrderSagaStatusChanged, events.HandleSagaStatusChanged); err != nil {
+		if err := c.Subscribe(rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted); err != nil {
 			_ = c.Close()
-			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", productQueue, rabbitmq.EvtOrderSagaStatusChanged, err)
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", productQueue, rabbitmq.EvtOrderManagementCompleted, err)
 		}
 		return func() { _ = c.Close() }, nil
 	}
@@ -181,15 +145,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer probes.Close()
-
-	// The reconciler backfills the products of orders whose event failed (Order Management down).
-	reconciler := worker.NewReconciler(uc, reconcileInterval, reconcileBatch)
-	reconcilerDone := make(chan struct{})
-	go func() {
-		defer close(reconcilerDone)
-		reconciler.Start(ctx)
-	}()
-	defer func() { <-reconcilerDone }()
 
 	slog.Info("Product Inventory Service Started")
 	<-ctx.Done()

@@ -29,6 +29,7 @@ const (
 	EvtInventoryResourceReleased    = "evt.inventory.resource.released"
 	EvtOrderManagementCreated       = "evt.order.management.created"
 	EvtOrderManagementCancelled     = "evt.order.management.cancelled"
+	EvtOrderManagementCompleted     = "evt.order.management.completed"
 	EvtPaymentVoided                = "evt.payment.voided"
 	// EvtQuoteAccepted is published by services/quote (transactional outbox, ex.domain.sales) when
 	// a quote is accepted; docs/interfaces/quote.json.

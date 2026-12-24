@@ -175,10 +175,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			return nil
 		}
 
-		// Both commands share the queue, and so their order (a create before its cancel).
+		// The commands and the saga's status events share the queue, and so their order (a create
+		// before its cancel, and before the COMPLETED status that completes the order).
 		if err := listen(orderExchange, orderQueue,
 			route{rabbitmq.CmdOrderManagementCreate, h.HandleCreate},
-			route{rabbitmq.CmdOrderManagementCancel, h.HandleCancel}); err != nil {
+			route{rabbitmq.CmdOrderManagementCancel, h.HandleCancel},
+			route{rabbitmq.EvtOrderSagaStatusChanged, h.HandleSagaStatusChanged}); err != nil {
 			return nil, err
 		}
 		return stop, nil

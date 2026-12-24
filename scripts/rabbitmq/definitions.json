@@ -1318,6 +1318,14 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.management",
+      "destination_type": "queue",
+      "routing_key": "evt.order.saga.status.changed",
+      "arguments": {}
+    },
+    {
       "source": "q.order.management.dlx",
       "vhost": "/",
       "destination": "q.order.management.dlq",
@@ -1346,7 +1354,7 @@
       "vhost": "/",
       "destination": "q.product.inventory",
       "destination_type": "queue",
-      "routing_key": "evt.order.saga.status.changed",
+      "routing_key": "evt.order.management.completed",
       "arguments": {}
     },
     {

@@ -97,3 +97,31 @@ func TestCancelAnswerMatchesTheDocumentedContract(t *testing.T) {
 	}
 	assert.ElementsMatch(t, documented, keys)
 }
+
+// TestCompletedEventMatchesTheDocumentedContract pins evt.order.management.completed: the keys of
+// docs/interfaces/order-management.json are exactly the keys the service publishes, and the
+// payload decodes into the shape Product Inventory's consumer contract documents.
+func TestCompletedEventMatchesTheDocumentedContract(t *testing.T) {
+	var iface map[string]struct {
+		Payload map[string]string `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "order-management.json"), &iface))
+	var documented []string
+	for k := range iface[rabbitmq.EvtOrderManagementCompleted].Payload {
+		documented = append(documented, k)
+	}
+
+	repo := &fakeRepo{completeResult: domain.CompleteResultCompleted, completeOrder: domain.ProductOrder{
+		ID: uuid.NewString(), SagaID: uuid.NewString(), Cart: []byte(`{"items":[{"offeringId":"o"}]}`),
+	}}
+	require.NoError(t, NewOrderUseCase(repo).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: uuid.NewString()}))
+
+	var published map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(repo.completed[0].Payload, &published))
+	keys := make([]string, 0, len(published))
+	for k := range published {
+		keys = append(keys, k)
+	}
+	assert.ElementsMatch(t, documented, keys)
+	assert.Contains(t, string(repoFile(t, "docs", "interfaces", "product-inventory.json")), rabbitmq.EvtOrderManagementCompleted)
+}

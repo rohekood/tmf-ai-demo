@@ -18,14 +18,20 @@ import (
 )
 
 type fakeUC struct {
-	cmds    []domain.CreateCommand
-	err     error
-	order   domain.ProductOrder
-	orders  []domain.ProductOrder
-	offset  int
-	limit   int
-	listErr error
-	cancels []domain.CancelCommand
+	cmds      []domain.CreateCommand
+	err       error
+	order     domain.ProductOrder
+	orders    []domain.ProductOrder
+	offset    int
+	limit     int
+	listErr   error
+	cancels   []domain.CancelCommand
+	completes []domain.CompleteCommand
+}
+
+func (f *fakeUC) CompleteOrder(_ context.Context, c domain.CompleteCommand) error {
+	f.completes = append(f.completes, c)
+	return f.err
 }
 
 func (f *fakeUC) CancelOrder(_ context.Context, c domain.CancelCommand) error {
@@ -111,6 +117,42 @@ func TestHandleCancel_ErrorClassification(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleCancel(context.Background(), []byte(tc.payload))
+
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestHandleSagaStatusChanged_OnlyCompletedCompletesTheOrder(t *testing.T) {
+	uc := &fakeUC{}
+	h := handler.NewOrderHandler(uc)
+
+	for _, status := range []string{"PENDING", "IN_PROGRESS", "COMPENSATING", "FAILED", "TIMED_OUT"} {
+		require.NoError(t, h.HandleSagaStatusChanged(context.Background(), []byte(`{"status":"`+status+`","orderId":"o1"}`)))
+	}
+	assert.Empty(t, uc.completes)
+
+	require.NoError(t, h.HandleSagaStatusChanged(context.Background(), []byte(`{"sagaId":"s1","status":"COMPLETED","orderId":"o1"}`)))
+	assert.Equal(t, []domain.CompleteCommand{{OrderID: "o1"}}, uc.completes)
+}
+
+func TestHandleSagaStatusChanged_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	cases := []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid orderId", `{"status":"COMPLETED"}`, domain.ErrInvalidCommand, true},
+		{"unknown order", `{"status":"COMPLETED","orderId":"o"}`, domain.ErrNotFound, true},
+		{"transient failure", `{"status":"COMPLETED","orderId":"o"}`, boom, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleSagaStatusChanged(context.Background(), []byte(tc.payload))
 
 			require.Error(t, err)
 			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)

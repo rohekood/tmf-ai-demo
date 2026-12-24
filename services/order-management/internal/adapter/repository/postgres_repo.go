@@ -125,6 +125,43 @@ func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.
 	return nil
 }
 
+func (r *postgresRepo) CompleteOrder(ctx context.Context, orderID string, at time.Time, completed func(domain.ProductOrder) domain.OutboxEvent) (string, error) {
+	result := domain.CompleteResultCompleted
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// The row lock serialises concurrent deliveries of one saga status event, so only one
+		// of them sees the order acknowledged and queues the event.
+		var row OrderTable
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", orderID).Error; err != nil {
+			return err
+		}
+		switch row.State {
+		case domain.StateCompleted:
+			result = domain.CompleteResultAlreadyCompleted
+			return nil
+		case domain.StateCancelled:
+			result = domain.CompleteResultCancelled
+			return nil
+		}
+		if err := tx.Model(&OrderTable{}).Where("id = ?", orderID).
+			Updates(map[string]any{"state": domain.StateCompleted, "updated_at": at.UTC()}).Error; err != nil {
+			return err
+		}
+		row.State = domain.StateCompleted
+		evt := completed(toDomain(row))
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("db complete order failed: %w", err)
+	}
+	return result, nil
+}
+
 func (r *postgresRepo) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {
 	var row OrderTable
 	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error

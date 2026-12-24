@@ -1,0 +1,33 @@
+{
+  "title": "Raise the order-completed event topology and env changes on the tmf-gitops board",
+  "description": "gap-025-product-inventory-order-completed-event changed the RabbitMQ topology and the service environments that tmf-gitops (a separate repository this board must not edit) has to mirror: q.order.management also binds evt.order.saga.status.changed, q.product.inventory binds evt.order.management.completed instead of evt.order.saga.status.changed, and Product Inventory no longer takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL. This task tracks getting those items onto the tmf-gitops board: a PR adding a task there, done through its own pipeline. Order Management and Product Inventory are not deployed to a cluster yet (gap-002-order-management-chart, gap-025-product-inventory-chart), so these items ride along with their deployment items if those land first.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-product-inventory-order-completed-event"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for the RabbitMQ topology (clusters/dev/release/rabbitmq), as in scripts/rabbitmq/definitions.json: binding ex.domain.order -> q.order.management with evt.order.saga.status.changed (next to cmd.order.management.create and .cancel), and binding ex.domain.order -> q.product.inventory with evt.order.management.completed. Rollout order: add both new bindings first, deploy the new Order Management and Product Inventory images, remove the old ex.domain.order -> q.product.inventory evt.order.saga.status.changed binding last (a status event still queued under the old key is acked and dropped by the new consumer)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: remove ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL and PENDING_ORDER_TTL from any Product Inventory environment and any network policy egress from Product Inventory to Order Management (none is needed); Order Management needs no new env",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Cluster-side topology and env changes tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops."
+    }
+  ]
+}

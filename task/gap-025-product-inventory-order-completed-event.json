@@ -1,7 +1,7 @@
 {
   "title": "Product Inventory: consume an order-completed event instead of reading Order Management over REST",
-  "description": "Product Inventory reads the completed order from Order Management (ORDER_MANAGEMENT_URL) because evt.order.saga.status.changed carries neither customer nor items; gap-025-product-inventory-management-followups kept that and added a reconciliation sweep (pending_orders). Once Order Management completes orders itself, it should publish an order-completed event carrying the customer and the items (docs/design/01_architecture_eda.md), so Product Inventory needs no synchronous dependency on it. Deferred because Order Management does not complete orders yet.",
-  "status": "open",
+  "description": "Product Inventory reads the completed order from Order Management (ORDER_MANAGEMENT_URL) because evt.order.saga.status.changed carries neither customer nor items; gap-025-product-inventory-management-followups kept that and added a reconciliation sweep (pending_orders). Once Order Management completes orders itself, it should publish an order-completed event carrying the customer and the items (docs/design/01_architecture_eda.md), so Product Inventory needs no synchronous dependency on it. (Order Management now has the outbox, the pruner and the cancel handler; completing orders is added here.)",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/product-inventory, services/order-management",
   "depends_on": [
@@ -10,21 +10,71 @@
   "checklist": [
     {
       "step": "Order Management completes orders and publishes an order-completed event (customer, items, order id, saga id) with a contract in docs/interfaces/order-management.json; decide and record the event name, exchange and payload",
-      "done": false
+      "done": true
     },
     {
       "step": "Product Inventory consumes it (queue and binding in scripts/rabbitmq/definitions.json, topology test) and creates the products idempotently on (order_id, order_item_id) from the payload",
-      "done": false
+      "done": true
     },
     {
-      "step": "Drop services/product-inventory/internal/adapter/ordersource, ORDER_MANAGEMENT_URL and the pending_orders reconciler (or keep only what the new consumer still needs); update the compose, chart and docs",
-      "done": false
+      "step": "Drop services/product-inventory/internal/adapter/ordersource, ORDER_MANAGEMENT_URL and the pending_orders reconciler (or keep only what the new consumer still needs); update the compose, chart and docs (no product-inventory or order-management chart exists yet: the open chart tasks were updated instead; the pending_orders table is kept this release and dropped by gap-025-product-inventory-drop-pending-orders)",
+      "done": true
     },
     {
       "step": "harness:run-checks passes; services/product-inventory and services/order-management stay at 100% coverage; smoke the order flow end to end",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "How Order Management 'completes' an order today: it does not. It stores the order as acknowledged on cmd.order.management.create and replies evt.order.management.created; POCV alone completes the SAGA (status COMPLETED, evt.order.saga.status.changed) once that reply and the payment authorisation are in. The order row never leaves acknowledged (only cancelled for a timed-out saga). So 'Order Management completes orders' is new here.",
+      "rationale": "Found by reading usecase/order.go, the domain states and POCV's HandleOrderCreated; recorded because the task description assumed otherwise ('Deferred because Order Management does not complete orders yet')."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Management completes an order by consuming POCV's evt.order.saga.status.changed (q.order.management gets a second binding, same consumer) and reacting to status COMPLETED + orderId: in one transaction (row lock) the order becomes state completed (terminal) and evt.order.management.completed is queued in its outbox. Name evt.order.management.completed, exchange ex.domain.order, payload {sagaId, orderId, cartId, customerId, items} (items = the cart's items as stored, [] if none), at-most-one event per order (a redelivery or a cancelled order queues nothing), unknown/non-UUID orderId and non-JSON are dead-lettered.",
+      "rationale": "The saga is the only place that knows payment succeeded, so completing on the created reply or at create time would call an order completed that can still be compensated; having POCV publish the event would make the non-owner of customer/items publish the order's state. Naming follows evt.order.management.created/cancelled. Rejected: a new cmd from POCV (extra contract and POCV change, PR #666 is editing POCV), enriching evt.order.saga.status.changed (changes the contract for BFF/agreement/every consumer)."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Product Inventory consumes evt.order.management.completed from q.product.inventory (binding switched in scripts/rabbitmq/definitions.json, the saga-status binding removed), creating products idempotently on (order_id, order_item_id) from the payload. ordersource, worker/reconciler, ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL, PENDING_ORDER_TTL and the pending_orders repository code are removed. Messages with the old routing key already queued are acked and dropped by the consumer (no handler), accepted for a demo-stage rollout.",
+      "rationale": "With customer and items in the event there is no REST dependency whose outage needs bridging, so the reconciler has nothing to do; a database failure is retried and then dead-lettered like in the other consumers and the DLQ keeps the full event. Rejected: keeping the reconciler 'just in case' (dead code and a second path to the same result)."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "The pending_orders table is not dropped in this task: no migration, the table is left unused. A follow-up task gap-025-product-inventory-drop-pending-orders drops it (with a down migration that recreates it) one release later.",
+      "rationale": "Expand/contract: rolling back to the previous image (which reads and writes pending_orders) must still work, and the down-migration-safe choice is to stop using the table first. A drop-now migration would make a rollback crash-loop on the missing table. Rows already in it are abandoned (they exist only after an Order Management outage that has already exhausted retries)."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "No Helm chart edit: releases/charts has no product-inventory, order-management or agreement chart yet (gap-025-product-inventory-chart, gap-002-order-management-chart are open). Their checklists were amended instead (no ORDER_MANAGEMENT_URL / egress to order-management for product-inventory; the q.product.inventory binding is evt.order.management.completed; q.order.management also binds evt.order.saga.status.changed), and the cluster-side queue/env changes are in the new raise-gitops-order-completed-event-topology-items task.",
+      "rationale": "Nothing to change in a chart that does not exist; keeping the chart tasks accurate prevents them from re-introducing the removed env var and the old binding. Rejected: creating the charts here (out of scope, separate tasks)."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Agreement Management (services/agreement) is left on evt.order.saga.status.changed + the REST read of Order Management and the pending_orders machinery. Whether it should switch to evt.order.management.completed is recorded as a new checklist item on gap-025-agreement-management-followups; with this event the duplicated pending-order machinery may become removable instead of extractable to pkg/.",
+      "rationale": "The task says not to change agreement here. The event carries sagaId, orderId, customerId and items, which is what agreement reads over REST, so switching looks feasible and would remove its ORDER_MANAGEMENT_URL dependency and reconciler; but its agreement terms may need fields the event does not carry, which is for that task to check. Also noted: the saga status event now also reaches Order Management, so nothing about agreement's own binding changes."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the one-line constant EvtOrderManagementCompleted to pkg/rabbitmq/topics.go and no other pkg/ change; no recordedSeams edit was needed.",
+      "rationale": "Services take their routing keys from the shared constants and the order-management consumer seam already is in recordedSeams (the new route reuses its consumer). Defining the key locally in two services would drift. The gap-020 pkg work (health, consumer progress) is untouched; a one-line addition to the const block merges trivially."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "PR #666 (quote accepted order handover) was read: it touches pocv, docs/interfaces/quote.json+saga.json, definitions.json and pkg/rabbitmq/definitions_guard_test.go, not order-management. Overlap here is only scripts/rabbitmq/definitions.json (different bindings, textual merge) and docs/interfaces/saga.json is not edited by this task.",
+      "rationale": "Collision check requested by the task; the only possible conflict is adjacent hunks in definitions.json, which whichever PR merges second rebases."
+    }
+  ],
+  "stage": "implementing"
 }
