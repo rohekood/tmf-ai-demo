@@ -713,10 +713,10 @@ Response 202:
   `422 CART_OF_OTHER_CUSTOMER` and is neither revealed nor changed; a caller with no customer yet
   owns nothing; 401 without a verified email). Cost: the party and customer lookups per call (the
   removal also reads the cart first).
-  Not yet fixed, tracked as a checklist item of `gap-010-backend-scope-enforcement`: the public
+  Not yet fixed, tracked in `gap-025-product-inventory-order-completed-event-followups-followups-followups`: the public
   `POST /api/qualification/check` forwards a body `customerId` to Qualification (it only stores it on
-  the session) instead of deriving it from the token, and the staff CRM routes
-  `/api/customers/{id}...` and `/api/parties/{id}...` (role/scope enforcement, the same task).
+  the session) instead of deriving it from the token, and, tracked in `gap-010-backend-scope-enforcement`, the staff CRM routes
+  `/api/customers/{id}...` and `/api/parties/{id}...` (role/scope enforcement).
 - The **credit pre-check** is switched by the BFF setting `CREDIT_PRECHECK_ENABLED` (default `false`;
   chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`). Off, there is no
   customer or credit RPC (the cart read above still happens). The rest of this bullet

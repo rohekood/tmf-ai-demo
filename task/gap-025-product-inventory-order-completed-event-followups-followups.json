@@ -26,10 +26,10 @@
     },
     {
       "step": "Review fix (round 2): in services/demo-ui/docs/ANALYSIS_ORDERING.md (about line 716) replace the reference to a checklist item of gap-010-backend-scope-enforcement for POST /api/qualification/check with a reference to gap-025-product-inventory-order-completed-event-followups-followups-followups (gap-010 stays named only for the staff CRM routes, its own scope)",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:49:00Z",

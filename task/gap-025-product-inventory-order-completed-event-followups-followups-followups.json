@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-order-completed-event-followups-followups review",
-  "description": "Non-blocking findings and tracked items from the review of PR #687 (gap-025-product-inventory-order-completed-event-followups-followups). Parent task: gap-025-product-inventory-order-completed-event-followups-followups. The qualification item relates to gap-010-backend-scope-enforcement (role/scope enforcement) but lives here by the owner rule: never edit another task's checklist.",
+  "description": "Non-blocking findings and tracked items from the review of PR #687 (gap-025-product-inventory-order-completed-event-followups-followups). Parent task: gap-025-product-inventory-order-completed-event-followups-followups. The qualification item relates to gap-010-backend-scope-enforcement (role/scope enforcement) but lives here by the owner rule: never edit another task's checklist. Note: running UI lint, tsc and vitest on pull requests is already tracked by ci-quality-gates (UI item), so it is not duplicated here.",
   "status": "open",
   "milestone": "M4",
   "area": "services/demo-ui/bff",
@@ -10,10 +10,6 @@
   "checklist": [
     {
       "step": "POST /api/qualification/check (public, optional auth) forwards a client-chosen body customerId to Qualification: derive it from the verified token when one is present (resolveCallerCustomerID) and drop the body value (anonymous callers send none); failing-first BFF tests, 100% coverage. Related: gap-010-backend-scope-enforcement (staff CRM role/scope work; coordinate, do not edit its checklist). Raised by PR #687 review",
-      "done": false
-    },
-    {
-      "step": "No CI job runs the demo-ui lint, type check or vitest on pull requests (demo-ui-ci.yml only builds images on push to main/feature branches, and the only PR checks are CodeQL); the ui-lint and ui coverage gates in .claude/harness.json are enforced only by reviewers locally. Add a PR workflow (a human-merge path: .github/workflows/) running yarn lint, tsc and vitest for services/demo-ui/ui",
       "done": false
     }
   ]
