@@ -27,6 +27,14 @@
     {
       "step": "Automated compose-level test of BFF checkout through credit-check (approved, referred, declined, no credit-check); tests/e2e publishes the checkout command directly and bypasses the pre-check (done as a BFF-level broker integration test, see decisions)",
       "done": true
+    },
+    {
+      "step": "pocv saga_lifecycle.go: trim the cart snapshot's totalPriceCurrency (strings.TrimSpace) before the empty check so an already-published blank-padded '   ' falls back to the default EUR instead of becoming the billing currency; failing-first test; pocv keeps 100% coverage",
+      "done": false
+    },
+    {
+      "step": "quote ParsePricedCart (services/quote/internal/core/domain/quote.go): trim totalPriceCurrency too, with a test; quote keeps 100% coverage",
+      "done": false
     }
   ],
   "decisions": [
@@ -73,7 +81,7 @@
       "rationale": "Root cause fix at the one mapper every reader goes through. Downstream findings: services/quote ParsePricedCart takes totalPriceCurrency verbatim, but quote only handles priced carts, whose currency is set (EUR), so the padded value never reaches its quotes in practice. services/pocv saga_lifecycle.go only defaults to EUR when the currency is '', so a padded '   ' in an already-published cart snapshot would be sent to billing as the payment currency for an unpriced cart (a zero or unusable total is not charged, but a '   ' currency is not guarded). Not fixed here (outside shopping-cart): new task gap-025-pocv-currency-trim-guard."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-credit-check-checkout-precheck-followups",
     "pr_number": 660,
@@ -81,21 +89,21 @@
     "pushed_at": "2026-12-24T17:25:59Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T17:32:39Z",
+    "reviewed_at": "2026-12-24T17:40:49Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/660",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Wrong copy: TENURE_12M and TENURE_24M are positive tenure bonuses (account at least 12/24 months old, added to the score; see services/credit-check/internal/core/domain/credit.go Assess), but REASON_COPY says 'your account is less than 12/24 months old'. The referred screenshot shows 'Your account is less than 12 months old' for a customer who is at least 12 months old; a declined customer with 24+ months would be told the opposite of the truth. Do not list tenure (and EXEMPT_CUSTOMER, which never refuses) as a cause: filter them out of the displayed reasons in creditRefusalCopy (or word them as in-favour facts), and add tests that a refusal with TENURE_24M plus PRIOR_DEFAULTS shows only the defaults line.",
-        "file": "services/demo-ui/ui/src/features/ordering/creditRefusal.ts",
-        "line": 12
+        "summary": "Both round-1 findings are fixed and verified (tenure/exempt codes filtered with tests; shopping-cart DAO trims CHAR(3) currencies on read with a failing-first test). Remaining blocking item: published cart snapshots carry '   ' and pocv only defaults to EUR when the value is '', so a padded value becomes the payment currency sent to billing. Add strings.TrimSpace before the empty check, with a failing-first test (small, same bug class; folded into this task rather than a separate task).",
+        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
+        "line": 241
       },
       {
-        "summary": "Root cause of the blank-padded currency is in shopping-cart: total_price_currency is CHAR(3) and an unpriced cart stores '' which Postgres pads to '   '; the DAO returns it untouched, so every cart reader gets it. Require the one-line fix here: strings.TrimSpace(t.TotalPriceCurrency) in the DAO-to-domain mapper, with a test that fails first (shopping-cart coverage stays 100%). Keep the BFF trim as a guard.",
-        "file": "services/shopping-cart/internal/adapter/repository/dao.go",
-        "line": 99
+        "summary": "Hardening: trim totalPriceCurrency in quote ParsePricedCart too, with a test.",
+        "file": "services/quote/internal/core/domain/quote.go",
+        "line": 80
       }
     ],
-    "notes": "Verified: BFF module tests 100% coverage, ui tests (1786) pass, wire contract (exchange ex.domain.sales, key cmd.credit.check.assess, request/response fields, error envelope) matches services/credit-check rpc_handler.go; the broker test's cart stub returns EUR so the padded path is covered only by the unit test. All 7 reason codes have copy but two are wrong (above). Screenshots viewed: declined, referred, other (toast). The three split tasks are well-formed with options and a recommendation each."
+    "notes": "Verified: creditRefusal filters TENURE_12M/24M and EXEMPT_CUSTOMER; when all reasons are filtered the notice still shows title and body with no Why list (tested, sensible). Screenshots referred/declined re-shot and correct. shopping-cart DAO change is read-only (write path toDaoCart unchanged, stored values unchanged); events now carry trimmed currency, which is the desired format. shopping-cart, BFF http, demo-ui ui tests 100% coverage; vet, lint, gofmt clean. Task gap-025-pocv-currency-trim-guard removed and its work moved into this task."
   }
 }
