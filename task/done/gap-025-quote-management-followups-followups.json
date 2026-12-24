@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-quote-management-followups review",
   "description": "Item (4) of gap-025-quote-management-followups (PR #658, services/quote/docs/ARCHITECTURE.md s.5) was not done there and had no task: other TMF648 states and authentication of the quote API. Tracked here so it does not stay only in the task description. Scope (2026-12-24): authentication moved to gap-025-quote-api-authentication; outbox pruning added here (pr-decision on PR #658 noted PUBLISHED rows are never pruned).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/quote",
   "depends_on": [
@@ -56,11 +56,17 @@
       "rationale": "The task forbids editing services/order-management; no existing open order-management task covers service code (gap-002-order-management-chart is the chart, -ci the workflow), so a new task depending on gap-002-order-management-step is the right place."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-quote-management-followups-followups",
     "pr_number": 662,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/662",
     "pushed_at": "2026-12-24T17:53:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T17:55:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/662",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "go test -cover ./... in services/quote: 100% in every package; vet and golangci-lint clean. Transitions are guarded in SQL (UPDATE ... WHERE state='approved' in MarkAccepted and MarkClosed) and the use case reloads and compares, so concurrent PATCHes with different targets give one winner and a 409 invalidTransition for the loser. Outbox pruning by created_at is acceptable: only PUBLISHED rows are deleted, so an outage backlog is safe; the worst case is a late-published old row losing its replay window, documented in ARCHITECTURE.md s.6. quote.json matches the handlers. New tasks well formed. Merges cleanly with main."
   }
 }
