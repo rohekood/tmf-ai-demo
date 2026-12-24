@@ -267,3 +267,23 @@ func (r *postgresCartRepo) GetPrice(ctx context.Context, offeringID string) (*do
 	}
 	return toDomainPrice(&dao), nil
 }
+
+// eventStore writes outbox events on their own, for facts that are no cart write.
+type eventStore struct {
+	db *gorm.DB
+}
+
+// NewEventStore returns the outbox-only writer.
+func NewEventStore(db *gorm.DB) ports.EventStore {
+	return &eventStore{db: db}
+}
+
+// SaveEvents stores the events as PENDING outbox rows, with the headers (acting user, correlation
+// id) of ctx, so the relay publishes them as the user's events.
+func (s *eventStore) SaveEvents(ctx context.Context, events []domain.OutboxEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+	rows := toDAOOutbox(events, outboxHeaders(ctx))
+	return s.db.WithContext(ctx).Create(&rows).Error
+}

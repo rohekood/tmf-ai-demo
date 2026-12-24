@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-026-interface-contract-drift-followups review",
   "description": "Non-blocking findings from the review of PR #614 (task gap-026-interface-contract-drift-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "depends_on": [
@@ -9,8 +9,24 @@
   ],
   "checklist": [
     {
-      "step": "Decide whether a user-visible signal is needed when shopping-cart AddItem fails (ErrPriceNotSynced after retries, expired qualification session): the BFF answers 202 and the item silently never appears, and no evt.cart.* failure event exists (only session.updated and session.priced). Options: a cart item-add-failed event relayed by the BFF and shown in the UI, or accept and document",
-      "done": false
+      "step": "Shopping Cart publishes evt.cart.item.add_failed (cartId, offeringId, quantity, reason, message) through its outbox when a cmd.cart.item.add is dead-lettered (price not synced after retries, session expired, offering not qualified/eligible, other), carrying the command's X-User-ID; tests at 100% coverage (pkg consumer dead-letter hook, usecase, handler hook, repository SaveEvents)",
+      "done": true
+    },
+    {
+      "step": "BFF relays it on /ws/events to that user only: EventBindings + scripts/rabbitmq/definitions.json binding on q.bff.events, definitions guard test, broker chain test (user receives, other user and a user-less event do not); the existing X-User-ID hub scoping is confirmed sufficient",
+      "done": true
+    },
+    {
+      "step": "UI shows a toast saying why the item was not added and refetches the cart (CartAddFailureNotifier, addFailure, useEventsWebSocket onEvent) with tests at 100% coverage",
+      "done": true
+    },
+    {
+      "step": "Docs updated: docs/interfaces/shopping-cart.json, shopping-cart ARCHITECTURE, docs/design/01, ANALYSIS_ORDERING, docs/ARCHITECTURE, KUBERNETES, bff chart comment",
+      "done": true
+    },
+    {
+      "step": "Smoke: forced add failure reaches the user's browser as a toast and not another user's ws client (browser and ws clients, dev-auth compose stack)",
+      "done": true
     }
   ],
   "questions": [
@@ -40,5 +56,32 @@
     "confirmed_at": "2026-12-24T15:51:40Z",
     "verdict": "merge",
     "notes": "Task-JSON-only PR; task stays open on owner question by design. Verified question claims in code and docs: ports.ErrPriceNotSynced (manage_items.go:204), pkg/rabbitmq/consumer.go DefaultMaxRetries=3, backoff 500ms doubling (0.5/1/2s = 3.5s), serial consumer, ARCHITECTURE.md cmd.cart.item.add row; no add_failed event exists in docs or services. Board JSON parses; question entry shape ok. Branch contains origin/main 9d07df6b, diff is this one file. Coverage/checks/smoke n/a."
-  }
+  },
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T23:34:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Trigger the event from a new pkg/rabbitmq consumer option WithDeadLetterHook, called just before the nack, instead of from the handler.",
+      "rationale": "Only the consumer knows a transient error exhausted its retries; a handler cannot tell the last attempt. Rejected: publishing on every failed attempt (duplicate toasts for retries that later succeed) and counting attempts in the handler (not visible there)."
+    },
+    {
+      "timestamp": "2026-12-24T23:34:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The event is written to the shopping-cart outbox through a new EventStore (SaveEvents) with the command's user headers, not published directly.",
+      "rationale": "Same at-least-once relay and header allow-list (user, X-User-ID, X-Correlation-ID) as every other cart event; Save needs a cart row so a cart-less writer was added. Rejected: direct publish (lost on broker blip) and changing CartRepository (churn in every mock)."
+    },
+    {
+      "timestamp": "2026-12-24T23:34:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Scoping: /ws/events already routes only by the trusted X-User-ID/user header (hub.routingIDs); an event without it reaches nobody. No leak found, nothing to fix; the broker test now pins it for this event.",
+      "rationale": "Checked hub.go routingIDs and the fan-out consumer; the BFF sets the header from the verified token. The payload has an eventType field because the socket carries no routing key."
+    },
+    {
+      "timestamp": "2026-12-24T23:34:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Bind q.bff.events and EventBindings to ex.domain.commerce with exactly evt.cart.item.add_failed (not evt.cart.#).",
+      "rationale": "Other cart events carry no user routing value to the browser and would be wasted deliveries; matches the narrow bindings of the saga and qualification events. UI toasts by reason code with the event message as fallback; a single app-wide notifier in main.tsx (not Layout, to keep Layout tests and anonymous pages untouched)."
+    }
+  ]
 }

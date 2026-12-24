@@ -7,6 +7,7 @@ const (
 	QueryCartGet                   = "query.cart.get"
 	EvtCartSessionUpdated          = "evt.cart.session.updated"
 	EvtCartSessionPriced           = "evt.cart.session.priced"
+	EvtCartItemAddFailed           = "evt.cart.item.add_failed"
 	CmdCartPriceUpdate             = "cmd.cart.price.update"
 	CmdInventoryResourceReserve    = "cmd.inventory.resource.reserve"
 	CmdPaymentTransactionAuthorize = "cmd.payment.transaction.authorize"

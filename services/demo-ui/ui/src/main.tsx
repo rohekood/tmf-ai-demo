@@ -8,6 +8,7 @@ import { AuthTokenSync } from './components/auth/AuthTokenSync'
 import { NotificationProvider } from './design-system/components/common/ToastProvider'
 import { ConfirmProvider } from './components/dialogs/ConfirmProvider'
 import { AuthProvider } from './auth/client'
+import { CartAddFailureNotifier } from './features/ordering/CartAddFailureNotifier'
 import './index.css'
 
 // Create a client with default options
@@ -33,6 +34,7 @@ createRoot(document.getElementById('root')!).render(
       <NotificationProvider>
         <ConfirmProvider>
           <QueryClientProvider client={queryClient}>
+            <CartAddFailureNotifier />
             <RouterProvider router={router} />
           </QueryClientProvider>
         </ConfirmProvider>
