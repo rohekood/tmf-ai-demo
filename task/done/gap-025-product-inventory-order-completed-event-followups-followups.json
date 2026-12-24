@@ -97,5 +97,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3: the round-2 blocker is fixed. ANALYSIS_ORDERING.md:716 now points the qualification/check customerId at the -followups-followups-followups task, and gap-010 is named only for the staff CRM routes. The duplicate PR-workflow item was removed from the follow-up (pointer to ci-quality-gates in its description). Code is unchanged since c10f3148: git diff fe8e9350..HEAD touches only the doc and two task JSON files. Round 2 full run stands: BFF go test 100% statements, lint clean, UI vitest and tsc pass. Against origin/main the PR edits only its own task and the follow-up it creates; no other task file is touched. The branch is behind origin/main (#686, #689, #685) but merge-tree shows no conflicts and main touched no bff or demo-ui paths, so no rebase or re-run was needed. Follow-up: gap-025-product-inventory-order-completed-event-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T22:26:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran BFF go test -count=1 -cover ./... (all packages 100%), gofmt, go vet, golangci-lint (0 issues), UI ordering vitest (268 pass) and tsc, board validator (clean). Branch behind origin/main but merge-tree conflict-free and main touched no bff/demo-ui paths. Read the diff as an attacker: caller customer comes only from the verified token; checkout and cart add refuse a different body customerId (403) and another customer's cart (422); GET cart and DELETE item are owner-checked (a caller with no customer owns nothing); cart ids are UUID-validated; no cart price-update route and no cart data on /ws/events. Residual, accepted by design: anonymous carts are claimable by UUID holders, and a sub-RPC read-then-publish window in checkout (cart already requires the caller's customer, and cart add is owner-guarded). qualification/check customerId is tracked in the -followups-followups-followups task."
   }
 }
