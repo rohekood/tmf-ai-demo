@@ -95,5 +95,10 @@
       }
     ],
     "notes": "Re-review after rework round 1. Term id renamed minimum-term -> validity in StandardTerms; no other place lists term ids (grep clean; follow-up item already removed). Shared files read in full and merged cleanly with main: docker-compose.yml agreement service (port 127.0.0.1:8087, env DB_URL/RABBITMQ_URL/ORDER_MANAGEMENT_URL/AGREEMENT_VALIDITY, depends_on postgres/rabbitmq healthy + order-management started; no per-service healthcheck, same as sibling services), db-init.sql, go.work, seams_test.go, definitions.json (q.agreement with dlx, dlq, binding ex.domain.order evt.order.saga.status.changed, matches topology_test.go). docker compose config valid. services/agreement all packages 100% coverage; pkg topologytest ok; vet, golangci-lint, gofmt clean; check-modules-standalone passes for agreement (quote and product-inventory tidy failures pre-exist). check-rabbitmq-gitops-sync reports gitops gaps (incl. agreement) tracked by raise-gitops-agreement-deployment-items. Smoke from first pass unchanged by the one-constant rename."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:04:25Z",
+    "verdict": "merge",
+    "notes": "Round 2 confirmation. Rename verified: StandardTerms ids are standard-terms and validity, no minimum-term left in the tree. Read the full diff including all service code (domain, usecase, REST and event handlers, ordersource, repository, reconciler, main, Dockerfile, compose, db-init, go.work, definitions.json). Re-ran services/agreement tests: every package 100% coverage; pkg/rabbitmq/topologytest ok; go vet and golangci-lint clean; docker compose config valid; board validator clean; branch up to date with origin/main and merges without conflict. Only nit: a stale 'per order item' wording in a handler comment (non-blocking)."
   }
 }
