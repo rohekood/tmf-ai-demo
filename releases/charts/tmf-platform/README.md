@@ -12,6 +12,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - mock-inventory (disabled by default)
 - party-management
 - pocv
+- pricing (disabled by default)
 - product-catalog-management
 - qualification
 - shopping-cart
@@ -38,6 +39,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `mock-inventory`
 - `party-management`
 - `pocv`
+- `pricing`
 - `product-catalog-management`
 - `qualification`
 - `shopping-cart`

@@ -17,6 +17,10 @@ party-management:
   enabled: true
 pocv:
   enabled: true
+# Pricing needs its own database, the PRICING_DB_URL secret key and the q.pricing.* queue
+# bindings (tmf-gitops) before it can run: enable it in the environment that provides them.
+pricing:
+  enabled: false
 product-catalog-management:
   enabled: true
 qualification:

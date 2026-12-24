@@ -36,7 +36,8 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 		return err
 	}
 	if cart == nil {
-		return fmt.Errorf("cart not found: %s", cmd.CartID)
+		// The cart can never appear for this command: dead-letter it instead of retrying.
+		return rabbitmq.Permanent(fmt.Errorf("%w: %s", ports.ErrCartNotFound, cmd.CartID))
 	}
 
 	// 2. Optimistic Locking Check

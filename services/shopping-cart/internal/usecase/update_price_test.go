@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
 	"tmf/services/shopping-cart/internal/core/ports"
 	"tmf/services/shopping-cart/internal/usecase"
@@ -85,8 +86,9 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 
 		err := uc.UpdatePrice(ctx, cmd)
 
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "cart not found")
+		assert.ErrorIs(t, err, ports.ErrCartNotFound)
+		assert.True(t, rabbitmq.IsPermanent(err), "a cart that does not exist never appears: dead-letter, do not retry")
+		assert.Contains(t, err.Error(), "cart not found: cart-1")
 	})
 
 	t.Run("Should propagate repo get error", func(t *testing.T) {

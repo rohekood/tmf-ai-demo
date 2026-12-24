@@ -1,7 +1,7 @@
 dependencies:
 - name: bff
   repository: file://../bff
-  version: 0.4.0
+  version: 0.5.0
 - name: customer-management
   repository: file://../customer-management
   version: 0.2.0
@@ -23,6 +23,9 @@ dependencies:
 - name: pocv
   repository: file://../pocv
   version: 0.2.0
+- name: pricing
+  repository: file://../pricing
+  version: 0.2.0
 - name: product-catalog-management
   repository: file://../product-catalog-management
   version: 0.2.0
@@ -32,5 +35,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.2.0
-digest: sha256:aa1284d67f4cb39caac7135fb810bff22ccc9470007a971fcbe80bd4425abb8b
-generated: "2026-12-23T01:12:31.424529145Z"
+digest: sha256:4808a952c7a383b99f1aa8e25f0b9b1ce7a0d62be7c6294583dc29739acf9780
+generated: "2026-12-23T23:39:03.671166153Z"

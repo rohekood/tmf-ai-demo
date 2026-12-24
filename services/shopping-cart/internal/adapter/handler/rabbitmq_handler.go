@@ -84,11 +84,44 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 	return err
 }
 
-// HandleUpdatePrice (Deprecated/Internal)
+// priceUpdateMessage is the cmd.cart.price.update payload the Pricing service sends
+// (docs/design/03_cart_pricing_flow.md s.3.3). Discounts, which Pricing lists to explain a unit
+// price, are not read: the cart stores the resulting unit price.
+type priceUpdateMessage struct {
+	CartID     string `json:"cartId"`
+	ForVersion int    `json:"forVersion"`
+	ItemPrices []struct {
+		ItemID    string  `json:"itemId"`
+		UnitPrice float64 `json:"unitPrice"`
+		Currency  string  `json:"currency"`
+	} `json:"itemPrices"`
+	TotalPrice struct {
+		Amount   float64 `json:"amount"`
+		Currency string  `json:"currency"`
+	} `json:"totalPrice"`
+}
+
+// HandleUpdatePrice handles cmd.cart.price.update, the Pricing service's answer to
+// evt.cart.session.updated. It carries the cart version it priced (forVersion): the use case
+// drops an answer for a version the cart has moved past, because a newer
+// evt.cart.session.updated, and so a newer price, is already on its way. A payload that can
+// never be processed is dead-lettered (rabbitmq.Permanent) instead of retried.
 func (h *CartHandler) HandleUpdatePrice(ctx context.Context, payload []byte) error {
-	var cmd ports.UpdateCartPriceCommand
-	if err := json.Unmarshal(payload, &cmd); err != nil {
-		return err
+	var msg priceUpdateMessage
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	if msg.CartID == "" {
+		return rabbitmq.Permanent(errors.New("price update command needs cartId"))
+	}
+	cmd := ports.UpdateCartPriceCommand{
+		CartID:     msg.CartID,
+		ForVersion: msg.ForVersion,
+		Total:      msg.TotalPrice.Amount,
+		Currency:   msg.TotalPrice.Currency,
+	}
+	for _, p := range msg.ItemPrices {
+		cmd.Items = append(cmd.Items, ports.ItemPriceDTO{ItemID: p.ItemID, UnitAmount: p.UnitPrice, Currency: p.Currency})
 	}
 	return h.priceUC.UpdatePrice(ctx, cmd)
 }
