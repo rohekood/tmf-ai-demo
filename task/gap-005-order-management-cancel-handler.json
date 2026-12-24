@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:32:15Z",
@@ -62,5 +62,11 @@
       "decision": "Test8 purges q.order.management at its start and starts the real service only after the saga TIMED_OUT, instead of keeping a stand-in or running the service for the whole test.",
       "rationale": "The test needs an order that arrives late; the queue holds the create while the service is down, so the real service produces the late order itself. Earlier tests leave creates in the queue (service is stopped after Test1), which would otherwise be processed and create unrelated late orders; the purge is localized to Test8."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-order-management-cancel-handler",
+    "pr_number": 637,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/637",
+    "pushed_at": "2026-12-24T14:34:50Z"
+  }
 }
