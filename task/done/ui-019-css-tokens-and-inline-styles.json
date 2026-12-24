@@ -1,0 +1,100 @@
+{
+  "title": "Replace hard-coded colours and inline styles with design tokens",
+  "description": "Outside index.css there are 171 hard-coded hex colours in non-test css/tsx and 50 inline `style={{` in non-test tsx (greps over src, 2026-12-21; UI_ANALYSIS section E counted 212 and 59 before later refactors), the largest being PartyDetailPage.css, Sidebar.css, PartyListPage.css, CategoryPicker.css and CategoryListPage.css. #64748b is handled by ui-006; this task takes the rest. Single dark theme only (no prefers-color-scheme) is accepted unless decided otherwise.\n\nSource: docs/analysis/UI_ISSUES.md (UI-019). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/**/*.css, services/demo-ui/ui/src/features/**/*.tsx (inline styles), services/demo-ui/ui/src/components/**/*.css",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-006-contrast-tokens",
+    "ui-component-lazy-route"
+  ],
+  "checklist": [
+    {
+      "step": "Every remaining hex value maps to an existing token or a new token in index.css (listed in decisions); duplicates collapsed",
+      "done": true
+    },
+    {
+      "step": "Inline styles replaced by classes except genuinely dynamic values (width, transform); a lint/script check (extend scripts/check-dead-classes.mjs or a stylelint rule) fails new hard-coded hex outside index.css",
+      "done": true
+    },
+    {
+      "step": "Screenshots of the parties, customers, catalog and cart pages before/after show no visual change",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-24T00:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No split: the whole task is done in one PR (all 21 css/tsx files with hex, all 50 inline styles bar 3 dynamic ones). Re-measured on main 90c06a08: 103 hex occurrences in 21 non-test css/tsx files (not 171) and 50 inline style objects.",
+      "rationale": "The work is mechanical and uniform, and the ALLOWLIST in scripts/check-hardcoded-colours.mjs is therefore empty from the start; a split would only have left a temporary allow-list to shrink."
+    },
+    {
+      "timestamp": "2026-12-24T00:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "New tokens in index.css (existing ones reused wherever a hex equalled one): --text-strong #f8fafc, --text-soft #e2e8f0, --text-secondary #cbd5e1, --surface-4 #334155, --neutral-solid #475569, --primary-text-soft #c7d2fe, --accent-blue #3b82f6, --accent-purple #a855f7, --accent-pink #ec4899, --accent-grad-2 (the 2-stop brand gradient), --success-text #6ee7b7, --on-success #04130d, --danger-icon #ef4444, --info-text #7dd3fc, --info-text-soft #bae6fd, --caution #eab308, --on-solid #ffffff, --ink #111111, --error-on-light #b00020.",
+      "rationale": "Existing tokens absorbed: #94a3b8 -> --text-muted, #818cf8 -> --primary-text, #a5b4fc -> --primary-text-hover, #10b981 -> --success, #6366f1 -> --primary, #1e293b -> --surface-2, #0f172a -> --bg-app-2, #f1f5f9 -> --text, the 3-stop gradient -> --accent-grad; #fff and #ffffff collapsed into one --on-solid. #f8fafc was NOT merged into --text (#f1f5f9): that would be a visible colour change, and the task is no visual change. The remaining index.css-only literals (#0ea271, #be123c hover fills, #a7f3d0/#fde68a/#fcd34d/#fda4af tints) stay in index.css, where hex is allowed."
+    },
+    {
+      "timestamp": "2026-12-24T00:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Inline styles replaced by classes: static ones became semantic or small utility classes (mb-3, text-center, fw-600, form-field--*, form-grid--price|characteristic|account|consent, btn--self-start, btn--danger-text, alert--stacked, fieldset-reset, picker-*--spaced|scroll|row, ...) and the dev-login dialog got src/auth/LocalAuthProvider.css. Kept inline, being dynamic: CategoryListPage paddingLeft (level * 24 + 16) and the two header.getSize() column widths (DataTable, PartySelector).",
+      "rationale": "Rules that previously relied on inline specificity use compound selectors (.btn.btn--danger-text with a :hover:not(:disabled) twin, div.form-grid.form-grid--x) so they still beat .btn-link:hover and the responsive .form-grid rules regardless of stylesheet order across lazy chunks. Rejected: !important, and putting everything in one new utility sheet (loses locality)."
+    },
+    {
+      "timestamp": "2026-12-24T00:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard: new scripts/check-hardcoded-colours.mjs, chained after check-dead-classes.mjs in `yarn lint:classes`. It fails on a #rgb/#rgba/#rrggbb/#rrggbbaa literal in any non-test, non-stories .css/.ts/.tsx under src except index.css; ALLOWLIST is empty. Proven by planting a hex in PartyListPage.css and a .ts file: exit 1 with both reported; plants removed.",
+      "rationale": "A separate small script rather than extending check-dead-classes.mjs, which is about class strings in tsx and has a different scan; one yarn script runs both. Rejected stylelint: a new dependency for one rule."
+    },
+    {
+      "timestamp": "2026-12-24T00:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "index.contrast.test.ts adapted, not weakened: the dev-login BACKGROUND_OF key moved from the .tsx inline #b00020 to auth/LocalAuthProvider.css|.dev-login__error; a lone var(--token) background that resolves to a gradient (--accent-grad, --accent-grad-2) counts as a gradient (with a test line); the assertion that some .tsx inline colour exists was dropped because none remain (the inline scan itself stays, to catch new ones).",
+      "rationale": "Every text colour is still measured against the same surfaces at 4.5:1 (icons 3:1); no threshold changed."
+    },
+    {
+      "timestamp": "2026-12-24T00:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Visual check: smoke screenshots (141) from main 90c06a08 (run twice) and from this branch (run twice), diffed pixel by pixel with pngjs. Cart, catalog-list, customers-list and party pages are pixel-identical once the pulsing API-online status dot (bottom-left) is masked. Remaining differences (26 of 141 files, max channel delta mostly <=30) are the same size as main-vs-main run-to-run noise: debug-console clock timestamps, loading shimmer/spinner, and hover/focus transition frames (e.g. the Add Profile button, form control borders); looked at crops of category-list, party-form-new, customer-edit, order-status-error and found no layout or colour difference. The dev-login dialog (dev auth only) is not in any smoke scenario and was not screenshotted.",
+      "rationale": "Pixel-exact diff is impossible in the dev-server smoke run because of animations and clocks; masking plus a main-vs-main noise baseline was the best available."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-019-css-tokens-and-inline-styles",
+    "pr_number": 606,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/606",
+    "pushed_at": "2026-12-24T00:15:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T00:24:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/606",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Verified: scripted old-vs-new comparison of every CSS declaration (1765 identical after var() resolution and rgba/hex normalisation, 0 diffs, 0 removed, new declarations listed and read; the --on-solid merge of #fff/#ffffff is value-identical); token values in index.css only added, none changed. Contrast test: mutated --text-muted, --on-solid and --primary-text-soft in index.css, each made index.contrast.test.ts fail; the dropped .tsx assertion is moot (no inline colours remain, the inline scan stays) and the var()->gradient rule has its own assertion. Guard: covers css/ts/tsx, catches uppercase and 3/4/6/8-digit hex and hex inside template strings, fails (exit 1) on planted files; it does NOT catch rgb()/hsl()/named colours (many rgba literals remain outside index.css), a follow-up. Kept inline styles: DataTable and PartySelector header.getSize() widths and CategoryListPage level-based paddingLeft, all dynamic. Dev-login dialog css read: same values as the old inline style. Gates: yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), full vitest (1705), coverage-gate ui 100%, yarn smoke passed; I looked at cart, category-picker, confirmation and confirm-dialog screenshots. CI incl. CodeQL green, 0 open code-scanning alerts on refs/pull/606/merge. Not done: no independent main-vs-branch pixel diff by me (relied on the worker's recorded diff); dev-login dialog not rendered. mergeStateStatus CLEAN at review."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T00:33:02Z",
+    "verdict": "merge",
+    "notes": "Re-checked on head cd9019f8. Settled review follow-up 4: .back-link--spaced is in the eager index CSS chunk (PageHeader is in the main bundle), and a new smoke assertion on a direct visit of /catalog/catalogs/new shows computed margin-bottom 16px, display inline-flex, same as the old inline 1rem; not a regression. Folded in follow-up 2: check-hardcoded-colours.mjs now exports main() (runs only when executed) and has a vitest unit test (10 tests; breaking the 6-digit hex pattern fails 3). Skimmed the full diff; two token replacements checked against index.css (--surface-2 #1e293b, --text-muted #94a3b8, --success #10b981). Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1715), coverage-gate ui 100%, yarn smoke (86 ok), board validator exit 0. gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN. Follow-ups 1 and 3 kept."
+  }
+}

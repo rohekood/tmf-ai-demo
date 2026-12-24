@@ -50,7 +50,7 @@
     align-items: center;
     justify-content: center;
     min-height: 300px;
-    color: #94a3b8;
+    color: var(--text-muted);
 }
 
 .loader-spinner {
@@ -143,7 +143,7 @@
     padding: 0.5rem 1rem;
     border-radius: var(--r-md);
     background: var(--primary-solid); /* white text is 4.96:1; --color-primary (--primary) is 4.47:1 */
-    color: #fff;
+    color: var(--on-solid);
     font-weight: 600;
     text-decoration: none;
     transform: translateY(-200%);

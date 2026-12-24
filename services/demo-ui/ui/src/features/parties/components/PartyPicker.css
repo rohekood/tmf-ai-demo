@@ -31,12 +31,12 @@
   height: 44px;
   border-radius: 50%;
   background: var(--primary-soft);
-  color: #c7d2fe;
+  color: var(--primary-text-soft);
   flex-shrink: 0;
 }
 
-.party-icon-circle.individual { background: var(--info-soft); color: #bae6fd; }
-.party-icon-circle.organization { background: var(--primary-soft); color: #c7d2fe; }
+.party-icon-circle.individual { background: var(--info-soft); color: var(--info-text-soft); }
+.party-icon-circle.organization { background: var(--primary-soft); color: var(--primary-text-soft); }
 
 .party-picker-card__info {
   display: flex;

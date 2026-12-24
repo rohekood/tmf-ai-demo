@@ -1,0 +1,26 @@
+/* Dev-only login dialog (LocalAuthProvider). A white card on a dimmed backdrop, deliberately not themed dark. */
+.dev-login {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.dev-login__card {
+    background: var(--on-solid);
+    color: var(--ink);
+    padding: 24px;
+    border-radius: 8px;
+    min-width: 320px;
+}
+
+.dev-login__title { margin-top: 0; }
+
+.dev-login__error { color: var(--error-on-light); }
+
+.dev-login__roles {
+    display: grid;
+    gap: 8px;
+}

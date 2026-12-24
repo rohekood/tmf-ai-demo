@@ -72,7 +72,7 @@ export default function CategoryPicker({
                 </div>
 
                 {isSelecting && (
-                    <div className="picker-dropdown" style={{ marginBottom: '1rem' }}>
+                    <div className="picker-dropdown picker-dropdown--spaced">
                         <div className="input-group">
                             <span className="input-group-text">
                                 <Search size={16} />
@@ -86,16 +86,15 @@ export default function CategoryPicker({
                                 autoFocus
                             />
                         </div>
-                        <div className="picker-list" style={{ maxHeight: '200px', overflowY: 'auto' }}>
+                        <div className="picker-list picker-list--scroll">
                             {availableCategories.length === 0 ? (
-                                <div className="p-2 text-muted" style={{ textAlign: 'center' }}>No available categories found</div>
+                                <div className="p-2 text-muted text-center">No available categories found</div>
                             ) : (
                                 availableCategories.map(cat => (
                                     <button
                                         key={cat.id}
                                         type="button"
-                                        className="picker-item"
-                                        style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+                                        className="picker-item picker-item--row"
                                         onClick={() => handleSelect(cat.id)}
                                     >
                                         <span>{cat.name}</span>
@@ -110,7 +109,7 @@ export default function CategoryPicker({
                 <div className="category-list">
                     {selectedCategories.length === 0 ? (
                         <div className="category-list-empty">
-                            <p className="text-muted m-0" style={{ fontStyle: 'italic' }}>No categories linked.</p>
+                            <p className="text-muted m-0 fst-italic">No categories linked.</p>
                         </div>
                     ) : (
                         selectedCategories.map(cat => (
@@ -189,7 +188,7 @@ export default function CategoryPicker({
                                     onClick={() => handleSelect(cat.id)}
                                 >
                                     <strong>{cat.name}</strong>
-                                    {cat.catalogId && <span className="text-muted ml-2" style={{ fontSize: '0.75rem' }}>in {cat.catalogId}</span>}
+                                    {cat.catalogId && <span className="text-muted ml-2 fs-xs">in {cat.catalogId}</span>}
                                 </button>
                             ))}
                         </div>

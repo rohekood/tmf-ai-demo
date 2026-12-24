@@ -142,9 +142,9 @@ export default function QualifyPage() {
                     isPending={isPending}
                 />
                 {error && (
-                    <div className="stack-sm" style={{ marginTop: '1rem' }}>
+                    <div className="stack-sm mt-3">
                         <p className="field-error">Failed to check qualification. Please try again.</p>
-                        <Button variant="primary" onClick={handleRecheck} style={{ alignSelf: 'flex-start' }}>
+                        <Button variant="primary" onClick={handleRecheck} className="btn--self-start">
                             Retry
                         </Button>
                     </div>
@@ -170,7 +170,7 @@ export default function QualifyPage() {
                             ))}
                         </div>
                     )}
-                    <Button variant="primary" onClick={handleRecheck} style={{ alignSelf: 'flex-start' }}>
+                    <Button variant="primary" onClick={handleRecheck} className="btn--self-start">
                         Check Another Address
                     </Button>
                 </div>

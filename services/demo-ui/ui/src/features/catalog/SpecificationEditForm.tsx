@@ -87,7 +87,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
             />
 
             {formError && (
-                <div style={{ marginBottom: '1rem' }}>
+                <div className="mb-3">
                     <ErrorState message={formError} variant="card" />
                 </div>
             )}
@@ -128,7 +128,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                                 <option value="Suspended">Suspended</option>
                             </select>
                         </FormField>
-                        <div className="form-field" style={{ display: 'flex', alignItems: 'center', marginTop: '1.5rem' }}>
+                        <div className="form-field form-field--check-center">
                             <label className="checkbox-label">
                                 <input
                                     type="checkbox"

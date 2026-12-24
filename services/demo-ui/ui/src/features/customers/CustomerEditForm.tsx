@@ -116,7 +116,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
             />
 
             {formError && (
-                <div style={{ marginBottom: '1rem' }}>
+                <div className="mb-3">
                     <ErrorState message={formError} variant="card" />
                 </div>
             )}
@@ -251,7 +251,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                         <div className="repeatable-list">
                             {accounts.map((account, index) => (
                                 <div key={index} className="repeatable-item">
-                                    <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr) auto', gap: '1rem' }}>
+                                    <div className="form-grid form-grid--account">
                                         <FormField label="Account Name" htmlFor={`acc-name-${index}`}>
                                             <input
                                                 id={`acc-name-${index}`}
@@ -323,7 +323,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                         <div className="repeatable-list">
                             {privacyConsents.map((consent, index) => (
                                 <div key={index} className="repeatable-item">
-                                    <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr) auto', gap: '1rem' }}>
+                                    <div className="form-grid form-grid--consent">
                                         <FormField label="Consent Type" htmlFor={`consent-type-${index}`}>
                                             <input
                                                 id={`consent-type-${index}`}

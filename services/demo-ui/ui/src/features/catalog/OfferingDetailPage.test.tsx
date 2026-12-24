@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -67,6 +67,50 @@ describe('OfferingDetailPage', () => {
             'href',
             '/catalog/offerings/off-1/edit'
         );
+    });
+
+    it('does not show a plural noun for a single category (no "1 Items")', () => {
+        vi.mocked(api.useOffering).mockReturnValue({
+            data: sampleOffering,
+            isLoading: false,
+            error: null,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        renderComponent();
+
+        const section = screen.getByRole('region', { name: 'Categories' });
+        expect(within(section).queryByText('1 Items')).not.toBeInTheDocument();
+        expect(within(section).getByText('1', { exact: false })).toHaveTextContent(/^1\s*items$/i);
+        expect(section.querySelector('.sr-only')).toHaveTextContent('items');
+    });
+
+    it('announces the Pricing count via the default sr-only "items", not a plural noun (no "1 Prices")', () => {
+        vi.mocked(api.useOffering).mockReturnValue({
+            data: sampleOffering,
+            isLoading: false,
+            error: null,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        renderComponent();
+
+        const section = screen.getByRole('region', { name: 'Pricing' });
+        expect(within(section).queryByText(/Prices/)).not.toBeInTheDocument();
+        expect(section.querySelector('.badge')).toHaveTextContent('1 items');
+        expect(section.querySelector('.badge .sr-only')).toHaveTextContent(/^items$/);
+    });
+
+    it('announces the Attachments count via the default sr-only "items" (no visible noun)', () => {
+        vi.mocked(api.useOffering).mockReturnValue({
+            data: { ...sampleOffering, attachments: [{ id: 'a1', name: 'Datasheet', url: 'https://example.com/d.pdf', type: 'Document' }] },
+            isLoading: false,
+            error: null,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        renderComponent();
+
+        const section = screen.getByRole('region', { name: 'Attachments' });
+        expect(section.querySelector('.badge .sr-only')).toHaveTextContent(/^items$/);
+        expect(section.querySelector('.badge')).toHaveTextContent(/^1\s*items$/);
     });
 
     it('shows a loading state while fetching', () => {

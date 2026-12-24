@@ -165,14 +165,14 @@
   border-radius: 50%;
   border: 2px solid var(--border-strong);
   background: var(--surface-2);
-  color: #fff;
+  color: var(--on-solid);
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.step__marker--completed { background: var(--success); border-color: var(--success); color: #04130d; }
+.step__marker--completed { background: var(--success); border-color: var(--success); color: var(--on-success); }
 .step__marker--current { background: var(--primary); border-color: var(--primary); animation: step-pulse 1.6s ease-in-out infinite; }
 .step__marker--failed { background: var(--danger); border-color: var(--danger); }
 
@@ -231,7 +231,7 @@
   font-size: 0.6875rem;
   font-weight: 700;
   line-height: 1;
-  color: #fff;
+  color: var(--on-solid);
   background: var(--primary-solid);
   border-radius: var(--r-pill);
 }
@@ -257,3 +257,14 @@
 .summary-qualified-hint {
   margin: 0 0 0.75rem;
 }
+
+.summary-item__price {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.btn.btn--place-order { margin-top: 1.25rem; }
+
+.page-title.page-title--lg { font-size: 2.25rem; }
+.page-subtitle.page-subtitle--lg { font-size: 1.125rem; }
+.confirm__label { margin-bottom: 0.35rem; }

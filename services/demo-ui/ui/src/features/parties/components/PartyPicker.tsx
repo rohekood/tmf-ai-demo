@@ -87,7 +87,7 @@ export default function PartyPicker({ value, onChange, readOnly = false, placeho
                     <span className="party-picker-card__name">{displayInfo?.name || 'Unknown Party'}</span>
 
                     <div className="party-picker-card__meta">
-                        <span style={{ fontWeight: 600 }}>ID:</span>
+                        <span className="fw-600">ID:</span>
                         <span className="party-picker-card__meta-id" title={displayInfo?.id}>
                             {displayInfo?.id}
                         </span>
@@ -95,7 +95,7 @@ export default function PartyPicker({ value, onChange, readOnly = false, placeho
 
                     {displayInfo?.type && (
                         <div className="party-picker-card__meta">
-                            <span style={{ fontWeight: 600 }}>Type:</span>
+                            <span className="fw-600">Type:</span>
                             <span className={`badge badge-primary ${displayInfo.type.toLowerCase()}`}>
                                 {displayInfo.type}
                             </span>
