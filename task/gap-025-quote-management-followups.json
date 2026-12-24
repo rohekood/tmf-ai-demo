@@ -58,5 +58,11 @@
       "rationale": "The cluster topology lives in tmf-gitops and the chart does not exist yet, so it belongs to the chart task that already raises the gitops items. Without ex.domain.sales in a cluster the relay logs publish errors and retries; accepting still works."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-quote-management-followups",
+    "pr_number": 658,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/658",
+    "pushed_at": "2026-12-24T17:14:37Z"
+  }
 }
