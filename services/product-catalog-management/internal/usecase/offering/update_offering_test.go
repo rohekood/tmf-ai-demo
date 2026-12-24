@@ -3,6 +3,7 @@ package offering
 import (
 	"context"
 	"testing"
+	"time"
 
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -107,4 +108,29 @@ func TestUpdateOffering_Execute(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The one-off backfill of Pricing's replica (services/pricing/docs/ARCHITECTURE.md 3a) re-saves
+// each offering unchanged and relies on it publishing evt.catalog.offering.updated, with a fresh
+// lastUpdate so the replica's order check accepts it.
+func TestUpdateOffering_ResavingUnchangedStillPublishesWithAFreshLastUpdate(t *testing.T) {
+	mockRepo := new(MockOfferingRepo)
+	mockPub := new(MockEventPublisher)
+	useCase := NewUpdateProductOfferingUseCase(mockRepo, new(MockSpecRepo), mockPub, &repository.NoOpTransactionManager{})
+
+	stored := time.Now().UTC().Add(-24 * time.Hour)
+	mockRepo.On("Get", mock.Anything, "off-1").Return(&domain.ProductOffering{
+		ID: "off-1", Name: "Same", LifecycleStatus: domain.LifecycleStatusActive, LastUpdate: stored,
+	}, nil).Once()
+	mockRepo.On("Update", mock.Anything, mock.Anything).Return(nil).Once()
+	var published *domain.ProductOffering
+	mockPub.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		published = args.Get(1).(domain.ProductOfferingUpdatedEvent).ProductOffering
+	}).Return(nil).Once()
+
+	_, err := useCase.Execute(context.Background(), ports.UpdateProductOfferingInput{ID: "off-1", Name: new("Same")})
+
+	assert.NoError(t, err)
+	mockPub.AssertNumberOfCalls(t, "PublishProductOfferingUpdated", 1)
+	assert.True(t, published.LastUpdate.After(stored), "lastUpdate must be restamped")
 }

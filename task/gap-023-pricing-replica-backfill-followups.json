@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-pricing-replica-backfill review",
   "description": "Non-blocking findings from the review of gap-023-pricing-replica-backfill (PR https://github.com/rohekood/tmf-ai-demo/pull/630).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pricing, services/customer-management, services/product-catalog-management",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "docs/design/03_cart_pricing_flow.md:103 still says Pricing keeps no cart state; update it for pending_carts (services/pricing/docs/ARCHITECTURE.md section 3a)",
-      "done": false
+      "done": true
     },
     {
       "step": "Carts already left in status Pricing before pending_carts was deployed are not recovered by the replica backfill; decide and, if needed, provide a one-off re-pricing (e.g. republish cart.session.updated for carts in Pricing)",
-      "done": false
+      "done": true
     },
     {
       "step": "Prune pending_carts rows of abandoned carts (documented as not built)",
-      "done": false
+      "done": true
     },
     {
       "step": "Verify with a test or runbook note that re-saving an unchanged customer/offering actually emits evt.customer.updated / evt.catalog.offering.updated, since the one-off republish relies on it",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T13:46:15Z",
+      "recorded_by": "task-worker",
+      "decision": "No one-off re-pricing of carts left in status Pricing before pending_carts was deployed; documented in services/pricing/docs/ARCHITECTURE.md 3a that such a cart is priced at its next edit.",
+      "rationale": "Pricing stores no record of those carts, so recovery would need the cart service to republish evt.cart.session.updated (a new command/script in another service, outside this task's pricing scope) for a transient demo-scale state the user can fix by editing the cart. Rejected: bulk republish tool in cart service (cost over benefit, cross-service)."
+    },
+    {
+      "timestamp": "2026-12-24T13:46:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Pruning is a PendingCartPruner worker (hourly, plus once at start) deleting pending_carts rows with updated_at older than PRICING_PENDING_CART_TTL (default 720h); implemented as ports.Repository.PrunePendingCarts.",
+      "rationale": "updated_at already exists and is refreshed on every rewrite, so no migration is needed. Rejected: a SQL cron/Helm CronJob (extra deployment surface) and pruning inside the outbox worker (mixed responsibilities)."
+    },
+    {
+      "timestamp": "2026-12-24T13:46:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 verified by unit tests in customer-management and product-catalog-management plus a runbook note, not an end-to-end test.",
+      "rationale": "Both services publish unconditionally after a successful update (no change detection); the tests pin that so a future optimisation cannot silently break the backfill. Rejected: cross-service integration test (needs the full stack, adds little over the unit pins)."
     }
   ]
 }

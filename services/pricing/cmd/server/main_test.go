@@ -213,6 +213,57 @@ func TestRun_RejectsAnInvalidVATRateBeforeConnecting(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid PRICING_VAT_RATE")
 }
 
+func TestRun_RejectsAnInvalidPendingCartTTLBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "PRICING_PENDING_CART_TTL":
+			return "soon"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid PRICING_PENDING_CART_TTL")
+}
+
+func TestParsePendingCartTTL(t *testing.T) {
+	d, err := parsePendingCartTTL("")
+	require.NoError(t, err)
+	assert.Equal(t, 30*24*time.Hour, d)
+	d, err = parsePendingCartTTL("48h")
+	require.NoError(t, err)
+	assert.Equal(t, 48*time.Hour, d)
+	for _, bad := range []string{"soon", "0s", "-1h", "30"} {
+		_, err = parsePendingCartTTL(bad)
+		assert.Error(t, err, bad)
+	}
+}
+
+// TestRun_StartsThePendingCartPruner: run starts the pruner with the configured ttl and does not
+// return before it has stopped.
+func TestRun_StartsThePendingCartPruner(t *testing.T) {
+	started := make(chan struct{})
+	old := runPruner
+	runPruner = func(ctx context.Context, _ *worker.PendingCartPruner) {
+		close(started)
+		<-ctx.Done()
+	}
+	defer func() { runPruner = old }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the pending cart pruner was not started")
+	}
+	cancel()
+	require.NoError(t, <-done)
+}
+
 func TestRun_NoDBURL(t *testing.T) {
 	err := run(context.Background(), func(k string) string { return "" })
 	if err == nil {

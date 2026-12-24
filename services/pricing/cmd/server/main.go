@@ -51,11 +51,36 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
+	runPruner       = func(ctx context.Context, p *worker.PendingCartPruner) { p.Start(ctx) }
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
 )
+
+const (
+	// defaultPendingCartTTL is how long a pending cart waits for its replica row before it is
+	// considered abandoned and pruned.
+	defaultPendingCartTTL = 30 * 24 * time.Hour
+	// pendingCartPruneInterval is how often abandoned pending carts are looked for.
+	pendingCartPruneInterval = time.Hour
+)
+
+// parsePendingCartTTL reads PRICING_PENDING_CART_TTL, a Go duration ("720h"); unset or empty is
+// defaultPendingCartTTL, anything else that is not a positive duration is an error.
+func parsePendingCartTTL(s string) (time.Duration, error) {
+	if s == "" {
+		return defaultPendingCartTTL, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, err
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("%q is not positive", s)
+	}
+	return d, nil
+}
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
 // tests can point it at their sentinel port.
@@ -98,6 +123,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("invalid PRICING_VAT_RATE: %w", err)
 	}
 
+	// PRICING_PENDING_CART_TTL is how long a cart waits unpriced for a replica row before its
+	// pending record is pruned as abandoned.
+	pendingTTL, err := parsePendingCartTTL(getEnv("PRICING_PENDING_CART_TTL"))
+	if err != nil {
+		return fmt.Errorf("invalid PRICING_PENDING_CART_TTL: %w", err)
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -137,6 +169,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 6. Workers
 	outboxWorker := worker.NewOutboxWorker(db, pub, commerceExchange)
+	pruner := worker.NewPendingCartPruner(repo, pendingTTL, pendingCartPruneInterval)
 
 	// 7. Listeners. They run on the broker connection and die with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds them on the
@@ -205,6 +238,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		runOutbox(ctx, outboxWorker)
 	}()
 	defer func() { <-outboxDone }()
+	prunerDone := make(chan struct{})
+	go func() {
+		defer close(prunerDone)
+		runPruner(ctx, pruner)
+	}()
+	defer func() { <-prunerDone }()
 
 	slog.Info("Pricing Service Started")
 	<-ctx.Done()

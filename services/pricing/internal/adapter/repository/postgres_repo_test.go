@@ -379,6 +379,28 @@ func TestPendingCarts_SaveFindDelete(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+func TestPendingCarts_PruneRemovesOnlyThoseNotWrittenSince(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	old, fresh := pendingCart(uuid.NewString(), 1, uuid.NewString()), pendingCart(uuid.NewString(), 1, uuid.NewString())
+	require.NoError(t, repo.SavePendingCart(ctx, old))
+	require.NoError(t, repo.SavePendingCart(ctx, fresh))
+	require.NoError(t, db.Exec(`UPDATE pending_carts SET updated_at = now() - interval '40 days' WHERE cart_id = ?`, old.CartID).Error)
+
+	removed, err := repo.PrunePendingCarts(ctx, time.Now().Add(-30*24*time.Hour))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, removed)
+	got, _ := repo.PendingCartsOfCustomer(ctx, old.CustomerID)
+	assert.Empty(t, got)
+	got, _ = repo.PendingCartsOfCustomer(ctx, fresh.CustomerID)
+	assert.Len(t, got, 1)
+
+	removed, err = repo.PrunePendingCarts(ctx, time.Now().Add(-30*24*time.Hour))
+	require.NoError(t, err)
+	assert.Zero(t, removed)
+}
+
 func TestPendingCarts_Failures(t *testing.T) {
 	ctx := context.Background()
 	t.Run("save", func(t *testing.T) {
@@ -390,6 +412,12 @@ func TestPendingCarts_Failures(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "delete", "pending_carts")
 		assert.Error(t, repository.NewRepository(db).DeletePendingCart(ctx, uuid.NewString(), 1))
+	})
+	t.Run("prune", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "delete", "pending_carts")
+		_, err := repository.NewRepository(db).PrunePendingCarts(ctx, time.Now())
+		assert.Error(t, err)
 	})
 	t.Run("read", func(t *testing.T) {
 		db := setupDB(t)
