@@ -1,7 +1,7 @@
 {
   "title": "Show net, tax and gross in demo-ui and handle the Pricing state",
   "description": "The cart API now returns totalPriceAmount (gross), totalNetAmount, totalTaxAmount, taxRate and status Pricing while Pricing has not answered.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui",
   "skill": "service-architecture-review",
@@ -48,11 +48,17 @@
       "rationale": "Inline sends net = total and tax/rate 0, so a 'Tax EUR 0.00' line adds nothing and could mislead; the total is identical either way. Rejected: always showing 0 (noise, and indistinguishable from a real zero-rate result). While Pricing, amounts (total, line prices) are replaced by a status notice so the unpriced 0 is never shown, and Place Order / Proceed to Checkout are disabled (the checkout handler also refuses a bypassing submit)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-pricing-cart-ui-tax",
     "pr_number": 626,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/626",
     "pushed_at": "2026-12-24T09:13:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T09:21:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/626",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Field mapping verified against shopping-cart domain/cart.go tags and the BFF GetCart pass-through (old UI read state/totalPrice/numeric price: total was always 0). POCV authorises cart totalPriceAmount and refuses Pricing carts (saga_lifecycle.go:249), matching the shown total in pricing and inline mode. Gates passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 167 files/1759 tests, coverage-gate ui 100%, yarn smoke (screenshots inspected: cart with tax, no-tax, checkout pricing), board validator exit 0, PR checks green, no open code-scanning alerts, mergeStateStatus CLEAN. Non-blocking findings tracked in gap-023-pricing-cart-ui-tax-followups."
   }
 }
