@@ -1,7 +1,7 @@
 {
   "title": "Account Management and Payment Management (TMF666, TMF676)",
   "description": "New, grouped (billing account and payment capture are tiny and coupled, docs/ANALYSIS.md s.2.2; BROADBAND Payment Capture). First slice: TMF666 billing account per customer and TMF676 payment capture against a mock gateway. Replacing the mock-billing payment step of the saga with this service is a later split; gap-003-mock-billing-deployable keeps the mock meanwhile. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/account-payment",
   "skill": "harness:spec-review",
@@ -93,14 +93,25 @@
   "review": {
     "reviewed_at": "2026-12-24T20:04:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/674",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: two concurrent captures with one key both reach the gateway before either saves (lookup, gateway, save); only the unique insert stops a double row. Harmless with the deterministic mock (same reference), a double charge with a real gateway. Tracked in gap-025-account-and-payment-management-followups.",
         "file": "services/account-payment/internal/usecase/usecase.go",
         "line": 65
+      },
+      {
+        "summary": "BLOCKING (pr-decision): CapturePayment does lookup -> gateway.Capture -> SavePayment, so two concurrent first requests with the same Idempotency-Key both call the gateway; only the insert dedupes. A real gateway double-charges, defeating the purpose of the key. Fix: serialise per (account,key) before the gateway call, e.g. insert a pending/claim row (unique on account+key) first, or a pg advisory lock / SELECT FOR UPDATE on the key inside a transaction, then call the gateway and complete the row; add a concurrent test with a counting gateway asserting exactly one Capture call.",
+        "file": "services/account-payment/internal/usecase/usecase.go",
+        "line": 65
+      },
+      {
+        "summary": "BLOCKING (pr-decision): payment amount.value is rendered via float64(p.AmountMinor)/100 although the design says money never goes through a float. Render the decimal from minor units as json.Number/string-built value (e.g. fmt.Sprintf(\"%d.%02d\")) and test large amounts (e.g. 999999999.99) round-trip exactly.",
+        "file": "services/account-payment/internal/adapter/handler/rest_handler.go",
+        "line": 125
       }
     ],
-    "notes": "Coverage 100% for the new module (go test -race, run by reviewer), go vet, golangci-lint, gofmt clean. Smoke on an isolated compose project: capture 201, replay 200 Idempotent-Replayed (value 10, 10.00 and \"10.0\" are the same body), different amount 422, amounts -5/0/10.001/1e2/1000000000/null/overflow all 400, 999999999.99 accepted (declined by gateway limit), 8 concurrent same-key requests gave one 201 and seven 200 with one stored row. Port 8089 is unused (8083-8088 taken); go.work, compose and db-init edits are additive in the agreement pattern. Follow-ups well-formed, no duplicates."
-  }
+    "notes": "Coverage 100% for the new module (go test -race, run by reviewer), go vet, golangci-lint, gofmt clean. Smoke on an isolated compose project: capture 201, replay 200 Idempotent-Replayed (value 10, 10.00 and \"10.0\" are the same body), different amount 422, amounts -5/0/10.001/1e2/1000000000/null/overflow all 400, 999999999.99 accepted (declined by gateway limit), 8 concurrent same-key requests gave one 201 and seven 200 with one stored row. Port 8089 is unused (8083-8088 taken); go.work, compose and db-init edits are additive in the agreement pattern. Follow-ups well-formed, no duplicates. pr-decision override: re-ran go test -race -cover (100% all packages), vet clean, merge-tree with origin/main conflict-free; but the same-key concurrent gateway double call and float64 money rendering are defects of this PR, not follow-ups. Lower-case currency decision stays in gap-025-account-and-payment-management-followups; followups task should drop items 1 and 2 once fixed."
+  },
+  "stage": "needs_work"
 }
