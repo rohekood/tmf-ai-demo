@@ -64,7 +64,7 @@ AMQP channels are cheap (multiplexed over one TCP connection); the recommended p
 
 ### Problem
 
-The workaround at [rpc.go:166-173](../../../pkg/rabbitmq/rpc.go#L166-L173) detects a response body that is a JSON-encoded string (starts with `"`) and unwraps it. This was patched at the consumer end rather than fixed at the source (the service that is double-marshaling). It is fragile: any legitimate `string`-typed response body (e.g. a plain UUID reply) would also be unwrapped, silently corrupting it.
+The workaround at [rpc.go:166-173](../../pkg/rabbitmq/rpc.go#L166-L173) detects a response body that is a JSON-encoded string (starts with `"`) and unwraps it. This was patched at the consumer end rather than fixed at the source (the service that is double-marshaling). It is fragile: any legitimate `string`-typed response body (e.g. a plain UUID reply) would also be unwrapped, silently corrupting it.
 
 ### Root cause investigation needed
 

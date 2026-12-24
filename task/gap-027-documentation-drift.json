@@ -62,9 +62,15 @@
       "recorded_by": "task-worker",
       "decision": "Intentionally kept: the dated snapshots docs/analysis/CURRENT_STATE.md (lines 83, 462, 558 name releases/flux; line 383 lists Radix/Virtual), docs/analysis/GAP_ANALYSIS.md (the GAP-027 Actual text at line 335, plus task/*.json references to tasks that moved to done/), docs/analysis/REUSABLE_COMPONENTS.md:129, services/demo-ui/docs/IMPLEMENTATION_PLAN.md:24 and docs/plans/06_party_catalog_fixes.md and services/party-management/docs/IMPLEMENTATION_PLAN.md (broken relative or file:// links).",
       "rationale": "These are dated analysis or historical plan documents that describe the state at the time they were written; rewriting them would falsify the record. Only GAP_ANALYSIS GAP-027 got a resolution note. The link check (grep of backticked repo paths and markdown links across all tracked .md) otherwise finds only paths that are relative to the document's own folder, not missing files."
+    },
+    {
+      "timestamp": "2026-12-24T16:54:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: unticked the Phase 5 CorrelationID trace box (annotated: mechanism in pkg/rabbitmq/context.go, no e2e test asserts it); scoped releases/README.md tmf-secrets block to a new Helm quick start and pointed the Flux section at the per-service Secrets in the tmf-gitops README; fixed the 05_rpc_client_hardening.md rpc.go link (../../pkg/...). Re-ran the link/backtick path check over all added lines resolved against each file's own folder: remaining hits are service-relative paths that resolve under their service (Modal.tsx, middleware.go), no other breaks.",
+      "rationale": "Honest wording over adding an e2e assertion, since this is a docs task. Rejected editing tmf-gitops (read-only here) and rejected keeping tmf-secrets in the Flux path (wrong for per-service secrets). Re-checked other ticked boxes: outbox, price version, saga, decline release, mocks all have tests."
     }
   ],
-  "stage": "needs_work",
+  "stage": "implementing",
   "git": {
     "branch": "task/gap-027-documentation-drift",
     "pr_number": 656,

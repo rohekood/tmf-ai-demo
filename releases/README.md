@@ -37,8 +37,19 @@ There is no `releases/flux/` in this repository: the Flux CD manifests (namespac
 ## Quick Start with Flux
 
 The Flux manifests are in the `tmf-gitops` repository, not here; follow its README to bootstrap Flux and
-apply them. What this repository contributes is the charts and the `tmf-secrets` Secret contract below.
-The Secret is created by hand (or sealed/SOPS-encrypted) in the `tmf` namespace; never commit one with real credentials:
+apply them. This repository contributes only the charts. On the Flux path, secrets are **per service**
+(`party-management-secrets`, `customer-management-secrets`, `product-catalog-management-secrets`,
+`qualification-secrets`, `shopping-cart-secrets`, `pocv-secrets`, `bff-secrets`, `demo-ui-secrets`), each with
+its own `RABBITMQ_URL` and that service's own keys. Run `scripts/rabbitmq-setup-prod.sh` first to provision
+the per-service broker users, then create the Secrets as described under "Runtime secrets" in the
+`tmf-gitops` README. Do not create the single `tmf-secrets` Secret for Flux; it applies only to the direct
+Helm / umbrella path below.
+
+## Quick Start with Helm (single `tmf-secrets` Secret)
+
+For a direct `helm install` of the charts (see the umbrella chart section below), one shared `tmf-secrets`
+Secret holds every key. It is created by hand (or sealed/SOPS-encrypted) in the `tmf` namespace; never commit
+one with real credentials:
 
 ```bash
 kubectl -n tmf create secret generic tmf-secrets \
@@ -77,7 +88,7 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 
 ## Secret Keys Reference
 
-The `tmf-secrets` Secret must contain the following keys:
+For the Helm path, the `tmf-secrets` Secret must contain the following keys (the Flux path splits the same keys across per-service Secrets):
 
 | Key | Used by |
 |-----|---------|

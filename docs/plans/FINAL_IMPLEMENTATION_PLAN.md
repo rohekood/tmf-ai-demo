@@ -1,6 +1,6 @@
 # Final Implementation Plan: Event-Driven Fiber Platform
 
-**Status**: APPROVED and implemented (every box below is checked against the code on `main`; the order-to-cash landscape beyond this plan is tracked in `docs/ANALYSIS.md` s.2.6)
+**Status**: APPROVED and implemented (every box below is checked against the code on `main`, except the Phase 5 CorrelationID trace, which no e2e test asserts; the order-to-cash landscape beyond this plan is tracked in `docs/ANALYSIS.md` s.2.6)
 **Based on**: Analysis Findings (Topic Alignment, Mock Interfaces, RPC Gaps)
 **Supersedes**: Previous partial plans `01` - `04`.
 
@@ -102,4 +102,4 @@ This document is the **Canonical Roadmap** for the implementation. It incorporat
 
 ## Phase 5: End-to-End Verification
 *   [x] **Scenario**: "Happy Path Fiber Order".
-*   [x] **Trace**: Follow `CorrelationID` from BFF -> Qual -> Cart -> Pricing -> POCV -> Inventory -> Billing -> Order.
+*   [ ] **Trace**: Follow `CorrelationID` from BFF -> Qual -> Cart -> Pricing -> POCV -> Inventory -> Billing -> Order. Not verified end to end: the propagation mechanism exists (`pkg/rabbitmq/context.go`), but no e2e test asserts a `CorrelationID` across the hops (`tests/e2e/e2e_test.go` asserts only `X-User-ID` propagation).
