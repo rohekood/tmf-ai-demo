@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T00:49:39Z",
@@ -47,5 +47,11 @@
       "decision": "The delete routing key needs no new binding.",
       "rationale": "q.pricing.catalog.sync is already bound to catalog_events with evt.catalog.offering.# in scripts/rabbitmq/definitions.json, which covers evt.catalog.offering.deleted; the service subscribes with the same pattern (cmd/server/main.go) and topology_test.go pins it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-service-followups",
+    "pr_number": 609,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/609",
+    "pushed_at": "2026-12-24T00:56:08Z"
+  }
 }
