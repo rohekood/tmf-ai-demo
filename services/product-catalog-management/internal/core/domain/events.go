@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 type CatalogCreateEvent struct {
 	Name            string     `json:"name"`
 	Description     string     `json:"description,omitempty"`
@@ -89,4 +91,8 @@ type ProductOfferingUpdatedEvent struct {
 
 type ProductOfferingDeletedEvent struct {
 	ID string `json:"id"`
+	// DeletedAt is the catalog's own time of the delete, so consumers can order it against the
+	// lastUpdate of the offering's updates. Optional on the wire: events from before it existed
+	// parse with the zero value.
+	DeletedAt time.Time `json:"deletedAt"`
 }

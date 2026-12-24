@@ -28,10 +28,10 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   cents, step by step: the discount is rounded (`-round2(list x rate)`), the unit price is
   `round2(list + discount)`, and the total is `round2(sum of unit price x quantity)`, so a line's
   unit price is always a whole number of cents. A VIP unit price of 19.99 is therefore 15.99.
-  `services/qualification` (`usecase/pricing.go`) does not round: it returns 15.992 for the same
-  input. The rates match, the rounding does not; aligning qualification or settling which is
-  authoritative is tracked in `gap-023-pricing-service-followups` and must be done before the
-  cutover (`gap-023-tier-discounts-to-pricing`).
+  Pricing is authoritative for this rule; `services/qualification` (`usecase/pricing.go`
+  CalculatePrice) was aligned to the same two rounding steps (it used to return 15.992), so both
+  give the same amount until the cutover (`gap-023-tier-discounts-to-pricing`) removes
+  qualification's copy.
 * The total is the sum of `unit price x quantity`.
 * Items with a quantity of zero or less are not priced.
 * **All or nothing**: Pricing answers only when it can price the whole cart. A cart without a
@@ -59,7 +59,32 @@ already triggered a newer price).
 
 ## 5. Persistence
 Postgres, golang-migrate (`internal/infrastructure/postgres/migrations`), no AutoMigrate:
-`price_lookup`, `customer_tiers` (both audited), `outbox_events`. The answer is written to the
+`price_lookup`, `customer_tiers` (both audited), `outbox_events`.
+
+**Replicas are order-safe.** Each replica row carries `source_updated_at`, the producer's own
+timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`) and the
+customer's `updatedAt` (`evt.customer.created|updated`); an event without one is ordered by its
+receipt time (last-write-wins, as before). The upsert is conditional
+(`ON CONFLICT ... DO UPDATE ... WHERE row.source_updated_at < EXCLUDED.source_updated_at`), so an
+older or out-of-order event changes nothing and a redelivery of the same event (equal timestamp)
+is a no-op. The cart's `product_prices` replica has the same last-write-wins pattern; it is a
+different service and is not changed here.
+
+**Offering price removal.** An `evt.catalog.offering.deleted`, or an `updated` with no
+recurring or one_time price, *deactivates* the `price_lookup` row (`active = false`) instead of
+deleting it. The row stays as a tombstone with its `source_updated_at`, so an older event
+arriving later cannot bring the price back (a plain delete could not give that). Pricing then
+treats the offering as having no price: a cart containing it gets no answer (all or nothing,
+section 2), and carts that already hold a price keep it. A delete carries the catalog's own
+`deletedAt`, so it is ordered like every other write, on the catalog's clock; only an event
+without `deletedAt` (published before the field existed) is ordered by its receipt time, which
+is unsafe (a delayed or replayed delete can deactivate an offering re-created since, and a
+catalog clock ahead of Pricing's loses the delete) until such events are drained. A newer `updated` with a price reactivates the row. The
+delete key is covered by the existing `evt.catalog.offering.#` binding of
+`q.pricing.catalog.sync` in `scripts/rabbitmq/definitions.json` (pinned by
+`cmd/server/topology_test.go`).
+
+The answer is written to the
 transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, with the
 `X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
 

@@ -66,6 +66,28 @@ func TestPricingCalculator_CalculatePrice(t *testing.T) {
 		assert.False(t, price.TaxIncluded)
 	})
 
+	// services/pricing is authoritative for the money rule and rounds the discount and the unit
+	// price to cents; qualification gives the same amounts until it stops pricing.
+	t.Run("discounted price is rounded to cents like services/pricing", func(t *testing.T) {
+		for _, tc := range []struct {
+			tier string
+			base float64
+			want float64
+		}{
+			{"VIP", 19.99, 15.99},      // 15.992 unrounded
+			{"Premium", 19.99, 17.99},  // 17.991 unrounded
+			{"VIP", 0.05, 0.04},        // discount 0.01, not 0.04
+			{"Standard", 19.99, 19.99}, // no discount, no change
+		} {
+			calc := NewPricingCalculator(
+				&mockCatalogPricingClient{offering: &ports.Offering{ID: "o", BasePrice: tc.base, Currency: "EUR"}},
+				&mockCustomerPricingClient{customer: &ports.Customer{ID: "c", Tier: tc.tier}})
+			price, err := calc.CalculatePrice(ctx, "o", "c")
+			assert.NoError(t, err)
+			assert.Equal(t, tc.want, price.Amount, "%s %v", tc.tier, tc.base)
+		}
+	})
+
 	t.Run("Premium customer gets 10% discount", func(t *testing.T) {
 		catalogClient := &mockCatalogPricingClient{
 			offering: &ports.Offering{

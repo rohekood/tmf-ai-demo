@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"math"
+
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 )
@@ -57,9 +59,13 @@ func (p *PricingCalculator) CalculatePrice(
 		return nil, err
 	}
 
-	// 3. Apply tier discount
-	discount := getTierDiscount(customer.Tier)
-	finalPrice := offering.BasePrice * (1 - discount)
+	// 3. Apply tier discount, rounded to cents step by step exactly as services/pricing does
+	// (domain.Calculate), which is authoritative for the money rule: the discount is rounded,
+	// then the unit price. A VIP 19.99 is 15.99, not 15.992.
+	finalPrice := offering.BasePrice
+	if rate := getTierDiscount(customer.Tier); rate > 0 {
+		finalPrice = roundToCents(finalPrice - roundToCents(finalPrice*rate))
+	}
 
 	return &domain.Price{
 		Amount:      finalPrice,
@@ -67,6 +73,9 @@ func (p *PricingCalculator) CalculatePrice(
 		TaxIncluded: false, // TODO: Add tax calculation
 	}, nil
 }
+
+// roundToCents rounds half away from zero to cents (the precision of every amount column).
+func roundToCents(v float64) float64 { return math.Round(v*100) / 100 }
 
 // getTierDiscount returns the discount percentage for a customer tier
 func getTierDiscount(tier string) float64 {

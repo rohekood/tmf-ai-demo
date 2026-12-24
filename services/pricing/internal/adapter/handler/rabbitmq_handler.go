@@ -5,9 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"log/slog"
 	"strings"
+	"time"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pricing/internal/core/domain"
@@ -56,11 +55,17 @@ func (h *PricingHandler) HandleCartUpdated(ctx context.Context, payload []byte) 
 	return h.priceUC.PriceCart(ctx, session)
 }
 
-// catalogOfferingEvent is the subset of the catalog's ProductOffering event
-// ({"productOffering": {...}}, published by product-catalog-management) Pricing needs.
+// catalogOfferingEvent is the subset of the catalog's offering events Pricing needs: the
+// ProductOffering of created|updated ({"productOffering": {...}}) or the {"id"} of deleted
+// (product-catalog-management).
 type catalogOfferingEvent struct {
+	ID string `json:"id"`
+	// DeletedAt is set by the catalog from its own clock on evt.catalog.offering.deleted. Events
+	// published before the field existed lack it (see the delete branch of HandleCatalogEvent).
+	DeletedAt       time.Time `json:"deletedAt"`
 	ProductOffering *struct {
-		ID                   string `json:"id"`
+		ID                   string    `json:"id"`
+		LastUpdate           time.Time `json:"lastUpdate"`
 		ProductOfferingPrice []struct {
 			PriceType string `json:"priceType"`
 			Price     struct {
@@ -76,35 +81,57 @@ type catalogOfferingEvent struct {
 // a unit price.
 var unitPriceTypes = []string{"recurring", "one_time"}
 
-// HandleCatalogEvent handles evt.catalog.offering.* and keeps the price replica current.
+// orderingTime is the timestamp that orders a replica write: the producer's own (the offering's
+// lastUpdate, the customer's updatedAt) when the event carries one, else the time of receipt,
+// which makes an event without one last-write-wins as before.
+func orderingTime(producer time.Time) time.Time {
+	if producer.IsZero() {
+		return time.Now().UTC()
+	}
+	return producer.UTC()
+}
+
+// HandleCatalogEvent handles evt.catalog.offering.* and keeps the price replica current. An
+// offering that was deleted, or updated to have no recurring or one_time price, stops pricing
+// carts (RemoveOffering): carts that already hold a price keep it, and Pricing answers a cart
+// with such an offering with nothing rather than a guess.
 func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte) error {
 	var event catalogOfferingEvent
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return rabbitmq.Permanent(err)
 	}
 	if rk, _ := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string); strings.HasSuffix(rk, ".deleted") {
-		// A delete carries only {id}; carts already holding the offering keep their price.
-		slog.InfoContext(ctx, "Ignoring catalog offering delete event", "routingKey", rk)
-		return nil
+		// The delete is ordered by the catalog's deletedAt, so every write to the replica is on
+		// the catalog's clock. Only an event without it (published before the field existed,
+		// e.g. one still queued or in the DLQ at deploy time) falls back to the receipt time,
+		// which is the unsafe case: a delayed or replayed such delete is stamped "now" and can
+		// deactivate an offering re-created since, and a catalog clock ahead of Pricing's loses
+		// it. That window closes once the pre-deletedAt events are drained.
+		if event.ID == "" {
+			return rabbitmq.Permanent(errors.New("catalog offering delete event has no id"))
+		}
+		return h.catalogUC.RemoveOffering(ctx, event.ID, orderingTime(event.DeletedAt))
 	}
 	o := event.ProductOffering
 	if o == nil || o.ID == "" {
 		return rabbitmq.Permanent(errors.New("catalog offering event has no productOffering.id"))
 	}
+	at := orderingTime(o.LastUpdate)
 	for _, t := range unitPriceTypes {
 		for _, p := range o.ProductOfferingPrice {
 			if p.PriceType == t {
-				return h.catalogUC.SyncOffering(ctx, o.ID, p.Price.Value, p.Price.Unit)
+				return h.catalogUC.SyncOffering(ctx, o.ID, p.Price.Value, p.Price.Unit, at)
 			}
 		}
 	}
-	return rabbitmq.Permanent(fmt.Errorf("catalog offering %s has no recurring or one_time price", o.ID))
+	return h.catalogUC.RemoveOffering(ctx, o.ID, at)
 }
 
 // customerEvent is the subset of the customer (evt.customer.created|updated carries the whole
 // customer) that Pricing needs: the "tier" characteristic.
 type customerEvent struct {
-	ID              string `json:"id"`
+	ID              string    `json:"id"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 	Characteristics []struct {
 		Name  string `json:"name"`
 		Value string `json:"value"`
@@ -128,5 +155,5 @@ func (h *PricingHandler) HandleCustomerEvent(ctx context.Context, payload []byte
 			break
 		}
 	}
-	return h.customerUC.SyncCustomerTier(ctx, event.ID, tier)
+	return h.customerUC.SyncCustomerTier(ctx, event.ID, tier, orderingTime(event.UpdatedAt))
 }
