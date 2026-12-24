@@ -1,12 +1,59 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-order-completed-event review",
-  "description": "Non-blocking findings from the review of PR #679 (gap-025-product-inventory-order-completed-event).",
-  "status": "open",
+  "description": "Non-blocking findings from the review of PR #679 (gap-025-product-inventory-order-completed-event). Also: the ownerless-order guard found in that review (an empty customerId flowed from an anonymous cart through evt.order.management.completed).",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/product-inventory, services/order-management",
-  "depends_on": ["gap-025-product-inventory-order-completed-event"],
+  "depends_on": [
+    "gap-025-product-inventory-order-completed-event"
+  ],
   "checklist": [
-    {"step": "Decide whether a one-off back-fill is needed once a real deployment exists: orders completed by the old flow stay 'acknowledged' in Order Management (only sagas completed after the rollout complete the order), so Order Management cannot re-publish evt.order.management.completed for them; products of pre-rollout orders come from the old Product Inventory only. Record the decision (accept for the demo, or a back-fill job)", "done": false},
-    {"step": "Merge-order: rebase whichever of PR #679 and PR #666 merges second (both edit scripts/rabbitmq/definitions.json, different bindings) and watch the in-flight gap-020 pkg/rabbitmq work (one added constant in topics.go); re-run the topology tests after the rebase", "done": false}
+    {
+      "step": "Back-fill: record the decision. Accepted for the demo: no real deployment exists (no product-inventory or order-management chart in releases/charts, nothing in tmf-gitops), the first rollout starts on the new flow; the manual fallback is carried by raise-gitops-order-completed-event-topology-items",
+      "done": true
+    },
+    {
+      "step": "Merge-order: PR #679 has merged; PR #666 is the one that must rebase onto main's scripts/rabbitmq/definitions.json (different bindings) and re-run the topology tests. Nothing to do on this task",
+      "done": true
+    },
+    {
+      "step": "Ownerless orders: failing-first BFF tests, then the guard: POST /api/orders/checkout requires customerId (400) and refuses a cart with no customer or another customer's (422, CART_HAS_NO_CUSTOMER / CART_OF_OTHER_CUSTOMER), with the pre-check on or off; nothing is published when refused",
+      "done": true
+    },
+    {
+      "step": "Docs updated: services/demo-ui/docs/ANALYSIS_ORDERING.md s.3.9, services/credit-check/docs/ARCHITECTURE.md s.5, docs/interfaces/order-management.json and product-inventory.json",
+      "done": true
+    },
+    {
+      "step": "Coverage 100% on the BFF http package, vet and golangci-lint clean, board validated, smoke: a logged-in checkout is accepted and an anonymous one refused",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:06:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Back-fill of orders completed under the old flow: accepted, no job. Confirmed no product-inventory or order-management chart exists in releases/charts and tmf-gitops has no product-inventory manifest, so nothing real ran the old flow. The gitops rollout task (raise-gitops-order-completed-event-topology-items) got a step carrying the manual fallback.",
+      "rationale": "Rejected a back-fill job: Order Management cannot re-publish for orders it left 'acknowledged', so a job would need a new endpoint for a population that is empty."
+    },
+    {
+      "timestamp": "2026-12-24T21:06:18Z",
+      "recorded_by": "task-worker",
+      "decision": "PR #666 is the one that must rebase on scripts/rabbitmq/definitions.json now that #679 merged; recorded here only. gap-025-quote-accepted-order-handover has no notes field and its PR branch is not touched.",
+      "rationale": "Adding a decisions entry to another task's file would put words in that task's worker's mouth."
+    },
+    {
+      "timestamp": "2026-12-24T21:06:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard lives in the BFF checkout (POST /api/orders/checkout), the only entry to the saga. The route is behind the JWT middleware, so there is no anonymous checkout; the ownerless path was an unprovisioned or hand-built request: customerId came from the request body (never from the token) and was only required when CREDIT_PRECHECK_ENABLED was on, while the order's customer is the cart's, set when items were added (optional there). The checkout now always requires customerId (400, same text as before) and always reads the cart and refuses 422 when its customerId is empty (CART_HAS_NO_CUSTOMER) or differs from the requester's (CART_OF_OTHER_CUSTOMER), in the {error, code, correlationId} shape of the existing 422 refusals; the cart read is shared with the credit pre-check.",
+      "rationale": "Rejected: guarding only the body (a cart without a customer would still produce an ownerless order, since POCV never reads the body's customerId); guarding in POCV/Order Management (no 4xx for the caller, and a dead-lettered command leaves the UI polling a saga that never starts); requiring customerId at cart add (the cart's customer is latest-non-empty-wins by design for pricing). Deriving the customer from the verified email (as /api/me/products does) would also stop a caller naming someone else's id in the body; it needs a party and customer lookup per checkout and is left as a follow-up rather than widened here (the cart/body match check already ties the order to the cart's customer)."
+    },
+    {
+      "timestamp": "2026-12-24T21:06:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Off-mode of the credit pre-check now makes one RPC (query.cart.get), not none.",
+      "rationale": "The owner check needs the cart; the previous 'no RPC when off' property existed to keep checkout working without credit-check deployed, which the cart read does not need."
+    }
   ]
 }

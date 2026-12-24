@@ -13,6 +13,10 @@
       "done": false
     },
     {
+      "step": "Back-fill decision (gap-025-product-inventory-order-completed-event-followups): none is needed. Neither Order Management nor Product Inventory has a chart or a tmf-gitops release, so no order was ever completed under the old flow in a cluster; the first deployment starts with the new flow. Only if a cluster did run the old Order Management when these deploy, orders completed there stay 'acknowledged' (Order Management cannot re-publish evt.order.management.completed for them) and their products must be created by hand",
+      "done": false
+    },
+    {
       "step": "Open a PR on the tmf-gitops board adding a task for the RabbitMQ topology (clusters/dev/release/rabbitmq), as in scripts/rabbitmq/definitions.json: binding ex.domain.order -> q.order.management with evt.order.saga.status.changed (next to cmd.order.management.create and .cancel), and binding ex.domain.order -> q.product.inventory with evt.order.management.completed. Rollout order: add both new bindings first, deploy the new Order Management and Product Inventory images, remove the old ex.domain.order -> q.product.inventory evt.order.saga.status.changed binding last (a status event still queued under the old key is acked and dropped by the new consumer)",
       "done": false
     },

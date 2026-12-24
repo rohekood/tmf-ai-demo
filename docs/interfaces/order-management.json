@@ -44,7 +44,7 @@
       "sagaId": "uuid (the checkout saga that created the order)",
       "orderId": "uuid",
       "cartId": "string (may be empty)",
-      "customerId": "string (may be empty: an order of an anonymous cart)",
+      "customerId": "string (the cart's customer; the BFF checkout refuses a cart without one, so it is non-empty for every order placed through the UI; consumers still tolerate an empty one from an older order)",
       "items": "[order items, as the cart's items: each {id?, offeringId, quantity, ...}; [] when the order has none]"
     }
   }

@@ -82,6 +82,11 @@ Check, and only publishes `cmd.order.checkout.submit` when the answer is `approv
 | error envelope, unreadable or unknown answer | 502, nothing published |
 | cart not in EUR | 422 before Credit Check is asked (no conversion; the thresholds are in EUR) |
 
+Before the pre-check (and whether or not it is on) the checkout refuses a request without
+`customerId` (400) and a cart whose customer is missing or not the requester (422, code
+`CART_HAS_NO_CUSTOMER` / `CART_OF_OTHER_CUSTOMER`), so no order is ownerless
+(`services/demo-ui/docs/ANALYSIS_ORDERING.md` s.3.9).
+
 Fail closed because a missing answer must not let an unscored order reach the saga, and the
 customer can simply retry. The cost is that checkout needs Credit Check to be deployed and up.
 
