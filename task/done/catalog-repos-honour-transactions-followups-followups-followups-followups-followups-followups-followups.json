@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/597).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq TestPublisher_DefaultWaiterDoesNotSerialisePublishes: the 6s bound relies on an empirically measured ~15s connection-death point of the stall proxy (heartbeats dropped) that nothing asserts; if the heartbeat interval or proxy changes the margin shrinks silently. Assert or derive that point (e.g. a test of the stall proxy's connection-death time or a named constant shared with the proxy)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T14:02:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Derive the margin from the live connection's negotiated heartbeat (require heartbeat > 6s bound + 2s) instead of a shared constant with the proxy or a separate connection-death-time test.",
+      "rationale": "Connection death cannot precede one heartbeat interval, so asserting the heartbeat leaves the margin is deterministic and fast. Rejected: a dedicated test measuring death time (~15s extra runtime, itself timing-dependent) and a constant shared with the proxy (the proxy does not know the heartbeat; the client negotiates it)."
+    }
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 634,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/634",
+    "pushed_at": "2026-12-24T14:03:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:12:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/634",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. pkg/rabbitmq -race -count=1 -v run 3 times on the loaded machine: all passed (108s, 127s, 132s); target test passes in ~4s with B at ~2.00s. gofmt, vet, golangci-lint clean. Heartbeat reasoning verified against amqp091-go: the client read deadline covers 2 heartbeat intervals and Config.Heartbeat is the negotiated value, so connection death after a total stall cannot precede one interval. The worker's single unidentified full-package failure could not be reproduced and is not attributable to this PR (the change only adds a require.Greater on a value that is 10s); tracked as a follow-up to capture the failing test name."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:15:05Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (test-only plus task files). Re-ran target test with -race (pass, B at 2.00s) and full pkg/rabbitmq -race -v (ok, 107s, no failures). gofmt and go vet clean. Flaky-failure follow-up task exists."
+  }
+}
