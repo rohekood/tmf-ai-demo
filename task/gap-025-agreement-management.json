@@ -102,5 +102,5 @@
     ],
     "notes": "Tests: services/agreement all packages 100% coverage; pkg topologytest ok; vet, golangci-lint, gofmt clean; check-modules-standalone passes for agreement (quote and product-inventory tidy failures pre-exist, tracked by fix-quote-product-inventory-go-mod-tidy). Smoke (compose): create from saga event, list filters, PATCH sign 200, repeat 200, opposite 409, 400s, 404; logs free of errors. PATCH is unauthenticated: exposure limited to compose 127.0.0.1 and docs say internal-only; gap-025-agreement-read-api-auth covers list, read and sign/decline. pr-decision override: the minimum-term id was filed as a follow-up, but fixing it after merge costs a migration and now costs one constant, so it is blocking. All else re-verified (tests 100%, topologytest, vet, smoke logs)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

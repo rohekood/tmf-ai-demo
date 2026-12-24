@@ -125,7 +125,7 @@ type Term struct {
 func StandardTerms() []Term {
 	return []Term{
 		{ID: "standard-terms", Description: "Standard terms and conditions of the customer agreement for the ordered products."},
-		{ID: "minimum-term", Description: "The agreement is valid for its validity period; it can be signed or declined once, until the period ends."},
+		{ID: "validity", Description: "The agreement is valid for its validity period; it can be signed or declined once, until the period ends."},
 	}
 }
 
