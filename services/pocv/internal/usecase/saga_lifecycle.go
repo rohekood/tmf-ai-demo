@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"tmf/pkg/rabbitmq"
@@ -238,7 +239,8 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 	_ = json.Unmarshal(saga.Payload, &cart)
 
 	// The shape is the one in docs/interfaces/billing.json: amount is {value,currency}.
-	currency, _ := cart["totalPriceCurrency"].(string)
+	rawCurrency, _ := cart["totalPriceCurrency"].(string)
+	currency := strings.TrimSpace(rawCurrency)
 	if currency == "" {
 		currency = defaultCurrency
 		slog.WarnContext(ctx, "Cart has no totalPriceCurrency; defaulting the payment currency", "sagaId", saga.ID, "currency", defaultCurrency)

@@ -71,8 +71,10 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 
 	t.Run("authorize", func(t *testing.T) {
 		for name, cart := range map[string]string{
-			"cart currency":    `{"totalPriceAmount":12.5,"totalPriceCurrency":"USD"}`,
-			"default currency": `{"totalPriceAmount":12.5}`,
+			"cart currency":         `{"totalPriceAmount":12.5,"totalPriceCurrency":"USD"}`,
+			"default currency":      `{"totalPriceAmount":12.5}`,
+			"blank-padded currency": `{"totalPriceAmount":12.5,"totalPriceCurrency":"   "}`,
+			"padded cart currency":  `{"totalPriceAmount":12.5,"totalPriceCurrency":" USD "}`,
 		} {
 			repo := &mockSagaRepository{get: inStep(domain.StepInventory, cart), update: capture}
 			if err := NewSagaUseCase(repo, repo, nil).HandleInventoryReserved(ctx, "saga-1"); err != nil {
@@ -92,7 +94,7 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "EUR"
-			if name == "cart currency" {
+			if name == "cart currency" || name == "padded cart currency" {
 				want = "USD"
 			}
 			if got.Amount.Value != 12.5 || got.Amount.Currency != want || got.Description != "Checkout of cart cart-1" {

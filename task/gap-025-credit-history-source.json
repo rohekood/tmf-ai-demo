@@ -1,0 +1,44 @@
+{
+  "title": "A real credit-history source in customer-management",
+  "description": "The checkout credit pre-check (services/demo-ui/bff/internal/transport/http/credit_precheck.go) reads defaults in the last 24 months and arrears from two optional customer characteristics (creditDefaultsLast24Months, creditArrearsAmount) because customer-management has no credit-history data. Split from gap-025-credit-check-checkout-precheck-followups: where that data comes from is an owner decision (the data model, who writes it, and whether it stays in customer-management at all).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/customer-management, services/demo-ui/bff, services/credit-check",
+  "depends_on": [
+    "gap-025-credit-check-checkout-precheck"
+  ],
+  "checklist": [
+    {
+      "step": "The owner's answer to the question is recorded in decisions",
+      "done": false
+    },
+    {
+      "step": "The chosen credit-history source exists (defaults in the last 24 months, arrears amount, tenure) with its migration, API and docs; failing tests first",
+      "done": false
+    },
+    {
+      "step": "The BFF pre-check reads it instead of the two characteristics; the characteristics are removed or deprecated; tests updated and coverage stays 100%",
+      "done": false
+    },
+    {
+      "step": "Smoke of the checkout (approved, referred, declined) against the real source",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "raised_by": "task-worker",
+      "question": "Where does the credit history live and who writes it? Option A: first-class fields on the customer-management customer (a creditHistory sub-resource or columns: defaultsLast24Months, arrearsAmount, with an owner-only write API). Option B: Credit Check owns a credit-history store and looks the facts up itself by customerId, so the BFF stops assembling them. Option C: keep the characteristics and document them as the contract (the demo choice). Recommendation: B, since Credit Check already owns the decision and its docs call the BFF-assembled facts an interim; it removes the BFF's customer lookup for credit facts and keeps TMF629 customer data free of risk data.",
+      "context": "Today the BFF sends defaultsLast24Months, arrearsAmount and tenureMonths in cmd.credit.check.assess (services/credit-check/docs/ARCHITECTURE.md s.2). B changes that contract; A and C do not."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a split of item 1 of gap-025-credit-check-checkout-precheck-followups.",
+      "rationale": "The data owner is a design choice, so it waits on a question rather than being decided by the worker."
+    }
+  ]
+}

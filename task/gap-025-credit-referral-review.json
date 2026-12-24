@@ -1,0 +1,44 @@
+{
+  "title": "Manual-review workflow for a referred credit check",
+  "description": "A checkout the credit pre-check refers is refused as 'under review' and nothing records or follows it up (the checkout page now shows an under-review state, gap-025-credit-check-checkout-precheck-followups). Split from that task: who reviews a referral and how is a workflow-ownership decision.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/credit-check, services/order-management, services/demo-ui",
+  "depends_on": [
+    "gap-025-credit-check-checkout-precheck"
+  ],
+  "checklist": [
+    {
+      "step": "The owner's answer to the question is recorded in decisions",
+      "done": false
+    },
+    {
+      "step": "A referred checkout creates a review case (with the cart, customer, reasons and correlation id) in the owning service; failing tests first",
+      "done": false
+    },
+    {
+      "step": "A reviewer can approve or reject the case, and the outcome is published as an event the customer's checkout can follow (or the customer retries)",
+      "done": false
+    },
+    {
+      "step": "The checkout page's under-review state links to the case status; docs and smoke updated",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "raised_by": "task-worker",
+      "question": "Which service owns a referral review case and what happens on approval? Option A: Credit Check stores the referral and exposes approve/reject (it already owns the decision); an approval lets the customer's retried checkout through. Option B: order-management opens a manual-review task (TMF622 order held), approval resumes the order automatically. Option C: no workflow in the demo, referral stays a refusal and an operator is told by a log/event only. Recommendation: A with a customer-retry on approval, the smallest slice that keeps the saga contract (docs/design/04_order_capture_saga.md) unchanged.",
+      "context": "The pre-check is deliberately not a saga step; B would pull the review into the saga and change that contract."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a split of item 2 of gap-025-credit-check-checkout-precheck-followups.",
+      "rationale": "Workflow ownership is the owner's call; the UI under-review state is done in the follow-up task and works with any option."
+    }
+  ]
+}

@@ -89,6 +89,27 @@
 }
 
 /* ---- Checkout ---- */
+.checkout-credit-notice {
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.checkout-credit-notice--referred {
+  background: var(--warning-soft);
+}
+
+.checkout-credit-notice--declined {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+.checkout-credit-notice__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
 .checkout-grid {
   display: grid;
   grid-template-columns: 2fr 1fr;

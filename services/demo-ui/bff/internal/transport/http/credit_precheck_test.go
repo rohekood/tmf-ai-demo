@@ -295,6 +295,14 @@ func TestCheckoutCreditPrecheck_CurrencyHandling(t *testing.T) {
 			t.Fatalf("status = %d request = %v", w.Code, s.creditReq)
 		}
 	})
+	t.Run("a blank-padded currency (CHAR(3) of an unpriced cart) is no currency", func(t *testing.T) {
+		s := newStub()
+		s.cart = []byte(`{"id":"cart1","totalPriceAmount":0,"totalPriceCurrency":"   "}`)
+		w := s.post(s.handler(), checkoutBody)
+		if w.Code != http.StatusAccepted || s.creditReq["currency"] != "EUR" {
+			t.Fatalf("status = %d body = %s request = %v", w.Code, w.Body, s.creditReq)
+		}
+	})
 }
 
 // The credit facts customer-management lacks (defaults, arrears) are optional characteristics;

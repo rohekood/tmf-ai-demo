@@ -17,6 +17,7 @@ import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 import { DetailSection } from '../../components/DetailSection/DetailSection';
+import { creditRefusal, creditRefusalCopy, type CreditRefusal } from './creditRefusal';
 
 export default function CheckoutPage() {
     const navigate = useNavigate();
@@ -30,6 +31,8 @@ export default function CheckoutPage() {
     const { showToast } = useNotification();
 
     const [paymentMethod, setPaymentMethod] = useState('credit_card');
+    // The credit pre-check's refusal of the last attempt; shown on the page instead of a raw error toast.
+    const [refusal, setRefusal] = useState<CreditRefusal>();
     // Reactive to the stored snapshot (hook before the early returns).
     const { groups: qualified, ambiguous } = useQualifiedSummary(cartId, cart?.items);
 
@@ -60,6 +63,7 @@ export default function CheckoutPage() {
         e.preventDefault();
         // The button is disabled while Pricing answers; this refuses a submit that reaches the form anyway.
         if (pricing) return;
+        setRefusal(undefined);
         // Defensive, unreachable through the UI: ProvisioningGate renders this page only once the customer exists.
         // Kept because customerId is typed optional here and a silent no-op submit would be worse than a toast.
         if (!customerId) {
@@ -80,6 +84,11 @@ export default function CheckoutPage() {
                     navigate(`/order/status/${data.sagaId}`);
                 },
                 onError: (err) => {
+                    const refused = creditRefusal(err);
+                    if (refused) {
+                        setRefusal(refused);
+                        return;
+                    }
                     showToast(saveErrorMessage(err, actionErrorMessage('complete checkout', err)), 'error');
                 }
             }
@@ -89,6 +98,8 @@ export default function CheckoutPage() {
     return (
         <div className="page page--narrow">
             <PageHeader title="Checkout" />
+
+            {refusal && <CreditNotice refusal={refusal} />}
 
             <div className="checkout-grid">
                 <DetailSection title="Payment">
@@ -168,6 +179,26 @@ export default function CheckoutPage() {
                 </DetailSection>
             </div>
             {isPending && <PageLoader />}
+        </div>
+    );
+}
+
+function CreditNotice({ refusal }: { refusal: CreditRefusal }) {
+    const { title, body, reasons } = creditRefusalCopy(refusal);
+    return (
+        <div className={`checkout-credit-notice checkout-credit-notice--${refusal.decision}`} role="alert">
+            <h2 className="checkout-credit-notice__title">{title}</h2>
+            <p>{body}</p>
+            {reasons.length > 0 && (
+                <>
+                    <p>Why:</p>
+                    <ul>
+                        {reasons.map((r) => (
+                            <li key={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</li>
+                        ))}
+                    </ul>
+                </>
+            )}
         </div>
     );
 }
