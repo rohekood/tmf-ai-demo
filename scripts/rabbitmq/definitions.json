@@ -1427,6 +1427,14 @@
     {
       "source": "customer.events",
       "vhost": "/",
+      "destination": "tmf.events",
+      "destination_type": "exchange",
+      "routing_key": "evt.customer.#",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
       "destination": "q.account.payment",
       "destination_type": "queue",
       "routing_key": "evt.customer.created",

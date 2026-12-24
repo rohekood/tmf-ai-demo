@@ -18,10 +18,10 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/adapter/handler"
-	"tmf/services/product-catalog-management/internal/adapter/health"
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/adapter/worker"
@@ -271,7 +271,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	// database and the supervisor's current broker connection.
 	// DB() cannot fail for the postgres driver's *sql.DB pool.
 	sqlDB, _ := db.DB()
-	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

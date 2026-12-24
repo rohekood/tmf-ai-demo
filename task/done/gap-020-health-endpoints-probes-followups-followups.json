@@ -1,0 +1,80 @@
+{
+  "title": "Follow-ups from gap-020-health-endpoints-probes-followups",
+  "description": "Items deferred from task gap-020-health-endpoints-probes-followups: they need pkg/ (in use by another PR) or the tmf-gitops enable task.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
+  "depends_on": [
+    "gap-020-health-endpoints-probes-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Hung consumer is not detected: /healthz only proves the HTTP server answers, so a deadlocked consumer goroutine still passes liveness (the task description names it). Add a consumer-progress signal (e.g. last-delivery/heartbeat age or a supervisor 'consumers running' flag) that liveness or readiness checks, with a test that a stalled consumer turns the probe red. Record the liveness-vs-restart decision Note: needs a consumer-progress signal in pkg/rabbitmq, so it was deferred while pkg/ is in use by another PR.",
+      "done": true
+    },
+    {
+      "step": "Four copies of internal/adapter/health (catalog, qualification, cart, pocv): once gap-045-testcontainers-cleanup closes, move to a shared pkg/health and delete the copies (customer-management/party-management could adopt it too) Note: edits pkg/, deferred for the same reason; the four copies now have identical unit tests (closed connection, ping timeout) to port into the shared package.",
+      "done": true
+    },
+    {
+      "step": "The in-process fake AMQP handshake server (dialFakeBroker, serveHandshake, methodFrame, readFrame, longStr) is copied into all four health test files; move it into the shared pkg/health tests (or a shared test helper) with the pkg/health move and delete the copies",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Consumer-progress signal is Supervisor.ConsumersHealthy: false only when the connection is open and a consumer's delivery stream ended without Close (broker cancelled it or closed its channel). Consumers register per connection in pkg/rabbitmq (progress.go) so no service setup code changes; mains only add .WithConsumers(sup.ConsumersHealthy).",
+      "rationale": "Rejected last-delivery age / heartbeat: an idle queue delivers nothing for hours and would look stalled, so it would restart healthy pods. Rejected threading each consumer through setup: nine services' setup funcs would change. A hung handler stays bounded by WithMessageTimeout."
+    },
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "The signal feeds both /healthz (liveness) and /readyz. It is true while the connection is closed, so a broker outage still restarts nothing.",
+      "rationale": "A consumer dead on a healthy connection is never rebuilt (the supervisor only rebuilds on connection loss), so readiness alone would leave a permanently unready pod nobody restarts; liveness restart is the only remedy. During an outage the connection check already turns readiness red and liveness must stay green to avoid a restart cascade. Rejected making the supervisor resubscribe in place: larger behaviour change than this follow-up."
+    },
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved all nine byte-identical internal/adapter/health copies (agreement, order-management, pocv, pricing, product-catalog-management, product-inventory, qualification, quote, shopping-cart), not just the four named, into pkg/health. service-catalog and credit-check differ (no database / old Register API) and keep theirs.",
+      "rationale": "gap-045-testcontainers-cleanup is not in flight, so the wait the item described no longer protects anything; leaving five identical copies beside a shared package would keep the duplication the item exists to remove. Fake AMQP handshake helpers moved once into pkg/health/fakebroker_test.go."
+    },
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "The charts probes.enabled default item moved to follow-up gap-020-health-endpoints-probes-followups-followups-followups.",
+      "rationale": "It depends on the tmf-gitops enable task, which lives on the tmf-gitops board; depends_on cannot reference another repository's board, and no raising task exists on this board, so the follow-up is gated in its description instead."
+    },
+    {
+      "timestamp": "2026-12-24T20:49:42Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Accepted the liveness restart for a stopped consumer even though a queue deleted cluster-wide makes every replica restart. Restart is still the right remedy: newConsumer redeclares exchange, queue, DLX and bindings on startup unless RABBITMQ_PASSIVE_DECLARE=true; in passive mode (topology from definitions) the restarted pod fails startup until the operator restores the queue, which is the same behaviour as any fresh deploy.",
+      "rationale": "Staying unready only would never recover: nothing resubscribes a dead consumer, so even after the queue is restored the pods would stay unready until someone restarts them. A crash-loop is loud (CrashLoopBackOff alerts), backs off, and self-heals the moment the topology returns; pods that never restart do not. Dependency outages (broker down) stay green because ConsumersHealthy is true while the connection is closed."
+    },
+    {
+      "timestamp": "2026-12-24T22:37:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Made the releaseConn atomicity test mutation-sensitive with a releaseConnHook seam called inside releaseConn's critical section (between deleting byConn and watched). The test's hook starts trackConsumer in a goroutine and waits up to 200ms for it to finish; atomic code keeps it blocked on the lock (then it re-arms a watcher and nothing leaks), split code lets it through.",
+      "rationale": "Rejected the previous synchronous test (no interleaving possible) and a sleep-based race. Mutation result: splitting releaseConn into forgetConsumers(conn) + a second lock scope (hook between) made TestReleaseConnIsAtomicAgainstRacingTrackConsumer fail with 'trackConsumer ran in the middle of releaseConn' (log .smoke/mutation-split-release.log); restored, test passes under -race -count=3 x3. Final run .smoke/final-r3.log: pkg and 9 service modules -race 100%, gofmt, vet, golangci-lint clean; check-modules-standalone passes."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-020-health-endpoints-probes-followups-followups",
+    "pr_number": 680,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
+    "pushed_at": "2026-12-24T21:30:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T22:44:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 at 97968415. Mutation repeated: splitting releaseConn into two lock scopes with the hook between fails TestReleaseConnIsAtomicAgainstRacingTrackConsumer (trackConsumer ran in the middle of releaseConn); restored passes -race -count=5. The atomic version blocks the racer on the lock regardless of timing, so the 200ms wait cannot false-fail; the mutated version only falsely passes under >200ms scheduler stall (acceptable). releaseConnHook defaults to nil (no-op in production). go test -race -count=1 -cover ok in pkg, pricing, shopping-cart, agreement; gofmt, vet, golangci-lint clean; diff vs origin/main touches only this task file and its followups file."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:03:18Z",
+    "verdict": "merge",
+    "notes": "Head 1a32d4fa. Read whole diff vs origin/main. Re-ran go test -race -count=1 -cover in pkg and all nine service modules: all 100%, no failures. gofmt clean; go vet and golangci-lint clean in all 15 modules; check-modules-standalone passes; pkg/rabbitmq/topologytest passes; board validator clean. Repeated race mutation (releaseConn split into two lock scopes with the hook between): TestReleaseConnIsAtomicAgainstRacingTrackConsumer fails; restored passes -race -count=3. Branch is 1 commit behind origin/main (#687, unrelated files); merge-tree reports a clean merge. order-decomposition and account-payment local health copies are tracked follow-ups, not blockers."
+  }
+}

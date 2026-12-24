@@ -46,7 +46,7 @@ Routing keys fall into three types:
 *   `evt.party.<state>`: broadcasts a state change on `tmf.events`.
 *   `query.party.<lookup>`: retrieves data (for example `get`, `search`). Bound to `party.commands` on `tmf.party`.
 
-Other topology: `party.dlq` is bound to the `tmf.dlx` fanout exchange, and `party.events` receives `evt.customer.created` from `tmf.events` (see 3.2). When `AutoDeclareTopology` is off (the default), the exchanges and queues must already exist (provisioned out of band, for example from `scripts/rabbitmq/definitions.json`) and are only verified and bound.
+Other topology: `party.dlq` is bound to the `tmf.dlx` fanout exchange, and `party.events` receives `evt.customer.created` from `tmf.events` (see 3.2; customer-management publishes to `customer.events`, which `definitions.json` forwards to `tmf.events` for `evt.customer.#`). When `AutoDeclareTopology` is off (the default), the exchanges and queues must already exist (provisioned out of band, for example from `scripts/rabbitmq/definitions.json`) and are only verified and bound.
 
 **Dead-lettering**: the route `party.commands` -> `tmf.dlx` -> `party.dlq` exists only if the `party.commands` queue carries `x-dead-letter-exchange=tmf.dlx`. The listener sets that argument only when it declares the queue itself (`AutoDeclareTopology` on). With auto-declare off, the argument comes from whoever provisioned the queue (`scripts/rabbitmq/definitions.json` does for `party.commands` and `party.events`); without it a nacked message is dropped. With auto-declare on, `party.events` gets the same argument as `party.commands`, so both queues dead-letter to `party.dlq`.
 

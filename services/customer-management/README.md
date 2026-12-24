@@ -54,7 +54,9 @@ This service is built using Go and follows a hexagonal architecture pattern.
 | Update Customer | `cmd.customer.update` | `UpdateCustomerPayload` |
 | Get Customer | `query.customer.get` | `GetCustomerPayload` |
 
-### Exchange: `tmf.events` (Topic)
+### Exchange: `customer.events` (Topic)
+
+The outbox relay publishes the events below to `customer.events` (also forwarded to `tmf.events` for `evt.customer.#` by a binding in `scripts/rabbitmq/definitions.json`, which is where party-management and pricing consume them). The `evt.party.*` subscription is on `tmf.events`.
 
 | Event | Routing Key | Description |
 | :--- | :--- | :--- |

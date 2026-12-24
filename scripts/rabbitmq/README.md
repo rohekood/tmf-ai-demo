@@ -17,3 +17,7 @@ services expect.
   `scripts/check-rabbitmq-gitops-sync.test.sh` holds its fixture tests.
 - The `guest`/`guest` user in `definitions.json` is for local development only; production credentials
   come from the gitops secrets.
+
+## Probes and a deleted queue
+
+A consumer whose queue is deleted on an open connection fails the service's `/healthz` and the pod restarts. With `RABBITMQ_PASSIVE_DECLARE=true` the restarted pod cannot recreate the queue, so it shows `CrashLoopBackOff` until the topology is restored (re-apply `definitions.json`).

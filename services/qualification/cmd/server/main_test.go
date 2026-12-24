@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
-	"tmf/services/qualification/internal/adapter/health"
 
 	"github.com/alicebob/miniredis/v2"
 	amqp "github.com/rabbitmq/amqp091-go"

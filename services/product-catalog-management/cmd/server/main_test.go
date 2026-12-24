@@ -28,9 +28,9 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
-	"tmf/services/product-catalog-management/internal/adapter/health"
 )
 
 var (
