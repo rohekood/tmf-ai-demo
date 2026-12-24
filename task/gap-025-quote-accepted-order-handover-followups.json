@@ -15,10 +15,6 @@
     {
       "step": "Quote handover credit check sends zero tenure, defaults and arrears: no work here. gap-025-credit-history-source makes Credit Check look the history up by customerId (the handover already passes it). When that task closes, verify the handover is scored on real history (add a test with a customer that has defaults) and drop the zero-facts note from services/pocv/docs/ARCHITECTURE.md s.2.2",
       "done": false
-    },
-    {
-      "step": "HandleQuoteAccepted logs 'POCV: saga started from quote' even when the handover was refused (CREDIT_*, CART_*: a FAILED saga is recorded, nothing is started); log the outcome (started / folded into running saga / refused with reason) so the info line is not misleading",
-      "done": false
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "title": "Start an order from an accepted quote (consume evt.quote.accepted, checkout-from-quote)",
   "description": "services/quote publishes evt.quote.accepted (ex.domain.sales, transactional outbox, contract in docs/interfaces/quote.json) when a quote is accepted (gap-025-quote-management-followups), but nothing consumes it: no queue is bound, so the broker drops it. Decide and build the consumer: Order Management or the POCV saga starting an order from the quote's snapshot (items, totals, cartVersion), idempotent on quoteId because the outbox is at-least-once, with its queue, dead-letter queue and binding in scripts/rabbitmq/definitions.json and the tmf-gitops topology. Also decide whether the BFF/UI gets a quote screen and a checkout-from-quote path, or whether quotes stay an API-only artefact; today checkout works from the cart (cmd.order.checkout.submit).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, docs, scripts/rabbitmq, pkg/rabbitmq",
   "depends_on": [
@@ -124,7 +124,7 @@
   "review": {
     "reviewed_at": "2026-12-24T22:45:59Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/666",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: the handler logs 'saga started from quote' also for a refused handover; tracked in gap-025-quote-accepted-order-handover-followups.",
@@ -135,8 +135,14 @@
         "summary": "Fixed in this review: gap-025-quote-ui-decision lacked depends_on gap-025-quote-api-authentication and gap-025-credit-referral-review, which its description and checklist rely on.",
         "file": "task/gap-025-quote-ui-decision.json",
         "line": 1
+      },
+      {
+        "summary": "Blocking (small, introduced by this PR): HandleQuoteAccepted logs 'POCV: saga started from quote' after every nil return from StartSagaFromQuote, including a no-op redelivery, a fold into a running saga, and a refused handover (CREDIT_*, CART_*) where only a FAILED saga is recorded. Change the line to a neutral message (e.g. 'POCV: quote accepted event handled') or log the true outcome, and assert it in a test with the existing captureSlog helper in rabbitmq_handler_log_test.go. Then drop the matching item from gap-025-quote-accepted-order-handover-followups.",
+        "file": "services/pocv/internal/adapter/handler/rabbitmq_handler.go",
+        "line": 212
       }
     ],
-    "notes": "Full review of the whole diff vs origin/main after merging main. Checks: gofmt, go vet, go build over all 19 modules, golangci-lint over all modules, helm lint, check-modules-standalone pass; shellcheck is not installed in the devcontainer (PR touches no shell). Tests and coverage: pkg and services/pocv all packages pass at 100.0% statements (integration tests incl. the 16-worker PK race). Handover reviewed: idempotent on quoteId (lookup by id or alias before anything, PK race loser retried), running saga folded only on matching cart version/gross/currency, COMPLETED cart refused, fails closed without a credit answer; refusals are visible FAILED sagas with reasons. Zero-facts credit check is explicit: sent as zero in the request, documented in pocv ARCHITECTURE s.2.2 and recorded as a decision; follow-up item tracks verifying real history when gap-025-credit-history-source lands. customerId comes from the quote's event; the quote API has no authentication and no gateway route (documented in the quote docs and pocv s.2.2, tracked by gap-025-quote-api-authentication), so the handover trusts the quote service as an internal producer; the quote screens task now depends on that auth task. Topology: definitions.json plus TestDefinitionsBindQuoteAcceptedToPOCV and the pocv topology test pass; gitops items are tracked in raise-gitops-quote-accepted-handover-items. Board: the PR only modifies its own task file and adds four new task files; no other existing task file is edited vs origin/main. Smoke (compose project qhrev1224, torn down): EUR quote created and accepted became a completed order via POCV with the quote's customer; a GBP quote was refused CREDIT_CURRENCY_UNSUPPORTED with no order; no panics. No UI surface in this PR."
-  }
+    "notes": "Full review of the whole diff vs origin/main after merging main. Checks: gofmt, go vet, go build over all 19 modules, golangci-lint over all modules, helm lint, check-modules-standalone pass; shellcheck is not installed in the devcontainer (PR touches no shell). Tests and coverage: pkg and services/pocv all packages pass at 100.0% statements (integration tests incl. the 16-worker PK race). Handover reviewed: idempotent on quoteId (lookup by id or alias before anything, PK race loser retried), running saga folded only on matching cart version/gross/currency, COMPLETED cart refused, fails closed without a credit answer; refusals are visible FAILED sagas with reasons. Zero-facts credit check is explicit: sent as zero in the request, documented in pocv ARCHITECTURE s.2.2 and recorded as a decision; follow-up item tracks verifying real history when gap-025-credit-history-source lands. customerId comes from the quote's event; the quote API has no authentication and no gateway route (documented in the quote docs and pocv s.2.2, tracked by gap-025-quote-api-authentication), so the handover trusts the quote service as an internal producer; the quote screens task now depends on that auth task. Topology: definitions.json plus TestDefinitionsBindQuoteAcceptedToPOCV and the pocv topology test pass; gitops items are tracked in raise-gitops-quote-accepted-handover-items. Board: the PR only modifies its own task file and adds four new task files; no other existing task file is edited vs origin/main. Smoke (compose project qhrev1224, torn down): EUR quote created and accepted became a completed order via POCV with the quote's customer; a GBP quote was refused CREDIT_CURRENCY_UNSUPPORTED with no order; no panics. No UI surface in this PR. PR decision override (2026-12-24): the misleading log is a defect this PR introduces and the fix is a one-line change plus a test assertion, so it is folded into this PR instead of a follow-up."
+  },
+  "stage": "needs_work"
 }
