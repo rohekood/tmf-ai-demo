@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. Round 2 blocker fixed (bound now 6s vs ~2s correct and >=15s serialised). Verified: gofmt, golangci-lint 9 modules (the 9 in this branch's go.work) 0 issues, coverage gate 100% rc=0, check-modules-standalone rc=0, TestE2ESuite pass, -count=3 -race of the test pass (B ~2.001s), p.mu-across-waitConfirm mutation fails (B 25.0s), validator exit 0, PR checks and CodeQL green, 0 code-scanning alerts. mergeStateStatus CLEAN though 21 commits behind main, so no merge was made."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:12:59Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (clean, b3934ccb) and gated the merged head: gofmt clean; golangci-lint 0 issues on all 12 modules; coverage-gate 100% on all modules (qualification amqpconn failed once from a host port collision 'address already in use', re-run of that package alone passed at 100%); check-modules-standalone ok; TestE2ESuite all pass; TestPublisher_DefaultWaiterDoesNotSerialisePublishes -count=3 -race pass (B returns at ~2.0s); board validator rc=0; CodeQL checks pass, no open code-scanning alerts, mergeStateStatus CLEAN. Skimmed full diff: test-only changes plus e2e TearDownSuite Wait reap and task files. Fold-in of the 15s connection-death pin not done (needs a 15s+ test or amqp heartbeat internals); follow-up left open."
   }
 }
