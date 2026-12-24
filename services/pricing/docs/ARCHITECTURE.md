@@ -24,7 +24,15 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   VIP 20 %, Premium 10 %, Standard/unknown 0 %. The discount rates were ported from
   `services/qualification` (`usecase/pricing.go`); removing them there is
   `gap-023-tier-discounts-to-pricing`. The discount is listed by name on the item price.
-* Amounts are rounded to cents; the total is the sum of `unit price x quantity`.
+* **Rounding (the intended rule for money)**: every amount is rounded half away from zero to
+  cents, step by step: the discount is rounded (`-round2(list x rate)`), the unit price is
+  `round2(list + discount)`, and the total is `round2(sum of unit price x quantity)`, so a line's
+  unit price is always a whole number of cents. A VIP unit price of 19.99 is therefore 15.99.
+  `services/qualification` (`usecase/pricing.go`) does not round: it returns 15.992 for the same
+  input. The rates match, the rounding does not; aligning qualification or settling which is
+  authoritative is tracked in `gap-023-pricing-service-followups` and must be done before the
+  cutover (`gap-023-tier-discounts-to-pricing`).
+* The total is the sum of `unit price x quantity`.
 * Items with a quantity of zero or less are not priced.
 * **All or nothing**: Pricing answers only when it can price the whole cart. A cart without a
   customer, a customer whose tier is not replicated, an offering without a replicated price, a

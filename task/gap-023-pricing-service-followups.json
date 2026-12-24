@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "Document or align the rounding difference from qualification: Pricing rounds the discounted unit price to cents (19.99 at VIP gives 15.99), qualification's CalculatePrice returns the unrounded amount*(1-rate) (15.992). The ported rates match, the rounding does not. State this in services/pricing/docs/ARCHITECTURE.md (and in the domain comment 'ported'), and settle which one is authoritative before gap-023-tier-discounts-to-pricing removes qualification's copy",
+      "step": "Rounding difference from qualification: Pricing rounds the discounted unit price to cents (19.99 at VIP gives 15.99; documented as the intended money rule in services/pricing/docs/ARCHITECTURE.md and design 03 s.5), qualification's CalculatePrice returns the unrounded amount*(1-rate) (15.992). Before cutover (gap-023-tier-discounts-to-pricing removes qualification's copy) align qualification to cent rounding, or settle which service is authoritative and record it as a decision; also fix the domain comment 'ported' to say the rounding differs",
       "done": false
     },
     {

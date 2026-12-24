@@ -96,6 +96,9 @@ Since the user might add Item B while Pricing is calculating Item A:
 The Pricing Service keeps no cart state; it owns a local price replica (pure EDA, no RPC, plan 3.2).
 1.  **Catalog Lookup**: query the local `price_lookup` replica, fed by `evt.catalog.offering.created|updated`.
     Customer-tier discounts are applied here (moved out of qualification).
+    Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99.
+    Qualification's unrounded 15.992 is the old behaviour and is aligned before cutover
+    (`gap-023-pricing-service-followups`; see `services/pricing/docs/ARCHITECTURE.md` 2).
 2.  **Tax Calculation**: External Tax Provider or Internal Rule.
 3.  **Campaign Check**: Query `promotion-service` for active coupons.
 

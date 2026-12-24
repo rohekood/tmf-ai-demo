@@ -6,7 +6,8 @@
   "area": "services/shopping-cart, services/demo-ui/bff, services/pricing, docker-compose.yml",
   "skill": "service-architecture-review",
   "depends_on": [
-    "gap-023-pricing-service"
+    "gap-023-pricing-service",
+    "gap-023-pricing-service-followups"
   ],
   "checklist": [
     {
@@ -35,6 +36,10 @@
     },
     {
       "step": "Smoke run (docker compose up -d --build, playwright skill): add an item to the cart in demo-ui, the price shown is the Pricing service's (tier discount applied for a VIP customer); screenshots under .smoke/ inspected, compose logs free of errors/panics; docker compose down afterwards",
+      "done": false
+    },
+    {
+      "step": "Before cutover, address gap-023-pricing-service-followups items 1 and 3 for the replicas this slice relies on: order-safe (last-write-wins) price and customer-tier replicas, and deleted or price-less catalog events no longer leaving a stale price_lookup row (decide and test, or record the decision)",
       "done": false
     }
   ],

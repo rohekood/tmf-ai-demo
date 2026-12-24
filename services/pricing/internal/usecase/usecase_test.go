@@ -150,6 +150,14 @@ func TestPriceCart_LeavesTheCartAloneWhenItCannotPriceIt(t *testing.T) {
 		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), session()))
 		assert.Empty(t, repo.events)
 	})
+	t.Run("one of several offerings has no price", func(t *testing.T) {
+		// All or nothing: the priced item must not be answered on its own.
+		repo := seeded()
+		s := session()
+		s.Items = append(s.Items, domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1})
+		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), s))
+		assert.Empty(t, repo.events)
+	})
 	t.Run("empty cart", func(t *testing.T) {
 		repo := seeded()
 		s := session()
