@@ -84,19 +84,19 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
 * **Which state (decision).** TMF666 `BillingAccount.state` is a lifecycle: Active -> `active`,
   Suspended -> `inactive`, Closed -> `closed`; a deleted customer's account is `closed`. The account is
   never deleted: payments reference it (`payments.account_id` is a foreign key) and must stay readable.
-  An Active status reopens an account of a customer that was suspended or closed. Rejected: deleting the
+  An Active status reactivates an `inactive` account, but `closed` is terminal: a late or redelivered Active or Suspended update never reopens an account closed by the customer's deletion or a Closed status (the write is `WHERE state <> 'closed'`; closing is unconditional). Rejected: letting Active reopen a closed account (an old event would undo a deletion); deleting the
   account with its customer (loses payment history), and a `suspended` state (not a TMF666 value; the
   account is `inactive`). Any other status string is dead-lettered as malformed.
 * **Idempotent, no lost updates.** Rename and state change are each one conditional `UPDATE` (the rename
-  `WHERE name_derived AND name <> $new`, the state `WHERE state <> $new`) writing only its own column, so
+  `WHERE name_derived AND name <> $new`, the state `WHERE state <> $new`, plus `AND state <> 'closed'` unless it closes) writing only its own column, so
   a redelivery, two replicas, and a rename racing a state change are no-ops or independent writes, and
   there is no read-modify-write. A customer without an account (a customer that predates this service,
   or an event before the created event is processed) is acknowledged and ignored.
 * **Malformed events** (not JSON, a field of the wrong type, a blank id, an unknown status) are
   dead-lettered (`rabbitmq.Permanent`); a database failure is retried like the created event.
-* **Not done:** event ordering is not enforced (an old `updated` redelivered after a newer one would
-  move the account back; the events carry no version), and a payment capture does not refuse an
-  `inactive` or `closed` account.
+* **Not done:** event ordering is not enforced beyond closed being terminal (an old `updated`
+  redelivered after a newer one can move an `active`/`inactive` account back; the events carry no
+  version).
 
 * **One event, three consumers.** Customer Management publishes to `customer.events` only. This
   service binds that exchange directly; party-management (`party.events`) and pricing
@@ -150,13 +150,16 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
   * A gateway error stores nothing (500), so the retry with the same key asks the gateway again.
   * The header is required: missing or malformed (1-255 visible ASCII characters) is 400. An unknown or
     non-UUID account is 422 `unknownAccount`.
+  * A new key on an `inactive` or `closed` account is 422 `accountNotActive` and asks the gateway nothing
+    (422, like `unknownAccount`: the body names an account that cannot take the charge). A key that
+    already captured is still replayed (200) after the account closed: it is the stored result, not a new charge.
 * Both writes are audited (`audit.logged_actions`, triggers on `billing_accounts` and `payments`) as
   `system.account-payment`: the REST API carries no identity yet.
 
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
-`notFound`, 409 `accountExists`, 422 `unknownAccount` / `idempotencyKeyReused`, 500 `internalError`.
+`notFound`, 409 `accountExists`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused`, 500 `internalError`.
 
 **No authentication yet.** No backend service validates a JWT, so, like Agreement and Quote, the API is
 published on `127.0.0.1` in the compose stack only and must not be exposed beyond the cluster; since it

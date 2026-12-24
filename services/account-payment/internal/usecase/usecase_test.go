@@ -96,7 +96,7 @@ func (r *fakeRepo) SetAccountState(_ context.Context, customerID, state string, 
 		return false, err
 	}
 	for id, a := range r.accounts {
-		if a.CustomerID == customerID && a.State != state {
+		if a.CustomerID == customerID && a.State != state && (state == domain.AccountClosed || a.State != domain.AccountClosed) {
 			a.State, a.UpdatedAt = state, now
 			r.accounts[id] = a
 			return true, nil
@@ -651,4 +651,63 @@ func TestCloseCustomerAccountClosesAndKeepsTheAccount(t *testing.T) {
 	repo.fail["SetAccountState"] = errBoom
 	_, err = uc.CloseCustomerAccount(ctx, "cust-1")
 	assert.ErrorIs(t, err, errBoom)
+}
+
+func TestClosedIsTerminalForLateCustomerEvents(t *testing.T) {
+	ctx := context.Background()
+	for name, late := range map[string]string{"updated Active after deleted stays closed": "Active", "Suspended after Closed stays closed": "Suspended"} {
+		t.Run(name, func(t *testing.T) {
+			_, _, uc := setup()
+			_, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
+			require.NoError(t, err)
+			closed, err := uc.CloseCustomerAccount(ctx, "cust-1")
+			require.NoError(t, err)
+			require.True(t, closed)
+
+			changed, err := uc.SyncCustomer(ctx, "cust-1", "Ada", late)
+			require.NoError(t, err)
+			assert.False(t, changed)
+			assert.Equal(t, domain.AccountClosed, accountOf(t, uc, "cust-1").State)
+		})
+	}
+}
+
+func TestCaptureRefusesAnAccountThatIsNotActive(t *testing.T) {
+	ctx := context.Background()
+	for _, status := range []string{"Suspended", "Closed"} {
+		t.Run(status, func(t *testing.T) {
+			_, gw, uc := setup()
+			acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+			_, err := uc.SyncCustomer(ctx, "cust-1", "", status)
+			require.NoError(t, err)
+
+			_, _, err = uc.CapturePayment(ctx, request(acc.ID))
+			assert.ErrorIs(t, err, domain.ErrAccountNotActive)
+			assert.Zero(t, gw.calls)
+		})
+	}
+}
+
+func TestReplayOfACaptureMadeBeforeTheAccountClosedReturnsTheOriginal(t *testing.T) {
+	ctx := context.Background()
+	_, gw, uc := setup()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+	first, _, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+	_, err = uc.CloseCustomerAccount(ctx, "cust-1")
+	require.NoError(t, err)
+
+	again, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+	assert.True(t, replayed)
+	assert.Equal(t, first, again)
+	assert.Equal(t, 1, gw.calls)
+
+	other := request(acc.ID)
+	other.AmountMinor = 1
+	_, _, err = uc.CapturePayment(ctx, other)
+	assert.ErrorIs(t, err, domain.ErrKeyReused, "a different body is still a mismatch")
+	other.IdempotencyKey = "key-2"
+	_, _, err = uc.CapturePayment(ctx, other)
+	assert.ErrorIs(t, err, domain.ErrAccountNotActive, "a new key is a new charge")
 }

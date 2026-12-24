@@ -278,6 +278,7 @@ func TestCapturePaymentUseCaseFailures(t *testing.T) {
 	}{
 		"invalid (also a missing key)": {errors.Join(domain.ErrInvalid), http.StatusBadRequest, "badRequest"},
 		"unknown account":              {domain.ErrUnknownAccount, http.StatusUnprocessableEntity, "unknownAccount"},
+		"account not active":           {domain.ErrAccountNotActive, http.StatusUnprocessableEntity, "accountNotActive"},
 		"key reused":                   {domain.ErrKeyReused, http.StatusUnprocessableEntity, "idempotencyKeyReused"},
 		"gateway":                      {errors.New("payment gateway: down"), http.StatusInternalServerError, "internalError"},
 		"timed out waiting":            {fmt.Errorf("db payment lock failed: %w", context.DeadlineExceeded), http.StatusServiceUnavailable, "unavailable"},

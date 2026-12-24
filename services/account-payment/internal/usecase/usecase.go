@@ -128,12 +128,13 @@ func (u *useCase) ListPayments(ctx context.Context, accountID string, offset, li
 // once: the second waits, then finds the stored payment and replays it. Under the lock the key is
 // looked up first, so a retry never reaches the gateway; the gateway is asked only for a key not
 // seen before, and the answer is stored whatever it is (a declined payment is a result too). A
-// gateway error stores nothing, so the next request with the same key asks the gateway again.
+// inactive or closed account takes no new charge (domain.ErrAccountNotActive). A gateway error stores nothing, so the next request with the same key asks the gateway again.
 func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
 	if err := req.Validate(); err != nil {
 		return domain.Payment{}, false, err
 	}
-	if _, err := u.GetAccount(ctx, req.AccountID); err != nil {
+	acc, err := u.GetAccount(ctx, req.AccountID)
+	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.Payment{}, false, domain.ErrUnknownAccount
 		}
@@ -144,9 +145,9 @@ func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest)
 		p        domain.Payment
 		replayed bool
 	)
-	err := u.repo.WithPaymentLock(ctx, req.AccountID, req.IdempotencyKey, func(ctx context.Context) error {
+	err = u.repo.WithPaymentLock(ctx, req.AccountID, req.IdempotencyKey, func(ctx context.Context) error {
 		var err error
-		p, replayed, err = u.capture(ctx, req)
+		p, replayed, err = u.capture(ctx, req, acc.State == domain.AccountActive)
 		return err
 	})
 	if err != nil {
@@ -155,8 +156,10 @@ func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest)
 	return p, replayed, nil
 }
 
-// capture is CapturePayment under the key's lock.
-func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
+// capture is CapturePayment under the key's lock. A key that already captured is replayed even
+// when the account has since become inactive or closed (it is the stored result, not a new
+// charge); only a new charge needs an active account.
+func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest, active bool) (domain.Payment, bool, error) {
 	existing, err := u.repo.GetPaymentByKey(ctx, req.AccountID, req.IdempotencyKey)
 	if err == nil {
 		return replay(existing, req)
@@ -165,6 +168,9 @@ func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domai
 		return domain.Payment{}, false, err
 	}
 
+	if !active {
+		return domain.Payment{}, false, domain.ErrAccountNotActive
+	}
 	res, err := u.gateway.Capture(ctx, req)
 	if err != nil {
 		return domain.Payment{}, false, fmt.Errorf("payment gateway: %w", err)

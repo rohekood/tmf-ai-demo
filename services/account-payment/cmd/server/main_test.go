@@ -617,6 +617,24 @@ func TestRun_FollowsTheCustomerLifecycle(t *testing.T) {
 	code, _, _ = call(t, http.MethodGet, base+"/tmf-api/paymentManagement/v4/payment/"+payment["id"].(string), "")
 	assert.Equal(t, http.StatusOK, code, "the payment stays readable")
 
+	// Closed is terminal: a capture with a new key is refused, the earlier key still replays, and a
+	// late "updated Active" (the queue is in order, so the sentinel's creation proves it was
+	// handled) leaves the account closed.
+	capture := func(key string) (int, http.Header, map[string]any) {
+		return call(t, http.MethodPost, base+"/tmf-api/paymentManagement/v4/payment",
+			`{"amount":{"unit":"EUR","value":10},"account":{"id":"`+id+`"},"paymentMethod":{"id":"pm-1"}}`, "Idempotency-Key", key)
+	}
+	code, _, refused := capture("late-" + derived)
+	assert.Equal(t, http.StatusUnprocessableEntity, code)
+	assert.Equal(t, "accountNotActive", refused["code"])
+	code, _, replay := capture("k-" + derived)
+	assert.Equal(t, http.StatusOK, code, "a replay of a capture made before the close still answers")
+	assert.Equal(t, payment["id"], replay["id"])
+	publish("evt.customer.updated", map[string]any{"id": derived, "name": "Ada King", "status": "Active"})
+	sentinel := "cust-" + uuid.NewString()
+	eventually("evt.customer.created", map[string]any{"id": sentinel}, sentinel, "state", "active")
+	assert.Equal(t, "closed", account(derived)["state"], "a late Active does not reopen a closed account")
+
 	// A change for a customer without an account is acknowledged and ignored; a malformed one is
 	// dead-lettered and the event behind it is still processed.
 	publish("evt.customer.updated", map[string]any{"id": "nobody-" + uuid.NewString(), "name": "X", "status": "Closed"})

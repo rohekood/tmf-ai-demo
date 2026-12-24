@@ -66,6 +66,10 @@ var ErrNotFound = errors.New("not found")
 // exist.
 var ErrUnknownAccount = errors.New("billing account not found")
 
+// ErrAccountNotActive is returned by a payment capture whose billing account is inactive (the
+// customer is suspended) or closed.
+var ErrAccountNotActive = errors.New("the billing account is not active")
+
 // ErrAccountExists is returned when the customer already has a billing account.
 var ErrAccountExists = errors.New("the customer already has a billing account")
 

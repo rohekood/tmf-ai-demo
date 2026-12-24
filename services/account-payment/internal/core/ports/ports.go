@@ -86,7 +86,7 @@ type UseCase interface {
 	// (account, IdempotencyKey): the same key with the same request returns the stored payment
 	// (replayed true) and asks the gateway nothing; the same key with a different request is
 	// domain.ErrKeyReused. Concurrent calls with one pair are serialised, so the gateway is asked
-	// once and the others wait, then replay the stored payment. An unknown account is domain.ErrUnknownAccount.
+	// once and the others wait, then replay the stored payment. An unknown account is domain.ErrUnknownAccount, an inactive or closed one domain.ErrAccountNotActive (a replay of an earlier capture still answers).
 	CapturePayment(ctx context.Context, req domain.CaptureRequest) (p domain.Payment, replayed bool, err error)
 	GetPayment(ctx context.Context, id string) (domain.Payment, error)
 	ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error)

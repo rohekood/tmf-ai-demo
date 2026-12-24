@@ -144,7 +144,7 @@ func TestSetAccountStateChangesOnlyTheState(t *testing.T) {
 	_, _, err := repo.SavePayment(ctx, newPayment(a.ID, "k", 100, t0))
 	require.NoError(t, err)
 
-	for _, state := range []string{domain.AccountInactive, domain.AccountClosed, domain.AccountActive} {
+	for _, state := range []string{domain.AccountInactive, domain.AccountActive, domain.AccountClosed} {
 		changed, err := repo.SetAccountState(context.WithValue(ctx, rabbitmq.ContextKeyUserID, "alice"), a.CustomerID, state, t0.Add(time.Hour))
 		require.NoError(t, err)
 		assert.True(t, changed, state)
@@ -596,4 +596,23 @@ func TestPaymentLockWaitsForTheHolderAndReleasesOnError(t *testing.T) {
 	assert.ErrorIs(t, <-holder, errInjected, "the holder's error is returned unchanged")
 	require.NoError(t, repo.WithPaymentLock(ctx, acc, "k", func(context.Context) error { ran = true; return nil }))
 	assert.True(t, ran, "the lock was released")
+}
+
+func TestClosedIsTerminalInTheDatabase(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	a := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+	changed, err := repo.SetAccountState(ctx, a.CustomerID, domain.AccountClosed, t0.Add(time.Hour))
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	for _, late := range []string{domain.AccountActive, domain.AccountInactive} {
+		changed, err = repo.SetAccountState(ctx, a.CustomerID, late, t0.Add(2*time.Hour))
+		require.NoError(t, err)
+		assert.False(t, changed, late)
+		got, _ := repo.GetAccount(ctx, a.ID)
+		assert.Equal(t, domain.AccountClosed, got.State, late)
+		assert.True(t, got.UpdatedAt.Equal(t0.Add(time.Hour)), "a refused write leaves updated_at")
+	}
 }

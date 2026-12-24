@@ -104,7 +104,13 @@ func (r *postgresRepo) RenameDerivedAccount(ctx context.Context, customerID, nam
 }
 
 func (r *postgresRepo) SetAccountState(ctx context.Context, customerID, state string, now time.Time) (bool, error) {
-	return r.updateAccount(ctx, "set account state", "customer_id = ? AND state <> ?",
+	// Closed is terminal: a late or redelivered updated event (Active, Suspended) must not reopen
+	// an account the customer's deletion or closure closed; only closing itself is unconditional.
+	where := "customer_id = ? AND state <> ?"
+	if state != domain.AccountClosed {
+		where += " AND state <> 'closed'"
+	}
+	return r.updateAccount(ctx, "set account state", where,
 		[]any{customerID, state}, map[string]any{"state": state, "updated_at": now.UTC()})
 }
 

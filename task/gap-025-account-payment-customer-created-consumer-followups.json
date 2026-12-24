@@ -37,7 +37,7 @@
       "timestamp": "2026-12-24T23:42:47Z",
       "recorded_by": "task-worker",
       "decision": "TMF666 BillingAccount.state follows the customer: Active -> active, Suspended -> inactive, Closed -> closed; a deleted customer's account is closed and never removed. The state column check is widened to these three values.",
-      "rationale": "Payments reference the account (foreign key) and must stay readable, so deleting is out. 'suspended' is not a TMF666 account state, hence inactive. Active reopens a closed or inactive account. Rejected: refusing payment capture on a non-active account in this task (a behaviour change for the saga that nobody asked for; noted in ARCHITECTURE.md as not done)."
+      "rationale": "Payments reference the account (foreign key) and must stay readable, so deleting is out. 'suspended' is not a TMF666 account state, hence inactive. Active reactivates an inactive account but closed is terminal (superseded in rework round 1: Active/Suspended writes are conditional on state <> 'closed'). Capture refusal on a non-active account was first left out and added in rework round 1 (see the later decision)."
     },
     {
       "timestamp": "2026-12-24T23:42:47Z",
@@ -56,9 +56,21 @@
       "recorded_by": "task-worker",
       "decision": "Event bodies with a wrong-typed field, a blank/over-long id or an unknown status are dead-lettered (rabbitmq.Permanent); a customer without an account is acknowledged and ignored.",
       "rationale": "Matches the created-event handling; ignoring a missing account avoids dead-lettering customers that predate the service."
+    },
+    {
+      "timestamp": "2026-12-24T23:47:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed is terminal: SetAccountState writes Active/Suspended only WHERE state <> 'closed'; deleted and Closed stay unconditional.",
+      "rationale": "A late or redelivered updated/stateChange event must not undo a deletion. Rejected: event versioning (events carry none) and a read-then-write check in the use case (racy)."
+    },
+    {
+      "timestamp": "2026-12-24T23:47:42Z",
+      "recorded_by": "task-worker",
+      "decision": "CapturePayment refuses a new charge on an inactive or closed account with domain.ErrAccountNotActive, REST 422 accountNotActive (the service already uses 422 for body-named-account problems such as unknownAccount). An idempotent replay (same key, same body) of a payment captured earlier still returns the stored result with 200 and Idempotent-Replayed, even after the account closed.",
+      "rationale": "A replay is not a new charge, and a saga retrying after the close must learn the original outcome. The check sits after the key lookup under the payment lock. Rejected: 409 (reserved here for accountExists) and refusing replays (would hide a payment that was really captured)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-account-payment-customer-created-consumer-followups",
     "pr_number": 695,
