@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T03:58:10Z",
@@ -27,5 +27,11 @@
       "decision": "The manual check with a real screen reader (NVDA/VoiceOver/JAWS) was NOT done; recorded as a follow-up note for a human.",
       "rationale": "No screen reader is available in the headless container. Automated checks only verify the DOM semantics (aria-describedby, role=alert, accessible description via Testing Library/dom-accessibility-api); actual announcement behaviour is unverified."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups-followups-followups-followups-followups",
+    "pr_number": 615,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/615",
+    "pushed_at": "2026-12-24T03:58:26Z"
+  }
 }
