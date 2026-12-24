@@ -85,7 +85,9 @@ func SetConfirmTimeout(p Publisher, d time.Duration) { p.(*rabbitPublisher).conf
 
 // WrapConfirmWaiter runs before ahead of every confirm wait of a Publisher built by this package,
 // then calls through to the publisher's existing waiter, so a test can hold one publish's confirm
-// open while others proceed and still exercise the real wait.
+// open while others proceed and still exercise the real wait. The hook fires just before the real
+// wait, not inside it, so "the publish is in its wait" holds only to within a few instructions;
+// do not read it as a hard guarantee.
 func WrapConfirmWaiter(p Publisher, before func(ctx context.Context)) {
 	rp := p.(*rabbitPublisher)
 	next := rp.waitConfirm
