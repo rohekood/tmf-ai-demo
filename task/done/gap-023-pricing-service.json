@@ -126,5 +126,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted at head 52ff9c65. Verified: gofmt, vet, build, golangci-lint (10 modules), coverage gate 100% on every module, TestE2ESuite, seam guard, helm lint + check-helm-charts, board validator, CodeQL green and 0 open alerts, scratch-copy mutations (tier rate, rounding, all-or-nothing, forVersion, cart version check, handler mapping) all caught. Chart.lock bff 0.4.0->0.5.0 is a correct fix of a stale lock. Non-blocking findings (replica ordering, rounding vs qualification, offering price removal) are in gap-023-pricing-service-followups. No compose/playwright smoke run by the reviewer (no UI surface); branch 2 commits behind main with no conflict."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T00:43:23Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into the branch. Added a usecase test that no cmd.cart.price.update is emitted when one of several offerings is unpriced (fails under a skip-unpriced mutation, restored via git checkout). Documented Pricing's cent-rounding rule (VIP 19.99 gives 15.99 vs qualification 15.992) in services/pricing/docs/ARCHITECTURE.md and design 03; follow-ups item 2 now says align qualification or settle authority before cutover; gap-023-pricing-cart-reactive now depends on the follow-up task and has a checklist item for follow-up items 1 and 3. Skimmed the full diff: shopping-cart only adds the price-update consumer and permanent-error mapping, manage_items.go untouched, version check intact. On the final head: gofmt, golangci-lint 10 modules, coverage gate 100% on every module, check-modules-standalone, go.work.sum unchanged, TestE2ESuite, helm lint pricing and tmf-platform, check-helm-charts, board validator rc 0, gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
