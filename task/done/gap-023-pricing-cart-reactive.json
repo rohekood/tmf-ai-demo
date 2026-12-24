@@ -107,5 +107,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Inline default equals main: recalculate() inline sums item prices as before (net=total, tax=0), Pricing status is never set inline, pocv guard only trips on status Pricing, columns migrated NOT NULL DEFAULT 0 with net backfilled, chart renders CART_PRICING_SOURCE=inline (helm template), tmf-gitops sets nothing. Absent customerId accepted; only non-uuid dead-lettered; QualifyPage sends customer.id (uuid from customer-management) or omits it when anonymous. Gates: gofmt, golangci-lint 12 modules, go coverage gate 100%, standalone modules, helm lint + check-helm-charts, TestE2ESuite, UI lint/classes/tsc/stories/vitest, UI coverage gate, yarn smoke (86 ok), validator rc=0, PR checks + CodeQL green, 0 open code-scanning alerts. Mutation (drop pocv Pricing guard) killed by TestProducedCommandsMatchInterfaceContracts. Smoke evidence in cartreact/ shows Pricing then Active with gross 39.66 = net 31.98 + tax 7.68."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:49:57Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (#597). Folded in both follow-ups: inline recalculate() moves only Pricing to Active (Closed untouched), tests TestInlinePricing_RecoversACartLeftInPricing fail on revert of manage_items.go; TestUpdatePrice_LateAnswerForAnEmptiedCartIsDropped added; follow-up file removed. Skimmed full diff; helm template renders CART_PRICING_SOURCE=inline by default. On final head: gofmt, golangci-lint 12 modules, go coverage gate 100% (rc=0), check-modules-standalone, TestE2ESuite, helm lint + check-helm-charts, tsc -b, vitest 1738, ui coverage gate, yarn smoke, board validator rc=0 all pass; CodeQL green, no open code-scanning alerts."
   }
 }
