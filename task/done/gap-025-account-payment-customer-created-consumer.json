@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. Ran: account-payment tests with coverage (all packages 100%), pkg/rabbitmq tests incl. topologytest, gofmt, go vet, golangci-lint, check-modules-standalone, helm lint (also with networkPolicy.enabled; rabbitmq egress renders), board validator. Smoke: TestRun_CreatesTheBillingAccountFromTheCustomerEvent runs the real run() against real RabbitMQ and Postgres (event on customer.events creates the account, POST then 409, a malformed event reaches q.account.payment.dlq, consumption resumes after connection loss) plus the worker's compose run in .smoke (account named 'Billing account of Smoke Tester', POST 409). Exchange mismatch verified: customer-management outbox_worker.go publishes to customer.events; party-management (party.events) and pricing (q.pricing.customer.sync) bind evt.customer.created on tmf.events; definitions.json and tmf-gitops have no customer.events -> tmf.events binding, so they never receive it (a real existing bug; task gap-025-customer-created-exchange-mismatch is accurate; it is in M4, which is fair, but pricing's tier replica depends on it so it should not wait long). Per the 2026-12-24 owner rule the worker's edits to gap-025-account-payment-chart-followups and raise-gitops-account-payment-deployment-items were reverted; their items are in gap-025-account-payment-customer-created-consumer-followups. The currency-less account is acceptable (the payment carries its own unit). Non-blocking findings are in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T22:18:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran account-payment go test -cover (all packages 100%), pkg/rabbitmq incl. topologytest, gofmt, vet, golangci-lint, build, check-modules-standalone, helm lint, board validator. Read the full diff (consumer wiring, idempotent EnsureAccount, Permanent DLQ handling, definitions.json, chart RABBITMQ_URL + egress, compose). Diff touches no other task's file (only new exchange-mismatch and follow-up tasks). PR mergeable/CLEAN vs main. Marked exchange-mismatch task HIGH PRIORITY in its description."
   }
 }
