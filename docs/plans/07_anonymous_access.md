@@ -69,6 +69,8 @@ rather than a full identity/entitlement system.
 - [`internal/usecase/pricing.go`](../../services/qualification/internal/usecase/pricing.go)
   `CalculatePrice` always fetches the customer (`GetCustomer`) to apply a tier
   discount — it cannot run without a customer ID. There is no "generic price" path.
+  *(Historical: `CalculatePrice` and the tier discount were removed from qualification in
+  `gap-023-tier-discounts-to-pricing`; `services/pricing` applies tier discounts now.)*
 
 ## Gap Analysis → Design Decisions
 
@@ -127,7 +129,8 @@ requirements above).
   add a generic-price path that returns the offering **base price** without a
   customer lookup (e.g. `CalculateGenericPrice(ctx, offeringID)` or have
   `CalculatePrice` short-circuit when `customerID == ""`). — **Done**
-  (`CalculateGenericPrice`).
+  (`CalculateGenericPrice`). *(Historical: `CalculatePrice` no longer exists in qualification; moved to
+  `services/pricing` in `gap-023-tier-discounts-to-pricing`.)*
 - [x] **B2.** In [`internal/usecase/check_eligibility.go`](../../services/qualification/internal/usecase/check_eligibility.go),
   build `qualifiedOffers` for **both** anonymous (generic price) and authenticated
   (tier price) cases. Remove the `cmd.CustomerID != ""` guard around offer

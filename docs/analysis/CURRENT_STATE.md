@@ -306,6 +306,8 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
   Error results are persisted as `StatusError` sessions as well (`:117-132`).
 - **Pricing:** `CalculateGenericPrice` for anonymous users (catalog base price); `CalculatePrice` with customer tier discounts
   VIP 20%, Premium 10%, Standard 0% (`internal/usecase/pricing.go:26-83`, `getTierDiscount` `:72`). `TaxIncluded` always false, `// TODO: Add tax calculation` (`:67`).
+  *Since moved (baseline snapshot, left as written): tier discounts now live in `services/pricing`
+  (`gap-023-tier-discounts-to-pricing`) and VAT in `gap-023-tax-calculation`; qualification returns base prices only.*
 - **Persistence:** `qualification_sessions`, `outbox_events` (migration 5, #251) and `audit.logged_actions`; migration 4 makes `customer_id` nullable for anonymous sessions
   (`migrations/000004_customer_id_nullable.up.sql`). Raw `database/sql`, no GORM. Redis/Valkey cache for GIS results
   (`adapter/rpc/cached_gis_client.go`); the service continues without Redis if unavailable (`cmd/server/main.go:94-100`).
@@ -396,7 +398,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 
 1. SPA `QualifyPage` -> `POST /api/qualification/check` (public route, optional JWT) (`auth/middleware.go:88-93`).
 2. BFF creates `sessionId`, publishes `cmd.qual.eligibility.check` to `ex.domain.market` (`order_handlers.go:68-95`).
-3. qualification `HandleCheckCommand` -> `CheckEligibility.Execute` (GIS RPC, inventory RPC, catalog RPC by category in parallel) -> evaluate -> price (generic when no customer, tier-based otherwise) -> save session -> publish `evt.qual.checked` (`check_eligibility.go`).
+3. qualification `HandleCheckCommand` -> `CheckEligibility.Execute` (GIS RPC, inventory RPC, catalog RPC by category in parallel) -> evaluate -> price (generic when no customer, tier-based otherwise) -> save session -> publish `evt.qual.checked` (`check_eligibility.go`). *(Since moved: qualification no longer prices by tier, see the Pricing note above.)*
 4. BFF polls `query.qual.session.get` until the session exists; returns `qualifiedOffers[]` with prices.
 5. e2e coverage: `Test2_UnhappyPath_QualificationFailed`, `Test4-7` pricing by tier (`tests/e2e/e2e_test.go:352,414,476,538,600`).
    Mock behaviour: unqualified only when city is `Nowhere`.

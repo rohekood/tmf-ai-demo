@@ -308,7 +308,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-023 No Pricing service; cart is not reactive; no tax calculation
 - **Expected:** `docs/design/03_cart_pricing_flow.md` s.1-5 (cart does not price; Pricing reacts to `evt.cart.session.updated` and answers `cmd.cart.price.update`, versions, tax, campaigns); `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` 3.2 (`services/pricing`); `docs/design/01` s.2.2.
-- **Actual:** no `services/pricing`; cart takes the price from the qualification session (`manage_items.go:95-130`); `cmd.cart.price.update` and `evt.cart.session.priced` have no real consumer/producer (CS s.4.2, s.5.5); `TaxIncluded` always false with `// TODO: Add tax calculation` (`services/qualification/internal/usecase/pricing.go:67`); customer-tier discounts live in qualification (`pricing.go:27-83`).
+- **Actual:** no `services/pricing`; cart takes the price from the qualification session (`manage_items.go:95-130`); `cmd.cart.price.update` and `evt.cart.session.priced` have no real consumer/producer (CS s.4.2, s.5.5); `TaxIncluded` always false with `// TODO: Add tax calculation` (`services/qualification/internal/usecase/pricing.go:67`); customer-tier discounts live in qualification (`pricing.go:27-83`). *(Since moved to `services/pricing` in `gap-023-tier-discounts-to-pricing`; baseline text left as written.)*
 - **Impact:** pricing logic is in the wrong place relative to the design, no tax, no race-version protection at pricing time.
 - **Severity:** major (scope decision). **Size:** XL. **Depends:** Q2. **Status:** verified.
 
