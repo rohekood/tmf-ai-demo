@@ -42,5 +42,11 @@
       "rationale": "Bounds outbox growth. Race with the relay: it claims rows with FOR UPDATE SKIP LOCKED and keeps them PENDING until its transaction commits, so a row seen PENDING will still be published after this redelivery; once PUBLISHED, a redelivery queues a fresh reply, so a reply lost downstream is still repeated. Rejected: unique index on pending sagaId (schema change in shared db-init, heavier); no lock (two concurrent redeliveries could both insert, harmless but unbounded). Tests: pending skip, published repeats, 8 concurrent deliveries give one row."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-002-order-management-step-followups",
+    "pr_number": 641,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/641",
+    "pushed_at": "2026-12-24T15:06:00Z"
+  }
 }
