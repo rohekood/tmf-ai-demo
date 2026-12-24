@@ -47,3 +47,19 @@ func (u *syncCustomer) SyncCustomerTier(ctx context.Context, customerID, tier st
 	// Carts of this customer that were waiting for the tier are priced now.
 	return u.repricing.RepriceCustomer(ctx, customerID)
 }
+
+type syncCampaign struct{ repo ports.Repository }
+
+// NewSyncCampaignUseCase returns the use case that replicates campaigns. A campaign never makes
+// a pending cart priceable (it only lowers a price), so nothing is repriced when one arrives.
+func NewSyncCampaignUseCase(repo ports.Repository) ports.SyncCampaignUseCase {
+	return &syncCampaign{repo: repo}
+}
+
+func (u *syncCampaign) SyncCampaign(ctx context.Context, campaign domain.Campaign) error {
+	return u.repo.UpsertCampaign(ctx, campaign)
+}
+
+func (u *syncCampaign) RemoveCampaign(ctx context.Context, campaignID string, at time.Time) error {
+	return u.repo.RemoveCampaign(ctx, campaignID, at)
+}

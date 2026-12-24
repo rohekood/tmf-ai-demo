@@ -1,7 +1,9 @@
 package domain_test
 
 import (
+	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +17,8 @@ func TestTierDiscount(t *testing.T) {
 	assert.Zero(t, domain.TierDiscount(domain.TierStandard))
 	assert.Zero(t, domain.TierDiscount("Gold"))
 }
+
+var now = time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 
 var prices = map[string]domain.ListPrice{
 	"o1": {OfferingID: "o1", Amount: 50, Currency: "EUR"},
@@ -30,7 +34,7 @@ func TestCalculate_StandardHasNoDiscount(t *testing.T) {
 	got, err := domain.Calculate(session(
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2},
 		domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1},
-	), prices, domain.TierStandard, 0)
+	), prices, domain.TierStandard, nil, now, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "c1", got.CartID)
 	assert.Equal(t, 4, got.ForVersion)
@@ -41,7 +45,7 @@ func TestCalculate_StandardHasNoDiscount(t *testing.T) {
 }
 
 func TestCalculate_TierDiscountIsListedAndRounded(t *testing.T) {
-	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, 0)
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, nil, now, 0)
 	require.NoError(t, err)
 	require.Len(t, got.Items, 1)
 	// 19.99 * 20% = 3.998 -> 4.00 off; 15.99 each, 47.97 in total.
@@ -55,7 +59,7 @@ func TestCalculate_SkipsItemsWithoutQuantity(t *testing.T) {
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 0},
 		domain.CartItem{ID: "i2", OfferingID: "unknown", Quantity: -1},
 		domain.CartItem{ID: "i3", OfferingID: "o1", Quantity: 1},
-	), prices, domain.TierPremium, 0)
+	), prices, domain.TierPremium, nil, now, 0)
 	require.NoError(t, err)
 	require.Len(t, got.Items, 1)
 	assert.Equal(t, "i3", got.Items[0].ItemID)
@@ -63,25 +67,25 @@ func TestCalculate_SkipsItemsWithoutQuantity(t *testing.T) {
 }
 
 func TestCalculate_Failures(t *testing.T) {
-	_, err := domain.Calculate(session(), prices, domain.TierVIP, 0)
+	_, err := domain.Calculate(session(), prices, domain.TierVIP, nil, now, 0)
 	assert.ErrorIs(t, err, domain.ErrNothingToPrice)
 
-	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 0}), prices, domain.TierVIP, 0)
+	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 0}), prices, domain.TierVIP, nil, now, 0)
 	assert.ErrorIs(t, err, domain.ErrNothingToPrice)
 
-	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "nope", Quantity: 1}), prices, domain.TierVIP, 0)
+	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "nope", Quantity: 1}), prices, domain.TierVIP, nil, now, 0)
 	assert.ErrorIs(t, err, domain.ErrNoPrice)
 	assert.ErrorContains(t, err, "nope")
 
 	_, err = domain.Calculate(session(
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 1},
 		domain.CartItem{ID: "i2", OfferingID: "o3", Quantity: 1},
-	), prices, domain.TierVIP, 0)
+	), prices, domain.TierVIP, nil, now, 0)
 	assert.ErrorIs(t, err, domain.ErrMixedCurrency)
 }
 
 func TestCalculate_NoTaxWhenTheRateIsZero(t *testing.T) {
-	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2}), prices, domain.TierStandard, 0)
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2}), prices, domain.TierStandard, nil, now, 0)
 	require.NoError(t, err)
 	assert.InDelta(t, 100, got.NetAmount, 1e-9)
 	assert.Zero(t, got.TaxAmount)
@@ -95,7 +99,7 @@ func TestCalculate_AddsTaxOnTheNetTotal(t *testing.T) {
 	got, err := domain.Calculate(session(
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2},
 		domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1},
-	), prices, domain.TierStandard, 0.20)
+	), prices, domain.TierStandard, nil, now, 0.20)
 	require.NoError(t, err)
 	// net 119.99; tax 20% = 23.998 -> 24.00; gross 143.99.
 	assert.InDelta(t, 119.99, got.NetAmount, 1e-9)
@@ -106,7 +110,7 @@ func TestCalculate_AddsTaxOnTheNetTotal(t *testing.T) {
 }
 
 func TestCalculate_TaxIsOnThePriceAfterTheTierDiscount(t *testing.T) {
-	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, 0.19)
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, nil, now, 0.19)
 	require.NoError(t, err)
 	// net 47.97; tax 19% = 9.1143 -> 9.11; gross 57.08.
 	assert.InDelta(t, 47.97, got.NetAmount, 1e-9)
@@ -144,9 +148,102 @@ func TestCalculate_TaxRoundsHalfCentsUp(t *testing.T) {
 		{10.00, 0.0124, 0.12, 10.12}, // 0.124 is below half: down
 	} {
 		prices := map[string]domain.ListPrice{"o": {OfferingID: "o", Amount: tc.net, Currency: "EUR"}}
-		got, err := domain.Calculate(session(domain.CartItem{ID: "i", OfferingID: "o", Quantity: 1}), prices, domain.TierStandard, tc.rate)
+		got, err := domain.Calculate(session(domain.CartItem{ID: "i", OfferingID: "o", Quantity: 1}), prices, domain.TierStandard, nil, now, tc.rate)
 		require.NoError(t, err)
 		assert.Equal(t, tc.tax, got.TaxAmount, "tax on %v at %v", tc.net, tc.rate)
 		assert.Equal(t, tc.total, got.TotalAmount, "total for %v at %v", tc.net, tc.rate)
+	}
+}
+
+func oneItem() domain.CartSession {
+	return session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2})
+}
+
+func TestCalculate_ActiveCampaignIsANamedDiscountAndLowersTheTotal(t *testing.T) {
+	campaigns := []domain.Campaign{{ID: "k1", Name: "Winter sale", Percent: 15}}
+	got, err := domain.Calculate(oneItem(), prices, domain.TierStandard, campaigns, now, 0)
+	require.NoError(t, err)
+	require.Len(t, got.Items, 1)
+	assert.Equal(t, []domain.Discount{{Name: "Winter sale", Amount: -7.5}}, got.Items[0].Discounts)
+	assert.InDelta(t, 42.5, got.Items[0].UnitPrice, 1e-9)
+	assert.InDelta(t, 85, got.TotalAmount, 1e-9, "100 without the campaign")
+}
+
+// The tier discount and the campaigns are each a percentage of the list price and add up.
+func TestCalculate_CampaignsStackWithTheTierDiscountOnTheListPrice(t *testing.T) {
+	campaigns := []domain.Campaign{{ID: "k1", Name: "Winter sale", Percent: 10}, {ID: "k2", Name: "Loyalty", Percent: 5}}
+	got, err := domain.Calculate(oneItem(), prices, domain.TierVIP, campaigns, now, 0.25)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Discount{{Name: "VIP tier discount", Amount: -10}, {Name: "Winter sale", Amount: -5}, {Name: "Loyalty", Amount: -2.5}}, got.Items[0].Discounts)
+	assert.InDelta(t, 32.5, got.Items[0].UnitPrice, 1e-9)
+	assert.InDelta(t, 65, got.NetAmount, 1e-9)
+	assert.InDelta(t, 81.25, got.TotalAmount, 1e-9, "VAT is added on the discounted net")
+}
+
+func TestCalculate_CampaignsThatDoNotApplyAreIgnored(t *testing.T) {
+	campaigns := []domain.Campaign{
+		{ID: "expired", Name: "Autumn sale", Percent: 50, ValidTo: now.Add(-time.Hour)},
+		{ID: "future", Name: "Spring sale", Percent: 50, ValidFrom: now.Add(time.Hour)},
+		{ID: "other", Name: "Router offer", Percent: 50, OfferingIDs: []string{"o2"}},
+	}
+	got, err := domain.Calculate(oneItem(), prices, domain.TierStandard, campaigns, now, 0)
+	require.NoError(t, err)
+	assert.Empty(t, got.Items[0].Discounts)
+	assert.InDelta(t, 100, got.TotalAmount, 1e-9)
+}
+
+func TestCalculate_CampaignOnlyDiscountsTheOfferingsItCovers(t *testing.T) {
+	campaigns := []domain.Campaign{{ID: "k1", Name: "Router offer", Percent: 50, OfferingIDs: []string{"o2"}}}
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1},
+	), prices, domain.TierStandard, campaigns, now, 0)
+	require.NoError(t, err)
+	assert.Empty(t, got.Items[0].Discounts)
+	assert.Equal(t, []domain.Discount{{Name: "Router offer", Amount: -10}}, got.Items[1].Discounts)
+	assert.InDelta(t, 59.99, got.TotalAmount, 1e-9)
+}
+
+// Discounts never take the unit price below zero: the last one is cut to what is left.
+func TestCalculate_DiscountsNeverGoBelowZero(t *testing.T) {
+	campaigns := []domain.Campaign{{ID: "k1", Name: "Half", Percent: 50}, {ID: "k2", Name: "Most", Percent: 100}}
+	got, err := domain.Calculate(oneItem(), prices, domain.TierVIP, campaigns, now, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Discount{{Name: "VIP tier discount", Amount: -10}, {Name: "Half", Amount: -25}, {Name: "Most", Amount: -15}}, got.Items[0].Discounts)
+	assert.Zero(t, got.Items[0].UnitPrice)
+	assert.Zero(t, got.TotalAmount)
+
+	more := append(campaigns, domain.Campaign{ID: "k3", Name: "Extra", Percent: 10})
+	got, err = domain.Calculate(oneItem(), prices, domain.TierVIP, more, now, 0)
+	require.NoError(t, err)
+	assert.Len(t, got.Items[0].Discounts, 3, "nothing is left for a discount that would be 0")
+}
+
+func TestCampaign_AppliesToTheWindowHalfOpen(t *testing.T) {
+	c := domain.Campaign{ValidFrom: now, ValidTo: now.Add(time.Hour)}
+	assert.True(t, c.AppliesTo("o1", now), "valid from is inclusive")
+	assert.False(t, c.AppliesTo("o1", now.Add(-time.Nanosecond)))
+	assert.False(t, c.AppliesTo("o1", now.Add(time.Hour)), "valid to is exclusive")
+	assert.True(t, domain.Campaign{}.AppliesTo("o1", now), "no bounds, no offerings: always, everything")
+}
+
+func TestCampaign_Validate(t *testing.T) {
+	ok := domain.Campaign{ID: "k1", Name: "Sale", Percent: 10}
+	require.NoError(t, ok.Validate())
+	ok.Percent = 100
+	require.NoError(t, ok.Validate())
+	for name, mutate := range map[string]func(*domain.Campaign){
+		"no id":          func(c *domain.Campaign) { c.ID = "" },
+		"no name":        func(c *domain.Campaign) { c.Name = " " },
+		"zero percent":   func(c *domain.Campaign) { c.Percent = 0 },
+		"over 100":       func(c *domain.Campaign) { c.Percent = 100.01 },
+		"NaN":            func(c *domain.Campaign) { c.Percent = math.NaN() },
+		"ends too early": func(c *domain.Campaign) { c.ValidFrom, c.ValidTo = now, now },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := domain.Campaign{ID: "k1", Name: "Sale", Percent: 10}
+			mutate(&c)
+			assert.ErrorIs(t, c.Validate(), domain.ErrInvalidCampaign)
+		})
 	}
 }

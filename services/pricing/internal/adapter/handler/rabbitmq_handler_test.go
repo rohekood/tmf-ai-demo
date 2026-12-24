@@ -26,6 +26,7 @@ type fakeUC struct {
 	removedAt        time.Time
 	customerAt       time.Time
 	customerID, tier string
+	campaign         domain.Campaign
 	err              error
 	calls            int
 }
@@ -54,7 +55,19 @@ func (f *fakeUC) SyncCustomerTier(_ context.Context, id, tier string, at time.Ti
 	return f.err
 }
 
-func newHandler(uc *fakeUC) *handler.PricingHandler { return handler.NewPricingHandler(uc, uc, uc) }
+func (f *fakeUC) SyncCampaign(_ context.Context, c domain.Campaign) error {
+	f.calls++
+	f.campaign = c
+	return f.err
+}
+
+func (f *fakeUC) RemoveCampaign(_ context.Context, id string, at time.Time) error {
+	f.calls++
+	f.removedID, f.removedAt = id, at
+	return f.err
+}
+
+func newHandler(uc *fakeUC) *handler.PricingHandler { return handler.NewPricingHandler(uc, uc, uc, uc) }
 
 func TestHandleCartUpdated(t *testing.T) {
 	uc := &fakeUC{}
@@ -84,6 +97,8 @@ func TestHandlers_RejectPayloadsThatCanNeverBeProcessed(t *testing.T) {
 		"catalog without id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {}}`},
 		"catalog without offer": {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{}`},
 		"customer malformed":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{`},
+		"campaign malformed":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{`},
+		"campaign invalid":      {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"k1","name":"x","discountPercent":0}`},
 		"customer without id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{}`},
 	}
 	for name, tc := range cases {
@@ -209,7 +224,7 @@ func (u *replicaUC) RemoveOffering(_ context.Context, _ string, at time.Time) er
 
 func replicaHandler(r *replica) *handler.PricingHandler {
 	uc := &replicaUC{r: r}
-	return handler.NewPricingHandler(uc, uc, uc)
+	return handler.NewPricingHandler(uc, uc, uc, uc)
 }
 
 func deleteEvent(t *testing.T, h *handler.PricingHandler, deletedAt string) {
@@ -299,4 +314,53 @@ func TestHandleCustomerEvent_DefaultsToStandard(t *testing.T) {
 func TestHandleCustomerEvent_UseCaseErrorIsReturned(t *testing.T) {
 	uc := &fakeUC{err: errors.New("db down")}
 	require.Error(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "u2"}`)))
+}
+
+const campaignEventJSON = `{"id": "k1", "name": "Winter sale", "discountPercent": 15, "offeringIds": ["o1", "o2"],
+	"validFrom": "2026-12-01T00:00:00+01:00", "validTo": "2027-01-01T00:00:00Z", "updatedAt": "2026-11-30T10:00:00Z"}`
+
+func TestHandleCampaignEvent_ReplicatesTheCampaign(t *testing.T) {
+	uc := &fakeUC{}
+	require.NoError(t, newHandler(uc).HandleCampaignEvent(context.Background(), []byte(campaignEventJSON)))
+	c := uc.campaign
+	assert.Equal(t, "k1", c.ID)
+	assert.Equal(t, "Winter sale", c.Name)
+	assert.InDelta(t, 15, c.Percent, 1e-9)
+	assert.Equal(t, []string{"o1", "o2"}, c.OfferingIDs)
+	assert.True(t, time.Date(2026, 11, 30, 23, 0, 0, 0, time.UTC).Equal(c.ValidFrom), "got %s", c.ValidFrom)
+	assert.True(t, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).Equal(c.ValidTo))
+	assert.True(t, time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC).Equal(c.UpdatedAt))
+}
+
+func TestHandleCampaignEvent_OpenWindowAndReceiptOrder(t *testing.T) {
+	uc := &fakeUC{}
+	before := time.Now()
+	require.NoError(t, newHandler(uc).HandleCampaignEvent(context.Background(), []byte(`{"id":"k1","name":"Sale","discountPercent":5}`)))
+	assert.True(t, uc.campaign.ValidFrom.IsZero())
+	assert.True(t, uc.campaign.ValidTo.IsZero())
+	assert.Empty(t, uc.campaign.OfferingIDs)
+	assert.False(t, uc.campaign.UpdatedAt.Before(before), "without updatedAt the receipt orders it")
+}
+
+func TestHandleCampaignEvent_DeleteIsOrderedByDeletedAt(t *testing.T) {
+	uc := &fakeUC{}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.campaign.deleted")
+	require.NoError(t, newHandler(uc).HandleCampaignEvent(ctx, []byte(`{"id": "k1", "deletedAt": "2026-12-01T10:00:00+01:00"}`)))
+	assert.Equal(t, "k1", uc.removedID)
+	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.removedAt))
+
+	for _, payload := range []string{`{"deletedAt": "2026-12-01T10:00:00Z"}`, `{"id": "k1"}`} {
+		uc := &fakeUC{}
+		err := newHandler(uc).HandleCampaignEvent(ctx, []byte(payload))
+		require.Error(t, err)
+		assert.True(t, rabbitmq.IsPermanent(err), payload)
+		assert.Zero(t, uc.calls)
+	}
+}
+
+func TestHandleCampaignEvent_UseCaseErrorIsReturned(t *testing.T) {
+	uc := &fakeUC{err: errors.New("db down")}
+	err := newHandler(uc).HandleCampaignEvent(context.Background(), []byte(campaignEventJSON))
+	require.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err))
 }

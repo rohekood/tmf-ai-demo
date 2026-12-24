@@ -25,7 +25,7 @@ func newScenario(t *testing.T) (*handler.PricingHandler, string, func() (amount 
 	db := setupDB(t)
 	repo := repository.NewRepository(db)
 	repricing := usecase.NewRepriceUseCase(repo, 0)
-	h := handler.NewPricingHandler(usecase.NewPriceCartUseCase(repo, 0), usecase.NewSyncCatalogUseCase(repo, repricing), usecase.NewSyncCustomerUseCase(repo, repricing))
+	h := handler.NewPricingHandler(usecase.NewPriceCartUseCase(repo, 0), usecase.NewSyncCatalogUseCase(repo, repricing), usecase.NewSyncCustomerUseCase(repo, repricing), usecase.NewSyncCampaignUseCase(repo))
 	id := uuid.NewString()
 	current := func() (float64, bool) {
 		prices, err := repo.GetPrices(context.Background(), []string{id})
@@ -101,7 +101,7 @@ func TestHandlerToRepository_CartLeftInPricingIsPricedWhenTheReplicaRowsArrive(t
 	cart, customer, offering := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	repo := repository.NewRepository(db)
 	repricing := usecase.NewRepriceUseCase(repo, 0)
-	h := handler.NewPricingHandler(usecase.NewPriceCartUseCase(repo, 0), usecase.NewSyncCatalogUseCase(repo, repricing), usecase.NewSyncCustomerUseCase(repo, repricing))
+	h := handler.NewPricingHandler(usecase.NewPriceCartUseCase(repo, 0), usecase.NewSyncCatalogUseCase(repo, repricing), usecase.NewSyncCustomerUseCase(repo, repricing), usecase.NewSyncCampaignUseCase(repo))
 	answers := func() int64 {
 		var n int64
 		require.NoError(t, db.Table("outbox_events").Where("payload->>'cartId' = ?", cart).Count(&n).Error)

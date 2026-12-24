@@ -37,7 +37,7 @@ const (
 const (
 	commerceExchange = "ex.domain.commerce"
 	catalogExchange  = "catalog_events"
-	customerExchange = "tmf.events"
+	customerExchange = "tmf.events" // also carries the campaign events
 )
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
@@ -165,6 +165,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		usecase.NewPriceCartUseCase(repo, vatRate),
 		usecase.NewSyncCatalogUseCase(repo, repricing),
 		usecase.NewSyncCustomerUseCase(repo, repricing),
+		usecase.NewSyncCampaignUseCase(repo),
 	)
 
 	// 6. Workers
@@ -206,6 +207,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			return nil, err
 		}
 		if err := listen(customerExchange, "q.pricing.customer.sync", h.HandleCustomerEvent, "evt.customer.created", "evt.customer.updated"); err != nil {
+			return nil, err
+		}
+		if err := listen(customerExchange, "q.pricing.campaign.sync", h.HandleCampaignEvent, "evt.campaign.created", "evt.campaign.updated", "evt.campaign.deleted"); err != nil {
 			return nil, err
 		}
 		return stop, nil

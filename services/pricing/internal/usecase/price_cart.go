@@ -111,7 +111,12 @@ func (u *priceCart) price(ctx context.Context, session domain.CartSession) (outc
 		return outcomeSkipped, err
 	}
 
-	update, err := domain.Calculate(session, prices, tier, u.vatRate)
+	campaigns, err := u.repo.GetCampaigns(ctx)
+	if err != nil {
+		return outcomeSkipped, err
+	}
+
+	update, err := domain.Calculate(session, prices, tier, campaigns, time.Now().UTC(), u.vatRate)
 	if err != nil {
 		// Calculate fails only with domain.ErrNothingToPrice, ErrNoPrice or ErrMixedCurrency:
 		// facts about this cart and the replicas that a redelivery would not change. A new

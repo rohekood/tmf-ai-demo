@@ -109,6 +109,66 @@ func (r *postgresRepo) GetCustomerTier(ctx context.Context, customerID string) (
 	return row.Tier, true, nil
 }
 
+// nullTime stores a zero time as NULL (an open bound).
+func nullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	t = t.UTC()
+	return &t
+}
+
+func (r *postgresRepo) UpsertCampaign(ctx context.Context, c domain.Campaign) error {
+	// Marshalling a slice of strings cannot fail.
+	ids, _ := json.Marshal(append([]string{}, c.OfferingIDs...))
+	row := CampaignTable{ID: c.ID, Name: c.Name, Percent: c.Percent, OfferingIDs: ids,
+		ValidFrom: nullTime(c.ValidFrom), ValidTo: nullTime(c.ValidTo), SourceUpdatedAt: c.UpdatedAt, Active: true}
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"name", "percent", "offering_ids", "valid_from", "valid_to",
+				"updated_at", "source_updated_at", "active"}),
+			Where: newerThan("campaigns"),
+		}).Create(&row).Error
+	})
+}
+
+func (r *postgresRepo) RemoveCampaign(ctx context.Context, campaignID string, at time.Time) error {
+	// A campaign never replicated gets a tombstone too, so an older update arriving after its
+	// delete cannot create it.
+	row := CampaignTable{ID: campaignID, OfferingIDs: []byte("[]"), SourceUpdatedAt: at, Active: false}
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"updated_at", "source_updated_at", "active"}),
+			Where:     newerThan("campaigns"),
+		}).Create(&row).Error
+	})
+}
+
+func (r *postgresRepo) GetCampaigns(ctx context.Context) ([]domain.Campaign, error) {
+	var rows []CampaignTable
+	if err := r.db.WithContext(ctx).Where("active").Order("id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db get campaigns failed: %w", err)
+	}
+	campaigns := make([]domain.Campaign, 0, len(rows))
+	for _, row := range rows {
+		var ids []string
+		if err := json.Unmarshal(row.OfferingIDs, &ids); err != nil {
+			return nil, fmt.Errorf("campaign %s has unreadable offering ids: %w", row.ID, err)
+		}
+		c := domain.Campaign{ID: row.ID, Name: row.Name, Percent: row.Percent, OfferingIDs: ids}
+		if row.ValidFrom != nil {
+			c.ValidFrom = row.ValidFrom.UTC()
+		}
+		if row.ValidTo != nil {
+			c.ValidTo = row.ValidTo.UTC()
+		}
+		campaigns = append(campaigns, c)
+	}
+	return campaigns, nil
+}
+
 // pendingItem is the stored form of a cart item.
 type pendingItem struct {
 	ID         string `json:"id"`

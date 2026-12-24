@@ -57,3 +57,21 @@ type OutboxTable struct {
 
 // TableName is the outbox table.
 func (OutboxTable) TableName() string { return "outbox_events" }
+
+// CampaignTable is the campaign replica.
+type CampaignTable struct {
+	ID          string  `gorm:"primaryKey;type:uuid"`
+	Name        string  `gorm:"not null"`
+	Percent     float64 `gorm:"type:decimal(5,2);not null"`
+	OfferingIDs []byte  `gorm:"type:jsonb;not null"` // [offering id]; empty = every offering
+	ValidFrom   *time.Time
+	ValidTo     *time.Time
+	UpdatedAt   time.Time
+	// SourceUpdatedAt is the producer's timestamp of the state the row holds (orders writes).
+	SourceUpdatedAt time.Time `gorm:"not null"`
+	// Active is false for a tombstone: the campaign was deleted.
+	Active bool `gorm:"not null"`
+}
+
+// TableName is the table of the campaign replica.
+func (CampaignTable) TableName() string { return "campaigns" }

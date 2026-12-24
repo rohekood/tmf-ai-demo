@@ -41,6 +41,9 @@ func (*pruneRepo) UpsertCustomerTier(context.Context, string, string, time.Time)
 func (*pruneRepo) GetCustomerTier(context.Context, string) (string, bool, error) {
 	return "", false, nil
 }
+func (*pruneRepo) UpsertCampaign(context.Context, domain.Campaign) error     { return nil }
+func (*pruneRepo) RemoveCampaign(context.Context, string, time.Time) error   { return nil }
+func (*pruneRepo) GetCampaigns(context.Context) ([]domain.Campaign, error)   { return nil, nil }
 func (*pruneRepo) SavePendingCart(context.Context, domain.CartSession) error { return nil }
 func (*pruneRepo) DeletePendingCart(context.Context, string, int) error      { return nil }
 func (*pruneRepo) PendingCartsOfCustomer(context.Context, string) ([]domain.CartSession, error) {

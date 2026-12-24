@@ -1,7 +1,7 @@
 {
   "title": "Pricing campaigns: apply active promotions to the priced cart",
   "description": "Split out of gap-023-pricing-service. docs/design/03_cart_pricing_flow.md s.5 step 3 and plan 3.2 call for a campaign check (active coupons) in Pricing; the first slice implements the price replica and customer-tier discounts only. No promotion service exists, so decide the source of campaigns (an event-fed campaign replica in Pricing, owner of the campaign data) in a decisions entry, then apply them in internal/core/domain/pricing.go as named discounts alongside the tier discount (the cmd.cart.price.update payload already lists discounts by name), keeping the all-or-nothing and version rules.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pricing",
   "skill": "service-architecture-review",
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "Decide where campaign data comes from (event-fed replica, no RPC) and record it as a decision; add the replica table and consumer with queue and bindings in scripts/rabbitmq/definitions.json",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first: an active campaign appears as a named discount on the item price and lowers the total; an expired or non-matching one does not",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -32,6 +32,31 @@
       "recorded_by": "task-worker",
       "decision": "Campaigns split out of gap-023-pricing-service.",
       "rationale": "No promotion service or campaign data exists to consume; inventing the campaign source is a design call of its own and would make the first slice too large to review."
+    },
+    {
+      "timestamp": "2026-12-24T14:24:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Campaign source: Pricing owns an event-fed replica table `campaigns` and consumes evt.campaign.created|updated|deleted from tmf.events on a new queue q.pricing.campaign.sync (with .dlx/.dlq). The producer is a future promotion service (TMF677); until one exists nothing publishes them and Pricing prices without campaigns.",
+      "rationale": "No service owns campaign data and the task says no RPC. Rejected: an RPC/promotion-service call (breaks the EDA rule and the service does not exist); building the promotion service here (own design call, far too large for this slice); config-file campaigns (not event-fed, no audit, no ordering). The business-owner choice of who publishes campaigns is not needed to build the consumer side, so no blocking question; the event contract is documented in services/pricing/docs/ARCHITECTURE.md s.2."
+    },
+    {
+      "timestamp": "2026-12-24T14:24:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Campaign shape and rules: percentage off the list price (discountPercent in (0,100]), optional offeringIds (empty = all), validFrom inclusive / validTo exclusive; every discount (tier first, then campaigns ordered by id) is a percentage of the list price, so they add up without compounding and are capped so a unit price never goes below zero; campaigns are evaluated when a cart version is priced.",
+      "rationale": "Smallest rule set that gives named discounts with the existing all-or-nothing and version rules. Rejected: compounding discounts (order-dependent rounding), fixed-amount and customer-targeted campaigns, coupon codes (no cart input carries a code) and stacking limits: add when a real promotion service defines them."
+    },
+    {
+      "timestamp": "2026-12-24T14:24:12Z",
+      "recorded_by": "task-worker",
+      "decision": "A campaign event does not reprice pending carts, and Calculate takes the campaigns and `now` explicitly (the use case passes time.Now()).",
+      "rationale": "A campaign only lowers prices, so it can never make a waiting cart priceable. An explicit `now` keeps the domain pure and the expiry rule testable; rejected a clock port as more machinery than the rule needs."
+    },
+    {
+      "timestamp": "2026-12-24T14:24:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Invalid campaign events (no id/name, percent outside (0,100], validTo not after validFrom) and deletes without id or deletedAt are dead-lettered (rabbitmq.Permanent); replica writes are order-safe with source_updated_at and tombstones like the price replica. definitions.json edit is additive; pkg/, go.work, docker-compose.yml untouched.",
+      "rationale": "Mirrors the established catalog replica handling so behaviour is uniform. The tmf-gitops RabbitMQ topology (clusters/dev/release/rabbitmq) needs the same queue/bindings: left to the existing gitops task, noted in the report."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
