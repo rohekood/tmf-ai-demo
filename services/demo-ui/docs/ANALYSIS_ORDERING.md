@@ -779,6 +779,7 @@ interface SagaStatusResponse {
   status: SagaStatus;
   currentStep: SagaStep;
   orderId?: string;
+  // createdAt/updatedAt are sent by POCV but not declared in ui/src/features/ordering/types.ts.
   createdAt: string;
   updatedAt: string;
 }
