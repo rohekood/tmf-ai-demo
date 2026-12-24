@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran pkg/rabbitmq tests and tests/e2e on a test-merge with main 7e8e526b (pass), quote module 100% coverage, gofmt/vet/golangci-lint clean, reviewed .smoke evidence (accept queues one evt.quote.accepted on ex.domain.sales). Outbox: state update and outbox insert share one transaction, row only when RowsAffected>0; relay is non-mandatory so an unbound exchange drops the event and marks it PUBLISHED (documented, handover task exists); ex.domain.sales already exists in definitions.json. Cart evt.cart.session.updated payload is json.Marshal(cart) incl. version, bumped on add and remove; both upserts keep the highest version so any order/redelivery is safe. Pruned replica makes POST answer 409 cartNotPriced (loud, never a silent stale quote). Description item (4) (other TMF648 states, API authentication) had no checklist entry or task: tracked in gap-025-quote-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:24:21Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/quote tests with coverage (100.0%), golangci-lint (0 issues), pkg/rabbitmq tests incl. topologytest (pass), board validator clean; branch is 5 commits behind main but merges cleanly (merge-tree). Skimmed diff: accept UPDATE and outbox insert share one tx, row only when RowsAffected>0; relay SKIP LOCKED claim with mark in same tx; cart_versions and priced_carts upserts keep the highest version; pruner TTL-only; migration 000003 up/down symmetric. Non-mandatory publish drops the event when no queue is bound: explicitly documented in docs/interfaces/quote.json (evt.quote.accepted) and tracked by gap-025-quote-accepted-order-handover; acceptable since nothing consumes it yet and GET still exposes accepted quotes."
   }
 }
