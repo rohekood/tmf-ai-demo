@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:47:43Z",
@@ -36,5 +36,18 @@
     "pr_number": 639,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/639",
     "pushed_at": "2026-12-24T14:49:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:50:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/639",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking shellcheck check fails: SC2034 'n' appears unused in publish() retry loop",
+        "file": "scripts/smoke-pocv-saga-payment.sh",
+        "line": 67
+      }
+    ],
+    "notes": "Script ran twice against a real compose stack: both authorized and declined paths pass, queue cleaned up, no log errors. Only the shellcheck warning blocks."
   }
 }
