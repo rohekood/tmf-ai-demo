@@ -4,6 +4,8 @@
 The Checkout process is a **Distributed Transaction** spanning Inventory, Billing, and Ordering. We implement this using the **Saga Pattern** (Orchestration). The `pocv-service` acts as the Saga Orchestrator.
 
 ## 2. The Saga Flow
+Order Management is a real service (`services/order-management`, task `gap-002-order-management-step`, see `docs/ANALYSIS.md` s.2.6), so the Order Mgmt participant below is delivered, not a mock. Inventory and Billing are still provided by the mocks `mock-inventory` and `mock-billing` (compose and optional charts); real services are targets in the same table.
+
 **Goal**: Create Order AND Reserve Port AND Charge Credit Card.
 
 ```mermaid
@@ -11,7 +13,7 @@ sequenceDiagram
     participant POCV as Saga Orchestrator
     participant Inv as Inventory Svc
     participant Bill as Billing Svc
-    participant POM as Order Mgmt
+    participant POM as Order Mgmt (services/order-management, TMF622)
     
     Note over POCV: 1. Start Saga
     POCV->>Inv: cmd.inventory.resource.reserve (Port)

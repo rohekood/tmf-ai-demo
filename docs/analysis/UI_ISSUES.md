@@ -184,7 +184,7 @@ depends on `gap-010-jwt-roles-scopes-authorization`. Task: `ui-017-copy-and-numb
 (UX L3). Task: **existing `ui-component-detail-section`** (checklist item added).
 
 **UI-024 Architecture doc disagrees with the code (Radix, Virtual, `useReducer`, BFF-login).** Evidence: UI_ANALYSIS
-F9 table. Task: **existing `gap-027-documentation-drift`**; the unused packages themselves are UI-016.
+F9 table. Task: **existing `gap-027-documentation-drift`** (resolved there: `services/demo-ui/docs/ARCHITECTURE.md` now matches the code); the unused packages themselves are UI-016 (resolved by ui-016, PR #574).
 
 **UI-026 No browser smoke/E2E harness in the repo; non-null assertions.** Evidence: UI_ANALYSIS F9 (Playwright
 row) and F15 (`cartId!` in `CartPage.tsx:22`, `id!` in query hooks, 11 `id!`/`Id!` uses in non-test src). Task:
@@ -204,7 +204,7 @@ README, `package-lock.json` next to `yarn.lock` (`packageManager: yarn@4.0.2`). 
 
 **UI-016 Unused dependencies.** Evidence: `package.json:18-20` (`@radix-ui/*`), `:23` (`@tanstack/react-virtual`);
 no import in src (grep). UI_ANALYSIS F9. Task: `ui-016-remove-unused-dependencies` (M3; waits for
-`ui-component-confirm-dialog`, which may adopt Radix Dialog).
+`ui-component-confirm-dialog`, which may adopt Radix Dialog). *(Resolved by ui-016, PR #574: `@radix-ui/react-dropdown-menu`, `@radix-ui/react-slot` and `@tanstack/react-virtual` removed from `package.json`; `@radix-ui/react-dialog` stays and is used by `Modal`.)*
 
 **UI-028 Test style drifts from `services/demo-ui/docs/ARCHITECTURE.md` section 7** (`getByTestId`, `querySelector`,
 `fireEvent`; UI_ANALYSIS G). Not tasked: the 100% gate passes and the style is fixed opportunistically when a test is

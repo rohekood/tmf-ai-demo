@@ -10,12 +10,12 @@ This document outlines the architecture for the `demo-ui` service, a modern web 
 -   **Language**: TypeScript (Strict Mode)
 -   **Build Tool**: Vite
 -   **Package Manager**: Yarn 4 (Berry)
--   **State Management**: React Hooks (Reducer, Context) + TanStack Query (v5)
--   **Data Grid**: TanStack Table (v8) + TanStack Virtual (for scrolling performance)
--   **Component Primitives**: Radix UI (Headless, Accessible)
+-   **State Management**: React Hooks (Context, `useState`) + TanStack Query (v5); no reducer
+-   **Data Grid**: TanStack Table (v8). TanStack Virtual is not used (removed by ui-016, PR #574); add it back only when a list needs windowing
+-   **Component Primitives**: Radix Dialog (`@radix-ui/react-dialog`, used by `src/components/dialogs/Modal.tsx`); the other Radix packages were removed by ui-016 (PR #574)
 -   **Icons**: Lucide React
 -   **Styling**: Vanilla CSS (CSS Modules or utility classes if needed)
--   **Testing**: Vitest (Unit), React Testing Library (Component), Playwright (E2E)
+-   **Testing**: Vitest (Unit), React Testing Library (Component). There is no Playwright/E2E harness in the repository yet (UI-026)
 
 ### Backend-for-Frontend (BFF)
 -   **Language**: Go (Golang) 1.24+
@@ -56,7 +56,7 @@ The BFF behaves as an API Gateway for the Frontend.
     -   **Demo UI Container**: Nginx server hosting the compiled React application.
     -   **BFF Container**: Golang service handling API requests.
 -   **Responsibilities**:
-    -   **Auth**: BFF handles OAuth2/OIDC. UI redirects to BFF for login.
+    -   **Auth**: the SPA signs in with Auth0 (Authorization Code + PKCE, `@auth0/auth0-react`) or the dev local token issuer and sends the access token as a Bearer token; the BFF only validates it (it does not run the OIDC login or redirect).
     -   **RabbitMQ RPC Client**: BFF converts HTTP requests from the UI into RabbitMQ messages.
     -   **CORS**: BFF must allow requests from the UI domain.
 
@@ -64,7 +64,7 @@ The BFF behaves as an API Gateway for the Frontend.
 
 ### 4.1 State Management (No Redux/MobX)
 -   **Server State (Data Sync)**: usage of **TanStack Query (React Query)**. This handles caching, deduplication, loading states, and refetching logic for all API data.
--   **Client State (UI)**: usage of **React Context + useReducer** for global UI state (e.g., theme, sidebar toggle, toast notifications). Local component state uses `useState`.
+-   **Client State (UI)**: **React Context** for the two global concerns (`AuthContext`, `NotificationContext` for toasts); there is no `useReducer`, no theme switching, and the sidebar toggle is local `useState` in `Layout.tsx`.
 
 ### 4.2 Authentication & Authorization
 -   **Provider**: Auth0.
@@ -123,9 +123,7 @@ services/
 ```
 
 ## 6. Implementation Plan - Next Steps
-1.  **Scaffold BFF**: Create `services/demo-bff` with Go.
-2.  **Re-scaffold UI**: Re-initialize `services/demo-ui` using the TypeScript template.
-3.  **Setup Dev Environment**: Configure `docker-compose` to run BFF + UI + Backends.
+Done: the BFF is `services/demo-ui/bff`, the UI is `services/demo-ui/ui`, and `docker-compose.yml` at the repository root runs BFF, UI and the backends (see section 5 for the layout and `services/demo-ui/docs/IMPLEMENTATION_PLAN.md` for the UI plan).
 
 ## 7. Testing Strategy
 

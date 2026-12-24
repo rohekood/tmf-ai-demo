@@ -7,7 +7,7 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
 *   **No AutoMigrate**: Never use `gorm.AutoMigrate()`.
 *   **Migration Library**: Use `github.com/golang-migrate/migrate/v4`.
 *   **SQL Files**: Store migration files in `internal/infrastructure/postgres/migrations`.
-*   **Naming**: `V1__init_schema.up.sql`, `V1__init_schema.down.sql`.
+*   **Naming**: golang-migrate's numeric convention, `<version>_<name>.up.sql` and `<version>_<name>.down.sql` with a zero-padded sequence: `000001_init_schema.up.sql`, `000001_init_schema.down.sql`, `000002_add_audit.up.sql` (every service uses it; the Flyway-style `V1__...` names are not used).
 *   **Execution**: Run migrations on service startup in `main.go`.
 
 ## 2. Repository Pattern

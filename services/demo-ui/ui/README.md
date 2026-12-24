@@ -140,7 +140,7 @@ guards that). The route is public and unauthenticated, and its body is only `ok`
 `broker connection not ready` (503); it exposes nothing else of the BFF.
 
 - A BFF image older than the release containing PR #402 has no `/readyz` and answers 404, so the
-  indicator shows "API offline" permanently although the API works. See `docs/BFF_RUNBOOK.md`.
+  indicator shows "API offline" permanently although the API works. See `services/demo-ui/docs/BFF_RUNBOOK.md`.
 - `yarn dev`: `vite.config.ts` proxies `/api`, `/ws` and `/readyz` to `http://localhost:8080`
   (override with `DEV_PROXY_TARGET`), so the indicator works with `VITE_API_URL` empty. If
   `VITE_API_URL` is set, the browser talks to that origin directly and the proxy is not used.

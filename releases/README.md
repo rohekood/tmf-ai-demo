@@ -1,6 +1,6 @@
 # releases/
 
-Helm charts and Flux CD GitOps manifests for the TMF AI Demo platform.
+Helm charts for the TMF AI Demo platform. The Flux CD GitOps manifests that deploy them are in the `tmf-gitops` repository.
 
 ## Directory Structure
 
@@ -16,30 +16,15 @@ releases/
 │   ├── mock-inventory/              # Demo stand-in Inventory provider (no HTTP, off by default in umbrella)
 │   ├── party-management/            # Party Management service (port 8080)
 │   ├── pocv/                        # POCV consumer service (no HTTP)
+│   ├── pricing/                     # Pricing consumer service (no HTTP)
+│   ├── credit-check/                # Credit Check RPC consumer service (no HTTP)
+│   ├── service-catalog/             # Service Catalog Management service (REST API, port 8080)
 │   ├── product-catalog-management/  # Product Catalog consumer service (no HTTP)
 │   ├── qualification/               # Qualification consumer + Redis cache (no HTTP)
 │   └── shopping-cart/               # Shopping Cart consumer service (no HTTP)
-└── flux/                            # Flux CD manifests
-    ├── namespace.yaml               # tmf namespace
-    ├── kustomization.yaml           # Root kustomization (apply this to bootstrap)
-    ├── tmf-secrets.example.yaml     # Secret template — fill in real values, do not commit
-    ├── sources/
-    │   ├── gitrepository.yaml       # GitRepository: this repo (chart source)
-    │   └── bitnami-helmrepository.yaml  # HelmRepository: bitnami (infra charts)
-    ├── infrastructure/
-    │   ├── postgres-release.yaml    # PostgreSQL HelmRelease (bitnami)
-    │   ├── rabbitmq-release.yaml    # RabbitMQ HelmRelease (bitnami)
-    │   └── redis-release.yaml       # Redis HelmRelease (bitnami, for qualification cache)
-    └── apps/
-        ├── bff.yaml
-        ├── customer-management.yaml
-        ├── demo-ui.yaml
-        ├── party-management.yaml
-        ├── pocv.yaml
-        ├── product-catalog-management.yaml
-        ├── qualification.yaml
-        └── shopping-cart.yaml
 ```
+
+There is no `releases/flux/` in this repository: the Flux CD manifests (namespace, sources, infrastructure releases, one HelmRelease per app, the secrets example) live in the separate `tmf-gitops` repository, which deploys these charts from this repository's `GitRepository` source. Chart changes that need a manifest change (secrets, RabbitMQ topology, databases) are raised as items on the tmf-gitops board.
 
 ## Prerequisites
 
@@ -51,35 +36,28 @@ releases/
 
 ## Quick Start with Flux
 
-### 1. Create the Secret
+The Flux manifests are in the `tmf-gitops` repository, not here; follow its README to bootstrap Flux and
+apply them. This repository contributes only the charts. On the Flux path, secrets are **per service**
+(`party-management-secrets`, `customer-management-secrets`, `product-catalog-management-secrets`,
+`qualification-secrets`, `shopping-cart-secrets`, `pocv-secrets`, `bff-secrets`, `demo-ui-secrets`), each with
+its own `RABBITMQ_URL` and that service's own keys. Run `scripts/rabbitmq-setup-prod.sh` first to provision
+the per-service broker users, then create the Secrets as described under "Runtime secrets" in the
+`tmf-gitops` README. Do not create the single `tmf-secrets` Secret for Flux; it applies only to the direct
+Helm / umbrella path below.
 
-Copy and fill in `releases/flux/tmf-secrets.example.yaml`, then apply it:
+## Quick Start with Helm (single `tmf-secrets` Secret)
+
+For a direct `helm install` of the charts (see the umbrella chart section below), one shared `tmf-secrets`
+Secret holds every key. It is created by hand (or sealed/SOPS-encrypted) in the `tmf` namespace; never commit
+one with real credentials:
 
 ```bash
-cp releases/flux/tmf-secrets.example.yaml /tmp/tmf-secrets.yaml
-# edit /tmp/tmf-secrets.yaml — set real passwords and connection strings
-kubectl apply -f /tmp/tmf-secrets.yaml
+kubectl -n tmf create secret generic tmf-secrets \
+  --from-literal=RABBITMQ_URL='amqp://tmf:<password>@rabbitmq:5672/' \
+  --from-literal=CUSTOMER_DB_URL='postgres://...'   # one key per row of the table below
 ```
 
 > **Never commit a Secret with real credentials.** Use [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets), [SOPS](https://fluxcd.io/docs/guides/mozilla-sops/), or an external secrets operator.
-
-### 2. Bootstrap Flux (if not already done)
-
-```bash
-flux bootstrap github \
-  --owner=rohekood \
-  --repository=tmf-ai-demo \
-  --branch=main \
-  --path=releases/flux
-```
-
-### 3. Apply the Kustomization manually (alternative)
-
-```bash
-kubectl apply -k releases/flux/
-```
-
-Flux will reconcile the `GitRepository`, install infrastructure (Postgres, RabbitMQ, Redis), then deploy all application services in dependency order.
 
 ## Deploy All Apps with One Helm Release (Umbrella Chart)
 
@@ -110,7 +88,7 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 
 ## Secret Keys Reference
 
-The `tmf-secrets` Secret must contain the following keys:
+For the Helm path, the `tmf-secrets` Secret must contain the following keys (the Flux path splits the same keys across per-service Secrets):
 
 | Key | Used by |
 |-----|---------|
@@ -147,7 +125,7 @@ verifies them.
 
 ## Customising Values
 
-Override Helm values in each `releases/flux/apps/<service>.yaml` under `spec.values`, for example:
+Override Helm values in each service's HelmRelease (`spec.values`, in the `tmf-gitops` repository) or with `--set`, for example:
 
 ```yaml
 spec:

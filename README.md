@@ -8,7 +8,7 @@ It aims to validate the capabilities of LLMs in architecting, implementing, and 
 
 ## 2. Overview of Application
 
-The application implements a subset of the TM Forum (TMF) Open APIs, covering the full lifecycle from product discovery to order submission in a telecommunications context. It consists of seven main services:
+The application implements a subset of the TM Forum (TMF) Open APIs, covering the full lifecycle from product discovery to order submission in a telecommunications context. It started with the seven main services below; the order-to-cash services added since (Pricing, Order Management, Product Inventory, Quote, Credit Check, Service Catalog and the mock providers) are listed with their status in `docs/ANALYSIS.md` section 2.6.
 
 ### Services
 
