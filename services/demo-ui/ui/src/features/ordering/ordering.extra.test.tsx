@@ -138,11 +138,20 @@ describe('CheckoutPage', () => {
 })
 
 describe('OfferingCard price note', () => {
+    const base = { offeringId: 'o', offeringName: 'Fibre', price: { amount: 1, currency: 'EUR', taxIncluded: false }, eligibility: 'QUALIFIED' as const }
+
     it('tells anonymous users the generic price is a standard price', () => {
-        const base = { offeringId: 'o', offeringName: 'Fibre', price: { amount: 1, currency: 'EUR', taxIncluded: false }, eligibility: 'QUALIFIED' as const }
-        const { rerender } = render(<OfferingCard offering={{ ...base, priceType: 'generic' }} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />)
-        expect(screen.getByText(/Standard price/)).toBeInTheDocument()
-        rerender(<OfferingCard offering={{ ...base, priceType: 'customer' }} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />)
+        render(<OfferingCard offering={{ ...base, priceType: 'generic' }} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated={false} />)
+        expect(screen.getByText('Standard price — sign in for your pricing')).toBeInTheDocument()
+    })
+
+    it('tells signed-in users their tier pricing is applied in the cart', () => {
+        render(<OfferingCard offering={{ ...base, priceType: 'generic' }} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />)
+        expect(screen.getByText('Standard price — your tier pricing is applied in the cart')).toBeInTheDocument()
+    })
+
+    it('shows no note without a price type', () => {
+        render(<OfferingCard offering={base} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />)
         expect(screen.queryByText(/Standard price/)).not.toBeInTheDocument()
     })
 })

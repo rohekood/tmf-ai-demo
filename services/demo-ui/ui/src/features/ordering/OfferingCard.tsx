@@ -31,7 +31,11 @@ export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenti
                     <p className="offering-card__tax">Tax included</p>
                 )}
                 {showPrice && offering.priceType === 'generic' && (
-                    <p className="offering-card__price-note">Standard price — sign in for your pricing</p>
+                    <p className="offering-card__price-note">
+                        {isAuthenticated
+                            ? 'Standard price — your tier pricing is applied in the cart'
+                            : 'Standard price — sign in for your pricing'}
+                    </p>
                 )}
             </div>
             {!eligible && (

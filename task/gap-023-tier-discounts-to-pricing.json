@@ -1,7 +1,7 @@
 {
   "title": "Move customer-tier discounts out of qualification into Pricing",
   "description": "Follow-on of owner answer A to Q2 (2026-12-21). Customer-tier discounts and the TaxIncluded TODO live in services/qualification/internal/usecase/pricing.go:27-83. Once services/pricing owns them (gap-023-pricing-service), remove the pricing logic and the GetCustomer pricing dependency from qualification so qualification only decides eligibility, and keep the demo-ui/BFF offer display working (qualification offers carry catalog base prices or none). Note docs/plans/07_anonymous_access.md: anonymous users see generic prices; confirm which service supplies them after the move and record it. Source: docs/analysis/GAP_ANALYSIS.md GAP-023.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -11,23 +11,23 @@
   "checklist": [
     {
       "step": "Failing tests first: qualification returns eligibility without tier discounts; Pricing applies them",
-      "done": false
+      "done": true
     },
     {
       "step": "pricing.go tier discount logic and TaxIncluded TODO removed from qualification; no dead code left",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build, playwright skill) shows offers and cart prices still working; screenshots saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -36,6 +36,31 @@
       "recorded_by": "task-worker",
       "decision": "Separate task, depends on gap-023-pricing-service.",
       "rationale": "Removal must follow Pricing being able to answer; keeps each PR reviewable."
+    },
+    {
+      "timestamp": "2026-12-24T14:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualification returns the catalog base price with priceType \"generic\" for every caller, authenticated or not; PriceTypeCustomer, the customer RPC client (query.customer.get), CustomerPricingClient port and the customer RPC connection are removed.",
+      "rationale": "Anonymous generic prices are now supplied by qualification from the catalog, and authenticated callers get the same list price; services/pricing applies tier discounts and tax at cart pricing (answers the 07_anonymous_access question). Rejected: keeping a 'customer' price type that equals the base price (dead, misleading); an RPC to Pricing for tier prices per offer (Pricing prices carts, not offers, and the owner answer says offers carry base prices or none)."
+    },
+    {
+      "timestamp": "2026-12-24T14:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "OfferingCard note for signed-in users reads 'Standard price - your tier pricing is applied in the cart' instead of 'sign in for your pricing'; types.ts priceType narrowed to 'generic'.",
+      "rationale": "Offers are always generic now, so the anonymous-only wording would mislead signed-in users. Rejected: hiding the note when authenticated (user would see a base price in offers and a lower one in the cart without explanation)."
+    },
+    {
+      "timestamp": "2026-12-24T14:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "CART_PRICING_SOURCE=inline loses the tier discount (it read the qualification session price). Not fixed here; documented in docs/design/03_cart_pricing_flow.md.",
+      "rationale": "Inline mode is being removed by gap-023-pricing-cart-inline-removal and compose runs the pricing source; re-adding tiers to the cart would duplicate the logic this task removes."
+    },
+    {
+      "timestamp": "2026-12-24T14:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke run: anonymous flow only (no Auth0 credentials in the devcontainer), DEMO_UI_PORT=8089 because rootless Podman cannot bind port 80, UI reached via host.containers.internal. Removed 9 exited containers of the stale compose project gap-008-catalog-cart-offering-payload that held fixed container names.",
+      "rationale": "Authenticated cart flow needs real Auth0; its tier pricing is covered by services/pricing tests. Stale containers were exited for days and blocked the fixed tmf-* names; running containers of other projects were not touched."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

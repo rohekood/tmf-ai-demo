@@ -443,8 +443,8 @@ func TestRun_ContinuesWithoutRedis(t *testing.T) {
 			t.Fatalf("rpc client %d not closed", i)
 		}
 	}
-	if len(f.rpcs) != 3 || len(f.consumers) != 2 {
-		t.Fatalf("expected 3 rpc clients and 2 consumers, got %d and %d", len(f.rpcs), len(f.consumers))
+	if len(f.rpcs) != 2 || len(f.consumers) != 2 {
+		t.Fatalf("expected 2 rpc clients and 2 consumers, got %d and %d", len(f.rpcs), len(f.consumers))
 	}
 }
 
@@ -539,7 +539,6 @@ func TestRun_Errors(t *testing.T) {
 		}, "failed to ping database"},
 		{"gis rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 1 }, "failed to create RPC client"},
 		{"catalog rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 2 }, "failed to create catalog pricing RPC client"},
-		{"customer rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 3 }, "failed to create customer pricing RPC client"},
 		{"command consumer", func(_ *testing.T, f *fakes, _ map[string]string) { f.consumerFailAt = 1 }, "failed to create command Consumer"},
 		{"command subscribe", func(_ *testing.T, f *fakes, _ map[string]string) { f.cmdSubscribeErr = errBoom }, "failed to subscribe command"},
 		{"rpc consumer", func(_ *testing.T, f *fakes, _ map[string]string) { f.consumerFailAt = 2 }, "failed to create RPC Consumer"},

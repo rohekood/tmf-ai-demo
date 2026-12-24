@@ -17,8 +17,8 @@ export interface QualifiedOffer {
         currency: string;
         taxIncluded: boolean;
     };
-    /** "generic" = anonymous base price; "customer" = segment/tier price. */
-    priceType?: 'generic' | 'customer';
+    /** "generic" = the catalog base price; customer-tier discounts are applied by Pricing in the cart. */
+    priceType?: 'generic';
     eligibility: 'QUALIFIED' | 'NOT_AVAILABLE';
     constraints?: string[];
 }

@@ -11,8 +11,10 @@
 > `evt.cart.session.priced`. **Not yet built**: removing the cart's inline pricing and `product_prices`
 > (`gap-023-pricing-cart-inline-removal`, after Pricing is deployed), the replica backfill, and net/tax/gross in
 > demo-ui (follow-up tasks); campaigns are not built. Tax is built
-> (`gap-023-tax-calculation`): one configurable VAT rate, exclusive, see s.5. Customer-tier discounts still also live in
-> `services/qualification` until `gap-023-tier-discounts-to-pricing`.
+> (`gap-023-tax-calculation`): one configurable VAT rate, exclusive, see s.5. Customer-tier discounts moved out of
+> `services/qualification` (`gap-023-tier-discounts-to-pricing`): qualification offers carry the catalog base
+> price for every caller and only Pricing applies tiers, so with `CART_PRICING_SOURCE=inline` (being removed) the
+> cart no longer gets a tier discount.
 > Details: `services/pricing/docs/ARCHITECTURE.md`.
 
 ## 1. Overview
@@ -105,10 +107,10 @@ beyond `pending_carts`: the latest version of a cart it could not price because 
 missing, priced when the row arrives and pruned when abandoned (`services/pricing/docs/ARCHITECTURE.md` 3a).
 1.  **Catalog Lookup**: query the local `price_lookup` replica, fed by `evt.catalog.offering.*`
     (order-safe by the offering's `lastUpdate`; a delete or a price-less update deactivates the row).
-    Customer-tier discounts are applied here (moved out of qualification).
-    Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99.
-    Pricing is authoritative; qualification's CalculatePrice was aligned to the same rounding
-    (it used to return 15.992); see `services/pricing/docs/ARCHITECTURE.md` 2.
+    Customer-tier discounts are applied here (moved out of qualification, which now returns the
+    catalog base price only).
+    Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99;
+    see `services/pricing/docs/ARCHITECTURE.md` 2.
 2.  **Tax Calculation** (internal rule, built): one VAT rate from `PRICING_VAT_RATE` (a fraction,
     default 0 = no tax), **exclusive**: list prices and item unit prices are net, and
     `tax = round2(net x rate)` is added once on the net total after the tier discount, so

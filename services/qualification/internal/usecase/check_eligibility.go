@@ -36,11 +36,10 @@ func NewCheckEligibility(
 	sessions ports.SessionRepository,
 	outbox ports.OutboxRepository,
 	tm ports.TransactionManager,
-	customerClient ports.CustomerPricingClient,
 	catalogPricing ports.CatalogPricingClient,
 	logger *slog.Logger,
 ) *CheckEligibility {
-	pricingCalc := NewPricingCalculator(catalogPricing, customerClient)
+	pricingCalc := NewPricingCalculator(catalogPricing)
 
 	return &CheckEligibility{
 		gisClient:     gis,
@@ -162,24 +161,16 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 	// Every catalog offer is returned: QUALIFIED when the address can take it,
 	// NOT_AVAILABLE with constraints otherwise (never silently dropped), so the
 	// UI can explain why an offer cannot be ordered.
-	// Authenticated callers (CustomerID set) get segment/tier pricing;
-	// anonymous callers get the generic catalog base price.
+	// Every offer carries the catalog base price, authenticated or not: customer-tier discounts
+	// and tax are applied by services/pricing when the cart is priced (qualification only decides
+	// eligibility).
 	var qualifiedOffers []domain.QualifiedOffer
-	anonymous := cmd.CustomerID == ""
 	for _, category := range catalogOffers {
-		var price *domain.Price
-		var err error
-		priceType := domain.PriceTypeCustomer
-		if anonymous {
-			priceType = domain.PriceTypeGeneric
-			price, err = uc.pricingCalc.CalculateGenericPrice(ctx, category.ID)
-		} else {
-			price, err = uc.pricingCalc.CalculatePrice(ctx, category.ID, cmd.CustomerID)
-		}
+		price, err := uc.pricingCalc.CalculateGenericPrice(ctx, category.ID)
 		offer := domain.QualifiedOffer{
 			OfferingID:   category.ID,
 			OfferingName: category.Name,
-			PriceType:    priceType,
+			PriceType:    domain.PriceTypeGeneric,
 			Eligibility:  domain.EligibilityQualified,
 		}
 		if !isQualified {
@@ -187,7 +178,7 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 			offer.Constraints = []string{constraint}
 		}
 		if err != nil {
-			logger.Warn("Failed to calculate price", "offeringId", category.ID, "priceType", priceType, "error", err)
+			logger.Warn("Failed to calculate price", "offeringId", category.ID, "priceType", domain.PriceTypeGeneric, "error", err)
 			offer.Eligibility = domain.EligibilityNotAvailable
 			offer.Constraints = append(offer.Constraints, domain.ConstraintPricingUnavailable)
 		} else {

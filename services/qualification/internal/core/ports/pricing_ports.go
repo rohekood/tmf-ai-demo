@@ -17,17 +17,3 @@ type Offering struct {
 	BasePrice float64 `json:"basePrice"`
 	Currency  string  `json:"currency"`
 }
-
-// CustomerPricingClient defines the interface for querying customer information
-type CustomerPricingClient interface {
-	// GetCustomer retrieves customer information including tier
-	GetCustomer(ctx context.Context, customerID string) (*Customer, error)
-}
-
-// Customer represents customer information
-type Customer struct {
-	ID      string `json:"id"`
-	Tier    string `json:"tier"`    // "Standard", "Premium", "VIP"
-	Segment string `json:"segment"` // "Residential", "Business"
-	Status  string `json:"status"`  // "Active", "Suspended"
-}

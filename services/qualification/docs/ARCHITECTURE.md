@@ -135,7 +135,7 @@ The primary user intention "Check Eligibility" maps to `usecase.CheckEligibility
 
 **Solution**: Qualification creates a **persistent session** with:
 - Qualified offerings
-- **Customer-specific prices** (calculated once)
+- **Catalog base prices** (read once; customer-tier discounts and tax are applied by services/pricing when the cart is priced)
 - Eligibility results
 - Session ID (reusable)
 
@@ -150,13 +150,10 @@ graph TB
     
     Qual -->|Query| GIS[GIS Service]
     Qual -->|Query| Catalog[Product Catalog]
-    Qual -->|Query| Customer[Customer Management]
     
     GIS -->|Address coverage| Qual
     Catalog -->|Offerings + base prices| Qual
-    Customer -->|Customer tier| Qual
     
-    Qual -->|Calculate prices| Qual
     Qual -->|Store session| DB[(PostgreSQL)]
     
     Qual -->|3. Return sessionId + offerings + prices| BFF
@@ -200,16 +197,13 @@ sequenceDiagram
     participant Cart as Shopping Cart
     participant POCV as POCV Saga
     participant Catalog
-    participant Customer
     
     rect rgb(200, 220, 255)
-        Note over UI,Customer: Phase 1: Qualification
+        Note over UI,Catalog: Phase 1: Qualification
         UI->>BFF: Check offerings for address
         BFF->>Qual: cmd.qual.check (address, customerId)
         
         Qual->>Catalog: Get offerings + base prices
-        Qual->>Customer: Get customer tier
-        Qual->>Qual: Calculate customer-specific prices
         Qual->>Qual: Store session (sessionId, offerings, prices)
         
         Qual-->>BFF: evt.qual.checked (sessionId, offerings with prices)
@@ -256,7 +250,7 @@ type QualificationSession struct {
 type QualifiedOffer struct {
     OfferingID      string                 `json:"offeringId"`
     OfferingName    string                 `json:"offeringName"`
-    Price           Price                  `json:"price"` // Customer-specific
+    Price           Price                  `json:"price"` // Catalog base price
     Eligibility     string                 `json:"eligibility"` // "QUALIFIED" | "NOT_AVAILABLE"
     Constraints     []string               `json:"constraints,omitempty"` // why NOT_AVAILABLE
 }
@@ -347,7 +341,7 @@ CREATE TABLE qualification_sessions (
 **Qualification Service:**
 1. Add PostgreSQL database (currently stateless)
 2. Add repository layer for session persistence
-3. Add pricing calculation logic (query catalog + customer)
+3. Read the catalog base price per offer (no customer lookup, no discount: those are Pricing's)
 4. Add RPC handler: `query.qual.session.get`
 5. Add RPC handler: `query.qual.session.validate`
 

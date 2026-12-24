@@ -100,17 +100,6 @@ func (f *fakeStore) result(t *testing.T) domain.EligibilityResult {
 	return r
 }
 
-type MockCustomerPricingClient struct{}
-
-func (m *MockCustomerPricingClient) GetCustomer(ctx context.Context, customerID string) (*ports.Customer, error) {
-	return &ports.Customer{
-		ID:      customerID,
-		Tier:    "Standard",
-		Segment: "Residential",
-		Status:  "Active",
-	}, nil
-}
-
 type MockCatalogPricingClient struct{}
 
 func (m *MockCatalogPricingClient) GetOffering(ctx context.Context, offeringID string) (*ports.Offering, error) {
