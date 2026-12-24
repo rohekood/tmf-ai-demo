@@ -301,6 +301,15 @@
       "arguments": {}
     },
     {
+      "name": "q.account.payment.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.order.decomposition.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -703,6 +712,22 @@
     },
     {
       "name": "q.agreement.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.account.payment",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.account.payment.dlx"
+      }
+    },
+    {
+      "name": "q.account.payment.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1370,6 +1395,22 @@
       "source": "q.agreement.dlx",
       "vhost": "/",
       "destination": "q.agreement.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.account.payment",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.created",
+      "arguments": {}
+    },
+    {
+      "source": "q.account.payment.dlx",
+      "vhost": "/",
+      "destination": "q.account.payment.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

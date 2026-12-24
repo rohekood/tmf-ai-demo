@@ -27,6 +27,10 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 		_, ok := doc[route]
 		assert.True(t, ok, "account-payment.json documents %s", route)
 	}
+	event, ok := doc[CustomerCreatedEvent]
+	assert.True(t, ok, "account-payment.json documents the consumed %s", CustomerCreatedEvent)
+	assert.Contains(t, event.Description, "q.account.payment.dlq", "the dead-letter queue is documented")
+	assert.Contains(t, event.Description, "idempotent per customer id")
 	capture := doc["POST "+PaymentPath].Description
 	assert.Contains(t, capture, IdempotencyKeyHeader)
 	assert.Contains(t, capture, ReplayedHeader)

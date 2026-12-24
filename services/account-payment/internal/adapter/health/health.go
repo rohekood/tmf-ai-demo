@@ -3,12 +3,12 @@
 //
 //	GET /healthz  liveness: 200 while the process answers HTTP. It checks no dependency, so a
 //	              database or broker outage never makes the orchestrator restart every pod.
-//	GET /readyz   readiness: 200 only while the database answers a ping, 503 otherwise, with a
-//	              JSON body naming the check.
+//	GET /readyz   readiness: 200 only while the database answers a ping and the broker
+//	              connection is open, 503 otherwise, with a JSON body naming each check.
 //	GET /health   the same as /readyz (the path customer-management and party-management use).
 //
-// The service uses no broker (it neither consumes nor publishes events), so the database is the
-// only dependency.
+// The broker check reads the state the connection supervisor already tracks (the current
+// connection, closed while it reconnects); no probe dials a connection of its own.
 package health
 
 import (
@@ -19,6 +19,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 // pingTimeout bounds the database ping so a hung database fails readiness instead of the probe.
@@ -30,13 +32,16 @@ const shutdownTimeout = 5 * time.Second
 // Checker reports the readiness of a service's dependencies.
 type Checker struct {
 	ping func(ctx context.Context) error
+	// conn returns the current broker connection (nil or closed means disconnected).
+	conn func() *amqp.Connection
 	// timeout bounds the database ping; New sets pingTimeout, tests shorten it.
 	timeout time.Duration
 }
 
-// New returns a Checker; ping checks the database.
-func New(ping func(ctx context.Context) error) *Checker {
-	return &Checker{ping: ping, timeout: pingTimeout}
+// New returns a Checker. ping checks the database; conn returns the current broker connection,
+// which changes when the supervisor reconnects, so it is read on every request.
+func New(ping func(ctx context.Context) error, conn func() *amqp.Connection) *Checker {
+	return &Checker{ping: ping, conn: conn, timeout: pingTimeout}
 }
 
 // Handler serves the three probe paths.
@@ -52,13 +57,17 @@ func (c *Checker) Handler() http.Handler {
 
 func (c *Checker) ready(w http.ResponseWriter, r *http.Request) {
 	status, code := "UP", http.StatusOK
-	details := map[string]string{"database": "connected"}
+	details := map[string]string{"database": "connected", "rabbitmq": "connected"}
 
 	ctx, cancel := context.WithTimeout(r.Context(), c.timeout)
 	defer cancel()
 	if err := c.ping(ctx); err != nil {
 		status, code = "DOWN", http.StatusServiceUnavailable
 		details["database"] = "unreachable"
+	}
+	if conn := c.conn(); conn == nil || conn.IsClosed() {
+		status, code = "DOWN", http.StatusServiceUnavailable
+		details["rabbitmq"] = "disconnected"
 	}
 	write(w, code, map[string]any{"status": status, "details": details})
 }

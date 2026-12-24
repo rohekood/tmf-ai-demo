@@ -11,9 +11,11 @@ imagePullSecrets: []
 # (/tmf-api/paymentManagement/v4/payment) REST APIs and the probes share one port, service.port,
 # which the container serves as HTTP_PORT. The APIs have NO authentication yet
 # (gap-025-account-payment-api-auth): keep the Service ClusterIP, expose it through no ingress or
-# gateway mapping, and let networkPolicy.ingress list the trusted callers. The service uses no
-# RabbitMQ, calls no other service (the payment gateway is an in-process mock) and only needs the
-# database.
+# gateway mapping, and let networkPolicy.ingress list the trusted callers. The service consumes
+# evt.customer.created from RabbitMQ (queue q.account.payment bound to customer.events, with its
+# q.account.payment.dlx/.dlq dead-letter chain, provisioned by the broker topology: see
+# scripts/rabbitmq/definitions.json) and publishes nothing; it calls no other service (the payment
+# gateway is an in-process mock) and needs the database and the broker.
 service:
   enabled: true
   type: ClusterIP
@@ -22,7 +24,8 @@ service:
 # Probes, on the same port:
 #   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
 #             outage never makes Kubernetes restart every pod.
-#   /readyz   readiness (and /health, the same): 200 only while the database answers; 503 takes the pod out of rotation.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers and the broker
+#             connection is open; 503 takes the pod out of rotation.
 # The startupProbe holds liveness/readiness off until /healthz first answers: up to
 # failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
 # set one probe to {} to omit it.
@@ -50,10 +53,15 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-# DB_URL comes from the secret (ACCOUNT_PAYMENT_DB_URL of tmf-secrets). HTTP_PORT and the DB_*
-# pool variables are set from service.port and dbPool; the service reads no other variable.
+# DB_URL and RABBITMQ_URL come from secrets (ACCOUNT_PAYMENT_DB_URL and RABBITMQ_URL of tmf-secrets).
+# HTTP_PORT and the DB_* pool variables are set from service.port and dbPool. The queue is
+# provisioned by the broker topology: set RABBITMQ_PASSIVE_DECLARE=true under env.extra when the
+# broker is provisioned externally (GitOps), so the consumer only checks the queue exists.
 env:
   secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
   postgres:
     secretName: ""
     secretKey: ACCOUNT_PAYMENT_DB_URL
@@ -110,10 +118,10 @@ podDisruptionBudget:
   minAvailable: null
 # NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
 # enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
-# egress is allowed only to DNS plus Postgres (below): no other egress, the service calls nothing
-# else. An empty `to` means any destination on that port: Postgres runs outside the cluster in the
-# GitOps deployment, so pin it with ipBlock (or namespace/pod selectors for an in-cluster one).
-# The port must match the URL in the secret (DB_URL). Kubelet probes come from
+# egress is allowed only to DNS plus Postgres and RabbitMQ (below): no other egress, the service calls nothing
+# else. An empty `to` means any destination on that port: Postgres and the broker run outside the
+# cluster in the GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for
+# in-cluster ones). The ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
 # the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
 # peer for the node CIDR.
 networkPolicy:
@@ -131,6 +139,9 @@ networkPolicy:
     postgres:
       to: []
       ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 

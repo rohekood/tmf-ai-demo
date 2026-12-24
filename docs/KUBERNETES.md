@@ -294,7 +294,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | credit-check | none (answers commands over the broker) | RabbitMQ 5672/5671 (no database) |
 | service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432, RabbitMQ 5672/5671 (publishes only) |
 | quote | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 |
-| account-payment | none until callers are listed (`networkPolicy.ingress.from`; REST APIs on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432 only (no broker, calls no service) |
+| account-payment | none until callers are listed (`networkPolicy.ingress.from`; REST APIs on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432 and RabbitMQ 5672/5671 (consumes `evt.customer.created`; calls no service) |
 | qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
 | mock-* | none | RabbitMQ 5672/5671 |
 

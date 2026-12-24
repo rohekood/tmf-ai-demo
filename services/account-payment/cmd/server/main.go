@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/httpport"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/adapter/gateway"
 	"tmf/services/account-payment/internal/adapter/handler"
 	"tmf/services/account-payment/internal/adapter/health"
@@ -20,15 +22,31 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
+	amqp "github.com/rabbitmq/amqp091-go"
 	gormPostgres "gorm.io/driver/postgres"
 )
 
-// Seams for tests: the process exit, and the HTTP server's bind, which tests wrap to learn the
-// port the kernel assigned to a test port, instead of probing for a free port and racing other
+// connectionName is the name the broker UI lists the service's connection under.
+const connectionName = "tmf-account-payment"
+
+// The exchange the service consumes Customer Management's customer events from (the one its outbox
+// relay publishes to, which is not tmf.events), and the queue bound to it (provisioned in scripts/rabbitmq/definitions.json).
+const (
+	customerEventsExchange = "customer.events"
+	customerEventsQueue    = "q.account.payment"
+)
+
+// Seams for tests: the process exit, the RabbitMQ constructors (so run's error paths can be
+// exercised without breaking a live broker), and the HTTP server's bind, which tests wrap to learn
+// the port the kernel assigned to a test port, instead of probing for a free port and racing other
 // processes for it.
 var (
-	exit         = os.Exit
-	listenProbes = health.Listen
+	exit       = os.Exit
+	dialRabbit = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// rabbitRetryDelay is the pause between attempts to re-establish the consumer's connection.
+	rabbitRetryDelay = 2 * time.Second
+	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
+	listenProbes     = health.Listen
 )
 
 // defaultHealthPort is the HTTP server's port unless HTTP_PORT says otherwise; a variable so
@@ -50,6 +68,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	slog.SetDefault(logger)
 
 	// 1. Config
+	rabbitURL := getEnv("RABBITMQ_URL")
+	if rabbitURL == "" {
+		rabbitURL = "amqp://guest:guest@localhost:5672/"
+	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
@@ -84,12 +106,40 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 4. Layers. The payment gateway is the in-process mock: no network, no container.
 	uc := usecase.New(repository.NewRepository(db), gateway.NewMock())
+	events := handler.NewEventHandler(uc)
+
+	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
+	// delivery loop ends silently and never resubscribes. The supervisor builds it on the
+	// first connection and rebuilds it on every reconnect.
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		c, err := newConsumerFunc(conn, customerEventsExchange, customerEventsQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create consumer %s: %w", customerEventsQueue, err)
+		}
+		if err := c.Subscribe(handler.CustomerCreatedEvent, events.HandleCustomerCreated); err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", customerEventsQueue, handler.CustomerCreatedEvent, err)
+		}
+		return func() { _ = c.Close() }, nil
+	}
+	conn, err := dialRabbit(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+	}
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return dialRabbit(rabbitURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	defer func() { _ = sup.Close() }()
 
 	// One HTTP server: the TMF666 and TMF676 APIs under /tmf-api/, the probes everywhere else
-	// (/healthz is liveness, /readyz and /health report the database).
+	// (/healthz is liveness, /readyz and /health report the database and the supervisor's current
+	// broker connection).
 	root := http.NewServeMux()
 	root.Handle("/tmf-api/", handler.NewRestHandler(uc).Handler())
-	root.Handle("/", health.New(sqlDB.PingContext).Handler())
+	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).Handler())
 	server, err := listenProbes(":"+port, root)
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)

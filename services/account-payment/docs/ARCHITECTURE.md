@@ -4,8 +4,8 @@
 Account Management (TMF666) and Payment Management (TMF676) are the first money components of the
 order-to-cash scope (`docs/ANALYSIS.md` s.2.2, owner answer D to Q1, task
 `gap-025-order-to-cash-scope`); they are grouped because each is tiny and they are coupled (a payment
-is booked against a billing account). First slice: one **billing account per customer**, created and
-read over a TMF666 REST API, and **payment capture** against a **mock gateway**, with an
+is booked against a billing account). One **billing account per customer**, created by consuming Customer Management's
+`evt.customer.created` or explicitly over a TMF666 REST API, and read over it, and **payment capture** against a **mock gateway**, with an
 **idempotency key**, over a TMF676 REST API. Hexagonal layout like the other Postgres services
 (`internal/core`, `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate
 migrations; modelled on `services/agreement`.
@@ -15,8 +15,9 @@ migrations; modelled on `services/agreement`.
 Replacing that step with this service is a later split, task
 `gap-025-account-payment-saga-payment-step`.
 
-The service uses **no broker**: it neither consumes nor publishes events, so it has no consumer
-supervisor, no outbox and no queue in `scripts/rabbitmq/definitions.json`.
+The service **consumes** `evt.customer.created` (section 1) and publishes nothing, so it has a
+supervised consumer (`pkg/rabbitmq`, as `services/agreement`), no outbox, and one queue with its
+dead-letter chain in `scripts/rabbitmq/definitions.json`.
 
 ## 1. Billing accounts
 * `POST /tmf-api/accountManagement/v4/billingAccount` with
@@ -29,14 +30,48 @@ supervisor, no outbox and no queue in `scripts/rabbitmq/definitions.json`.
   one). Not an idempotent create: a client that wants the existing account reads it with the
   `relatedParty.id` filter.
 * The state is `active`; no currency is stored on the account (a payment carries its own `unit`).
-* **How an account is created (decision).** Explicitly, by POST. Rejected: creating it from
-  `evt.customer.created` (the event is published on `customer.events`, but consuming it adds a queue,
-  a dead-letter queue, an idempotent consumer and a chart/definitions change for a first slice whose
-  consumer of the account, the payment, has no caller yet; it is the follow-up
-  `gap-025-account-payment-customer-created-consumer`), and creating it on the customer's first order
-  (needs the order event and an order-to-customer read, as Agreement Management does, for no benefit
-  while payments are not wired into the saga). The customer id is not checked against Customer
-  Management: it is the id the caller says.
+* **How an account is created (decision).** Two ways, one result: explicitly by POST, and from
+  `evt.customer.created` (next section), so every customer gets an account without a caller asking
+  (the saga's payment step, `gap-025-account-payment-saga-payment-step`, needs one). Rejected:
+  creating it on the customer's first order (needs the order event and an order-to-customer read, as
+  Agreement Management does, and the account would not exist for a payment taken before). The customer
+  id of a POST is not checked against Customer Management: it is the id the caller says.
+
+### Consuming `evt.customer.created`
+* **Contract.** Customer Management writes the event to its transactional outbox with the customer
+  entity as the body and relays it to exchange `customer.events` (topic; not `tmf.events`, which party-management and pricing bind for the same key, see the finding below), routing key `evt.customer.created`
+  (`services/customer-management/internal/transport/rabbitmq`, `handlers.go`; it also publishes
+  `evt.customer.updated`, `stateChange` and `deleted`, which this service does not consume: there is no
+  account update or close). Only `id` and `name` are read; the rest is ignored (documented in
+  `docs/interfaces/account-payment.json`).
+* **Topology.** Queue `q.account.payment` bound to `customer.events` with that key, `x-dead-letter-exchange`
+  `q.account.payment.dlx` (fanout) to `q.account.payment.dlq`, in `scripts/rabbitmq/definitions.json`;
+  `cmd/server/topology_test.go` pins the consumed queue and the bindings against the definitions
+  (`pkg/rabbitmq/topologytest`), and the file is in the topology test's recorded seams. Retries and
+  dead-lettering are `pkg/rabbitmq`'s: a transient failure is retried 3 times with backoff, then
+  dead-lettered.
+* **Idempotent per customer id (decision).** The handler calls `EnsureAccount`, which is
+  `CreateAccount` with `domain.ErrAccountExists` turned into success. The unique
+  `billing_accounts.customer_id` and the `ON CONFLICT DO NOTHING` insert already make the creation
+  atomic, so a redelivery, two replicas and the race with POST (either order) store one account: a POST
+  after the event is 409 `accountExists`, an event after a POST leaves the POST's account as it is
+  (no rename). Rejected: an advisory lock as the payment capture uses (it serialises a lookup, a call
+  to a gateway and a save; here there is one atomic insert and nothing else to protect) and a
+  processed-events table (the unique key is the dedupe key; a table would only repeat it).
+* **What the account gets (decision).** The name is `Billing account of <customer name>` (cut on a
+  character boundary to 255; `Billing account of customer <id>` when the event has no name), state
+  `active`, no description, and **no currency**: the account stores none (a payment carries its own
+  `unit`) and the customer entity has none to give, so inventing one (EUR) would be a guess. The
+  customer's status is not looked at (a created customer gets its account).
+* **Finding, not fixed here.** Customer Management's outbox relay publishes to `customer.events`, but
+  `party-management` (queue `party.events`) and `pricing` (queue `q.pricing.customer.sync`) bind
+  `evt.customer.created` on `tmf.events`, where this relay never publishes: against the compose broker
+  neither queue receives the event from the real publisher (found by the smoke run of this task: the
+  event never reached `q.account.payment` while it was bound to `tmf.events`). This service binds
+  where the event really goes; the other two are tracked in `gap-025-customer-created-exchange-mismatch`.
+* **Malformed events are dead-lettered** (`rabbitmq.Permanent`, no retries): a body that is not a JSON
+  object, an `id` or `name` that is not a string, or a missing, blank or over-long (255) id. A database
+  failure is returned and retried.
 
 ## 2. Payment capture
 `POST /tmf-api/paymentManagement/v4/payment` with header `Idempotency-Key` and body
@@ -94,13 +129,15 @@ customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the 
 `gap-025-account-payment-api-auth`.
 
 ## 4. Operation
-* `DB_URL` (required), `HTTP_PORT` (default 8080; the API and the probes `/healthz`, `/readyz`,
-  `/health` share it; readiness reports the database only), and the `DB_*` pool settings of
-  `pkg/dbpool`.
+* `DB_URL` (required), `RABBITMQ_URL` (default `amqp://guest:guest@localhost:5672/`),
+  `HTTP_PORT` (default 8080; the API and the probes `/healthz`, `/readyz`, `/health` share it;
+  readiness reports the database and the supervisor's current broker connection, not whether the
+  consumer is subscribed: the consumer-health reporting of `pkg/health` `.WithConsumers` is adopted
+  when it lands), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_account_payment_db` (`scripts/db-init.sql`, fresh volume only), host port
   `ACCOUNT_PAYMENT_PORT` (default 8089; 8088 is the demo UI).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-account-payment-chart`,
-  `raise-gitops-account-payment-deployment-items`), authentication
-  (`gap-025-account-payment-api-auth`), consuming `evt.customer.created`, replacing the saga's
+  `raise-gitops-account-payment-deployment-items`, which also carries the RabbitMQ topology), authentication
+  (`gap-025-account-payment-api-auth`), reacting to `evt.customer.updated`/`deleted`, replacing the saga's
   mock-billing step, refunds/voids, account close or update, payment methods as a resource, BFF/UI
   access, Customer Bill / invoicing.

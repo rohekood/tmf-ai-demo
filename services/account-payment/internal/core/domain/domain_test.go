@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -148,4 +149,17 @@ func TestValidationErrorIsInvalidAndReadable(t *testing.T) {
 	err := invalid("the %s is bad", "thing")
 	assert.True(t, errors.Is(err, ErrInvalid))
 	assert.Equal(t, "the thing is bad", err.Error())
+}
+
+func TestBillingAccountNameFor(t *testing.T) {
+	assert.Equal(t, "Billing account of Ada Lovelace", BillingAccountNameFor("  Ada Lovelace "))
+	assert.Equal(t, "", BillingAccountNameFor(" \t"), "no name: NewAccount names the account after the customer id")
+
+	long := BillingAccountNameFor(strings.Repeat("é", 400))
+	assert.LessOrEqual(t, len(long), 255, "never longer than the column")
+	assert.True(t, utf8.ValidString(long), "cut on a character boundary")
+	assert.True(t, strings.HasPrefix(long, "Billing account of é"))
+
+	_, err := NewAccount("cust-1", long, "", time.Now())
+	assert.NoError(t, err, "a customer with any name still gets an account")
 }

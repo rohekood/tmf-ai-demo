@@ -35,6 +35,18 @@ func (u *useCase) CreateAccount(ctx context.Context, customerID, name, descripti
 	return a, nil
 }
 
+// EnsureAccount relies on the repository's unique customer id (CreateAccount stores one account
+// per customer, whatever the number of concurrent callers), so it needs no lock of its own: the
+// loser of a race, a redelivered event and an event after a POST all see domain.ErrAccountExists,
+// which here is the goal reached, not a failure.
+func (u *useCase) EnsureAccount(ctx context.Context, customerID, customerName string) (bool, error) {
+	_, err := u.CreateAccount(ctx, customerID, domain.BillingAccountNameFor(customerName), "")
+	if errors.Is(err, domain.ErrAccountExists) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (u *useCase) GetAccount(ctx context.Context, id string) (domain.Account, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.Account{}, domain.ErrNotFound

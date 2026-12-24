@@ -54,6 +54,12 @@ type Gateway interface {
 type UseCase interface {
 	// CreateAccount creates the billing account of a customer, or domain.ErrAccountExists.
 	CreateAccount(ctx context.Context, customerID, name, description string) (domain.Account, error)
+	// EnsureAccount makes sure the customer has a billing account, for the customer-created event:
+	// it creates the account (named after customerName, which may be empty) and reports true, or
+	// reports false when the customer already has one (a redelivery, or the account a POST created
+	// first). Concurrent calls, and a concurrent POST, create one account. A blank or over-long
+	// customer id is domain.ErrInvalid.
+	EnsureAccount(ctx context.Context, customerID, customerName string) (created bool, err error)
 	GetAccount(ctx context.Context, id string) (domain.Account, error)
 	ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error)
 	// CapturePayment captures a payment against a billing account. It is idempotent on
