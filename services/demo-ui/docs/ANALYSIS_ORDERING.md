@@ -712,7 +712,7 @@ POCV, BFF and UI tests):
   "cartId": "string",
   "customerId": "string" | null,
   "orderId": "string",             // only once status is COMPLETED: the order Order Management created
-  "status": "PENDING" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "COMPENSATING",
+  "status": "PENDING" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "COMPENSATING" | "TIMED_OUT",
   "currentStep": "INIT" | "INVENTORY" | "PAYMENT" | "ORDER_CREATION",
   "payload": { ... },              // the cart the saga was started from
   "history": null,
@@ -774,12 +774,12 @@ type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'COMPENSA
 type SagaStep = 'INIT' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
 
 interface SagaStatusResponse {
-  sagaId: string;
+  id: string;
   cartId: string;
   status: SagaStatus;
   currentStep: SagaStep;
   orderId?: string;
-  failureReason?: string;
+  // createdAt/updatedAt are sent by POCV but not declared in ui/src/features/ordering/types.ts.
   createdAt: string;
   updatedAt: string;
 }
@@ -1072,7 +1072,7 @@ The BFF needs to initiate the POCV Saga and expose a status polling endpoint.
 - `POST /api/orders/checkout` publishes `cmd.order.checkout.submit` as a fire-and-forget command.
 - Returns `202 Accepted` with `{ sagaId, status: "PENDING", cartId }`.
 - `GET /api/orders/saga/{sagaId}` polls POCV via `query.pocv.saga.get` RPC.
-- Returns `SagaStatusResponse` with `status`, `currentStep`, `orderId`, `failureReason`.
+- Returns `SagaStatusResponse` with `id`, `cartId`, `status`, `currentStep` and, once `COMPLETED`, `orderId`. There is no `failureReason`: a failed saga is reported by `status: "FAILED"` and the `currentStep` it failed at. (Corrected 2026-12-24 to match the shipped contract; the original text listed `failureReason` and `sagaId`.)
 - Unit tests for both handlers.
 
 ---
