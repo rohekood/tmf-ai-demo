@@ -32,6 +32,7 @@ type Handler struct {
 	catalogHandler *CatalogHandler
 	orderHandler   *OrderHandler
 	meHandler      *MeHandler
+	productHandler *ProductHandler
 	hub            *Hub
 }
 
@@ -43,12 +44,17 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 		catalogHandler: NewCatalogHandler(client),
 		orderHandler:   NewOrderHandler(client),
 		meHandler:      NewMeHandler(client),
+		productHandler: NewProductHandler(client),
 		hub:            hub,
 	}
 }
 
 // EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).
 func (h *Handler) EnableCreditPrecheck(on bool) { h.orderHandler.EnableCreditPrecheck(on) }
+
+// EnableProductInventory points /api/me/products at Product Inventory's base URL; empty keeps the
+// routes off.
+func (h *Handler) EnableProductInventory(baseURL string) { h.productHandler.Enable(baseURL) }
 
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -71,6 +77,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 	// Current-user provisioning routes (auth required — not in public allowlist)
 	h.meHandler.RegisterRoutes(mux)
+
+	// The caller's own products (auth required; registered only when Product Inventory is configured)
+	h.productHandler.RegisterRoutes(mux)
 }
 
 func getHeaders(r *http.Request) map[string]any {

@@ -208,6 +208,7 @@ func run() error {
 	handler := httpTransport.NewHandler(rpcClient, hub)
 	handler.EnableCreditPrecheck(cfg.CreditPrecheckEnabled)
 	slog.Info("checkout credit pre-check", "enabled", cfg.CreditPrecheckEnabled)
+	handler.EnableProductInventory(cfg.ProductInventoryURL)
 	handler.RegisterRoutes(mux)
 
 	// 9. Construct Middleware Chain

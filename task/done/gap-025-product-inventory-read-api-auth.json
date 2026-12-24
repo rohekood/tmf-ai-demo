@@ -1,0 +1,67 @@
+{
+  "title": "Product Inventory read API: authentication and customer-scoped access",
+  "description": "The TMF637 read API of services/product-inventory is unauthenticated (compose publishes 127.0.0.1:8085) and lists any customer's products via relatedParty.id. No backend service validates a JWT: Auth0 validation lives in services/demo-ui/bff/internal/auth (an internal package of another module, not importable) and the services behind the BFF trust the cluster network. Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their products, a customer must be able to read only their own products. Reusing the mechanism needs either shared code in pkg/ (a shared area, needs coordination) or the BFF enforcing the scope and forwarding the customer id; decide and implement.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/product-inventory, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-product-inventory-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide where authorisation is enforced (BFF proxy with a verified customer id forwarded to the service, or JWT validation in the service via a shared pkg/ middleware) and record a decisions entry; check gap-010-jwt-roles-scopes-authorization for the platform-wide approach",
+      "done": true
+    },
+    {
+      "step": "A customer can read only products whose relatedParty.id is their own (list and get); a missing or foreign identity is 401/403/404 as decided; tests for each",
+      "done": true
+    },
+    {
+      "step": "BFF route (GET /api/me/products[/{id}]) done; the demo-ui page is split to gap-025-product-inventory-customer-products-ui (needs a new page, route, nav entry and the UI 100% gate)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; touched modules at 100% coverage; smoke through the BFF",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:12:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Enforce customer scope in the BFF (option a): GET /api/me/products and /api/me/products/{id} resolve the customer from the verified JWT email (party -> customer RPC, as /api/me/customer does) and forward it as relatedParty.id to Product Inventory; the service honours the scope (list filters; get returns 404 for another customer's product; empty relatedParty.id is 400). The service stays unauthenticated and must remain reachable only inside the cluster/compose network.",
+      "rationale": "No JWT validation exists outside the BFF (its auth package is internal to another module) and pkg/ is reserved by another in-flight task, so a shared middleware cannot be built now. Rejected (b) deferring to gap-010-*: nothing blocks the BFF path and it delivers the customer-facing guarantee now; the service-side JWT check can still be added later on top. The customer id is never read from the request, so a forged relatedParty.id query to the BFF is ignored (smoke-verified)."
+    },
+    {
+      "timestamp": "2026-12-24T18:12:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF reaches the service at PRODUCT_INVENTORY_URL, defaulting to empty (routes off); docker-compose.yml sets http://product-inventory:8080 for the bff. A customer with no party/customer yet gets 200 [] on the list and 404 on get. Upstream failures are a generic 502 with a correlation id; only 200, 404 and 400 (paging) are relayed.",
+      "rationale": "Reviewer changed the first draft (compose-name default): an unset URL is the safe default, since a cluster without Product Inventory (no chart yet, gap-025-product-inventory-chart) would otherwise register routes that 502. Compose now sets the URL on the bff (a one-line additive edit). Rejected a 404/403 for unprovisioned users (they legitimately own nothing, and the UI can show an empty state). The chart sets PRODUCT_INVENTORY_URL once the service is deployed."
+    },
+    {
+      "timestamp": "2026-12-24T18:12:46Z",
+      "recorded_by": "task-worker",
+      "decision": "UI access is moved to the new task gap-025-product-inventory-customer-products-ui instead of being built here.",
+      "rationale": "A page needs a route, navigation entry, hooks and states in services/demo-ui/ui (a shared area with its own 100% coverage gate and a browser smoke); that is not small, and the BFF contract it consumes is complete and smoke-verified here."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-read-api-auth",
+    "pr_number": 665,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/665",
+    "pushed_at": "2026-12-24T18:13:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T18:14:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/665",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Identity comes from the verified token email claim via the same MeHandler helpers as /api/me/customer; caller relatedParty.id is ignored (tested with a forged value, no token 401, foreign 404, empty filter 400). Reviewer changed the PRODUCT_INVENTORY_URL default to empty (routes unregistered where Product Inventory is not deployed, instead of 502) and added the env line to compose bff. Service remains unauthenticated by design; docs say so. BFF and product-inventory at 100% coverage, fmt/vet/lint clean. Non-blocking findings in gap-025-product-inventory-read-api-auth-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T18:20:42Z",
+    "verdict": "merge",
+    "notes": "Re-ran BFF and product-inventory tests (100% coverage), vet, golangci-lint (0 issues); validator clean; merge with origin/main is clean. Read full diff: identity from verified email via findPartyByEmail/findCustomerByPartyID, caller relatedParty ignored, service 400 on empty filter and 404 foreign. Reviewer's default change checked: routes-off path tested (404), config test covers unset/empty/trailing slash, compose bff resolves PRODUCT_INVENTORY_URL=http://product-inventory:8080 (container port 8080, same network; empty override resolves to empty), docker compose config valid, BFF chart does not set it (empty is safe; docs and decision say the chart sets it later). Follow-ups task well-formed. No compose smoke needed."
+  }
+}

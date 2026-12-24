@@ -56,7 +56,12 @@ type Config struct {
 	// credit RPC. Enable it only where credit-check is deployed.
 	CreditPrecheckEnabled bool
 	creditPrecheckRaw     string
-	Port                  string
+	// ProductInventoryURL is the base URL of Product Inventory's TMF637 API
+	// (PRODUCT_INVENTORY_URL, default empty: off). The BFF serves a customer
+	// their own products from it. Compose sets it; where Product Inventory is not deployed the
+	// routes stay unregistered (404) instead of answering 502.
+	ProductInventoryURL string
+	Port                string
 }
 
 func Load() *Config {
@@ -71,6 +76,7 @@ func Load() *Config {
 		// An empty value (e.g. compose passing ${EVENTS_QUEUE_MODE:-}) means the default.
 		EventsQueueMode: getEnv("EVENTS_QUEUE_MODE", ""),
 	}
+	cfg.ProductInventoryURL = strings.TrimRight(getEnv("PRODUCT_INVENTORY_URL", ""), "/")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}

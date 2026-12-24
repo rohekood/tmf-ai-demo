@@ -111,6 +111,9 @@ services:
       # refuses when there is no answer. The BFF default is off; compose runs credit-check, so it
       # is on here (CREDIT_PRECHECK_ENABLED=false skips it, e.g. when credit-check is stopped).
       - CREDIT_PRECHECK_ENABLED=${CREDIT_PRECHECK_ENABLED:-true}
+      # /api/me/products reads the caller's products from Product Inventory (the BFF default is
+      # off; set PRODUCT_INVENTORY_URL= empty to turn it off here).
+      - PRODUCT_INVENTORY_URL=${PRODUCT_INVENTORY_URL-http://product-inventory:8080}
     depends_on:
       rabbitmq:
         condition: service_healthy
