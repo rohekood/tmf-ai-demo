@@ -24,7 +24,7 @@ The service consumes commands via RabbitMQ (from BFF or Pricing Service).
 | Topic / Subject | Payload Schema | Source | Description |
 | :--- | :--- | :--- | :--- |
 | `cmd.cart.session.create` | `CreateCartCmd` | BFF | Create a new session. |
-| `cmd.cart.item.add` | `AddCartItemCmd` | BFF | Add an offering to the cart. |
+| `cmd.cart.item.add` | `AddCartItemCmd` | BFF | Add an offering to the cart, priced from the qualification session or, without one, from the price the cart synced from `evt.catalog.offering.created`. A synced price of 0 is a free offering and is added at 0. An offering with no synced price yet is NOT added at 0: the command fails with a retryable error (`ports.ErrPriceNotSynced`), is retried with the consumer's bounded backoff so the sync can land, then dead-lettered. The command is fire-and-forget (the BFF has answered 202), so the user sees the item missing from the cart, never a free one. |
 | `cmd.cart.item.update` | `UpdateCartItemCmd` | BFF | Change quantity/config. |
 | `cmd.cart.item.remove` | `RemoveCartItemCmd` | BFF | Remove an item. An RPC: replies when committed (also for an already-removed item), or `NOT_FOUND` for an unknown cart (acked after that reply, not dead-lettered: the caller already has its answer; only a reply that fails to publish is retried); needs a `replyTo`. `query.cart.get` for an unknown cart still replies `null` (not NOT_FOUND): the UI stores the cartId before the async add creates the cart and reads `null` as an empty cart. |
 | `cmd.cart.price.update` | `UpdateCartPriceCmd` | Pricing Svc | Apply calculated prices to items/total. |
