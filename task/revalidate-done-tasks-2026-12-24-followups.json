@@ -10,7 +10,15 @@
   "checklist": [
     {
       "step": "Re-verify with concrete file:line evidence the closed tasks that the 2026-12-24 revalidation marked ok only as 'checklist items are reviews/decisions; artifacts spot-checked under parent task' or 'artifacts spot-checked present' (e.g. coverage-100-bff-followups-followups, coverage-100-pkg-followups, ui-015-followups-followups, ui-component-app-shell-followups-followups-followups-followups-followups, ui-component-status-badge-followups-followups; grep the findings-batch files for those phrases); open a follow-up task for any real gap",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:41:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-verified on main 07c21089 (read-only; the findings-batch files themselves are not in the repo, the five tasks named in this task's checklist were taken as the set). 1) coverage-100-bff-followups-followups: services/demo-ui/bff/internal/transport/rabbitmq/debug_consumer.go:213 slog.Error on broker drop with NotifyClose reason (closeReason :319-328, ch.NotifyClose :192, Stop race guarded by isStopped :212); services/demo-ui/bff/cmd/server/main.go:186,270-276 run() selects on eventLost/debugLost and logs at error then exits (brokerLoss :303); DebugSubscriber.Lost() debug_subscriber.go:59. Ran go test -run 'TestDebugConsumer|TestCloseReason' in services/demo-ui/bff: ok. 2) coverage-100-pkg-followups: pkg/rabbitmq/rpc.go:253-254 single select on connClose/chClose, oldConn closed after unlocking at :273-276; test pkg/rabbitmq/rpc_coverage_integration_test.go:337-340 asserts the superseded conn survives then IsClosed; PendingCount in export_test.go:62-63 used with require.Eventually at rpc_integration_test.go:516,579; remaining time.Sleep calls are absence checks (rpc_coverage_integration_test.go:357 and consumer_retry_integration_test.go), as recorded. 3) ui-015-followups-followups: docs/analysis/UI_ANALYSIS.md:134,162,174,195 each carry a 'removed in ui-015' annotation; docs/plans/07_anonymous_access.md:38,158 annotated (the 150-152 mentions now sit at :158-160). 4) ui-component-app-shell-followups x5: services/demo-ui/ui/src/components/layout/breakpoint.test.ts:15 strips /* */ comments and uses the /gi flag; fixture tests at :36-43 (case-insensitive and brace-in-comment). 5) ui-component-status-badge-followups-followups: services/demo-ui/ui/src/components/StatusBadge/tones.ts:66-72 normaliseStatus (lowercase, strip whitespace/underscore/hyphen), no spaced variant keys, inflight/inventoryreserved :35-36, paymentauthorized info :39, paymentfailed danger :40, unqualified warning :55; tests StatusBadge.test.tsx:59-61,66-67,86; .table-count (list/DataTable.css:99) uses var(--text-muted), a token covered by index.contrast.test.ts:156, so it is in the contrast scope without a literal #64748b. Result: all claims hold, 0 gaps, no follow-up task opened. Not run: yarn/vitest suites (node_modules not installed in the worktree; the UI claims were checked by reading source and tests).",
+      "rationale": "Concrete file:line evidence replaces the weak 'spot-checked' verdicts; no claim failed, so no follow-up task was opened and no closed task was touched. Rejected running the full UI suite: the claims are static source facts and the tests were read instead."
     }
   ]
 }
