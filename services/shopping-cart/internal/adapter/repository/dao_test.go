@@ -48,3 +48,9 @@ func TestWithCartLock_CtxWithoutLockStateFails(t *testing.T) {
 		t.Fatalf("got %v, want ErrStaleCartTx", err)
 	}
 }
+
+func TestToDomainCart_TrimsCharPaddedCurrencies(t *testing.T) {
+	cart := toDomainCart(&CartTable{ID: "c", TotalPriceCurrency: "   ", Items: []CartItemTable{{ID: "i", Currency: "EU "}}})
+	assert.Equal(t, "", cart.TotalPriceCurrency)
+	assert.Equal(t, "EU", cart.Items[0].Currency)
+}

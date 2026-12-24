@@ -385,11 +385,13 @@ describe('CheckoutPage credit refusal', () => {
     });
 
     it('shows an under-review state with friendly reasons for a referred checkout, not the raw error', async () => {
-        await submitWith({ response: { status: 422, data: { error: 'Your order is under review and cannot be placed yet (TENURE_12M).', decision: 'referred', reasons: ['TENURE_12M'] } } });
+        await submitWith({ response: { status: 422, data: { error: 'Your order is under review and cannot be placed yet (ARREARS).', decision: 'referred', reasons: ['TENURE_12M', 'ARREARS'] } } });
         const alert = screen.getByRole('alert');
         expect(within(alert).getByRole('heading', { name: 'Your order is under review' })).toBeInTheDocument();
-        expect(within(alert).getByText('Your account is less than 12 months old')).toBeInTheDocument();
-        expect(alert).not.toHaveTextContent('TENURE_12M');
+        expect(within(alert).getByText('There is an outstanding balance on your account')).toBeInTheDocument();
+        expect(alert).not.toHaveTextContent('ARREARS');
+        // TENURE_12M counts in the customer's favour: never shown as a cause of the review.
+        expect(alert).not.toHaveTextContent(/TENURE|months old/);
         expect(mockNavigate).not.toHaveBeenCalled();
     });
 

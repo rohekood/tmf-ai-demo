@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"strings"
 	"time"
 	"tmf/services/shopping-cart/internal/core/domain"
 )
@@ -79,7 +80,7 @@ func toDomainCart(t *CartTable) *domain.Cart {
 			Quantity:      item.Quantity,
 			ProductConfig: item.ProductConfig,
 			UnitAmount:    item.UnitAmount,
-			Currency:      item.Currency,
+			Currency:      strings.TrimSpace(item.Currency),
 		}
 	}
 	return &domain.Cart{
@@ -90,13 +91,14 @@ func toDomainCart(t *CartTable) *domain.Cart {
 			}
 			return *t.CustomerID
 		}(),
-		Status:             t.Status,
-		Version:            t.Version,
-		TotalPriceAmount:   t.TotalPriceAmount,
-		TotalNetAmount:     t.TotalNetAmount,
-		TotalTaxAmount:     t.TotalTaxAmount,
-		TaxRate:            t.TaxRate,
-		TotalPriceCurrency: t.TotalPriceCurrency,
+		Status:           t.Status,
+		Version:          t.Version,
+		TotalPriceAmount: t.TotalPriceAmount,
+		TotalNetAmount:   t.TotalNetAmount,
+		TotalTaxAmount:   t.TotalTaxAmount,
+		TaxRate:          t.TaxRate,
+		// CHAR(3) pads an unpriced cart's '' to '   '; no reader wants the padding.
+		TotalPriceCurrency: strings.TrimSpace(t.TotalPriceCurrency),
 		ValidForEnd:        t.ValidForEnd,
 		Items:              items,
 	}

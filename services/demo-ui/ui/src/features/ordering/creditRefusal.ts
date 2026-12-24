@@ -6,14 +6,17 @@
  */
 export type CreditRefusal = { decision: 'declined' | 'referred'; reasons: string[] };
 
+/**
+ * Codes that count in the customer's favour and are never a cause of a refusal: TENURE_12M / TENURE_24M are score
+ * bonuses (account at least 12 / 24 months old) and EXEMPT_CUSTOMER never refuses. They are not listed as reasons.
+ */
+const IN_FAVOUR = new Set(['TENURE_12M', 'TENURE_24M', 'EXEMPT_CUSTOMER']);
+
 const REASON_COPY: Record<string, string> = {
-    TENURE_12M: 'your account is less than 12 months old',
-    TENURE_24M: 'your account is less than 24 months old',
     PRIOR_DEFAULTS: 'there are missed payments on your account in the last 24 months',
     ARREARS: 'there is an outstanding balance on your account',
     ARREARS_LIMIT_EXCEEDED: 'your outstanding balance is above the allowed limit',
     HIGH_MONTHLY_COMMITMENT: 'the monthly amount of this order is high for your account',
-    EXEMPT_CUSTOMER: 'your account is exempt from credit checks',
 };
 
 /** Friendly text for one reason code; an unknown (newer) code is shown as a generic phrase, never as the raw code. */
@@ -32,7 +35,7 @@ export function creditRefusal(err: unknown): CreditRefusal | undefined {
 
 /** Title and body of the checkout notice for a refusal. */
 export function creditRefusalCopy(refusal: CreditRefusal): { title: string; body: string; reasons: string[] } {
-    const reasons = Array.from(new Set(refusal.reasons.map(creditReasonText)));
+    const reasons = Array.from(new Set(refusal.reasons.filter((c) => !IN_FAVOUR.has(c)).map(creditReasonText)));
     if (refusal.decision === 'referred') {
         return {
             title: 'Your order is under review',

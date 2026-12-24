@@ -59,9 +59,21 @@
       "recorded_by": "task-worker",
       "decision": "Fixed in the pre-check: the cart currency is trimmed before comparison.",
       "rationale": "The compose smoke showed an unpriced cart answers totalPriceCurrency as a blank-padded CHAR(3) ('   '), which the pre-check refused as 'this cart is in    '. A test for the padded value was added; the cart service's schema is left alone (out of this task's area)."
+    },
+    {
+      "timestamp": "2026-12-24T17:38:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1, copy: in-favour codes (TENURE_12M, TENURE_24M, EXEMPT_CUSTOMER) are filtered out of the displayed refusal reasons in creditRefusalCopy and their copy entries removed.",
+      "rationale": "They are score bonuses / never refuse (credit.go Assess), so listing them as causes was false. Rejected re-wording them as in-favour facts: extra UI for little value. A refusal with only such codes shows no 'Why' list. Tests include a referred response with a tenure code and TENURE_24M + PRIOR_DEFAULTS. Referred and declined screenshots re-shot with the Auth0 stub and viewed: referred (TENURE_12M, ARREARS) lists only the balance; declined (TENURE_24M, PRIOR_DEFAULTS, unknown code) lists defaults and the generic line."
+    },
+    {
+      "timestamp": "2026-12-24T17:38:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1, currency padding: shopping-cart's toDomainCart now trims total_price_currency (and item currency) after reading CHAR(3); failing-first test TestToDomainCart_TrimsCharPaddedCurrencies. The BFF trim stays as a guard.",
+      "rationale": "Root cause fix at the one mapper every reader goes through. Downstream findings: services/quote ParsePricedCart takes totalPriceCurrency verbatim, but quote only handles priced carts, whose currency is set (EUR), so the padded value never reaches its quotes in practice. services/pocv saga_lifecycle.go only defaults to EUR when the currency is '', so a padded '   ' in an already-published cart snapshot would be sent to billing as the payment currency for an unpriced cart (a zero or unusable total is not charged, but a '   ' currency is not guarded). Not fixed here (outside shopping-cart): new task gap-025-pocv-currency-trim-guard."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-check-checkout-precheck-followups",
     "pr_number": 660,
