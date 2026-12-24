@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-019-css-tokens-and-inline-styles-followups review",
   "description": "Non-blocking findings from the review of PR 608 (https://github.com/rohekood/tmf-ai-demo/pull/608), parent task ui-019-css-tokens-and-inline-styles-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/**/*.css, services/demo-ui/ui/src/features/**/*.tsx (inline styles), services/demo-ui/ui/src/components/**/*.css",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Extend scripts/check-hardcoded-colours.mjs to flag named colours (e.g. `color: white` remains in src/components/layout/Sidebar.css:39 and src/features/debug/components/DebugFilters.css:95; convert them to tokens) and hwb()/lab()/lch()/oklab()/oklch()/color() calls, or document that they are allowed; add unit tests for each",
-      "done": false
+      "done": true
     },
     {
       "step": "Make the guard report a multi-line rgba( call in full, not just the 'rgba(' fragment (FUNC regex stops at the line end)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T01:06:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Named colours are flagged only in colour-bearing declarations (color, background*, border*, outline*, fill, stroke, box-shadow, text-shadow, caret-color, ...) of .css files; .ts/.tsx are checked for hex and colour functions only. white text uses the existing --on-solid (#ffffff) token.",
+      "rationale": "In ts/tsx there is no declaration to anchor on, so ordinary words (white, red, green) would be false positives; inline styles there already go through tokens. Rejected: scanning style-object strings in tsx (fragile regex heuristics). Computed values of the two converted uses are unchanged (white == #ffffff)."
     }
   ]
 }

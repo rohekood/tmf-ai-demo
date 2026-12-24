@@ -35,7 +35,7 @@ Run from `services/demo-ui/ui`:
 | `yarn test` | Vitest unit tests (watch mode; `yarn test --run` for one pass) |
 | `yarn test:shuffle` | One pass with test order shuffled (`vitest run --sequence.shuffle`) to catch order dependence; it prints the seed, so replay a failing order with `yarn test:shuffle --sequence.seed=<seed>` |
 | `yarn lint` | ESLint |
-| `yarn lint:classes` | Fail on inert utility classes (`scripts/check-dead-classes.mjs`) and on hard-coded colour literals (hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`) outside `src/index.css` (`scripts/check-hardcoded-colours.mjs`): use a `var(--token)`, adding one to index.css if none fits (see Colour tokens) |
+| `yarn lint:classes` | Fail on inert utility classes (`scripts/check-dead-classes.mjs`) and on hard-coded colour literals (hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, and named colours such as `white` in .css declarations) outside `src/index.css` (`scripts/check-hardcoded-colours.mjs`): use a `var(--token)`, adding one to index.css if none fits (see Colour tokens) |
 | `yarn smoke` | Browser smoke (see below) |
 | `yarn storybook` | Storybook on port 6006 |
 | `yarn build-storybook` | Static Storybook build into `storybook-static/` |
@@ -89,6 +89,8 @@ together in the `Alpha tints` block of `:root`; add a new one there rather than 
 The older `--<status>-soft` tokens (`--primary-soft`, `--info-soft`, `--success-soft`, `--danger-soft`, `--warning-soft`)
 are the one allowed exception to that naming: they are translucent status tints that predate the scheme, and keep
 their names. Do not add new `-soft` rgba tokens.
+Named colours (`white`, `red`, ...) are flagged in the colour-bearing declarations of .css files too: use `var(--on-solid)`
+for white text on a filled colour. `transparent`, `currentColor`, `inherit`, `initial`, `unset` and `none` are fine.
 
 ## Smoke test
 
