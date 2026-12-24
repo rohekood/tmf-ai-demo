@@ -1,7 +1,7 @@
 {
   "title": "e2e: Pricing on real carts, no dead-lettered price updates",
   "description": "Test18 and Test19 publish evt.cart.session.updated for carts that do not exist in the cart service, so each cmd.cart.price.update is dead-lettered (ErrCartNotFound).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "tests/e2e",
   "skill": "service-architecture-review",
@@ -32,11 +32,17 @@
       "rationale": "A second cart instance would compete with the first for the same durable queues (q.cart.commands), so half the commands would reach the wrong mode. Switching the whole suite would break tests that rely on inline pricing (Test1 and the saga tests read product_prices, no customer). A per-cart dead-letter watch is not fooled by other tests' dead letters, which a queue-depth delta of q.cart.commands.dlq would be. Tests run sequentially, so the restart is safe."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-pricing-cart-e2e",
     "pr_number": 629,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/629",
     "pushed_at": "2026-12-24T10:13:01Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T10:19:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/629",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full e2e suite, gofmt, golangci-lint (12 modules), standalone-modules check, CI and code scanning all pass; priced-event mutation fails Test20 alone."
   }
 }
