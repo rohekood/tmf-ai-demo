@@ -69,5 +69,10 @@
       }
     ],
     "notes": "Agreement 100% coverage, order-management 100%, topologytest, gofmt/vet/golangci-lint pass. Validation matches Product Inventory (bad JSON, non-UUID orderId, non-array items dead-letter; DB errors retried), idempotent on unique order_id, main.go wiring and definitions.json rebinding correct, rollout order (add new binding, deploy, remove old; queued old-key events dropped) is in raise-gitops-order-completed-event-topology-items. No UI surface; integration tests drive a real broker and Postgres."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:09:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran agreement module tests with coverage (100% all packages, incl. cmd/server topology test), go vet, golangci-lint, gofmt; order-management builds. Read the diff (consumer, usecase, main wiring, definitions.json rebinding, docs, reviewer's rest_handler doc comment edit, follow-up tasks). Compose smoke (postgres, rabbitmq, order-management, agreement): create command + saga COMPLETED yielded one agreement (customer cust-smoke-1); duplicate COMPLETED produced no second event or agreement; no errors in logs; project torn down with down -v. Branch merges cleanly with origin/main (#681). Board validator clean."
   }
 }
