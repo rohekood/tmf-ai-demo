@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-management-followups review",
+  "description": "Non-blocking findings from the review of gap-025-product-inventory-management-followups (PR #652, https://github.com/rohekood/tmf-ai-demo/pull/652).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/product-inventory",
+  "depends_on": [
+    "gap-025-product-inventory-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pending_orders rows never expire and the sweep always lists the oldest 100 first (ListPendingOrders orders by created_at): any non-404 Order Management answer (400/401/403/410, a persistent 5xx) is classified transient, so such rows are retried forever and 100 of them starve every newer pending order. Add a TTL/attempt cap (compare pricing's PendingCartPruner) or rotate the batch (order by updated_at, which markPending already refreshes), log/drop expired rows, with a test",
+      "done": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-management review",
   "description": "Non-blocking findings from the review of gap-025-product-inventory-management (PR #644, https://github.com/rohekood/tmf-ai-demo/pull/644).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory",
   "depends_on": [
@@ -41,11 +41,17 @@
       "rationale": "No backend service validates JWTs: Auth0 validation is in the BFF's internal package (not importable from another module), and sharing it needs a pkg/ change, which this task must not make (shared area). Duplicating JWT validation in the service would fork the auth design ahead of gap-010-jwt-roles-scopes-authorization. Whether the BFF or the service enforces customer scoping is a platform decision for the new task."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-inventory-management-followups",
     "pr_number": 652,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/652",
     "pushed_at": "2026-12-24T16:01:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:21:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/652",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate (go) passed at 100% for every module incl. product-inventory; gofmt/vet/golangci-lint/build clean for the module (shellcheck not installed here, no scripts changed). Lifecycle verified by reading: consumer and sweep share the idempotent createProducts (ON CONFLICT DO NOTHING on order_id/order_item_id), pending upsert keeps created_at, success deletes the row, permanent errors (ErrInvalidEvent/ErrOrderNotFound) are never recorded and are dropped by the sweep; races between consumer and sweep or between replicas only cause duplicate idempotent work (no SKIP LOCKED needed). Migration 000003 up/down is symmetric. RECONCILE_INTERVAL parsing rejects invalid and non-positive values. No HTTP-visible change, no smoke. One non-blocking follow-up filed: no TTL and oldest-first batching can starve under persistent transient-classified failures."
   }
 }
