@@ -36,5 +36,11 @@
       "rationale": "Pricing is pure EDA, so the only way to re-price on arrival is to keep the unpriceable cart. Rejected: a bulk republish endpoint/command in customer-management and the catalog (two more services and a new contract for a one-off), and an RPC from Pricing (violates EDA). Rejected: remembering carts with no customer or nothing to price (only a new cart version can fix those). Abandoned-cart pruning not built; documented as a known limit."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-pricing-replica-backfill",
+    "pr_number": 630,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/630",
+    "pushed_at": "2026-12-24T13:37:09Z"
+  }
 }
