@@ -1,7 +1,7 @@
 {
   "title": "Implement tax calculation in the pricing path",
   "description": "Major part of GAP-023. TaxIncluded is always false with a TODO (services/qualification/internal/usecase/pricing.go:67); docs/design/03 requires tax in the priced cart. Per owner answer A to Q2 (2026-12-21) implement it in services/pricing (not qualification), as part of the cmd.cart.price.update total. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (tax).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pricing",
   "skill": "harness:spec-review",
@@ -80,11 +80,17 @@
       "rationale": "Pricing does not answer real carts until the cart records customerId (cart-reactive), and the cart does not store or show tax, so a compose cart cannot show it yet. The smoke checklist step was reworded accordingly."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-tax-calculation",
     "pr_number": 612,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/612",
     "pushed_at": "2026-12-24T03:04:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T03:26:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/612",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gates run: gofmt, lint 10 modules, coverage gate 100%, standalone, E2E, validator, CodeQL green, mutation tests fail as expected. Non-blocking: cart-reactive checklist item added for net/tax/gross storage; gap-023-tax-calculation-followups tracks PRICING_VAT_RATE config, half-cent rounding tests, per-category rates."
   }
 }

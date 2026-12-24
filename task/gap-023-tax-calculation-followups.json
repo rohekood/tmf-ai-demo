@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-023-tax-calculation review",
+  "description": "Non-blocking findings from the review of PR #612 (task gap-023-tax-calculation). Parent task: gap-023-tax-calculation. The cart net/tax/gross storage finding is on gap-023-pricing-cart-reactive.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pricing, releases, docs",
+  "depends_on": [
+    "gap-023-tax-calculation"
+  ],
+  "checklist": [
+    {
+      "step": "PRICING_VAT_RATE is set nowhere deployable: docker-compose.yml (pricing service) and releases/charts/pricing (env.extra is empty) do not set it, so the demo prices with no tax. Add PRICING_VAT_RATE to the compose pricing service and a documented value in releases/charts/pricing/values.yaml (and tmf-platform values), then show it in the compose smoke once the cart is reactive",
+      "done": false
+    },
+    {
+      "step": "round2 is math.Round(v*100)/100 (half away from zero) on binary floats, so a half-cent net x rate such as 1.005 can round down; the cart-level cent rule is the same as before, but add a table test of half-cent tax cases (net 0.05 at 25% gives 0.0125 -> 0.01; a true .5 cent case) to pin the behaviour, or move money to integer cents",
+      "done": false
+    },
+    {
+      "step": "Per-region or per-category VAT rates are documented as not built: when the catalog replicates categoryIds and a rate table has an owner, add the override (new task needs a decision on the rate source)",
+      "done": false
+    }
+  ]
+}
