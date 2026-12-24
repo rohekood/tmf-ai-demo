@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups-followups (PR #640, https://github.com/rohekood/tmf-ai-demo/pull/640).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pricing",
+  "depends_on": [
+    "gap-008-catalog-cart-offering-payload-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Product owner decision needed: how is a one-time fee (e.g. install fee) next to a recurring price handled? Currently documented as out of scope and dropped (services/pricing/docs/ARCHITECTURE.md section 2, docs/design/03_cart_pricing_flow.md). Open questions: charged with the first period or as a separate payment; discount/VAT on the fee. Record the decision; if the fee is to be charged, add a task to model it across pricing, cart, order and payment",
+      "done": false
+    }
+  ]
+}

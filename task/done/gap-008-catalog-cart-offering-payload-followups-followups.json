@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups review",
   "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups (PR #631, https://github.com/rohekood/tmf-ai-demo/pull/631).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pricing",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:56:15Z",
@@ -31,5 +30,12 @@
     "pr_number": 640,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/640",
     "pushed_at": "2026-12-24T14:56:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:57:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/640",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Claims verified against unitPriceTypes (pricing and cart handlers) and TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies. Owner decision on one-time fees tracked in gap-008-catalog-cart-offering-payload-followups-followups-followups."
   }
 }
