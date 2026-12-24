@@ -1,7 +1,7 @@
 {
   "title": "Backfill Pricing's replicas and re-price carts left in Pricing",
   "description": "Pricing only answers when its customer-tier and price_lookup replicas hold the customer and offerings of the cart. Customers and offerings that existed before Pricing was deployed are not there, so such carts stay in status Pricing.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pricing, services/customer-management, services/product-catalog-management",
   "skill": "service-architecture-review",
@@ -11,15 +11,15 @@
   "checklist": [
     {
       "step": "Decide and record the backfill mechanism (customer-management and the catalog re-publish, or a documented one-off) and implement it with tests",
-      "done": false
+      "done": true
     },
     {
       "step": "A cart that could not be priced is re-priced when the missing replica row arrives, with a failing test first",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs (services/pricing/docs/ARCHITECTURE.md) updated",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -28,6 +28,13 @@
       "recorded_by": "task-worker",
       "decision": "Split out of gap-023-pricing-cart-reactive.",
       "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    },
+    {
+      "timestamp": "2026-12-24T13:36:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Backfill mechanism: Pricing remembers carts it could not price in an audited pending_carts table (latest version per cart) and reprices them when the customer tier or offering price arrives; the backfill of pre-existing customers/offerings is a documented one-off republish (any customer/offering update event), with no change to customer-management or catalog.",
+      "rationale": "Pricing is pure EDA, so the only way to re-price on arrival is to keep the unpriceable cart. Rejected: a bulk republish endpoint/command in customer-management and the catalog (two more services and a new contract for a one-off), and an RPC from Pricing (violates EDA). Rejected: remembering carts with no customer or nothing to price (only a new cart version can fix those). Abandoned-cart pruning not built; documented as a known limit."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
