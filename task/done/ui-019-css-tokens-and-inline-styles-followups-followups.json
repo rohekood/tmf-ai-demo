@@ -43,5 +43,10 @@
       }
     ],
     "notes": "Probes, mutations, full UI gates, coverage gate 100%, smoke, board validator and CodeQL all clean. Head c2857535."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T01:25:38Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Folded in final follow-up: guard now flags named colours in custom-property values (--x: red) in .css; unit test added and proven (detection reverted -> test fails, restored via git checkout); real tree passes; follow-up task file removed. On head a0022797: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1738), coverage-gate ui 100%, smoke passed, board validator exit 0, all PR checks incl CodeQL pass, code-scanning alerts empty, mergeStateStatus CLEAN."
   }
 }
