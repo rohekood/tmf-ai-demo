@@ -40,6 +40,10 @@ spec:
             - name: CREDIT_EXEMPT_CUSTOMER_IDS
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- with .Values.currencyLimits }}
+            - name: CREDIT_CURRENCY_LIMITS
+              value: {{ toJson . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
