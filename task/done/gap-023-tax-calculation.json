@@ -78,6 +78,18 @@
       "recorded_by": "task-worker",
       "decision": "Smoke: a real-broker, real-Postgres test (TestRun_PricesACartEndToEnd, testcontainers) now configures PRICING_VAT_RATE=0.25 and asserts the cmd.cart.price.update answer carries net 80, tax 20, rate 0.25 and gross amount 100. The compose/UI smoke of a cart showing tax is deferred to gap-023-pricing-cart-reactive.",
       "rationale": "Pricing does not answer real carts until the cart records customerId (cart-reactive), and the cart does not store or show tax, so a compose cart cannot show it yet. The smoke checklist step was reworded accordingly."
+    },
+    {
+      "timestamp": "2026-12-24T03:27:43Z",
+      "recorded_by": "pr-decision",
+      "decision": "Demo VAT rate: PRICING_VAT_RATE=0.24 in docker-compose.yml (pricing) and releases/charts/pricing values env.extra; the service default stays 0 (unset = no tax). The tmf-platform chart keeps pricing disabled, so it needs no value.",
+      "rationale": "A typical VAT (24 %) makes the demo price show tax once the cart is reactive; the service default stays 0 so a deployment that does not configure a rate prices as before. Folded in from the review follow-ups so the rate is not set nowhere deployable."
+    },
+    {
+      "timestamp": "2026-12-24T03:27:43Z",
+      "recorded_by": "pr-decision",
+      "decision": "round2 now rounds half up with a relative nudge: math.Round(v*100*(1+1e-12))/100, pinned by TestCalculate_TaxRoundsHalfCentsUp.",
+      "rationale": "math.Round(v*100) rounds a true half cent down when binary floats hold it a hair low (0.35 x 10% = 3.4999999999999996 cents gave tax 0.03, not 0.04). The nudge is a billion times smaller than a cent; no decimal library is in go.mod, and integer cents would touch every amount type."
     }
   ],
   "git": {

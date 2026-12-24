@@ -112,8 +112,11 @@ type PriceUpdate struct {
 	Currency    string
 }
 
-// round2 rounds to cents, the precision of every amount column.
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
+// round2 rounds to cents, the precision of every amount column, half away from zero. The
+// relative nudge makes a true half cent that binary floating point holds a hair below (0.35 x
+// 10% is 3.4999999999999996 cents) round up like its decimal value says; it is a billion times
+// smaller than a cent, so it moves no other value.
+func round2(v float64) float64 { return math.Round(v*100*(1+1e-12)) / 100 }
 
 // Calculate prices a cart from the replicated list prices (by offering id) for a customer of
 // the given tier, then adds VAT at vatRate (a fraction, see ParseVATRate) once on the net total:

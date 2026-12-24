@@ -125,3 +125,28 @@ func TestParseVATRate(t *testing.T) {
 		assert.Error(t, err, bad)
 	}
 }
+
+// Money rounds half up to the cent. Several of these taxes are exactly half a cent in decimal
+// but a hair below it in binary floating point (0.35 x 10% is 3.4999999999999996 cents), which a
+// plain math.Round(v*100) rounds down.
+func TestCalculate_TaxRoundsHalfCentsUp(t *testing.T) {
+	for _, tc := range []struct {
+		net, rate, tax, total float64
+	}{
+		{0.05, 0.25, 0.01, 0.06},     // 0.0125 is below half a cent: down
+		{0.06, 0.25, 0.02, 0.08},     // 0.015 exactly: up
+		{0.30, 0.25, 0.08, 0.38},     // 0.075 exactly: up
+		{0.35, 0.10, 0.04, 0.39},     // 0.035 exactly, binary 3.4999999999999996 cents: up
+		{0.70, 0.05, 0.04, 0.74},     // 0.035 exactly, binary below: up
+		{0.58, 0.25, 0.15, 0.73},     // 0.145 exactly, binary below: up
+		{1.14, 0.25, 0.29, 1.43},     // 0.285 exactly, binary below: up
+		{2.01, 0.50, 1.01, 3.02},     // 1.005 exactly, binary below: up
+		{10.00, 0.0124, 0.12, 10.12}, // 0.124 is below half: down
+	} {
+		prices := map[string]domain.ListPrice{"o": {OfferingID: "o", Amount: tc.net, Currency: "EUR"}}
+		got, err := domain.Calculate(session(domain.CartItem{ID: "i", OfferingID: "o", Quantity: 1}), prices, domain.TierStandard, tc.rate)
+		require.NoError(t, err)
+		assert.Equal(t, tc.tax, got.TaxAmount, "tax on %v at %v", tc.net, tc.rate)
+		assert.Equal(t, tc.total, got.TotalAmount, "total for %v at %v", tc.net, tc.rate)
+	}
+}

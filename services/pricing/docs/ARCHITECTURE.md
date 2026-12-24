@@ -37,7 +37,8 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   (`0.2` is 20 %; unset or empty is 0, i.e. no tax; anything else is a startup error). Tax is
   **exclusive**: the catalog's list prices are net (it carries no tax flag), item unit prices stay
   net, and the tax is added once on the net total after the tier discount:
-  `tax = round2(net x rate)`, `total = round2(net + tax)`. The answer's `totalPrice` is
+  `tax = round2(net x rate)`, `total = round2(net + tax)`; `round2` rounds half up to the cent, also
+  for a half cent that binary floats hold a hair low (0.35 x 10 % is 0.035, tax 0.04). The answer's `totalPrice` is
   `{amount (gross, the design's "taxIncluded" value), netAmount, taxAmount, taxRate, currency}`;
   the cart stores `amount` and ignores the other three. Not built: rates per region or per product
   category. The replica holds no category or customer region, and no source of those rates
@@ -99,7 +100,7 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 `X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
 
 ## 6. Operations
-* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (default 0, see 2), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
+* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
 * Known limits of this first slice: carts priced before their customer's tier, or an offering's
   price, was replicated are priced at their next change; replica backfill for customers that
