@@ -151,14 +151,15 @@ func TestHandleCatalogEvent_DeleteIsOrderedByDeletedAt(t *testing.T) {
 	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.removedAt), "got %s", uc.removedAt)
 }
 
-// An event from before deletedAt existed is ordered by receipt (documented fallback).
-func TestHandleCatalogEvent_DeleteWithoutDeletedAtIsOrderedByReceipt(t *testing.T) {
+// An event from before deletedAt existed has no safe order: it is dead-lettered, and the replica
+// is not touched.
+func TestHandleCatalogEvent_DeleteWithoutDeletedAtIsDeadLettered(t *testing.T) {
 	uc := &fakeUC{}
-	before := time.Now()
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
-	require.NoError(t, newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1"}`)))
-	assert.Equal(t, "o1", uc.removedID)
-	assert.False(t, uc.removedAt.Before(before))
+	err := newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1"}`))
+	require.Error(t, err)
+	assert.True(t, rabbitmq.IsPermanent(err))
+	assert.Zero(t, uc.calls)
 }
 
 // replica mimics the repository's rule: a write applies only when strictly newer than the row.

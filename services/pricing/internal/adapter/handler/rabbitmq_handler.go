@@ -60,8 +60,8 @@ func (h *PricingHandler) HandleCartUpdated(ctx context.Context, payload []byte) 
 // (product-catalog-management).
 type catalogOfferingEvent struct {
 	ID string `json:"id"`
-	// DeletedAt is set by the catalog from its own clock on evt.catalog.offering.deleted. Events
-	// published before the field existed lack it (see the delete branch of HandleCatalogEvent).
+	// DeletedAt is set by the catalog from its own clock on evt.catalog.offering.deleted and is
+	// required there (see the delete branch of HandleCatalogEvent).
 	DeletedAt       time.Time `json:"deletedAt"`
 	ProductOffering *struct {
 		ID                   string    `json:"id"`
@@ -102,15 +102,17 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 	}
 	if rk, _ := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string); strings.HasSuffix(rk, ".deleted") {
 		// The delete is ordered by the catalog's deletedAt, so every write to the replica is on
-		// the catalog's clock. Only an event without it (published before the field existed,
-		// e.g. one still queued or in the DLQ at deploy time) falls back to the receipt time,
-		// which is the unsafe case: a delayed or replayed such delete is stamped "now" and can
-		// deactivate an offering re-created since, and a catalog clock ahead of Pricing's loses
-		// it. That window closes once the pre-deletedAt events are drained.
+		// the catalog's clock: a delayed or replayed delete cannot beat a newer re-create or
+		// re-price, and a catalog clock ahead of Pricing's cannot lose a delete. An event without
+		// it (published before the field existed) has no safe order and can never gain one, so
+		// it is dead-lettered instead of being stamped with the receipt time.
 		if event.ID == "" {
 			return rabbitmq.Permanent(errors.New("catalog offering delete event has no id"))
 		}
-		return h.catalogUC.RemoveOffering(ctx, event.ID, orderingTime(event.DeletedAt))
+		if event.DeletedAt.IsZero() {
+			return rabbitmq.Permanent(errors.New("catalog offering delete event has no deletedAt"))
+		}
+		return h.catalogUC.RemoveOffering(ctx, event.ID, event.DeletedAt.UTC())
 	}
 	o := event.ProductOffering
 	if o == nil || o.ID == "" {

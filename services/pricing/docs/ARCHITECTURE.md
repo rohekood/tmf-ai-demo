@@ -87,10 +87,10 @@ deleting it. The row stays as a tombstone with its `source_updated_at`, so an ol
 arriving later cannot bring the price back (a plain delete could not give that). Pricing then
 treats the offering as having no price: a cart containing it gets no answer (all or nothing,
 section 2), and carts that already hold a price keep it. A delete carries the catalog's own
-`deletedAt`, so it is ordered like every other write, on the catalog's clock; only an event
-without `deletedAt` (published before the field existed) is ordered by its receipt time, which
-is unsafe (a delayed or replayed delete can deactivate an offering re-created since, and a
-catalog clock ahead of Pricing's loses the delete) until such events are drained. A newer `updated` with a price reactivates the row. The
+`deletedAt`, so it is ordered like every other write, on the catalog's clock. A delete event
+without `deletedAt` (one published before the field existed) has no safe order, so it is
+dead-lettered (`rabbitmq.Permanent`) instead of being ordered by its receipt time, which let a
+delayed or replayed delete deactivate an offering re-created since. A newer `updated` with a price reactivates the row. The
 delete key is covered by the existing `evt.catalog.offering.#` binding of
 `q.pricing.catalog.sync` in `scripts/rabbitmq/definitions.json` (pinned by
 `cmd/server/topology_test.go`).
