@@ -30,6 +30,9 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	capture := doc["POST "+PaymentPath].Description
 	assert.Contains(t, capture, IdempotencyKeyHeader)
 	assert.Contains(t, capture, ReplayedHeader)
+	assert.Contains(t, capture, "503 unavailable", "the deadline/cancel response is documented")
+	assert.Contains(t, capture, "retry with the same Idempotency-Key")
+	assert.Contains(t, capture, "lower-case unit such as eur is 400", "the currency decision is documented")
 	assert.Contains(t, doc["GET "+AccountPath].Description, CustomerFilter)
 	assert.Contains(t, doc["GET "+PaymentPath].Description, AccountFilter)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/account-payment/internal/adapter/gateway"
 	"tmf/services/account-payment/internal/core/domain"
 )
 
@@ -28,6 +29,9 @@ type fakeRepo struct {
 	// raceWith, when set, is stored under the same key just before SavePayment, simulating a
 	// concurrent capture that won.
 	raceWith *domain.Payment
+	// commitErr, when set, makes WithPaymentLock lose what fn saved and fail, as a failed commit
+	// of the lock's transaction does.
+	commitErr error
 }
 
 func newFakeRepo() *fakeRepo {
@@ -94,7 +98,20 @@ func (r *fakeRepo) WithPaymentLock(ctx context.Context, _, _ string, fn func(con
 	if err := r.fail["WithPaymentLock"]; err != nil {
 		return err
 	}
-	return fn(ctx)
+	if r.commitErr == nil {
+		return fn(ctx)
+	}
+	before := map[string]domain.Payment{}
+	for id, p := range r.payments {
+		before[id] = p
+	}
+	if err := fn(ctx); err != nil {
+		return err
+	}
+	r.payments = before
+	err := r.commitErr
+	r.commitErr = nil // only the first commit fails
+	return err
 }
 
 func (r *fakeRepo) GetPayment(_ context.Context, id string) (domain.Payment, error) {
@@ -383,4 +400,62 @@ func TestCaptureReportsALockFailureWithoutAskingTheGateway(t *testing.T) {
 	_, _, err := uc.CapturePayment(ctx, request(acc.ID))
 	assert.ErrorIs(t, err, errBoom)
 	assert.Zero(t, gw.calls)
+}
+
+func TestACommitFailureAfterTheCaptureDoesNotCaptureTwice(t *testing.T) {
+	repo := newFakeRepo()
+	gw := gateway.NewMock()
+	uc := New(repo, gw).(*useCase)
+	uc.now = func() time.Time { return t0 }
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+
+	repo.commitErr = errBoom
+	_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.ErrorIs(t, err, errBoom)
+	assert.Equal(t, 1, gw.Captures())
+	_, err = repo.GetPaymentByKey(ctx, acc.ID, "key-1")
+	require.ErrorIs(t, err, domain.ErrNotFound, "the commit failure lost the row")
+
+	p, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+	assert.False(t, replayed, "the retry stores the payment, it is not a replay of a stored one")
+	assert.Equal(t, 1, gw.Captures(), "the gateway deduped the retry by its idempotency key")
+	assert.Regexp(t, `^mock-`, p.GatewayReference)
+
+	again, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+	assert.True(t, replayed)
+	assert.Equal(t, p.ID, again.ID)
+	assert.Equal(t, 1, gw.Captures())
+}
+
+func TestALowerCaseCurrencyIsRefusedBeforeTheGateway(t *testing.T) {
+	_, gw, uc := setup()
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+	r := request(acc.ID)
+	r.Currency = "eur"
+	_, _, err := uc.CapturePayment(ctx, r)
+	assert.ErrorIs(t, err, domain.ErrInvalid)
+	assert.Zero(t, gw.calls)
+}
+
+func TestARetryAfterALostCommitWithAnotherBodyIsKeyReused(t *testing.T) {
+	repo := newFakeRepo()
+	gw := gateway.NewMock()
+	uc := New(repo, gw).(*useCase)
+	uc.now = func() time.Time { return t0 }
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+
+	repo.commitErr = errBoom
+	_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.ErrorIs(t, err, errBoom)
+
+	other := request(acc.ID)
+	other.AmountMinor = 9999
+	_, _, err = uc.CapturePayment(ctx, other)
+	assert.ErrorIs(t, err, domain.ErrKeyReused, "the gateway remembers the key: another body is a reused key, not a 500")
+	assert.Equal(t, 1, gw.Captures())
 }
