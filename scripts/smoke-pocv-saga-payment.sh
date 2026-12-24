@@ -61,10 +61,10 @@ bind() { # exchange routingKey
 }
 
 publish() { # exchange routingKey payloadJson [attempts]: retried while the exchange has no binding yet
-  local body n
+  local body
   body="$(jq -nc --arg k "$2" --arg p "$3" --arg u "$user" \
     '{properties:{content_type:"application/json",headers:{"X-User-ID":$u}},routing_key:$k,payload:$p,payload_encoding:"string"}')"
-  for n in $(seq 1 "${4:-30}"); do
+  for _ in $(seq 1 "${4:-30}"); do
     if api -X POST "$mgmt/api/exchanges/%2F/$1/publish" -d "$body" | jq -e '.routed == true' >/dev/null; then return 0; fi
     sleep 1
   done
