@@ -44,5 +44,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full e2e suite, gofmt, golangci-lint (12 modules), standalone-modules check, CI and code scanning all pass; priced-event mutation fails Test20 alone."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T10:21:45Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, golangci-lint on all 12 modules (0 issues), TestE2ESuite (Test18/19/20 pass, rc=0), check-modules-standalone.sh, validate_tasks.py (0 violations). Diff is tests/e2e plus task JSON only (no coverage gate). Skimmed the diff: the DLX probe binds an anonymous exclusive queue to the fanout q.cart.commands.dlx (pkg/rabbitmq/consumer.go), so it gets a copy and takes nothing. Folded in the reviewer note: Test20 registers its inline-cart restore before restartCart (28c53107). CodeQL and all PR checks pass, no open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
