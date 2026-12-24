@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
@@ -187,7 +188,7 @@ func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte
 // q.pocv.quote.accepted: it starts the checkout saga from the quote's snapshot, under the quote
 // id (idempotent: the quote service's outbox is at-least-once). An event that can never start an
 // order is dead-lettered (rabbitmq.Permanent) for an operator: not JSON, a quoteId that is no UUID,
-// no cartId, no items, or a gross total that is negative. A start that fails is returned, so the
+// no cartId, no customerId (it cannot be credit-checked), no items, or a gross total that is negative. A start that fails is returned, so the
 // message is redelivered.
 func (h *RabbitMQHandler) HandleQuoteAccepted(ctx context.Context, payload []byte) error {
 	var q domain.AcceptedQuote
@@ -199,9 +200,9 @@ func (h *RabbitMQHandler) HandleQuoteAccepted(ctx context.Context, payload []byt
 		slog.Warn("POCV: dead-lettering quote accepted event with malformed quoteId", "quote_id", q.QuoteID, "error", err)
 		return rabbitmq.Permanent(fmt.Errorf("malformed quoteId %q: %w", q.QuoteID, err))
 	}
-	if q.CartID == "" || len(q.Items) == 0 || q.Totals.Gross < 0 {
+	if q.CartID == "" || strings.TrimSpace(q.CustomerID) == "" || len(q.Items) == 0 || q.Totals.Gross < 0 {
 		slog.Warn("POCV: dead-lettering quote accepted event that cannot start an order", "quote_id", q.QuoteID)
-		return rabbitmq.Permanent(errors.New("quote accepted event needs a cartId, items and a non-negative gross total"))
+		return rabbitmq.Permanent(errors.New("quote accepted event needs a cartId, a customerId (the credit check scores it), items and a non-negative gross total"))
 	}
 
 	if err := h.useCase.StartSagaFromQuote(ctx, q); err != nil {

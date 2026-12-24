@@ -21,6 +21,9 @@ type TransactionManager interface {
 type SagaRepository interface {
 	// GetActiveByCartID returns the non-terminal saga for the cart, or nil.
 	GetActiveByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error)
+	// GetCompletedByCartID returns a COMPLETED saga of the cart (the cart was already checked
+	// out), or nil.
+	GetCompletedByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error)
 	Create(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	Get(ctx context.Context, id string) (*domain.SagaInstance, error)
 	// GetForUpdate is Get that locks the saga row (SELECT ... FOR UPDATE) until the
@@ -54,4 +57,11 @@ type SagaUseCase interface {
 	HandleInventoryReleased(ctx context.Context, sagaID string) error
 	HandleOrderCreated(ctx context.Context, sagaID, orderID string) error
 	GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error)
+}
+
+// CreditClient asks Credit Check (cmd.credit.check.assess) for a decision. An error means there
+// is no decision (timeout, broker down, error envelope, unreadable or unknown answer): callers
+// must treat it as a refusal to proceed, never as an approval.
+type CreditClient interface {
+	Assess(ctx context.Context, req domain.CreditRequest) (domain.CreditAssessment, error)
 }

@@ -439,8 +439,10 @@ func TestHandleQuoteAccepted(t *testing.T) {
 		{"UnmarshalError", `invalid`, nil, true, false},
 		{"MalformedQuoteId", `{"quoteId":"nope","cartId":"c1","items":[{"id":"i"}]}`, nil, true, false},
 		{"MissingCartId", `{"quoteId":"` + quoteID + `","items":[{"id":"i"}]}`, nil, true, false},
-		{"MissingItems", `{"quoteId":"` + quoteID + `","cartId":"c1","items":[]}`, nil, true, false},
-		{"MalformedNegativeTotal", `{"quoteId":"` + quoteID + `","cartId":"c1","items":[{"id":"i"}],"totals":{"gross":-1}}`, nil, true, false},
+		{"MissingCustomerId", `{"quoteId":"` + quoteID + `","cartId":"c1","items":[{"id":"i"}],"totals":{"gross":1}}`, nil, true, false},
+		{"MissingBlankCustomerId", `{"quoteId":"` + quoteID + `","cartId":"c1","customerId":"  ","items":[{"id":"i"}],"totals":{"gross":1}}`, nil, true, false},
+		{"MissingItems", `{"quoteId":"` + quoteID + `","cartId":"c1","customerId":"u1","items":[]}`, nil, true, false},
+		{"MalformedNegativeTotal", `{"quoteId":"` + quoteID + `","cartId":"c1","customerId":"u1","items":[{"id":"i"}],"totals":{"gross":-1}}`, nil, true, false},
 		{"UseCaseError", ok, errors.New("db"), true, true},
 	}
 	for _, tt := range tests {

@@ -6,7 +6,9 @@
       "cartId": "uuid",
       "status": "string (PENDING | IN_PROGRESS | COMPENSATING | COMPLETED | FAILED | TIMED_OUT)",
       "currentStep": "string (INIT | INVENTORY | PAYMENT | ORDER_CREATION)",
-      "orderId?": "uuid (only once the order exists)"
+      "orderId?": "uuid (only once the order exists)",
+      "reason?": "string (only for a quote handover that was refused and ended FAILED without an order: CREDIT_DECLINED | CREDIT_REFERRED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH)",
+      "detail?": "object (with reason: the credit decision and reason codes, or the other saga's id)"
     }
   }
 }

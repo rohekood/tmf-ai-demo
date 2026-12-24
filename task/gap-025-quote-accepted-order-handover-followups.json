@@ -9,11 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "Add an integration test for two concurrent StartSagaFromQuote deliveries of the same quoteId (PK race): exactly one saga and one reserve command, the loser returns an error and its retry is a no-op; today only the repository duplicate-PK case is covered",
+      "step": "Saga from quote has empty user_id so the BFF does not route live status events for it: link to gap-025-quote-api-authentication and add the customerId-to-user mapping once identity exists",
       "done": false
     },
     {
-      "step": "Saga from quote has empty user_id so the BFF does not route live status events for it: link to gap-025-quote-api-authentication and add the customerId-to-user mapping once identity exists",
+      "step": "Quote handover credit check sends zero tenure, defaults and arrears (the quote carries none): read the customer's facts from customer-management as the BFF pre-check does, so a customer with arrears or defaults is scored on them",
       "done": false
     }
   ]

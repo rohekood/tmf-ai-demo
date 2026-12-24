@@ -64,10 +64,30 @@ the payment, or duplicate them. Order Management stays the provider of `cmd.orde
     the same keys as the shopping cart's), so the reserve, authorize and order commands need no second
     shape and no `query.cart.session.get` RPC. The amount charged is `totals.gross`, the price the customer
     accepted; `quoteId` is carried in the order command's payload.
+*   **Credit check**: the handover asks Credit Check (`cmd.credit.check.assess` on `ex.domain.sales`, the
+    contract the BFF's checkout pre-check uses) for the quote's `customerId` and `totals.gross` in
+    `totals.currency` before anything is reserved. The quote carries no tenure, defaults or arrears, so
+    those facts are sent as zero (the BFF reads them from customer-management; the quote path does not
+    yet). It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
+    client configured) is an error, nothing is started and the event is retried. A quote without a
+    `customerId` is dead-lettered, a currency other than EUR is refused unscored (as the BFF does).
+*   **Refusals are visible**: a declined or referred customer, a currency Credit Check cannot score, a
+    cart that was already checked out and a cart whose running saga is not the quote's end the handover
+    in a saga under the quote id with status `FAILED`, step `INIT`, the reason in its `history`
+    (`CREDIT_DECLINED`, `CREDIT_REFERRED`, `CREDIT_CURRENCY_UNSUPPORTED`, `CART_ALREADY_ORDERED`,
+    `CART_SAGA_MISMATCH`, with the credit reason codes or the other saga's id) and an
+    `evt.order.saga.status.changed` carrying `reason`. No reserve, no payment. A redelivery finds that
+    saga and does nothing. The refusal does not hold the cart: a later quote for it can still start.
 *   **A cart with a running saga**: the quote id is recorded as an alias of that saga (as for a repeated
-    cart checkout) and no second saga starts: one active saga per cart still holds.
+    cart checkout) and no second saga starts, but only if that saga is the quote's order (same cart
+    `version`, gross total and currency in its payload); any other running saga is `CART_SAGA_MISMATCH`.
+*   **A cart already checked out**: a COMPLETED saga for the cart refuses the quote
+    (`CART_ALREADY_ORDERED`); `GetActiveByCartID` alone ignores finished sagas. A cart whose earlier
+    saga FAILED or TIMED_OUT may be ordered.
 *   **Poison events** are dead-lettered (`Permanent`): not JSON, `quoteId` not a UUID, no `cartId`, no
-    items, a negative gross total. A failing database is retried.
+    `customerId`, no items, a negative gross total. A failing database or Credit Check is retried, six
+    times with a doubling backoff from 2 s (about two minutes) on this queue, then dead-lettered for an
+    operator to replay (the handover is idempotent).
 *   **User**: the saga's `X-User-ID` is the one the event carries, if any. The quote API has no
     authenticated identity today (`gap-025-quote-api-authentication`), so such a saga has none and the
     BFF does not route its status events; nothing is stuck.

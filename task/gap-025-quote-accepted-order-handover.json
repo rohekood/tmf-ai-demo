@@ -62,6 +62,42 @@
       "recorded_by": "task-worker",
       "decision": "The tmf-gitops queue/binding items are tracked in new task raise-gitops-quote-accepted-handover-items, and the owner question whether quotes get a BFF/UI path is a questions entry on new task gap-025-quote-ui-decision (options and recommendation there), not on this task.",
       "rationale": "This board must not edit tmf-gitops; the UI call is a product decision that must not block this PR."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Credit check in the handover (rework 1): POCV calls cmd.credit.check.assess (ex.domain.sales) with the quote's customerId and totals.gross/currency before reserving anything, via a CreditClient port and rpc adapter that mirror the BFF's request/reply contract. Fails closed: timeout (10 s), broker error, error envelope, unknown decision or no client configured returns an error, so no saga row exists and nothing is reserved. An empty customerId is a Permanent poison event (DLQ). A non-EUR quote is refused unscored, an unset currency counts as EUR, as the BFF does.",
+      "rationale": "Closes the bypass: accepting a quote must not get an order a cart checkout would refuse. Rejected: assessing in services/quote (out of bounds for this task, and the quote service has no RPC client) and treating an unreachable Credit Check as approval (an unscored order). Known limit: the event carries no tenure, defaults or arrears so they are sent as zero; with the real rules-v1 that can yield approved or referred (a gross above 250 is referred) but never declined. The BFF reads those facts from customer-management; doing the same here is a follow-up (added to gap-025-quote-accepted-order-handover-followups)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "A refused handover (declined, referred, unsupported currency, cart already ordered, cart saga mismatch) ends as a saga row under the quote id with status FAILED, step INIT, the reason and detail in saga.history, plus an evt.order.saga.status.changed carrying reason/detail (docs/interfaces/saga.json). No reserve, no payment. A redelivery finds that row (the id lookup) and is a no-op; the refusal does not hold the cart (the active-cart index only covers non-terminal sagas).",
+      "rationale": "The saga is the one record the status query (query.pocv.saga.get) and the UI already read, so the outcome is visible without a new table or endpoint, and idempotent for free. Rejected: dead-lettering the refusal (a business outcome is not an infrastructure failure, and the DLQ is for operators), and publishing a new event type (no consumer and no contract). Whether and how the customer is told is a UI matter, added to gap-025-quote-ui-decision. Since the saga has no user_id for quote-started sagas the BFF does not route this status event either."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Transient Credit Check failures are retried by redelivery, with a longer policy on the quote queue only: 6 retries with backoff doubling from 2 s (about 2 min) instead of the consumer's default 3 retries from 500 ms, then the message is dead-lettered for an operator to replay (the handover is idempotent, so a replay is safe).",
+      "rationale": "A short credit outage should not dead-letter an acceptance after 3.5 s, and a long one must not retry forever (it would block the single-threaded consumer). Rejected: unbounded retry (blocks the queue) and a handover-level retry table (a second mechanism beside the broker's)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Alias onto a running saga only if the saga's payload matches the quote: same cart version, gross total (to 0.005) and currency (unset = EUR); any other running saga (including one whose payload lacks version or total) makes the quote a FAILED saga with CART_SAGA_MISMATCH and the other saga's id. A matching alias needs no credit check (no new order). The same rule applies when the quote loses the race for the cart's active slot.",
+      "rationale": "The saga stores the cart (including version, since #658) so the match is exact and cheap. Rejected: comparing items too (the version plus gross already change on any item change; item ids differ between cart and quote snapshots) and failing closed only on version (a total can differ at the same version while Pricing is pending)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "A cart with a COMPLETED saga refuses a new quote (CART_ALREADY_ORDERED, FAILED saga with the completed saga's id): new repository method GetCompletedByCartID. A cart whose earlier sagas only FAILED or TIMED_OUT may still be ordered. The check runs after the running-saga check and before Credit Check, so it costs no RPC.",
+      "rationale": "GetActiveByCartID ignores finished sagas, so without this an accepted quote after a checkout starts a second order for the same cart. Rejected: refusing on any earlier saga (a failed or timed-out checkout must be re-orderable, as for a cart checkout)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrent PK-race test for the quote start added (repository integration test, 16 workers, 5 rounds, Postgres): exactly one saga and one reserve command, each loser's retry is a no-op. The matching follow-up item is removed from gap-025-quote-accepted-order-handover-followups, and a new one added for reading the customer's credit facts.",
+      "rationale": "The reviewer asked for it to be folded in now; it was small."
     }
   ],
   "stage": "needs_work",

@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"tmf/services/pocv/internal/core/domain"
+	"tmf/services/pocv/internal/core/ports"
 	"tmf/services/pocv/internal/usecase"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand redelivers the same reply
@@ -419,14 +421,9 @@ func TestStartSagaFromQuote_RedeliveredEventStartsOneSaga(t *testing.T) {
 	if db == nil {
 		return
 	}
-	repo := NewSagaRepository(db)
-	uc := usecase.NewSagaUseCase(repo, NewTransactionManager(db), failingCartClient{t})
+	uc := quoteUseCase(t, db, domain.CreditApproved)
 	ctx := context.Background()
-	q := domain.AcceptedQuote{
-		QuoteID: uuid.New().String(), CartID: uuid.New().String(), CartVersion: 1,
-		Items:  []domain.QuoteItem{{ID: "i1", OfferingID: "o1", Quantity: 1, UnitAmount: 10, Currency: "EUR"}},
-		Totals: domain.QuoteTotals{Net: 10, Tax: 2, Gross: 12, TaxRate: 0.2, Currency: "EUR"},
-	}
+	q := newQuote()
 	if err := uc.StartSagaFromQuote(ctx, q); err != nil {
 		t.Fatalf("first delivery: %v", err)
 	}
@@ -444,4 +441,174 @@ func TestStartSagaFromQuote_RedeliveredEventStartsOneSaga(t *testing.T) {
 	if sagas != 1 || reserves != 1 {
 		t.Errorf("sagas = %d, reserve commands = %d, want 1 and 1", sagas, reserves)
 	}
+}
+
+// stubCredit answers every credit check with one decision.
+type stubCredit struct{ decision string }
+
+func (c stubCredit) Assess(context.Context, domain.CreditRequest) (domain.CreditAssessment, error) {
+	return domain.CreditAssessment{Decision: c.decision, Reasons: []string{"TEST"}}, nil
+}
+
+func quoteUseCase(t *testing.T, db *gorm.DB, decision string) ports.SagaUseCase {
+	t.Helper()
+	return usecase.NewSagaUseCase(NewSagaRepository(db), NewTransactionManager(db), failingCartClient{t},
+		usecase.WithCreditClient(stubCredit{decision}))
+}
+
+func newQuote() domain.AcceptedQuote {
+	return domain.AcceptedQuote{
+		QuoteID: uuid.New().String(), CartID: uuid.New().String(), CartVersion: 1, CustomerID: "cust-1",
+		Items:  []domain.QuoteItem{{ID: "i1", OfferingID: "o1", Quantity: 1, UnitAmount: 10, Currency: "EUR"}},
+		Totals: domain.QuoteTotals{Net: 10, Tax: 2, Gross: 12, TaxRate: 0.2, Currency: "EUR"},
+	}
+}
+
+func countReserves(db *gorm.DB, sagaID string) (n int64) {
+	db.Model(&OutboxTable{}).Where("topic = ? AND payload->>'sagaId' = ?", "cmd.inventory.resource.reserve", sagaID).Count(&n)
+	return n
+}
+
+// TestStartSagaFromQuote_ConcurrentDeliveriesRaceOnThePrimaryKey: two consumers (or a redelivery
+// racing the original) handle the same quote at once. Both pass the "no saga yet" lookup, so the
+// saga's primary key (the quote id) decides: exactly one saga and one reserve command exist, the
+// losers either see the winner or return an error, and the retry of such a loser is a no-op.
+func TestStartSagaFromQuote_ConcurrentDeliveriesRaceOnThePrimaryKey(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	uc := quoteUseCase(t, db, domain.CreditApproved)
+	ctx := context.Background()
+	const workers, iterations = 16, 5
+	for i := 0; i < iterations; i++ {
+		q := newQuote()
+		var ready, wg sync.WaitGroup
+		start := make(chan struct{})
+		errs := make([]error, workers)
+		ready.Add(workers)
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				ready.Done()
+				<-start
+				errs[w] = uc.StartSagaFromQuote(ctx, q)
+			}()
+		}
+		ready.Wait()
+		close(start)
+		wg.Wait()
+
+		for w, err := range errs {
+			if err == nil {
+				continue
+			}
+			if retry := uc.StartSagaFromQuote(ctx, q); retry != nil {
+				t.Fatalf("iteration %d worker %d: retry of the loser (first error %v) = %v, want a no-op", i, w, err, retry)
+			}
+		}
+		var sagas int64
+		db.Model(&SagaTable{}).Where("id = ? OR cart_id = ?", q.QuoteID, q.CartID).Count(&sagas)
+		if sagas != 1 || countReserves(db, q.QuoteID) != 1 {
+			t.Fatalf("iteration %d: sagas = %d, reserve commands = %d, want 1 and 1", i, sagas, countReserves(db, q.QuoteID))
+		}
+	}
+}
+
+// TestStartSagaFromQuote_DeclinedCreditEndsFailedWithoutSideEffects: the refusal is a visible
+// FAILED saga with its reason, no reserve command, and a redelivery changes nothing.
+func TestStartSagaFromQuote_DeclinedCreditEndsFailedWithoutSideEffects(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	ctx := context.Background()
+	q := newQuote()
+	uc := quoteUseCase(t, db, domain.CreditDeclined)
+	for i := 0; i < 2; i++ {
+		if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+			t.Fatalf("delivery %d: %v", i, err)
+		}
+	}
+	var saga SagaTable
+	if err := db.First(&saga, "id = ?", q.QuoteID).Error; err != nil || saga.Status != "FAILED" || saga.CurrentStep != "INIT" {
+		t.Fatalf("saga = %+v, %v", saga, err)
+	}
+	if !strings.Contains(string(saga.History), "CREDIT_DECLINED") || !strings.Contains(string(saga.History), "TEST") {
+		t.Errorf("history = %s", saga.History)
+	}
+	var events int64
+	db.Model(&OutboxTable{}).Where("payload->>'sagaId' = ?", q.QuoteID).Count(&events)
+	if countReserves(db, q.QuoteID) != 0 || events != 1 {
+		t.Errorf("reserve commands = %d, events for the saga = %d, want 0 and 1 (the status event)", countReserves(db, q.QuoteID), events)
+	}
+	// The cart is not held by the refusal: an approved quote for it can still start.
+	q2 := q
+	q2.QuoteID = uuid.New().String()
+	if err := quoteUseCase(t, db, domain.CreditApproved).StartSagaFromQuote(ctx, q2); err != nil {
+		t.Fatal(err)
+	}
+	if countReserves(db, q2.QuoteID) != 1 {
+		t.Error("a later approved quote for the same cart did not start")
+	}
+}
+
+// TestStartSagaFromQuote_CartConflicts runs the cart rules against the real repository: a
+// COMPLETED saga makes the cart refuse a second order (GetActiveByCartID alone would not), a
+// running saga is aliased only when it is the quote's snapshot.
+func TestStartSagaFromQuote_CartConflicts(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	ctx := context.Background()
+	uc := quoteUseCase(t, db, domain.CreditApproved)
+
+	t.Run("cart already checked out", func(t *testing.T) {
+		first := newQuote()
+		if err := uc.StartSagaFromQuote(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		db.Model(&SagaTable{}).Where("id = ?", first.QuoteID).Update("status", "COMPLETED")
+		second := first
+		second.QuoteID = uuid.New().String()
+		if err := uc.StartSagaFromQuote(ctx, second); err != nil {
+			t.Fatal(err)
+		}
+		var saga SagaTable
+		if err := db.First(&saga, "id = ?", second.QuoteID).Error; err != nil || saga.Status != "FAILED" || !strings.Contains(string(saga.History), "CART_ALREADY_ORDERED") {
+			t.Errorf("saga = %+v, %v", saga, err)
+		}
+		if countReserves(db, second.QuoteID) != 0 {
+			t.Error("a second order was started for a checked-out cart")
+		}
+	})
+
+	t.Run("running saga: alias only on a match", func(t *testing.T) {
+		running := newQuote()
+		if err := uc.StartSagaFromQuote(ctx, running); err != nil {
+			t.Fatal(err)
+		}
+		same := running
+		same.QuoteID = uuid.New().String()
+		other := running
+		other.QuoteID = uuid.New().String()
+		other.CartVersion = 2
+		for _, q := range []domain.AcceptedQuote{same, other} {
+			if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := NewSagaRepository(db).GetByAlias(ctx, same.QuoteID); err != nil || got == nil || got.ID != running.QuoteID {
+			t.Errorf("matching quote alias = %v, %v", got, err)
+		}
+		var saga SagaTable
+		if err := db.First(&saga, "id = ?", other.QuoteID).Error; err != nil || saga.Status != "FAILED" || !strings.Contains(string(saga.History), "CART_SAGA_MISMATCH") {
+			t.Errorf("mismatching quote saga = %+v, %v", saga, err)
+		}
+		if got, _ := NewSagaRepository(db).GetByAlias(ctx, other.QuoteID); got != nil {
+			t.Error("mismatching quote was aliased")
+		}
+	})
 }

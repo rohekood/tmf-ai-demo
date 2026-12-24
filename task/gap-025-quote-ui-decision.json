@@ -19,6 +19,10 @@
     {
       "step": "If the answer is API-only: record the decision in services/quote/docs/ARCHITECTURE.md s.5 and close this task",
       "done": false
+    },
+    {
+      "step": "If the answer is a UI: show a quote whose handover was refused: the saga under the quote id ends FAILED at step INIT with reason CREDIT_DECLINED | CREDIT_REFERRED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH (saga.history[0].reason, query.pocv.saga.get), and the customer must be told why (the status event does not reach the BFF until quote carries a user); decide the wording and whether a referred customer can retry",
+      "done": false
     }
   ],
   "questions": [

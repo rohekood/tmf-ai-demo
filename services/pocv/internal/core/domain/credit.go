@@ -1,0 +1,38 @@
+package domain
+
+// Credit check, as the quote handover uses it (cmd.credit.check.assess,
+// services/credit-check/docs/ARCHITECTURE.md s.2). The decision values are Credit Check's.
+const (
+	CreditApproved = "approved"
+	CreditDeclined = "declined"
+	CreditReferred = "referred"
+
+	// CreditCurrency is the one currency Credit Check's thresholds are written in; the BFF
+	// refuses any other for the same reason (it does not convert).
+	CreditCurrency = "EUR"
+)
+
+// CreditRequest is what the handover knows of the customer and the order. The quote carries no
+// tenure, defaults or arrears, so those facts are sent as zero (no record).
+type CreditRequest struct {
+	CustomerID    string
+	MonthlyAmount float64
+	Currency      string
+	CartID        string
+	OrderID       string
+}
+
+// CreditAssessment is Credit Check's decision with its reason codes.
+type CreditAssessment struct {
+	Decision string
+	Reasons  []string
+}
+
+// Reasons a quote handover ends in a FAILED saga without an order, recorded on the saga.
+const (
+	QuoteRejectedCreditDeclined     = "CREDIT_DECLINED"
+	QuoteRejectedCreditReferred     = "CREDIT_REFERRED"
+	QuoteRejectedCreditCurrency     = "CREDIT_CURRENCY_UNSUPPORTED"
+	QuoteRejectedCartMismatch       = "CART_SAGA_MISMATCH"
+	QuoteRejectedCartAlreadyOrdered = "CART_ALREADY_ORDERED"
+)
