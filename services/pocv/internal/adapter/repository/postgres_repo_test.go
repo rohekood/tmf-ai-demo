@@ -453,3 +453,32 @@ func TestSagaRepository_ListStalePendingIDs(t *testing.T) {
 func inRun(db *gorm.DB, ctx context.Context, fn func(ctx context.Context) error) error {
 	return NewTransactionManager(db).Run(ctx, fn)
 }
+
+func TestSagaRepository_GetCompletedByCartID(t *testing.T) {
+	db := setupPrivateTestDB(t)
+	if err := db.AutoMigrate(&SagaTable{}); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	for id, row := range map[string][2]string{
+		"s-done": {"cart-done", "COMPLETED"}, "s-run": {"cart-run", "IN_PROGRESS"}, "s-fail": {"cart-fail", "FAILED"},
+	} {
+		db.Create(&SagaTable{ID: id, CartID: row[0], Status: row[1], CurrentStep: "INVENTORY", Payload: []byte(`{}`), History: []byte(`[]`), CreatedAt: time.Now(), UpdatedAt: time.Now()})
+	}
+	if got, err := repo.GetCompletedByCartID(ctx, "cart-done"); err != nil || got == nil || got.ID != "s-done" {
+		t.Errorf("completed cart: %v, %v", got, err)
+	}
+	for _, cart := range []string{"cart-run", "cart-fail", "cart-none"} {
+		if got, err := repo.GetCompletedByCartID(ctx, cart); err != nil || got != nil {
+			t.Errorf("%s: %v, %v, want nil", cart, got, err)
+		}
+	}
+	empty, err := openSQLite("file:" + t.Name() + "_empty?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSagaRepository(empty).GetCompletedByCartID(ctx, "x"); err == nil {
+		t.Error("expected a database error without tables")
+	}
+}

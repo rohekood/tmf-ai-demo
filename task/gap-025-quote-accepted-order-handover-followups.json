@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-quote-accepted-order-handover review",
+  "description": "Non-blocking findings of the review of gap-025-quote-accepted-order-handover (PR #666).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs, scripts/rabbitmq, pkg/rabbitmq",
+  "depends_on": [
+    "gap-025-quote-accepted-order-handover"
+  ],
+  "checklist": [
+    {
+      "step": "Saga from quote has empty user_id so the BFF does not route live status events for it: link to gap-025-quote-api-authentication and add the customerId-to-user mapping once identity exists",
+      "done": false
+    },
+    {
+      "step": "Quote handover credit check sends zero tenure, defaults and arrears: no work here. gap-025-credit-history-source makes Credit Check look the history up by customerId (the handover already passes it). When that task closes, verify the handover is scored on real history (add a test with a customer that has defaults) and drop the zero-facts note from services/pocv/docs/ARCHITECTURE.md s.2.2",
+      "done": false
+    }
+  ]
+}

@@ -455,6 +455,8 @@ func TestRun_RabbitComponentFailures(t *testing.T) {
 		{"subscribe", nil, consumers(fakeConsumer{errInjected}), "failed to subscribe"},
 		{"rpc consumer", nil, consumers(ok, nil), "failed to create rpc consumer"},
 		{"bind", nil, consumers(ok, fakeConsumer{errInjected}), "failed to bind rpc handlers"},
+		{"quote consumer", nil, consumers(ok, ok, nil), "failed to create quote consumer"},
+		{"quote subscribe", nil, consumers(ok, ok, fakeConsumer{errInjected}), "failed to subscribe to quotes"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -555,11 +557,12 @@ func TestRun_SetupFailsAtLaterStepReturnsPromptly(t *testing.T) {
 	amqpURL := rabbitURL(t)
 	cases := []struct {
 		name    string
-		okFirst bool // the saga consumer subscribes fine, so the failure is the RPC bind
+		okFirst int // consumers that are built and subscribe fine before the failing one
 		want    string
 	}{
-		{"subscribe", false, "failed to subscribe"},
-		{"bind", true, "failed to bind rpc handlers"},
+		{"subscribe", 0, "failed to subscribe"},
+		{"bind", 1, "failed to bind rpc handlers"},
+		{"quote subscribe", 2, "failed to subscribe to quotes"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -568,7 +571,7 @@ func TestRun_SetupFailsAtLaterStepReturnsPromptly(t *testing.T) {
 			n := 0
 			defer app.SetConstructors(nil, func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
 				n++
-				if tc.okFirst && n == 1 {
+				if n <= tc.okFirst {
 					return fakeConsumer{}, nil
 				}
 				return failing, nil
@@ -657,7 +660,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 		deadline := time.Now().Add(60 * time.Second)
 		for {
 			conn := dial()
-			ok := consumerCount(conn, cfg.QueueName) == 1 && consumerCount(conn, "q.pocv.rpc") == 1
+			ok := consumerCount(conn, cfg.QueueName) == 1 && consumerCount(conn, "q.pocv.rpc") == 1 && consumerCount(conn, app.QuoteQueue) == 1
 			_ = conn.Close()
 			if ok {
 				return

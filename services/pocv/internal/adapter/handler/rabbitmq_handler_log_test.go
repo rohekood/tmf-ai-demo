@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/pocv/internal/core/domain"
 )
 
 func captureSlog(t *testing.T) *bytes.Buffer {
@@ -94,5 +95,35 @@ func TestHandleSagaEvent_LogsIgnoredRoutingKeyAtDebug(t *testing.T) {
 	_ = h.HandleSagaEvent(ctx, []byte(`{}`))
 	if strings.Contains(buf.String(), "unhandled routing key") {
 		t.Errorf("handled key logged as ignored: %s", buf.String())
+	}
+}
+
+// TestHandleQuoteAccepted_LogsTheRealOutcome: the log says what the handover did, so a refused
+// quote is not reported as a started saga.
+func TestHandleQuoteAccepted_LogsTheRealOutcome(t *testing.T) {
+	const quoteID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a33"
+	payload := []byte(`{"quoteId":"` + quoteID + `","cartId":"c1","cartVersion":2,"customerId":"u1","items":[{"id":"i1","offeringId":"o1","quantity":1,"unitAmount":10,"currency":"EUR"}],"totals":{"gross":12,"currency":"EUR"}}`)
+	for _, tt := range []struct {
+		name     string
+		handover domain.QuoteHandover
+		want     []string
+		notWant  string
+	}{
+		{"started", domain.QuoteHandover{Outcome: domain.QuoteHandoverStarted}, []string{"level=INFO", `msg="POCV: saga started from quote"`, "quote_id=" + quoteID}, ""},
+		{"folded", domain.QuoteHandover{Outcome: domain.QuoteHandoverFolded}, []string{"level=INFO", "folded into the cart's running saga", "quote_id=" + quoteID}, "saga started from quote"},
+		{"refused", domain.QuoteHandover{Outcome: domain.QuoteHandoverRejected, Reason: domain.QuoteRejectedCreditDeclined}, []string{"level=WARN", "quote handover refused", "reason=" + domain.QuoteRejectedCreditDeclined, "quote_id=" + quoteID}, "saga started from quote"},
+		{"already handled", domain.QuoteHandover{Outcome: domain.QuoteHandoverDuplicate}, []string{"level=INFO", "quote handover already handled", "quote_id=" + quoteID}, "saga started from quote"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			buf := captureSlog(t)
+			h := NewRabbitMQHandler(&mockSagaUseCase{quoteHandover: tt.handover}, &mockPublisher{})
+			if err := h.HandleQuoteAccepted(context.Background(), payload); err != nil {
+				t.Fatal(err)
+			}
+			assertLogged(t, buf.String(), tt.want...)
+			if tt.notWant != "" && strings.Contains(buf.String(), tt.notWant) {
+				t.Errorf("log claims %q: %s", tt.notWant, buf.String())
+			}
+		})
 	}
 }

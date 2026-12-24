@@ -344,6 +344,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.pocv.quote.accepted.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -792,6 +801,22 @@
     },
     {
       "name": "q.quote.cart.updated.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pocv.quote.accepted",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.pocv.quote.accepted.dlx"
+      }
+    },
+    {
+      "name": "q.pocv.quote.accepted.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1483,6 +1508,22 @@
       "source": "q.quote.cart.updated.dlx",
       "vhost": "/",
       "destination": "q.quote.cart.updated.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.sales",
+      "vhost": "/",
+      "destination": "q.pocv.quote.accepted",
+      "destination_type": "queue",
+      "routing_key": "evt.quote.accepted",
+      "arguments": {}
+    },
+    {
+      "source": "q.pocv.quote.accepted.dlx",
+      "vhost": "/",
+      "destination": "q.pocv.quote.accepted.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

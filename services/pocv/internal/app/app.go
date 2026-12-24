@@ -38,6 +38,17 @@ const (
 	SagaExchange   = "ex.domain.order"
 	SagaQueue      = "q.pocv.saga"
 	SagaBindingKey = "#"
+
+	// The quote handover consumer: evt.quote.accepted from the quote service starts a saga.
+	QuoteExchange   = "ex.domain.sales"
+	QuoteQueue      = "q.pocv.quote.accepted"
+	QuoteBindingKey = rabbitmq.EvtQuoteAccepted
+
+	// The handover asks Credit Check and fails closed without an answer, so an outage is retried
+	// for about two minutes (2+4+8+16+32+64 s) before the event is dead-lettered for an operator
+	// to replay, instead of the consumer's default of about 3.5 s.
+	QuoteMaxRetries   = 6
+	QuoteRetryBackoff = 2 * time.Second
 )
 
 // Constructors of the RabbitMQ components that can fail after the publisher is
@@ -157,7 +168,7 @@ func Run(ctx context.Context, cfg Config) error {
 	repo := repository.NewSagaRepository(db)
 	cartClient := rpc.NewCartClient(rpcClient)
 	tm := repository.NewTransactionManager(db)
-	uc := usecase.NewSagaUseCase(repo, tm, cartClient)
+	uc := usecase.NewSagaUseCase(repo, tm, cartClient, usecase.WithCreditClient(rpc.NewCreditClient(rpcClient)))
 	h := handler.NewRabbitMQHandler(uc, rmqPub)
 	rpcHandler := handler.NewRPCHandler(uc, rmqPub, slog.Default())
 
@@ -223,6 +234,19 @@ func Run(ctx context.Context, cfg Config) error {
 		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to bind rpc handlers: %w", err)
+		}
+
+		quoteConsumer, err := newConsumer(conn, QuoteExchange, QuoteQueue, rabbitmq.WithMessageTimeout(30*time.Second),
+			rabbitmq.WithMaxRetries(QuoteMaxRetries), rabbitmq.WithRetryBackoff(QuoteRetryBackoff))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create quote consumer: %w", err)
+		}
+		consumers = append(consumers, quoteConsumer)
+
+		if err := quoteConsumer.Subscribe(QuoteBindingKey, h.HandleQuoteAccepted); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe to quotes: %w", err)
 		}
 		return stop, nil
 	}

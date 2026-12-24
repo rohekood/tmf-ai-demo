@@ -35,6 +35,15 @@ func (r *memSagaRepo) GetActiveByCartID(_ context.Context, cartID string) (*doma
 	return nil, nil
 }
 
+func (r *memSagaRepo) GetCompletedByCartID(_ context.Context, cartID string) (*domain.SagaInstance, error) {
+	for _, s := range r.byID {
+		if s.CartID == cartID && s.Status == domain.SagaStatusCompleted {
+			return s, nil
+		}
+	}
+	return nil, nil
+}
+
 func (r *memSagaRepo) CreateAlias(_ context.Context, aliasID, sagaID string) error {
 	r.aliases[aliasID] = sagaID
 	return nil

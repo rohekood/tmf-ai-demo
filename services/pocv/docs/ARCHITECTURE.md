@@ -31,6 +31,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.payment.transaction.authorized` | `PaymentAuthorizedEvt` | Billing | Payment captured. For a `TIMED_OUT` saga it queues `cmd.payment.void` instead (section 6.2). |
 | `evt.payment.transaction.declined` | `PaymentDeclinedEvt` | Billing | Payment rejected. |
 | `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
+| `evt.quote.accepted` | `AcceptedQuote` (docs/interfaces/quote.json) | Quote | Start the checkout saga from an accepted quote (section 2.2). |
 | `evt.order.management.created` | `{"sagaId", "orderId"}` | ProductOrdering | Final order persisted. Completes the saga; `orderId` is stored on it (`saga_instances.order_id`) and returned by `query.pocv.saga.get`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead (section 6.2). |
 
 #### Egress (Commands to Domains)
@@ -43,6 +44,56 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `cmd.order.management.cancel` | `{"sagaId", "orderId", "reason"}` | ProductOrdering | **Compensation** for a late `evt.order.management.created` on a `TIMED_OUT` saga: cancel that order. Answered `evt.order.management.cancelled`, which pocv has no handler for (see section 6.2). |
 | `cmd.payment.void` | `{"sagaId", "reason"}` | Billing | **Compensation** for a payment of a `TIMED_OUT` saga: queued with the timeout's release when it happened in `PAYMENT` or `ORDER_CREATION`, and again for a late `evt.payment.transaction.authorized`; voids the authorisation. Answered `evt.payment.voided`, which pocv has no handler for (see section 6.2). |
 | `evt.saga.lifecycle.update` | `SagaStatus` | BFF/UI | WebSocket progress updates. |
+
+### 2.2 Accepted-quote handover (`evt.quote.accepted`)
+
+**Decision: POCV consumes the event, and checkout-from-quote reuses the checkout saga.** Inventory,
+payment, order creation, the timeout and the compensations are already one flow here; starting it
+from a second place (Order Management creating the order directly) would skip the reservation and
+the payment, or duplicate them. Order Management stays the provider of `cmd.order.management.create`.
+
+*   **Queue**: `q.pocv.quote.accepted` on `ex.domain.sales`, binding key `evt.quote.accepted`, with
+    `q.pocv.quote.accepted.dlx` / `.dlq` (all in `scripts/rabbitmq/definitions.json`, checked by the
+    pocv topology test and `TestDefinitionsBindQuoteAcceptedToPOCV`). A queue of its own, not the `#`
+    queue `q.pocv.saga`, because the event is on another exchange and needs its own dead-letter queue.
+*   **Idempotency**: the saga id is the `quoteId`. `StartSagaFromQuote` first looks the id up (as an id
+    or an alias), so the at-least-once outbox of the quote service, or a redelivery after the saga
+    finished, starts nothing. Two concurrent deliveries race on the primary key; the loser fails and is
+    redelivered, then finds the saga.
+*   **Snapshot, not live cart**: the saga payload is the cart rendered from the event (`AcceptedQuote.CartSnapshot`,
+    the same keys as the shopping cart's), so the reserve, authorize and order commands need no second
+    shape and no `query.cart.session.get` RPC. The amount charged is `totals.gross`, the price the customer
+    accepted; `quoteId` is carried in the order command's payload.
+*   **Credit check**: the handover asks Credit Check (`cmd.credit.check.assess` on `ex.domain.sales`, the
+    contract the BFF's checkout pre-check uses) for the quote's `customerId` and `totals.gross` in
+    `totals.currency` before anything is reserved. The quote carries no tenure, defaults or arrears, so
+    those facts are sent as zero. This is deliberate and stays until `gap-025-credit-history-source`
+    lands: Credit Check will own the credit history and look it up itself by `customerId`, which is all
+    the handover passes, so no interim plumbing (customer-management facts, identity on the event) is
+    built. Until then the check never declines a quote on defaults or arrears and only refers a gross
+    above the referral limit. It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
+    client configured) is an error, nothing is started and the event is retried. A quote without a
+    `customerId` is dead-lettered, a currency other than EUR is refused unscored (as the BFF does).
+*   **Refusals are visible**: a declined or referred customer, a currency Credit Check cannot score, a
+    cart that was already checked out and a cart whose running saga is not the quote's end the handover
+    in a saga under the quote id with status `FAILED`, step `INIT`, the reason in its `history`
+    (`CREDIT_DECLINED`, `CREDIT_REFERRED`, `CREDIT_CURRENCY_UNSUPPORTED`, `CART_ALREADY_ORDERED`,
+    `CART_SAGA_MISMATCH`, with the credit reason codes or the other saga's id) and an
+    `evt.order.saga.status.changed` carrying `reason`. No reserve, no payment. A redelivery finds that
+    saga and does nothing. The refusal does not hold the cart: a later quote for it can still start.
+*   **A cart with a running saga**: the quote id is recorded as an alias of that saga (as for a repeated
+    cart checkout) and no second saga starts, but only if that saga is the quote's order (same cart
+    `version`, gross total and currency in its payload); any other running saga is `CART_SAGA_MISMATCH`.
+*   **A cart already checked out**: a COMPLETED saga for the cart refuses the quote
+    (`CART_ALREADY_ORDERED`); `GetActiveByCartID` alone ignores finished sagas. A cart whose earlier
+    saga FAILED or TIMED_OUT may be ordered.
+*   **Poison events** are dead-lettered (`Permanent`): not JSON, `quoteId` not a UUID, no `cartId`, no
+    `customerId`, no items, a negative gross total. A failing database or Credit Check is retried, six
+    times with a doubling backoff from 2 s (about two minutes) on this queue, then dead-lettered for an
+    operator to replay (the handover is idempotent).
+*   **User**: the saga's `X-User-ID` is the one the event carries, if any. The quote API has no
+    authenticated identity today (`gap-025-quote-api-authentication`), so such a saga has none and the
+    BFF does not route its status events; nothing is stuck.
 
 ## 3. State Machine (The Workflow)
 
