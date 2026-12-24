@@ -1,0 +1,33 @@
+{
+  "title": "Follow-ups from gap-005-order-management-cancel-handler-followups review",
+  "description": "Non-blocking findings from the review of gap-005-order-management-cancel-handler-followups (PR #642, https://github.com/rohekood/tmf-ai-demo/pull/642).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-005-order-management-cancel-handler-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tests/e2e nextForSaga: a closed delivery channel yields zero-value deliveries forever, so the loop busy-spins until the 60s deadline and then reports 'timeout waiting for ...' instead of the real cause; receive with `d, ok := <-msgs` and fail immediately when !ok",
+      "done": true
+    },
+    {
+      "step": "tests/e2e watchCartCommandDeadLetters (:1804) and assertNoPriceAnswer (:1770): fail immediately on a closed delivery channel (`d, ok := <-ch`); remove the redundant follow-up task file",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-order-management-cancel-handler-followups-followups",
+    "pr_number": 645,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/645",
+    "pushed_at": "2026-12-24T15:22:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:29:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/645",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. All receive-in-loop sites in tests/e2e/e2e_test.go now use `d, ok := <-ch` with FailNow on closed channel: msgsStatus loop, next, nextForSaga, awaitPriceAnswer, assertNoPriceAnswer, watchCartCommandDeadLetters, nextForCart. Grep found no remaining loop receive without the ok check (line 282 is a range over msgs, which ends on close). Redundant followups-followups-followups task file deleted, no references remain. gofmt, vet, golangci-lint clean; full tests/e2e suite passed (89s). No visible surface; no smoke run."
+  }
+}
