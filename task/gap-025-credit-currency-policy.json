@@ -69,5 +69,11 @@
       "rationale": "Owner rule 2026-12-24: never edit another task's checklist, create a follow-up instead."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-currency-policy",
+    "pr_number": 691,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/691",
+    "pushed_at": "2026-12-24T23:12:00Z"
+  }
 }
