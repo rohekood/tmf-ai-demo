@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1 (head 0ad30097 on main 0952ccde). design/03 s.5 step 3 and status note, and plan line 66, now describe the event-fed replica; no other spec text says campaigns are unbuilt or RPC-fed. definitions.json keeps order-management and adds pricing campaign queue+dlq; pkg/rabbitmq tests pass. golangci-lint services/pricing 0 issues; pricing tests -race all packages 100%. Heads-up: textual conflict in docs/design/03_cart_pricing_flow.md with PR #635 branch (status note); whichever merges second must resolve it. Follow-ups already tracked in gap-023-pricing-campaigns-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:39:58Z",
+    "verdict": "merge",
+    "notes": "Head 677069f7 on main d94e7b20. Re-ran services/pricing tests -race (all packages 100%), golangci-lint services/pricing (0 issues), pkg/rabbitmq tests, full tests/e2e (pass). Read the diff incl. rebase edits (design/03 status note resolved cleanly, plan line 66 matches PR #635 wording plus campaigns; no conflict markers). Campaign-shape decisions (percentage, offering-scoped, additive after tier, no coupons) are technical/reversible with no producer yet; owner confirmation follow-up exists in gap-023-pricing-campaigns-followups."
   }
 }
