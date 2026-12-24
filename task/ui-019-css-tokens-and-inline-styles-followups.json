@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from ui-019-css-tokens-and-inline-styles review",
+  "description": "Non-blocking findings from the review of PR 606 (https://github.com/rohekood/tmf-ai-demo/pull/606), parent task ui-019-css-tokens-and-inline-styles.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/**/*.css, services/demo-ui/ui/src/features/**/*.tsx (inline styles), services/demo-ui/ui/src/components/**/*.css",
+  "depends_on": [
+    "ui-019-css-tokens-and-inline-styles"
+  ],
+  "checklist": [
+    {
+      "step": "Extend scripts/check-hardcoded-colours.mjs to also flag rgb()/rgba()/hsl()/hsla() literals outside index.css (many rgba(...) remain, e.g. CategoryPicker.css, SpecificationListPage.css) and tokenise them, or document why alpha literals are allowed",
+      "done": false
+    },
+    {
+      "step": "Add a unit test for scripts/check-hardcoded-colours.mjs (findHex/scanTree: uppercase, 3/4/6/8-digit hex, #main/#1-col not matched, comments ignored, allow-list); it is currently proven only by a manual plant",
+      "done": false
+    },
+    {
+      "step": "Cover the dev-login dialog (LocalAuthProvider.css) with a smoke scenario or Storybook story so its white card, ink text and error colour are screenshotted",
+      "done": false
+    },
+    {
+      "step": ".back-link.back-link--spaced lives in components/PageHeader/PageHeader.css but is used by edit pages that do not import PageHeader.css; import it (or move the rule) so the style does not depend on another chunk having loaded the sheet",
+      "done": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Replace hard-coded colours and inline styles with design tokens",
   "description": "Outside index.css there are 171 hard-coded hex colours in non-test css/tsx and 50 inline `style={{` in non-test tsx (greps over src, 2026-12-21; UI_ANALYSIS section E counted 212 and 59 before later refactors), the largest being PartyDetailPage.css, Sidebar.css, PartyListPage.css, CategoryPicker.css and CategoryListPage.css. #64748b is handled by ui-006; this task takes the rest. Single dark theme only (no prefers-color-scheme) is accepted unless decided otherwise.\n\nSource: docs/analysis/UI_ISSUES.md (UI-019). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/**/*.css, services/demo-ui/ui/src/features/**/*.tsx (inline styles), services/demo-ui/ui/src/components/**/*.css",
   "skill": "ui-architecture-review",
@@ -79,11 +79,17 @@
       "rationale": "Pixel-exact diff is impossible in the dev-server smoke run because of animations and clocks; masking plus a main-vs-main noise baseline was the best available."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-019-css-tokens-and-inline-styles",
     "pr_number": 606,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/606",
     "pushed_at": "2026-12-24T00:15:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T00:24:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/606",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Verified: scripted old-vs-new comparison of every CSS declaration (1765 identical after var() resolution and rgba/hex normalisation, 0 diffs, 0 removed, new declarations listed and read; the --on-solid merge of #fff/#ffffff is value-identical); token values in index.css only added, none changed. Contrast test: mutated --text-muted, --on-solid and --primary-text-soft in index.css, each made index.contrast.test.ts fail; the dropped .tsx assertion is moot (no inline colours remain, the inline scan stays) and the var()->gradient rule has its own assertion. Guard: covers css/ts/tsx, catches uppercase and 3/4/6/8-digit hex and hex inside template strings, fails (exit 1) on planted files; it does NOT catch rgb()/hsl()/named colours (many rgba literals remain outside index.css), a follow-up. Kept inline styles: DataTable and PartySelector header.getSize() widths and CategoryListPage level-based paddingLeft, all dynamic. Dev-login dialog css read: same values as the old inline style. Gates: yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), full vitest (1705), coverage-gate ui 100%, yarn smoke passed; I looked at cart, category-picker, confirmation and confirm-dialog screenshots. CI incl. CodeQL green, 0 open code-scanning alerts on refs/pull/606/merge. Not done: no independent main-vs-branch pixel diff by me (relied on the worker's recorded diff); dev-login dialog not rendered. mergeStateStatus CLEAN at review."
   }
 }
