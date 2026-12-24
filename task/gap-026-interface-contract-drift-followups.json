@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T02:35:46Z",
@@ -61,5 +61,11 @@
       "decision": "e2e Test1 now waits for the cart's product_prices row with a bounded Eventually (30s, 100ms) through a new awaitCartPrice helper instead of a fixed 500ms sleep.",
       "rationale": "A bounded in-test retry is deterministic enough and needs no service change. A revert proof is not possible for this item (it removes a race rather than adding an assertion)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-026-interface-contract-drift-followups",
+    "pr_number": 614,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/614",
+    "pushed_at": "2026-12-24T03:42:03Z"
+  }
 }
