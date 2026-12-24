@@ -76,5 +76,11 @@
       "rationale": "Collision check requested by the task; the only possible conflict is adjacent hunks in definitions.json, which whichever PR merges second rebases."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-order-completed-event",
+    "pr_number": 679,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/679",
+    "pushed_at": "2026-12-24T20:34:45Z"
+  }
 }
