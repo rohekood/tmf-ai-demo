@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:42:15Z",
@@ -41,5 +41,11 @@
       "decision": "Merge order with PR #680 (also edits services/agreement/cmd/server/main.go): this task does not touch main.go; whichever merges second rebases and re-runs the agreement tests. PR #680 is rebasing onto main itself.",
       "rationale": "Recorded as asked; no conflict possible from this branch because it edits only the handler, its test, docs and the board."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-agreement-management-followups-followups",
+    "pr_number": 686,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/686",
+    "pushed_at": "2026-12-24T21:42:28Z"
+  }
 }
