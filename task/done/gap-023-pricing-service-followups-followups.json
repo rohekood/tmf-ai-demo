@@ -84,5 +84,10 @@
       }
     ],
     "notes": "Head 211ce962, CLEAN. gofmt ok; golangci-lint 0 issues on all 11 modules; coverage-gate 100% all modules (rc 0, first run); check-modules-standalone rc 0; TestE2ESuite -v PASS 65s (Test18 7.2s, Test19 1.0s); validate_tasks.py rc 0 before my edit; gh pr checks green (CodeQL, 4 Analyze), 0 open code-scanning alerts on refs/pull/617/merge. Only producer of evt.catalog.offering.deleted is the catalog delete use case, which sets deletedAt; no seeds or e2e publish it other than Test18 (sets deletedAt); shopping-cart's consumer reads only the id. Mutation: moved the update's lastUpdate stamp back before tm.Run: TestUpdateOffering_LastUpdateIsStampedInsideTheTransaction failed, restored. Event payload lastUpdate equals stored (same pointer stamped inside tm.Run, asserted in tests)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T05:34:34Z",
+    "verdict": "merge",
+    "notes": "Final head ea5c5857 plus this commit. Skimmed the full diff; spot-checked the delete dead-letter path (Permanent on zero deletedAt, covered by handler and Postgres-backed tests) and the catalog lastUpdate stamp inside tm.Run (both tests assert it). Added Test18 cleanup of its price_lookup and customer_tiers rows; kept both 3s negative windows (no event signals a declined price, so they cannot be shortened safely). Moved the cart-less Test18/19 dead-letter item onto gap-023-pricing-cart-reactive and deleted the follow-up file, ending the chain. Re-ran: gofmt clean; golangci-lint 0 issues on 11 modules; coverage-gate 100% (rc 0); check-modules-standalone rc 0; TestE2ESuite -v PASS (57.7s, Test18/19 pass); validate_tasks.py rc 0; gh pr checks all pass incl. CodeQL; 0 open code-scanning alerts; mergeStateStatus CLEAN."
   }
 }
