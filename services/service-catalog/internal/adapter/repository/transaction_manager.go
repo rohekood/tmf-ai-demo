@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"tmf/pkg/audituser"
 )
@@ -69,6 +70,11 @@ func WriteTx(ctx context.Context) (*gorm.DB, error) {
 	return nil, ErrNoTransaction
 }
 
-// GormConfig is the GORM configuration of the service: TranslateError turns database errors
-// (a unique or foreign key violation) into gorm's typed errors, which the repository maps.
-func GormConfig() *gorm.Config { return &gorm.Config{TranslateError: true} }
+// GormConfig is the GORM configuration of the service. TranslateError turns database errors (a
+// unique or foreign key violation) into gorm's typed errors, which the repository maps. GORM's own
+// logger is off: it prints every error, including the expected ones (a duplicate name, a missing
+// row, a delete refused by a foreign key) that become a 4xx, as unstructured lines that look like
+// failures. An unexpected database error is logged once, as JSON, by the HTTP adapter.
+func GormConfig() *gorm.Config {
+	return &gorm.Config{TranslateError: true, Logger: logger.Discard}
+}

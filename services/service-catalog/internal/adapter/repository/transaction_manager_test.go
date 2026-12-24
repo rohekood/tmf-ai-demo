@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/writeguard"
@@ -198,4 +199,10 @@ func f(ctx context.Context) { GetTx(ctx, r.db).Create(m) }`
 	found, err = writeguard.BareWrites("bare.go", bare, writeGuardConfig)
 	require.NoError(t, err)
 	assert.Len(t, found, 1, "a write on a GetTx handle must be reported")
+}
+
+func TestGormConfig_TranslatesErrorsAndKeepsGormsOwnLoggerQuiet(t *testing.T) {
+	cfg := repository.GormConfig()
+	assert.True(t, cfg.TranslateError, "the repository maps gorm's typed errors")
+	assert.Equal(t, logger.Discard, cfg.Logger, "expected 4xx outcomes must not be logged as errors")
 }
