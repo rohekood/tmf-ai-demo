@@ -1,7 +1,7 @@
 {
   "title": "Resolve contract drift vs docs/interfaces/*.json and design docs",
   "description": "Minor. docs/interfaces/billing.json wants amount as {value,currency}, paymentMethodToken and description; POCV sends a bare number and the hard-coded token tok_visa_mock (services/pocv/internal/usecase/saga_lifecycle.go:93-98) and mock-billing decodes amount as float64 (cmd/mock-billing/main.go:50). docs/design/02 s.3.3 and plan 2.2 name evt.qual.eligibility.checked but the event is evt.qual.checked; docs/design/01 s.2.2 lists evt.order.checkout.failed which exists nowhere in Go; mock-inventory capacity returns free only (cmd/mock-inventory/main.go:80) while the contract has total/used/reserved/free. Fix one direction per item (docs or code). Source: docs/analysis/GAP_ANALYSIS.md GAP-026. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "skill": "harness:spec-review",
@@ -84,22 +84,10 @@
     "pushed_at": "2026-12-24T00:19:42Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T01:12:49Z",
+    "reviewed_at": "2026-12-24T02:01:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/607",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "mock-billing declines an amount of exactly 0 (InvalidAmount), but a free cart is legitimate: the catalog validates price >= 0 only (offering.go: 'price must not be negative') and the offering price editor turns a blank amount into 0, so a free or zero-price offering is accepted and its cart totals 0. Before this PR the mock authorised 0 (the old test listed 0 as authorised) and that is the right behaviour for a mock of a payment provider. Fix: in services/pocv/cmd/mock-billing/main.go make amount.Value distinguishable (pointer or a 'present' flag set in UnmarshalJSON) and decline InvalidAmount only for a null/absent value or a negative one; authorise 0 and below-threshold amounts. Restore `0` to TestPaymentHandler_AuthorizesAtOrBelowThreshold, move `{\"value\":0,...}` and bare `0` out of TestPaymentHandler_DeclinesMissingOrNonPositiveAmount (keep null, absent, negative), and reword docs/interfaces/billing.json ('missing, null or negative'). In pocv saga_lifecycle.go the WARN should fire only for a missing/negative amount (a present 0 is not a warning; the cart always serialises totalPriceAmount, so 0 is a real total).",
-        "file": "services/pocv/cmd/mock-billing/main.go",
-        "line": 198
-      },
-      {
-        "summary": "Record a decisions entry on the task for the free-cart behaviour (zero total authorised, only missing/null/negative declined) and why (catalog allows price 0; rejected: declining 0, which would break checkout of free offerings).",
-        "file": "task/gap-026-interface-contract-drift.json",
-        "line": 0
-      }
-    ],
-    "notes": "Re-review of 0a8d78ec..9d956b45 (head 9d956b45). Blocking: declining a 0 amount breaks free-offering checkout (see comment). Settled: (1) E2E change does not hide a live-demo regression: the demo seeds via scripts/seed/seed-catalog.sh through cmd.catalog.offering.create (price 49.9 EUR), the catalog service publishes evt.catalog.offering.created (outbox/rabbitmq publisher) and the cart syncs prices from it; only the e2e SQL seed skipped the event. But the e2e failure exposed that shopping-cart AddItem only logs a WARN and adds the item at unit price 0 when no price is synced (manage_items.go), so an unsynced offering silently yields a 0 cart; tracked in followups. (2) pocv sending a command it knows is invalid: acceptable once 0 is legal, since the provider is the authority and the WARN is logged; failing the step in pocv for a null amount is a tracked follow-up. (3) Revert check: restoring 0a8d78ec mock-billing main.go in a scratch copy makes TestPaymentHandler_DeclinesMissingOrNonPositiveAmount fail. Gates run: gofmt clean; golangci-lint clean on all 9 modules; check-modules-standalone rc 0; TestE2ESuite -v all pass; board validator rc 0 (before this edit); gh pr checks (CodeQL x5) pass, 0 open code-scanning alerts for refs/pull/607/merge. Coverage gate NOT verified by this review: the single foreground run was moved to the background, and while it ran a services/customer-management integration test failed on a rabbitmq host-port collision (rootlessport 'address already in use', other agents share the Podman host); it was not rerun because the verdict is needs_work. Re-run it after the fix."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1, head 7dbddd3b. Free-cart fix verified (0 authorised; missing, null, negative declined InvalidAmount; edge cases {\"value\":0.0}, absent amount, bare 0 and -1 run; {\"value\":\"0\"} returns an unmarshal error as before). Two revert proofs run (authorise 0; decline missing) and both fail the tests. pocv WARN scope, billing.json and the free-cart decisions entry accurate. gofmt clean; golangci-lint clean on all 10 modules; coverage-gate go 100% on all modules; check-modules-standalone rc 0; TestE2ESuite passes; board validator rc 0; PR checks green incl. CodeQL, 0 open code-scanning alerts. Non-blocking findings tracked in gap-026-interface-contract-drift-followups."
+  }
 }
