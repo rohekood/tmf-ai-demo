@@ -46,6 +46,12 @@
       "recorded_by": "task-worker",
       "decision": "The delete routing key needs no new binding.",
       "rationale": "q.pricing.catalog.sync is already bound to catalog_events with evt.catalog.offering.# in scripts/rabbitmq/definitions.json, which covers evt.catalog.offering.deleted; the service subscribes with the same pattern (cmd/server/main.go) and topology_test.go pins it."
+    },
+    {
+      "timestamp": "2026-12-24T01:34:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The offering-deleted event carries deletedAt, set by product-catalog-management (time.Now().UTC() in the delete use case); Pricing orders the tombstone by it and falls back to receipt time only when it is absent.",
+      "rationale": "Fixes the mixed-clock finding: every replica write is now on the catalog clock, so a delayed or replayed delete cannot beat a newer re-create or re-price and a catalog clock ahead of Pricing's cannot lose a delete. The event is defined in the catalog service (domain/events.go), not pkg/, so PR #597 is not touched; the field is additive and an old {id}-only event still parses (zero value). The receipt fallback is kept for events queued or in the DLQ from before deploy and its risk is documented in the handler and ARCHITECTURE section 5. Rejected: a version/sequence column (needs a catalog migration) and dropping the fallback (would dead-letter in-flight deletes). The cart ignores delete events and is unaffected by the extra field; no docs/interfaces contract lists this event."
     }
   ],
   "git": {
