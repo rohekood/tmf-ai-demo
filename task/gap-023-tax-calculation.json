@@ -80,5 +80,11 @@
       "rationale": "Pricing does not answer real carts until the cart records customerId (cart-reactive), and the cart does not store or show tax, so a compose cart cannot show it yet. The smoke checklist step was reworded accordingly."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-tax-calculation",
+    "pr_number": 612,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/612",
+    "pushed_at": "2026-12-24T03:04:58Z"
+  }
 }
