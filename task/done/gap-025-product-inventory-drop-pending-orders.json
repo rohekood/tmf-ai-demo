@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Down SQL matches 000003 table definition (no indexes besides PK); up uses IF EXISTS; test checks table presence and version at each step; per-package container so fixed DB name cannot collide; go test -race -count=2 -cover 100%, vet, golangci-lint, mod tidy clean. No visible surface for smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:59:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=2 -cover ./... in services/product-inventory (all packages 100%), go vet, golangci-lint (0 issues), board validator clean. Read full diff; 000004.down matches 000003.up column-for-column. Verified never-deployed claim: no product-inventory chart in releases/charts, no references in tmf-gitops. Round-trip migration test ran in the suite. Branch 0 behind origin/main, no merge conflicts."
   }
 }
