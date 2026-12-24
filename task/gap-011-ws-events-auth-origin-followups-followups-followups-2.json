@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-011-ws-events-auth-origin-followups-followups-followups-2",
+    "pr_number": 623,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/623",
+    "pushed_at": "2026-12-24T08:45:03Z"
+  }
 }
