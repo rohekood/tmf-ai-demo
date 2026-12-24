@@ -43,6 +43,7 @@ vi.mock('./features/ordering/CartPage', () => ({
 vi.mock('./features/ordering/CheckoutPage', () => ({ default: stub('CheckoutPage') }))
 vi.mock('./features/ordering/OrderStatusPage', () => ({ default: stub('OrderStatusPage') }))
 vi.mock('./features/ordering/OrderConfirmationPage', () => ({ default: stub('OrderConfirmationPage') }))
+vi.mock('./features/products/MyProductsPage', () => ({ default: stub('MyProductsPage') }))
 vi.mock('./features/debug/DebugConsolePage', () => ({ default: stub('DebugConsolePage') }))
 vi.mock('./features/provisioning/CompleteProfilePage', () => ({ default: stub('CompleteProfilePage') }))
 
@@ -111,6 +112,7 @@ const cases: Array<[string, string]> = [
     ['/order/checkout', 'CheckoutPage'],
     ['/order/status/s1', 'OrderStatusPage'],
     ['/order/confirmation/o1', 'OrderConfirmationPage'],
+    ['/my-products', 'MyProductsPage'],
     ['/debug', 'DebugConsolePage'],
 ]
 

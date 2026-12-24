@@ -39,6 +39,7 @@ describe('Sidebar', () => {
         expect(screen.getByRole('link', { name: 'Parties' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Customers' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Debug Console' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'My products' })).toHaveAttribute('href', '/my-products');
         expect(screen.getByRole('status')).toHaveTextContent('API online');
     });
 

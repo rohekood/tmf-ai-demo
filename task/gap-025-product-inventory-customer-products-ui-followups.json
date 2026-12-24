@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-customer-products-ui review",
+  "description": "Non-blocking findings from the review of gap-025-product-inventory-customer-products-ui (PR #667, https://github.com/rohekood/tmf-ai-demo/pull/667).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/demo-ui/ui",
+  "depends_on": [
+    "gap-025-product-inventory-customer-products-ui"
+  ],
+  "checklist": [
+    {
+      "step": "Hide the 'My products' sidebar item (or probe once) when the BFF route is off (404), so users in clusters without product-inventory are not offered a dead page; services/demo-ui/ui/src/components/ is a shared area",
+      "done": false
+    },
+    {
+      "step": "product-inventory list answers X-Result-Count with the page size (rest_handler.go list), not the total; decide whether to return the real total (then the UI can show 'N in total' and an exact last page) or rename/document the header",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

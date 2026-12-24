@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, X, BookOpen, Package, ShoppingCart, FolderTree, ShoppingBag, MapPin } from 'lucide-react';
+import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, X, BookOpen, Package, ShoppingCart, FolderTree, ShoppingBag, MapPin, PackageCheck } from 'lucide-react';
 import { LoginButton } from '../auth/LoginButton';
 import { LogoutButton } from '../auth/LogoutButton';
 import { useAuth } from '../../auth/context';
@@ -148,6 +148,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
                         title={collapsed ? "Check Availability" : undefined}
                     />
                     {isAuthenticated && (
+                        <>
                         <NavItem
                             onNavigate={onClose}
                             to="/order/cart"
@@ -156,6 +157,14 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
                             title={collapsed ? "Shopping Cart" : undefined}
                             badge={!collapsed && <CartBadge />}
                         />
+                        <NavItem
+                            onNavigate={onClose}
+                            to="/my-products"
+                            icon={<PackageCheck size={20} />}
+                            label={collapsed ? "" : "My products"}
+                            title={collapsed ? "My products" : undefined}
+                        />
+                        </>
                     )}
                 </div>
 
