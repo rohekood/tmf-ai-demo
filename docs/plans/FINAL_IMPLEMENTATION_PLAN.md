@@ -63,7 +63,7 @@ This document is the **Canonical Roadmap** for the implementation. It incorporat
 *   [ ] **Optimistic Locking**: Enforce `version` check on price updates.
 
 ### 3.2 Pricing Service (`services/pricing`)
-**Status: partly built (owner decision Q2, 2026-12-21)**: task `gap-023-pricing-service` built the service (replicas, tier discounts, versioned `cmd.cart.price.update`, cart consumer with stale protection); `gap-023-pricing-cart-reactive` added the cart's `CART_PRICING_SOURCE` switch (Pricing is the source in compose; `inline` stays the default in code and the chart until Pricing is deployed in the cluster, then `gap-023-pricing-cart-inline-removal` removes the inline path), `gap-023-tax-calculation` adds tax and `gap-023-tier-discounts-to-pricing` removes the discounts from qualification. Campaigns are not built.
+**Status: partly built (owner decision Q2, 2026-12-21)**: task `gap-023-pricing-service` built the service (replicas, tier discounts, versioned `cmd.cart.price.update`, cart consumer with stale protection); `gap-023-pricing-cart-reactive` added the cart's `CART_PRICING_SOURCE` switch (Pricing is the source in compose; `inline` stays the default in code and the chart until Pricing is deployed in the cluster, then `gap-023-pricing-cart-inline-removal` removes the inline path), `gap-023-tax-calculation` built VAT (one `PRICING_VAT_RATE`, exclusive, default 0 = no tax) and `gap-023-tier-discounts-to-pricing` removes the discounts from qualification. Campaigns are not built.
 
 **Architecture Update**: Pure EDA (No RPC). Pricing maintains a local replica of price data.
 *   [ ] **Persistence**: Postgres table `price_lookup` (id, amount, currency, valid_for).
