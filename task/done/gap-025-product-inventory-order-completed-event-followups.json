@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "BFF module tests pass at 100% coverage, vet, gofmt, golangci-lint clean. Failing-first confirmed: with the guard reverted, 3 tests fail (TestCheckout_CartWithoutTheCheckingOutCustomerIsRefused, TestOrderHandler_Checkout, TestCheckoutCreditPrecheck_FactLookupFailuresStopTheCheckout). demo-ui CheckoutPage always sends customerId (refuses to submit without it), so enabling the 400 with the pre-check off does not break the app. Token-derived customer (real ownership) and non-UUID cartId 504 tracked in gap-025-product-inventory-order-completed-event-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:31:34Z",
+    "verdict": "merge",
+    "notes": "Re-ran BFF module tests with coverage (all packages 100%, total 100%), go vet, golangci-lint (0 issues), gofmt; board validator clean (506 files). Read the BFF diff (order_handlers.go, credit_precheck.go): customerId 400 now unconditional, cart read once and shared with precheck, 422 CART_HAS_NO_CUSTOMER / CART_OF_OTHER_CUSTOMER. demo-ui CheckoutPage always sends customerId (no precheck conditional; guards when absent); ran CheckoutPage.test.tsx via the main checkout's node_modules (28 passed). Reviewer PR comment present; follow-up task for token-derived customer and non-UUID cartId 504 exists. Branch is 2 behind origin/main but merges cleanly (merge-tree); CI Analyze checks still pending at check time."
   }
 }
