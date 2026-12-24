@@ -43,7 +43,11 @@
       "done": false
     },
     {
-      "step": "Before cutover, address gap-023-pricing-service-followups items 1 and 3 for the replicas this slice relies on: order-safe (last-write-wins) price and customer-tier replicas, and deleted or price-less catalog events no longer leaving a stale price_lookup row (decide and test, or record the decision)",
+      "step": "Before cutover, address gap-023-pricing-service-followups items 1 and 3 (item 1, the cart's order-safe product_prices replica, was dropped there as superseded: removing product_prices, the catalog consumer and sync_catalog.go in this task closes it, nothing to make order-safe) for the replicas this slice relies on: order-safe (last-write-wins) price and customer-tier replicas, and deleted or price-less catalog events no longer leaving a stale price_lookup row (decide and test, or record the decision)",
+      "done": false
+    },
+    {
+      "step": "The e2e tests Test18 and Test19 (tests/e2e/e2e_test.go, Pricing section) publish evt.cart.session.updated for carts that do not exist in the cart service, so each cmd.cart.price.update Pricing provokes is dead-lettered (ErrCartNotFound) in the cart's DLQ. Once the cart records customerId, make both tests use real carts created through the cart service (cmd.cart.item.add with the customer) and assert no price.update reply is dead-lettered during the run",
       "done": false
     }
   ],

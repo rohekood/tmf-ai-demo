@@ -99,8 +99,6 @@ func (uc *UpdateProductOfferingUseCase) Execute(ctx context.Context, input ports
 		}
 	}
 
-	offering.LastUpdate = time.Now().UTC()
-
 	// Attachments are validated only when the request replaces them, and then only the new or
 	// changed ones: an attachment stored before url validation existed must not block an
 	// unrelated update (e.g. a rename) or a request that echoes it back unchanged.
@@ -114,6 +112,9 @@ func (uc *UpdateProductOfferingUseCase) Execute(ctx context.Context, input ports
 	}
 
 	if err := uc.tm.Run(ctx, func(ctx context.Context) error {
+		// Stamped inside the transaction, like a delete's deletedAt, so lastUpdate is never
+		// older than a delete that committed while this update was being prepared.
+		offering.LastUpdate = time.Now().UTC()
 		if err := uc.repo.Update(ctx, offering); err != nil {
 			return err
 		}
