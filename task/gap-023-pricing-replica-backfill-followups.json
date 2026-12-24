@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T13:46:15Z",
@@ -45,5 +45,11 @@
       "decision": "Item 4 verified by unit tests in customer-management and product-catalog-management plus a runbook note, not an end-to-end test.",
       "rationale": "Both services publish unconditionally after a successful update (no change detection); the tests pin that so a future optimisation cannot silently break the backfill. Rejected: cross-service integration test (needs the full stack, adds little over the unit pins)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-replica-backfill-followups",
+    "pr_number": 632,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/632",
+    "pushed_at": "2026-12-24T13:46:51Z"
+  }
 }
