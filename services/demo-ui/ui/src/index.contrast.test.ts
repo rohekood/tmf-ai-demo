@@ -327,6 +327,7 @@ describe('no text colour that fails contrast', () => {
         'design-system/components/common/Toast.css|.toast--info .toast-icon': 'var(--surface-2)',
         // The dev-login dialog card is white (--on-solid); the error line is a child.
         'auth/LocalAuthProvider.css|.dev-login__error': '#ffffff',
+        'auth/LocalAuthProvider.css|.dev-login__title': '#ffffff',
     };
     // Rules without a background of their own whose text ALSO sits on --surface-2 / --surface-3 (a hovered or
     // selected row, a raised panel, a table header over a card), on top of the base surfaces. Listed one by one so

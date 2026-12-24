@@ -24,11 +24,11 @@
 }
 
 .feed-item:hover {
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--white-a02);
 }
 
 .feed-item.selected {
-    background: rgba(99, 102, 241, 0.1);
+    background: var(--primary-a10);
     border-left: 3px solid var(--color-primary);
 }
 

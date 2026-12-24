@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-019-css-tokens-and-inline-styles review",
   "description": "Non-blocking findings from the review of PR 606 (https://github.com/rohekood/tmf-ai-demo/pull/606), parent task ui-019-css-tokens-and-inline-styles.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/**/*.css, services/demo-ui/ui/src/features/**/*.tsx (inline styles), services/demo-ui/ui/src/components/**/*.css",
   "depends_on": [
@@ -10,11 +10,38 @@
   "checklist": [
     {
       "step": "Extend scripts/check-hardcoded-colours.mjs to also flag rgb()/rgba()/hsl()/hsla() literals outside index.css (many rgba(...) remain, e.g. CategoryPicker.css, SpecificationListPage.css) and tokenise them, or document why alpha literals are allowed",
-      "done": false
+      "done": true
     },
     {
       "step": "Cover the dev-login dialog (LocalAuthProvider.css) with a smoke scenario or Storybook story so its white card, ink text and error colour are screenshotted",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T00:40:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Alpha tints are tokens named --<base>-a<NN> (NN = two-digit opacity percent, base = the token the rgb triple equals, or white/black), defined together in an 'Alpha tints' block of :root in index.css: --white-a02/a03/a05/a06/a10, --black-a06/a10/a20/a30/a50/a60, --primary-a05/a10/a20/a40, --primary-text-a10/a20, --success-a10/a40/a50, --danger-icon-a10/a20, --caution-a10, --info-a40, --bg-app-2-a80. All 69 rgba() literals in 20 non-index css files (backgrounds, borders, box-shadows, gradient stops) became var(--token); documented in README 'Colour tokens'.",
+      "rationale": "Rejected: one token per use (--sidebar-hover-bg), which would multiply tokens for identical values; and the existing --primary-soft style names, which hide the alpha and clash with differing alphas of the same colour. Existing index.css-internal rgba literals are allowed and left alone."
+    },
+    {
+      "timestamp": "2026-12-24T00:40:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard extended: scripts/check-hardcoded-colours.mjs findHex became findColours (hex plus rgb/rgba/hsl/hsla calls, any case or syntax, including inside shadows, gradients, var() fallbacks and template strings; comments ignored; names such as x-rgb( are not flagged). Unit tests cover each form, line numbers, no false positives on var(--primary-a10), a scanTree rgba case, and an end-to-end test that plants an rgba probe file in the real src and expects exit 1.",
+      "rationale": "Detection tests assert exact hits so they fail if the regex breaks (a no-op detector would make the expected arrays differ). Rejected stylelint (new dependency), as in the parent task."
+    },
+    {
+      "timestamp": "2026-12-24T00:40:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Computed values proven unchanged with a postcss compare (scratch css019b/cmp.mjs, adapted from the #606 reviewer's): resolves var() on both sides, normalises rgba, compares per at-rule/selector/property against the merge-base: 1816 declarations same, 0 different; the only added declaration is the deliberate fix below. Sanity-checked: changing --primary-a10 to 0.11 makes it report DIFFs.",
+      "rationale": "Contrast test unchanged in thresholds; it already resolves tokens that are rgba()."
+    },
+    {
+      "timestamp": "2026-12-24T00:40:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Dev-login dialog covered by src/auth/LocalAuthProvider.stories.tsx (DevLoginDialog, DevLoginIssuerError), run by test:stories with computed-colour assertions (card #fff, ink text, heading ink, error rgb(176,0,32)). Looking at the render showed a real bug: the 'Dev login' h2 inherited the theme's near-white h2 colour on the white card and was practically invisible. Fixed with `.dev-login__title { color: var(--ink) }` and a BACKGROUND_OF entry in index.contrast.test.ts so the contrast test measures it on white.",
+      "rationale": "A Storybook story rather than a smoke scenario: the dialog only exists with the dev auth provider, which the Auth0-stub smoke does not mount. This is the single intentional visual change in the PR."
     }
   ]
 }

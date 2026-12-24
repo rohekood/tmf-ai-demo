@@ -55,7 +55,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 0.75rem;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--black-a20);
     border-radius: 8px;
 }
 
@@ -90,16 +90,16 @@
 }
 
 .consent-status--given {
-    background: rgba(16, 185, 129, 0.1);
+    background: var(--success-a10);
     color: var(--success);
 }
 
 .consent-status--revoked {
-    background: rgba(239, 68, 68, 0.1);
+    background: var(--danger-icon-a10);
     color: var(--danger-text);
 }
 
 .consent-status--pending {
-    background: rgba(234, 179, 8, 0.1);
+    background: var(--caution-a10);
     color: var(--caution);
 }

@@ -35,7 +35,7 @@ Run from `services/demo-ui/ui`:
 | `yarn test` | Vitest unit tests (watch mode; `yarn test --run` for one pass) |
 | `yarn test:shuffle` | One pass with test order shuffled (`vitest run --sequence.shuffle`) to catch order dependence; it prints the seed, so replay a failing order with `yarn test:shuffle --sequence.seed=<seed>` |
 | `yarn lint` | ESLint |
-| `yarn lint:classes` | Fail on inert utility classes (`scripts/check-dead-classes.mjs`) and on hard-coded hex colours outside `src/index.css` (`scripts/check-hardcoded-colours.mjs`): use a `var(--token)`, adding one to index.css if none fits |
+| `yarn lint:classes` | Fail on inert utility classes (`scripts/check-dead-classes.mjs`) and on hard-coded colour literals (hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`) outside `src/index.css` (`scripts/check-hardcoded-colours.mjs`): use a `var(--token)`, adding one to index.css if none fits (see Colour tokens) |
 | `yarn smoke` | Browser smoke (see below) |
 | `yarn storybook` | Storybook on port 6006 |
 | `yarn build-storybook` | Static Storybook build into `storybook-static/` |
@@ -78,6 +78,14 @@ string, anchored by file depth (a file D folders below `design-system/` is check
 D + 1 leading `../` before `api`, `auth`, `features`, `hooks`, `config`, `router` or
 `components/auth`), and does not cover files nested more than 4 folders deep or path re-entry. If
 the design system needs app data, pass it in as props.
+
+## Colour tokens
+
+Every colour is a custom property in `src/index.css`; other stylesheets and components only use `var(--token)`.
+A translucent tint of a token is its own token named `--<base>-a<NN>`: `<base>` is the token the colour comes from
+(`white` and `black` for plain white and black) and `<NN>` is the opacity as a two-digit percentage, so
+`--primary-a10` is `--primary` (`#6366f1`) at 10% and `--white-a05` is white at 5%. The alpha tokens are defined
+together in the `Alpha tints` block of `:root`; add a new one there rather than writing an `rgba()` elsewhere.
 
 ## Smoke test
 
