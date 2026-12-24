@@ -30,5 +30,11 @@
       "rationale": "Tidy only added missing requires (testify, testcontainers, postgres/rabbitmq modules, objx and indirects) and go.sum lines, all at versions already used by other workspace modules (testcontainers v0.45.0, testify v1.12.1). Nothing to bump or pin."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/fix-quote-product-inventory-go-mod-tidy",
+    "pr_number": 676,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/676",
+    "pushed_at": "2026-12-24T20:00:04Z"
+  }
 }
