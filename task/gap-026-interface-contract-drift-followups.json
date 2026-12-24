@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-026-interface-contract-drift review",
   "description": "Non-blocking findings from the review of PR #607 (task gap-026-interface-contract-drift).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "depends_on": [
@@ -10,23 +10,56 @@
   "checklist": [
     {
       "step": "Strengthen the contract checks: validate the element shape of inventory.json cmd.inventory.resource.reserve items (currently only 'is an array'), give mock-inventory's capacity test type checks (it compares key sets only), and cover evt.order.saga.status.changed, evt.inventory.resource.reserved and released replies",
-      "done": false
+      "done": true
     },
     {
       "step": "Add an import guard (like pkg/rabbitmq/import_guard_test.go for pkg/porttest) so no non-test file imports services/pocv/internal/contract; once PR #597 (pkg/ work) lands, consider moving Validate to pkg so qualification's mock-inventory test can share it instead of its ad hoc check",
-      "done": false
+      "done": true
     },
     {
       "step": "shopping-cart AddItem (manage_items.go) adds an item at unit price 0 when no price has been synced for the offering (only a WARN). An unpriced or not-yet-synced offering therefore yields a silent 0 cart, which the e2e happy path hit. Reject or defer the add (retryable error) instead of pricing it at 0, distinguishing it from a genuinely free (price 0) offering",
-      "done": false
+      "done": true
     },
     {
       "step": "pocv: for a cart snapshot with no totalPriceAmount (absent/null) fail the PAYMENT step itself (compensate) instead of sending a command it knows is invalid and only logging a WARN",
-      "done": false
+      "done": true
     },
     {
       "step": "tests/e2e Test1: replace the fixed 500ms sleep after publishing evt.catalog.offering.created with a wait for the cart price row (or retry), to avoid a flaky happy path",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T02:35:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Contract strengthening: Validate checks the element shape of arrays (inventory.json reserve items now lists every CartItem field and the price object), a contract key written 'name?' is optional, an 'object' leaf accepts a JSON object or null (a nil productConfig map marshals to null). evt.order.saga.status.changed is documented in a new docs/interfaces/saga.json (orderId optional) and every status event through each transition is validated against it. pocv's reserved/released consumers are tested with payloads built from the contract fields. shopping-cart gets a test that CartItem's JSON keys equal the contract's item keys. mock-inventory's capacity test now checks each field is an integer JSON number per the contract type.",
+      "rationale": "Rejected: a separate optional-fields section (more doc surface than a suffix); rejecting null for productConfig (the real cart emits null for an item with no config, so the contract would be false). The new saga.json is a new file because order-management.json and billing.json describe providers, not pocv's own event."
+    },
+    {
+      "timestamp": "2026-12-24T02:35:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Import guard: services/pocv/internal/contract/import_guard_test.go walks the repository and fails if a non-test file imports tmf/services/pocv/internal/contract, modelled on pkg/rabbitmq's guard (non-vacuity check, self-test of the scan). Moving Validate to pkg/ so qualification's mock-inventory test can share it is DEFERRED, not done.",
+      "rationale": "PR #597 is open on pkg/ (a shared area); a move would conflict with it. qualification keeps its small ad hoc check (now typed). Revisit once #597 lands."
+    },
+    {
+      "timestamp": "2026-12-24T02:35:46Z",
+      "recorded_by": "task-worker",
+      "decision": "shopping-cart AddItem with no qualification session: an offering with no synced price row returns ports.ErrPriceNotSynced (wrapped, deliberately NOT rabbitmq.Permanent) and saves nothing; a synced price of 0 is a free offering and is added at 0; a price lookup error now also fails the add (it used to be a WARN followed by a 0 price). The command is fire-and-forget, so the consumer's bounded retry (3 retries, 0.5s doubling) gives the evt.catalog.offering.created sync time, then the message is dead-lettered. Callers: the BFF already answers 202 before the cart acts and the UI polls the cart, so nothing crashes and the user sees the item absent, never a free item: no BFF or UI change. The e2e Test17 added without syncing a price and is fixed to announce the offering and wait for the row; Test3/Test8 already announce the offering and are covered by the retry; Test4-7 use qualification sessions. No demo seed adds cart items.",
+      "rationale": "Rejected: a permanent (dead-letter at once) error, because the price usually just has not arrived yet; rejected a synchronous reply, because cmd.cart.item.add has no reply path and the BFF contract is 202 (changing it would touch the BFF and UI)."
+    },
+    {
+      "timestamp": "2026-12-24T02:35:46Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv: in handleInventoryReserved a totalPriceAmount that is absent, null, not a number or negative fails the PAYMENT step itself: the saga stays at PAYMENT, becomes COMPENSATING and queues cmd.inventory.resource.release (reason PaymentDeclined) plus the status event; no authorize command is sent; an ERROR is logged. 0 is still sent. This shares compensate() with handlePaymentDeclined.",
+      "rationale": "Negative and non-numeric totals are included because the parent task's rule is that only a non-negative number is valid, and the provider would only decline them. Rejected a new release reason (PaymentFailed): it would change the inventory contract for no consumer benefit; PaymentDeclined already means the payment step failed. Existing tests whose carts had no total now carry totalPriceAmount; the shared saga-status-completed.json fixture (also asserted by the BFF and UI) is left untouched, the pocv test restores its payload before comparing."
+    },
+    {
+      "timestamp": "2026-12-24T02:35:46Z",
+      "recorded_by": "task-worker",
+      "decision": "e2e Test1 now waits for the cart's product_prices row with a bounded Eventually (30s, 100ms) through a new awaitCartPrice helper instead of a fixed 500ms sleep.",
+      "rationale": "A bounded in-test retry is deterministic enough and needs no service change. A revert proof is not possible for this item (it removes a race rather than adding an assertion)."
     }
   ]
 }
