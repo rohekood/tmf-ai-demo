@@ -123,4 +123,25 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 			t.Errorf("want WARN for the defaulted currency and the missing amount, got %v", logs())
 		}
 	})
+
+	t.Run("negative amount is logged, a free cart is not", func(t *testing.T) {
+		for payload, wantWarn := range map[string]bool{
+			`{"totalPriceAmount":-1,"totalPriceCurrency":"EUR"}`: true,
+			`{"totalPriceAmount":0,"totalPriceCurrency":"EUR"}`:  false,
+		} {
+			logs := captureLogs(t)
+			repo := &mockSagaRepository{get: inStep(domain.StepInventory, payload), update: capture}
+			if err := NewSagaUseCase(repo, repo, nil).HandleInventoryReserved(ctx, "saga-1"); err != nil {
+				t.Fatal(err)
+			}
+			var amountWarn bool
+			for _, rec := range logs() {
+				msg, _ := rec["msg"].(string)
+				amountWarn = amountWarn || (rec["level"] == "WARN" && strings.Contains(msg, "totalPriceAmount"))
+			}
+			if amountWarn != wantWarn {
+				t.Errorf("payload %s: amount WARN = %v, want %v (%v)", payload, amountWarn, wantWarn, logs())
+			}
+		}
+	})
 }

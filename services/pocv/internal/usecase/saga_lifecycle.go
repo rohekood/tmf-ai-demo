@@ -243,9 +243,10 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 		currency = defaultCurrency
 		slog.WarnContext(ctx, "Cart has no totalPriceCurrency; defaulting the payment currency", "sagaId", saga.ID, "currency", defaultCurrency)
 	}
-	if amt, _ := cart["totalPriceAmount"].(float64); amt <= 0 {
-		// Sent as is: the provider declines a missing or non-positive amount (InvalidAmount).
-		slog.WarnContext(ctx, "Cart has no positive totalPriceAmount; the payment will be declined", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
+	if amt, ok := cart["totalPriceAmount"].(float64); !ok || amt < 0 {
+		// Sent as is: the provider declines a missing or negative amount (InvalidAmount); zero is a
+		// legal free cart.
+		slog.WarnContext(ctx, "Cart has no valid totalPriceAmount; the payment will be declined", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
 	}
 	cmdPayload := map[string]any{
 		"sagaId":             saga.ID,

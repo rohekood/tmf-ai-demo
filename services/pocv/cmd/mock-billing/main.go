@@ -161,23 +161,24 @@ func (l *ledger) void(sagaID string) string {
 
 // amount is the {value,currency} object of docs/interfaces/billing.json. A bare JSON number (the
 // shape pocv sent before the contract was honoured, possibly still in an outbox row or queue) is
-// accepted as a value without a currency.
+// accepted as a value without a currency. Value is a pointer so a missing amount (null or absent)
+// is told apart from a legal zero (a free cart).
 type amount struct {
-	Value    float64 `json:"value"`
-	Currency string  `json:"currency"`
+	Value    *float64 `json:"value"`
+	Currency string   `json:"currency"`
 }
 
 func (a *amount) UnmarshalJSON(b []byte) error {
 	var v float64
 	if err := json.Unmarshal(b, &v); err == nil {
-		*a = amount{Value: v}
+		*a = amount{Value: &v}
 		return nil
 	}
 	type plain amount
 	return json.Unmarshal(b, (*plain)(a))
 }
 
-// paymentHandler decides the payment outcome: a missing or non-positive amount (InvalidAmount)
+// paymentHandler decides the payment outcome: a missing (null or absent) or negative amount (InvalidAmount)
 // and amounts above declineThreshold are declined, everything else is authorized (and recorded in the ledger).
 func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger, l *ledger) rabbitmq.ConsumerHandler {
 	return func(ctx context.Context, payload []byte) error {
@@ -195,11 +196,12 @@ func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger, l *ledger
 		topic := rabbitmq.EvtPaymentTransactionAuthorized
 		reply := map[string]string{"sagaId": cmd.SagaID}
 		switch {
-		case cmd.Amount.Value <= 0:
-			// A missing (null, absent) or non-positive amount is never authorised silently.
+		case cmd.Amount.Value == nil || *cmd.Amount.Value < 0:
+			// A missing (null, absent) or negative amount is never authorised silently. Zero is
+			// legal: a free offering gives a free cart.
 			topic = rabbitmq.EvtPaymentTransactionDeclined
 			reply["reason"] = "InvalidAmount"
-		case cmd.Amount.Value > declineThreshold:
+		case *cmd.Amount.Value > declineThreshold:
 			topic = rabbitmq.EvtPaymentTransactionDeclined
 			reply["reason"] = "AmountAboveThreshold"
 		default:

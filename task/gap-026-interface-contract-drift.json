@@ -69,6 +69,12 @@
       "recorded_by": "task-worker",
       "decision": "Contract test: new test-only helper package services/pocv/internal/contract (Load/Validate: equal key sets at every level, leaf types from the contract's type words) used by (a) usecase/contract_test.go, which drives StartSaga, HandleInventoryReserved, HandlePaymentDeclined and the void builder and validates each emitted command against billing.json / inventory.json, and (b) mock-billing's TestRepliesMatchBillingContract for its replies. qualification's mock-inventory gets its own small test reading inventory.json (a different module cannot import pocv's internal package).",
       "rationale": "No pkg/ edit (shared area). Chosen over shared payload structs in pkg for that reason; JSON-schema-style fixtures straight from the documented contracts keep docs and code from drifting again. Each new test was shown to fail with its fix reverted: authorize (missing description, missing paymentMethodToken, undocumented token), mock-inventory (reply map[free:100] lacks total/used/reserved), mock-billing (authorized reply missing transactionId)."
+    },
+    {
+      "timestamp": "2026-12-24T01:14:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Free cart behaviour: mock-billing authorises an amount of 0 (a free offering is legal in the catalog, so a cart can total 0); a missing, null or negative amount is declined with InvalidAmount. amount.Value is a *float64 so absent/null is told apart from 0. pocv warns only for a missing or negative totalPriceAmount.",
+      "rationale": "Rejected keeping the decline of 0 (introduced by the pr-decision change): it would fail the checkout of every legitimately free cart. Rejected a presence flag: a pointer is simpler and handles both the object and bare-number shapes."
     }
   ],
   "git": {

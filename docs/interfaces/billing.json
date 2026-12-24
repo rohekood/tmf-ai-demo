@@ -19,7 +19,7 @@
     }
   },
   "evt.payment.transaction.declined": {
-    "description": "Event emitted when payment fails. mock-billing declines with reason AmountAboveThreshold (value above 1000) or InvalidAmount (the amount value is missing, null or not positive: such a payment is never authorised). pocv sends value null when the cart snapshot has no totalPriceAmount and logs a WARN.",
+    "description": "Event emitted when payment fails. mock-billing declines with reason AmountAboveThreshold (value above 1000) or InvalidAmount (the amount value is missing, null or negative: such a payment is never authorised; zero is a legal free cart and is authorised). pocv sends value null when the cart snapshot has no totalPriceAmount and logs a WARN.",
     "payload": {
       "sagaId": "uuid",
       "reason": "string"

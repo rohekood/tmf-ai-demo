@@ -145,7 +145,7 @@ func swapConstructors(t *testing.T, c *fakeConsumer, cErr error, p *fakePublishe
 }
 
 func TestPaymentHandler_AuthorizesAtOrBelowThreshold(t *testing.T) {
-	for _, amount := range []string{`0.01`, `999.99`, `1000`} {
+	for _, amount := range []string{`0`, `0.01`, `999.99`, `1000`} {
 		pub := &fakePublisher{}
 		logger, _ := newLogger()
 		h := paymentHandler(pub, logger, newLedger())
@@ -701,9 +701,10 @@ func TestRepliesMatchBillingContract(t *testing.T) {
 	}
 }
 
-// A missing, null, zero or negative amount must be declined with a reason, never authorised.
-func TestPaymentHandler_DeclinesMissingOrNonPositiveAmount(t *testing.T) {
-	for _, amount := range []string{`{"value":null,"currency":"EUR"}`, `{"currency":"EUR"}`, `{"value":0,"currency":"EUR"}`, `{"value":-5,"currency":"EUR"}`, `0`, `null`} {
+// A missing, null or negative amount must be declined with a reason, never authorised (zero is a
+// legal free cart and is authorised, see TestPaymentHandler_AuthorizesAtOrBelowThreshold).
+func TestPaymentHandler_DeclinesMissingOrNegativeAmount(t *testing.T) {
+	for _, amount := range []string{`{"value":null,"currency":"EUR"}`, `{"currency":"EUR"}`, `{"value":-5,"currency":"EUR"}`, `-5`, `null`} {
 		pub := &fakePublisher{}
 		logger, _ := newLogger()
 		l := newLedger()
