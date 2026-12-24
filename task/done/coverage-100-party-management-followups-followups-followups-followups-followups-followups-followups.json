@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from review of PR #443 (task coverage-100-party-management-followups-followups-followups-followups-followups-followups).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestRPCClient_ConcurrentP95 at 5x still cannot catch partial serialisation of the publish path (only a near-global mutex, ~9x). Consider a deterministic check (e.g. count of in-flight publishes observed concurrently) instead of a timing ratio",
+      "done": true
+    },
+    {
+      "step": "TestSupervise_AbandonedRedialsDoNotLeakGoroutines uses a fixed +3 slack over NumGoroutine; if other tests in the package ever run with t.Parallel it could be perturbed. Keep it non-parallel or switch to goleak.IgnoreCurrent if goleak becomes a direct dependency",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T10:04:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Added TestRPCClient_RequestsAreNotSerialised, a barrier test, instead of an in-flight publish counter hook. The echo responder holds requests until 10 are outstanding, then answers all; the test asserts all 10 complete and the responder saw 10 in flight.",
+      "rationale": "rpcMu already serialises the publish call itself by design, so a publish-level in-flight counter would be 1 by construction and needs a production hook. Counting outstanding round-trips at the responder needs no production change. Rejected: keeping the 5x timing ratio as the verdict (misses partial serialisation). The p95 test stays as a coarse latency guard. Mutations (global mutex, half the requests under a mutex, semaphore of 5 around RequestWithHeaders) each fail the new test, with rpc.go restored by git checkout."
+    },
+    {
+      "timestamp": "2026-12-24T10:04:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept TestSupervise_AbandonedRedialsDoNotLeakGoroutines non-parallel, documented why in its comment, and added TestPackageHasNoParallelTests (AST scan forbidding Parallel calls in the package's test files) as the guard. No new dependency.",
+      "rationale": "goleak is not a direct dependency of any module, and adding one needs its own decision. Rejected: goleak.IgnoreCurrent (new dependency), widening the fixed slack (hides leaks)."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 628,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/628",
+    "pushed_at": "2026-12-24T10:05:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T13:33:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/628",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg/rabbitmq tests pass with -race at 100.0% coverage; vet, golangci-lint, gofmt clean. Test-only change, no smoke surface. Both decisions recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T13:36:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran pkg/rabbitmq tests with -race: pass, 100.0% coverage (rabbitmq, rabbittest, topologytest); go vet, gofmt, golangci-lint clean. Ran the new barrier test and the no-parallel guard alone: pass. Skimmed full diff (test-only, no smoke surface). Non-blocking findings have follow-up task; decisions recorded."
+  }
+}

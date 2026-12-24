@@ -379,6 +379,10 @@ func TestSupervise_InstallRefusesAfterClose(t *testing.T) {
 // behind for the abandoned redial ends once redial returns. The injected redial is bounded (the
 // test releases it after Close), as a production redial must be: amqp.Dial ends at its dial
 // timeout, and an unbounded redial would hold the helper, and its connection, forever.
+//
+// This test must stay non-parallel, and so must the rest of the package: it compares
+// process-wide runtime.NumGoroutine counts, so a t.Parallel test running alongside would add
+// and remove goroutines and perturb the baseline. TestPackageHasNoParallelTests enforces that.
 func TestSupervise_AbandonedRedialsDoNotLeakGoroutines(t *testing.T) {
 	const cycles = 20
 	cycle := func() {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -649,7 +650,9 @@ func percentile(durations []time.Duration, q float64) time.Duration {
 // measurement is repeated up to maxAttempts times and the test passes as soon as one attempt is
 // within the bound. A serialising lock exceeds it on every attempt (a global mutex around the
 // round-trip gave about 9x against the 5x bound), so it still fails; load noise has to strike
-// all attempts to fail the test.
+// all attempts to fail the test. This is a coarse latency-regression guard only; whether the
+// round-trip is serialised at all (including partially) is decided deterministically by
+// TestRPCClient_RequestsAreNotSerialised.
 func TestRPCClient_ConcurrentP95(t *testing.T) {
 	const (
 		warmupN     = 100
@@ -715,6 +718,68 @@ func TestRPCClient_ConcurrentP95(t *testing.T) {
 	}
 	assert.LessOrEqual(t, tailConc, time.Duration(factor)*tailSeq,
 		"p95 concurrent latency exceeded %dx the sequential baseline in all %d attempts", factor, maxAttempts)
+}
+
+// TestRPCClient_RequestsAreNotSerialised is the deterministic counterpart of the timing check
+// in TestRPCClient_ConcurrentP95. The responder holds every request it receives until all
+// `concurrency` of them are in flight at once, then answers them together. Requests can only
+// all be in flight if nothing in the client serialises the round-trip, whole or in part: a
+// global mutex, a semaphore narrower than `concurrency`, or a lock taken by only some requests
+// leaves fewer than `concurrency` arrivals at the responder, the barrier never opens and the
+// requests time out. No timing ratio is involved, so load on the host cannot flip the verdict.
+func TestRPCClient_RequestsAreNotSerialised(t *testing.T) {
+	const concurrency = 10
+
+	client, err := rabbitmq.NewRPCClient(amqpURL)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	conn, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	msgs, err := ch.Consume(q.Name, "", true, false, false, false, nil)
+	require.NoError(t, err)
+
+	var maxInFlight atomic.Int32
+	go func() {
+		var held []amqp.Delivery
+		for d := range msgs {
+			held = append(held, d)
+			if n := int32(len(held)); n > maxInFlight.Load() {
+				maxInFlight.Store(n)
+			}
+			if len(held) < concurrency {
+				continue
+			}
+			for _, h := range held {
+				_ = ch.PublishWithContext(context.Background(), "", h.ReplyTo, false, false,
+					amqp.Publishing{ContentType: "application/json", CorrelationId: h.CorrelationId, Body: h.Body})
+			}
+			held = nil
+		}
+	}()
+
+	var wg sync.WaitGroup
+	errs := make([]error, concurrency)
+	for w := 0; w < concurrency; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, errs[w] = client.Request(ctx, q.Name, map[string]int{"worker": w})
+		}()
+	}
+	wg.Wait()
+
+	for w, err := range errs {
+		assert.NoError(t, err, "request %d did not complete: the round-trip is serialised", w)
+	}
+	assert.EqualValues(t, concurrency, maxInFlight.Load(), "all requests must be in flight together")
 }
 
 // BenchmarkRPCClient_Sequential measures single-goroutine RPC round-trip throughput.
