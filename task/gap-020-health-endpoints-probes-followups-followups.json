@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T20:19:58Z",
@@ -47,5 +47,11 @@
       "decision": "The charts probes.enabled default item moved to follow-up gap-020-health-endpoints-probes-followups-followups-followups.",
       "rationale": "It depends on the tmf-gitops enable task, which lives on the tmf-gitops board; depends_on cannot reference another repository's board, and no raising task exists on this board, so the follow-up is gated in its description instead."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-020-health-endpoints-probes-followups-followups",
+    "pr_number": 680,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
+    "pushed_at": "2026-12-24T20:35:16Z"
+  }
 }
