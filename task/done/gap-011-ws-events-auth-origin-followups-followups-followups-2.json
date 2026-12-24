@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from the 2026-12-24 revalidation of gap-011-ws-events-auth-origin-followups-followups",
   "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-011-ws-events-auth-origin-followups-followups decided to drop correlation-id routing from the BFF events hub entirely (event injection risk), and the code holds it (services/demo-ui/bff/internal/events/hub.go:150-151: 'The correlation id is deliberately NOT a routing id'). docs/ARCHITECTURE.md line 81 (WebSocket authentication bullet, last edited by #425) still says events are routed by X-User-ID 'and, for events whose X-Correlation-ID equals the sub, by correlation id', which documents the removed behaviour. Docs only.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docs/ARCHITECTURE.md",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-011-ws-events-auth-origin-followups-followups-followups-2",
     "pr_number": 623,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/623",
     "pushed_at": "2026-12-24T08:45:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T08:45:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/623",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Line 81 verified against hub.go routingIDs/HandleEvent. Non-blocking: docs/plans/01_foundation_setup.md:41 still describes correlation-id routing (tracked in followups)."
   }
 }

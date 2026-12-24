@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups-followups-2 review",
+  "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups-followups-2 (PR 623, https://github.com/rohekood/tmf-ai-demo/pull/623).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "docs/plans",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin-followups-followups-followups-2"
+  ],
+  "checklist": [
+    {
+      "step": "docs/plans/01_foundation_setup.md:41 says the events consumer routes to the WS connection by correlation ID; correlation-id routing was removed from services/demo-ui/bff/internal/events/hub.go (event injection risk). Update or annotate the line to say routing is by user id only",
+      "done": false
+    }
+  ]
+}
