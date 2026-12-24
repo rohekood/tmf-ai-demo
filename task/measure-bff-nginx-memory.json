@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T17:17:36Z",
@@ -25,5 +25,11 @@
       "decision": "Measured bff and demo-ui nginx memory with a compose stack (rabbitmq, credit-check, bff, demo-ui, dev token-issuer; project memsmoke, containers capped with mem_limit) and a Go load generator container on the compose network: staged 10..3000 websocket clients to /ws/events through nginx (500 users, own dev-issuer token each), 200 events/s of ~1 KB via catalog_events, 30 HTTP workers (static, /readyz, /api). Peaks (docker stats every 2 s): bff 27/61/108/158 MiB at 100/500/1000/2000 sockets; nginx 28/46/72/80 MiB (26/40/66/89/112 in a second run at 100/500/1000/2000/3000). bff 256Mi kept (2.4x at 1000 sockets). demo-ui nginx limit raised 128Mi -> 256Mi (only 1.8x at 1000 sockets; OOM-killed at 4000 sockets with 128Mi; no OOM up to 3000 at 256Mi). Design point 1000 sockets per replica. Details in docs/KUBERNETES.md section 4.",
       "rationale": "Rejected keeping 128Mi for nginx: under 2x headroom at the chosen 1000-socket design point and its base grows with node CPU count (worker_processes auto). Rejected also pinning worker_processes in nginx.conf or raising bff: out of scope and bff already has 2.4x. The umbrella tmf-platform has no resources pass-through values (subchart defaults apply), so nothing changes there. The load generator lives outside the repo (.smoke, untracked) to avoid new gated Go code; the method is documented instead."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/measure-bff-nginx-memory",
+    "pr_number": 659,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/659",
+    "pushed_at": "2026-12-24T17:17:59Z"
+  }
 }
