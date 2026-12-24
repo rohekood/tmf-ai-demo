@@ -1396,6 +1396,8 @@ const scenarios = [
             const alert = page.locator('.alert-danger');
             await expectAlertDanger(alert, problems, 'sign-in failure alert-danger', shot, 'alert-danger-sign-in-failure');
             if (!(await alert.textContent())?.includes('Could not start sign in')) problems.push(`sign-in failure alert text: ${await alert.textContent()}`);
+            const describedBy = await page.getByRole('button', { name: 'Sign in' }).getAttribute('aria-describedby');
+            if (!describedBy || (await alert.getAttribute('id')) !== describedBy) problems.push(`Sign in button is not aria-describedby the failure alert (aria-describedby=${describedBy})`);
             if (login.authorize.length) problems.push('a failed sign-in still navigated to /authorize');
         },
     },
