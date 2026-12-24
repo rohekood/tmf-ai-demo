@@ -54,8 +54,9 @@ func (u *orderUseCase) CancelOrder(ctx context.Context, cmd domain.CancelCommand
 	if _, err := uuid.Parse(lookup); err != nil {
 		lookup = uuid.Nil.String()
 	}
-	return u.repo.CancelOrder(ctx, lookup, func(result string) domain.OutboxEvent {
-		return cancelledEvent(cmd, result, u.now())
+	now := u.now()
+	return u.repo.CancelOrder(ctx, lookup, now, func(result string) domain.OutboxEvent {
+		return cancelledEvent(cmd, result, now)
 	})
 }
 

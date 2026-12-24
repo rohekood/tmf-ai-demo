@@ -306,14 +306,15 @@ func TestCancelOrder_CancelsOnceThenAnswersAlreadyCancelled(t *testing.T) {
 	require.NoError(t, err)
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1")
 
-	require.NoError(t, repo.CancelOrder(ctx, order.ID, cancelEvent(order.SagaID, order.ID)))
+	require.NoError(t, repo.CancelOrder(ctx, order.ID, t0.Add(time.Hour), cancelEvent(order.SagaID, order.ID)))
 	got, err := repo.GetOrder(ctx, order.ID)
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateCancelled, got.State)
 	var firstUpdate time.Time
 	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&firstUpdate).Error)
+	assert.True(t, firstUpdate.Equal(t0.Add(time.Hour)), "updated_at is the time the caller passed, not the wall clock")
 
-	require.NoError(t, repo.CancelOrder(ctx, order.ID, cancelEvent(order.SagaID, order.ID)))
+	require.NoError(t, repo.CancelOrder(ctx, order.ID, t0.Add(2*time.Hour), cancelEvent(order.SagaID, order.ID)))
 
 	assert.Equal(t, []string{"cancelled", "already_cancelled"}, answers(t, db, order.SagaID))
 	var secondUpdate time.Time
@@ -329,7 +330,7 @@ func TestCancelOrder_AnUnknownOrderIsAnsweredNotFoundAndNotRemembered(t *testing
 	repo := repository.NewRepository(db)
 	sagaID, orderID := uuid.NewString(), uuid.NewString()
 
-	require.NoError(t, repo.CancelOrder(context.Background(), orderID, cancelEvent(sagaID, orderID)))
+	require.NoError(t, repo.CancelOrder(context.Background(), orderID, t0, cancelEvent(sagaID, orderID)))
 
 	assert.Equal(t, []string{"not_found"}, answers(t, db, sagaID))
 	var orders int64
@@ -359,7 +360,7 @@ func TestCancelOrder_FailureLeavesNothingBehind(t *testing.T) {
 			}
 			failWhen(t, db, tc.kind, tc.needle)
 
-			err := repo.CancelOrder(context.Background(), orderID, cancelEvent(order.SagaID, orderID))
+			err := repo.CancelOrder(context.Background(), orderID, t0, cancelEvent(order.SagaID, orderID))
 
 			require.ErrorIs(t, err, errInjected)
 			assert.Contains(t, err.Error(), "db cancel order failed")
@@ -376,4 +377,18 @@ func TestCancelOrder_FailureLeavesNothingBehind(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPendingReplyLookup_UsesThePartialIndex(t *testing.T) {
+	db := setupDB(t)
+	var plan []string
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		// Force the planner off a seq scan: the table is empty, so only the index's existence and
+		// applicability to the lookup predicate are under test.
+		if err := tx.Exec("SET LOCAL enable_seqscan = off").Error; err != nil {
+			return err
+		}
+		return tx.Raw(`EXPLAIN SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&plan).Error
+	}))
+	assert.Contains(t, strings.Join(plan, "\n"), "idx_outbox_pending_saga")
 }

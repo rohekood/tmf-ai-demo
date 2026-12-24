@@ -66,6 +66,13 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 		// be published anyway, which bounds outbox growth under redelivery storms. Once it is
 		// published (a claimed row stays PENDING until the relay commits), a redelivery queues a new
 		// reply, so a reply lost downstream is still repeated.
+		//
+		// Window: the relay publishes before it commits PUBLISHED, so a redelivery that reads the row
+		// as PENDING in between is skipped although the broker already holds the reply. Nothing is
+		// lost: the broker confirmed that reply, and if the relay's commit fails the row stays PENDING
+		// and is published again. Only a reply lost after the broker took it waits for the next
+		// redelivery, exactly as if no redelivery had happened in that instant.
+		// idx_outbox_pending_saga serves this lookup.
 		var waiting int64
 		if err := tx.Model(&OutboxTable{}).
 			Where("topic = ? AND status = ? AND payload->>'sagaId' = ?", evt.Topic, domain.OutboxStatusPending, stored.SagaID).
@@ -86,12 +93,12 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 	return toDomain(stored), nil
 }
 
-func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, answer func(result string) domain.OutboxEvent) error {
+func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(result string) domain.OutboxEvent) error {
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
 		// One conditional UPDATE decides the outcome atomically, so two concurrent cancels of one
 		// order cannot both answer "cancelled".
 		upd := tx.Model(&OrderTable{}).Where("id = ? AND state <> ?", orderID, domain.StateCancelled).
-			Updates(map[string]any{"state": domain.StateCancelled, "updated_at": time.Now().UTC()})
+			Updates(map[string]any{"state": domain.StateCancelled, "updated_at": at.UTC()})
 		if upd.Error != nil {
 			return upd.Error
 		}

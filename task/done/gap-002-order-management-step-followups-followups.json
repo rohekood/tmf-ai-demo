@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-002-order-management-step-followups review",
+  "description": "Non-blocking findings from the review of gap-002-order-management-step-followups (PR #641, https://github.com/rohekood/tmf-ai-demo/pull/641).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-step-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Duplicate-skip has a narrow window: a redelivery that reads the reply as PENDING while the relay has already sent it to the broker but not yet committed PUBLISHED is skipped, so a reply lost right after that publish is not repeated until the next redelivery; document it or accept explicitly",
+      "done": true
+    },
+    {
+      "step": "CancelOrder in the repository still stamps updated_at with time.Now() while the use case clock drives the event time; consider passing the clock so both agree in tests",
+      "done": true
+    },
+    {
+      "step": "The pending-reply lookup filters on payload->>'sagaId' with topic and status; check an index (or partial index on PENDING) so the count stays cheap with a large outbox",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:14:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (duplicate-skip window) closed with a code comment only, no new machinery.",
+      "rationale": "Verified against outbox_worker.go: the relay publishes (broker confirm) then marks PUBLISHED in the same transaction as the claim. A redelivery in between reads PENDING (MVCC; the relay's row lock does not block the plain count) and skips. Nothing is lost: the broker already accepted that reply, and if the relay commit fails the row stays PENDING and is published again. The only residual is a reply lost after the broker took it, which waits for the next redelivery as if none had arrived at that instant. Rejected: locking/claiming rows in the lookup (blocks consumers behind the relay for no gain) and always inserting (reintroduces unbounded outbox growth under redelivery storms)."
+    },
+    {
+      "timestamp": "2026-12-24T15:14:55Z",
+      "recorded_by": "task-worker",
+      "decision": "CancelOrder port takes the cancel time (at time.Time) as a parameter; the use case reads its clock once and uses it for both updated_at and the event.",
+      "rationale": "Keeps the repository free of a clock and makes both agree in tests. Rejected: injecting a clock into the repository (a second clock to wire and keep in sync)."
+    },
+    {
+      "timestamp": "2026-12-24T15:14:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Added migration 000003 with partial index idx_outbox_pending_saga ON outbox_events (topic, (payload->>'sagaId')) WHERE status='PENDING'.",
+      "rationale": "Cheap and sound: the partial index only holds unpublished rows, so it stays tiny however large the PUBLISHED history grows; the existing idx_outbox_status is low-selectivity and does not serve the sagaId expression. A test asserts the planner uses it. Rejected: a full expression index (indexes every published row for no benefit) and a GIN index on payload (larger, unneeded for equality on one key)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-step-followups-followups",
+    "pr_number": 643,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/643",
+    "pushed_at": "2026-12-24T15:15:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:16:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/643",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Index predicate matches query; EXPLAIN test uses SET LOCAL enable_seqscan=off (deterministic, 5 runs green); all CancelOrder callers updated; window comment accurate vs outbox_worker.go; 100% coverage, vet/lint/gofmt clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:20:19Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Re-ran order-management tests with -race and coverage: all packages 100%; index EXPLAIN test -count=3 green; vet, gofmt, golangci-lint clean; tests/e2e green; migration 000003 applied on 000001-2, rolled back (index gone) and reapplied on a fresh postgres:16; branch 0 behind main, merge-tree clean. Window comment matches relay behaviour; all CancelOrder callers updated."
+  }
+}
