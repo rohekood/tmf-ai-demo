@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from gap-008-catalog-cart-offering-payload review",
+  "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload (PR #258, https://github.com/rohekood/tmf-ai-demo/pull/258).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/shopping-cart, services/product-catalog-management",
+  "depends_on": [
+    "gap-008-catalog-cart-offering-payload"
+  ],
+  "checklist": [
+    {
+      "step": "Interim price rule vs Pricing service: the cart picks one price (recurring, else one_time, ignoring usage) from the catalog event into product_prices (rabbitmq_handler.go HandleCatalogEvent). That is a pricing decision inside the cart and drops the one_time fee when a recurring price exists (fixture 99 install fee lost). When gap-023-pricing-service lands (docs/design/03: cart does not price, evt.pricing.calculated), remove the cart's catalog price sync/product_prices read-model and the selection rule, or move it into services/pricing; mark the rule as interim in gap-023-pricing-service. [Resolved by delegation: Pricing owns the rule (services/pricing handler unitPriceTypes, gap-023-pricing-service, closed); removing the cart's copy is the open task gap-023-pricing-cart-inline-removal.]",
+      "done": true
+    },
+    {
+      "step": "No test covers a mixed-currency or multiple recurring prices case (first recurring wins silently); decide and pin the behaviour, ideally when Pricing owns it. [Pinned in services/pricing handler test TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies.]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T13:39:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is not implemented here: the remaining work (delete the cart's catalog price sync, product_prices, selection rule) is exactly gap-023-pricing-cart-inline-removal, so this task links to it. Pricing already owns the selection rule, so the interim marking is moot.",
+      "rationale": "Duplicating the removal would conflict with that task (blocked on a tmf-gitops deployment). Rejected: marking the cart rule interim in code, since the whole path is deleted by that task."
+    },
+    {
+      "timestamp": "2026-12-24T13:39:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is pinned in Pricing, not the cart: first recurring price wins regardless of currency, one_time and later recurring prices are ignored, no summing or conversion. Test-only change in services/pricing/internal/adapter/handler/rabbitmq_handler_test.go.",
+      "rationale": "Pricing owns the rule; the cart copy is being deleted. Rejected: rejecting mixed-currency offerings (a product call, and the catalog does not produce them today); pinning in the cart (dead code soon). The dropped one_time install fee is known and stays until a Pricing task models multiple charges. PR #630 does not touch this file."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload-followups",
+    "pr_number": 631,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/631",
+    "pushed_at": "2026-12-24T13:39:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T13:41:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/631",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only PR (services/pricing handler test). Pricing tests 100% coverage, vet/gofmt clean; no visible surface so no smoke. Item 1 by delegation accepted: gap-023-pricing-cart-inline-removal covers deleting sync_catalog.go, the catalog consumer, q.cart.catalog.sync and the product_prices table (which removes the cart selection rule); Pricing already owns the rule so 'mark interim' is moot. Item 2 pinning matches services/pricing/docs/ARCHITECTURE.md (recurring else one_time). The dropped one_time install fee was not tracked anywhere real; tracked now in gap-008-catalog-cart-offering-payload-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T13:43:09Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/pricing tests (all packages 100%, cmd/server with TESTCONTAINERS_HOST_OVERRIDE), vet, gofmt; ran the pinned test alone. Skimmed diff: one test-only addition plus task files. Confirmed gap-023-pricing-cart-inline-removal (open) checklist covers removing sync_catalog.go, catalog consumer, q.cart.catalog.sync and product_prices; follow-up task for the dropped one_time fee exists. No smoke needed (no visible surface)."
+  }
+}
