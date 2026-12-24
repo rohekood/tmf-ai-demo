@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-020-health-endpoints-probes-followups",
   "description": "Items deferred from task gap-020-health-endpoints-probes-followups: they need pkg/ (in use by another PR) or the tmf-gitops enable task.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
   "depends_on": [
@@ -62,8 +62,11 @@
   "review": {
     "reviewed_at": "2026-12-24T21:52:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Rework round 1 verified. One NotifyClose watcher per connection (guarded by the watched set, buffered channel drained by the loop, closed by amqp091 on any close including Close() and when already closed). Leak mutation (drop forgetConsumers in the watcher) fails TestConsumerRegistryReleasesEntryWhenConnectionCloses. go test -race -cover pkg and all services 100%, gofmt, vet, golangci-lint, check-modules-standalone pass. product-inventory/agreement keep evt.order.management.completed and use pkg/health. Non-blocking: narrow registration race tracked in the followups task. Branch is behind main by #683; merge-tree is conflict free."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "pkg/rabbitmq/progress.go:29-36 vs 26-43: after the watcher runs forgetConsumers (line 32) and before delete(watched) (line 34), trackConsumer on the same closed connection sees watched[conn] set (line 26), skips the watcher and adds an entry (line 43) that nothing ever removes. This is a leak in code introduced by this PR; the fix is small, so it belongs in this PR: do forgetConsumers and delete(watched) under one lock acquisition (a later trackConsumer then re-arms a watcher, since amqp091 NotifyClose on a closed connection returns a closed channel, and the entry is forgotten again), add a deterministic test, and remove the corresponding checklist item from the gap-020-...-followups-followups-followups task (leave only the charts item). Also rebase onto main (#683, #684, #685, possibly #686); order-decomposition (#685) has its own copied health adapter tracked by its own follow-up, no action here."
+    ],
+    "notes": "Rework round 1 verified. One NotifyClose watcher per connection (guarded by the watched set, buffered channel drained by the loop, closed by amqp091 on any close including Close() and when already closed). Leak mutation (drop forgetConsumers in the watcher) fails TestConsumerRegistryReleasesEntryWhenConnectionCloses. go test -race -cover pkg and all services 100%, gofmt, vet, golangci-lint, check-modules-standalone pass. product-inventory/agreement keep evt.order.management.completed and use pkg/health. Non-blocking: narrow registration race tracked in the followups task. Branch is behind main by #683; merge-tree is conflict free. PR-decision override (rework round 2): reviewer left the registration race as a follow-up; the orchestrator and pr-decision judge it belongs in this PR."
+  },
+  "stage": "needs_work"
 }
