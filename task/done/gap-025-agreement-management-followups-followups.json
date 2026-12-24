@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-agreement-management-followups review",
   "description": "Non-blocking findings from the review of PR #682 (https://github.com/rohekood/tmf-ai-demo/pull/682), task gap-025-agreement-management-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/agreement",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:42:15Z",
@@ -55,16 +54,10 @@
     "pushed_at": "2026-12-24T21:42:28Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T21:44:02Z",
+    "reviewed_at": "2026-12-24T21:50:56Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/686",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "go-format check fails: the new \"bytes\" import is out of order (must precede \"context\"); run gofmt -w",
-        "file": "services/agreement/internal/adapter/handler/handlers_test.go",
-        "line": 5
-      }
-    ],
-    "notes": "Tests 100% coverage, vet and lint clean, WARN logs ids only, decisions coherent. Only the gofmt failure blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 3c8e1445: gofmt clean on both modules; agreement and product-inventory 100% coverage in every package; vet and golangci-lint clean; product-inventory cmd/server/main.go untouched; merges cleanly, 0 commits behind main. WARN is logged only after the use case returns nil, with ids only. An idempotent redelivery (duplicate event, use case returns nil) warns again; acceptable, nothing to track."
   }
 }
