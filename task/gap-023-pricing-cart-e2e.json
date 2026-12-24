@@ -32,5 +32,11 @@
       "rationale": "A second cart instance would compete with the first for the same durable queues (q.cart.commands), so half the commands would reach the wrong mode. Switching the whole suite would break tests that rely on inline pricing (Test1 and the saga tests read product_prices, no customer). A per-cart dead-letter watch is not fooled by other tests' dead letters, which a queue-depth delta of q.cart.commands.dlq would be. Tests run sequentially, so the restart is safe."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-pricing-cart-e2e",
+    "pr_number": 629,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/629",
+    "pushed_at": "2026-12-24T10:13:01Z"
+  }
 }
