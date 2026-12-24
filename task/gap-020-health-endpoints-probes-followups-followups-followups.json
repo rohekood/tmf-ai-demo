@@ -11,6 +11,10 @@
     {
       "step": "Charts default probes.enabled=false; customer-management and party-management charts have unconditional probes. Once the tmf-gitops enable task (tmf-gitops board) has rolled the images and enabled them, decide whether to flip the default to true (or drop the flag) so all charts are consistent",
       "done": false
+    },
+    {
+      "step": "pkg/rabbitmq/progress.go trackConsumer: close the tiny window where the watcher goroutine has run forgetConsumers but not yet delete(watched,conn): a consumer registering in that window on the closed connection re-adds an entry nothing removes. Do forget and delete(watched) under one lock acquisition, and add a test",
+      "done": false
     }
   ]
 }
