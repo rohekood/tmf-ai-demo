@@ -42,5 +42,11 @@
       "rationale": "Cheap and sound: the partial index only holds unpublished rows, so it stays tiny however large the PUBLISHED history grows; the existing idx_outbox_status is low-selectivity and does not serve the sagaId expression. A test asserts the planner uses it. Rejected: a full expression index (indexes every published row for no benefit) and a GIN index on payload (larger, unneeded for equality on one key)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-002-order-management-step-followups-followups",
+    "pr_number": 643,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/643",
+    "pushed_at": "2026-12-24T15:15:09Z"
+  }
 }
