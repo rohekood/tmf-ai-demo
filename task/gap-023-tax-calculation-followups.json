@@ -21,5 +21,11 @@
       "decision": "Did not build per-region/per-category VAT rates; filed gap-023-vat-rate-overrides, which carries the build items and an owner question about the rate source (recommendation: a config map in Pricing behind a RateResolver port).",
       "rationale": "The item itself is conditional on an owner decision on who owns the rate table. Facts recorded: the catalog already publishes categoryIds in its offering events (ProductOffering.CategoryIDs, json categoryIds); Pricing's catalogOfferingEvent does not decode them and price_lookup does not store them, so only Pricing needs to change to replicate them. Rejected: building option (a) speculatively, since it would pre-empt the owner's choice between a Pricing config, a catalog tax category and an external tax service."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-tax-calculation-followups",
+    "pr_number": 657,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/657",
+    "pushed_at": "2026-12-24T16:55:46Z"
+  }
 }
