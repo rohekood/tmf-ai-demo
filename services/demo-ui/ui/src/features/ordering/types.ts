@@ -91,25 +91,24 @@ export interface Cart {
     taxRate?: number;
 }
 
-/** The cart service's reply (also tolerates the older flat shape: numeric item price, totalPrice, currency). */
+/**
+ * The cart service's reply (services/shopping-cart/internal/core/domain/cart.go). The cart's own
+ * totalPrice is never set by the service (always 0), so it is not read: totalPriceAmount is the total.
+ */
 export interface CartWire {
     id: string;
     status?: string;
-    totalPrice?: number;
     totalPriceAmount?: number;
     totalNetAmount?: number;
     totalTaxAmount?: number;
     taxRate?: number;
     totalPriceCurrency?: string;
-    currency?: string;
     items?: Array<{
         id: string;
         offeringId: string;
         quantity: number;
         name?: string;
-        currency?: string;
-        unitAmount?: number;
-        price?: number | { amount?: number; currency?: string };
+        price?: { amount?: number; currency?: string };
     }>;
 }
 

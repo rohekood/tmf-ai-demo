@@ -80,11 +80,11 @@ const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep
 
 // path (no query) -> JSON body
 const cartItems = (unit1, unit2) => [
-    { id: 'ci-1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, unitAmount: unit1, currency: 'EUR', price: { amount: unit1, currency: 'EUR' } },
-    { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, unitAmount: unit2, currency: 'EUR', price: { amount: unit2, currency: 'EUR' } },
+    { id: 'ci-1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, price: { amount: unit1, currency: 'EUR' } },
+    { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: { amount: unit2, currency: 'EUR' } },
 ];
 const cartReply = (id, status, totals) => ({
-    id, status, totalPrice: 0, totalPriceCurrency: 'EUR', ...totals,
+    id, status, totalPriceCurrency: 'EUR', ...totals,
     items: status === 'Pricing' ? cartItems(0, 0) : cartItems(49.95, 29.95),
 });
 const pricingTotals = { totalPriceAmount: 0, totalNetAmount: 0, totalTaxAmount: 0, taxRate: 0 };
@@ -966,6 +966,7 @@ const scenarios = [
         sequence: { '/api/cart/cart-p': [cartReply('cart-p', 'Pricing', pricingTotals), cartReply('cart-p', 'Pricing', pricingTotals), cartReply('cart-p', 'Active', pricedTotals)] },
         async check(page, problems, requests, shot) {
             if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isDisabled())) problems.push('checkout is enabled while the cart is Pricing');
+            if ((await page.getByRole('button', { name: 'Proceed to Checkout' }).getAttribute('aria-describedby')) !== 'cart-pricing-notice') problems.push('Proceed to Checkout is not linked to the pricing notice');
             if (await page.getByText('Total', { exact: true }).count()) problems.push('a total is shown while the cart is Pricing');
             if ((await page.locator('main').textContent() ?? '').includes('€0.00')) problems.push('a zero amount is shown while the cart is Pricing');
             await shot('cart-pricing-wait');
@@ -978,10 +979,30 @@ const scenarios = [
         },
     },
     {
+        // Pricing never answers: the poll gives up after CART_PRICING_TIMEOUT_MS (30s), the notice says it is
+        // taking longer than expected and offers Retry, which polls again. Real time: the smoke waits it out.
+        name: 'cart-pricing-timeout', path: '/order/cart', expect: 'Pricing your cart', storage: { cartId: 'cart-t' },
+        routes: { '/api/cart/cart-t': cartReply('cart-t', 'Pricing', pricingTotals) },
+        async check(page, problems, requests, shot) {
+            await page.getByText('taking longer than expected').waitFor({ timeout: 45_000 });
+            const retry = page.getByRole('button', { name: 'Retry' });
+            if (!(await retry.isVisible())) problems.push('no Retry after the Pricing poll timed out');
+            if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isDisabled())) problems.push('checkout is enabled after the Pricing timeout');
+            const before = requests.filter((r) => r.includes('/api/cart/cart-t')).length;
+            await page.waitForTimeout(3 * 2000 + 500);
+            if (requests.filter((r) => r.includes('/api/cart/cart-t')).length !== before) problems.push('the cart is still polled after the Pricing timeout');
+            await shot('cart-pricing-timeout');
+            await retry.click();
+            await page.waitForTimeout(500);
+            if (requests.filter((r) => r.includes('/api/cart/cart-t')).length <= before) problems.push('Retry did not refetch the cart');
+        },
+    },
+    {
         name: 'checkout-pricing', path: '/order/checkout', expect: 'Pricing your cart', storage: { cartId: 'cart-p' },
         routes: { '/api/cart/cart-p': cartReply('cart-p', 'Pricing', pricingTotals) },
         async check(page, problems, requests, shot) {
             if (!(await page.getByRole('button', { name: 'Place Order' }).isDisabled())) problems.push('Place Order is enabled while the cart is Pricing');
+            if ((await page.getByRole('button', { name: 'Place Order' }).getAttribute('aria-describedby')) !== 'cart-pricing-notice') problems.push('Place Order is not linked to the pricing notice');
             await shot('checkout-pricing-wait');
         },
     },

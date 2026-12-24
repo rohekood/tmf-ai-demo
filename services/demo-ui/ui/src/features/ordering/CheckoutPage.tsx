@@ -8,7 +8,7 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
-import { PricingNotice, TaxBreakdown } from './cartTotals';
+import { PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { isPricing } from './cartState';
 import { useQualifiedSummary } from './useQualifiedSummary';
 import { formatMoney } from '../../lib/format';
@@ -23,7 +23,7 @@ export default function CheckoutPage() {
     // Same source as CartPage/CartBadge: the cart the user filled on the qualify page.
     const cartId = useCartId();
 
-    const { data: cart, isLoading } = useCart(cartId);
+    const { data: cart, isLoading, pricingTimedOut, retryPricing } = useCart(cartId);
     const { mutate: submitCheckout, isPending } = useCheckout();
     // The provisioning gate guarantees a real customer before checkout is reached.
     const { customerId } = useProvisioning();
@@ -144,7 +144,7 @@ export default function CheckoutPage() {
                         </div>
                     ))}
                     {pricing ? (
-                        <PricingNotice />
+                        <PricingNotice timedOut={pricingTimedOut} onRetry={retryPricing} />
                     ) : (
                         <>
                             <TaxBreakdown cart={cart} />
@@ -160,6 +160,7 @@ export default function CheckoutPage() {
                         type="submit"
                         form="checkout-form"
                         disabled={isPending || pricing || !cart?.items.length}
+                        aria-describedby={pricing ? PRICING_NOTICE_ID : undefined}
                         className="btn--place-order"
                     >
                         {isPending ? 'Processing…' : 'Place Order'}

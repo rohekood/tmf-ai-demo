@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import type {
@@ -31,25 +32,25 @@ const finite = (n: unknown): number | undefined => (typeof n === 'number' && Num
  * rate stays undefined (inline pricing may send zeros or nothing): the screens decide what to show.
  */
 export const normalizeCart = (raw: CartWire): Cart => {
-    const currency = raw.totalPriceCurrency ?? raw.currency ?? '';
+    const currency = raw.totalPriceCurrency ?? '';
     return {
         id: raw.id,
         status: raw.status ?? 'Active',
         currency,
-        totalPrice: finite(raw.totalPriceAmount) ?? finite(raw.totalPrice) ?? 0,
+        totalPrice: finite(raw.totalPriceAmount) ?? 0,
         netAmount: finite(raw.totalNetAmount),
         taxAmount: finite(raw.totalTaxAmount),
         taxRate: finite(raw.taxRate),
         items: (raw.items ?? []).map((item) => {
-            const price = item.price;
-            const priced = typeof price === 'object' && price !== null ? price : undefined;
+            // The reply always carries items[].price as {amount, currency}; a bare item is shown as 0.
+            const priced = item.price;
             return {
                 id: item.id,
                 offeringId: item.offeringId,
                 quantity: item.quantity,
                 name: item.name,
-                price: finite(priced?.amount) ?? finite(price) ?? finite(item.unitAmount) ?? 0,
-                currency: priced?.currency ?? item.currency ?? currency,
+                price: finite(priced?.amount) ?? 0,
+                currency: priced?.currency ?? currency,
             };
         }),
     };
@@ -90,13 +91,35 @@ export const useCheckQualification = () => {
 // `export const CART_PRICING_POLL_INTERVAL_MS = <number>;` form.
 export const CART_PRICING_POLL_INTERVAL_MS = 2000;
 
+// How long a cart may stay in Pricing before the poll stops and the screens offer a Retry (the
+// Pricing service is probably down). A fetch error also stops the poll: the page shows the error.
+export const CART_PRICING_TIMEOUT_MS = 30_000;
+
 export const useCart = (cartId?: string) => {
-    return useQuery({
+    const [gaveUp, setGaveUp] = useState(false);
+    const query = useQuery({
         queryKey: ['cart', cartId],
         queryFn: () => getCart(cartId!),
         enabled: !!cartId,
-        refetchInterval: (query) => (query.state.data?.status === 'Pricing' ? CART_PRICING_POLL_INTERVAL_MS : false),
+        refetchInterval: (q) =>
+            q.state.data?.status === 'Pricing' && !q.state.error && !gaveUp ? CART_PRICING_POLL_INTERVAL_MS : false,
     });
+    const pricing = query.data?.status === 'Pricing';
+    useEffect(() => {
+        if (!pricing) {
+            setGaveUp(false);
+            return;
+        }
+        if (gaveUp) return;
+        const timer = setTimeout(() => setGaveUp(true), CART_PRICING_TIMEOUT_MS);
+        return () => clearTimeout(timer);
+    }, [pricing, gaveUp]);
+    const { refetch } = query;
+    const retryPricing = useCallback(() => {
+        setGaveUp(false);
+        void refetch();
+    }, [refetch]);
+    return { ...query, pricingTimedOut: pricing && gaveUp, retryPricing };
 };
 
 export const useAddCartItem = () => {

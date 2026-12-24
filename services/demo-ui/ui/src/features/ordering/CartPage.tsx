@@ -13,7 +13,7 @@ import { saveErrorMessage } from '../../lib/saveError';
 import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
-import { PricingNotice, TaxBreakdown } from './cartTotals';
+import { PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { isPricing } from './cartState';
 
 const CART_GONE_MESSAGE =
@@ -28,7 +28,7 @@ export default function CartPage() {
     const cartId = useCartId();
     const { showToast } = useNotification();
 
-    const { data: cart, isLoading, error, refetch } = useCart(cartId);
+    const { data: cart, isLoading, error, refetch, pricingTimedOut, retryPricing } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
 
     const handleRemove = (id: string, itemId: string) => {
@@ -117,7 +117,7 @@ export default function CartPage() {
                     <div className="card-footer row-between row-wrap">
                         <div>
                             {pricing ? (
-                                <PricingNotice />
+                                <PricingNotice timedOut={pricingTimedOut} onRetry={retryPricing} />
                             ) : (
                                 <>
                                     <TaxBreakdown cart={cart} />
@@ -128,7 +128,7 @@ export default function CartPage() {
                                 </>
                             )}
                         </div>
-                        <Button variant="primary" size="lg" disabled={pricing} onClick={() => navigate('/order/checkout')}>
+                        <Button variant="primary" size="lg" disabled={pricing} aria-describedby={pricing ? PRICING_NOTICE_ID : undefined} onClick={() => navigate('/order/checkout')}>
                             Proceed to Checkout
                         </Button>
                     </div>

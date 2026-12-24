@@ -13,7 +13,7 @@ const storyCart = (status: string, totals: Record<string, number>, unit = 79.9) 
     status,
     totalPriceCurrency: 'EUR',
     ...totals,
-    items: [{ id: 'i1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, unitAmount: unit, currency: 'EUR', price: { amount: unit, currency: 'EUR' } }],
+    items: [{ id: 'i1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, price: { amount: unit, currency: 'EUR' } }],
 });
 
 const fixtures: Record<string, unknown> = {
