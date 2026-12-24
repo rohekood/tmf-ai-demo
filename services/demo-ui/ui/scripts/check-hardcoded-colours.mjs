@@ -53,11 +53,16 @@ export function scanTree(root, allowlist = ALLOWLIST) {
     return violations;
 }
 
-const violations = scanTree(SRC);
-if (violations.length > 0) {
-    console.error('✖ Hard-coded hex colours outside src/index.css:\n');
-    console.error(violations.join('\n'));
-    console.error(`\n${violations.length} violation(s). Use a design token from src/index.css (add one there if none fits).`);
-    process.exit(1);
+export function main() {
+    const violations = scanTree(SRC);
+    if (violations.length > 0) {
+        console.error('✖ Hard-coded hex colours outside src/index.css:\n');
+        console.error(violations.join('\n'));
+        console.error(`\n${violations.length} violation(s). Use a design token from src/index.css (add one there if none fits).`);
+        process.exit(1);
+    }
+    console.log('✓ No hard-coded hex colours outside index.css.');
 }
-console.log('✓ No hard-coded hex colours outside index.css.');
+
+// Run only when executed directly (not when imported by the unit test).
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

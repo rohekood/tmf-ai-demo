@@ -671,6 +671,15 @@ const scenarios = [
     { name: 'catalog-form-new', path: '/catalog/catalogs/new', expect: 'Lifecycle Status',
         async check(page, problems, requests, shot) {
             await checkFormFields(page, problems);
+            // Direct visit: .back-link--spaced (PageHeader.css) must apply (1rem bottom margin, inline-flex).
+            const back = await page.locator('a.back-link--spaced').evaluate((el) => {
+                const cs = globalThis.getComputedStyle(el);
+                return { margin: cs.marginBottom, display: cs.display, root: parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize) };
+            });
+            if (back.display !== 'inline-flex' || parseFloat(back.margin) !== back.root) {
+                problems.push(`back-link--spaced not applied on direct visit: margin-bottom ${back.margin}, display ${back.display}`);
+            }
+            console.log(`  back-link--spaced computed: margin-bottom ${back.margin}, display ${back.display}`);
             await checkInputFocus(page, problems, shot, 'catalog-form-new');
         } },
     { name: 'catalog-form-new-narrow', path: '/catalog/catalogs/new', expect: 'Lifecycle Status', viewport: { width: 390, height: 800 },
