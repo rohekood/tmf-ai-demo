@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from go-format-lint-baseline-followups review",
   "description": "Non-blocking findings from the review of go-format-lint-baseline-followups (PR #213, https://github.com/rohekood/tmf-ai-demo/pull/213).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M0",
   "area": "pkg/, services/, tests/e2e",
   "depends_on": [
@@ -83,7 +83,6 @@
       "rationale": "Orchestrator preference: fix small things in the same PR rather than add a follow-up level."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/go-format-lint-baseline-followups-followups",
     "pr_number": 663,
@@ -91,21 +90,10 @@
     "pushed_at": "2026-12-24T18:05:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T18:01:43Z",
+    "reviewed_at": "2026-12-24T18:03:24Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/663",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Real drift left untracked: the gitops Binding customer-commands-patch (cmd.customer.patch, tmf.customer -> customer.commands) is stale (this repo removed the binding in gap-031-dead-code-cleanup-general, which says a tmf-gitops task is needed), but tmf-gitops/task has no task for it and nothing on this board tracks it. Add a raise-gitops-customer-patch-binding-removal task (like the existing raise-gitops-* tasks) in this PR.",
-        "file": "task/go-format-lint-baseline-followups-followups.json",
-        "line": 46
-      },
-      {
-        "summary": "The 12 x-dead-letter-exchange differences are real drift with gitops the wrong side (code and definitions.json are pinned by topology tests; pkg/rabbitmq/consumer.go:260 declares the DLX argument), but the decision only says 'only reported here'. Link them to the tracking tasks: tmf-ai-demo gap-006-dlq-operability-and-topology (open, first checklist item creates the gitops task) and tmf-gitops task gap-006-dlq-queue-topology-gitops; record that in the decision (or add a checklist entry), so the report is not the only trace.",
-        "file": "task/go-format-lint-baseline-followups-followups.json",
-        "line": 46
-      }
-    ],
-    "notes": "Evidence for items 2-6 verified on main (file:line citations correct). Script shellcheck clean, fixture tests pass, exit codes 0/1/2 correct, run against tmf-gitops gives the 13 differences (all real, none script bugs). Blocking only because real drift is not tracked in this repo."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round-1 findings fixed: raise-gitops-customer-patch-binding-removal task added; 12 DLX queue differences linked to gap-006-dlq-operability-and-topology (new checklist item, names match script output) and tmf-gitops gap-006-dlq-queue-topology-gitops (exists). PyYAML exit 2 handled, fixture test passes (7 cases), shellcheck clean, script vs tmf-gitops gives the expected 13 differences. No visible surface. Non-blocking follow-ups tracked in go-format-lint-baseline-followups-followups-followups."
   }
 }
