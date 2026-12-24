@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, pocv): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, order-management, pocv): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -372,6 +372,29 @@ services:
       - "127.0.0.1:${SERVICE_CATALOG_PORT:-8083}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_catalog_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  order-management:
+    # TMF622 Order Management: consumes cmd.order.management.create (ex.domain.order ->
+    # q.order.management), stores the ProductOrder and replies evt.order.management.created
+    # {sagaId, orderId} through its transactional outbox, which completes the checkout saga.
+    # Read API: GET http://localhost:${ORDER_MANAGEMENT_PORT:-8084}/tmf-api/productOrderingManagement/v4/productOrder
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_order_management_db by hand on an existing one).
+    build:
+      context: .
+      dockerfile: services/order-management/Dockerfile
+    container_name: tmf-order-management
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ORDER_MANAGEMENT_PORT:-8084}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_order_management_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     depends_on:
       postgres:

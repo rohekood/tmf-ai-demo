@@ -1,0 +1,237 @@
+package repository_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/order-management/internal/adapter/repository"
+	"tmf/services/order-management/internal/core/domain"
+
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+// setupDB migrates the test database and returns a handle whose pool is closed with the test.
+func setupDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	dbURL := strings.TrimSpace(dbURL)
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", dbURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	_ = m.Up()
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db
+}
+
+var errInjected = errors.New("injected db failure")
+
+// failWhen registers a callback on db that fails every statement of the given kind that touches
+// needle. db comes from setupDB, so the callback only affects the calling test.
+func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
+	t.Helper()
+	fn := func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), needle) || tx.Statement.Table == needle {
+			_ = tx.AddError(errInjected)
+		}
+	}
+	var err error
+	switch kind {
+	case "create":
+		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+needle, fn)
+	case "query":
+		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
+	case "raw":
+		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
+	default:
+		t.Fatalf("unknown kind %q", kind)
+	}
+	require.NoError(t, err)
+}
+
+var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+func newOrder(sagaID string, at time.Time) domain.ProductOrder {
+	return domain.NewOrder(domain.CreateCommand{
+		SagaID: sagaID, CartID: "cart-1", CustomerID: "cust-1",
+		Cart: []byte(`{"sagaId":"` + sagaID + `","items":[{"offeringId":"o1","quantity":2}]}`),
+	}, at)
+}
+
+func eventFor(order domain.ProductOrder) domain.OutboxEvent {
+	payload, _ := json.Marshal(map[string]string{"sagaId": order.SagaID, "orderId": order.ID})
+	return domain.OutboxEvent{ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCreated, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: t0}
+}
+
+func TestCreateOrder_StoresTheOrderAndQueuesTheReplyInOneTransaction(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	ctx := context.WithValue(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1"), rabbitmq.ContextKeyCorrelationID, "corr-1")
+
+	got, err := repo.CreateOrder(ctx, order, eventFor)
+
+	require.NoError(t, err)
+	assert.Equal(t, order.ID, got.ID)
+	assert.Equal(t, order.SagaID, got.SagaID)
+	assert.Equal(t, "cart-1", got.CartID)
+	assert.Equal(t, "cust-1", got.CustomerID)
+	assert.Equal(t, domain.StateAcknowledged, got.State)
+	assert.JSONEq(t, string(order.Cart), string(got.Cart))
+
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("payload->>'sagaId' = ?", order.SagaID).Find(&rows).Error)
+	require.Len(t, rows, 1)
+	assert.Equal(t, rabbitmq.EvtOrderManagementCreated, rows[0].Topic)
+	assert.Equal(t, domain.OutboxStatusPending, rows[0].Status)
+	assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`"}`, string(rows[0].Payload))
+	assert.JSONEq(t, `{"user":"auth0|u1","X-User-ID":"auth0|u1","X-Correlation-ID":"corr-1"}`, string(rows[0].Headers))
+
+	var auditUser string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND new_data->>'id' = ?`, order.ID).Scan(&auditUser).Error)
+	assert.Equal(t, "auth0|u1", auditUser, "the order insert is audited as the commanding user")
+}
+
+func TestCreateOrder_ARedeliveryReturnsTheFirstOrderAndRepeatsTheReply(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	sagaID := uuid.NewString()
+	first, err := repo.CreateOrder(context.Background(), newOrder(sagaID, t0), eventFor)
+	require.NoError(t, err)
+
+	second, err := repo.CreateOrder(context.Background(), newOrder(sagaID, t0.Add(time.Hour)), eventFor)
+
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, second.ID, "one order per saga")
+	var orders, events int64
+	require.NoError(t, db.Model(&repository.OrderTable{}).Where("saga_id = ?", sagaID).Count(&orders).Error)
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("payload->>'sagaId' = ?", sagaID).Count(&events).Error)
+	assert.EqualValues(t, 1, orders)
+	assert.EqualValues(t, 2, events, "the reply is repeated, carrying the first order's id")
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("payload->>'sagaId' = ?", sagaID).Find(&rows).Error)
+	for _, r := range rows {
+		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+first.ID+`"}`, string(r.Payload))
+		assert.Nil(t, r.Headers, "a message without identity stores no headers")
+	}
+}
+
+func TestCreateOrder_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"user setting", "raw", "set_config"},
+		{"order insert", "create", "product_orders"},
+		{"order read back", "query", "product_orders"},
+		{"outbox insert", "create", "outbox_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			failWhen(t, db, tc.kind, tc.needle)
+			repo := repository.NewRepository(db)
+			sagaID := uuid.NewString()
+
+			_, err := repo.CreateOrder(context.Background(), newOrder(sagaID, t0), eventFor)
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db create order failed")
+			var orders, events int64
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			require.NoError(t, clean.Model(&repository.OrderTable{}).Where("saga_id = ?", sagaID).Count(&orders).Error)
+			require.NoError(t, clean.Model(&repository.OutboxTable{}).Where("payload->>'sagaId' = ?", sagaID).Count(&events).Error)
+			assert.Zero(t, orders)
+			assert.Zero(t, events)
+		})
+	}
+}
+
+func TestCreateOrder_UsesTheLegacyUserHeaderAndNoIdentityWhenAbsent(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUser, "legacy-user")
+	order := newOrder(uuid.NewString(), t0)
+
+	_, err := repo.CreateOrder(ctx, order, eventFor)
+
+	require.NoError(t, err)
+	var row repository.OutboxTable
+	require.NoError(t, db.First(&row, "payload->>'sagaId' = ?", order.SagaID).Error)
+	assert.JSONEq(t, `{"user":"legacy-user","X-User-ID":"legacy-user"}`, string(row.Headers))
+}
+
+func TestGetOrder(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+
+	got, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, order.ID, got.ID)
+	assert.True(t, t0.Equal(got.CreatedAt))
+
+	_, err = repo.GetOrder(context.Background(), uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	failWhen(t, db, "query", "product_orders")
+	_, err = repo.GetOrder(context.Background(), order.ID)
+	require.ErrorIs(t, err, errInjected)
+	assert.Contains(t, err.Error(), "db get order failed")
+}
+
+func TestListOrders_NewestFirstWithPaging(t *testing.T) {
+	db := setupDB(t)
+	require.NoError(t, db.Exec("DELETE FROM product_orders").Error)
+	repo := repository.NewRepository(db)
+	var ids []string
+	for i := range 3 {
+		o := newOrder(uuid.NewString(), t0.Add(time.Duration(i)*time.Minute))
+		_, err := repo.CreateOrder(context.Background(), o, eventFor)
+		require.NoError(t, err)
+		ids = append(ids, o.ID)
+	}
+
+	all, err := repo.ListOrders(context.Background(), 0, 10)
+	require.NoError(t, err)
+	require.Len(t, all, 3)
+	assert.Equal(t, []string{ids[2], ids[1], ids[0]}, []string{all[0].ID, all[1].ID, all[2].ID})
+
+	page, err := repo.ListOrders(context.Background(), 1, 1)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, ids[1], page[0].ID)
+
+	failWhen(t, db, "query", "product_orders")
+	_, err = repo.ListOrders(context.Background(), 0, 10)
+	require.ErrorIs(t, err, errInjected)
+	assert.Contains(t, err.Error(), "db list orders failed")
+}
+
+func TestOutboxStatusDefaultMatchesTheDomainConstant(t *testing.T) {
+	db := setupDB(t)
+	id := uuid.NewString()
+	require.NoError(t, db.Exec("INSERT INTO outbox_events (id, topic, payload) VALUES (?, 't', '{}')", id).Error)
+	var status string
+	require.NoError(t, db.Raw("SELECT status FROM outbox_events WHERE id = ?", id).Scan(&status).Error)
+	assert.Equal(t, domain.OutboxStatusPending, status)
+}

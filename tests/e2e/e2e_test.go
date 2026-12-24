@@ -91,6 +91,7 @@ func (s *E2ESuite) SetupSuite() {
 	s.buildService("pocv", "../../services/pocv/cmd/server", "../../services/pocv")
 	s.buildService("qualification", "../../services/qualification/cmd/server", "../../services/qualification")
 	s.buildService("pricing", "../../services/pricing/cmd/server", "../../services/pricing")
+	s.buildService("order-management", "../../services/order-management/cmd/server", "../../services/order-management")
 	s.buildService("mock-inventory", "../../services/qualification/cmd/mock-inventory", "")
 	s.buildService("mock-gis", "../../services/qualification/cmd/mock-gis", "")
 	s.buildService("mock-billing", "../../services/pocv/cmd/mock-billing", "")
@@ -136,10 +137,23 @@ func (s *E2ESuite) setupDatabases() {
 	s.Require().NoError(err)
 	defer func() { _ = conn.Close(s.ctx) }()
 
-	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing"}
+	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing", "ordermgmt"}
 	for _, dbName := range dbs {
 		_, _ = conn.Exec(s.ctx, fmt.Sprintf("CREATE DATABASE %s;", dbName))
 	}
+}
+
+// stopService kills a service started with startService and waits for it, so a test can run with
+// that service absent (or start it for its own duration only).
+func (s *E2ESuite) stopService(name string) {
+	cmd := s.processes[name]
+	delete(s.processes, name)
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	fmt.Printf("Stopped %s\n", name)
 }
 
 func (s *E2ESuite) buildService(name, path, srcDir string) {
@@ -364,6 +378,11 @@ func (s *E2ESuite) seedProductOffering(offeringID string, basePrice float64) {
 // ---------------- TESTS ----------------
 
 func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
+	// The real Order Management serves the saga's order step for this test only: Test8 plays that
+	// service itself (it needs a late, unanswered order) and must not race a real consumer.
+	s.startService("order-management", "ordermgmt", "Order Management Service Started")
+	defer s.stopService("order-management")
+
 	conn, _ := amqp.Dial(s.rabbitURL)
 	defer func() { _ = conn.Close() }()
 	ch, _ := conn.Channel()
@@ -457,20 +476,27 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 		return
 	}
 
-	// 4. Play Order Management: reply with the saga id the command carries and the id of
-	// the order it created. The saga must end COMPLETED and report that order id.
+	// 4. The real Order Management consumed the command: the saga ends COMPLETED and reports the
+	// order id, and that order exists in Order Management's database for that saga.
 	var cmd struct {
 		SagaID string `json:"sagaId"`
 	}
 	s.Require().NoError(json.Unmarshal(orderCmd, &cmd))
 	s.Require().NotEmpty(cmd.SagaID, "cmd.order.management.create must carry the sagaId")
-	orderID := uuid.New().String()
-	s.publish(ch, "ex.domain.order", "evt.order.management.created",
-		fmt.Sprintf(`{"sagaId": "%s", "orderId": "%s"}`, cmd.SagaID, orderID))
-	s.Eventually(func() bool {
-		status, gotOrderID := s.sagaForCart(cartID)
-		return status == "COMPLETED" && gotOrderID == orderID
+	var orderID string
+	s.Require().Eventually(func() bool {
+		var status string
+		status, orderID = s.sagaForCart(cartID)
+		return status == "COMPLETED" && orderID != ""
 	}, 30*time.Second, 500*time.Millisecond, "saga must end COMPLETED with the order id Order Management reported")
+	orderDB := s.dbConn("ordermgmt")
+	defer func() { _ = orderDB.Close(s.ctx) }()
+	var storedSaga, storedState, storedCart string
+	s.Require().NoError(orderDB.QueryRow(s.ctx, "SELECT saga_id::text, state, cart_id FROM product_orders WHERE id = $1", orderID).Scan(&storedSaga, &storedState, &storedCart),
+		"an order record must exist for the id the saga reported")
+	s.Equal(cmd.SagaID, storedSaga)
+	s.Equal("acknowledged", storedState)
+	s.Equal(cartID, storedCart)
 
 	// 5. Every status transition was published with the user and the saga id; the last one
 	// (triggered by the reply above, which carried no user) reports COMPLETED and the order.
@@ -681,8 +707,9 @@ func (s *E2ESuite) next(msgs <-chan amqp.Delivery, what string) amqp.Delivery {
 // timeout itself releases the inventory and voids the payment mock billing authorised (no reply
 // exists to trigger it). Then the order and a payment authorisation arrive late; each late
 // success is compensated (the order is cancelled, the payment voided again, idempotently:
-// already_voided) while the saga stays TIMED_OUT. Order Management is played by the test (the real service is
-// gap-002-order-management-step): it keeps the order and cancels it on cmd.order.management.cancel.
+// already_voided) while the saga stays TIMED_OUT. Order Management is played by the test (the real
+// service has no cancel handler yet, gap-005-order-management-cancel-handler): it keeps the order
+// and cancels it on cmd.order.management.cancel.
 func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	conn, _ := amqp.Dial(s.rabbitURL)
 	defer func() { _ = conn.Close() }()

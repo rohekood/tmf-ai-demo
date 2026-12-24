@@ -1,9 +1,10 @@
 {
   "cmd.order.management.create": {
-    "description": "Command to store the final order (the cart payload plus sagaId). Replies evt.order.management.created.",
+    "description": "Command to store the final order (the cart payload plus sagaId). Consumed by services/order-management from q.order.management (bound to ex.domain.order); it stores one ProductOrder per sagaId (a redelivery repeats the reply with the first order's id) and replies evt.order.management.created. A sagaId that is not a UUID is dead-lettered (q.order.management.dlq).",
     "payload": {
       "sagaId": "uuid",
-      "cartId": "uuid",
+      "cartId": "uuid (optional: POCV sends the cart as the shopping cart serialises it, whose own id is \"id\"; Order Management takes cartId, else id)",
+      "customerId": "string (optional, from the cart)",
       "items": "[cart items]"
     }
   },

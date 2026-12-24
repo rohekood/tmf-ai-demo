@@ -1,0 +1,69 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/order-management/internal/core/domain"
+)
+
+func repoFile(t *testing.T, parts ...string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(append([]string{"..", "..", "..", ".."}, parts...)...))
+	require.NoError(t, err)
+	return b
+}
+
+// TestReplyMatchesTheDocumentedContract pins the reply to the contract POCV depends on: the keys
+// docs/interfaces/order-management.json and services/pocv/docs/ARCHITECTURE.md document for
+// evt.order.management.created are exactly the keys the service publishes, the sagaId is the
+// command's and the orderId a UUID (POCV drops a reply otherwise), and the orderId has the shape
+// of the one services/demo-ui/docs/contracts/saga-status-completed.json carries for a COMPLETED saga.
+func TestReplyMatchesTheDocumentedContract(t *testing.T) {
+	var iface map[string]struct {
+		Payload map[string]string `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "order-management.json"), &iface))
+	var documented []string
+	for k := range iface[rabbitmq.EvtOrderManagementCreated].Payload {
+		documented = append(documented, k)
+	}
+	assert.ElementsMatch(t, []string{"sagaId", "orderId"}, documented)
+
+	pocvDoc := string(repoFile(t, "services", "pocv", "docs", "ARCHITECTURE.md"))
+	assert.Contains(t, pocvDoc, "| `"+rabbitmq.EvtOrderManagementCreated+"` | `{\"sagaId\", \"orderId\"}`")
+	assert.Contains(t, pocvDoc, "`"+rabbitmq.CmdOrderManagementCreate+"`")
+
+	repo := &fakeRepo{}
+	sagaID := uuid.NewString()
+	require.NoError(t, NewOrderUseCase(repo).CreateOrder(context.Background(), domain.CreateCommand{SagaID: sagaID, Cart: []byte(`{}`)}))
+	require.Len(t, repo.events, 1)
+	assert.Equal(t, rabbitmq.EvtOrderManagementCreated, repo.events[0].Topic)
+	var reply map[string]string
+	require.NoError(t, json.Unmarshal(repo.events[0].Payload, &reply))
+	keys := make([]string, 0, len(reply))
+	for k := range reply {
+		keys = append(keys, k)
+	}
+	assert.ElementsMatch(t, documented, keys)
+	assert.Equal(t, sagaID, reply["sagaId"])
+
+	var completed struct {
+		OrderID string `json:"orderId"`
+		Status  string `json:"status"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "services", "demo-ui", "docs", "contracts", "saga-status-completed.json"), &completed))
+	assert.Equal(t, "COMPLETED", completed.Status)
+	_, err := uuid.Parse(completed.OrderID)
+	require.NoError(t, err, "the contract's orderId is a UUID")
+	_, err = uuid.Parse(reply["orderId"])
+	assert.NoError(t, err)
+}
