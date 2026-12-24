@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. TestSearchParties_ByEmail_UsesLowerIndex now asserts index name, 'Index Cond: (lower(' and no 'Seq Scan'. Mutation check repeated: emailMatchClause with plain value = ? fails on Index Cond (plan shows Filter), restored. Image is pinned postgres:15; EXPLAIN text for functional index conditions is stable across 15+. party-management coverage 100% all packages (.smoke/party-cov-r2.log), vet, golangci-lint, gofmt clean. No non-blocking findings; no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:50:57Z",
+    "verdict": "merge",
+    "notes": "Read full diff (repo change + planner/case tests). Mutation: replaced LOWER(value)=LOWER(?) with value = ? in emailMatchClause; TestSearchParties_ByEmail_UsesLowerIndex failed (plan showed Filter, not Index Cond: (lower(); restored via git checkout. party-management go test -cover: 100% all packages (.smoke/party-cov-decision.log), go vet, golangci-lint, gofmt clean. Board validator clean. Branch up to date with origin/main."
   }
 }
