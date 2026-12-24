@@ -55,12 +55,12 @@
 
 .type-option:hover {
     border-color: var(--neutral-solid);
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--white-a02);
 }
 
 .type-option.active {
     border-color: var(--color-primary);
-    background: rgba(99, 102, 241, 0.1);
+    background: var(--primary-a10);
 }
 
 .type-option input {
@@ -123,7 +123,7 @@
 
 .repeatable-item {
     padding: 1rem;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--black-a20);
     border-radius: 8px;
     border: 1px solid var(--color-border);
 }

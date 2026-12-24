@@ -27,12 +27,12 @@
 }
 
 .connection-status.connected {
-    background: rgba(16, 185, 129, 0.1);
+    background: var(--success-a10);
     color: var(--success);
 }
 
 .connection-status.disconnected {
-    background: rgba(239, 68, 68, 0.1);
+    background: var(--danger-icon-a10);
     color: var(--danger-text);
 }
 
@@ -50,13 +50,13 @@
 }
 
 .console-sidebar {
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--black-a20);
     border-right: 1px solid var(--color-border);
     overflow-y: auto;
 }
 
 .console-feed {
-    background: rgba(0, 0, 0, 0.1);
+    background: var(--black-a10);
     overflow: hidden;
     /* MessageFeed handles scrolling */
 }
@@ -92,7 +92,7 @@
         /* Keeps the closed drawer's buttons out of the tab order. */
         visibility: hidden;
         border-left: 1px solid var(--color-border);
-        box-shadow: -4px 0 12px rgba(0, 0, 0, 0.3);
+        box-shadow: -4px 0 12px var(--black-a30);
     }
 
     /* Selecting a message opens the pane as a drawer (class set by DebugConsolePage). */
@@ -115,7 +115,7 @@
         position: fixed;
         inset: 0;
         z-index: 49;
-        background: rgba(0, 0, 0, 0.5);
+        background: var(--black-a50);
     }
 }
 

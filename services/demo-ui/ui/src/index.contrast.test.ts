@@ -327,6 +327,7 @@ describe('no text colour that fails contrast', () => {
         'design-system/components/common/Toast.css|.toast--info .toast-icon': 'var(--surface-2)',
         // The dev-login dialog card is white (--on-solid); the error line is a child.
         'auth/LocalAuthProvider.css|.dev-login__error': '#ffffff',
+        'auth/LocalAuthProvider.css|.dev-login__title': '#ffffff',
     };
     // Rules without a background of their own whose text ALSO sits on --surface-2 / --surface-3 (a hovered or
     // selected row, a raised panel, a table header over a card), on top of the base surfaces. Listed one by one so
@@ -433,6 +434,13 @@ describe('no text colour that fails contrast', () => {
         const stale = [...Object.keys(BACKGROUND_OF), ...Object.keys(RAISED_SURFACE_TEXT)].filter((k) => !keys.has(k));
         expect(stale).toEqual([]);
         for (const surfaces of Object.values(RAISED_SURFACE_TEXT)) for (const s of surfaces) expect(tokens.has(s), s).toBe(true);
+    });
+
+    it('.dev-login__title sets its own dark colour (the dark theme\'s near-white h2 is unreadable on the white card)', () => {
+        const title = scan().find((t) => t.file === 'auth/LocalAuthProvider.css' && t.where === '.dev-login__title');
+        expect(title, 'the .dev-login__title rule has no colour of its own').toBeDefined();
+        expect(title!.under).toEqual(parseColour('#ffffff'));
+        expect(failing([title!])).toEqual([]);
     });
 
     it('the scan flags low-contrast text, honours an own background, and ignores non-text colours', () => {

@@ -6,6 +6,7 @@ use (
 	./services/demo-ui/bff
 	./services/party-management
 	./services/pocv
+	./services/pricing
 	./services/product-catalog-management
 	./services/qualification
 	./services/shopping-cart

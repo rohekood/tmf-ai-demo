@@ -26,6 +26,7 @@ var recordedSeams = []string{
 	"demo-ui/bff/cmd/server/main.go",
 	"pocv/cmd/mock-billing/main.go",
 	"pocv/internal/app/app.go",
+	"pricing/cmd/server/main.go",
 	"product-catalog-management/cmd/server/main.go",
 	"qualification/cmd/server/main.go",
 	"shopping-cart/cmd/server/main.go",

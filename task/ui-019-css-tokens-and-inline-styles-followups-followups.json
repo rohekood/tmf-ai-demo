@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-019-css-tokens-and-inline-styles-followups review",
+  "description": "Non-blocking findings from the review of PR 608 (https://github.com/rohekood/tmf-ai-demo/pull/608), parent task ui-019-css-tokens-and-inline-styles-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/**/*.css, services/demo-ui/ui/src/features/**/*.tsx (inline styles), services/demo-ui/ui/src/components/**/*.css",
+  "depends_on": [
+    "ui-019-css-tokens-and-inline-styles-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Extend scripts/check-hardcoded-colours.mjs to flag named colours (e.g. `color: white` remains in src/components/layout/Sidebar.css:39 and src/features/debug/components/DebugFilters.css:95; convert them to tokens) and hwb()/lab()/lch()/oklab()/oklch()/color() calls, or document that they are allowed; add unit tests for each",
+      "done": false
+    },
+    {
+      "step": "Make the guard report a multi-line rgba( call in full, not just the 'rgba(' fragment (FUNC regex stops at the line end)",
+      "done": false
+    }
+  ]
+}

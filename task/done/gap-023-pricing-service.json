@@ -1,0 +1,135 @@
+{
+  "title": "Build the Pricing service and make the cart reactive",
+  "description": "Major, XL. Owner answered Q2 with A (2026-12-21): build services/pricing as its own service per docs/design/03 and plan 3.2 (decided, not yet built). Pure EDA: a local price replica (price_lookup) fed from evt.catalog.offering.created|updated; consume evt.cart.session.updated; answer cmd.cart.price.update with for_version (stale-price protection); campaigns. The cart's existing update_price.go path becomes the real consumer of cmd.cart.price.update, and the cart stops taking prices from the qualification session (services/shopping-cart manage_items.go:95-130); evt.cart.session.priced gets a real producer. Customer-tier discounts (services/qualification/internal/usecase/pricing.go:27-83) are ported into Pricing here; removing them from qualification is gap-023-tier-discounts-to-pricing. Tax is gap-023-tax-calculation. New service needs go.work entry, Dockerfile, compose service, chart in releases/charts and tmf-platform umbrella, db init: all shared areas. Split into more tasks (service skeleton, cart reactive) if one PR is too large. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (build).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pricing, services/shopping-cart, docker-compose.yml, releases/charts",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-scope-decision",
+    "gap-003-mock-billing-deployable",
+    "gap-028-mock-provider-charts",
+    "gap-030-chart-resources-hpa-pdb-netpol",
+    "gap-032-dockerfile-go-version"
+  ],
+  "checklist": [
+    {
+      "step": "Scope decision (Q2 answer A: separate service) recorded as decisions",
+      "done": true
+    },
+    {
+      "step": "Failing tests first (slice 1): Pricing answers a cart update with the cart version it priced (unit tests, repository and real-broker tests in services/pricing); the cart consumes cmd.cart.price.update off the broker and drops a stale version (real-broker test in services/shopping-cart). The cart-side half of the original item (cart no longer taking prices from the qualification session) moved to gap-023-pricing-cart-reactive",
+      "done": true
+    },
+    {
+      "step": "Price replica from catalog events and tier discounts ported into Pricing; cart update_price.go consumes cmd.cart.price.update and drops stale versions. Moved to gap-023-pricing-cart-reactive: the cart no longer takes price from the qualification session",
+      "done": true
+    },
+    {
+      "step": "Wire HandleUpdatePrice: subscribe services/shopping-cart cmd/server/main.go to cmd.cart.price.update (rabbitmq.CmdCartPriceUpdate, binding to q.cart.commands in scripts/rabbitmq/definitions.json; the live-cluster binding lives in tmf-gitops clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml and is tasked on the tmf-gitops board, not in releases/charts) so the handler is no longer dead, replace its \"(Deprecated/Internal)\" doc comment, and keep it at 100% coverage with a consumer test. The gitops binding is listed in raise-gitops-pricing-deployment-items",
+      "done": true
+    },
+    {
+      "step": "Service follows GENERAL_STANDARDS (cmd/server/main.go, golang-migrate, outbox, slog, health) with its own Dockerfile, compose entry and chart",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build): Pricing and the cart brought up on the compose broker, replicas fed by a catalog and a customer event, a cart.updated event for the cart answered with cmd.cart.price.update, the cart's item priced 0 -> 40 (VIP) and evt.cart.session.priced emitted; compose logs inspected, no errors/panics; docker compose down afterwards. The playwright UI smoke of cart prices coming from Pricing moved to gap-023-pricing-cart-reactive (the UI flow is unchanged in this slice: the cart still prices inline)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: needs the decision; sequenced after the compose (GAP-003) and chart (GAP-028, GAP-030) work since it edits docker-compose.yml, go.work and releases/charts/tmf-platform.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: added depends_on gap-032-dockerfile-go-version.",
+      "rationale": "Reverses the round-1 ordering: go.work is a sharedArea touched by both (this task adds the module, gap-032 may bump the Go version) and gap-032 goes first so the new pricing Dockerfile gets the settled Go version; avoids an unblocked task waiting on a Q2-blocked one."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Justification of dependency on gap-023-pricing-scope-decision (Q2).",
+      "rationale": "Genuine prerequisite: the owner answer decides whether this service is built at all, so it must wait; this task carries no question of its own."
+    },
+    {
+      "timestamp": "2026-12-21T09:25:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirmed as the work for Q2 answer A; scope sharpened (replica, cart as real consumer, tier discounts ported).",
+      "rationale": "Qualification-side removal split to gap-023-tier-discounts-to-pricing so it lands after Pricing can answer."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Split: this PR is slice 1 (services/pricing built and wired; the cart's cmd.cart.price.update consumer wired). The rest moves to gap-023-pricing-cart-reactive (cart stops taking prices from the qualification session, records customerId, backfill of the replicas, compose smoke of the flow), gap-023-pricing-campaigns, and raise-gitops-pricing-deployment-items; tax and the qualification-side removal stay in gap-023-tax-calculation and gap-023-tier-discounts-to-pricing.",
+      "rationale": "One PR with a new module, compose/db/chart/umbrella wiring AND the removal of the cart's inline pricing is too large to review, and removing inline pricing is only safe once Pricing answers real carts. In slice 1 the cart keeps its inline price at add time, so main keeps pricing correctly; Pricing is additive. Rejected: removing the cart's inline pricing now (carts would be unpriced, because the cart never records customerId and the replicas are not backfilled) and a Pricing that overwrites prices with list prices when it cannot see the customer (it would silently drop tier discounts the qualification session had applied)."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Pricing answers only when it can price the whole cart (customer id present, customer tier replicated, every offering price replicated, one currency, at least one item); otherwise it logs and sends nothing.",
+      "rationale": "A partial or guessed answer would overwrite a correct price. Customer-tier discounts still apply in qualification, so a Pricing that priced a customer-less cart at list price would undo them. Rejected: treating an unknown customer as Standard (the same regression) and retrying/dead-lettering the event (a redelivery cannot change the outcome; the cart is priced at its next change)."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Contracts: evt.cart.session.updated is read as the cart JSON the cart already publishes (id, customerId, version, items[id, offeringId, quantity]); cmd.cart.price.update is {cartId, forVersion, itemPrices[{itemId, unitPrice, currency, discounts[]}], totalPrice{amount, currency}}; customer tier is the 'tier' characteristic of evt.customer.created|updated (default Standard, as customer-management's RPC does).",
+      "rationale": "Follows docs/design/03 s.3.3 and s.4, with camelCase forVersion (the design text says for_version; every other payload is camelCase) and totalPrice.amount instead of taxIncluded (tax is gap-023-tax-calculation, which adds taxIncluded). Cart ids in the event are 'id' because that is what the cart publishes today. Tier replication from events (not an RPC to customer-management) keeps the pure-EDA rule of the design."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The price_lookup table has (id, amount, currency, updated_at) without the plan's valid_for column; delete events do not remove replica rows.",
+      "rationale": "No catalog event carries a validity window for a price, so valid_for would always be empty; the cart's own replica also keeps rows on delete so existing carts keep their price. Add the column with the first producer of a validity."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The pricing queues and bindings, and the cart's cmd.cart.price.update binding to q.cart.commands, are added to scripts/rabbitmq/definitions.json; the umbrella chart lists pricing with enabled: false; docker-compose and db-init gain pricing.",
+      "rationale": "Compose and production brokers are provisioned from definitions.json alone, and the cart's Subscribe does not bind in passive mode, so the binding must be there. Pricing is disabled by default in tmf-platform because it needs a database, a PRICING_DB_URL secret key and broker bindings that live in tmf-gitops (raise-gitops-pricing-deployment-items); enabling it unprovisioned would leave a failing pod. Chart.lock was regenerated with helm dependency update, which also corrected the stale bff version in it (0.4.0 to 0.5.0)."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:42Z",
+      "recorded_by": "task-worker",
+      "decision": "One line added to pkg/rabbitmq/topologytest/seams_test.go (recordedSeams gains pricing/cmd/server/main.go); no other pkg change, and no new routing-key constants (rabbitmq.CmdCartPriceUpdate already exists).",
+      "rationale": "TestEveryServiceConsumerGoesThroughARecordedSeam fails for a new consuming service otherwise. The line sits in a test file PR #597 does not touch. .github (the per-service CI workflow and dependabot entry shopping-cart has) is not edited here: it is a human-merge path and is reported for the orchestrator."
+    },
+    {
+      "timestamp": "2026-12-23T23:59:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist items were reworded to slice 1 and the parts that moved are named in the step text and live in gap-023-pricing-cart-reactive.",
+      "rationale": "A closed task means every checklist item is done; items that this slice deliberately does not deliver (the cart dropping the qualification session price, the UI smoke of Pricing-sourced prices) would otherwise keep the task open for work that has its own task. Nothing was removed without a home."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-service",
+    "pr_number": 605,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/605",
+    "pushed_at": "2026-12-24T00:01:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T00:23:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/605",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted at head 52ff9c65. Verified: gofmt, vet, build, golangci-lint (10 modules), coverage gate 100% on every module, TestE2ESuite, seam guard, helm lint + check-helm-charts, board validator, CodeQL green and 0 open alerts, scratch-copy mutations (tier rate, rounding, all-or-nothing, forVersion, cart version check, handler mapping) all caught. Chart.lock bff 0.4.0->0.5.0 is a correct fix of a stale lock. Non-blocking findings (replica ordering, rounding vs qualification, offering price removal) are in gap-023-pricing-service-followups. No compose/playwright smoke run by the reviewer (no UI surface); branch 2 commits behind main with no conflict."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T00:43:23Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into the branch. Added a usecase test that no cmd.cart.price.update is emitted when one of several offerings is unpriced (fails under a skip-unpriced mutation, restored via git checkout). Documented Pricing's cent-rounding rule (VIP 19.99 gives 15.99 vs qualification 15.992) in services/pricing/docs/ARCHITECTURE.md and design 03; follow-ups item 2 now says align qualification or settle authority before cutover; gap-023-pricing-cart-reactive now depends on the follow-up task and has a checklist item for follow-up items 1 and 3. Skimmed the full diff: shopping-cart only adds the price-update consumer and permanent-error mapping, manage_items.go untouched, version check intact. On the final head: gofmt, golangci-lint 10 modules, coverage gate 100% on every module, check-modules-standalone, go.work.sum unchanged, TestE2ESuite, helm lint pricing and tmf-platform, check-helm-charts, board validator rc 0, gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}

@@ -416,9 +416,10 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	}{
 		{"add command", 1, "failed to subscribe cmds"},
 		{"remove command", 2, "failed to subscribe remove cmd"},
-		{"catalog events", 3, "failed to subscribe catalog events"},
-		{"session rpc", 4, "failed to subscribe rpc"},
-		{"cart get rpc", 5, "failed to subscribe query.cart.get rpc"},
+		{"price update command", 3, "failed to subscribe price update cmd"},
+		{"catalog events", 4, "failed to subscribe catalog events"},
+		{"session rpc", 5, "failed to subscribe rpc"},
+		{"cart get rpc", 6, "failed to subscribe query.cart.get rpc"},
 	}
 	for _, tc := range subs {
 		t.Run("subscribe "+tc.name, func(t *testing.T) {
@@ -833,4 +834,99 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 	default:
 		t.Fatal("run returned before the outbox worker stopped")
 	}
+}
+
+// TestRun_PriceUpdateCommandIsConsumedAndStaleVersionsAreDropped drives the Pricing hand-back
+// through the real broker: cmd.cart.price.update reaches HandleUpdatePrice (it is bound and
+// subscribed), prices the cart item for the version it names, and an answer for a version the
+// cart has moved past is dropped (docs/design/03_cart_pricing_flow.md s.4).
+func TestRun_PriceUpdateCommandIsConsumedAndStaleVersionsAreDropped(t *testing.T) {
+	dbURL := newDatabase(t, "price_update_e2e")
+	env := func(k string) string {
+		if k == "DB_URL" {
+			return dbURL
+		}
+		return testEnv(k)
+	}
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	require.NoError(t, pub.DeclareTopicExchange("ex.domain.commerce", true, false, false, false))
+
+	cartID, offeringID := uuid.New().String(), uuid.New().String()
+	// Wait for the command queue's consumer, so the single add below is not published before the
+	// queue is bound and consumed (republishing would add more items and move the version).
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	require.Eventually(t, func() bool {
+		ch, err := conn.Channel()
+		if err != nil {
+			return false
+		}
+		q, err := ch.QueueDeclarePassive("q.cart.commands", true, false, false, false, nil)
+		if err != nil {
+			return false // the failed passive declare closed ch
+		}
+		_ = ch.Close()
+		return q.Consumers == 1
+	}, 30*time.Second, 100*time.Millisecond)
+	require.NoError(t, pub.Publish(context.Background(), "ex.domain.commerce", prabbit.CmdCartItemAdd,
+		map[string]any{"cartId": cartID, "offeringId": offeringID, "quantity": 1}))
+
+	var item struct {
+		ID      string
+		Version int
+	}
+	require.Eventually(t, func() bool {
+		return db.Raw(`SELECT i.id, c.version FROM cart_items i JOIN carts c ON c.id = i.cart_id
+			WHERE c.id = ?`, cartID).Scan(&item).Error == nil && item.ID != ""
+	}, 30*time.Second, 100*time.Millisecond)
+
+	answer := func(version int, unitPrice float64) map[string]any {
+		return map[string]any{
+			"cartId": cartID, "forVersion": version,
+			"itemPrices": []map[string]any{{"itemId": item.ID, "unitPrice": unitPrice, "currency": "EUR"}},
+			"totalPrice": map[string]any{"amount": unitPrice, "currency": "EUR"},
+		}
+	}
+	unitAmount := func() float64 {
+		var v float64
+		require.NoError(t, db.Raw("SELECT unit_amount FROM cart_items WHERE id = ?", item.ID).Scan(&v).Error)
+		return v
+	}
+	send := func(a map[string]any) {
+		require.NoError(t, pub.Publish(context.Background(), "ex.domain.commerce", prabbit.CmdCartPriceUpdate, a))
+	}
+
+	// The price-update binding may still be in flight; the good answer is repeated until applied
+	// (applying it twice is harmless). The stale answer follows it on the same queue and is
+	// handled after it.
+	require.Eventually(t, func() bool {
+		send(answer(item.Version, 42.5))
+		return unitAmount() == 42.5
+	}, 30*time.Second, 500*time.Millisecond, "the answer for the cart's version was not applied")
+	send(answer(item.Version-1, 1.11))
+	send(answer(item.Version, 43))
+	require.Eventually(t, func() bool { return unitAmount() == 43 }, 30*time.Second, 100*time.Millisecond)
+
+	// The audit log records every row version the cart item had: the stale price never was one.
+	var stale int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions
+		WHERE table_name = 'cart_items' AND new_data->>'id' = ? AND (new_data->>'unit_amount')::numeric = 1.11`, item.ID).Scan(&stale).Error)
+	assert.Zero(t, stale, "an answer for an outdated cart version must be dropped")
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 // MockManageItemsUseCase mocks the ManageItemsUseCase
@@ -240,47 +241,54 @@ func TestCartHandler_HandleAddItem(t *testing.T) {
 
 func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 	ctx := context.Background()
+	newHandler := func(priceUC *MockUpdatePriceUseCase) *handler.CartHandler {
+		return handler.NewCartHandler(new(MockManageItemsUseCase), priceUC, new(MockSyncCatalogUseCase), new(MockCartRepository), new(MockPublisher))
+	}
 
-	t.Run("Should update price successfully", func(t *testing.T) {
-		mockManageUC := new(MockManageItemsUseCase)
+	t.Run("maps the Pricing service payload to the command, keeping the priced version", func(t *testing.T) {
 		mockPriceUC := new(MockUpdatePriceUseCase)
-		mockSyncUC := new(MockSyncCatalogUseCase)
-		mockRepo := new(MockCartRepository)
-		mockPub := new(MockPublisher)
-
-		h := handler.NewCartHandler(mockManageUC, mockPriceUC, mockSyncUC, mockRepo, mockPub)
-
-		payload := map[string]any{
-			"cartId": "cart-1",
-			"items": []map[string]any{
-				{
-					"itemId": "item-1",
-					"price":  99.99,
-				},
+		// Discounts are explanatory and ignored; unitPrice is the price after them.
+		payload := `{
+			"cartId": "cart-1", "forVersion": 4,
+			"itemPrices": [
+				{"itemId": "item-1", "unitPrice": 40, "currency": "EUR", "discounts": [{"name": "VIP tier discount", "amount": -10}]},
+				{"itemId": "item-2", "unitPrice": 5.5, "currency": "EUR"}],
+			"totalPrice": {"amount": 85.5, "currency": "EUR"}}`
+		mockPriceUC.On("UpdatePrice", ctx, ports.UpdateCartPriceCommand{
+			CartID:     "cart-1",
+			ForVersion: 4,
+			Items: []ports.ItemPriceDTO{
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR"},
+				{ItemID: "item-2", UnitAmount: 5.5, Currency: "EUR"},
 			},
-		}
-		payloadBytes, _ := json.Marshal(payload)
+			Total:    85.5,
+			Currency: "EUR",
+		}).Return(nil)
 
-		mockPriceUC.On("UpdatePrice", ctx, mock.AnythingOfType("ports.UpdateCartPriceCommand")).Return(nil)
-
-		err := h.HandleUpdatePrice(ctx, payloadBytes)
-
-		assert.NoError(t, err)
+		require.NoError(t, newHandler(mockPriceUC).HandleUpdatePrice(ctx, []byte(payload)))
 		mockPriceUC.AssertExpectations(t)
 	})
 
-	t.Run("Should fail on invalid JSON", func(t *testing.T) {
-		mockManageUC := new(MockManageItemsUseCase)
+	t.Run("returns the use case error", func(t *testing.T) {
 		mockPriceUC := new(MockUpdatePriceUseCase)
-		mockSyncUC := new(MockSyncCatalogUseCase)
-		mockRepo := new(MockCartRepository)
-		mockPub := new(MockPublisher)
+		mockPriceUC.On("UpdatePrice", ctx, mock.AnythingOfType("ports.UpdateCartPriceCommand")).Return(errors.New("db down"))
 
-		h := handler.NewCartHandler(mockManageUC, mockPriceUC, mockSyncUC, mockRepo, mockPub)
+		err := newHandler(mockPriceUC).HandleUpdatePrice(ctx, []byte(`{"cartId": "cart-1"}`))
 
-		err := h.HandleUpdatePrice(ctx, []byte("invalid"))
+		require.Error(t, err)
+		assert.False(t, rabbitmq.IsPermanent(err), "a database error is retried")
+	})
 
-		assert.Error(t, err)
+	t.Run("dead-letters a payload that can never be processed", func(t *testing.T) {
+		for name, payload := range map[string]string{"invalid JSON": "invalid", "no cartId": `{"forVersion": 1}`} {
+			t.Run(name, func(t *testing.T) {
+				mockPriceUC := new(MockUpdatePriceUseCase)
+				err := newHandler(mockPriceUC).HandleUpdatePrice(ctx, []byte(payload))
+				require.Error(t, err)
+				assert.True(t, rabbitmq.IsPermanent(err))
+				mockPriceUC.AssertNotCalled(t, "UpdatePrice")
+			})
+		}
 	})
 }
 
