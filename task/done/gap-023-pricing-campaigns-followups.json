@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: HandleCartUpdated validates customerId only when non-empty; TestHandleCartUpdated_WithoutCustomerReachesTheUseCase proves a customer-less cart reaches the use case; wrong dead-letter row removed, ARCHITECTURE.md and decision updated. Re-checked every ValidateID call site against producers: cart id, customer id (whole customer entity, uuid), catalog offering id (UUIDv5 / uuid) and campaign id are always present on their events; only cart customerId is optional and is handled. services/pricing 100% coverage in every package, golangci-lint 0 issues, tests/e2e pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:32:19Z",
+    "verdict": "merge",
+    "notes": "Round 2: earlier finding resolved (HandleCartUpdated validates customerId only when non-empty; TestHandleCartUpdated_WithoutCustomerReachesTheUseCase). Re-skimmed full diff: only behaviour change on valid inputs is none; non-UUID ids now dead-lettered as intended. Re-ran services/pricing tests with coverage (all packages 100%), golangci-lint 0 issues, gofmt clean, board validator clean, branch 0 behind origin/main."
   }
 }
