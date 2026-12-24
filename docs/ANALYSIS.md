@@ -85,7 +85,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Customer Bill Management (TMF678), Invoicing | New: `gap-025-invoicing` |
 | Communication Management (TMF681), Loyalty Management (TMF658) | New: `gap-025-customer-engagement` |
 | Trouble Ticket Management (TMF621), SLA Management (TMF623), fallout | New: `gap-025-assurance-sla-and-fallout` |
-| Product Inventory Management (TMF637) | New: `gap-025-product-inventory-management` |
+| Product Inventory Management (TMF637) | Exists, first slice: `services/product-inventory` (consumes `evt.order.saga.status.changed` and, for a COMPLETED saga, stores one `created` product per order item, read from Order Management; read-only TMF637 REST API with a per-customer filter; compose only, chart and cluster deployment: `gap-025-product-inventory-chart`; no activation or lifecycle states yet) |
 | Service Catalog Management (TMF633) | Exists, first slice: `services/service-catalog` (ServiceSpecification CRUD over REST, CFS to RFS relationships in PostgreSQL, seeded `CFS_HSI`/`RFS_GPON`; chart disabled by default; publishes `evt.service.specification.created|updated|deleted` through the transactional outbox to `ex.domain.service`, no consumer yet; cluster deployment: `raise-gitops-service-catalog-deployment-items`) |
 | Order Decomposition (ANALYSIS s.5) | New: `gap-025-order-decomposition` |
 | Service Ordering Management (TMF641), Service Order | New: `gap-025-service-ordering-management` |

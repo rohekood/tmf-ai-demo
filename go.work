@@ -10,6 +10,7 @@ use (
 	./services/pocv
 	./services/pricing
 	./services/product-catalog-management
+	./services/product-inventory
 	./services/qualification
 	./services/service-catalog
 	./services/shopping-cart

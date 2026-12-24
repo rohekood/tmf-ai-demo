@@ -1,0 +1,31 @@
+{
+  "title": "Deploy Product Inventory: Helm chart, umbrella wiring and gitops items",
+  "description": "services/product-inventory exists (gap-025-product-inventory-management) and runs in docker-compose.yml, but there is no releases/charts/product-inventory and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, ORDER_MANAGEMENT_URL pointing at the order-management Service, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, binding ex.domain.order evt.order.saga.status.changed, as in scripts/rabbitmq/definitions.json; network policy egress to order-management). The BFF/UI access to products and authentication of the read API are separate follow-ups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-product-inventory-management",
+    "gap-002-order-management-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/product-inventory (Deployment, Service, probes, dbPool values, ORDER_MANAGEMENT_URL, secret refs) modelled on releases/charts/pricing; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: product-inventory dependency, default enabled false until the gitops items exist",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board for: tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, product-inventory.enabled=true, network policy egress if enabled",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
