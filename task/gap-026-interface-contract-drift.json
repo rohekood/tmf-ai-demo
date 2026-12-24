@@ -1,7 +1,7 @@
 {
   "title": "Resolve contract drift vs docs/interfaces/*.json and design docs",
   "description": "Minor. docs/interfaces/billing.json wants amount as {value,currency}, paymentMethodToken and description; POCV sends a bare number and the hard-coded token tok_visa_mock (services/pocv/internal/usecase/saga_lifecycle.go:93-98) and mock-billing decodes amount as float64 (cmd/mock-billing/main.go:50). docs/design/02 s.3.3 and plan 2.2 name evt.qual.eligibility.checked but the event is evt.qual.checked; docs/design/01 s.2.2 lists evt.order.checkout.failed which exists nowhere in Go; mock-inventory capacity returns free only (cmd/mock-inventory/main.go:80) while the contract has total/used/reserved/free. Fix one direction per item (docs or code). Source: docs/analysis/GAP_ANALYSIS.md GAP-026. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "skill": "harness:spec-review",
@@ -12,19 +12,19 @@
   "checklist": [
     {
       "step": "Decide per item whether docs or code change and record each as decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Contract test or fixture validates each producer payload against docs/interfaces/*.json (or the doc is updated)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -33,6 +33,43 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: touches saga_lifecycle.go (after GAP-007) and mock-billing (after GAP-003).",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "billing: CODE changes to the docs. pocv now sends cmd.payment.transaction.authorize as {sagaId, amount:{value,currency}, paymentMethodToken, description}; currency comes from the cart's totalPriceCurrency (EUR when absent), paymentMethodToken stays the constant tok_visa_mock, description is 'Checkout of cart <cartId>'. mock-billing decodes the object, still accepts a bare number (a command queued before this change must not fail), and its replies now carry transactionId (authorized, derived txn-<sagaId>) and reason (declined) as billing.json lists.",
+      "rationale": "billing.json is the contract a real provider would implement, and the only producer-side change is one map literal. Rejected: documenting the bare number (loses the currency, which the cart has). Rejected: building a payment-method capture flow (no such flow exists; tok_visa_mock stays a named constant, mock only). The legacy bare-number path is kept for in-flight outbox rows; no e2e test or other consumer reads the authorize payload (grep checked), and the retry/DLQ integration test seed was moved to the new shape."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.qual.eligibility.checked vs evt.qual.checked: DOCS direction, already done. The code (qualification domain.RoutingKeyEligibilityChecked), the BFF and the e2e tests all use evt.qual.checked; docs/design/01 and 02 already say evt.qual.checked. The only remaining mention of the wrong name is the GAP-026 text in docs/analysis/GAP_ANALYSIS.md, which describes the finding itself, so no edit.",
+      "rationale": "Renaming the event would break the BFF consumers and every test for no benefit; the code is the source of truth. Checked by grep over docs/, services/, tests/ that no design or plan doc still names evt.qual.eligibility.checked."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.order.checkout.failed: DOCS direction. The row in docs/design/01_architecture_eda.md is replaced by evt.order.saga.status.changed with its real payload {sagaId, cartId, status, currentStep, orderId?}; a failed checkout is status FAILED or TIMED_OUT.",
+      "rationale": "pocv already reports every failure through evt.order.saga.status.changed (statusEvent), which the BFF forwards on /ws/events. Adding a second event would duplicate it and would need a new constant in pkg/rabbitmq (a shared area with open work, PR #597), which the task says to avoid in favour of the docs direction."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "mock-inventory capacity: CODE direction. The reply is now {total:100, used:0, reserved:0, free:100}; the qualification client reads only free, so it is unaffected.",
+      "rationale": "The contract is the fuller shape and the mock can produce it trivially. Rejected: trimming inventory.json to free only, which would drop information a real inventory provider has."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Further drift found while writing the contract test: cmd.inventory.resource.reserve. docs/interfaces/inventory.json and docs/design/04 said resources:[{type,location,quantity}], but pocv sends the cart's items and nothing in the system has per-port locations on a cart. DOCS direction: the contract now documents items (cart item snapshots) and the doc 04 examples (reserve and authorize) were updated. Not changed: mock-inventory's evt.inventory.resource.reserved reply carries orderId (holding the sagaId) instead of sagaId; inventory.json has no entry for that event and pocv's handler reads orderId, so it is left alone and noted.",
+      "rationale": "Changing the reserve payload to resources would need a mapping from cart items to ports that does not exist; the docs follow the code. The reserved-reply naming is outside the listed items and touches a handler contract with its own tests."
+    },
+    {
+      "timestamp": "2026-12-23T23:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Contract test: new test-only helper package services/pocv/internal/contract (Load/Validate: equal key sets at every level, leaf types from the contract's type words) used by (a) usecase/contract_test.go, which drives StartSaga, HandleInventoryReserved, HandlePaymentDeclined and the void builder and validates each emitted command against billing.json / inventory.json, and (b) mock-billing's TestRepliesMatchBillingContract for its replies. qualification's mock-inventory gets its own small test reading inventory.json (a different module cannot import pocv's internal package).",
+      "rationale": "No pkg/ edit (shared area). Chosen over shared payload structs in pkg for that reason; JSON-schema-style fixtures straight from the documented contracts keep docs and code from drifting again. Each new test was shown to fail with its fix reverted: authorize (missing description, missing paymentMethodToken, undocumented token), mock-inventory (reply map[free:100] lacks total/used/reserved), mock-billing (authorized reply missing transactionId)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

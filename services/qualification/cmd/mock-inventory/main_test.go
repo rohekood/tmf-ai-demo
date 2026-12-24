@@ -724,3 +724,45 @@ func TestDefaultDial_NamesTheBrokerConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The capacity reply carries every field of the response in docs/interfaces/inventory.json (total,
+// used, reserved, free) and nothing else, and the figures add up.
+func TestServeInventory_ReplyMatchesCapacityContract(t *testing.T) {
+	raw, err := os.ReadFile("../../../../docs/interfaces/inventory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]struct {
+		Response map[string]string `json:"response"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	contract := doc["query.inventory.resource.capacity"].Response
+	if len(contract) == 0 {
+		t.Fatal("contract has no capacity response")
+	}
+
+	ch := newFakeChannel("")
+	msgs := make(chan amqp.Delivery, 1)
+	msgs <- amqp.Delivery{Acknowledger: &fakeAck{}, ReplyTo: "reply-q"}
+	close(msgs)
+	logger, _ := testLogger()
+	serveInventory(ch, msgs, logger)
+
+	var resp map[string]int
+	if err := json.Unmarshal(ch.pubs[0].msg.Body, &resp); err != nil {
+		t.Fatalf("reply %s: %v", ch.pubs[0].msg.Body, err)
+	}
+	if len(resp) != len(contract) {
+		t.Errorf("reply %v does not have exactly the contract fields %v", resp, contract)
+	}
+	for field := range contract {
+		if _, ok := resp[field]; !ok {
+			t.Errorf("reply lacks contract field %q", field)
+		}
+	}
+	if resp["total"] != resp["used"]+resp["reserved"]+resp["free"] {
+		t.Errorf("figures do not add up: %v", resp)
+	}
+}

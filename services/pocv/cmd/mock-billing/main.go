@@ -159,28 +159,52 @@ func (l *ledger) void(sagaID string) string {
 	return voidResultVoided
 }
 
+// amount is the {value,currency} object of docs/interfaces/billing.json. A bare JSON number (the
+// shape pocv sent before the contract was honoured, possibly still in an outbox row or queue) is
+// accepted as a value without a currency.
+type amount struct {
+	Value    float64 `json:"value"`
+	Currency string  `json:"currency"`
+}
+
+func (a *amount) UnmarshalJSON(b []byte) error {
+	var v float64
+	if err := json.Unmarshal(b, &v); err == nil {
+		*a = amount{Value: v}
+		return nil
+	}
+	type plain amount
+	return json.Unmarshal(b, (*plain)(a))
+}
+
 // paymentHandler decides the payment outcome: amounts above declineThreshold
 // are declined, everything else is authorized (and recorded in the ledger).
 func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger, l *ledger) rabbitmq.ConsumerHandler {
 	return func(ctx context.Context, payload []byte) error {
 		var cmd struct {
-			SagaID string  `json:"sagaId"`
-			Amount float64 `json:"amount"`
+			SagaID string `json:"sagaId"`
+			Amount amount `json:"amount"`
 		}
 		if err := json.Unmarshal(payload, &cmd); err != nil {
 			return err
 		}
 
+		// The reply carries what docs/interfaces/billing.json lists: a transactionId when
+		// authorized (one authorisation per saga, so it is derived from the sagaId and stable
+		// across redeliveries), a reason when declined.
 		topic := rabbitmq.EvtPaymentTransactionAuthorized
-		if cmd.Amount > declineThreshold {
+		reply := map[string]string{"sagaId": cmd.SagaID}
+		if cmd.Amount.Value > declineThreshold {
 			topic = rabbitmq.EvtPaymentTransactionDeclined
+			reply["reason"] = "AmountAboveThreshold"
 		} else {
 			l.authorize(cmd.SagaID)
+			reply["transactionId"] = "txn-" + cmd.SagaID
 		}
 
-		logger.Info("Processing Payment", "sagaId", cmd.SagaID, "amount", cmd.Amount, "outcome", topic)
+		logger.Info("Processing Payment", "sagaId", cmd.SagaID, "amount", cmd.Amount.Value, "currency", cmd.Amount.Currency, "outcome", topic)
 
-		return publisher.Publish(ctx, orderExchange, topic, map[string]string{"sagaId": cmd.SagaID})
+		return publisher.Publish(ctx, orderExchange, topic, reply)
 	}
 }
 
