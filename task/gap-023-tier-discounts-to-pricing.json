@@ -62,5 +62,11 @@
       "rationale": "Authenticated cart flow needs real Auth0; its tier pricing is covered by services/pricing tests. Stale containers were exited for days and blocked the fixed tmf-* names; running containers of other projects were not touched."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-tier-discounts-to-pricing",
+    "pr_number": 635,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/635",
+    "pushed_at": "2026-12-24T14:16:42Z"
+  }
 }
