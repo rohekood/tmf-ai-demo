@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-provider-charts review",
   "description": "Non-blocking findings from the review of gap-028-mock-provider-charts (PR https://github.com/rohekood/tmf-ai-demo/pull/447). The tmf-gitops enablement of the mocks lives on the tmf-gitops board (gap-028-mock-provider-gitops).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "releases/charts",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T16:51:00Z",
@@ -47,5 +46,12 @@
     "pr_number": 655,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/655",
     "pushed_at": "2026-12-24T16:53:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:51:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/655",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "RABBITMQ_AUTO_DECLARE is read only by party-management config; mocks read only RABBITMQ_URL (run(os.Getenv)); pkg/rabbitmq reads only PREFETCH and RABBITMQ_PASSIVE_DECLARE, so removal changes no behaviour (compose smoke skipped, justified from code). docker compose config -q and helm lint of mock charts pass. New task gap-028-mock-images-ci is well formed; IfNotPresent/latest decision is sound and consistent with other charts."
   }
 }
