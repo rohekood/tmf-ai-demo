@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only change. pkg/rabbitmq -race -count=1 -v run 3 times on the loaded machine: all passed (108s, 127s, 132s); target test passes in ~4s with B at ~2.00s. gofmt, vet, golangci-lint clean. Heartbeat reasoning verified against amqp091-go: the client read deadline covers 2 heartbeat intervals and Config.Heartbeat is the negotiated value, so connection death after a total stall cannot precede one interval. The worker's single unidentified full-package failure could not be reproduced and is not attributable to this PR (the change only adds a require.Greater on a value that is 10s); tracked as a follow-up to capture the failing test name."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:15:05Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (test-only plus task files). Re-ran target test with -race (pass, B at 2.00s) and full pkg/rabbitmq -race -v (ok, 107s, no failures). gofmt and go vet clean. Flaky-failure follow-up task exists."
   }
 }
