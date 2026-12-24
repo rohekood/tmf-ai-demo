@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"tmf/services/demo-ui/bff/internal/auth"
 	bffrabbit "tmf/services/demo-ui/bff/internal/transport/rabbitmq"
 
+	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/testcontainers/testcontainers-go"
 	rabbitContainer "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
@@ -78,14 +80,28 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ex := range []string{cartExchange, customerExchange, pocvExchange, salesExchange} {
+	for _, ex := range []string{cartExchange, customerExchange, partyExchange, pocvExchange, salesExchange} {
 		if err := ch.ExchangeDeclare(ex, "topic", true, false, false, false, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	peer := &brokerPeer{ch: ch}
+	// The cart ids are UUIDs derived from the customer, so the cart peer can name the cart's owner.
+	cartOf := func(customer string) string { return uuid.NewSHA1(uuid.NameSpaceOID, []byte(customer)).String() }
 	peer.serve(t, cartExchange, queryCartGet, func(req map[string]any) any {
-		return map[string]any{"id": req["cartId"], "customerId": strings.TrimPrefix(fmt.Sprint(req["cartId"]), "cart-"), "totalPriceAmount": 49.9, "totalPriceCurrency": "EUR"}
+		for _, c := range []string{"c-ok", "c-referred", "c-declined"} {
+			if cartOf(c) == req["cartId"] {
+				return map[string]any{"id": req["cartId"], "customerId": c, "totalPriceAmount": 49.9, "totalPriceCurrency": "EUR"}
+			}
+		}
+		return map[string]any{"error": "cart not found", "code": "NOT_FOUND"}
+	})
+	// The caller is resolved from the token's email: <customer>@example.test -> party p-<customer> -> customer.
+	peer.serve(t, partyExchange, queryPartySearch, func(req map[string]any) any {
+		return []map[string]any{{"id": "p-" + strings.TrimSuffix(fmt.Sprint(req["email"]), "@example.test")}}
+	})
+	peer.serve(t, customerExchange, queryCustomerSearch, func(req map[string]any) any {
+		return []map[string]any{{"id": strings.TrimPrefix(fmt.Sprint(req["partyId"]), "p-")}}
 	})
 	facts := map[string][2]string{ // customer id -> defaults, arrears
 		"c-ok": {"0", "0"}, "c-referred": {"0", "75.5"}, "c-declined": {"2", "0"},
@@ -120,8 +136,9 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	checkout := func(customer string) (int, map[string]any) {
-		req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"cart-`+customer+`","customerId":"`+customer+`"}`))
+		req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"`+cartOf(customer)+`","customerId":"`+customer+`"}`))
 		req.Header.Set("Authorization", "Bearer t")
+		req = req.WithContext(auth.ContextWithEmail(req.Context(), customer+"@example.test"))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		var body map[string]any

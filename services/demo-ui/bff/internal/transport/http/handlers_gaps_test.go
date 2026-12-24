@@ -191,10 +191,10 @@ func TestOrder_ReplyAndTimeoutBranches(t *testing.T) {
 	})
 
 	t.Run("CartNotFound", func(t *testing.T) {
-		rpc := &scriptedRPC{replies: map[string][]byte{queryCartGet: notFound}}
+		rpc := &scriptedRPC{replies: map[string][]byte{queryCartGet: notFound, queryPartySearch: []byte(`[{"id":"p1"}]`), queryCustomerSearch: []byte(`[{"id":"` + testCustomer + `"}]`)}}
 		h := NewOrderHandler(rpc.client())
-		req := httptest.NewRequest("GET", "/", nil)
-		req.SetPathValue("cartId", "c1")
+		req := asCaller(httptest.NewRequest("GET", "/", nil))
+		req.SetPathValue("cartId", testCartID)
 		w := httptest.NewRecorder()
 		h.GetCart(w, req)
 		if w.Code != http.StatusNotFound {

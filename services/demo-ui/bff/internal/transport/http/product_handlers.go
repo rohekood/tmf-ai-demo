@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -92,40 +91,7 @@ func (h *ProductHandler) Get(w http.ResponseWriter, r *http.Request) {
 // customerID resolves the caller's customer from the verified email. ok is false once an error
 // response was written; found is false when the caller has no customer yet.
 func (h *ProductHandler) customerID(w http.ResponseWriter, r *http.Request) (id string, found, ok bool) {
-	email, verified := h.me.resolveEmail(r)
-	if !verified {
-		http.Error(w, "Verified email required", http.StatusUnauthorized)
-		return "", false, false
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), customerRPCTimeout)
-	defer cancel()
-	headers := getHeaders(r)
-
-	partyID, found, err := h.me.findPartyByEmail(ctx, email, headers)
-	if err != nil {
-		writeRPCFailure(w, "resolve party", err)
-		return "", false, false
-	}
-	if !found {
-		return "", false, true
-	}
-	customer, found, err := h.me.findCustomerByPartyID(ctx, partyID, headers)
-	if err != nil {
-		writeRPCFailure(w, "resolve customer", err)
-		return "", false, false
-	}
-	if !found {
-		return "", false, true
-	}
-	var c struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(customer, &c); err != nil || c.ID == "" {
-		// Never forward an empty scope: Product Inventory would refuse it, and a guess is worse.
-		writeRPCFailure(w, "resolve customer", errors.New("customer reply has no id"))
-		return "", false, false
-	}
-	return c.ID, true, true
+	return h.me.resolveCallerCustomerID(w, r)
 }
 
 // forward GETs pathAndQuery from Product Inventory and relays a 200 or 404; any other outcome is

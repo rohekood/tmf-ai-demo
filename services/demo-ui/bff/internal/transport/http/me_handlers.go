@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -186,6 +187,47 @@ func (h *MeHandler) Provision(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, meResolveResponse{Status: provisionStatusReady, PartyID: partyID, Customer: customer})
+}
+
+// resolveCallerCustomerID resolves the caller's customer from the verified email claim (party by
+// email, then customer by party id) as /api/me/customer does. It never reads a client-supplied
+// value, and an ambiguous party or customer match fails closed (409). ok is false once an error
+// response was written; found is false when the caller has no customer yet.
+func (h *MeHandler) resolveCallerCustomerID(w http.ResponseWriter, r *http.Request) (id string, found, ok bool) {
+	email, verified := h.resolveEmail(r)
+	if !verified {
+		http.Error(w, "Verified email required", http.StatusUnauthorized)
+		return "", false, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), customerRPCTimeout)
+	defer cancel()
+	headers := getHeaders(r)
+
+	partyID, found, err := h.findPartyByEmail(ctx, email, headers)
+	if err != nil {
+		writeRPCFailure(w, "resolve party", err)
+		return "", false, false
+	}
+	if !found {
+		return "", false, true
+	}
+	customer, found, err := h.findCustomerByPartyID(ctx, partyID, headers)
+	if err != nil {
+		writeRPCFailure(w, "resolve customer", err)
+		return "", false, false
+	}
+	if !found {
+		return "", false, true
+	}
+	var c struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(customer, &c); err != nil || c.ID == "" {
+		// Never forward an empty scope: a guess is worse than a failure.
+		writeRPCFailure(w, "resolve customer", errors.New("customer reply has no id"))
+		return "", false, false
+	}
+	return c.ID, true, true
 }
 
 // findPartyByEmail returns the id of the party owning the given email, if any.
