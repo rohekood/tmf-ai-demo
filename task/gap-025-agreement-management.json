@@ -1,7 +1,7 @@
 {
   "title": "Agreement Management (TMF651)",
   "description": "New. docs/ANALYSIS.md s.2.2 TMF651. First slice: persist a customer agreement (terms, validity, signature state) created on order acceptance and expose the TMF651 API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/agreement",
   "skill": "harness:spec-review",
@@ -11,11 +11,11 @@
   "checklist": [
     {
       "step": "TMF651 Agreement CRUD and signature state transition",
-      "done": false
+      "done": true
     },
     {
       "step": "Agreement linked to a product order id",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
@@ -23,16 +23,62 @@
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Agreement is created when the checkout saga reaches COMPLETED (evt.order.saga.status.changed, q.agreement bound to ex.domain.order), the order read back from Order Management REST, idempotent on a unique order_id; same consumer, order source and pending-order reconciler as product-inventory.",
+      "rationale": "Same notion of 'order accepted' as Product Inventory until fulfilment components exist. Rejected: evt.order.management.created (order stored before payment/saga completion known) and evt.quote.accepted (a quote is not an order; the handover is gap-025-quote-accepted-order-handover). Reading the order is needed because the saga event has neither customer nor items."
+    },
+    {
+      "timestamp": "2026-12-24T18:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF651 surface: GET list/get and PATCH agreementAuthorization only; no POST or DELETE; the checklist's 'CRUD' is delivered as create-on-order-event, read, and the signature-state update.",
+      "rationale": "An agreement is a record produced by an order; offering POST/DELETE would let it exist without an order or vanish after signature. Terms/validity edits would be a new agreement version, a later slice. Per the orchestrator's brief: list/get and signature-state PATCH."
+    },
+    {
+      "timestamp": "2026-12-24T18:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Signature state is agreementAuthorization[0].state: awaiting -> signed | declined, once; TMF651 status is derived (inProgress/approved/rejected) and not stored; the same answer again is a 200 no-op, the other answer 409, an answer after validFor.endDateTime 409; the update is conditional on the stored state (optimistic).",
+      "rationale": "Keeps one source of truth and makes retried PATCHes safe. Rejected: free status PATCH (two writable fields that can disagree) and 400 for a repeated answer (breaks retries)."
+    },
+    {
+      "timestamp": "2026-12-24T18:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Terms are the fixed StandardTerms() copied into the row at creation; validity is AGREEMENT_VALIDITY (default 720h) from creation; the link to the order is an extension field productOrder {id, href} filterable with productOrder.id; customer filter is engagedParty.id (TMF651 name).",
+      "rationale": "First slice has one standard agreement and no per-offering terms catalogue; copying the terms keeps a signed agreement stable. TMF651 has no order reference, so an explicit extension was chosen over hiding the id in characteristic."
+    },
+    {
+      "timestamp": "2026-12-24T18:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Authentication is not invented: the API is unauthenticated and compose-only on 127.0.0.1:8087; follow-up tasks created: gap-025-agreement-read-api-auth (depends on gap-010-backend-scope-enforcement), gap-025-agreement-chart and raise-gitops-agreement-deployment-items.",
+      "rationale": "Like quote and product-inventory; no backend validates a JWT until gap-010. The PATCH writes, so the docs state the API must not be exposed beyond the cluster; its audit user is system.agreement until then."
+    },
+    {
+      "timestamp": "2026-12-24T18:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "pkg/rabbitmq/topologytest/seams_test.go (recordedSeams) needs the line agreement/cmd/server/main.go, which is a pkg/ edit I did not make.",
+      "rationale": "TestEveryServiceConsumerGoesThroughARecordedSeam fails (scripts/coverage-gate.sh go, module pkg) for any new service that constructs a consumer, and the brief forbids editing pkg/ while other tasks are in flight. services/agreement already has the seam (newConsumerFunc) and cmd/server/topology_test.go using topologytest.Recorder, so the one-line addition to recordedSeams is all that is missing."
+    }
+  ],
+  "stage": "implementing",
+  "questions": [
+    {
+      "timestamp": "2026-12-24T18:24:25Z",
+      "raised_by": "task-worker",
+      "question": "May the one-line addition \"agreement/cmd/server/main.go\" be made to recordedSeams in pkg/rabbitmq/topologytest/seams_test.go (pkg/ is a shared area, other tasks are in flight there)? Without it the full Go coverage gate fails in module pkg.",
+      "context": "Everything else of gap-025-agreement-management is done and pushed on the branch (services/agreement at 100% coverage, smoke run saved, follow-up tasks created); no PR is opened yet because the gate would fail on the pkg guard test. After the line is added (here or by a separate task that lands first) the PR can be opened."
+    }
+  ]
 }

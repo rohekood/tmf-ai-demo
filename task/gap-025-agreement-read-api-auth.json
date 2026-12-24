@@ -1,0 +1,38 @@
+{
+  "title": "Agreement API: authentication and customer-scoped access",
+  "description": "The TMF651 API of services/agreement is unauthenticated (compose publishes 127.0.0.1:8087): any caller lists any customer's agreements via engagedParty.id and can sign or decline any agreement with the PATCH. No backend service validates a JWT yet (backend half of the scope work is gap-010-backend-scope-enforcement; Auth0 validation lives in services/demo-ui/bff/internal/auth, an internal package). Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their agreements, a customer must be able to read and answer only their own agreements. Follow the platform-wide approach of gap-010 rather than a service-local mechanism.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/agreement, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-agreement-management",
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Apply the authentication mechanism decided in gap-010-backend-scope-enforcement to the agreement API; record a decisions entry",
+      "done": false
+    },
+    {
+      "step": "A customer can list, read and sign or decline only agreements whose engagedParty.id is their own; a missing or foreign identity is 401/403/404 as decided; tests for each",
+      "done": false
+    },
+    {
+      "step": "BFF route and demo-ui access to the customer's agreements, if in scope of the decision",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; touched modules at 100% coverage; smoke through the BFF",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Authentication of the agreement API is deferred to this task; the first slice ships it unauthenticated and compose-only on 127.0.0.1.",
+      "rationale": "Same as quote and product-inventory: no backend service validates a JWT until gap-010-backend-scope-enforcement; inventing a service-local mechanism now would diverge from it. Rejected: a shared-secret header (not customer scoped)."
+    }
+  ]
+}
