@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-005-order-management-cancel-handler-followups-followups",
+    "pr_number": 645,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/645",
+    "pushed_at": "2026-12-24T15:22:46Z"
+  }
 }
