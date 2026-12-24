@@ -14,9 +14,31 @@
       "totalPriceCurrency": "string"
     }
   },
+  "evt.cart.session.updated": {
+    "description": "Consumed by services/quote from q.quote.cart.updated (bound to ex.domain.commerce with this routing key); published by services/shopping-cart (transactional outbox) on every cart change, carrying the whole cart including its version (the cart service marshals the cart, so no change to the cart is needed). Quote reads only id and version and keeps the highest version seen per cart (cart_versions). POST /quote is refused with 409 cartPricingPending while that version is newer than the version of the priced replica (Pricing has not answered the change yet), so a quote never takes prices older than the cart. A payload that is not JSON or has no cart id is dead-lettered (q.quote.cart.updated.dlq); a database failure is retried.",
+    "payload": {
+      "id": "string (cart id, required)",
+      "version": "int (the cart version reached)"
+    }
+  },
+  "evt.quote.accepted": {
+    "description": "Published by services/quote to ex.domain.sales when a quote becomes accepted. It is written to the outbox_events table in the transaction that accepts the quote (transactional outbox, relayed at-least-once, so a consumer must be idempotent on quoteId) and only by the request that performed the transition: a repeated or concurrent accept publishes nothing more. No consumer exists yet and no queue is bound, so the broker drops it (non-mandatory publish); Order Management / POCV starting an order from an accepted quote is a separate task.",
+    "payload": {
+      "quoteId": "uuid",
+      "cartId": "string",
+      "cartVersion": "int (cart version the prices are for)",
+      "customerId": "string",
+      "acceptedAt": "date-time",
+      "validUntil": "date-time",
+      "items": "[{id, offeringId, quantity, unitAmount (net), currency}]",
+      "totals": "{net, tax, gross, taxRate, currency}"
+    }
+  },
   "POST /tmf-api/quoteManagement/v4/quote": {
-    "description": "Creates a TMF648 Quote from the replica of a cart Pricing priced. Body {cartId}. 201 with Location; state approved, validFor = now .. now + QUOTE_VALIDITY (default 720h). 400 for a missing cartId or body, 409 cartNotPriced when no priced cart is known or it has no items. The quote is a snapshot: later cart changes do not alter it.",
-    "request": { "cartId": "string (required)" },
+    "description": "Creates a TMF648 Quote from the replica of a cart Pricing priced. Body {cartId}. 201 with Location; state approved, validFor = now .. now + QUOTE_VALIDITY (default 720h). 400 for a missing cartId or body, 409 cartNotPriced when no priced cart is known or it has no items, 409 cartPricingPending when the cart changed after the version Pricing priced (retry once Pricing answered; compare cartVersion with the cart's version). The quote is a snapshot: later cart changes do not alter it.",
+    "request": {
+      "cartId": "string (required)"
+    },
     "response": {
       "id": "uuid",
       "href": "string",
@@ -25,6 +47,7 @@
       "validFor": "{startDateTime, endDateTime}",
       "effectiveQuoteCompletionDate": "date-time (set once accepted)",
       "cartId": "string (vendor extension)",
+      "cartVersion": "int (vendor extension: the cart version the quote's prices are for)",
       "relatedParty": "[{id, role: customer}]",
       "quoteItem": "[{id, action: add, quantity, productOffering{id}, quoteItemPrice[{priceType: unitPrice, price{dutyFreeAmount{unit, value}}}]}]",
       "quoteTotalPrice": "[{priceType: total, price{dutyFreeAmount (net), taxIncludedAmount (gross), taxRate}}]",
@@ -39,6 +62,8 @@
   },
   "PATCH /tmf-api/quoteManagement/v4/quote/{id}": {
     "description": "State transition. Body {\"state\":\"accepted\"} is the only one built. Idempotent: accepting an accepted quote returns it unchanged (the first acceptance time is kept), even after its validity ended. An unaccepted quote past its validity is 409 quoteExpired. Any other body is 400.",
-    "request": { "state": "accepted" }
+    "request": {
+      "state": "accepted"
+    }
   }
 }

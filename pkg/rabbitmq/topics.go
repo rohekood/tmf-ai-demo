@@ -30,6 +30,9 @@ const (
 	EvtOrderManagementCreated       = "evt.order.management.created"
 	EvtOrderManagementCancelled     = "evt.order.management.cancelled"
 	EvtPaymentVoided                = "evt.payment.voided"
+	// EvtQuoteAccepted is published by services/quote (transactional outbox, ex.domain.sales) when
+	// a quote is accepted; docs/interfaces/quote.json.
+	EvtQuoteAccepted = "evt.quote.accepted"
 	// EvtOrderSagaStatusChanged is published by the checkout saga (pocv) on every
 	// status or step transition, carrying the originating X-User-ID so the BFF
 	// /ws/events hub can forward it to that user.

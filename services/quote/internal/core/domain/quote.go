@@ -28,6 +28,9 @@ var (
 	// ErrCartNotPriced is returned when Pricing has not priced the cart (no priced cart is known)
 	// or the priced cart has no items.
 	ErrCartNotPriced = errors.New("cart is not priced")
+	// ErrCartPricingPending is returned when the cart changed after the version Pricing last
+	// priced: the replica's prices are stale until Pricing answers for the newer version.
+	ErrCartPricingPending = errors.New("cart pricing is pending")
 	// ErrQuoteExpired is returned when an unaccepted quote is past its validity.
 	ErrQuoteExpired = errors.New("quote has expired")
 )
@@ -86,6 +89,23 @@ func ParsePricedCart(payload []byte) (PricedCart, error) {
 		CartID: c.ID, CustomerID: c.CustomerID, Version: c.Version, Items: c.Items,
 		Totals: Totals{Net: c.Net, Tax: c.Tax, Gross: c.Gross, TaxRate: c.TaxRate, Currency: c.Currency},
 	}, nil
+}
+
+// ParseCartUpdated reads cart id and version from the payload of evt.cart.session.updated (the
+// whole cart as JSON, docs/interfaces/quote.json). A payload that is not JSON or has no cart id
+// can never be processed (ErrInvalidEvent).
+func ParseCartUpdated(payload []byte) (cartID string, version int, err error) {
+	var c struct {
+		ID      string `json:"id"`
+		Version int    `json:"version"`
+	}
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return "", 0, fmt.Errorf("%w: %v", ErrInvalidEvent, err)
+	}
+	if c.ID == "" {
+		return "", 0, fmt.Errorf("%w: the cart has no id", ErrInvalidEvent)
+	}
+	return c.ID, c.Version, nil
 }
 
 // Quote is a TMF648 quote: a snapshot of a priced cart with a validity window.

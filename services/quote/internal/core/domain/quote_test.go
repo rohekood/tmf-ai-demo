@@ -72,3 +72,40 @@ func TestEffectiveState(t *testing.T) {
 func TestErrorsAreDistinct(t *testing.T) {
 	assert.False(t, errors.Is(domain.ErrNotFound, domain.ErrQuoteExpired))
 }
+
+func TestParseCartUpdated_ReadsTheCartIDAndVersion(t *testing.T) {
+	id, version, err := domain.ParseCartUpdated([]byte(`{"id":"cart-1","version":5,"items":[]}`))
+	require.NoError(t, err)
+	assert.Equal(t, "cart-1", id)
+	assert.Equal(t, 5, version)
+
+	for name, payload := range map[string]string{"not JSON": "{", "no id": `{"version":2}`} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := domain.ParseCartUpdated([]byte(payload))
+			assert.ErrorIs(t, err, domain.ErrInvalidEvent)
+		})
+	}
+}
+
+func TestAcceptedEvent_CarriesTheQuoteSnapshotAsAPendingOutboxEvent(t *testing.T) {
+	at := t0.Add(time.Minute)
+	q := domain.Quote{
+		ID: "q1", CartID: "c", CartVersion: 3, CustomerID: "u", AcceptedAt: &at, ValidUntil: t0.Add(time.Hour),
+		Items:  []domain.Item{{ID: "i", OfferingID: "off", Quantity: 2, UnitAmount: 5, Currency: "EUR"}},
+		Totals: domain.Totals{Net: 10, Tax: 2.4, Gross: 12.4, TaxRate: 0.24, Currency: "EUR"},
+	}
+
+	e := domain.AcceptedEvent("evt-1", q, t0)
+
+	assert.Equal(t, "evt-1", e.ID)
+	assert.Equal(t, "evt.quote.accepted", e.Topic)
+	assert.Equal(t, domain.OutboxStatusPending, e.Status)
+	assert.Equal(t, t0, e.CreatedAt)
+	assert.JSONEq(t, `{"quoteId":"q1","cartId":"c","cartVersion":3,"customerId":"u",
+		"acceptedAt":"2026-12-01T10:01:00Z","validUntil":"2026-12-01T11:00:00Z",
+		"items":[{"id":"i","offeringId":"off","quantity":2,"unitAmount":5,"currency":"EUR"}],
+		"totals":{"net":10,"tax":2.4,"gross":12.4,"taxRate":0.24,"currency":"EUR"}}`, string(e.Payload))
+
+	empty := domain.AcceptedEvent("e", domain.Quote{}, t0)
+	assert.Contains(t, string(empty.Payload), `"items":[]`, "no items is an empty array, not null")
+}

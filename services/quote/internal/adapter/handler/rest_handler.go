@@ -84,7 +84,8 @@ type validFor struct {
 }
 
 // quote is the TMF648 representation of a quote. CartID is a vendor extension: the cart the
-// quote was created from.
+// quote was created from; CartVersion is the cart version its prices are for, so a client can
+// compare it with the cart's current version.
 type quote struct {
 	ID                  string         `json:"id"`
 	Href                string         `json:"href"`
@@ -93,6 +94,7 @@ type quote struct {
 	ValidFor            validFor       `json:"validFor"`
 	EffectiveCompletion *time.Time     `json:"effectiveQuoteCompletionDate,omitempty"`
 	CartID              string         `json:"cartId"`
+	CartVersion         int            `json:"cartVersion"`
 	Party               []relatedParty `json:"relatedParty,omitempty"`
 	QuoteItem           []quoteItem    `json:"quoteItem"`
 	QuoteTotalPrice     []itemPrice    `json:"quoteTotalPrice"`
@@ -111,7 +113,7 @@ func fromDomain(q domain.Quote, now time.Time) quote {
 	out := quote{
 		ID: q.ID, Href: BasePath + "/" + q.ID, State: q.EffectiveState(now), QuoteDate: q.CreatedAt,
 		ValidFor:            validFor{StartDateTime: q.CreatedAt, EndDateTime: q.ValidUntil},
-		EffectiveCompletion: q.AcceptedAt, CartID: q.CartID, QuoteItem: items,
+		EffectiveCompletion: q.AcceptedAt, CartID: q.CartID, CartVersion: q.CartVersion, QuoteItem: items,
 		QuoteTotalPrice: []itemPrice{{PriceType: "total", Price: price{
 			DutyFreeAmount: money{Unit: q.Totals.Currency, Value: q.Totals.Net}, TaxIncludedAmount: &gross, TaxRate: &rate,
 		}}},
@@ -219,6 +221,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "badRequest", "cartId is required")
 	case errors.Is(err, domain.ErrCartNotPriced):
 		writeError(w, http.StatusConflict, "cartNotPriced", "the cart has not been priced by Pricing, or has no items")
+	case errors.Is(err, domain.ErrCartPricingPending):
+		writeError(w, http.StatusConflict, "cartPricingPending", "the cart changed and Pricing has not priced the new version yet; retry shortly")
 	case errors.Is(err, domain.ErrQuoteExpired):
 		writeError(w, http.StatusConflict, "quoteExpired", "the quote is past its validity and can no longer be accepted")
 	default:

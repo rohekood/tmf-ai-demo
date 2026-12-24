@@ -25,7 +25,24 @@ type fakeRepo struct {
 	// afterMark replaces the stored quote once MarkAccepted ran (a concurrent accept's result).
 	marked   []time.Time
 	customer string
+	// latest is the cart version the fake reports; versionErr fails the version calls.
+	latest     int
+	versionErr error
+	versions   map[string]int
+	events     []domain.OutboxEvent
 }
+
+func (f *fakeRepo) UpsertCartVersion(_ context.Context, cartID string, v int) error {
+	if f.versions == nil {
+		f.versions = map[string]int{}
+	}
+	f.versions[cartID] = v
+	return f.versionErr
+}
+func (f *fakeRepo) LatestCartVersion(context.Context, string) (int, error) {
+	return f.latest, f.versionErr
+}
+func (f *fakeRepo) PruneCartReplicas(context.Context, time.Time) (int64, error) { return 0, nil }
 
 func (f *fakeRepo) UpsertPricedCart(_ context.Context, c domain.PricedCart) error {
 	f.upserted = append(f.upserted, c)
@@ -43,9 +60,11 @@ func (f *fakeRepo) ListQuotes(_ context.Context, customer string, _, _ int) ([]d
 	f.customer = customer
 	return []domain.Quote{f.quote}, f.listErr
 }
-func (f *fakeRepo) MarkAccepted(_ context.Context, _ string, at time.Time) error {
+func (f *fakeRepo) MarkAccepted(_ context.Context, _ string, at time.Time, accepted func(domain.Quote) domain.OutboxEvent) error {
 	f.marked = append(f.marked, at)
 	f.quote.State = domain.StateAccepted
+	f.quote.AcceptedAt = &at
+	f.events = append(f.events, accepted(f.quote))
 	return f.markErr
 }
 
@@ -89,6 +108,30 @@ func TestCreateQuote_Failures(t *testing.T) {
 	repo := &fakeRepo{cart: domain.PricedCart{CartID: "c", Items: []domain.Item{{}}}, createErr: boom}
 	_, err = newUC(repo).CreateQuote(ctx, "c")
 	assert.ErrorIs(t, err, boom)
+
+	repo = &fakeRepo{cart: domain.PricedCart{CartID: "c", Items: []domain.Item{{}}}, versionErr: boom}
+	_, err = newUC(repo).CreateQuote(ctx, "c")
+	assert.ErrorIs(t, err, boom, "a failing version lookup fails the request")
+}
+
+func TestCartUpdated_RecordsTheVersion(t *testing.T) {
+	repo := &fakeRepo{}
+	require.NoError(t, newUC(repo).CartUpdated(context.Background(), "c", 7))
+	assert.Equal(t, map[string]int{"c": 7}, repo.versions)
+}
+
+func TestCreateQuote_RefusedWhileTheCartIsNewerThanItsPrices(t *testing.T) {
+	cart := domain.PricedCart{CartID: "c", Version: 2, Items: []domain.Item{{ID: "i"}}}
+	repo := &fakeRepo{cart: cart, latest: 3}
+	_, err := newUC(repo).CreateQuote(context.Background(), "c")
+	assert.ErrorIs(t, err, domain.ErrCartPricingPending)
+	assert.Empty(t, repo.created)
+
+	for _, latest := range []int{0, 2} {
+		repo = &fakeRepo{cart: cart, latest: latest}
+		_, err = newUC(repo).CreateQuote(context.Background(), "c")
+		assert.NoError(t, err, "latest version %d is not newer than the priced one", latest)
+	}
 }
 
 func TestGetQuote(t *testing.T) {
@@ -128,6 +171,12 @@ func TestAcceptQuote_ApprovedQuoteWithinValidity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateAccepted, q.State)
 	assert.Equal(t, []time.Time{t0}, repo.marked)
+	require.Len(t, repo.events, 1)
+	assert.Equal(t, domain.TopicQuoteAccepted, repo.events[0].Topic)
+	assert.Contains(t, string(repo.events[0].Payload), id)
+	assert.Equal(t, t0, repo.events[0].CreatedAt)
+	_, parseErr := uuid.Parse(repo.events[0].ID)
+	assert.NoError(t, parseErr)
 }
 
 func TestAcceptQuote_IsIdempotentAndSurvivesExpiry(t *testing.T) {

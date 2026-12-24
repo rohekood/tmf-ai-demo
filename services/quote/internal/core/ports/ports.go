@@ -12,6 +12,14 @@ import (
 type Repository interface {
 	// UpsertPricedCart stores the priced cart unless a row with a newer version exists.
 	UpsertPricedCart(ctx context.Context, c domain.PricedCart) error
+	// UpsertCartVersion records that the cart reached the version (evt.cart.session.updated); a
+	// lower version than the stored one changes nothing.
+	UpsertCartVersion(ctx context.Context, cartID string, version int) error
+	// LatestCartVersion is the highest cart version announced for the cart, 0 when none was.
+	LatestCartVersion(ctx context.Context, cartID string) (int, error)
+	// PruneCartReplicas deletes the priced-cart and cart-version rows last written before the
+	// cutoff (closed or abandoned carts) and returns how many rows it removed.
+	PruneCartReplicas(ctx context.Context, before time.Time) (int64, error)
 	// GetPricedCart returns the priced cart, or domain.ErrCartNotPriced.
 	GetPricedCart(ctx context.Context, cartID string) (domain.PricedCart, error)
 	CreateQuote(ctx context.Context, q domain.Quote) error
@@ -19,17 +27,22 @@ type Repository interface {
 	GetQuote(ctx context.Context, id string) (domain.Quote, error)
 	// ListQuotes returns quotes newest first; a non-empty customerID keeps only that customer's.
 	ListQuotes(ctx context.Context, customerID string, offset, limit int) ([]domain.Quote, error)
-	// MarkAccepted sets a quote that is still approved to accepted at the given time. It does
-	// nothing for a quote that is already accepted (or unknown): it is idempotent.
-	MarkAccepted(ctx context.Context, id string, at time.Time) error
+	// MarkAccepted sets a quote that is still approved to accepted at the given time and, in the
+	// same transaction, queues the outbox event built by accepted from the accepted quote. It
+	// does nothing (and queues nothing) for a quote that is already accepted or unknown: it is
+	// idempotent, and exactly one caller queues the event.
+	MarkAccepted(ctx context.Context, id string, at time.Time, accepted func(domain.Quote) domain.OutboxEvent) error
 }
 
 // QuoteUseCase is the primary port.
 type QuoteUseCase interface {
 	// CartPriced records the cart as Pricing priced it (evt.cart.session.priced).
 	CartPriced(ctx context.Context, c domain.PricedCart) error
+	// CartUpdated records the version a cart reached (evt.cart.session.updated).
+	CartUpdated(ctx context.Context, cartID string, version int) error
 	// CreateQuote quotes the priced cart: domain.ErrInvalidRequest for a blank cart id,
-	// domain.ErrCartNotPriced when the cart is unknown or empty.
+	// domain.ErrCartNotPriced when the cart is unknown or empty, domain.ErrCartPricingPending
+	// when the cart changed after the version Pricing priced.
 	CreateQuote(ctx context.Context, cartID string) (domain.Quote, error)
 	GetQuote(ctx context.Context, id string) (domain.Quote, error)
 	ListQuotes(ctx context.Context, customerID string, offset, limit int) ([]domain.Quote, error)
