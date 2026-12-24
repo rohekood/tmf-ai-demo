@@ -10,6 +10,10 @@ type PriceLookupTable struct {
 	Amount    float64 `gorm:"type:decimal(10,2);not null"`
 	Currency  string  `gorm:"type:char(3);not null"`
 	UpdatedAt time.Time
+	// SourceUpdatedAt is the producer's timestamp of the state the row holds (orders writes).
+	SourceUpdatedAt time.Time `gorm:"not null"`
+	// Active is false for a tombstone: the offering has no price (any more).
+	Active bool `gorm:"not null"`
 }
 
 // TableName is the table of the price replica.
@@ -20,6 +24,8 @@ type CustomerTierTable struct {
 	ID        string `gorm:"primaryKey;type:uuid"` // customer id
 	Tier      string `gorm:"not null"`
 	UpdatedAt time.Time
+	// SourceUpdatedAt is the producer's timestamp of the state the row holds (orders writes).
+	SourceUpdatedAt time.Time `gorm:"not null"`
 }
 
 // TableName is the table of the customer-tier replica.

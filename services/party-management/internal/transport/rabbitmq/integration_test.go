@@ -242,30 +242,47 @@ func setupTestSuite(t *testing.T) *IntegrationTestSuite {
 	outboxRepo := postgres.NewOutboxRepository(sharedDB)
 	outboxPublisher := postgres.NewOutboxPublisher(outboxRepo)
 
-	// Clear any pending outbox events left over from previous tests so their
-	// workers don't publish stale events into this test's event queue.
-	sharedDB.Exec("DELETE FROM outbox_events WHERE status = 'PENDING'")
-	// Start from empty party data so the fixed ids the tests use do not collide with rows a
-	// previous run (-count=N) of the same test left in the shared database.
-	require.NoError(t, sharedDB.Exec("TRUNCATE TABLE parties CASCADE").Error)
+	// Start and finish every test from empty data. The tests use fixed ids that would collide
+	// with rows an earlier run (-count=N) left behind, stale PENDING outbox rows would be
+	// published into this test's event queue, and audit rows would otherwise pile up in the shared
+	// database. The cleanup is registered before the worker's stop-and-wait, so it runs after the
+	// worker goroutine has exited.
+	suite := &IntegrationTestSuite{DB: sharedDB}
+	suite.cleanData(t)
+	t.Cleanup(func() { suite.cleanData(t) })
 
 	worker := postgres.NewOutboxWorker(outboxRepo, sharedPublisher)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go worker.Start(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Start(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-workerDone
+	})
 
 	handlers := NewHandlers(sharedRepo, outboxPublisher, sharedPublisher, tm)
 
-	return &IntegrationTestSuite{
-		DB:        sharedDB,
-		Repo:      sharedRepo,
-		Conn:      sharedConn,
-		Publisher: sharedPublisher,
-		Listener:  listener,
-		Handlers:  handlers,
-		EventChan: events,
-		channel:   ch,
+	suite.Repo = sharedRepo
+	suite.Conn = sharedConn
+	suite.Publisher = sharedPublisher
+	suite.Listener = listener
+	suite.Handlers = handlers
+	suite.EventChan = events
+	suite.channel = ch
+	return suite
+}
+
+// cleanData empties every table the party integration tests write to: parties and everything
+// that cascades from them, the outbox and the audit log. It is the one place that resets shared
+// state, so a test does not hand-roll its own party cleanup.
+func (s *IntegrationTestSuite) cleanData(t *testing.T) {
+	t.Helper()
+	if err := s.DB.Exec("TRUNCATE TABLE parties, outbox_events, audit.logged_actions CASCADE").Error; err != nil {
+		t.Errorf("clean shared data: %v", err)
 	}
 }
 

@@ -1,0 +1,113 @@
+{
+  "title": "Implement tax calculation in the pricing path",
+  "description": "Major part of GAP-023. TaxIncluded is always false with a TODO (services/qualification/internal/usecase/pricing.go:67); docs/design/03 requires tax in the priced cart. Per owner answer A to Q2 (2026-12-21) implement it in services/pricing (not qualification), as part of the cmd.cart.price.update total. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (tax).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pricing",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "Decide tax model (rates per region/product, included vs excluded) and record it",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for each tax case; TODO removed",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    },
+    {
+      "step": "Smoke: real-broker test of a priced answer carrying tax (TestRun_PricesACartEndToEnd with PRICING_VAT_RATE); the compose/UI smoke of a cart showing tax is deferred to gap-023-pricing-cart-reactive (Pricing cannot answer real carts and the cart does not store tax until then)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: dependency on question-blocked tasks justified.",
+      "rationale": "Genuine prerequisite: tax calculation is added to the pricing service (or qualification), so it needs gap-023-pricing-service, which itself needs the Q2 decision."
+    },
+    {
+      "timestamp": "2026-12-21T09:25:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Retargeted to services/pricing; confirmed as the work for Q2 answer A.",
+      "rationale": "Qualification no longer prices; the TODO in qualification pricing.go is removed with gap-023-tier-discounts-to-pricing."
+    },
+    {
+      "timestamp": "2026-12-24T02:45:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Tax model: one VAT rate for the whole service from PRICING_VAT_RATE (a fraction 0..1, unset = 0 = no tax, invalid = startup error), exclusive, applied once on the net total after the tier discount: tax = round2(net x rate), total = round2(net + tax). Item unit prices stay net.",
+      "rationale": "Simple and deterministic, matches the cent-rounding rule. Exclusive because catalog list prices carry no tax flag. One rounding on the total (invoice-level) instead of per line avoids line-level rounding drift. Default 0 keeps every deployment priced as before until a rate is configured. Rejected: tax-inclusive list prices (no flag to tell), per-line tax (more rounding steps, no requirement), an external tax provider (out of scope)."
+    },
+    {
+      "timestamp": "2026-12-24T02:45:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-region and per-category rates are not built; documented as a follow-up in services/pricing/docs/ARCHITECTURE.md.",
+      "rationale": "The price replica holds no category and the cart event no region; a per-category override would need replicating categoryIds, a migration, and a rate table with an owner, none of which exists. The task's 'optional override' was an example; a single rate satisfies the design's 'Internal Rule'."
+    },
+    {
+      "timestamp": "2026-12-24T02:45:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Payload: totalPrice is {amount, netAmount, taxAmount, taxRate, currency}; amount is the GROSS total (the design's 'taxIncluded' value) so the cart's existing parsing stores the amount payable; the other three explain it. The name taxIncluded is not used.",
+      "rationale": "The cart reads totalPrice.amount into TotalPriceAmount; making amount gross needs no cart code change and the cart total is what the customer pays. A field named taxIncluded would be ambiguous (qualification's TaxIncluded is a bool). With rate 0 the payload is identical to before apart from the three extra fields. Rejected: keeping amount net and adding a gross field (the cart would need changes and keep showing the net)."
+    },
+    {
+      "timestamp": "2026-12-24T02:45:10Z",
+      "recorded_by": "task-worker",
+      "decision": "shopping-cart code is unchanged (Go ignores the unknown fields); only its handler test fixture was extended with the new fields to pin that they are accepted. manage_items.go untouched.",
+      "rationale": "No parsing change is needed and storing tax in the cart needs a migration, which belongs to gap-023-pricing-cart-reactive. The fixture edit is not a revert-failing test because there is no code to revert; the contract is proven by the pricing tests."
+    },
+    {
+      "timestamp": "2026-12-24T02:45:10Z",
+      "recorded_by": "task-worker",
+      "decision": "qualification's TODO comment is retargeted (not deleted, no behaviour change) to point at services/pricing and gap-023-tier-discounts-to-pricing.",
+      "rationale": "Qualification's TaxIncluded is a bool on a price that is being removed; adding tax there would duplicate Pricing's rule and contradict the Q2 answer. The TODO was replaced by a pointer so nobody implements tax in the doomed copy."
+    },
+    {
+      "timestamp": "2026-12-24T02:45:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke: a real-broker, real-Postgres test (TestRun_PricesACartEndToEnd, testcontainers) now configures PRICING_VAT_RATE=0.25 and asserts the cmd.cart.price.update answer carries net 80, tax 20, rate 0.25 and gross amount 100. The compose/UI smoke of a cart showing tax is deferred to gap-023-pricing-cart-reactive.",
+      "rationale": "Pricing does not answer real carts until the cart records customerId (cart-reactive), and the cart does not store or show tax, so a compose cart cannot show it yet. The smoke checklist step was reworded accordingly."
+    },
+    {
+      "timestamp": "2026-12-24T03:27:43Z",
+      "recorded_by": "pr-decision",
+      "decision": "Demo VAT rate: PRICING_VAT_RATE=0.24 in docker-compose.yml (pricing) and releases/charts/pricing values env.extra; the service default stays 0 (unset = no tax). The tmf-platform chart keeps pricing disabled, so it needs no value.",
+      "rationale": "A typical VAT (24 %) makes the demo price show tax once the cart is reactive; the service default stays 0 so a deployment that does not configure a rate prices as before. Folded in from the review follow-ups so the rate is not set nowhere deployable."
+    },
+    {
+      "timestamp": "2026-12-24T03:27:43Z",
+      "recorded_by": "pr-decision",
+      "decision": "round2 now rounds half up with a relative nudge: math.Round(v*100*(1+1e-12))/100, pinned by TestCalculate_TaxRoundsHalfCentsUp.",
+      "rationale": "math.Round(v*100) rounds a true half cent down when binary floats hold it a hair low (0.35 x 10% = 3.4999999999999996 cents gave tax 0.03, not 0.04). The nudge is a billion times smaller than a cent; no decimal library is in go.mod, and integer cents would touch every amount type."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-tax-calculation",
+    "pr_number": 612,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/612",
+    "pushed_at": "2026-12-24T03:04:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T03:26:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/612",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gates run: gofmt, lint 10 modules, coverage gate 100%, standalone, E2E, validator, CodeQL green, mutation tests fail as expected. Non-blocking: cart-reactive checklist item added for net/tax/gross storage; gap-023-tax-calculation-followups tracks PRICING_VAT_RATE config, half-cent rounding tests, per-category rates."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T03:49:03Z",
+    "verdict": "merge",
+    "notes": "Skimmed the full diff; cart-reactive net/tax/gross checklist item present. Folded in PRICING_VAT_RATE=0.24 (compose + pricing chart, decision recorded) and the half-cent rounding fix: round2 now rounds half up, TestCalculate_TaxRoundsHalfCentsUp fails on the old round2 and passes on the new. Re-ran on df90d74a: gofmt, golangci-lint 10 modules, coverage gate 100% all modules, check-modules-standalone, TestE2ESuite, helm lint all charts + check-helm-charts.sh, board validator rc 0; gh pr checks all pass incl. CodeQL, code-scanning alerts empty, mergeStateStatus CLEAN."
+  }
+}

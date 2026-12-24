@@ -199,6 +199,20 @@ func TestMainExecution(t *testing.T) {
 	}
 }
 
+func TestRun_RejectsAnInvalidVATRateBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "PRICING_VAT_RATE":
+			return "20%"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid PRICING_VAT_RATE")
+}
+
 func TestRun_NoDBURL(t *testing.T) {
 	err := run(context.Background(), func(k string) string { return "" })
 	if err == nil {
@@ -428,8 +442,11 @@ func TestRun_ServesProbes(t *testing.T) {
 func TestRun_PricesACartEndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "pricing_e2e")
 	env := func(k string) string {
-		if k == "DB_URL" {
+		switch k {
+		case "DB_URL":
 			return dbURL
+		case "PRICING_VAT_RATE":
+			return "0.25"
 		}
 		return testEnv(k)
 	}
@@ -503,8 +520,11 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 					UnitPrice float64 `json:"unitPrice"`
 				} `json:"itemPrices"`
 				TotalPrice struct {
-					Amount   float64 `json:"amount"`
-					Currency string  `json:"currency"`
+					Amount    float64 `json:"amount"`
+					NetAmount float64 `json:"netAmount"`
+					TaxAmount float64 `json:"taxAmount"`
+					TaxRate   float64 `json:"taxRate"`
+					Currency  string  `json:"currency"`
 				} `json:"totalPrice"`
 			}
 			require.NoError(t, json.Unmarshal(d.Body, &cmd))
@@ -513,7 +533,10 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 			require.Len(t, cmd.ItemPrices, 1)
 			assert.Equal(t, itemID, cmd.ItemPrices[0].ItemID)
 			assert.InDelta(t, 40, cmd.ItemPrices[0].UnitPrice, 1e-9, "50 EUR less the 20% VIP discount")
-			assert.InDelta(t, 80, cmd.TotalPrice.Amount, 1e-9)
+			assert.InDelta(t, 80, cmd.TotalPrice.NetAmount, 1e-9)
+			assert.InDelta(t, 20, cmd.TotalPrice.TaxAmount, 1e-9, "25% VAT on the net 80")
+			assert.InDelta(t, 0.25, cmd.TotalPrice.TaxRate, 1e-9)
+			assert.InDelta(t, 100, cmd.TotalPrice.Amount, 1e-9, "the total is gross")
 			assert.Equal(t, "EUR", cmd.TotalPrice.Currency)
 			assert.Equal(t, "corr-pricing", d.Headers[prabbit.HeaderCorrelationID])
 			return

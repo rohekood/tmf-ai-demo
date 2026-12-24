@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from ui-party-attachment-form-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #577 (https://github.com/rohekood/tmf-ai-demo/pull/577), parent task ui-party-attachment-form-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/party-management/internal/transport/rabbitmq/",
+  "depends_on": [
+    "ui-party-attachment-form-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "integration_attachment_url_stored_test.go cleanup: DeleteParty cascades child rows but audit.logged_actions and outbox_events rows written by the create/updates are left behind; decide whether the cleanup (or setupTestSuite) should purge them for this party id so the shared DB does not accumulate them across -count runs.",
+      "done": true
+    },
+    {
+      "step": "integration_test.go setupTestSuite already TRUNCATEs parties CASCADE on every setup, so the new per-test cleanup is largely redundant for collisions; consider moving party cleanup into one shared helper (e.g. suite.cleanupParty(t, id)) so other integration tests (fixed ids int-*, int-roundtrip-*) get the same leftover check instead of each test hand-rolling it.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T01:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Purge shared test state in setupTestSuite (new suite.cleanData helper), not in individual tests: TRUNCATE parties, outbox_events, audit.logged_actions CASCADE before and again after every integration test; removed the attachment test's hand-rolled DeleteParty cleanup and its uuid id.",
+      "rationale": "setupTestSuite already owns the pre-test reset, so one helper covers every integration test (fixed ids int-*, int-roundtrip-*) including the audit and outbox rows that DeleteParty never removed. The after-test cleanup is registered before the worker cancel so it runs once the worker has stopped. Rejected: per-id DELETEs in each test (duplicated, misses audit/outbox rows) and purging only for the attachment party id (audit rows have no party id column, only jsonb). The audit table has no TRUNCATE trigger, so truncating it adds no rows. The old PENDING-only outbox delete is subsumed by the full truncate."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-party-attachment-form-followups-followups-followups-followups",
+    "pr_number": 611,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/611",
+    "pushed_at": "2026-12-24T01:52:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T02:16:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/611",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Each party-management test package starts its own Postgres container, so TRUNCATE cannot hit another package; no test relies on outbox/audit rows surviving across tests. Gates: gofmt, golangci-lint (all modules), coverage gate 100%, party-management -count=3, check-modules-standalone, board validator, PR checks and CodeQL all green. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T02:38:14Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head ad478e9a: gofmt clean; golangci-lint 0 issues on all 10 modules; coverage-gate.sh go 100% on every module; party-management go test -count=3 ok; check-modules-standalone ok; board validator exit 0; gh pr checks all pass incl. CodeQL; code-scanning alerts empty; mergeStateStatus CLEAN. Skimmed the full diff (test-only). Folded in the review follow-up: setupTestSuite now waits for the outbox worker goroutine to exit (done channel) before the TRUNCATE cleanup, making its comment true, and removed the follow-up task file."
+  }
+}

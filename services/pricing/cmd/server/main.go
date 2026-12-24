@@ -16,6 +16,7 @@ import (
 	"tmf/services/pricing/internal/adapter/health"
 	"tmf/services/pricing/internal/adapter/repository"
 	"tmf/services/pricing/internal/adapter/worker"
+	"tmf/services/pricing/internal/core/domain"
 	"tmf/services/pricing/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -90,6 +91,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// PRICING_VAT_RATE is the VAT rate added to every priced cart, a fraction (0.2 is 20%);
+	// unset means no tax.
+	vatRate, err := domain.ParseVATRate(getEnv("PRICING_VAT_RATE"))
+	if err != nil {
+		return fmt.Errorf("invalid PRICING_VAT_RATE: %w", err)
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -121,7 +129,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// 5. Layers
 	repo := repository.NewRepository(db)
 	h := handler.NewPricingHandler(
-		usecase.NewPriceCartUseCase(repo),
+		usecase.NewPriceCartUseCase(repo, vatRate),
 		usecase.NewSyncCatalogUseCase(repo),
 		usecase.NewSyncCustomerUseCase(repo),
 	)

@@ -13,16 +13,21 @@ import (
 	"github.com/google/uuid"
 )
 
-type priceCart struct{ repo ports.Repository }
+type priceCart struct {
+	repo    ports.Repository
+	vatRate float64
+}
 
-// NewPriceCartUseCase returns the use case that prices a cart from the replicas.
-func NewPriceCartUseCase(repo ports.Repository) ports.PriceCartUseCase {
-	return &priceCart{repo: repo}
+// NewPriceCartUseCase returns the use case that prices a cart from the replicas, adding VAT at
+// vatRate (a fraction; 0 means no tax).
+func NewPriceCartUseCase(repo ports.Repository, vatRate float64) ports.PriceCartUseCase {
+	return &priceCart{repo: repo, vatRate: vatRate}
 }
 
 // priceUpdateMessage is the cmd.cart.price.update payload the cart consumes
 // (docs/design/03_cart_pricing_flow.md s.3.3). The cart ignores the discounts: they only
-// explain the unit price.
+// explain the unit price. totalPrice.amount is the gross total (the design's "taxIncluded"
+// value); the cart takes it and ignores netAmount, taxAmount and taxRate, which explain it.
 type priceUpdateMessage struct {
 	CartID     string             `json:"cartId"`
 	ForVersion int                `json:"forVersion"`
@@ -43,8 +48,11 @@ type discountMessage struct {
 }
 
 type moneyMessage struct {
-	Amount   float64 `json:"amount"`
-	Currency string  `json:"currency"`
+	Amount    float64 `json:"amount"`
+	NetAmount float64 `json:"netAmount"`
+	TaxAmount float64 `json:"taxAmount"`
+	TaxRate   float64 `json:"taxRate"`
+	Currency  string  `json:"currency"`
 }
 
 // PriceCart answers a cart change with a price for exactly that version of the cart. It only
@@ -75,7 +83,7 @@ func (u *priceCart) PriceCart(ctx context.Context, session domain.CartSession) e
 		return err
 	}
 
-	update, err := domain.Calculate(session, prices, tier)
+	update, err := domain.Calculate(session, prices, tier, u.vatRate)
 	if err != nil {
 		// Calculate fails only with domain.ErrNothingToPrice, ErrNoPrice or ErrMixedCurrency:
 		// facts about this cart and the replicas that a redelivery would not change.
@@ -98,7 +106,8 @@ func toMessage(u domain.PriceUpdate) priceUpdateMessage {
 	msg := priceUpdateMessage{
 		CartID:     u.CartID,
 		ForVersion: u.ForVersion,
-		TotalPrice: moneyMessage{Amount: u.TotalAmount, Currency: u.Currency},
+		TotalPrice: moneyMessage{Amount: u.TotalAmount, NetAmount: u.NetAmount, TaxAmount: u.TaxAmount,
+			TaxRate: u.TaxRate, Currency: u.Currency},
 	}
 	for _, p := range u.Items {
 		item := itemPriceMessage{ItemID: p.ItemID, UnitPrice: p.UnitPrice, Currency: p.Currency}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,6 +19,7 @@ import (
 type fakeRepo struct {
 	prices   map[string]domain.ListPrice
 	tiers    map[string]string
+	removed  map[string]time.Time
 	events   []domain.OutboxEvent
 	failures map[string]error
 }
@@ -34,6 +36,14 @@ func (f *fakeRepo) UpsertPrice(_ context.Context, p domain.ListPrice) error {
 	return nil
 }
 
+func (f *fakeRepo) RemovePrice(_ context.Context, id string, at time.Time) error {
+	if err := f.failures["RemovePrice"]; err != nil {
+		return err
+	}
+	f.removed = map[string]time.Time{id: at}
+	return nil
+}
+
 func (f *fakeRepo) GetPrices(_ context.Context, ids []string) (map[string]domain.ListPrice, error) {
 	if err := f.failures["GetPrices"]; err != nil {
 		return nil, err
@@ -47,7 +57,7 @@ func (f *fakeRepo) GetPrices(_ context.Context, ids []string) (map[string]domain
 	return out, nil
 }
 
-func (f *fakeRepo) UpsertCustomerTier(_ context.Context, id, tier string) error {
+func (f *fakeRepo) UpsertCustomerTier(_ context.Context, id, tier string, _ time.Time) error {
 	if err := f.failures["UpsertCustomerTier"]; err != nil {
 		return err
 	}
@@ -71,22 +81,33 @@ func (f *fakeRepo) SaveEvents(_ context.Context, events []domain.OutboxEvent) er
 	return nil
 }
 
+var at = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
 func TestSyncCatalog_StoresThePrice(t *testing.T) {
 	repo := newFakeRepo()
-	require.NoError(t, usecase.NewSyncCatalogUseCase(repo).SyncOffering(context.Background(), "o1", 49.9, "EUR"))
-	assert.Equal(t, domain.ListPrice{OfferingID: "o1", Amount: 49.9, Currency: "EUR"}, repo.prices["o1"])
+	require.NoError(t, usecase.NewSyncCatalogUseCase(repo).SyncOffering(context.Background(), "o1", 49.9, "EUR", at))
+	assert.Equal(t, domain.ListPrice{OfferingID: "o1", Amount: 49.9, Currency: "EUR", UpdatedAt: at}, repo.prices["o1"])
 
 	repo.failures["UpsertPrice"] = errors.New("db down")
-	assert.Error(t, usecase.NewSyncCatalogUseCase(repo).SyncOffering(context.Background(), "o1", 1, "EUR"))
+	assert.Error(t, usecase.NewSyncCatalogUseCase(repo).SyncOffering(context.Background(), "o1", 1, "EUR", at))
+}
+
+func TestSyncCatalog_RemovesThePrice(t *testing.T) {
+	repo := newFakeRepo()
+	require.NoError(t, usecase.NewSyncCatalogUseCase(repo).RemoveOffering(context.Background(), "o1", at))
+	assert.Equal(t, map[string]time.Time{"o1": at}, repo.removed)
+
+	repo.failures["RemovePrice"] = errors.New("db down")
+	assert.Error(t, usecase.NewSyncCatalogUseCase(repo).RemoveOffering(context.Background(), "o1", at))
 }
 
 func TestSyncCustomer_StoresTheTier(t *testing.T) {
 	repo := newFakeRepo()
-	require.NoError(t, usecase.NewSyncCustomerUseCase(repo).SyncCustomerTier(context.Background(), "u1", "VIP"))
+	require.NoError(t, usecase.NewSyncCustomerUseCase(repo).SyncCustomerTier(context.Background(), "u1", "VIP", at))
 	assert.Equal(t, "VIP", repo.tiers["u1"])
 
 	repo.failures["UpsertCustomerTier"] = errors.New("db down")
-	assert.Error(t, usecase.NewSyncCustomerUseCase(repo).SyncCustomerTier(context.Background(), "u1", "VIP"))
+	assert.Error(t, usecase.NewSyncCustomerUseCase(repo).SyncCustomerTier(context.Background(), "u1", "VIP", at))
 }
 
 func session() domain.CartSession {
@@ -103,7 +124,7 @@ func seeded() *fakeRepo {
 
 func TestPriceCart_AnswersForTheCartVersion(t *testing.T) {
 	repo := seeded()
-	require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), session()))
+	require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), session()))
 
 	require.Len(t, repo.events, 1)
 	evt := repo.events[0]
@@ -114,14 +135,28 @@ func TestPriceCart_AnswersForTheCartVersion(t *testing.T) {
 		"cartId": "c1", "forVersion": 7,
 		"itemPrices": [{"itemId": "i1", "unitPrice": 40, "currency": "EUR",
 			"discounts": [{"name": "VIP tier discount", "amount": -10}]}],
-		"totalPrice": {"amount": 80, "currency": "EUR"}
+		"totalPrice": {"amount": 80, "netAmount": 80, "taxAmount": 0, "taxRate": 0, "currency": "EUR"}
 	}`, string(evt.Payload))
+}
+
+// The total the cart takes is the gross amount; the net, the tax and the rate ride along.
+func TestPriceCart_AnswerCarriesTheTax(t *testing.T) {
+	repo := seeded()
+	require.NoError(t, usecase.NewPriceCartUseCase(repo, 0.2).PriceCart(context.Background(), session()))
+
+	require.Len(t, repo.events, 1)
+	assert.JSONEq(t, `{
+		"cartId": "c1", "forVersion": 7,
+		"itemPrices": [{"itemId": "i1", "unitPrice": 40, "currency": "EUR",
+			"discounts": [{"name": "VIP tier discount", "amount": -10}]}],
+		"totalPrice": {"amount": 96, "netAmount": 80, "taxAmount": 16, "taxRate": 0.2, "currency": "EUR"}
+	}`, string(repo.events[0].Payload))
 }
 
 func TestPriceCart_OmitsDiscountsForStandard(t *testing.T) {
 	repo := seeded()
 	repo.tiers["u1"] = domain.TierStandard
-	require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), session()))
+	require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), session()))
 
 	var msg map[string]any
 	require.NoError(t, json.Unmarshal(repo.events[0].Payload, &msg))
@@ -135,19 +170,19 @@ func TestPriceCart_LeavesTheCartAloneWhenItCannotPriceIt(t *testing.T) {
 		repo := seeded()
 		s := session()
 		s.CustomerID = ""
-		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), s))
+		require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), s))
 		assert.Empty(t, repo.events)
 	})
 	t.Run("customer tier not replicated", func(t *testing.T) {
 		repo := seeded()
 		delete(repo.tiers, "u1")
-		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), session()))
+		require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), session()))
 		assert.Empty(t, repo.events)
 	})
 	t.Run("offering price not replicated", func(t *testing.T) {
 		repo := seeded()
 		delete(repo.prices, "o1")
-		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), session()))
+		require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), session()))
 		assert.Empty(t, repo.events)
 	})
 	t.Run("one of several offerings has no price", func(t *testing.T) {
@@ -155,14 +190,14 @@ func TestPriceCart_LeavesTheCartAloneWhenItCannotPriceIt(t *testing.T) {
 		repo := seeded()
 		s := session()
 		s.Items = append(s.Items, domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1})
-		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), s))
+		require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), s))
 		assert.Empty(t, repo.events)
 	})
 	t.Run("empty cart", func(t *testing.T) {
 		repo := seeded()
 		s := session()
 		s.Items = nil
-		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), s))
+		require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), s))
 		assert.Empty(t, repo.events)
 	})
 	t.Run("mixed currencies", func(t *testing.T) {
@@ -170,7 +205,7 @@ func TestPriceCart_LeavesTheCartAloneWhenItCannotPriceIt(t *testing.T) {
 		repo.prices["o2"] = domain.ListPrice{OfferingID: "o2", Amount: 5, Currency: "USD"}
 		s := session()
 		s.Items = append(s.Items, domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1})
-		require.NoError(t, usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), s))
+		require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), s))
 		assert.Empty(t, repo.events)
 	})
 }
@@ -180,7 +215,7 @@ func TestPriceCart_RepositoryFailuresAreRetried(t *testing.T) {
 		t.Run(op, func(t *testing.T) {
 			repo := seeded()
 			repo.failures[op] = errors.New("db down")
-			err := usecase.NewPriceCartUseCase(repo).PriceCart(context.Background(), session())
+			err := usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), session())
 			require.Error(t, err)
 			assert.False(t, rabbitmq.IsPermanent(err))
 		})
