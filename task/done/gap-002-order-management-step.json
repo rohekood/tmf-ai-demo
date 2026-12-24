@@ -1,7 +1,7 @@
 {
   "title": "Implement the order-management saga step (cmd.order.management.create)",
   "description": "Blocker, XL. docs/design/04 s.2 has an Order Mgmt participant replying evt.order.management.created and the saga completing (docs/ANALYSIS.md s.2.3, docs/ANALYSIS_BROADBAND.md s.4.2/5.1 TMF622 Submit). grep for order.management finds only the constants (pkg/rabbitmq/topics.go:13,23) and POCV's own emit/handle (saga_lifecycle.go, rabbitmq_handler.go:39); nothing consumes cmd.order.management.create or emits evt.order.management.created, and HandleOrderCreated (rabbitmq_handler.go:126) is reachable only from tests. A saga can never reach COMPLETED and no order record exists after checkout. Owner answer to Q1 (on gap-025, 2026-12-21): option D. Build a real Order Management service (TMF622 ProductOrder: consumes cmd.order.management.create, persists the order, emits evt.order.management.created, REST API to read orders); the saga keeps three steps, POCV does not create orders itself, no mock. Split into further tasks (service skeleton + persistence, saga wiring, REST/BFF/UI) if larger than one PR. Source: docs/analysis/GAP_ANALYSIS.md GAP-002 (CS-F2). Severity/size/dependencies as in the gap index there. Inter-service contract (set by gap-001-saga-id-mismatch-followups-followups, PR #388): Order Management consumes cmd.order.management.create (the cart payload plus sagaId) and replies with evt.order.management.created {sagaId, orderId}, echoing the command's sagaId with a UUID orderId; POCV drops replies missing either (logged, not retried), so any other reply never completes the saga. See services/demo-ui/docs/contracts/saga-status-completed.json and the e2e Test1 stand-in in tests/e2e/e2e_test.go, which plays Order Management until the real service exists.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, new order-management component",
   "skill": "harness:spec-review",
@@ -119,11 +119,17 @@
       "rationale": "The change touches no UI page. The published ports are unreachable from this devcontainer (rootless Podman, and port 80 is privileged), so the requests ran from a curl container on the compose network; the stale exited tmf-* containers of earlier runs hold the fixed container_name values, so the run used a generated compose override (.smoke/compose.override.yml, not committed) renaming containers to smoke002-*, and those other containers were left untouched. The price/tier replicas of pricing are not fed in the stack (gap-023-pricing-replica-backfill), so the script announces the offering and the customer on the broker like the e2e does."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-002-order-management-step",
     "pr_number": 633,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/633",
     "pushed_at": "2026-12-24T13:59:15Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:20:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/633",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate go: all modules 100% (order-management 100%). run-checks: gofmt, vet, golangci-lint (order-management, e2e, pkg), build pass. tests/e2e full suite passes (86s) with the real service: Test1 reaches COMPLETED and asserts the stored order (saga_id, state, cart_id), Test8 keeps its stand-in. Spec review: reply {sagaId, orderId UUID} pinned by contract_test against docs/interfaces, pocv ARCHITECTURE.md and saga-status-completed.json; idempotency per sagaId via UNIQUE(saga_id)+ON CONFLICT DO NOTHING and read-back, reply queued in the same transaction; non-UUID sagaId dead-lettered. Checklist required no POST/auth/chart: the chart/gitops split is written into the checklist item itself and tracked in gap-002-order-management-chart. definitions.json valid, one-line seams_test change correct. Smoke was API-level through BFF (checkout to COMPLETED, order read back, logs free of errors/panics); adequate because no UI surface changed. Non-blocking findings tracked in gap-002-order-management-step-followups."
   }
 }
