@@ -32,5 +32,11 @@
       "rationale": "Rejected: a string match on the error text (brittle) and treating it like any no-decision error (it would retry a refusal that can never change until config does). Cart checkout in pocv has no credit step (only the BFF pre-check, already fixed by gap-025-credit-currency-policy), so the quote handover was the only local EUR assumption."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-quote-handover-defer-credit-currency",
+    "pr_number": 693,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/693",
+    "pushed_at": "2026-12-24T23:30:06Z"
+  }
 }
