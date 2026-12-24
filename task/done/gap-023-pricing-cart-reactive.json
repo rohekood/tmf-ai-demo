@@ -1,7 +1,7 @@
 {
   "title": "Make the cart reactive: prices only from Pricing, customer recorded, replicas backfilled",
   "description": "Second slice of gap-023-pricing-service (split recorded in its decisions). That slice built services/pricing and wired the cart's cmd.cart.price.update consumer, but left the cart's inline pricing in place so main kept pricing correctly: services/shopping-cart manage_items.go:95-130 still takes the unit price from the qualification session (or product_prices) when an item is added, and the cart never records the customer, so Pricing (which answers only when it can price the whole cart: customer, customer tier and every offering price known) does not yet price real carts. This task finishes the flow end to end: the cart records the customer (customerId on cmd.cart.item.add, from the BFF/qualification session), adds items unpriced (price 0 / unknown, status Pricing) and stops reading prices from the qualification session and from its own product_prices replica (remove them and the sync_catalog use case, no dead code); evt.cart.session.priced is the signal the cart is ready; Pricing's replicas are backfilled for customers and offerings that existed before Pricing was deployed (customer-management and the catalog re-publish, or a documented one-off), so a cart is not left unpriced; the compose smoke shows cart prices coming from the Pricing service. Source: docs/analysis/GAP_ANALYSIS.md GAP-023, docs/design/03_cart_pricing_flow.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart, services/demo-ui/bff, services/pricing, docker-compose.yml",
   "skill": "service-architecture-review",
@@ -95,11 +95,17 @@
       "rationale": "Keeps this PR one reviewable slice. The backfill needs a mechanism decision across customer-management, the catalog and Pricing; the UI and e2e rewrites are each substantial and are not needed for the rollout-safe switch. The compose smoke here was run against the broker and databases (no UI screenshot): a VIP customer and a 19.99 offering replicated into Pricing, cmd.cart.item.add with the customer, then the cart row showed unit 15.99, net 31.98, tax 7.68, gross 39.66, status Active and evt.cart.session.priced published."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-pricing-cart-reactive",
     "pr_number": 619,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/619",
     "pushed_at": "2026-12-24T07:54:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T08:23:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/619",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Inline default equals main: recalculate() inline sums item prices as before (net=total, tax=0), Pricing status is never set inline, pocv guard only trips on status Pricing, columns migrated NOT NULL DEFAULT 0 with net backfilled, chart renders CART_PRICING_SOURCE=inline (helm template), tmf-gitops sets nothing. Absent customerId accepted; only non-uuid dead-lettered; QualifyPage sends customer.id (uuid from customer-management) or omits it when anonymous. Gates: gofmt, golangci-lint 12 modules, go coverage gate 100%, standalone modules, helm lint + check-helm-charts, TestE2ESuite, UI lint/classes/tsc/stories/vitest, UI coverage gate, yarn smoke (86 ok), validator rc=0, PR checks + CodeQL green, 0 open code-scanning alerts. Mutation (drop pocv Pricing guard) killed by TestProducedCommandsMatchInterfaceContracts. Smoke evidence in cartreact/ shows Pricing then Active with gross 39.66 = net 31.98 + tax 7.68."
   }
 }

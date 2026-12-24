@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-023-pricing-cart-reactive review",
+  "description": "Non-blocking findings from the review of PR 619 (task gap-023-pricing-cart-reactive).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/shopping-cart, services/demo-ui/bff, services/pricing, docker-compose.yml",
+  "depends_on": [
+    "gap-023-pricing-cart-reactive"
+  ],
+  "checklist": [
+    {
+      "step": "Rollback hazard: inline recalculate() never resets status, so a cart left in Pricing after switching CART_PRICING_SOURCE from pricing back to inline stays Pricing (pocv then refuses to charge it) even after further adds. Make the inline path set Active (with a test) or document the rollback procedure",
+      "done": false
+    },
+    {
+      "step": "Pricing answer for a version when the cart was emptied: add a test pinning that an emptied cart (Active at 0) followed by a late price.update for the pre-removal version is dropped",
+      "done": false
+    }
+  ]
+}
