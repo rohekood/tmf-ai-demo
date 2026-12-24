@@ -1,7 +1,7 @@
 {
   "title": "Fix documentation drift (CS-F10) after the scope decisions",
   "description": "Minor. Plan docs/plans/FINAL_IMPLEMENTATION_PLAN.md is APPROVED with every box unchecked and lists services/pricing; releases/README.md references a missing releases/flux/; docs/design/04 shows an Order Mgmt participant that is now a target, not drift (Q1 answer D; the service is built by gap-002-order-management-step), so update its status/note once gap-002 lands and do not remove it; POSTGRES_STANDARDS.md s.1 names V1__init_schema.up.sql while all services use 000001_*.up.sql (golang-migrate numeric convention); services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 overstates JWT (GAP-010); docs/ARCHITECTURE.md (UI) lists Radix/Virtual/useReducer that are not used (UI-F9). docs/ARCHITECTURE.md and docs/ANALYSIS.md are shared areas and Q1 is answered (D: order-to-cash landscape is a target, docs/ANALYSIS.md already carries the scope note and status table from gap-025; do not re-add or remove them, only keep them accurate) and Q2 is answered (A). Source: docs/analysis/GAP_ANALYSIS.md GAP-027 (CS-F10). Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/, releases/README.md, services/*/docs",
   "skill": "harness:spec-review",
@@ -70,7 +70,6 @@
       "rationale": "Honest wording over adding an e2e assertion, since this is a docs task. Rejected editing tmf-gitops (read-only here) and rejected keeping tmf-secrets in the Flux path (wrong for per-service secrets). Re-checked other ticked boxes: outbox, price version, saga, decline release, mocks all have tests."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-027-documentation-drift",
     "pr_number": 656,
@@ -78,26 +77,10 @@
     "pushed_at": "2026-12-24T16:52:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T16:53:12Z",
+    "reviewed_at": "2026-12-24T16:54:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/656",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Falsely ticked box: the Phase 6 'Trace: Follow CorrelationID from BFF -> Qual -> Cart -> Pricing -> POCV -> Inventory -> Billing -> Order' is checked, but tests/e2e/e2e_test.go (Test1_HappyPath_FiberOrder) asserts only X-User-ID propagation (lines ~427, ~473, ~519) and never asserts a CorrelationID across the hops; it only sets a fresh CorrelationId on requests. Uncheck it or annotate it with where the propagation is implemented (pkg/rabbitmq/context.go) and that no e2e test asserts it.",
-        "file": "docs/plans/FINAL_IMPLEMENTATION_PLAN.md",
-        "line": 105
-      },
-      {
-        "summary": "releases/README.md Quick Start (Flux) tells the reader to create a single `tmf-secrets` Secret, but tmf-gitops uses per-service Secrets (party-management-secrets, customer-management-secrets, ...; see tmf-gitops/README.md 'Runtime secrets', plus tmf/scripts/rabbitmq-setup-prod.sh). Scope the tmf-secrets block to the direct Helm/umbrella path and point the Flux path to the per-service secrets in the tmf-gitops README.",
-        "file": "releases/README.md",
-        "line": 39
-      },
-      {
-        "summary": "Link check incomplete: docs/plans/05_rpc_client_hardening.md has a broken relative link (../../../pkg/rabbitmq/rpc.go, one level too many). Fix it or add it to the kept-as-is decision.",
-        "file": "docs/plans/05_rpc_client_hardening.md",
-        "line": null
-      }
-    ],
-    "notes": "Other focus items verified: ANALYSIS s.2.6 rows match main (order-management, pricing, product-inventory, quote, credit-check, service-catalog exist; charts named exist; unbuilt rows stay New/Board); customer-management JWTMiddleware only checks a non-empty Authorization header and the gap is tracked by open tasks gap-010-backend-scope-enforcement and gap-010-jwt-roles-scopes-authorization (no follow-up needed); ARCHITECTURE s.4 and design/04 consistent; other spot-checked plan boxes (topics, definitions.json, interfaces JSON, release on decline, price version check, outbox, price_lookup) hold. Docs-only change, no code diff, no visible surface; coverage/checks not applicable."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified: CorrelationID trace unticked with accurate note; releases/README.md Flux quick start now uses per-service Secrets matching tmf-gitops README plus scripts/rabbitmq-setup-prod.sh (exists), tmf-secrets scoped to Helm; rpc.go link resolves. No broken links in added lines; board validator clean."
   }
 }
