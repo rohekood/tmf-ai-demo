@@ -1,0 +1,12 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-order-completed-event review",
+  "description": "Non-blocking findings from the review of PR #679 (gap-025-product-inventory-order-completed-event).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/product-inventory, services/order-management",
+  "depends_on": ["gap-025-product-inventory-order-completed-event"],
+  "checklist": [
+    {"step": "Decide whether a one-off back-fill is needed once a real deployment exists: orders completed by the old flow stay 'acknowledged' in Order Management (only sagas completed after the rollout complete the order), so Order Management cannot re-publish evt.order.management.completed for them; products of pre-rollout orders come from the old Product Inventory only. Record the decision (accept for the demo, or a back-fill job)", "done": false},
+    {"step": "Merge-order: rebase whichever of PR #679 and PR #666 merges second (both edit scripts/rabbitmq/definitions.json, different bindings) and watch the in-flight gap-020 pkg/rabbitmq work (one added constant in topics.go); re-run the topology tests after the rebase", "done": false}
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Product Inventory: consume an order-completed event instead of reading Order Management over REST",
   "description": "Product Inventory reads the completed order from Order Management (ORDER_MANAGEMENT_URL) because evt.order.saga.status.changed carries neither customer nor items; gap-025-product-inventory-management-followups kept that and added a reconciliation sweep (pending_orders). Once Order Management completes orders itself, it should publish an order-completed event carrying the customer and the items (docs/design/01_architecture_eda.md), so Product Inventory needs no synchronous dependency on it. (Order Management now has the outbox, the pruner and the cancel handler; completing orders is added here.)",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory, services/order-management",
   "depends_on": [
@@ -76,11 +76,17 @@
       "rationale": "Collision check requested by the task; the only possible conflict is adjacent hunks in definitions.json, which whichever PR merges second rebases."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-inventory-order-completed-event",
     "pr_number": 679,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/679",
     "pushed_at": "2026-12-24T20:34:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T20:42:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/679",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests with coverage 100% (order-management, product-inventory, pkg), vet, golangci-lint, gofmt clean. Race checked: the saga COMPLETED event can only follow evt.order.management.created, which is outboxed in the same tx as the order row, so a not-yet-stored order cannot happen; unknown ids are dead-lettered correctly. Completion is row-locked and idempotent; cancelled never completes; the event is queued in the same tx via the outbox; q.order.management and q.product.inventory keep their DLX; topology tests pin the bindings. Rollout data loss (old-key events queued, pending_orders rows) is a documented demo-stage trade-off; this review added a pre-deploy pending_orders check to the gitops raise task and the drop task, and a back-fill decision follow-up. No end-to-end compose run of my own: relied on the worker smoke artifacts (.smoke/flow.log: order completed, product created, declined payment creates none) plus the testcontainers-based cmd/server tests I ran."
   }
 }

@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "Before deploying the new Product Inventory image: check that pending_orders is empty (select count(*) from pending_orders); rows left there are completed orders whose products were never created and the new image no longer reconciles them. Wait for the old reconciler to drain them, or create their products by hand / re-publish evt.order.management.completed for them",
+      "done": false
+    },
+    {
       "step": "Open a PR on the tmf-gitops board adding a task for the RabbitMQ topology (clusters/dev/release/rabbitmq), as in scripts/rabbitmq/definitions.json: binding ex.domain.order -> q.order.management with evt.order.saga.status.changed (next to cmd.order.management.create and .cancel), and binding ex.domain.order -> q.product.inventory with evt.order.management.completed. Rollout order: add both new bindings first, deploy the new Order Management and Product Inventory images, remove the old ex.domain.order -> q.product.inventory evt.order.saga.status.changed binding last (a status event still queued under the old key is acked and dropped by the new consumer)",
       "done": false
     },

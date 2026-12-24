@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "Before the migration: confirm no pending_orders rows remain that matter (select order_id from pending_orders); any left are completed orders without products, so back-fill them or record them as accepted loss in a decision",
+      "done": false
+    },
+    {
       "step": "Migration 000004 drops pending_orders (up) and recreates it as migration 000003 defined it (down); the migration test proves up then down then up; update services/product-inventory/docs/ARCHITECTURE.md (the 'table still exists' bullet)",
       "done": false
     },
