@@ -66,5 +66,11 @@
       "rationale": "Board rule: this board must not edit tmf-gitops."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-catalog-events",
+    "pr_number": 627,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/627",
+    "pushed_at": "2026-12-24T09:33:56Z"
+  }
 }
