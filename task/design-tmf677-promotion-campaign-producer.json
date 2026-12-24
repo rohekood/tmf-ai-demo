@@ -26,7 +26,9 @@
       "timestamp": "2026-12-24T15:36:56Z",
       "raised_by": "task-worker",
       "question": "Does the owner confirm the campaign shape (percentage of list price, additive and non-compounding after the tier discount, validFrom inclusive, validTo exclusive, no coupons, fixed-amount discounts or targeting) and the evt.campaign.created|updated|deleted payload that Pricing consumes today?",
-      "context": "Both are defined only by Pricing (services/pricing/docs/ARCHITECTURE.md) and published by nobody. This task can wait for the answer; nothing else is blocked on it."
+      "context": "Both are defined only by Pricing (services/pricing/docs/ARCHITECTURE.md) and published by nobody. This task can wait for the answer; nothing else is blocked on it.",
+      "answer": "Owner (2026-12-24): build the producer on TM Forum TMF671 Promotion Management (not TMF677, which is Usage Consumption: rename the task/docs). Use the TMF671 resource model (Promotion with validFor, lifecycleStatus, pattern[] with criteria and action[]) but support only the agreed subset: one unconditional percentage-off action, additive after the tier discount and not compounding, validFrom inclusive and validTo exclusive, no coupons, no fixed amounts, no targeting. Keep the evt.campaign.created|updated|deleted payload Pricing reads today (map the subset onto it). The cart/order should show the campaign effect as a TMF priceAlteration (check whether it already does; track if not).",
+      "answered_at": "2026-12-24T22:09:16Z"
     }
   ],
   "decisions": [

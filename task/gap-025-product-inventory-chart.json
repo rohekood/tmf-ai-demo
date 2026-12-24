@@ -1,16 +1,17 @@
 {
   "title": "Deploy Product Inventory: Helm chart, umbrella wiring and gitops items",
-  "description": "services/product-inventory exists (gap-025-product-inventory-management) and runs in docker-compose.yml, but there is no releases/charts/product-inventory and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, ORDER_MANAGEMENT_URL pointing at the order-management Service, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, binding ex.domain.order evt.order.saga.status.changed, as in scripts/rabbitmq/definitions.json; network policy egress to order-management). The BFF/UI access to products and authentication of the read API are separate follow-ups.",
+  "description": "services/product-inventory exists (gap-025-product-inventory-management) and runs in docker-compose.yml, but there is no releases/charts/product-inventory and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, no ORDER_MANAGEMENT_URL (the service consumes evt.order.management.completed and calls nobody, gap-025-product-inventory-order-completed-event), probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, binding ex.domain.order evt.order.management.completed, as in scripts/rabbitmq/definitions.json). The BFF/UI access to products and authentication of the read API are separate follow-ups.",
   "status": "open",
   "milestone": "M4",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
     "gap-025-product-inventory-management",
-    "gap-002-order-management-chart"
+    "gap-002-order-management-chart",
+    "gap-025-product-inventory-order-completed-event"
   ],
   "checklist": [
     {
-      "step": "releases/charts/product-inventory (Deployment, Service, probes, dbPool values, ORDER_MANAGEMENT_URL, secret refs) modelled on releases/charts/pricing; helm lint passes",
+      "step": "releases/charts/product-inventory (Deployment, Service, probes, dbPool values, secret refs (no ORDER_MANAGEMENT_URL)) modelled on releases/charts/pricing; helm lint passes",
       "done": false
     },
     {
@@ -22,10 +23,27 @@
       "done": false
     },
     {
+      "step": "Network exposure (moved from gap-025-product-inventory-read-api-auth-followups): the Service is ClusterIP only, a NetworkPolicy allows ingress only from the BFF (demo-ui bff pods), and there is no Ingress/route for product-inventory, because the read API is unauthenticated and trusts the BFF-supplied customer scope; keep the gap-010 service-side check on the list",
+      "done": false
+    },
+    {
       "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
       "done": false
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the ClusterIP-only / BFF-only NetworkPolicy / no-ingress step here from gap-025-product-inventory-read-api-auth-followups.",
+      "rationale": "This task creates the chart, so the exposure rule belongs with it; the follow-up task could not complete it before the chart exists."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Amended for gap-025-product-inventory-order-completed-event: no ORDER_MANAGEMENT_URL, no egress to order-management, binding key evt.order.management.completed; depends on that task.",
+      "rationale": "Product Inventory no longer calls Order Management and no longer binds the saga status event; the chart and the gitops item must not reintroduce either. Small additive text edit on another open task, as in earlier PRs."
+    }
+  ]
 }

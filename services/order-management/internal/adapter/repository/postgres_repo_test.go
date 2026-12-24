@@ -61,6 +61,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
 	case "update":
 		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
+	case "delete":
+		err = db.Callback().Delete().Before("gorm:delete").Register("fail:delete:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -391,4 +393,172 @@ func TestPendingReplyLookup_UsesThePartialIndex(t *testing.T) {
 		return tx.Raw(`EXPLAIN SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&plan).Error
 	}))
 	assert.Contains(t, strings.Join(plan, "\n"), "idx_outbox_pending_saga")
+}
+
+func TestPruneOutbox_RemovesOnlyPublishedRowsOlderThanTheCutoff(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	ancient := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	mk := func(status string, at time.Time) string {
+		id := uuid.NewString()
+		require.NoError(t, db.Create(&repository.OutboxTable{
+			ID: id, Topic: rabbitmq.EvtOrderManagementCreated, Payload: []byte(`{}`), Status: status, CreatedAt: at,
+		}).Error)
+		return id
+	}
+	oldPublished := mk(domain.OutboxStatusPublished, ancient)
+	oldPending := mk(domain.OutboxStatusPending, ancient)
+	freshPublished := mk(domain.OutboxStatusPublished, time.Now())
+
+	removed, err := repo.PruneOutbox(ctx, ancient.AddDate(1, 0, 0))
+
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, removed, int64(1), "other tests' ancient published rows may go too")
+	var left []string
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("id IN ?", []string{oldPublished, oldPending, freshPublished}).Pluck("id", &left).Error)
+	assert.ElementsMatch(t, []string{oldPending, freshPublished}, left, "a PENDING row is never pruned, nor a recent published one")
+}
+
+func TestPruneOutbox_Failure(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "delete", "outbox_events")
+	removed, err := repository.NewRepository(db).PruneOutbox(context.Background(), time.Now())
+	assert.ErrorIs(t, err, errInjected)
+	assert.Zero(t, removed)
+}
+
+func TestPublishedOutboxPruning_HasAPartialIndexOnCreatedAt(t *testing.T) {
+	db := setupDB(t)
+	var def string
+	require.NoError(t, db.Raw(`SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_outbox_published'`).Scan(&def).Error)
+	assert.Contains(t, def, "(created_at)")
+	assert.Contains(t, def, "WHERE ((status)::text = 'PUBLISHED'::text)")
+}
+
+func completedEvent(sagaID, orderID string) func(domain.ProductOrder) domain.OutboxEvent {
+	return func(o domain.ProductOrder) domain.OutboxEvent {
+		payload, _ := json.Marshal(map[string]string{"sagaId": sagaID, "orderId": orderID, "customerId": o.CustomerID, "state": o.State})
+		return domain.OutboxEvent{ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCompleted, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
+	}
+}
+
+func completions(t *testing.T, db *gorm.DB, sagaID string) []repository.OutboxTable {
+	t.Helper()
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("topic = ? AND payload->>'sagaId' = ?", rabbitmq.EvtOrderManagementCompleted, sagaID).Order("created_at, id").Find(&rows).Error)
+	return rows
+}
+
+func TestCompleteOrder_CompletesOnceThenAnswersAlreadyCompleted(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1")
+
+	result, err := repo.CompleteOrder(ctx, order.ID, t0.Add(time.Hour), completedEvent(order.SagaID, order.ID))
+	require.NoError(t, err)
+	assert.Equal(t, domain.CompleteResultCompleted, result)
+	got, err := repo.GetOrder(ctx, order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+	var firstUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&firstUpdate).Error)
+	assert.True(t, firstUpdate.Equal(t0.Add(time.Hour)))
+
+	result, err = repo.CompleteOrder(ctx, order.ID, t0.Add(2*time.Hour), completedEvent(order.SagaID, order.ID))
+	require.NoError(t, err)
+	assert.Equal(t, domain.CompleteResultAlreadyCompleted, result)
+
+	rows := completions(t, db, order.SagaID)
+	require.Len(t, rows, 1, "a redelivery queues no second event")
+	assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`","customerId":"cust-1","state":"completed"}`, string(rows[0].Payload))
+	assert.JSONEq(t, `{"user":"auth0|u1","X-User-ID":"auth0|u1"}`, string(rows[0].Headers))
+	var secondUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&secondUpdate).Error)
+	assert.True(t, firstUpdate.Equal(secondUpdate))
+	var auditUser string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'U' AND new_data->>'id' = ?`, order.ID).Scan(&auditUser).Error)
+	assert.Equal(t, "auth0|u1", auditUser)
+}
+
+func TestCompleteOrder_ACancelledOrderIsNeverCompleted(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+	require.NoError(t, repo.CancelOrder(context.Background(), order.ID, t0, cancelEvent(order.SagaID, order.ID)))
+
+	result, err := repo.CompleteOrder(context.Background(), order.ID, t0, completedEvent(order.SagaID, order.ID))
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.CompleteResultCancelled, result)
+	assert.Empty(t, completions(t, db, order.SagaID))
+	got, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCancelled, got.State)
+}
+
+func TestCompleteOrder_AnUnknownOrderIsNotFound(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+
+	_, err := repo.CompleteOrder(context.Background(), uuid.NewString(), t0, completedEvent("s", "o"))
+
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestCompleteOrder_ConcurrentDeliveriesQueueOneEvent(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := repo.CompleteOrder(context.Background(), order.ID, t0, completedEvent(order.SagaID, order.ID))
+			assert.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+
+	assert.Len(t, completions(t, db, order.SagaID), 1)
+}
+
+func TestCompleteOrder_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"user setting", "raw", "set_config"},
+		{"lock", "query", "product_orders"},
+		{"update", "update", "product_orders"},
+		{"outbox insert", "create", "outbox_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db)
+			order := newOrder(uuid.NewString(), t0)
+			_, err := repo.CreateOrder(context.Background(), order, eventFor)
+			require.NoError(t, err)
+			failWhen(t, db, tc.kind, tc.needle)
+
+			_, err = repo.CompleteOrder(context.Background(), order.ID, t0, completedEvent(order.SagaID, order.ID))
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db complete order failed")
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			assert.Empty(t, completions(t, clean, order.SagaID))
+			var state string
+			require.NoError(t, clean.Raw(`SELECT state FROM product_orders WHERE id = ?`, order.ID).Scan(&state).Error)
+			assert.Equal(t, domain.StateAcknowledged, state)
+		})
+	}
 }

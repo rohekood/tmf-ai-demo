@@ -1,0 +1,151 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/quote
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# The TMF648 REST API (/tmf-api/quoteManagement/v4/quote) and the probes share one port,
+# service.port, which the container serves as HTTP_PORT. The API has NO authentication yet
+# (gap-025-quote-api-authentication): keep the Service ClusterIP, expose it through no ingress or
+# gateway mapping, and let networkPolicy.ingress name the trusted callers.
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers and the
+#             RabbitMQ connection is open; 503 takes the pod out of rotation.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# DB_URL and RABBITMQ_URL come from the secret (QUOTE_DB_URL and RABBITMQ_URL of tmf-secrets). The
+# service consumes evt.cart.session.priced / .updated (q.quote.cart.priced, q.quote.cart.updated on
+# ex.domain.commerce) and publishes evt.quote.accepted to ex.domain.sales through the outbox.
+# The cart publishes evt.cart.session.priced only with CART_PRICING_SOURCE=pricing.
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  postgres:
+    secretName: ""
+    secretKey: QUOTE_DB_URL
+  # Extra container env (list of EnvVar); each is a Go duration.
+  extra:
+    # QUOTE_VALIDITY: how long a new quote stays valid from creation (service default 720h).
+    - name: QUOTE_VALIDITY
+      value: "720h"
+    # QUOTE_CART_REPLICA_TTL: how long a cart's replica rows are kept after its last event before
+    # the pruner removes them as closed or abandoned (service default 720h, 30 days).
+    - name: QUOTE_CART_REPLICA_TTL
+      value: "720h"
+    # QUOTE_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned
+    # (service default 168h, 7 days).
+    - name: QUOTE_OUTBOX_RETENTION
+      value: "168h"
+
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# pool needs at least 2 connections (lower values are ignored).
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state in memory: requests read or write PostgreSQL and the outbox relay
+# claims rows with FOR UPDATE SKIP LOCKED; the queues are shared durable queues (competing
+# consumers, at-least-once), so replicas need no coordination.
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Ingress stays denied until peers are listed: add the trusted callers of the REST API here once
+    # the BFF or UI use it (and the API is authenticated), e.g. a podSelector for their pods.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

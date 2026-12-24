@@ -26,7 +26,9 @@
       "timestamp": "2026-12-24T17:07:35Z",
       "raised_by": "task-worker",
       "question": "How is a non-EUR cart scored? Option A: per-currency thresholds in Credit Check configuration (no exchange rate needed, explicit policy per market). Option B: convert the monthly amount to EUR with a rate source (needs a rate provider and a rounding/staleness rule). Option C: keep refusing non-EUR carts (today's behaviour) and document it. Recommendation: A, because the catalog is priced per market and a conversion would need a rate source the platform does not have; C stays acceptable while only EUR is sold.",
-      "context": "Today the refusal is a 422 with 'Credit check is only available for EUR orders'. Only EUR offerings exist in the seed catalog."
+      "context": "Today the refusal is a 422 with 'Credit check is only available for EUR orders'. Only EUR offerings exist in the seed catalog.",
+      "answer": "Owner (2026-12-24): option A. Per-currency thresholds in Credit Check configuration, an explicit policy per market; no exchange-rate conversion. A currency without configured thresholds stays refused.",
+      "answered_at": "2026-12-24T22:09:16Z"
     }
   ],
   "decisions": [

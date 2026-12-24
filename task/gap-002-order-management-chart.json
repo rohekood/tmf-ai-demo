@@ -17,7 +17,7 @@
       "done": false
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_order_management_db database and role, ORDER_MANAGEMENT_DB_URL in tmf-secrets, the RabbitMQ topology above (q.order.management with q.order.management.dlx and q.order.management.dlq, bindings ex.domain.order cmd.order.management.create AND cmd.order.management.cancel, as in scripts/rabbitmq/definitions.json; without the cancel binding a cancel in the cluster is discarded by pocv's '#' queue), order-management.enabled=true, network policy egress if enabled",
+      "step": "Open a PR on the tmf-gitops board for: tmf_order_management_db database and role, ORDER_MANAGEMENT_DB_URL in tmf-secrets, the RabbitMQ topology above (q.order.management with q.order.management.dlx and q.order.management.dlq, bindings ex.domain.order cmd.order.management.create AND cmd.order.management.cancel, as in scripts/rabbitmq/definitions.json; without the cancel binding a cancel in the cluster is discarded by pocv's '#' queue), order-management.enabled=true, network policy egress if enabled AND the binding ex.domain.order evt.order.saga.status.changed on q.order.management (gap-025-product-inventory-order-completed-event): without it the order never completes and Product Inventory gets no products",
       "done": false
     },
     {
@@ -38,6 +38,12 @@
       "recorded_by": "task-worker",
       "decision": "Amended the tmf-gitops checklist item of this task (from gap-005-order-management-cancel-handler-followups) to include the cmd.order.management.cancel binding.",
       "rationale": "The item listed only the create binding, so the cluster would lose cancels. A small additive text edit on another open task, as done in earlier PRs; the owner policy question is task harness-rules-cross-task-checklist-edits. Rejected: editing tmf-gitops directly (out of scope) or adding a separate task (the item is the single place the gitops PR is specified)."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Amended the tmf-gitops checklist item to include the evt.order.saga.status.changed binding on q.order.management (gap-025-product-inventory-order-completed-event).",
+      "rationale": "Order Management completes orders from the saga's COMPLETED status; the binding is in scripts/rabbitmq/definitions.json and must be in the cluster topology as well. Additive text edit on another open task."
     }
   ]
 }

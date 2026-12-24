@@ -1,0 +1,37 @@
+{
+  "title": "Raise the Order Decomposition deployment items on the tmf-gitops board",
+  "description": "services/order-decomposition exists (gap-025-order-decomposition) and, once gap-025-order-decomposition-chart lands, releases/charts/order-decomposition. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-order-decomposition-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for the order-decomposition image (ghcr.io/rohekood/order-decomposition), the tmf_order_decomposition_db database and role, and ORDER_DECOMPOSITION_DB_URL and RABBITMQ_URL in tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.order.decomposition with its q.order.decomposition.dlx exchange and q.order.decomposition.dlq queue, binding ex.domain.order -> q.order.decomposition with evt.order.management.completed, and the ex.domain.service exchange the service publishes to, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set order-decomposition.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops."
+    }
+  ]
+}

@@ -359,6 +359,12 @@ func (r *PartyRepository) DeleteParty(ctx context.Context, id string) error {
 	})
 }
 
+// emailMatchClause matches contact mediums by type and case-insensitive value.
+// Its LOWER(value) and trailing predicate mirror the partial unique index
+// uq_party_contact_mediums_email (migration 000012) so the planner can use it.
+// Shared with the planner test so the two cannot drift.
+const emailMatchClause = "medium_type = ? AND LOWER(value) = LOWER(?) AND value IS NOT NULL AND value <> ''"
+
 func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string]any) ([]domain.Party, error) {
 	var rows []partyModel
 	query := GetTx(ctx, r.db).Table("parties")
@@ -442,12 +448,15 @@ func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string
 	}
 
 	// Email lookup: match a party owning a contact medium of type "email" with
-	// the given value. A subquery is used (rather than a JOIN) to avoid
-	// duplicate party rows when a party has multiple contact mediums.
+	// the given value, case-insensitively. LOWER on both sides plus the partial
+	// index's own predicate (non-null, non-blank) let the planner use the
+	// functional unique index uq_party_contact_mediums_email (migration 000012).
+	// A subquery is used (rather than a JOIN) to avoid duplicate party rows
+	// when a party has multiple contact mediums.
 	if val, ok := criteria["email"]; ok {
 		emailSubquery := GetTx(ctx, r.db).Table("party_contact_mediums").
 			Select("party_id").
-			Where("medium_type = ? AND value = ?", "email", val)
+			Where(emailMatchClause, "email", val)
 		query = query.Where("parties.id IN (?)", emailSubquery)
 	}
 

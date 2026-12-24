@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-read-api-auth-followups review",
+  "description": "Non-blocking findings from the review of PR #672 (https://github.com/rohekood/tmf-ai-demo/pull/672) of gap-025-product-inventory-read-api-auth-followups.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/product-inventory, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-product-inventory-read-api-auth-followups"
+  ],
+  "checklist": [
+    {
+      "step": "party-management search matches email with value = ? (case-sensitive) while uniqueness is on LOWER(value); a legacy party stored with a mixed-case email is not found by the BFF's lower-cased lookup, and provisioning would then trip the unique index and fail with an unrelated error. Make the search compare LOWER(value) = LOWER(?) (or confirm migration 000012 normalised stored values) and add a test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:41:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Email search now uses LOWER(value) = LOWER(?) plus the partial index predicate (value IS NOT NULL AND value <> ''). It is the only place party-management compares emails; the duplicate check is the DB unique index on LOWER(value), and no contact-medium update path compares values in SQL.",
+      "rationale": "Migration 000012 does not normalise stored values, so case-folding at query time is required. EXPLAIN with seqscan off showed the planner picks uq_party_contact_mediums_email only when the query includes the partial index's value <> '' predicate (it cannot imply it from LOWER(value)=...), so that predicate was added; a test asserts the index is used. Rejected: a data migration lowercasing values (changes stored data, risks collisions) and a plain LOWER() without the predicate (index unusable)."
+    },
+    {
+      "timestamp": "2026-12-24T19:48:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Planner test asserts 'Index Cond: (lower(' and no 'Seq Scan' in plain-text EXPLAIN output.",
+      "rationale": "Rejected EXPLAIN (FORMAT JSON): text output carries the same Index Cond vs Filter distinction with simpler parsing. Verified by temporarily swapping emailMatchClause to plain 'value = ?': plan showed 'Filter: (value = ...)' and the test failed; clause restored via git checkout."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-read-api-auth-followups-followups",
+    "pr_number": 675,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/675",
+    "pushed_at": "2026-12-24T19:48:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T19:49:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/675",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. TestSearchParties_ByEmail_UsesLowerIndex now asserts index name, 'Index Cond: (lower(' and no 'Seq Scan'. Mutation check repeated: emailMatchClause with plain value = ? fails on Index Cond (plan shows Filter), restored. Image is pinned postgres:15; EXPLAIN text for functional index conditions is stable across 15+. party-management coverage 100% all packages (.smoke/party-cov-r2.log), vet, golangci-lint, gofmt clean. No non-blocking findings; no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:50:57Z",
+    "verdict": "merge",
+    "notes": "Read full diff (repo change + planner/case tests). Mutation: replaced LOWER(value)=LOWER(?) with value = ? in emailMatchClause; TestSearchParties_ByEmail_UsesLowerIndex failed (plan showed Filter, not Index Cond: (lower(); restored via git checkout. party-management go test -cover: 100% all packages (.smoke/party-cov-decision.log), go vet, golangci-lint, gofmt clean. Board validator clean. Branch up to date with origin/main."
+  }
+}

@@ -1,10 +1,11 @@
 {
-  "evt.order.saga.status.changed": {
-    "description": "Consumed by services/product-inventory from q.product.inventory (bound to ex.domain.order with this routing key); the event itself is published by POCV (docs/interfaces/saga.json). Only status COMPLETED matters: the checkout saga has reserved the resources, authorised the payment and Order Management has created the order, which is what 'the order completes' means until the fulfilment components exist. Product Inventory reads the order (GET /tmf-api/productOrderingManagement/v4/productOrder/{orderId} on Order Management; the saga event carries neither customer nor items) and stores one TMF637 Product, status created, per product order item, unique per (orderId, order item id): a redelivery creates nothing twice. Every other status is ignored. A COMPLETED event whose orderId is not a UUID, an order Order Management does not know, or an order whose items are not a JSON array is dead-lettered (q.product.inventory.dlq); an unreachable Order Management is retried.",
+  "evt.order.management.completed": {
+    "description": "Consumed by services/product-inventory from q.product.inventory (bound to ex.domain.order with this routing key); published by Order Management through its outbox once the checkout saga completed the order (docs/interfaces/order-management.json). 'The order completes' therefore means: the saga reserved the resources, authorised the payment and Order Management stored the order and saw the saga COMPLETED. The event carries the customer and the items, so Product Inventory calls nobody: it stores one TMF637 Product, status created, per item, unique per (orderId, item id; the item's position when it has no id), so a redelivery creates nothing twice. An event that is not JSON, whose orderId is not a UUID or whose items are not a JSON array is dead-lettered (q.product.inventory.dlq); a database failure is retried.",
     "payload": {
       "sagaId": "uuid",
-      "status": "string (only COMPLETED creates products)",
-      "orderId": "uuid (required for COMPLETED)"
+      "orderId": "uuid (required)",
+      "customerId": "string (the product owner; non-empty for orders placed through the BFF, which refuses a checkout without a customer; older ones may be empty; an order event without one is still accepted, logged at WARN)",
+      "items": "[{id?, offeringId, quantity?}] (one product each; [] creates none)"
     }
   },
   "GET /tmf-api/productInventory/v4/product": {

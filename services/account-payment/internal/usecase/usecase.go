@@ -1,0 +1,138 @@
+// Package usecase implements the billing account and payment use cases.
+package usecase
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"tmf/services/account-payment/internal/core/domain"
+	"tmf/services/account-payment/internal/core/ports"
+)
+
+type useCase struct {
+	repo    ports.Repository
+	gateway ports.Gateway
+	now     func() time.Time
+}
+
+// New returns the use cases over their repository and payment gateway.
+func New(repo ports.Repository, gateway ports.Gateway) ports.UseCase {
+	return &useCase{repo: repo, gateway: gateway, now: time.Now}
+}
+
+func (u *useCase) CreateAccount(ctx context.Context, customerID, name, description string) (domain.Account, error) {
+	a, err := domain.NewAccount(customerID, name, description, u.now())
+	if err != nil {
+		return domain.Account{}, err
+	}
+	if err := u.repo.CreateAccount(ctx, a); err != nil {
+		return domain.Account{}, err
+	}
+	return a, nil
+}
+
+// EnsureAccount relies on the repository's unique customer id (CreateAccount stores one account
+// per customer, whatever the number of concurrent callers), so it needs no lock of its own: the
+// loser of a race, a redelivered event and an event after a POST all see domain.ErrAccountExists,
+// which here is the goal reached, not a failure.
+func (u *useCase) EnsureAccount(ctx context.Context, customerID, customerName string) (bool, error) {
+	_, err := u.CreateAccount(ctx, customerID, domain.BillingAccountNameFor(customerName), "")
+	if errors.Is(err, domain.ErrAccountExists) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (u *useCase) GetAccount(ctx context.Context, id string) (domain.Account, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	return u.repo.GetAccount(ctx, id)
+}
+
+func (u *useCase) ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error) {
+	return u.repo.ListAccounts(ctx, customerID, offset, limit)
+}
+
+func (u *useCase) GetPayment(ctx context.Context, id string) (domain.Payment, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.Payment{}, domain.ErrNotFound
+	}
+	return u.repo.GetPayment(ctx, id)
+}
+
+func (u *useCase) ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error) {
+	if _, err := uuid.Parse(accountID); err != nil && accountID != "" {
+		return []domain.Payment{}, nil // no account has that id, so it has no payments
+	}
+	return u.repo.ListPayments(ctx, accountID, offset, limit)
+}
+
+// CapturePayment serialises requests per (account, key) with the repository's lock, held around
+// lookup, gateway call and save, so two concurrent first requests (on any replica) ask the gateway
+// once: the second waits, then finds the stored payment and replays it. Under the lock the key is
+// looked up first, so a retry never reaches the gateway; the gateway is asked only for a key not
+// seen before, and the answer is stored whatever it is (a declined payment is a result too). A
+// gateway error stores nothing, so the next request with the same key asks the gateway again.
+func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
+	if err := req.Validate(); err != nil {
+		return domain.Payment{}, false, err
+	}
+	if _, err := u.GetAccount(ctx, req.AccountID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Payment{}, false, domain.ErrUnknownAccount
+		}
+		return domain.Payment{}, false, err
+	}
+
+	var (
+		p        domain.Payment
+		replayed bool
+	)
+	err := u.repo.WithPaymentLock(ctx, req.AccountID, req.IdempotencyKey, func(ctx context.Context) error {
+		var err error
+		p, replayed, err = u.capture(ctx, req)
+		return err
+	})
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	return p, replayed, nil
+}
+
+// capture is CapturePayment under the key's lock.
+func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
+	existing, err := u.repo.GetPaymentByKey(ctx, req.AccountID, req.IdempotencyKey)
+	if err == nil {
+		return replay(existing, req)
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return domain.Payment{}, false, err
+	}
+
+	res, err := u.gateway.Capture(ctx, req)
+	if err != nil {
+		return domain.Payment{}, false, fmt.Errorf("payment gateway: %w", err)
+	}
+	p, created, err := u.repo.SavePayment(ctx, domain.NewPayment(req, res, u.now()))
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	if created {
+		return p, false, nil
+	}
+	return replay(p, req)
+}
+
+// replay returns the payment a key already captured when req is the same request, else
+// domain.ErrKeyReused.
+func replay(existing domain.Payment, req domain.CaptureRequest) (domain.Payment, bool, error) {
+	if existing.RequestHash != req.Hash() {
+		return domain.Payment{}, false, domain.ErrKeyReused
+	}
+	return existing, true, nil
+}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/adapter/health"
@@ -358,19 +359,21 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.order.management")
 	})
 
-	t.Run("subscribe", func(t *testing.T) {
-		calls, failOn := 0, 1
-		orig := newConsumerFunc
-		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
-			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
-		}
-		defer func() { newConsumerFunc = orig }()
+	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.EvtOrderSagaStatusChanged} {
+		t.Run("subscribe "+key, func(t *testing.T) {
+			calls, failOn := 0, i+1
+			orig := newConsumerFunc
+			newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+				return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+			}
+			defer func() { newConsumerFunc = orig }()
 
-		err := run(context.Background(), testEnv)
+			err := run(context.Background(), testEnv)
 
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to subscribe q.order.management to cmd.order.management.create")
-	})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to subscribe q.order.management to "+key)
+		})
+	}
 }
 
 func TestRun_ServesProbes(t *testing.T) {
@@ -735,4 +738,219 @@ func TestRun_CancelsAnOrderEndToEnd(t *testing.T) {
 	}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&order))
 	assert.Equal(t, "cancelled", order.State)
+}
+
+// TestRun_CompletesAnOrderOnTheSagasCompletedStatus drives the completion through the real wiring:
+// an order a create made is completed by evt.order.saga.status.changed COMPLETED {orderId} (any
+// other status is ignored), which relays evt.order.management.completed carrying the customer and
+// the items with the correlation id kept, once however often the status is redelivered; the REST
+// API then shows the order completed. A COMPLETED status for an unknown order is dead-lettered.
+func TestRun_CompletesAnOrderOnTheSagasCompletedStatus(t *testing.T) {
+	dbURL := newDatabase(t, "order_complete_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	for _, key := range []string{prabbit.EvtOrderManagementCreated, prabbit.EvtOrderManagementCompleted} {
+		require.NoError(t, ch.QueueBind(q.Name, key, "ex.domain.order", false, nil))
+	}
+	replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderCorrelationID), "corr-complete")
+
+	sagaID, cartID := uuid.NewString(), uuid.NewString()
+	items := []map[string]any{{"id": "i1", "offeringId": "o1", "quantity": 2}}
+	create := map[string]any{"sagaId": sagaID, "cartId": cartID, "customerId": "cust-1", "items": items}
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+	var orderID string
+	for orderID == "" {
+		select {
+		case <-tick.C:
+			_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+		case d := <-replies:
+			var evt struct {
+				OrderID string `json:"orderId"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			orderID = evt.OrderID
+		case <-timeout:
+			t.Fatal("the service did not answer with evt.order.management.created")
+		}
+	}
+
+	status := func(st, order string) map[string]string {
+		return map[string]string{"sagaId": sagaID, "cartId": cartID, "status": st, "currentStep": "ORDER_CREATION", "orderId": order}
+	}
+	// An unknown order's COMPLETED status is dead-lettered and answers nothing; neither does a
+	// status other than COMPLETED. The real one, delivered twice, is answered once.
+	for _, m := range []map[string]string{status("COMPLETED", uuid.NewString()), status("IN_PROGRESS", orderID), status("COMPLETED", orderID), status("COMPLETED", orderID)} {
+		require.NoError(t, pub.Publish(pubCtx, "ex.domain.order", prabbit.EvtOrderSagaStatusChanged, m))
+	}
+	completed := 0
+	deadline := time.After(10 * time.Second)
+wait:
+	for {
+		select {
+		case d := <-replies:
+			if d.RoutingKey != prabbit.EvtOrderManagementCompleted {
+				continue // a late answer to a republished create
+			}
+			completed++
+			var evt struct {
+				SagaID     string           `json:"sagaId"`
+				OrderID    string           `json:"orderId"`
+				CartID     string           `json:"cartId"`
+				CustomerID string           `json:"customerId"`
+				Items      []map[string]any `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			assert.Equal(t, sagaID, evt.SagaID)
+			assert.Equal(t, orderID, evt.OrderID)
+			assert.Equal(t, cartID, evt.CartID)
+			assert.Equal(t, "cust-1", evt.CustomerID)
+			assert.Len(t, evt.Items, 1)
+			assert.Equal(t, "i1", evt.Items[0]["id"])
+			assert.Equal(t, "corr-complete", d.Headers[prabbit.HeaderCorrelationID])
+		case <-deadline:
+			break wait
+		}
+	}
+	assert.Equal(t, 1, completed, "one completed event however often the status is delivered")
+
+	resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var order struct {
+		State string `json:"state"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&order))
+	assert.Equal(t, "completed", order.State)
+}
+
+func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
+	for _, v := range []string{"soon", "0s", "-1h"} {
+		err := run(context.Background(), func(k string) string {
+			if k == "ORDER_MANAGEMENT_OUTBOX_RETENTION" {
+				return v
+			}
+			return testEnv(k)
+		})
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "invalid ORDER_MANAGEMENT_OUTBOX_RETENTION")
+	}
+}
+
+// TestRun_WaitsForTheOutboxPruner: like the relay, the pruner is waited for before run returns.
+func TestRun_WaitsForTheOutboxPruner(t *testing.T) {
+	started, ctxEnded, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	old := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(ctxEnded)
+		<-release
+	}
+	defer func() { runOutboxPruner = old }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox pruner was not started")
+	}
+	cancel()
+	<-ctxEnded
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("run returned (%v) while the outbox pruner was still running", err)
+	case <-time.After(3 * time.Second):
+	}
+	close(release)
+	require.NoError(t, <-done)
+}
+
+// The outbox pruner is wired with the configured retention and interval: the reply of a created
+// order is relayed (PUBLISHED) and, once older than the retention, deleted; the order stays.
+func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
+	oldInterval := outboxPruneInterval
+	outboxPruneInterval = 100 * time.Millisecond
+	defer func() { outboxPruneInterval = oldInterval }()
+	probePort := boundProbePort(t)
+	dbURL := newDatabase(t, "order_outbox_prune")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, func(k string) string {
+			switch k {
+			case "DB_URL":
+				return dbURL
+			case "HTTP_PORT":
+				return testProbePort
+			case "ORDER_MANAGEMENT_OUTBOX_RETENTION":
+				return "3s"
+			}
+			return testEnv(k)
+		})
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	waitProbe(t, probePort(), "/healthz", http.StatusOK)
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", prabbit.CmdOrderManagementCreate, map[string]any{
+		"sagaId": uuid.NewString(), "cartId": uuid.NewString(), "customerId": "cust-7",
+		"items": []map[string]any{{"offeringId": "off-1", "quantity": 1}},
+	}))
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	count := func(table, where string) int64 {
+		var n int64
+		require.NoError(t, db.Table(table).Where(where).Count(&n).Error)
+		return n
+	}
+	require.Eventually(t, func() bool { return count("outbox_events", "status = 'PUBLISHED'") == 1 }, 30*time.Second, 100*time.Millisecond, "the reply was never relayed")
+	require.Eventually(t, func() bool { return count("outbox_events", "true") == 0 }, 30*time.Second, 200*time.Millisecond, "the published row was never pruned")
+	assert.EqualValues(t, 1, count("product_orders", "true"), "pruning the outbox leaves the order")
 }

@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from gap-025-agreement-management-followups review",
+  "description": "Non-blocking findings from the review of PR #682 (https://github.com/rohekood/tmf-ai-demo/pull/682), task gap-025-agreement-management-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "gap-025-agreement-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record whether an order-completed event with an empty customerId should still create an agreement. The PR keeps it (as Product Inventory does; Order Management stores no validation on customerId; dead-lettering would lose the agreement for good, while keeping it leaves it reachable by orderId), but such an agreement has no engagedParty, so its customer can never find or sign it through an engagedParty.id scoped read. Either record the acceptance as a decision with the reason, or add the check in domain.OrderCompletedEvent.Validate (dead-letter) together with Product Inventory and a docs/interfaces update, and make Order Management reject a checkout without a customer",
+      "done": true
+    },
+    {
+      "step": "Fix the stale event name in the comment of services/agreement/internal/infrastructure/postgres/migrations/000001_init_schema.up.sql (still 'evt.order.saga.status.changed'); a comment-only edit, or leave a note in migration 000004 of gap-025-agreement-drop-pending-orders",
+      "done": true
+    },
+    {
+      "step": "Merge-order note: PR #680 also edits services/agreement/cmd/server/main.go (health wiring); whichever merges second rebases and re-runs the agreement tests",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:42:15Z",
+      "recorded_by": "task-worker",
+      "decision": "An order-completed event with an empty customerId is still accepted and creates an agreement; the consumer logs a WARN (orderId, sagaId), tested; docs/interfaces/agreement.json and services/agreement/docs/ARCHITECTURE.md say so.",
+      "rationale": "PR #684 (3bdc84fb) made the BFF checkout refuse a cart without a customer (CART_HAS_NO_CUSTOMER), so Order Management no longer emits an empty customerId in normal flows; the remaining case is legacy or direct-API orders. Accepting is consistent with Product Inventory, and the agreement stays reachable by orderId. Rejected: dead-lettering, which loses the agreement for good for a case the upstream guard now prevents, and would need a change in Product Inventory too."
+    },
+    {
+      "timestamp": "2026-12-24T21:42:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000001's stale comment (evt.order.saga.status.changed) is left unchanged; the current event is noted in services/agreement/docs/ARCHITECTURE.md.",
+      "rationale": "Applied migrations are not edited in this repo (history of the services' migrations only ever adds new numbered files, and 000004 is a bare DROP TABLE). A comment-only edit is harmless but breaks the convention; a note in 000004 was rejected as the same kind of edit to an applied migration."
+    },
+    {
+      "timestamp": "2026-12-24T21:42:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Merge order with PR #680 (also edits services/agreement/cmd/server/main.go): this task does not touch main.go; whichever merges second rebases and re-runs the agreement tests. PR #680 is rebasing onto main itself.",
+      "rationale": "Recorded as asked; no conflict possible from this branch because it edits only the handler, its test, docs and the board."
+    },
+    {
+      "timestamp": "2026-12-24T21:50:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: the empty-customerId WARN (agreement and product-inventory) is logged only when the use case accepted the event (nil error), after the ErrInvalidEvent check; product-inventory's cmd/server/main.go untouched.",
+      "rationale": "Validation lives in the use case/domain, so the handler cannot warn before it without duplicating it; warning on success only avoids WARNs for dead-lettered events and for transient failures that are redelivered (one WARN per accepted event). Rejected duplicating validation in the handler."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-agreement-management-followups-followups",
+    "pr_number": 686,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/686",
+    "pushed_at": "2026-12-24T21:42:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T21:50:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/686",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 3c8e1445: gofmt clean on both modules; agreement and product-inventory 100% coverage in every package; vet and golangci-lint clean; product-inventory cmd/server/main.go untouched; merges cleanly, 0 commits behind main. WARN is logged only after the use case returns nil, with ids only. An idempotent redelivery (duplicate event, use case returns nil) warns again; acceptable, nothing to track."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:53:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran fresh (-count=1): agreement and product-inventory go test -cover all packages 100%; gofmt clean; go vet and golangci-lint 0 issues; board validator clean; branch 0 behind origin/main. Read full diff: WARN only after use case returns nil in both handlers, ids only; tests cover empty customer warned, customer not warned, invalid/transient not warned. Decisions recorded (accept, migration comment left, #680 merge order); docs updated."
+  }
+}

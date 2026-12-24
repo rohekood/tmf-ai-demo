@@ -1,0 +1,38 @@
+{
+  "title": "Account and payment API: authentication and customer-scoped access",
+  "description": "The TMF666 and TMF676 APIs of services/account-payment are unauthenticated (compose publishes 127.0.0.1:8089; they must stay cluster-internal): any caller can create a billing account for any customer, capture a payment against any account and list any account's payments. No backend service validates a JWT yet (the backend half of the scope work is gap-010-backend-scope-enforcement; Auth0 validation lives in services/demo-ui/bff/internal/auth, an internal package). Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their account or payments, a customer must be able to read and act on only their own account. Follow the platform-wide approach of gap-010 rather than a service-local mechanism.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-account-and-payment-management",
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Apply the authentication mechanism decided in gap-010-backend-scope-enforcement to the account and payment APIs; record a decisions entry",
+      "done": false
+    },
+    {
+      "step": "A customer can read their own account and list, read and capture payments only on it; creating an account and capturing for another customer is refused (401/403/404 as decided); tests for each, and the audit user is the caller instead of system.account-payment",
+      "done": false
+    },
+    {
+      "step": "BFF route and demo-ui access, if in scope of the decision",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; touched modules at 100% coverage; smoke through the BFF",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:19:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Authentication of the account and payment APIs is deferred to this task; the first slice ships them unauthenticated and compose-only on 127.0.0.1.",
+      "rationale": "Same as quote and agreement: no backend service validates a JWT until gap-010-backend-scope-enforcement; inventing a service-local mechanism now would diverge from it. Rejected: a shared-secret header (not customer scoped)."
+    }
+  ]
+}

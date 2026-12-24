@@ -43,3 +43,10 @@ func TestCancelCommand_Validate(t *testing.T) {
 		require.ErrorIs(t, domain.CancelCommand{SagaID: id}.Validate(), domain.ErrInvalidCommand, "sagaId %q", id)
 	}
 }
+
+func TestCompleteCommand_Validate(t *testing.T) {
+	require.NoError(t, domain.CompleteCommand{OrderID: uuid.NewString()}.Validate())
+	for _, id := range []string{"", "not-a-uuid"} {
+		require.ErrorIs(t, domain.CompleteCommand{OrderID: id}.Validate(), domain.ErrInvalidCommand, "orderId %q", id)
+	}
+}

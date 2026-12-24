@@ -1,0 +1,33 @@
+{
+  "title": "Raise the Account Payment deployment items on the tmf-gitops board",
+  "description": "services/account-payment exists (gap-025-account-and-payment-management) and, once gap-025-account-payment-chart lands, releases/charts/account-payment. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-account-payment-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for the account-payment image (ghcr.io/rohekood/account-payment), the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL in tmf-secrets (the key the chart's env.postgres.secretKey reads; the service needs no RabbitMQ topology and no RABBITMQ_URL). The database must accept up to dbPool.maxOpenConns (default 10) connections per replica: a payment capture holds one connection for its whole duration. If networkPolicy is enabled in the cluster, pin networkPolicy.egress.postgres.to to the database (it is open to any destination on 5432 by default)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set account-payment.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist; the API stays cluster-internal (no ingress) until gap-025-account-payment-api-auth",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:19:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops."
+    }
+  ]
+}

@@ -1,9 +1,11 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,6 +28,7 @@ type fakeUC struct {
 	offset   int
 	limit    int
 	listErr  error
+	total    int
 }
 
 func (f *fakeUC) OrderCompleted(_ context.Context, e domain.OrderCompletedEvent) error {
@@ -37,23 +40,72 @@ func (f *fakeUC) GetProduct(context.Context, string) (domain.Product, error) {
 	return f.product, f.err
 }
 
-func (f *fakeUC) ListProducts(_ context.Context, customer string, offset, limit int) ([]domain.Product, error) {
+func (f *fakeUC) ListProducts(_ context.Context, customer string, offset, limit int) ([]domain.Product, int, error) {
 	f.customer, f.offset, f.limit = customer, offset, limit
-	return f.products, f.listErr
+	return f.products, f.total, f.listErr
 }
 
-func (f *fakeUC) ReconcilePending(context.Context, int) (int, error) { return 0, nil }
-
-func TestHandleSagaStatusChanged_PassesTheEventToTheUseCase(t *testing.T) {
+func TestHandleOrderCompleted_PassesTheEventToTheUseCase(t *testing.T) {
 	uc := &fakeUC{}
 
-	require.NoError(t, handler.NewEventHandler(uc).HandleSagaStatusChanged(context.Background(),
-		[]byte(`{"sagaId":"s1","cartId":"c1","status":"COMPLETED","currentStep":"ORDER_CREATION","orderId":"o1"}`)))
+	require.NoError(t, handler.NewEventHandler(uc).HandleOrderCompleted(context.Background(),
+		[]byte(`{"sagaId":"s1","orderId":"o1","cartId":"c1","customerId":"cust-1","items":[{"id":"i1","offeringId":"off"}]}`)))
 
-	assert.Equal(t, []domain.OrderCompletedEvent{{SagaID: "s1", OrderID: "o1", Status: "COMPLETED"}}, uc.events)
+	require.Len(t, uc.events, 1)
+	evt := uc.events[0]
+	assert.Equal(t, "s1", evt.SagaID)
+	assert.Equal(t, "o1", evt.OrderID)
+	assert.Equal(t, "cust-1", evt.CustomerID)
+	assert.JSONEq(t, `[{"id":"i1","offeringId":"off"}]`, string(evt.Items))
 }
 
-func TestHandleSagaStatusChanged_ErrorClassification(t *testing.T) {
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+func TestHandleOrderCompleted_AnEmptyCustomerIsAcceptedAndWarned(t *testing.T) {
+	buf := captureLog(t)
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleOrderCompleted(context.Background(),
+		[]byte(`{"sagaId":"s1","orderId":"o1","items":[]}`)))
+
+	require.Len(t, uc.events, 1)
+	assert.Equal(t, "", uc.events[0].CustomerID)
+	assert.Contains(t, buf.String(), `"level":"WARN"`)
+	assert.Contains(t, buf.String(), `"orderId":"o1"`)
+	assert.Contains(t, buf.String(), `"sagaId":"s1"`)
+}
+
+func TestHandleOrderCompleted_ACustomerIsNotWarned(t *testing.T) {
+	buf := captureLog(t)
+
+	require.NoError(t, handler.NewEventHandler(&fakeUC{}).HandleOrderCompleted(context.Background(),
+		[]byte(`{"orderId":"o1","customerId":"c"}`)))
+
+	assert.Empty(t, buf.String())
+}
+
+func TestHandleOrderCompleted_ARejectedEventWithoutCustomerIsNotWarned(t *testing.T) {
+	for name, ucErr := range map[string]error{"invalid": domain.ErrInvalidEvent, "transient": errors.New("db down")} {
+		t.Run(name, func(t *testing.T) {
+			buf := captureLog(t)
+
+			err := handler.NewEventHandler(&fakeUC{err: ucErr}).HandleOrderCompleted(context.Background(),
+				[]byte(`{"orderId":"o1"}`))
+
+			require.Error(t, err)
+			assert.Empty(t, buf.String())
+		})
+	}
+}
+
+func TestHandleOrderCompleted_ErrorClassification(t *testing.T) {
 	boom := errors.New("db down")
 	cases := []struct {
 		name      string
@@ -62,13 +114,12 @@ func TestHandleSagaStatusChanged_ErrorClassification(t *testing.T) {
 		permanent bool
 	}{
 		{"not JSON", "{", nil, true},
-		{"invalid event", `{"status":"COMPLETED"}`, domain.ErrInvalidEvent, true},
-		{"unknown order", `{"status":"COMPLETED"}`, domain.ErrOrderNotFound, true},
-		{"transient failure", `{"status":"COMPLETED"}`, boom, false},
+		{"invalid event", `{"orderId":"x"}`, domain.ErrInvalidEvent, true},
+		{"transient failure", `{"orderId":"x"}`, boom, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleSagaStatusChanged(context.Background(), []byte(tc.payload))
+			err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleOrderCompleted(context.Background(), []byte(tc.payload))
 
 			require.Error(t, err)
 			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
@@ -124,12 +175,13 @@ func TestRest_GetProductFailures(t *testing.T) {
 }
 
 func TestRest_ListProductsPagesFiltersAndCounts(t *testing.T) {
-	uc := &fakeUC{products: []domain.Product{{ID: "a"}, {ID: "b"}}}
+	uc := &fakeUC{products: []domain.Product{{ID: "a"}, {ID: "b"}}, total: 7}
 	h := handler.NewRestHandler(uc).Handler()
 
 	resp, body := get(t, h, handler.BasePath)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, "2", resp.Header.Get("X-Result-Count"))
+	assert.Equal(t, "2", resp.Header.Get("X-Result-Count"), "the size of this page")
+	assert.Equal(t, "7", resp.Header.Get("X-Total-Count"), "every match")
 	assert.Contains(t, body, `"id":"a"`)
 	assert.Equal(t, "", uc.customer)
 	assert.Equal(t, 0, uc.offset)

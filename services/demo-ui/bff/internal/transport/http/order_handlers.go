@@ -42,7 +42,7 @@ type OrderHandler struct {
 	rpcClient RPCClient
 	now       func() time.Time // the clock the credit pre-check measures tenure against
 	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). Off, the
-	// checkout is what it was before the pre-check: no credit RPC and no customerId requirement.
+	// checkout is what it was before the pre-check: no credit RPC.
 	precheckOn bool
 }
 
@@ -340,8 +340,11 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An order always has an owner: Order Management's evt.order.management.completed carries the
+	// cart's customer to Product Inventory (and Agreement), and a product without one is invisible
+	// to /api/me/products. A checkout without a customer is refused here, before any saga exists.
 	customerID, _ := payload["customerId"].(string)
-	if h.precheckOn && customerID == "" {
+	if customerID == "" {
 		http.Error(w, "customerId is required", http.StatusBadRequest)
 		return
 	}
@@ -354,9 +357,17 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), sagaRPCTimeout)
 	defer cancel()
 
+	// The order is created from the cart, so the cart must carry the customer checking out; an
+	// answer has been written when it does not.
+	headers := getHeaders(r)
+	cart, ok := h.readReply(ctx, w, headers, "read cart", cartExchange, queryCartGet, map[string]string{"cartId": cartID})
+	if !ok || !cartBelongsTo(w, cart, customerID) {
+		return
+	}
+
 	// Credit pre-check: only an approved checkout reaches the saga. It has answered the request
 	// itself when it refuses.
-	if h.precheckOn && !h.creditPrecheck(ctx, w, getHeaders(r), customerID, cartID, sagaID) {
+	if h.precheckOn && !h.creditPrecheck(ctx, w, headers, cart, customerID, cartID, sagaID) {
 		return
 	}
 

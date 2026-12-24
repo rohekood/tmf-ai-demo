@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition review",
+  "description": "Non-blocking findings from the review of PR #685 (https://github.com/rohekood/tmf-ai-demo/pull/685) of task gap-025-order-decomposition.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition",
+  "depends_on": [
+    "gap-025-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "Commands are dropped until Service Ordering Management binds a queue to cmd.service.order.create on ex.domain.service: the relay publishes non-mandatory, so the outbox row is marked PUBLISHED and the command is lost (reviewer smoke confirmed). Before the service is deployed (gap-025-order-decomposition-chart) either publish with rabbitmq.WithMandatory (row stays PENDING and retries) or bind a parking queue in definitions.json and gitops, and replay the decompositions.service_order of orders decomposed before the consumer existed. Record a decisions entry and coordinate with gap-025-service-ordering-management.",
+      "done": false
+    },
+    {
+      "step": "Eight identical copies of the outbox relay (order-management, order-decomposition, pocv, pricing, product-catalog-management, quote, service-catalog, shopping-cart worker/outbox_worker.go); pkg/outbox has only the Pruner. Extract a shared relay into pkg/outbox (generic over the outbox table) and delete the copies once pkg/ is free of PR #680.",
+      "done": false
+    },
+    {
+      "step": "Switch services/order-decomposition/internal/adapter/health to pkg/health once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges and delete the local copy and its tests. Note: task gap-020-health-endpoints-probes-followups-followups (PR #680's branch) lists the other health copies; it is not edited here to avoid a modify/delete conflict with #680, so this item is the only place that names the order-decomposition copy (services/order-decomposition/internal/adapter/health). Also replay: decompositions.service_order of orders decomposed before the consumer existed must be republished (see the first item).",
+      "done": false
+    },
+    {
+      "step": "docs/ANALYSIS_BROADBAND.md s.5.2 step 4: a Device offering decomposes to RFS_CPE; the first slice leaves the Wifi 6 router unmapped. Make sure gap-025-order-decomposition-catalog-rules covers the RFS_CPE rule (catalog-rules checklist names only the CFS_HSI matrix characteristics).",
+      "done": false
+    }
+  ]
+}

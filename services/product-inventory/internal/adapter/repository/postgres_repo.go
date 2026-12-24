@@ -73,52 +73,24 @@ func (r *postgresRepo) GetProduct(ctx context.Context, id string) (domain.Produc
 	return toDomain(row), nil
 }
 
-func (r *postgresRepo) ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, error) {
-	q := r.db.WithContext(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
+func (r *postgresRepo) ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, int, error) {
+	filtered := r.db.WithContext(ctx).Model(&ProductTable{})
 	if customerID != "" {
-		q = q.Where("customer_id = ?", customerID)
+		filtered = filtered.Where("customer_id = ?", customerID)
+	}
+	// Session makes filtered safe to run twice: Count must not leak its SELECT into the page query.
+	filtered = filtered.Session(&gorm.Session{})
+	var total int64
+	if err := filtered.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("db count products failed: %w", err)
 	}
 	var rows []ProductTable
-	if err := q.Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("db list products failed: %w", err)
+	if err := filtered.Order("created_at DESC, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("db list products failed: %w", err)
 	}
 	products := make([]domain.Product, len(rows))
 	for i, row := range rows {
 		products[i] = toDomain(row)
 	}
-	return products, nil
-}
-
-// AddPendingOrder upserts the pending order: a repeated failure refreshes the error and
-// updated_at (which rotates the order to the back of the sweep) and keeps the first failure's
-// created_at (the start of its TTL).
-func (r *postgresRepo) AddPendingOrder(ctx context.Context, orderID, sagaID, cause string) error {
-	row := PendingOrderTable{OrderID: orderID, SagaID: sagaID, LastError: cause}
-	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "order_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"last_error", "updated_at"}),
-	}).Create(&row).Error
-	if err != nil {
-		return fmt.Errorf("db add pending order failed: %w", err)
-	}
-	return nil
-}
-
-func (r *postgresRepo) ListPendingOrders(ctx context.Context, limit int) ([]domain.PendingOrder, error) {
-	var rows []PendingOrderTable
-	if err := r.db.WithContext(ctx).Order("updated_at, order_id").Limit(limit).Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("db list pending orders failed: %w", err)
-	}
-	out := make([]domain.PendingOrder, len(rows))
-	for i, row := range rows {
-		out[i] = domain.PendingOrder{OrderID: row.OrderID, SagaID: row.SagaID, LastError: row.LastError, CreatedAt: row.CreatedAt.UTC()}
-	}
-	return out, nil
-}
-
-func (r *postgresRepo) DeletePendingOrder(ctx context.Context, orderID string) error {
-	if err := r.db.WithContext(ctx).Delete(&PendingOrderTable{}, "order_id = ?", orderID).Error; err != nil {
-		return fmt.Errorf("db delete pending order failed: %w", err)
-	}
-	return nil
+	return products, int(total), nil
 }

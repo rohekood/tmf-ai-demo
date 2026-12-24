@@ -63,6 +63,8 @@ func TestDefinitionsBindTheOrderFlow(t *testing.T) {
 	for _, want := range []string{
 		"ex.domain.order -> q.order.management : cmd.order.management.create",
 		"ex.domain.order -> q.order.management : cmd.order.management.cancel",
+		// The saga's COMPLETED status completes the order, which publishes evt.order.management.completed.
+		"ex.domain.order -> q.order.management : evt.order.saga.status.changed",
 		"q.order.management.dlx -> q.order.management.dlq : ",
 		// The reply: the service publishes it to ex.domain.order, POCV consumes q.pocv.saga.
 		"ex.domain.order -> q.pocv.saga : #",

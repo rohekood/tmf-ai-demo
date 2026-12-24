@@ -1,0 +1,150 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/account-payment
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# The TMF666 (/tmf-api/accountManagement/v4/billingAccount) and TMF676
+# (/tmf-api/paymentManagement/v4/payment) REST APIs and the probes share one port, service.port,
+# which the container serves as HTTP_PORT. The APIs have NO authentication yet
+# (gap-025-account-payment-api-auth): keep the Service ClusterIP, expose it through no ingress or
+# gateway mapping, and let networkPolicy.ingress list the trusted callers. The service consumes
+# evt.customer.created from RabbitMQ (queue q.account.payment bound to customer.events, with its
+# q.account.payment.dlx/.dlq dead-letter chain, provisioned by the broker topology: see
+# scripts/rabbitmq/definitions.json) and publishes nothing; it calls no other service (the payment
+# gateway is an in-process mock) and needs the database and the broker.
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers and the broker
+#             connection is open; 503 takes the pod out of rotation.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# DB_URL and RABBITMQ_URL come from secrets (ACCOUNT_PAYMENT_DB_URL and RABBITMQ_URL of tmf-secrets).
+# HTTP_PORT and the DB_* pool variables are set from service.port and dbPool. The queue is
+# provisioned by the broker topology: set RABBITMQ_PASSIVE_DECLARE=true under env.extra when the
+# broker is provisioned externally (GitOps), so the consumer only checks the queue exists.
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  postgres:
+    secretName: ""
+    secretKey: ACCOUNT_PAYMENT_DB_URL
+  # Extra container env (list of EnvVar). Nothing is needed by default.
+  extra: []
+
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# pool needs at least 2 connections (lower values are ignored).
+# A payment capture holds ONE connection for its whole duration (a transaction holding a
+# pg_advisory_xact_lock on (account, Idempotency-Key); every statement of the capture runs on that
+# transaction), so maxOpenConns is also the cap on concurrent captures per pod: more callers queue
+# for a free connection (or on the lock, for the same key) rather than fail. Captures never wait for
+# a second connection, so a small pool cannot deadlock. 10 leaves room for the reads and the
+# /readyz ping beside several in-flight captures; raise it only with Postgres max_connections.
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state in memory: requests read or write PostgreSQL, and concurrent captures
+# of one Idempotency-Key serialise on a Postgres advisory lock, so replicas need no coordination.
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus Postgres and RabbitMQ (below): no other egress, the service calls nothing
+# else. An empty `to` means any destination on that port: Postgres and the broker run outside the
+# cluster in the GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for
+# in-cluster ones). The ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Ingress stays denied until peers are listed: add the trusted callers of the REST API here once
+    # the BFF or another service uses it (and the API is authenticated), e.g. a podSelector for their pods.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

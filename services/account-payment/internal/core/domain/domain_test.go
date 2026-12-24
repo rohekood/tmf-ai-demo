@@ -1,0 +1,165 @@
+package domain
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var now = time.Date(2026, 12, 1, 10, 0, 0, 123456789, time.UTC)
+
+func TestNewAccount(t *testing.T) {
+	a, err := NewAccount("  cust-1 ", "", "", now)
+	require.NoError(t, err)
+	assert.Equal(t, "cust-1", a.CustomerID)
+	assert.Equal(t, "Billing account of customer cust-1", a.Name, "the name defaults to one naming the customer")
+	assert.Equal(t, AccountActive, a.State)
+	assert.NotEmpty(t, a.ID)
+	assert.Equal(t, now.Truncate(time.Microsecond), a.CreatedAt, "timestamps are kept at the database's microsecond precision")
+	assert.Equal(t, a.CreatedAt, a.UpdatedAt)
+
+	named, err := NewAccount("cust-1", "Main", "the one", now)
+	require.NoError(t, err)
+	assert.Equal(t, "Main", named.Name)
+	assert.Equal(t, "the one", named.Description)
+}
+
+func TestNewAccountRejects(t *testing.T) {
+	for name, tc := range map[string]struct{ customer, accountName, description string }{
+		"blank customer":   {"   ", "", ""},
+		"long customer":    {strings.Repeat("c", 256), "", ""},
+		"long name":        {"c", strings.Repeat("n", 256), ""},
+		"long description": {"c", "", strings.Repeat("d", 1001)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := NewAccount(tc.customer, tc.accountName, tc.description, now)
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, ErrInvalid))
+		})
+	}
+}
+
+func TestParseAmount(t *testing.T) {
+	for in, want := range map[string]int64{
+		"1": 100, "0.01": 1, "12.5": 1250, "12.50": 1250, "999.99": 99999, "1000": 100000, "999999999.99": MaxAmountMinor,
+	} {
+		got, err := ParseAmount(in)
+		require.NoError(t, err, in)
+		assert.Equal(t, want, got, in)
+	}
+	for _, in := range []string{"", "0", "0.00", "-1", "1.234", "1e2", "1.", ".5", "abc", "1000000000", "1/2", " 1"} {
+		_, err := ParseAmount(in)
+		require.Error(t, err, in)
+		assert.True(t, errors.Is(err, ErrInvalid), in)
+	}
+}
+
+func validRequest() CaptureRequest {
+	return CaptureRequest{
+		AccountID: "a1", IdempotencyKey: "key-1", Name: "n", Description: "d",
+		PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 1250,
+	}
+}
+
+func TestCaptureRequestValidate(t *testing.T) {
+	require.NoError(t, validRequest().Validate())
+	for name, mut := range map[string]func(*CaptureRequest){
+		"blank key":          func(r *CaptureRequest) { r.IdempotencyKey = " " },
+		"long key":           func(r *CaptureRequest) { r.IdempotencyKey = strings.Repeat("k", 256) },
+		"blank method":       func(r *CaptureRequest) { r.PaymentMethodID = "" },
+		"long method":        func(r *CaptureRequest) { r.PaymentMethodID = strings.Repeat("m", 101) },
+		"lower-case unit":    func(r *CaptureRequest) { r.Currency = "eur" },
+		"short unit":         func(r *CaptureRequest) { r.Currency = "EU" },
+		"zero amount":        func(r *CaptureRequest) { r.AmountMinor = 0 },
+		"amount over limit":  func(r *CaptureRequest) { r.AmountMinor = MaxAmountMinor + 1 },
+		"long name":          func(r *CaptureRequest) { r.Name = strings.Repeat("n", 256) },
+		"long description":   func(r *CaptureRequest) { r.Description = strings.Repeat("d", 1001) },
+		"negative amount":    func(r *CaptureRequest) { r.AmountMinor = -5 },
+		"unprintable key":    func(r *CaptureRequest) { r.IdempotencyKey = "a\nb" },
+		"non-ascii unit":     func(r *CaptureRequest) { r.Currency = "EU\u00c9" },
+		"digit-only unit":    func(r *CaptureRequest) { r.Currency = "123" },
+		"punctuated unit":    func(r *CaptureRequest) { r.Currency = "E-R" },
+		"whitespace unit":    func(r *CaptureRequest) { r.Currency = "E R" },
+		"lowercase in unit":  func(r *CaptureRequest) { r.Currency = "EuR" },
+		"unprintable method": func(r *CaptureRequest) { r.PaymentMethodID = "pm\t1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := validRequest()
+			mut(&r)
+			err := r.Validate()
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, ErrInvalid))
+		})
+	}
+}
+
+func TestHashTellsRequestsApart(t *testing.T) {
+	base := validRequest()
+	assert.Equal(t, base.Hash(), validRequest().Hash(), "the same request hashes the same")
+	assert.Len(t, base.Hash(), 64)
+
+	other := validRequest()
+	other.IdempotencyKey = "key-2"
+	assert.Equal(t, base.Hash(), other.Hash(), "the key is the lookup, not part of the fingerprint")
+
+	for name, mut := range map[string]func(*CaptureRequest){
+		"account":     func(r *CaptureRequest) { r.AccountID = "a2" },
+		"name":        func(r *CaptureRequest) { r.Name = "other" },
+		"description": func(r *CaptureRequest) { r.Description = "other" },
+		"method":      func(r *CaptureRequest) { r.PaymentMethodID = "pm-2" },
+		"currency":    func(r *CaptureRequest) { r.Currency = "USD" },
+		"amount":      func(r *CaptureRequest) { r.AmountMinor = 1251 },
+	} {
+		r := validRequest()
+		mut(&r)
+		assert.NotEqual(t, base.Hash(), r.Hash(), name)
+	}
+	// Fields never run into each other: moving a character from one field to the next changes the hash.
+	a, b := validRequest(), validRequest()
+	a.Name, a.Description = "ab", "c"
+	b.Name, b.Description = "a", "bc"
+	assert.NotEqual(t, a.Hash(), b.Hash())
+}
+
+func TestNewPayment(t *testing.T) {
+	r := validRequest()
+	p := NewPayment(r, GatewayResult{Approved: true, Reference: "ref-1"}, now)
+	assert.NotEmpty(t, p.ID)
+	assert.Equal(t, PaymentDone, p.Status)
+	assert.Equal(t, "ref-1", p.GatewayReference)
+	assert.Empty(t, p.DeclineReason)
+	assert.Equal(t, r.Hash(), p.RequestHash)
+	assert.Equal(t, r.AccountID, p.AccountID)
+	assert.Equal(t, r.IdempotencyKey, p.IdempotencyKey)
+	assert.Equal(t, int64(1250), p.AmountMinor)
+	assert.Equal(t, "EUR", p.Currency)
+	assert.Equal(t, now.Truncate(time.Microsecond), p.PaymentDate)
+
+	declined := NewPayment(r, GatewayResult{Reference: "ref-2", DeclineReason: "over limit"}, now)
+	assert.Equal(t, PaymentDeclined, declined.Status)
+	assert.Equal(t, "over limit", declined.DeclineReason)
+}
+
+func TestValidationErrorIsInvalidAndReadable(t *testing.T) {
+	err := invalid("the %s is bad", "thing")
+	assert.True(t, errors.Is(err, ErrInvalid))
+	assert.Equal(t, "the thing is bad", err.Error())
+}
+
+func TestBillingAccountNameFor(t *testing.T) {
+	assert.Equal(t, "Billing account of Ada Lovelace", BillingAccountNameFor("  Ada Lovelace "))
+	assert.Equal(t, "", BillingAccountNameFor(" \t"), "no name: NewAccount names the account after the customer id")
+
+	long := BillingAccountNameFor(strings.Repeat("é", 400))
+	assert.LessOrEqual(t, len(long), 255, "never longer than the column")
+	assert.True(t, utf8.ValidString(long), "cut on a character boundary")
+	assert.True(t, strings.HasPrefix(long, "Billing account of é"))
+
+	_, err := NewAccount("cust-1", long, "", time.Now())
+	assert.NoError(t, err, "a customer with any name still gets an account")
+}

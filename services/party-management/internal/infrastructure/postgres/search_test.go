@@ -2,12 +2,14 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 	"tmf/services/party-management/internal/domain"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestSearchParties_Generic(t *testing.T) {
@@ -224,4 +226,59 @@ func TestPartyEmail_UniqueConstraint(t *testing.T) {
 		GivenName: "Third", FamilyName: "Owner",
 	}
 	assert.NoError(t, repo.CreateIndividual(ctx, third))
+}
+
+func TestSearchParties_ByEmail_CaseInsensitive(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db)
+	ctx := context.Background()
+
+	mk := func(id, email string) *domain.Individual {
+		return &domain.Individual{
+			Party: domain.Party{
+				ID: id, Type: domain.PartyTypeIndividual, Status: "Active",
+				CreatedAt: time.Now(), UpdatedAt: time.Now(),
+				ContactMediums: []domain.ContactMedium{
+					{ID: "cm-" + id, PartyID: id, MediumType: "email", Value: email},
+				},
+			},
+			GivenName: "Case", FamilyName: id,
+		}
+	}
+	require.NoError(t, repo.CreateIndividual(ctx, mk("ci-mixed", "Legacy.User@Example.COM")))
+	require.NoError(t, repo.CreateIndividual(ctx, mk("ci-lower", "plain@example.com")))
+
+	// Mixed-case stored value is found by a lower-case query.
+	results, err := repo.SearchParties(ctx, map[string]any{"email": "legacy.user@example.com"})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, "ci-mixed", results[0].ID)
+
+	// Lower-case stored value is found by a mixed-case query.
+	results, err = repo.SearchParties(ctx, map[string]any{"email": "PLAIN@Example.com"})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, "ci-lower", results[0].ID)
+}
+
+// The email predicate (emailMatchClause, shared with SearchParties) must be
+// usable through the functional unique index uq_party_contact_mediums_email
+// (LOWER(value), partial); with sequential scans disabled the planner has to
+// pick it, proving predicate and index match.
+func TestSearchParties_ByEmail_UsesLowerIndex(t *testing.T) {
+	db, _ := setupTestDB(t)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Exec("SET LOCAL enable_seqscan = off").Error)
+		sub := tx.Table("party_contact_mediums").Select("party_id").
+			Where(emailMatchClause, "email", "A@B.com")
+		var plan []string
+		require.NoError(t, tx.Raw("EXPLAIN ?", sub).Scan(&plan).Error)
+		text := strings.Join(plan, "\n")
+		assert.Contains(t, text, "uq_party_contact_mediums_email")
+		// A plain `value = ?` can also scan this index (as a filter); require
+		// the LOWER() expression to be the index condition itself.
+		assert.Contains(t, text, "Index Cond: (lower(")
+		assert.NotContains(t, text, "Seq Scan")
+		return nil
+	}))
 }

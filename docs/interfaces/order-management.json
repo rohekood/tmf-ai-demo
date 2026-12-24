@@ -30,5 +30,22 @@
       "orderId": "uuid",
       "result": "string: cancelled (the order existed and is now cancelled) | already_cancelled (redelivered cancel, nothing changed) | not_found (no such order, nothing to cancel)"
     }
+  },
+  "evt.order.saga.status.changed": {
+    "description": "Consumed by services/order-management from q.order.management (bound to ex.domain.order, routing key evt.order.saga.status.changed; contract docs/interfaces/saga.json, published by POCV). Only status COMPLETED matters and only its orderId: the order (acknowledged) becomes completed and evt.order.management.completed is queued in the same transaction. Any other status is ignored. Idempotent: a redelivery for a completed order, or for one that was cancelled (terminal), changes and queues nothing. A COMPLETED status whose orderId is not a UUID or names no order, or a payload that is not JSON, is dead-lettered (q.order.management.dlq).",
+    "payload": {
+      "status": "string (COMPLETED completes the order)",
+      "orderId": "uuid (the order Order Management created for the saga)"
+    }
+  },
+  "evt.order.management.completed": {
+    "description": "Published through Order Management's transactional outbox (ex.domain.order) once the checkout saga completed the order (see evt.order.saga.status.changed above): exactly once per order however often the status is redelivered (at-least-once on the wire, so consumers must be idempotent on (orderId, item id)). It carries what a consumer needs without calling Order Management back: the customer and the order's items exactly as the cart carried them. Consumed by services/product-inventory from q.product.inventory (one product per item) and by services/agreement from q.agreement (one agreement per order). Carries the X-User-ID / X-Correlation-ID of the status event that completed the order. POCV receives it through q.pocv.saga's '#' binding and discards it.",
+    "payload": {
+      "sagaId": "uuid (the checkout saga that created the order)",
+      "orderId": "uuid",
+      "cartId": "string (may be empty)",
+      "customerId": "string (the cart's customer; the BFF checkout refuses a cart without one, so it is non-empty for every order placed through the UI; consumers still tolerate an empty one from an older order)",
+      "items": "[order items, as the cart's items: each {id?, offeringId, quantity, ...}; [] when the order has none]"
+    }
   }
 }

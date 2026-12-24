@@ -24,7 +24,7 @@ const (
 )
 
 // RestHandler serves the read side of the TMF637 Product resource. Products are created by the
-// completion of an order (evt.order.saga.status.changed), never through this API.
+// completion of an order (evt.order.management.completed), never through this API.
 type RestHandler struct{ uc ports.ProductUseCase }
 
 // NewRestHandler returns a RestHandler over uc.
@@ -131,7 +131,7 @@ func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "badRequest", CustomerFilter+" must not be empty")
 		return
 	}
-	products, err := h.uc.ListProducts(r.Context(), customerID, offset, limit)
+	products, total, err := h.uc.ListProducts(r.Context(), customerID, offset, limit)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -140,6 +140,8 @@ func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
 	for i, p := range products {
 		out[i] = fromDomain(p)
 	}
+	// TMF convention: X-Total-Count is every match, X-Result-Count the size of this page.
+	w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	w.Header().Set("X-Result-Count", strconv.Itoa(len(out)))
 	writeJSON(w, http.StatusOK, out)
 }

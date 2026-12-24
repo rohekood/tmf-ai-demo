@@ -1,0 +1,91 @@
+{
+  "title": "Create the billing account when a customer is created",
+  "description": "In the first slice of services/account-payment a billing account is created explicitly with POST /tmf-api/accountManagement/v4/billingAccount. Customer Management publishes evt.customer.created (and evt.customer.updated, evt.customer.deleted) on customer.events; consuming it would give every customer an account without a caller having to ask, which the saga's payment step (gap-025-account-payment-saga-payment-step) needs. Add an idempotent consumer: queue, dead-letter exchange and queue and binding in scripts/rabbitmq/definitions.json (and the gitops RabbitMQ topology), the supervised consumer like services/agreement's, a topology test and the pkg/rabbitmq/topologytest/seams_test.go recordedSeams entry. A POST for a customer whose account the event created stays 409 accountExists.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/account-payment, scripts/rabbitmq, pkg/rabbitmq/topologytest",
+  "depends_on": [
+    "gap-025-account-and-payment-management"
+  ],
+  "checklist": [
+    {
+      "step": "Read services/customer-management's evt.customer.created payload and exchange; record the contract in docs/interfaces/account-payment.json; failing tests first",
+      "done": true
+    },
+    {
+      "step": "Consumer creates the account once per customer id (redelivery and the POST race create nothing twice); a malformed event is dead-lettered; queue, DLQ and binding in scripts/rabbitmq/definitions.json, pinned by a topology test",
+      "done": true
+    },
+    {
+      "step": "Raise the RabbitMQ topology on the tmf-gitops board (via the follow-up task gap-025-account-payment-customer-created-consumer-followups, which references raise-gitops-account-payment-deployment-items); docs updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; coverage 100%; smoke: create a customer, the account exists",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:19:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Account creation from the customer event is a follow-up, not part of the first slice.",
+      "rationale": "The first slice creates accounts with an explicit POST (decision recorded in gap-025-account-and-payment-management). Rejected here: adding the consumer, its queue, DLQ, chart and gitops topology to a slice with no caller of the account yet."
+    },
+    {
+      "timestamp": "2026-12-24T22:08:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Consume evt.customer.created from exchange customer.events (queue q.account.payment), not tmf.events.",
+      "rationale": "Customer Management's outbox relay publishes every event to customer.events (outbox_worker.go); the smoke run showed an event never reaches a queue bound on tmf.events, which is where party-management and pricing bind it. Rejected: binding on tmf.events like them (the account would never be created from the real publisher) and changing the publisher or adding an exchange-to-exchange binding (touches other services and the broker topology; raised as gap-025-customer-created-exchange-mismatch)."
+    },
+    {
+      "timestamp": "2026-12-24T22:08:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency is the unique customer_id plus ON CONFLICT DO NOTHING (EnsureAccount turns ErrAccountExists into success); no advisory lock, no processed-events table.",
+      "rationale": "The insert is already atomic per customer, so redelivery, replicas and the race with POST (either order) store one account. Rejected: the payment capture's pg_advisory_xact_lock (it serialises lookup+gateway call+save; there is nothing to serialise here) and a processed-events table (duplicates the unique key). An event after a POST leaves the POST's account untouched; a POST after the event is 409 accountExists."
+    },
+    {
+      "timestamp": "2026-12-24T22:08:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The event-created account is named 'Billing account of <customer name>' (truncated to 255 on a rune boundary; the default id-based name when no name), state active, no description, no currency.",
+      "rationale": "Only id and name are read from the customer entity. The account stores no currency (a payment carries its own unit) and the customer has none, so inventing EUR would be a guess; rejected: copying other customer fields, and failing (dead-lettering) a customer whose long name would not fit."
+    },
+    {
+      "timestamp": "2026-12-24T22:08:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Malformed events dead-letter via rabbitmq.Permanent: non-JSON-object body, non-string id/name, missing/blank/over-long id. Storage errors are returned (retried, then dead-lettered by pkg/rabbitmq).",
+      "rationale": "A body that cannot become valid on redelivery must not block the queue behind retries; the use case's ErrInvalid is mapped to Permanent in the handler."
+    },
+    {
+      "timestamp": "2026-12-24T22:08:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Readiness uses the existing health.New(ping, sup.Conn) shape (copied from services/agreement), not pkg/health .WithConsumers; PR #680 is not anticipated. When #680 merges, account-payment's readiness should include consumer health.",
+      "rationale": "The brief forbids editing pkg/ and says to use the supervisor API as agreement does. The switch to pkg/health with .WithConsumers(sup.ConsumersHealthy) is tracked in gap-025-account-payment-customer-created-consumer-followups (not on gap-025-account-payment-chart-followups: a task never edits another task's checklist)."
+    },
+    {
+      "timestamp": "2026-12-24T22:08:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The RabbitMQ topology for tmf-gitops is tracked in this task's follow-up task (gap-025-account-payment-customer-created-consumer-followups) instead of editing tmf-gitops or raise-gitops-account-payment-deployment-items; the chart gained RABBITMQ_URL, the rabbitmq egress rule and a compose RABBITMQ_URL/depends_on.",
+      "rationale": "tmf-gitops is read-only for this task, and a task never edits another task's checklist (owner rule of 2026-12-24); the follow-up names the target task. Chart changes are needed because the service now fails to start without a broker."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-account-payment-customer-created-consumer",
+    "pr_number": 688,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/688",
+    "pushed_at": "2026-12-24T22:09:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T22:14:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/688",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Ran: account-payment tests with coverage (all packages 100%), pkg/rabbitmq tests incl. topologytest, gofmt, go vet, golangci-lint, check-modules-standalone, helm lint (also with networkPolicy.enabled; rabbitmq egress renders), board validator. Smoke: TestRun_CreatesTheBillingAccountFromTheCustomerEvent runs the real run() against real RabbitMQ and Postgres (event on customer.events creates the account, POST then 409, a malformed event reaches q.account.payment.dlq, consumption resumes after connection loss) plus the worker's compose run in .smoke (account named 'Billing account of Smoke Tester', POST 409). Exchange mismatch verified: customer-management outbox_worker.go publishes to customer.events; party-management (party.events) and pricing (q.pricing.customer.sync) bind evt.customer.created on tmf.events; definitions.json and tmf-gitops have no customer.events -> tmf.events binding, so they never receive it (a real existing bug; task gap-025-customer-created-exchange-mismatch is accurate; it is in M4, which is fair, but pricing's tier replica depends on it so it should not wait long). Per the 2026-12-24 owner rule the worker's edits to gap-025-account-payment-chart-followups and raise-gitops-account-payment-deployment-items were reverted; their items are in gap-025-account-payment-customer-created-consumer-followups. The currency-less account is acceptable (the payment carries its own unit). Non-blocking findings are in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T22:18:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran account-payment go test -cover (all packages 100%), pkg/rabbitmq incl. topologytest, gofmt, vet, golangci-lint, build, check-modules-standalone, helm lint, board validator. Read the full diff (consumer wiring, idempotent EnsureAccount, Permanent DLQ handling, definitions.json, chart RABBITMQ_URL + egress, compose). Diff touches no other task's file (only new exchange-mismatch and follow-up tasks). PR mergeable/CLEAN vs main. Marked exchange-mismatch task HIGH PRIORITY in its description."
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "title": "Account Management and Payment Management (TMF666, TMF676)",
+  "description": "New, grouped (billing account and payment capture are tiny and coupled, docs/ANALYSIS.md s.2.2; BROADBAND Payment Capture). First slice: TMF666 billing account per customer and TMF676 payment capture against a mock gateway. Replacing the mock-billing payment step of the saga with this service is a later split; gap-003-mock-billing-deployable keeps the mock meanwhile. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/account-payment",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope"
+  ],
+  "checklist": [
+    {
+      "step": "TMF666 billing account created and read per customer",
+      "done": true
+    },
+    {
+      "step": "TMF676 payment capture against a mock gateway with idempotency key",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "A billing account is created explicitly with POST /tmf-api/accountManagement/v4/billingAccount (relatedParty customer id), one per customer (unique customer_id, a second POST is 409 accountExists); not from evt.customer.created and not on a customer's first order.",
+      "rationale": "Customer Management does publish evt.customer.created on customer.events, but consuming it adds a queue, DLQ, definitions.json/gitops topology, a supervised consumer and a seams entry for a slice whose only consumer of the account (the payment) has no caller yet; creating on first order would need the order event and an order-to-customer read for no gain while the saga is not wired in. Recorded as the follow-up gap-025-account-payment-customer-created-consumer. Rejected: an idempotent POST that returns the existing account (hides the conflict; the GET with relatedParty.id filter reads it)."
+    },
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The service uses no broker: no consumer supervisor, no outbox, no topology test, no recordedSeams entry in pkg/rabbitmq/topologytest/seams_test.go, no change to scripts/rabbitmq/definitions.json.",
+      "rationale": "It neither consumes nor publishes events in this slice, so those pieces of the agreement/quote template would be dead code (and unreachable for the 100% coverage gate). Health probes report the database only."
+    },
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The mock gateway is an in-process adapter (internal/adapter/gateway) behind ports.Gateway, deterministic: captures up to 1000.00, declines above (mock-billing's limit) and always declines payment method pm-declined.",
+      "rationale": "services/pocv/cmd/mock-billing and releases/charts/mock-billing are RabbitMQ-only (cmd.payment.transaction.authorize in, evt out, keyed by saga id) with no HTTP endpoint, so calling it from a REST service would need a new request-reply contract on the saga's exchange, which the task says to leave for the later saga split. Rejected: a new mock container (no new container asked for)."
+    },
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment capture idempotency: header Idempotency-Key is required; scope is (account, key); same key and same request returns the stored payment as 200 with Idempotent-Replayed: true without asking the gateway; same key with a different request is 422 idempotencyKeyReused; a new key is 201; a decline is a stored result (201, status declined) that replays like any other; a gateway error stores nothing so a retry asks again. Requests are compared by a SHA-256 over account, name, description, method, currency and minor-unit amount (not the key); concurrent requests are resolved by INSERT ... ON CONFLICT DO NOTHING and read-back.",
+      "rationale": "422 follows the IETF Idempotency-Key draft (409 is for a request still in flight, which a synchronous mock cannot produce); the task allowed 409 or 422. Scoping per account avoids one customer's key colliding with another's. Rejected: a global key (cross-account coupling), returning 409, and storing the response body (the payment row is the response)."
+    },
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Amounts are parsed from the JSON number's text (plain decimal, at most 2 fraction digits, no exponent, 0 < amount <= 999999999.99) and stored as BIGINT minor units; no currency is stored on the billing account.",
+      "rationale": "Money must not pass through a float, and a value needing rounding is refused instead of rounded. A currency on the account is not in TMF666 BillingAccount and nothing needs it yet (the payment carries its own unit); rejected: validating the unit against the full ISO 4217 list (no list in the repo)."
+    },
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose host port is 8089 (ACCOUNT_PAYMENT_PORT), database tmf_account_payment_db; the service has no depends_on on rabbitmq.",
+      "rationale": "8088 is the demo UI's port (DEV_UI_PORT), so the next free port after agreement's 8087 is 8089."
+    },
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Authentication is deferred (gap-025-account-payment-api-auth); the API is unauthenticated, published on 127.0.0.1 in compose only and must stay cluster-internal. Follow-up tasks created: gap-025-account-payment-api-auth, gap-025-account-payment-chart, raise-gitops-account-payment-deployment-items, gap-025-account-payment-saga-payment-step (replacing the saga's mock-billing step; services/pocv untouched here), gap-025-account-payment-customer-created-consumer.",
+      "rationale": "Same as quote and agreement (no backend JWT validation until gap-010-backend-scope-enforcement); chart and gitops are separate tasks because releases/charts/tmf-platform is a shared area and tmf-gitops must not be edited from this board."
+    },
+    {
+      "timestamp": "2026-12-24T19:26:46Z",
+      "recorded_by": "task-worker",
+      "decision": "scripts/check-modules-standalone.sh passes for services/account-payment; it still fails for services/quote and services/product-inventory (go.mod/go.sum not tidy), which this task does not touch.",
+      "rationale": "Those failures exist on origin/main and are tracked by fix-quote-product-inventory-go-mod-tidy; editing services/quote is out of scope."
+    },
+    {
+      "timestamp": "2026-12-24T20:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrent same-key captures are serialised with a Postgres pg_advisory_xact_lock on hashtextextended(account_id/key), taken by a new Repository.WithPaymentLock port method and held around lookup, gateway call and save. A concurrent caller waits and then replays the stored payment (200) or gets 422 for another body; there is no new 'in progress' response.",
+      "rationale": "Works across replicas, needs no schema change, and a crashed holder's lock vanishes with its connection, so there is no stuck-claim state to time out. Rejected: a pending claim row (needs a crashed-claim timeout/takeover and a 409 in-progress contract state callers must poll) and ON CONFLICT alone (every racer reaches the gateway). Cost: a waiter holds a pooled connection until the winner finishes or its request context ends. Money is now rendered via json.Number built from minor units with integer division/modulo (two fraction digits, sign handled), so it never passes a float."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-account-and-payment-management",
+    "pr_number": 674,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/674",
+    "pushed_at": "2026-12-24T19:34:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T20:11:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/674",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Fixed in review (blocking, pool deadlock): WithPaymentLock held one pooled connection for the lock transaction while the lookup and save used a second one, so with the default pool of 10 any 10 concurrent captures (same key or not) deadlocked until the request ctx ended. The lock transaction now travels in the context and all repository statements run on it (one connection per call); test TestSameKeyBurstLargerThanThePoolDoesNotDeadlock (pool of 2, 6 same-key callers) hangs on the old code and passes now.",
+        "file": "services/account-payment/internal/adapter/repository/postgres_repo.go",
+        "line": 141
+      },
+      {
+        "summary": "Fixed in review: lock key was account+'/'+key, so ('a/b','c') and ('a','b/c') collided (only over-serialising); it is now length-prefixed.",
+        "file": "services/account-payment/internal/adapter/repository/postgres_repo.go",
+        "line": 161
+      },
+      {
+        "summary": "Fixed in review: a context deadline or cancellation (e.g. waiting on the key lock) answered 500; now 503 unavailable, retry with the same key.",
+        "file": "services/account-payment/internal/adapter/handler/rest_handler.go",
+        "line": 318
+      },
+      {
+        "summary": "Non-blocking, tracked in the followups task: if committing the lock transaction fails after a successful gateway capture, the payment row is lost and a retry captures again at the gateway.",
+        "file": "services/account-payment/internal/usecase/usecase.go",
+        "line": 84
+      }
+    ],
+    "notes": "Round 2. Reran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -count=1 -cover ./... in the module, 100% every package (log .smoke/gap-025-rework2-test.log), go vet, golangci-lint, gofmt clean. Lock-disabled mutation: TestConcurrentSameKeyCapturesAskTheGatewayOnce fails with 9 gateway calls, the burst test with 2. Money: json.Number built by integer division/modulo, emitted as a JSON number (not a string), covers 0.01, 999999999.99, negatives and MinInt64. No compose smoke this round: the change is repository-internal and the real-Postgres tests plus the cmd/server testcontainers test exercise it; round-1 smoke covered the HTTP surface. Followups task now holds the currency decision and the commit-failure item."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:15:13Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check. Module go test -race -count=1 -cover ./... 100% every package (.smoke/gap-025-decision2-test.log), go vet, golangci-lint, gofmt clean, board validator clean. Reviewer edit 65de508f read as a fresh change: every repository method used under WithPaymentLock (GetPaymentByKey, SavePayment incl. its audit transaction as a savepoint, GetAccount) goes through conn(ctx); methods outside the lock get a ctx without the tx key so use the pool; the tx value is only attached to the ctx handed to fn. Mutations: conn ignoring the ctx tx makes TestSameKeyBurstLargerThanThePoolDoesNotDeadlock fail (old hang reproduced); lock disabled fails TestConcurrentSameKeyCapturesAskTheGatewayOnce and the burst test (earlier double-gateway finding stays fixed). Compose smoke (postgres + account-payment, separate project, torn down with -v): account create, 12 concurrent captures with one key gave one 201 and eleven 200 replays, one stored payment, Idempotent-Replayed true on a later replay. Commit-failure-after-capture is acceptable as a follow-up for a mock gateway. Gap: the 503 unavailable response is not in docs/interfaces/account-payment.json; added to the followups task as a checklist item (minor, not blocking). Branch merges cleanly with origin/main (#676) by git merge-tree."
+  }
+}

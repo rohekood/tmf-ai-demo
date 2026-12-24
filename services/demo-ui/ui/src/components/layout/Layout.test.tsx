@@ -14,6 +14,7 @@ vi.mock('../../auth/context', () => ({
     }),
 }));
 
+vi.mock('../../features/products/api', () => ({ useMyProductsAvailable: () => true }))
 vi.mock('../../features/ordering/CartBadge', () => ({
     CartBadge: () => null,
 }));

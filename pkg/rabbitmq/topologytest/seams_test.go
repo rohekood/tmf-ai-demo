@@ -22,9 +22,12 @@ const topologytestImportPath = "tmf/pkg/rabbitmq/topologytest"
 // such file has a test that swaps that seam for a Recorder and calls AssertConsumes, so each
 // consumer a service constructs is recorded from the real call, whatever its queue argument is.
 var recordedSeams = []string{
+	"account-payment/cmd/server/main.go",
+	"agreement/cmd/server/main.go",
 	"credit-check/cmd/server/main.go",
 	"customer-management/cmd/server/main.go",
 	"demo-ui/bff/cmd/server/main.go",
+	"order-decomposition/cmd/server/main.go",
 	"order-management/cmd/server/main.go",
 	"pocv/cmd/mock-billing/main.go",
 	"pocv/internal/app/app.go",

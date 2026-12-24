@@ -106,7 +106,7 @@ func TestCreateProducts_IsIdempotentPerOrderItem(t *testing.T) {
 	require.NoError(t, repo.CreateProducts(context.Background(), first))
 	require.NoError(t, repo.CreateProducts(context.Background(), again))
 
-	got, err := repo.ListProducts(context.Background(), customer, 0, 10)
+	got, _, err := repo.ListProducts(context.Background(), customer, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	ids := []string{got[0].ID, got[1].ID}
@@ -165,78 +165,41 @@ func TestListProducts_FiltersByCustomerNewestFirstAndPages(t *testing.T) {
 	old, mid, recent := newProduct(order, "a", mine, t0), newProduct(order, "b", mine, t0.Add(time.Hour)), newProduct(order, "c", mine, t0.Add(2*time.Hour))
 	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{old, recent, mid, newProduct(order, "d", other, t0)}))
 
-	got, err := repo.ListProducts(context.Background(), mine, 0, 10)
+	got, total, err := repo.ListProducts(context.Background(), mine, 0, 10)
 	require.NoError(t, err)
+	assert.Equal(t, 3, total)
 	require.Len(t, got, 3)
 	assert.Equal(t, []string{recent.ID, mid.ID, old.ID}, []string{got[0].ID, got[1].ID, got[2].ID})
 
-	got, err = repo.ListProducts(context.Background(), mine, 1, 1)
+	got, total, err = repo.ListProducts(context.Background(), mine, 1, 1)
 	require.NoError(t, err)
+	assert.Equal(t, 3, total, "the total ignores paging")
 	require.Len(t, got, 1)
 	assert.Equal(t, mid.ID, got[0].ID)
 
-	all, err := repo.ListProducts(context.Background(), "", 0, 500)
+	all, allTotal, err := repo.ListProducts(context.Background(), "", 0, 500)
 	require.NoError(t, err)
+	assert.GreaterOrEqual(t, allTotal, 4)
+	assert.Equal(t, len(all), allTotal)
 	assert.GreaterOrEqual(t, len(all), 4, "no customer filter lists everybody's products")
 }
 
 func TestListProducts_Failure(t *testing.T) {
 	db := setupDB(t)
 	failWhen(t, db, "query", "products")
-	_, err := repository.NewRepository(db).ListProducts(context.Background(), "", 0, 10)
+	_, _, err := repository.NewRepository(db).ListProducts(context.Background(), "", 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 }
 
-func TestPendingOrders_RecordListAndForget(t *testing.T) {
+func TestListProducts_PageQueryFailure(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
-	ctx := context.Background()
-	require.NoError(t, db.Exec("DELETE FROM pending_orders").Error)
-	first, second := uuid.NewString(), uuid.NewString()
-
-	require.NoError(t, repo.AddPendingOrder(ctx, first, "saga-1", "om down"))
-	require.NoError(t, repo.AddPendingOrder(ctx, second, "saga-2", "om down"))
-	require.NoError(t, repo.AddPendingOrder(ctx, first, "saga-1", "still down"), "recording again refreshes the error")
-
-	got, err := repo.ListPendingOrders(ctx, 10)
-	require.NoError(t, err)
-	require.Len(t, got, 2)
-	assert.Equal(t, second, got[0].OrderID, "least recently attempted first: the refreshed row moves back")
-	assert.Equal(t, first, got[1].OrderID)
-	assert.Equal(t, "still down", got[1].LastError)
-	assert.Equal(t, "saga-1", got[1].SagaID)
-	assert.False(t, got[1].CreatedAt.IsZero())
-	assert.True(t, got[1].CreatedAt.Before(got[0].CreatedAt) || got[1].CreatedAt.Equal(got[0].CreatedAt), "created_at keeps the first failure")
-
-	limited, err := repo.ListPendingOrders(ctx, 1)
-	require.NoError(t, err)
-	assert.Len(t, limited, 1)
-
-	require.NoError(t, repo.DeletePendingOrder(ctx, first))
-	require.NoError(t, repo.DeletePendingOrder(ctx, first), "forgetting an unknown order is a no-op")
-	got, err = repo.ListPendingOrders(ctx, 10)
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, second, got[0].OrderID)
-}
-
-func TestPendingOrders_Failures(t *testing.T) {
-	ctx := context.Background()
-	t.Run("add", func(t *testing.T) {
-		db := setupDB(t)
-		failWhen(t, db, "create", "pending_orders")
-		assert.ErrorIs(t, repository.NewRepository(db).AddPendingOrder(ctx, uuid.NewString(), "s", "c"), errInjected)
-	})
-	t.Run("list", func(t *testing.T) {
-		db := setupDB(t)
-		failWhen(t, db, "query", "pending_orders")
-		_, err := repository.NewRepository(db).ListPendingOrders(ctx, 1)
-		assert.ErrorIs(t, err, errInjected)
-	})
-	t.Run("delete", func(t *testing.T) {
-		db := setupDB(t)
-		fn := func(tx *gorm.DB) { _ = tx.AddError(errInjected) }
-		require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("fail:delete", fn))
-		assert.ErrorIs(t, repository.NewRepository(db).DeletePendingOrder(ctx, uuid.NewString()), errInjected)
-	})
+	// The COUNT has no LIMIT clause, so only the page query fails.
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail:page", func(tx *gorm.DB) {
+		if _, paged := tx.Statement.Clauses["LIMIT"]; paged {
+			_ = tx.AddError(errInjected)
+		}
+	}))
+	_, _, err := repository.NewRepository(db).ListProducts(context.Background(), "", 0, 10)
+	assert.ErrorIs(t, err, errInjected)
+	assert.Contains(t, err.Error(), "list products")
 }

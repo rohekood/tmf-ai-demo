@@ -1,0 +1,38 @@
+{
+  "title": "Deploy Order Decomposition: Helm chart, umbrella wiring and gitops items",
+  "description": "services/order-decomposition exists (gap-025-order-decomposition) and runs in docker-compose.yml, but there is no releases/charts/order-decomposition and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, DECOMPOSITION_FIBER_OFFERING_IDS and ORDER_DECOMPOSITION_OUTBOX_RETENTION values, probes on /healthz and /readyz, no Service port beyond the probes, dbPool values like the other Postgres services), enable it in the umbrella (default false until the gitops items exist), and raise the tmf-gitops items (tmf_order_decomposition_db database and role, ORDER_DECOMPOSITION_DB_URL in tmf-secrets, RabbitMQ topology q.order.decomposition with q.order.decomposition.dlx and q.order.decomposition.dlq, binding ex.domain.order evt.order.management.completed and the ex.domain.service exchange, as in scripts/rabbitmq/definitions.json).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-order-decomposition",
+    "gap-002-order-management-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/order-decomposition (Deployment, probes, dbPool values, DECOMPOSITION_FIBER_OFFERING_IDS, ORDER_DECOMPOSITION_OUTBOX_RETENTION, secret refs) modelled on releases/charts/order-management minus the REST Service; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: order-decomposition dependency, default enabled false until the gitops items exist",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board for: tmf_order_decomposition_db database and role, ORDER_DECOMPOSITION_DB_URL in tmf-secrets, the RabbitMQ topology and binding above (including ex.domain.service), order-decomposition.enabled=true",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart and gitops items tracked as their own task, like gap-025-agreement-chart.",
+      "rationale": "The chart is a shared area (releases/charts/tmf-platform) and tmf-gitops must not be edited from this board; the first slice ships compose-only."
+    }
+  ]
+}

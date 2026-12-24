@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/quote/internal/adapter/handler"
 	"tmf/services/quote/internal/adapter/health"
@@ -62,19 +64,6 @@ var outboxPruneInterval = time.Hour
 // a test can shorten it.
 var cartReplicaPruneInterval = time.Hour
 
-// parsePositiveDuration reads the Go duration of the environment variable name; unset or empty is
-// def, anything that is not a positive duration is an error.
-func parsePositiveDuration(name, value string, def time.Duration) (time.Duration, error) {
-	if value == "" {
-		return def, nil
-	}
-	d, err := time.ParseDuration(value)
-	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("invalid %s %q: want a positive duration such as 720h", name, value)
-	}
-	return d, nil
-}
-
 // defaultValidity is how long a quote is valid unless QUOTE_VALIDITY says otherwise.
 const defaultValidity = 30 * 24 * time.Hour
 
@@ -91,7 +80,7 @@ var (
 	}
 	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	runPruner       = func(ctx context.Context, p *worker.CartReplicaPruner) { p.Start(ctx) }
-	runOutboxPruner = func(ctx context.Context, p *worker.OutboxPruner) { p.Start(ctx) }
+	runOutboxPruner = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
 	// listenProbes binds the HTTP server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
@@ -120,15 +109,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
 	}
-	validity, err := parsePositiveDuration("QUOTE_VALIDITY", getEnv("QUOTE_VALIDITY"), defaultValidity)
+	validity, err := envconfig.PositiveDuration("QUOTE_VALIDITY", getEnv("QUOTE_VALIDITY"), defaultValidity, "720h")
 	if err != nil {
 		return err
 	}
-	replicaTTL, err := parsePositiveDuration("QUOTE_CART_REPLICA_TTL", getEnv("QUOTE_CART_REPLICA_TTL"), defaultCartReplicaTTL)
+	replicaTTL, err := envconfig.PositiveDuration("QUOTE_CART_REPLICA_TTL", getEnv("QUOTE_CART_REPLICA_TTL"), defaultCartReplicaTTL, "720h")
 	if err != nil {
 		return err
 	}
-	outboxRetention, err := parsePositiveDuration("QUOTE_OUTBOX_RETENTION", getEnv("QUOTE_OUTBOX_RETENTION"), defaultOutboxRetention)
+	outboxRetention, err := envconfig.PositiveDuration("QUOTE_OUTBOX_RETENTION", getEnv("QUOTE_OUTBOX_RETENTION"), defaultOutboxRetention, "720h")
 	if err != nil {
 		return err
 	}
@@ -177,7 +166,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	events := handler.NewEventHandler(uc)
 	outboxWorker := worker.NewOutboxWorker(db, pub, quoteExchange)
 	pruner := worker.NewCartReplicaPruner(repo, replicaTTL, cartReplicaPruneInterval)
-	outboxPruner := worker.NewOutboxPruner(repo, outboxRetention, outboxPruneInterval)
+	outboxPruner := outbox.NewPruner(repo, outboxRetention, outboxPruneInterval)
 
 	// 6. Listeners. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the

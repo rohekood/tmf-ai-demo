@@ -1,0 +1,239 @@
+// Package domain holds the billing account and payment entities and rules, free of any
+// framework.
+package domain
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+// AccountActive is the state of every billing account the service creates (TMF666
+// BillingAccount.state); closing an account is not offered yet.
+const AccountActive = "active"
+
+// Payment statuses (TMF676 Payment.status): the gateway captured the money (done) or refused it
+// (declined). A declined payment is still a stored result: the same idempotency key returns it.
+const (
+	PaymentDone     = "done"
+	PaymentDeclined = "declined"
+)
+
+// Limits on the free text and identifiers a request carries; they match the column sizes.
+const (
+	maxID          = 255
+	maxMethodID    = 100
+	maxName        = 255
+	maxDescription = 1000
+	// MaxAmountMinor is the largest payment, 999,999,999.99 in the minor unit (cents).
+	MaxAmountMinor int64 = 99_999_999_999
+)
+
+// ErrInvalid marks a request that is refused for what it says (malformed or out of range).
+var ErrInvalid = errors.New("invalid request")
+
+// ErrNotFound is returned when no billing account or payment has the requested id.
+var ErrNotFound = errors.New("not found")
+
+// ErrUnknownAccount is returned by a payment capture that names a billing account that does not
+// exist.
+var ErrUnknownAccount = errors.New("billing account not found")
+
+// ErrAccountExists is returned when the customer already has a billing account.
+var ErrAccountExists = errors.New("the customer already has a billing account")
+
+// ErrKeyReused is returned when an idempotency key that already captured a payment comes with a
+// different request.
+var ErrKeyReused = errors.New("the idempotency key was already used with a different request")
+
+// validationError is an ErrInvalid that says what is wrong.
+type validationError string
+
+func (e validationError) Error() string        { return string(e) }
+func (e validationError) Is(target error) bool { return target == ErrInvalid }
+
+func invalid(format string, args ...any) error { return validationError(fmt.Sprintf(format, args...)) }
+
+// stored is a timestamp at the precision and zone PostgreSQL keeps, so a value read back equals
+// the value written.
+func stored(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
+
+// Account is a TMF666 billing account: the place a customer's payments are booked. There is one
+// per customer.
+type Account struct {
+	ID          string
+	CustomerID  string
+	Name        string
+	Description string
+	State       string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// NewAccount validates and builds the billing account of customerID. A blank name defaults to one
+// naming the customer.
+func NewAccount(customerID, name, description string, now time.Time) (Account, error) {
+	customerID = strings.TrimSpace(customerID)
+	name = strings.TrimSpace(name)
+	switch {
+	case customerID == "":
+		return Account{}, invalid("the account needs a customer: relatedParty with role customer and an id")
+	case len(customerID) > maxID:
+		return Account{}, invalid("the customer id is longer than %d characters", maxID)
+	case len(name) > maxName:
+		return Account{}, invalid("the name is longer than %d characters", maxName)
+	case len(description) > maxDescription:
+		return Account{}, invalid("the description is longer than %d characters", maxDescription)
+	}
+	if name == "" {
+		name = "Billing account of customer " + customerID
+	}
+	t := stored(now)
+	return Account{
+		ID: uuid.NewString(), CustomerID: customerID, Name: name, Description: description,
+		State: AccountActive, CreatedAt: t, UpdatedAt: t,
+	}, nil
+}
+
+// BillingAccountNameFor is the name of the account that is created for a customer from its created
+// event: "Billing account of <customer name>", cut on a character boundary to the column's size so a
+// customer with a very long name still gets an account. It is empty when the customer has no name
+// (NewAccount then names the account after the customer id).
+func BillingAccountNameFor(customerName string) string {
+	customerName = strings.TrimSpace(customerName)
+	if customerName == "" {
+		return ""
+	}
+	name := "Billing account of " + customerName
+	for len(name) > maxName {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return strings.TrimSpace(name)
+}
+
+var amountPattern = regexp.MustCompile(`^(\d{1,9})(?:\.(\d{1,2}))?$`)
+
+// ParseAmount converts a decimal amount such as "12.5" to its minor unit (1250). Only a plain
+// decimal with at most two fraction digits is accepted: money is never parsed through a float, and
+// a value that needs rounding is refused instead of rounded.
+func ParseAmount(value string) (int64, error) {
+	m := amountPattern.FindStringSubmatch(value)
+	if m == nil {
+		return 0, invalid("the amount value must be a positive decimal with at most 9 integer and 2 fraction digits")
+	}
+	var minor int64
+	for _, c := range m[1] + (m[2] + "00")[:2] {
+		minor = minor*10 + int64(c-'0')
+	}
+	if minor == 0 {
+		return 0, invalid("the amount must be greater than zero")
+	}
+	return minor, nil
+}
+
+var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// CaptureRequest is a request to capture a payment against a billing account.
+type CaptureRequest struct {
+	AccountID       string
+	IdempotencyKey  string
+	Name            string
+	Description     string
+	PaymentMethodID string
+	// Currency is the ISO 4217 code of the amount.
+	Currency string
+	// AmountMinor is the amount in the minor unit of Currency (cents).
+	AmountMinor int64
+}
+
+func printable(s string) bool {
+	for _, c := range s {
+		if c < 0x21 || c > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate refuses a request that no gateway should see. The key and the payment method id are
+// identifiers: visible ASCII, no blanks.
+func (r CaptureRequest) Validate() error {
+	switch {
+	case r.IdempotencyKey == "" || len(r.IdempotencyKey) > maxID || !printable(r.IdempotencyKey):
+		return invalid("the Idempotency-Key must be 1-%d visible ASCII characters", maxID)
+	case r.PaymentMethodID == "" || len(r.PaymentMethodID) > maxMethodID || !printable(r.PaymentMethodID):
+		return invalid("paymentMethod.id must be 1-%d visible ASCII characters", maxMethodID)
+	case !currencyPattern.MatchString(r.Currency):
+		return invalid("amount.unit must be an ISO 4217 code such as EUR")
+	case r.AmountMinor <= 0 || r.AmountMinor > MaxAmountMinor:
+		return invalid("the amount must be greater than zero and at most %d.%02d", MaxAmountMinor/100, MaxAmountMinor%100)
+	case len(r.Name) > maxName:
+		return invalid("the name is longer than %d characters", maxName)
+	case len(r.Description) > maxDescription:
+		return invalid("the description is longer than %d characters", maxDescription)
+	}
+	return nil
+}
+
+// Hash fingerprints what the request asks for, so a retry (same key, same request) is told apart
+// from a key reused for something else. The key itself is the lookup, not part of the print.
+func (r CaptureRequest) Hash() string {
+	// Marshalling strings and an integer cannot fail; the JSON encoding keeps the fields apart.
+	b, _ := json.Marshal([]any{r.AccountID, r.Name, r.Description, r.PaymentMethodID, r.Currency, r.AmountMinor})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// GatewayResult is what the payment gateway answers to a capture.
+type GatewayResult struct {
+	// Approved is true when the money was captured.
+	Approved bool
+	// Reference is the gateway's own id of the transaction (TMF676 authorizationCode).
+	Reference string
+	// DeclineReason says why a capture was refused; empty when Approved.
+	DeclineReason string
+}
+
+// Payment is a TMF676 payment: the stored result of a capture.
+type Payment struct {
+	ID               string
+	AccountID        string
+	IdempotencyKey   string
+	RequestHash      string
+	Name             string
+	Description      string
+	PaymentMethodID  string
+	Currency         string
+	AmountMinor      int64
+	Status           string
+	GatewayReference string
+	DeclineReason    string
+	PaymentDate      time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// NewPayment builds the payment that records the gateway's answer to req.
+func NewPayment(req CaptureRequest, res GatewayResult, now time.Time) Payment {
+	t := stored(now)
+	p := Payment{
+		ID: uuid.NewString(), AccountID: req.AccountID, IdempotencyKey: req.IdempotencyKey, RequestHash: req.Hash(),
+		Name: req.Name, Description: req.Description, PaymentMethodID: req.PaymentMethodID,
+		Currency: req.Currency, AmountMinor: req.AmountMinor, Status: PaymentDone,
+		GatewayReference: res.Reference, DeclineReason: res.DeclineReason,
+		PaymentDate: t, CreatedAt: t, UpdatedAt: t,
+	}
+	if !res.Approved {
+		p.Status = PaymentDeclined
+	}
+	return p
+}

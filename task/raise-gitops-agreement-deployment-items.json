@@ -1,0 +1,43 @@
+{
+  "title": "Raise the Agreement Management deployment items on the tmf-gitops board",
+  "description": "services/agreement exists (gap-025-agreement-management) and, once gap-025-agreement-chart lands, releases/charts/agreement. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-agreement-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for the agreement image (ghcr.io/rohekood/agreement), the tmf_agreement_db database and role, and AGREEMENT_DB_URL and RABBITMQ_URL in tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.agreement with its q.agreement.dlx exchange and q.agreement.dlq queue, binding ex.domain.order -> q.agreement with evt.order.management.completed, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set agreement.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist (the agreement pods need no egress to order-management)",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-credit-check-deployment-items: this board must not edit tmf-gitops."
+    },
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Binding is evt.order.management.completed; no order-management egress.",
+      "rationale": "The agreement service consumes Order Management's order-completed event and no longer calls it (gap-025-agreement-management-followups). Cluster rollout of the binding change itself is in raise-gitops-order-completed-event-topology-items."
+    }
+  ]
+}

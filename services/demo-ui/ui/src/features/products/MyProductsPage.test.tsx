@@ -5,7 +5,7 @@ import MyProductsPage from './MyProductsPage'
 import * as api from './api'
 import * as catalog from '../catalog/api'
 
-vi.mock('./api', () => ({ useMyProducts: vi.fn(), PRODUCTS_PAGE_SIZE: 2 }))
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), useMyProducts: vi.fn(), PRODUCTS_PAGE_SIZE: 2 }))
 vi.mock('../catalog/api', () => ({ useOfferings: vi.fn() }))
 
 const refetch = vi.fn()
@@ -15,8 +15,8 @@ const rows = [
     { id: 'p3', status: 'created' },
 ]
 
-function setup(page: unknown[] | undefined, opts: { isLoading?: boolean; error?: Error | null; offerings?: unknown[] } = {}) {
-    vi.mocked(api.useMyProducts).mockReturnValue({ data: page, isLoading: opts.isLoading ?? false, error: opts.error ?? null, refetch } as never)
+function setup(page: unknown[] | undefined, opts: { isLoading?: boolean; error?: Error | null; offerings?: unknown[]; total?: number } = {}) {
+    vi.mocked(api.useMyProducts).mockReturnValue({ data: page && { items: page, total: opts.total }, isLoading: opts.isLoading ?? false, error: opts.error ?? null, refetch } as never)
     vi.mocked(catalog.useOfferings).mockReturnValue({ data: opts.offerings } as never)
 }
 const renderPage = () => render(<MemoryRouter><MyProductsPage /></MemoryRouter>)
@@ -101,5 +101,32 @@ describe('MyProductsPage', () => {
         expect(screen.getByText('No more products.')).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Back to the first page' }))
         expect(api.useMyProducts).toHaveBeenLastCalledWith({ offset: 0, limit: 2 })
+    })
+
+    it('with the total known: "N in total", an exact last page, no phantom Next', () => {
+        setup(rows.slice(0, 2), { total: 4 })
+        const { rerender } = renderPage()
+        expect(screen.getByText(/Page 1 of 2 \(4 in total\)/)).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+        setup(rows.slice(0, 2), { total: 4 })
+        rerender(<MemoryRouter><MyProductsPage /></MemoryRouter>)
+        expect(screen.getByText(/Page 2 of 2 \(4 in total\)/)).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+    })
+
+    it('a full single page whose total equals the page size has no Next and no pager', () => {
+        setup(rows.slice(0, 2), { total: 2 })
+        renderPage()
+        expect(screen.queryByRole('navigation', { name: 'Products pages' })).toBeNull()
+    })
+
+    it('past the end with a total of zero still reads "Page 2 of 1"', () => {
+        setup(rows.slice(0, 2), { total: 4 })
+        const { rerender } = renderPage()
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+        setup([], { total: 0 })
+        rerender(<MemoryRouter><MyProductsPage /></MemoryRouter>)
+        expect(screen.getByText(/Page 2 of 1 \(0 in total\)/)).toBeInTheDocument()
     })
 })

@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, order-management, pocv): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, order-management, order-decomposition, pocv): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -385,7 +385,10 @@ services:
   order-management:
     # TMF622 Order Management: consumes cmd.order.management.create (ex.domain.order ->
     # q.order.management), stores the ProductOrder and replies evt.order.management.created
-    # {sagaId, orderId} through its transactional outbox, which completes the checkout saga.
+    # {sagaId, orderId} through its transactional outbox, which completes the checkout saga. It
+    # also consumes the saga's evt.order.saga.status.changed (same queue): on COMPLETED the order
+    # becomes completed and evt.order.management.completed {sagaId, orderId, cartId, customerId,
+    # items} is published for Product Inventory.
     # Read API: GET http://localhost:${ORDER_MANAGEMENT_PORT:-8084}/tmf-api/productOrderingManagement/v4/productOrder
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_order_management_db by hand on an existing one).
@@ -406,9 +409,9 @@ services:
         condition: service_healthy
 
   product-inventory:
-    # TMF637 Product Inventory: consumes evt.order.saga.status.changed (ex.domain.order ->
-    # q.product.inventory); for a COMPLETED saga it reads the order from order-management and
-    # stores one product per order item. Read API (per customer with ?relatedParty.id=):
+    # TMF637 Product Inventory: consumes evt.order.management.completed (ex.domain.order ->
+    # q.product.inventory), which carries the customer and the items, and stores one product per
+    # order item (no call to order-management). Read API (per customer with ?relatedParty.id=):
     # GET http://localhost:${PRODUCT_INVENTORY_PORT:-8085}/tmf-api/productInventory/v4/product
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_product_inventory_db by hand on an existing one).
@@ -422,14 +425,11 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_product_inventory_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - ORDER_MANAGEMENT_URL=http://order-management:8080
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      order-management:
-        condition: service_started
 
   quote:
     # TMF648 Quote: consumes evt.cart.session.priced (ex.domain.commerce -> q.quote.cart.priced),
@@ -449,6 +449,85 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_quote_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - QUOTE_VALIDITY=${QUOTE_VALIDITY:-720h}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  agreement:
+    # TMF651 Agreement Management: consumes evt.order.management.completed (ex.domain.order ->
+    # q.agreement), which carries the customer and the items, and stores one customer agreement
+    # per order (terms, validity, signature state awaiting; no call to order-management). The customer signs
+    # or declines it with a PATCH. API:
+    # http://localhost:${AGREEMENT_PORT:-8087}/tmf-api/agreementManagement/v4/agreement
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_agreement_db by hand on an existing one).
+    build:
+      context: .
+      dockerfile: services/agreement/Dockerfile
+    container_name: tmf-agreement
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AGREEMENT_PORT:-8087}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_agreement_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - AGREEMENT_VALIDITY=${AGREEMENT_VALIDITY:-720h}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  account-payment:
+    # TMF666 billing accounts (one per customer, created with a POST or, when Customer Management
+    # publishes evt.customer.created, by consuming it: customer.events -> q.account.payment) and TMF676 payment capture
+    # against an in-process mock gateway (no extra container): POST payment needs an
+    # Idempotency-Key header; the same key and body return the first result, another body is 422.
+    # It consumes evt.customer.created and publishes nothing. API (no authentication yet,
+    # cluster-internal only):
+    # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/accountManagement/v4/billingAccount
+    # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/paymentManagement/v4/payment
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_account_payment_db by hand on an existing one).
+    build:
+      context: .
+      dockerfile: services/account-payment/Dockerfile
+    container_name: tmf-account-payment
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ACCOUNT_PAYMENT_PORT:-8089}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_account_payment_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  order-decomposition:
+    # Order Decomposition (TMF622 to TMF641): consumes evt.order.management.completed
+    # (ex.domain.order -> q.order.decomposition), maps each product order item to its service
+    # specifications by a static rule table (the Fiber 1G bundle: CFS_HSI realised by RFS_GPON)
+    # and publishes the decomposed service order as cmd.service.order.create to ex.domain.service
+    # through its transactional outbox (no queue is bound yet: Service Ordering Management does not
+    # exist). Only the probes are served (/healthz, /readyz). DECOMPOSITION_FIBER_OFFERING_IDS
+    # adds product offering ids (the catalog's generated ones) that decompose like the bundle.
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_order_decomposition_db by hand on an existing one).
+    build:
+      context: .
+      dockerfile: services/order-decomposition/Dockerfile
+    container_name: tmf-order-decomposition
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ORDER_DECOMPOSITION_PORT:-8090}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_order_decomposition_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - DECOMPOSITION_FIBER_OFFERING_IDS=${DECOMPOSITION_FIBER_OFFERING_IDS:-}
     depends_on:
       postgres:
         condition: service_healthy

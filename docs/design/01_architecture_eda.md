@@ -35,7 +35,8 @@ Pattern: `<type>.<domain>.<entity>.<action>`
 | :--- | :--- | :--- | :--- | :--- |
 | `cmd.order.checkout.submit` | Command | `SubmitOrderCmd` | BFF | POCV Svc |
 | `evt.order.management.created` | Event | `OrderCreatedEvt` `{sagaId, orderId}` | Order Mgmt Svc | POCV Svc |
-| `evt.order.saga.status.changed` | Event | `{sagaId, cartId, status, currentStep, orderId?}` (`status` `FAILED` / `TIMED_OUT` reports a failed checkout) | POCV Svc | BFF (`/ws/events`), Ops |
+| `evt.order.management.completed` | Event | `{sagaId, orderId, cartId, customerId, items}` (the order Order Management completed on the saga's `COMPLETED` status) | Order Mgmt Svc | Product Inventory Svc, Agreement Svc |
+| `evt.order.saga.status.changed` | Event | `{sagaId, cartId, status, currentStep, orderId?}` (`status` `FAILED` / `TIMED_OUT` reports a failed checkout) | POCV Svc | BFF (`/ws/events`), Ops, Order Mgmt Svc (`COMPLETED` only) |
 
 #### Inventory Domain
 | Topic | Type | Payload | Producer | Consumer |

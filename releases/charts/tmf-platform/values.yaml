@@ -1,4 +1,9 @@
 # Enable/disable subcharts
+# Account Payment needs its own database and the ACCOUNT_PAYMENT_DB_URL secret key (tmf-gitops)
+# before it can run (no RabbitMQ), and its APIs have no authentication yet
+# (gap-025-account-payment-api-auth): enable it in the environment that provides them.
+account-payment:
+  enabled: false
 bff:
   enabled: true
 # Credit Check is stateless (no database) but needs the ex.domain.sales exchange and the
@@ -33,6 +38,11 @@ product-catalog-management:
   enabled: true
 qualification:
   enabled: true
+# Quote needs its own database, the QUOTE_DB_URL secret key and the q.quote.* queue bindings
+# (tmf-gitops) before it can run, and its API has no authentication yet
+# (gap-025-quote-api-authentication): enable it in the environment that provides them.
+quote:
+  enabled: false
 # Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
 # (tmf-gitops) before it can run, and nothing calls its REST API yet (order decomposition is the
 # first consumer): enable it in the environment that provides them.

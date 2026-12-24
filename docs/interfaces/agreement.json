@@ -1,0 +1,35 @@
+{
+  "evt.order.management.completed": {
+    "description": "Consumed by services/agreement from q.agreement (bound to ex.domain.order with this routing key); published by Order Management through its outbox once the checkout saga completed the order (docs/interfaces/order-management.json). 'The order accepted' therefore means: the saga reserved the resources, authorised the payment and Order Management stored the order and saw the saga COMPLETED. The event carries the customer and the items, so Agreement Management calls nobody: it stores one TMF651 customer Agreement per order, signature state awaiting, unique per orderId, so a redelivery creates nothing twice. An event that is not JSON, whose orderId is not a UUID or whose items are not a JSON array is dead-lettered (q.agreement.dlq); a database failure is retried.",
+    "payload": {
+      "sagaId": "uuid",
+      "orderId": "uuid (required)",
+      "customerId": "string (the engaged party; normally set: the BFF checkout refuses a cart without a customer, CART_HAS_NO_CUSTOMER. An empty one is still accepted as defence in depth, logged at WARN, and yields an agreement without engagedParty, reachable by productOrder.id only)",
+      "items": "[{id?, offeringId, quantity?}] (one agreementItem each; [] yields an agreement without items)"
+    }
+  },
+  "GET /tmf-api/agreementManagement/v4/agreement": {
+    "description": "TMF651 Agreement collection (there is no POST or DELETE: an agreement exists as the result of an order). Newest first; offset (>= 0), limit (1-500, default 100), X-Result-Count header. engagedParty.id=<customerId> lists one customer's agreements, productOrder.id=<orderId> the agreement of one order. No authentication yet (gap-025-agreement-read-api-auth).",
+    "response": {
+      "id": "uuid",
+      "href": "string",
+      "name": "string",
+      "agreementType": "string (customer)",
+      "status": "string (inProgress until answered, approved when signed, rejected when declined)",
+      "version": "int",
+      "validFor": "{startDateTime, endDateTime}: the agreement can only be signed or declined within it",
+      "engagedParty": "[{id, role: customer}]",
+      "agreementItem": "[{id: order item id, productOffering: [{id}], termOrCondition: [{id, description}]}]",
+      "agreementAuthorization": "[{state: awaiting | signed | declined, signatureRepresentation: digital | written, date}]",
+      "productOrder": "{id, href}: the product order the agreement was created for",
+      "createdDate": "date-time",
+      "@type": "Agreement"
+    }
+  },
+  "GET /tmf-api/agreementManagement/v4/agreement/{id}": {
+    "description": "One agreement; an unknown or non-UUID id is 404 {code, reason}."
+  },
+  "PATCH /tmf-api/agreementManagement/v4/agreement/{id}": {
+    "description": "The customer's answer: {\"agreementAuthorization\":[{\"state\":\"signed\"|\"declined\",\"signatureRepresentation\":\"digital\"|\"written\"}]} (representation optional, default digital); any other field or shape is 400. awaiting -> signed | declined, once: the same answer again is 200 and changes nothing, the other answer is 409 invalidTransition, an answer after validFor.endDateTime is 409 agreementExpired. Signing sets status approved, declining rejected."
+  }
+}

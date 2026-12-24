@@ -11,53 +11,38 @@ there is no outbox.
 ## 1. Flow
 
 ```
-ex.domain.order  evt.order.saga.status.changed -> q.product.inventory -> status == COMPLETED ?
-                 GET Order Management /tmf-api/productOrderingManagement/v4/productOrder/{orderId}
-                 -> one Product (status created) per product order item
+ex.domain.order  evt.order.management.completed {sagaId, orderId, cartId, customerId, items}
+                 -> q.product.inventory -> one Product (status created) per item
 ```
 
 * **What "the order completes" means.** Until the fulfilment components exist (decomposition,
-  service orders, activation), the order completes when the checkout saga does: POCV publishes
-  `evt.order.saga.status.changed` with `status: COMPLETED` once inventory is reserved, payment
-  authorised and Order Management has created the order (`docs/design/04_order_capture_saga.md`).
-  Other statuses are ignored. `evt.order.management.created` is not used: it marks the order as
-  stored, before payment and saga completion are known to the saga.
-* **Why the order is read back.** The saga event carries `sagaId`, `cartId`, `status` and `orderId`
-  only, neither the customer nor the items. The service reads the order from Order Management's
-  REST API (`ORDER_MANAGEMENT_URL`, default `http://order-management:8080`), forwarding the
-  correlation id. Rejected: enriching the saga event (changes POCV and its contract for every
-  consumer) and a new order-completed event from Order Management (that service does not complete
-  orders yet; the cancel handler is being added there at the same time). Decision (task
-  `gap-025-product-inventory-management-followups`): keep the synchronous read for now; replacing it
-  with an event carrying customer and items is the follow-up task
-  `gap-025-product-inventory-order-completed-event`, which needs Order Management to complete
-  orders first. The reconciler above covers the REST dependency's weakness meanwhile.
+  service orders, activation), the order completes when the checkout saga does. The order of
+  record, Order Management, completes it: it consumes the saga's `evt.order.saga.status.changed`
+  with `status: COMPLETED` (inventory reserved, payment authorised, order stored), marks the order
+  `completed` and publishes `evt.order.management.completed` through its transactional outbox
+  (`services/order-management/docs/ARCHITECTURE.md` s.1.2, `docs/interfaces/order-management.json`).
+  Product Inventory does not read the saga's status event any more.
+* **The event carries what the products need**: the customer (`customerId`) and the order's items
+  exactly as the cart carried them (an empty `customerId` is still accepted, with a WARN carrying the
+  orderId and sagaId), so the service has no synchronous dependency on Order
+  Management. History: the service first read the order over REST (`ORDER_MANAGEMENT_URL`) because
+  the saga event carries neither customer nor items, with a `pending_orders` reconciler for an Order
+  Management outage; task `gap-025-product-inventory-order-completed-event` replaced both with the
+  event (rejected: enriching the saga event, which changes POCV and its contract for every consumer).
 * **Idempotency**: `products (order_id, order_item_id)` is unique (the item's own id, else its
   position). A redelivered event inserts nothing (`ON CONFLICT DO NOTHING`) and keeps the first
-  delivery's product ids.
-* **Errors**: a message that can never succeed (not JSON, COMPLETED without a UUID `orderId`, an
-  order Order Management does not know, items that are not a JSON array) is dead-lettered
-  (`rabbitmq.Permanent`) to `q.product.inventory.dlq`; any other failure, including an unreachable
-  Order Management, is retried by the consumer.
-* **Reconciliation (Order Management outage).** The consumer retries a failure 4 times over ~3.5 s and
-  then dead-letters the event, so a longer Order Management outage would lose the order's products.
-  Before it returns a failure that may pass (Order Management unreachable or answering 5xx, a
-  database error) the use case records the order in `pending_orders` (`order_id` primary key, so
-  recording it again only refreshes `last_error`). `worker.Reconciler` (every `RECONCILE_INTERVAL`,
-  default 1m, 100 orders per sweep, same shape as pricing's `PendingCartPruner`)
-  retries each pending order through the same idempotent path as the consumer; success deletes the
-  row (a redelivery that succeeds deletes it too). The sweep takes the least recently attempted
-  rows first (`ORDER BY updated_at`; every failed retry refreshes `updated_at`), so a row that keeps
-  failing rotates to the back and cannot starve newer ones. A row still failing `PENDING_ORDER_TTL`
-  (default `168h`) after its first failure (`created_at`) is logged at error level (order, saga,
-  last error) and dropped without a retry: its products were never created. An order that can never
-  succeed is logged and dropped at once: unknown to Order Management (404), rejected by it with any
-  other 4xx except 408 and 429 (`domain.ErrOrderRejected`), or items not a list. Order Management
-  answering 408, 429, 5xx, or being unreachable is transient (retried until the TTL). No attempts
-  column: a TTL bounds the retries by time, and migration `000003` is unchanged. Rejected: replaying
-  `q.product.inventory.dlq` (needs broker-side get/republish plumbing and cannot tell a transient
-  from a permanent dead letter) and listing completed orders from Order Management (it has no
-  "completed" state or status filter yet, and a full scan would couple the sweep to its paging).
+  delivery's product ids. Order Management publishes the event once per order, but the wire is
+  at-least-once.
+* **Errors**: a message that can never succeed (not JSON, an `orderId` that is not a UUID, items
+  that are not a JSON array) is dead-lettered (`rabbitmq.Permanent`) to `q.product.inventory.dlq`;
+  a database failure is retried by the consumer (4 retries over ~3.5 s), then dead-lettered like any
+  failure. There is no reconciler: with the data in the event there is no dependency whose outage
+  must be bridged, and a dead letter keeps the full event for an operator to replay.
+* **The `pending_orders` table is gone**: migration `000004` drops it (task
+  `gap-025-product-inventory-drop-pending-orders`), one release after the code stopped using it
+  (expand/contract, so a rollback of the event switch still found the table). Its down migration
+  recreates it exactly as `000003` defined it, empty. No deployment existed when it was dropped, so
+  no rows were lost.
 * The writes are audited (`audit.logged_actions`) as the saga's user (`X-User-ID`), else
   `system.product-inventory`.
 
@@ -67,7 +52,7 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
 
 ## 2. REST API (read only)
 `GET /tmf-api/productInventory/v4/product` (`offset`, `limit` <= 500, newest first,
-`X-Result-Count`, `relatedParty.id=<customerId>` for one customer's products) and
+`X-Total-Count` = every match for the filter, `X-Result-Count` = this page's size, `relatedParty.id=<customerId>` for one customer's products) and
 `GET .../product/{id}`; an unknown or non-UUID id is 404. Fields: `id`, `href`, `status`
 (`created`), `creationDate`, `productOffering` (the cart item's `offeringId`), `relatedParty` (the
 customer), `productOrderItem` (`productOrderId`, `orderItemId`), `productCharacteristic`
@@ -88,8 +73,7 @@ a deployment without Product Inventory, e.g. the Helm chart before
 `gap-025-product-inventory-chart`, answers 404 rather than 502).
 
 ## 3. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_URL`, `RECONCILE_INTERVAL` (Go duration,
-  default `1m`), `PENDING_ORDER_TTL` (Go duration, default `168h`), `HTTP_PORT` (default 8080; the REST
+* `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST
   API and the probes `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of
   `pkg/dbpool`.
 * Compose database `tmf_product_inventory_db` (`scripts/db-init.sql`, fresh volume only), host port

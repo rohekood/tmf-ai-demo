@@ -1,0 +1,74 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-read-api-auth review",
+  "description": "Non-blocking findings from the review of PR #665 (https://github.com/rohekood/tmf-ai-demo/pull/665) of gap-025-product-inventory-read-api-auth.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/product-inventory, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-product-inventory-read-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "BFF customer resolution takes the first party for an email and the first customer for a party (shared with /api/me/customer); if two parties can share an email the scope silently picks one. Confirm party-management enforces unique email or make the BFF fail closed (502/409) on more than one match, in MeHandler so both routes benefit",
+      "done": true
+    },
+    {
+      "step": "Product Inventory stays unauthenticated and is published on 127.0.0.1:8085 in compose; when the Helm chart lands (gap-025-product-inventory-chart) add a NetworkPolicy/ClusterIP-only and no ingress route so only the BFF reaches it, and keep the gap-010 service-side check on the list [moved to gap-025-product-inventory-chart checklist]",
+      "done": true
+    },
+    {
+      "step": "The compose smoke (.smoke/) is an ignored local worker artefact; add a committed integration/e2e test for the BFF-to-service scope path if the repo gains a compose-based test stage [condition not met; no work needed, see decisions]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Party-management enforces unique email (migration 000012_unique_party_email: partial case-insensitive unique index uq_party_contact_mediums_email on LOWER(value) WHERE medium_type=email; covered by TestPartyEmail_UniqueConstraint). The BFF still fails closed: MeHandler.findPartyByEmail (via firstResult) and findCustomerByPartyID return an error when more than one party or customer matches.",
+      "rationale": "Defence in depth: the index makes two parties per email impossible today, but there is no uniqueness constraint on customers per party, and the BFF scope for /api/me/products must never silently pick one record. Doing it in the shared finders covers /api/me/customer, /api/me/provision and /api/me/products. Rejected: relying on the constraint alone (customers-per-party is unconstrained); checking only in ResolveCustomer (products would still pick the first)."
+    },
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "An ambiguous match answers 409 (as a CONFLICT rpcReplyError through writeRPCFailure), with a generic message and no ids.",
+      "rationale": "rpc_errors.go already maps CONFLICT/ALREADY_EXISTS to 409 and reserves 502 for an upstream that failed; here the upstream answered but its data conflicts, which is a conflict, and the client should not retry blindly. Rejected 502: it signals a transient gateway failure."
+    },
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (ClusterIP-only Service, NetworkPolicy allowing only the BFF, no ingress, keep the gap-010 service-side check listed) was moved onto gap-025-product-inventory-chart as a checklist step.",
+      "rationale": "The chart does not exist yet (that task is blocked on gap-002-order-management-chart), so nothing can be done here; keeping it as a step on the task that creates the chart means it cannot be forgotten. Rejected leaving it open here: this follow-up would stay blocked on an unrelated chain."
+    },
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 is closed without a new test: its condition (the repo gains a compose-based test stage) is not met.",
+      "rationale": "tests/e2e starts the Go services as host processes against testcontainers Postgres/RabbitMQ and does not run docker compose or the BFF; scripts/smoke-*.sh are manual compose smokes that play the BFF themselves, and no CI workflow runs compose. A BFF-to-product-inventory scope test there would need the BFF plus Auth0 tokens, which no stage provides. The scope path is covered at unit level (TestProducts_* in services/demo-ui/bff, including the new ambiguity cases). Rejected adding the BFF to tests/e2e or a new compose smoke: out of scope for a conditional item and docker-compose.yml is owned by other in-flight tasks. If a compose-based stage appears, raise a new task."
+    },
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Skipped the manual smoke of /api/me/customer and /api/me/products.",
+      "rationale": "The change only adds an error branch in two lookup helpers, fully covered by handler tests for all three routes; the happy paths are unchanged and their existing tests pass. Compose smoke needs Auth0 tokens for the BFF."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-read-api-auth-followups",
+    "pr_number": 672,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/672",
+    "pushed_at": "2026-12-24T19:28:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T19:30:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/672",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "BFF tests 100% coverage, vet, golangci-lint, gofmt clean. Party search is an exact value= match on the BFF-normalised (lower-cased) email, consistent with the LOWER(value) unique index; the IN subquery cannot return a party twice. firstResult is used only by findPartyByEmail. Ambiguous match gives 409 before any create on /api/me/provision (test asserts no create/onboard call). UI: resolve error redirects to /complete-profile, provision 409 shows a toast with the message; acceptable since uniqueness is enforced. Task moves follow board conventions. No visible surface changed; smoke not applicable. Non-blocking finding tracked in gap-025-product-inventory-read-api-auth-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:36:17Z",
+    "verdict": "merge",
+    "notes": "Read diff (me_handlers.go + tests, board moves). Re-ran BFF module tests with coverage (all packages 100%), go vet, golangci-lint (0 issues), gofmt clean. Provision test asserts no party create/customer onboard call on ambiguity (finder errors before create path). Verified follow-up finding is real: party_repository.go:450 uses value = ? while migration 000012 indexes LOWER(value) without normalising existing rows. Board validator clean (494 files); branch up to date with origin/main."
+  }
+}

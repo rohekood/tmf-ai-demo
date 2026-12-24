@@ -1,0 +1,53 @@
+{
+  "evt.customer.created": {
+    "description": "Consumed by services/account-payment from q.account.payment (bound to the topic exchange customer.events with this routing key, dead-letter exchange q.account.payment.dlx, DLQ q.account.payment.dlq); published by services/customer-management through its transactional outbox when a customer is created (its relay publishes to exchange customer.events, not tmf.events). The body is the customer entity as Customer Management stores it; only id and name are read, every other field is ignored. The customer gets its one billing account unless it already has one: the account is named 'Billing account of <name>' (cut to 255 characters; 'Billing account of customer <id>' when the customer has no name), state active, no description, and carries no currency (a payment carries its own unit). The creation is idempotent per customer id (billing_accounts.customer_id is unique, the insert is ON CONFLICT DO NOTHING), so a redelivery, two replicas and the race with POST billingAccount create one account: an account that already exists is not an error and is left as it is, and a POST for a customer whose account the event created is 409 accountExists. A body that is not a JSON object, an id or name that is not a string, or a missing, blank or over-long (255) id is dead-lettered (q.account.payment.dlq) without retries; a database failure is retried (3 retries with backoff, then dead-lettered). evt.customer.updated, evt.customer.stateChange and evt.customer.deleted are not consumed: the account is not renamed, closed or removed with its customer (there is no account update or close yet).",
+    "payload": {
+      "id": "string (required: the customer id, at most 255 characters; becomes the account's relatedParty customer id)",
+      "name": "string (optional: the customer's display name)"
+    }
+  },
+  "POST /tmf-api/accountManagement/v4/billingAccount": {
+    "description": "TMF666 BillingAccount create: the one account of a customer. Body: {\"name\"?, \"description\"?, \"relatedParty\":[{\"id\":\"<customerId>\",\"role\":\"customer\"}]} (@type and @referredType are accepted, any other field is 400). The name defaults to 'Billing account of customer <id>'. The customer id is any non-blank string up to 255 characters: it is not checked against Customer Management (accounts are created explicitly, not from a customer event). 201 with Location; a customer that already has an account is 409 accountExists (read it with GET ...billingAccount?relatedParty.id=<customerId>). No authentication yet (gap-025-account-payment-api-auth); the API is cluster-internal only.",
+    "response": {
+      "id": "uuid",
+      "href": "string",
+      "name": "string",
+      "description": "string (omitted when empty)",
+      "state": "string (active)",
+      "relatedParty": "[{id, role: customer, @referredType: Customer}]",
+      "lastModified": "date-time",
+      "@type": "BillingAccount"
+    }
+  },
+  "GET /tmf-api/accountManagement/v4/billingAccount": {
+    "description": "Billing accounts, newest first; offset (>= 0), limit (1-500, default 100), X-Result-Count header; relatedParty.id=<customerId> lists one customer's account."
+  },
+  "GET /tmf-api/accountManagement/v4/billingAccount/{id}": {
+    "description": "One billing account; an unknown or non-UUID id is 404 {code, reason}."
+  },
+  "POST /tmf-api/paymentManagement/v4/payment": {
+    "description": "TMF676 Payment capture against the mock gateway. Header Idempotency-Key is required (1-255 visible ASCII characters). Body: {\"name\"?, \"description\"?, \"amount\":{\"unit\":\"EUR\",\"value\":12.50}, \"account\":{\"id\":\"<billingAccountId>\"}, \"paymentMethod\":{\"id\":\"<token>\"}} (@type, href and @referredType are accepted, any other field is 400). The value is a plain positive decimal with at most two fraction digits (no exponent), at most 999999999.99; the unit an ISO 4217 code in upper case: a lower-case unit such as eur is 400 badRequest, it is not normalised (the unit is stored and echoed as sent and is part of the request fingerprint, and the other services pass currency codes through unchanged). The mock gateway captures up to 1000.00 and declines above it, and always declines the payment method pm-declined. Idempotency is per (account, key): a new key creates the payment, 201 with Location, status done or declined (a decline is a stored result, not an error); the same key with the same body returns the stored payment as 200 with Idempotent-Replayed: true and asks the gateway nothing; concurrent requests with one key are serialised per (account, key) across replicas, so the gateway is asked once and the others wait, then reply as the replay or mismatch below (there is no in-progress response); amount.value is rendered exactly from minor units with two fraction digits (12.50); the same key with another body (any field above) is 422 idempotencyKeyReused. A missing or malformed key or field is 400 badRequest; an unknown account is 422 unknownAccount; a gateway that cannot be reached is 500 and stores nothing, so the same key can be retried; a request whose context ends (deadline exceeded or cancelled, e.g. while waiting behind another capture with the same key) is 503 unavailable, retry with the same Idempotency-Key. The gateway is asked with the account id and the Idempotency-Key as its own idempotency key and must dedupe on it, so a capture whose payment row was lost to a failed database commit is answered, not captured again, when the key is retried. Retried with another body after such a lost commit, the gateway refuses the key and the answer is 422 idempotencyKeyReused, not 500. The mock gateway's dedupe is per process (replicas and restarts do not share it; a real provider dedupes server-side) and its memory of keys is unbounded, which is fine for a mock. No authentication yet (gap-025-account-payment-api-auth); the API is cluster-internal only.",
+    "response": {
+      "id": "uuid",
+      "href": "string",
+      "correlatorId": "string (the idempotency key)",
+      "name": "string",
+      "description": "string",
+      "status": "string (done | declined)",
+      "statusReason": "string (the decline reason; omitted when done)",
+      "paymentDate": "date-time",
+      "amount": "{unit, value}",
+      "totalAmount": "{unit, value} (same as amount)",
+      "account": "{id, href, @referredType: BillingAccount}",
+      "paymentMethod": "{id, @referredType: PaymentMethod}",
+      "authorizationCode": "string (the gateway's reference)",
+      "@type": "Payment"
+    }
+  },
+  "GET /tmf-api/paymentManagement/v4/payment": {
+    "description": "Payments, newest first; offset, limit and X-Result-Count as for accounts; account.id=<billingAccountId> lists one account's payments."
+  },
+  "GET /tmf-api/paymentManagement/v4/payment/{id}": {
+    "description": "One payment; an unknown or non-UUID id is 404 {code, reason}."
+  }
+}

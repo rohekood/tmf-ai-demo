@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -369,7 +368,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		err := run(context.Background(), testEnv)
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to subscribe q.product.inventory to evt.order.saga.status.changed")
+		assert.Contains(t, err.Error(), "failed to subscribe q.product.inventory to evt.order.management.completed")
 	})
 }
 
@@ -393,34 +392,19 @@ func TestRun_ServesProbes(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
-// TestRun_CreatesProductsEndToEnd drives the real wiring: evt.order.saga.status.changed published
-// to ex.domain.order is consumed, the order is read from a stand-in Order Management, and the
-// products are served by the TMF637 REST API per customer. Non-COMPLETED events and redeliveries
-// create nothing.
+// TestRun_CreatesProductsEndToEnd drives the real wiring: evt.order.management.completed
+// published to ex.domain.order is consumed, its items become products, and they are served by the
+// TMF637 REST API per customer. Redeliveries create nothing more, and the saga's own status event
+// (which Product Inventory no longer reads) creates nothing.
 func TestRun_CreatesProductsEndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "product_e2e")
 	orderID, sagaID, customer := uuid.NewString(), uuid.NewString(), "cust-"+uuid.NewString()
-	var corr atomic.Value
-	orders := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/tmf-api/productOrderingManagement/v4/productOrder/"+orderID {
-			http.NotFound(w, r)
-			return
-		}
-		corr.Store(r.Header.Get(prabbit.HeaderCorrelationID))
-		_, _ = fmt.Fprintf(w, `{"id":%q,"externalId":%q,"state":"acknowledged",
-			"relatedParty":[{"id":%q,"role":"customer"}],
-			"productOrderItem":[{"id":"i1","offeringId":"off-1","quantity":2},{"id":"i2","offeringId":"off-2"}]}`,
-			orderID, sagaID, customer)
-	}))
-	defer orders.Close()
 	env := func(k string) string {
 		switch k {
 		case "DB_URL":
 			return dbURL
 		case "HTTP_PORT":
 			return testProbePort
-		case "ORDER_MANAGEMENT_URL":
-			return orders.URL
 		}
 		return testEnv(k)
 	}
@@ -439,9 +423,10 @@ func TestRun_CreatesProductsEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pub.Close() }()
 	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderCorrelationID), "corr-product")
-	publish := func(status string) {
-		_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.EvtOrderSagaStatusChanged, map[string]any{
-			"sagaId": sagaID, "cartId": uuid.NewString(), "status": status, "currentStep": "ORDER_CREATION", "orderId": orderID,
+	publish := func(key string) {
+		_ = pub.Publish(pubCtx, "ex.domain.order", key, map[string]any{
+			"sagaId": sagaID, "orderId": orderID, "cartId": uuid.NewString(), "customerId": customer, "status": "COMPLETED",
+			"items": []map[string]any{{"id": "i1", "offeringId": "off-1", "quantity": 2}, {"id": "i2", "offeringId": "off-2"}},
 		})
 	}
 	listURL := "http://127.0.0.1:" + port + "/tmf-api/productInventory/v4/product?relatedParty.id=" + customer
@@ -457,19 +442,18 @@ func TestRun_CreatesProductsEndToEnd(t *testing.T) {
 
 	// The queue is provisioned by the consumer asynchronously: an event published before it is
 	// bound is dropped, so it is republished until the products appear (the creation is idempotent).
-	publish("IN_PROGRESS")
+	// The saga's status event is published first: it must create nothing.
+	publish(prabbit.EvtOrderSagaStatusChanged)
 	require.Eventually(t, func() bool {
-		publish("COMPLETED")
+		publish(prabbit.EvtOrderManagementCompleted)
 		return len(list()) == 2
 	}, 30*time.Second, 500*time.Millisecond, "the products of the completed order were not created")
 
-	// Redeliveries create nothing more, and an ignored status is not a failure.
-	publish("COMPLETED")
-	publish("FAILED")
+	// Redeliveries create nothing more.
+	publish(prabbit.EvtOrderManagementCompleted)
 	time.Sleep(2 * time.Second)
 	products := list()
 	require.Len(t, products, 2, "one product per order item, however often the event is delivered")
-	assert.Equal(t, "corr-product", corr.Load(), "the correlation id reaches Order Management")
 
 	byOffering := map[string]map[string]any{}
 	for _, p := range products {
@@ -569,94 +553,4 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
-}
-
-func TestRun_RejectsAnInvalidReconcileInterval(t *testing.T) {
-	for _, v := range []string{"soon", "0s", "-5s"} {
-		env := func(k string) string {
-			if k == "RECONCILE_INTERVAL" {
-				return v
-			}
-			return testEnv(k)
-		}
-		err := run(context.Background(), env)
-		require.Error(t, err, v)
-		assert.Contains(t, err.Error(), "RECONCILE_INTERVAL", v)
-	}
-}
-
-func TestRun_RejectsAnInvalidPendingOrderTTL(t *testing.T) {
-	for _, v := range []string{"later", "0s", "-5h"} {
-		env := func(k string) string {
-			if k == "PENDING_ORDER_TTL" {
-				return v
-			}
-			return testEnv(k)
-		}
-		err := run(context.Background(), env)
-		require.Error(t, err, v)
-		assert.Contains(t, err.Error(), "PENDING_ORDER_TTL", v)
-	}
-}
-
-// The outage the reconciler exists for: the order was recorded as pending (its event failed and
-// was dead-lettered while Order Management was down), no event will ever come again, and the
-// products must appear once Order Management answers.
-func TestRun_ReconcilesPendingOrders(t *testing.T) {
-	dbURL := newDatabase(t, "product_reconcile")
-	orderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
-	var up atomic.Bool
-	orders := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if !up.Load() {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		_, _ = fmt.Fprintf(w, `{"id":%q,"relatedParty":[{"id":%q,"role":"customer"}],
-			"productOrderItem":[{"id":"i1","offeringId":"off-1"}]}`, orderID, customer)
-	}))
-	defer orders.Close()
-	env := func(k string) string {
-		switch k {
-		case "DB_URL":
-			return dbURL
-		case "HTTP_PORT":
-			return testProbePort
-		case "ORDER_MANAGEMENT_URL":
-			return orders.URL
-		case "RECONCILE_INTERVAL":
-			return "100ms"
-		case "PENDING_ORDER_TTL":
-			return "1h"
-		}
-		return testEnv(k)
-	}
-	probePort := boundProbePort(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- run(ctx, env) }()
-	defer func() {
-		cancel()
-		require.NoError(t, <-done)
-	}()
-	port := probePort()
-	waitProbe(t, port, "/readyz", http.StatusOK)
-
-	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	defer func() { _ = sqlDB.Close() }()
-	require.NoError(t, db.Exec("INSERT INTO pending_orders (order_id) VALUES (?)", orderID).Error)
-
-	count := func(table string) (n int64) {
-		require.NoError(t, db.Raw("SELECT count(*) FROM "+table+" WHERE order_id = ?", orderID).Scan(&n).Error)
-		return n
-	}
-	time.Sleep(500 * time.Millisecond)
-	assert.Zero(t, count("products"), "nothing is created while Order Management is down")
-	assert.EqualValues(t, 1, count("pending_orders"), "the order stays pending")
-
-	up.Store(true)
-	require.Eventually(t, func() bool { return count("products") == 1 && count("pending_orders") == 0 },
-		30*time.Second, 100*time.Millisecond, "the pending order was not reconciled")
 }
