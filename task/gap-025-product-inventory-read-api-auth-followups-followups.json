@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-read-api-auth-followups review",
   "description": "Non-blocking findings from the review of PR #672 (https://github.com/rohekood/tmf-ai-demo/pull/672) of gap-025-product-inventory-read-api-auth-followups.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/product-inventory, services/demo-ui/bff",
   "depends_on": [
@@ -30,8 +30,14 @@
   "review": {
     "reviewed_at": "2026-12-24T19:45:46Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/675",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Predicate matches migration 000012 partial index WHERE (medium_type='email' AND value IS NOT NULL AND value<>''). Old-code check: CaseInsensitive test fails on the old query; planner test fails when the value<>'' predicate is dropped. Reviewer extracted the clause into const emailMatchClause shared by SearchParties and the planner test. Coverage 100% all packages, vet and golangci-lint clean."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "services/party-management/internal/infrastructure/postgres/search_test.go TestSearchParties_ByEmail_UsesLowerIndex: asserts only the index name, so a plain 'value = ?' (index scan with filter) passes. Assert the plan has an Index Cond on lower(value) and no Seq Scan. Fix in this PR rather than as a follow-up; the follow-up task file is removed.",
+        "file": "services/party-management/internal/infrastructure/postgres/search_test.go"
+      }
+    ],
+    "notes": "Predicate matches migration 000012 partial index WHERE (medium_type='email' AND value IS NOT NULL AND value<>''). Old-code check: CaseInsensitive test fails on the old query; planner test fails when the value<>'' predicate is dropped. Reviewer extracted the clause into const emailMatchClause shared by SearchParties and the planner test. Coverage 100% all packages, vet and golangci-lint clean. pr-decision override: the reviewer-filed non-blocking finding (planner test cannot detect a missing LOWER()) is a small test fix in the same PR and the follow-up chain is 3 deep, so it is blocking."
+  },
+  "stage": "needs_work"
 }
