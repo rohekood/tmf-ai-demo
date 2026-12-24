@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified every outbox query in order-management: relay and CreateOrder redelivery lookup read PENDING only, cancel only inserts; no reader needs PUBLISHED rows. Pruner/main wiring matches services/quote. Index predicate matches DELETE. Chart/compose need no env var (quote did not either). Module tests 100% coverage, vet, golangci-lint, gofmt clean. Non-blocking findings tracked in gap-002-order-management-outbox-pruning-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:03:04Z",
+    "verdict": "merge",
+    "notes": "Read the full diff; grepped every outbox_events/OutboxTable query in order-management: only readers are the relay and CreateOrder redelivery lookup, both status=PENDING, cancel only inserts, so no PUBLISHED reader. Applied migrations 1-4 then 000004 down and up on a scratch postgres:16 container (removed): clean, idx_outbox_published partial index present. Module tests 100% coverage in every package, prune tests run alone pass, go vet, golangci-lint, gofmt clean, board validator clean (487 files). Branch contains origin/main. Follow-up on a migration round-trip test is low value (one-line index, round trip verified manually) but harmless; left as-is."
   }
 }
