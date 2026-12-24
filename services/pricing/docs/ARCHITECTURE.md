@@ -115,6 +115,10 @@ version and republishes the event), as before. A cart can be recovered by hand b
 at start and then every hour. A cart that changes is rewritten with a fresh timestamp and one that
 is priced is deleted at once, so the prune only ever removes rows nothing will complete.
 
+A pending cart that is not edited for the TTL is pruned even if the missing replica row would
+still have arrived later: when it does, nothing is left to price, so a long-lived untouched cart is
+priced only at its next edit (which republishes the event).
+
 **The republish is real.** `customer-management` (`HandleUpdateCustomer`) and
 `product-catalog-management` (`UpdateProductOfferingUseCase`) publish `evt.customer.updated` /
 `evt.catalog.offering.updated` on every successful update, whether or not a value changed, and the

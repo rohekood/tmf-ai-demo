@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-pricing-replica-backfill-followups review",
   "description": "Non-blocking findings from the review of gap-023-pricing-replica-backfill-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/632).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pricing, releases/charts/pricing",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "PRICING_PENDING_CART_TTL is read by services/pricing but is not set in docker-compose.yml or releases/charts/pricing/values.yaml (extra env); the 720h default applies. Add it (commented example or explicit value) next to PRICING_VAT_RATE so operators can find the knob",
-      "done": false
+      "done": true
     },
     {
       "step": "Document in services/pricing/docs/ARCHITECTURE.md 3a that a pending cart not edited for the ttl is pruned even if the replica row would still arrive later (a long-lived untouched cart is then priced only at its next edit)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T16:45:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Set PRICING_PENDING_CART_TTL explicitly to 720h in compose and chart values.extra (flows via the existing extra env).",
+      "rationale": "An explicit value makes the knob discoverable; a commented example was rejected as less visible. No template change needed, helm template confirms."
     }
   ]
 }

@@ -66,6 +66,10 @@ env:
   extra:
     - name: PRICING_VAT_RATE
       value: "0.24"
+    # PRICING_PENDING_CART_TTL: how long a cart waits unpriced for its replica rows before it is
+    # pruned (Go duration; 720h, 30 days, is the service default).
+    - name: PRICING_PENDING_CART_TTL
+      value: "720h"
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
 # maxOpenConns connections from this service, so keep the product below max_connections. The
