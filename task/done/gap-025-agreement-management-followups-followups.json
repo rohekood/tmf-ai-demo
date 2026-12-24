@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at 3c8e1445: gofmt clean on both modules; agreement and product-inventory 100% coverage in every package; vet and golangci-lint clean; product-inventory cmd/server/main.go untouched; merges cleanly, 0 commits behind main. WARN is logged only after the use case returns nil, with ids only. An idempotent redelivery (duplicate event, use case returns nil) warns again; acceptable, nothing to track."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:53:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran fresh (-count=1): agreement and product-inventory go test -cover all packages 100%; gofmt clean; go vet and golangci-lint 0 issues; board validator clean; branch 0 behind origin/main. Read full diff: WARN only after use case returns nil in both handlers, ids only; tests cover empty customer warned, customer not warned, invalid/transient not warned. Decisions recorded (accept, migration comment left, #680 merge order); docs updated."
   }
 }
