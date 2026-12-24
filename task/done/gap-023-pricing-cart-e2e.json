@@ -1,0 +1,53 @@
+{
+  "title": "e2e: Pricing on real carts, no dead-lettered price updates",
+  "description": "Test18 and Test19 publish evt.cart.session.updated for carts that do not exist in the cart service, so each cmd.cart.price.update is dead-lettered (ErrCartNotFound).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "tests/e2e",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-cart-reactive"
+  ],
+  "checklist": [
+    {
+      "step": "Make Test18 and Test19 use real carts created with cmd.cart.item.add with the customer and assert no price.update reply is dead-lettered",
+      "done": true
+    },
+    {
+      "step": "Add an e2e that runs the cart with CART_PRICING_SOURCE=pricing: item added unpriced, priced by Pricing, evt.cart.session.priced, gross = net + tax",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-023-pricing-cart-reactive.",
+      "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    },
+    {
+      "timestamp": "2026-12-24T09:49:04Z",
+      "recorded_by": "task-worker",
+      "decision": "The pricing-mode cart is the suite's single cart service restarted with CART_PRICING_SOURCE=pricing for Test20 (restartCart) and restored to inline afterwards; the suite stays inline. Pricing runs with PRICING_VAT_RATE=0.24 for the whole suite. The no-dead-letter assertion binds a queue to q.cart.commands.dlx and checks that no dead-lettered command mentions the test's cart.",
+      "rationale": "A second cart instance would compete with the first for the same durable queues (q.cart.commands), so half the commands would reach the wrong mode. Switching the whole suite would break tests that rely on inline pricing (Test1 and the saga tests read product_prices, no customer). A per-cart dead-letter watch is not fooled by other tests' dead letters, which a queue-depth delta of q.cart.commands.dlq would be. Tests run sequentially, so the restart is safe."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-cart-e2e",
+    "pr_number": 629,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/629",
+    "pushed_at": "2026-12-24T10:13:01Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T10:19:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/629",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full e2e suite, gofmt, golangci-lint (12 modules), standalone-modules check, CI and code scanning all pass; priced-event mutation fails Test20 alone."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T10:21:45Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, golangci-lint on all 12 modules (0 issues), TestE2ESuite (Test18/19/20 pass, rc=0), check-modules-standalone.sh, validate_tasks.py (0 violations). Diff is tests/e2e plus task JSON only (no coverage gate). Skimmed the diff: the DLX probe binds an anonymous exclusive queue to the fanout q.cart.commands.dlx (pkg/rabbitmq/consumer.go), so it gets a copy and takes nothing. Folded in the reviewer note: Test20 registers its inline-cart restore before restartCart (28c53107). CodeQL and all PR checks pass, no open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}
