@@ -704,6 +704,25 @@ func (s *E2ESuite) next(msgs <-chan amqp.Delivery, what string) amqp.Delivery {
 	}
 }
 
+// nextForSaga returns the next delivery of msgs for sagaID, skipping other sagas' messages, and
+// fails the test after a minute.
+func (s *E2ESuite) nextForSaga(msgs <-chan amqp.Delivery, sagaID, what string) amqp.Delivery {
+	deadline := time.After(60 * time.Second)
+	for {
+		select {
+		case d := <-msgs:
+			var m struct {
+				SagaID string `json:"sagaId"`
+			}
+			if json.Unmarshal(d.Body, &m) == nil && m.SagaID == sagaID {
+				return d
+			}
+		case <-deadline:
+			s.FailNow("timeout waiting for " + what)
+		}
+	}
+}
+
 // Test8: a saga times out while Order Management is creating the order and does not answer: the
 // timeout itself releases the inventory and voids the payment mock billing authorised (no reply
 // exists to trigger it). Then the order and a payment authorisation arrive late; each late
@@ -729,10 +748,10 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 		fmt.Sprintf(`{"cartId": "%s", "offeringId": "%s", "quantity": 1}`, cartID, offeringID))
 	time.Sleep(1 * time.Second)
 
-	// Order Management is not running in this test until the saga has timed out; the creates the
-	// earlier tests left in its queue are dropped so that only this saga's order is made late.
-	_, err := ch.QueuePurge("q.order.management", false)
-	s.Require().NoError(err)
+	// Order Management is not running in this test until the saga has timed out. Creates or
+	// cancels other tests left in its queue are not purged (that would hide a command a test
+	// wrongly left queued): they are processed when the service starts and every wait below
+	// ignores messages of other sagas.
 
 	createCmds := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdOrderManagementCreate)
 	releases := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdInventoryResourceRelease)
@@ -755,7 +774,7 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	var release struct {
 		Reason string `json:"reason"`
 	}
-	s.Require().NoError(json.Unmarshal(s.next(releases, "the timeout's inventory release").Body, &release))
+	s.Require().NoError(json.Unmarshal(s.nextForSaga(releases, create.SagaID, "the timeout's inventory release").Body, &release))
 	s.Equal("SagaTimedOut", release.Reason, "the inventory is released at the timeout; the saga queues no other release")
 
 	// The same timeout voids the payment mock billing authorised: Order Management never
@@ -766,7 +785,7 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	// queue held, and the saga, TIMED_OUT, asks it to cancel exactly that order.
 	s.startService("order-management", "ordermgmt", "Order Management Service Started")
 	defer s.stopService("order-management")
-	cancelDelivery := s.next(cancels, "cmd.order.management.cancel")
+	cancelDelivery := s.nextForSaga(cancels, create.SagaID, "cmd.order.management.cancel")
 	var cancel struct {
 		SagaID  string `json:"sagaId"`
 		OrderID string `json:"orderId"`
@@ -784,7 +803,7 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 		OrderID string `json:"orderId"`
 		Result  string `json:"result"`
 	}
-	s.Require().NoError(json.Unmarshal(s.next(cancelled, "evt.order.management.cancelled").Body, &answer))
+	s.Require().NoError(json.Unmarshal(s.nextForSaga(cancelled, create.SagaID, "evt.order.management.cancelled").Body, &answer))
 	s.Equal(create.SagaID, answer.SagaID)
 	s.Equal(cancel.OrderID, answer.OrderID)
 	s.Equal("cancelled", answer.Result)
@@ -812,14 +831,14 @@ func (s *E2ESuite) assertVoid(voids, voided <-chan amqp.Delivery, sagaID, wantRe
 		SagaID string `json:"sagaId"`
 		Reason string `json:"reason"`
 	}
-	s.Require().NoError(json.Unmarshal(s.next(voids, "cmd.payment.void").Body, &void))
+	s.Require().NoError(json.Unmarshal(s.nextForSaga(voids, sagaID, "cmd.payment.void").Body, &void))
 	s.Equal(sagaID, void.SagaID)
 	s.Equal("SagaTimedOut", void.Reason)
 	var answer struct {
 		SagaID string `json:"sagaId"`
 		Result string `json:"result"`
 	}
-	s.Require().NoError(json.Unmarshal(s.next(voided, "evt.payment.voided").Body, &answer))
+	s.Require().NoError(json.Unmarshal(s.nextForSaga(voided, sagaID, "evt.payment.voided").Body, &answer))
 	s.Equal(sagaID, answer.SagaID)
 	s.Equal(wantResult, answer.Result)
 }
