@@ -1,7 +1,7 @@
 {
   "title": "Quote Management (TMF648)",
   "description": "New. docs/ANALYSIS.md s.2.1 TMF648 and docs/ANALYSIS_BROADBAND.md s.1.1 (Quote). First slice: create and read a TMF648 Quote from a cart priced by the Pricing service, with validity period and accept transition. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/quote",
   "skill": "harness:spec-review",
@@ -67,11 +67,17 @@
       "rationale": "An unknown cart or quote is an expected answer; First makes gorm log 'record not found' as a red error line on every 409/404, which fails the 'logs free of errors' smoke inspection (seen in the first smoke run)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-quote-management",
     "pr_number": 653,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/653",
     "pushed_at": "2026-12-24T16:35:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:40:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/653",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (race), fmt/vet/lint ok, pkg/rabbitmq incl. topologytest ok and full tests/e2e ok on a clean test-merge with main; smoke evidence in .smoke/ inspected (create/get/accept/idempotent accept/expiry/409/400, quote log clean). Version guard (version <= excluded.version) correct. Stale-price window and unauthenticated API are accepted for a first slice and already tracked in gap-025-quote-management-followups (same as other compose-only services, which have no auth either). Additional queue on evt.cart.session.priced does not affect other consumers."
   }
 }
