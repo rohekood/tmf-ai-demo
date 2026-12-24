@@ -1,28 +1,40 @@
 {
-  "title": "A real credit-history source in customer-management",
-  "description": "The checkout credit pre-check (services/demo-ui/bff/internal/transport/http/credit_precheck.go) reads defaults in the last 24 months and arrears from two optional customer characteristics (creditDefaultsLast24Months, creditArrearsAmount) because customer-management has no credit-history data. Split from gap-025-credit-check-checkout-precheck-followups: where that data comes from is an owner decision (the data model, who writes it, and whether it stays in customer-management at all).",
-  "status": "open",
+  "title": "A real credit-history source owned by Credit Check",
+  "description": "The checkout credit pre-check (services/demo-ui/bff/internal/transport/http/credit_precheck.go) read defaults in the last 24 months and arrears from two optional customer characteristics (creditDefaultsLast24Months, creditArrearsAmount) because nothing held credit-history data. Owner answer (2026-12-24, option B): Credit Check owns a credit-history store (standing in for an external credit agency) and looks the facts up itself by customerId; the BFF stops assembling credit facts from customer-management; customer data (TMF629) stays free of risk data. Both callers (the BFF pre-check and POCV's quote handover) send only customerId, amount and currency.",
+  "status": "inprogress",
   "milestone": "M4",
-  "area": "services/customer-management, services/demo-ui/bff, services/credit-check",
+  "area": "services/credit-check, services/demo-ui/bff, services/pocv",
   "depends_on": [
     "gap-025-credit-check-checkout-precheck"
   ],
   "checklist": [
     {
-      "step": "The owner's answer to the question is recorded in decisions",
-      "done": false
+      "step": "The owner's answer to the question is recorded in decisions (option B) and the design points (store, write path, tenure, request contract, no-record rule) are decided in decisions",
+      "done": true
     },
     {
-      "step": "The chosen credit-history source exists (defaults in the last 24 months, arrears amount, tenure) with its migration, API and docs; failing tests first",
-      "done": false
+      "step": "Credit Check has its own Postgres store credit_history (defaults in the last 24 months, arrears amount, customer-since for tenure) with migrations (table + audit), a read-only repository, startup migrations, DB readiness and docs; failing tests first, 100% coverage",
+      "done": true
     },
     {
-      "step": "The BFF pre-check reads it instead of the two characteristics; the characteristics are removed or deprecated; tests updated and coverage stays 100%",
-      "done": false
+      "step": "The request contract is customerId + amount + currency: Credit Check looks the history up, a customer with no row is a clean record, an unreadable store is an internal error (fail closed), facts sent by an old caller are ignored",
+      "done": true
     },
     {
-      "step": "Smoke of the checkout (approved, referred, declined) against the real source",
-      "done": false
+      "step": "The BFF pre-check no longer reads the customer or the two characteristics and sends no facts; POCV's quote handover sends no facts and is scored on the real history; tests updated, coverage stays 100%",
+      "done": true
+    },
+    {
+      "step": "Compose (credit-check DB_URL, depends_on postgres), scripts/db-init.sql (tmf_credit_check_db), chart (DB_URL secret key CREDIT_CHECK_DB_URL, dbPool, postgres egress) and the operator tool scripts/seed/seed-credit-history.sh with an offline test; helm lint passes",
+      "done": true
+    },
+    {
+      "step": "Smoke of the checkout (approved, referred, declined) driven by seeded history, and of a quote handover scored on the real history, against the compose stack",
+      "done": true
+    },
+    {
+      "step": "Follow-up tasks created for what is out of scope: the owner-only write API (gap-025-credit-history-admin-api) and the tmf-gitops database items (raise-gitops-credit-check-history-database)",
+      "done": true
     }
   ],
   "questions": [
@@ -41,6 +53,79 @@
       "recorded_by": "task-worker",
       "decision": "Created as a split of item 1 of gap-025-credit-check-checkout-precheck-followups.",
       "rationale": "The data owner is a design choice, so it waits on a question rather than being decided by the worker."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answer recorded: option B. Credit Check owns the credit-history store and looks facts up by customerId; the BFF assembles no credit facts; TMF629 customer data stays free of risk data.",
+      "rationale": "Answer given by the owner on 2026-12-24 (see questions[0].answer); this task implements it as is."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Credit Check gets its own Postgres database (tmf_credit_check_db), added the way the other services have theirs: golang-migrate migrations in internal/infrastructure/postgres/migrations (000001 table, 000002 audit trigger), GORM read-only repository, gormpool, DB_URL, db-init.sql entry, compose env and depends_on, chart secret key CREDIT_CHECK_DB_URL with dbPool and postgres egress.",
+      "rationale": "Credit-check had no database before (it was documented as stateless). Rejected: a flat file or env-configured map, because the history must be changeable at runtime without a release and auditable; rejected: reusing the customer database, because it would put risk data back next to customer data, which is the point of option B. db-init.sql, docker-compose.yml and the chart are shared areas: the edits are additive (one CREATE DATABASE line, one service's env, chart values)."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "The service only reads the store. History is written by the platform operator with scripts/seed/seed-credit-history.sh (an upsert through psql, values passed as psql variables, never spliced into SQL). There is no public write path: no HTTP endpoint and no RabbitMQ command.",
+      "rationale": "The platform has no authenticated owner/admin role yet: backends do not validate JWTs or scopes (gap-010-backend-scope-enforcement is open), so an admin API would be an unauthenticated write path to risk data. Rejected: an admin API now (insecure until gap-010); rejected: a customer-writable path (anyone could clear their own arrears). The owner-only write API is the follow-up gap-025-credit-history-admin-api, blocked on gap-010. Operator writes are still audited by the table's audit trigger."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Tenure comes from the store: credit_history.customer_since, the age of the customer's credit file (NULL or future = tenure 0). Credit Check calls no other service.",
+      "rationale": "Rejected: looking up the customer's creation date in customer-management (query.customer.get) from Credit Check: it adds a second RPC dependency and a failure mode to every check and re-couples risk to customer data, which option B removes; the BFF's old derivation from validForStart is dropped. A bureau reports file age itself, so it is a natural field of the store. Consequence: a real customer with no history row now has tenure 0 (before, the BFF derived it from validForStart); to carry tenure the operator seeds customer_since."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Request contract switched for both callers in this PR: cmd.credit.check.assess carries customerId, monthlyAmount, currency, cartId, orderId only. The BFF pre-check and POCV's quote handover send exactly that. Facts (tenureMonths, defaultsLast24Months, arrearsAmount) sent by a caller are ignored by Credit Check, not honoured.",
+      "rationale": "Rejected: a transition period honouring caller-sent facts when present: it keeps a forgeable path (a caller could declare a defaulter clean), and both callers live in this repository and change together, so there is nothing to be compatible with. An old caller that still sends facts keeps working (JSON decoding ignores unknown fields) but is scored on the stored history. The BFF pre-check no longer reads the customer (query.customer.get) at all, one RPC fewer per checkout; the OrderHandler clock field that existed only for tenure is removed."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer with no credit_history row has a clean record: no defaults, no arrears, tenure 0. A store that cannot be read is an error (internal envelope, BFF 502, POCV retries), never a clean record.",
+      "rationale": "Clean-by-default keeps every existing and new customer scoring 550 (approved) as before, so the demo and the existing flows are unchanged without seeding. Failing closed on a store error keeps the pre-check's fail-closed rule: an unscored order must not reach the saga. Rejected: refusing customers with no row (would block every new customer); rejected: treating a store error as clean (would approve unscored orders during a database outage)."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "POCV's quote handover needed no new plumbing: it already sent only customerId, amount and currency (zero facts); its request type just drops the zero-valued fact fields, and with this change those quotes are scored on the real history. This closes the 'zero facts' note recorded on PR #666 / gap-025-quote-accepted-order-handover; no new task was created for it.",
+      "rationale": "Owner instruction. Doc comments in pocv (domain/credit.go, docs/ARCHITECTURE.md) that said the facts were sent as zero until this task lands are updated."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Credit-check's own adapter/health package is replaced by the shared pkg/health (database ping + broker connection), the same probe set the other database services use.",
+      "rationale": "Readiness must now include the database; the shared package already does (ping + conn) and is what quote uses, so extending the private copy would duplicate it. The private package and its tests are deleted."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Arrears carry no currency: the stored amount is scored against the request currency's thresholds, with no conversion.",
+      "rationale": "A customer belongs to one market and the platform has no exchange-rate source (owner answer on gap-025-credit-currency-policy: per-currency limits, no conversion). A per-row currency would need a policy for a mismatch; recorded as a known limit in the credit-check docs, not built."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "The old customer characteristics creditDefaultsLast24Months and creditArrearsAmount are no longer read; they are not removed from customer-management.",
+      "rationale": "They were free-form characteristics, never validated or written by any service, so there is no data to migrate; deleting them is not possible without touching customer data this task does not own. Documented as having no effect."
+    },
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "tmf-gitops is on hold, so the cluster items (the credit-check database, the CREDIT_CHECK_DB_URL key in tmf-secrets, the db-init for tmf_credit_check_db, the 000001/000002 migrations running at pod start, networkPolicy postgres egress) are tracked in the follow-up raise-gitops-credit-check-history-database, not edited into raise-gitops-credit-check-deployment-items.",
+      "rationale": "Owner rule 2026-12-24: never edit another task's checklist; create a follow-up task instead. raise-gitops-credit-check-deployment-items still says 'Credit Check has no database', which this task makes untrue; the new task says so and orders itself before enabling credit-check."
+    },
+    {
+      "timestamp": "2026-12-24T23:59:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke was run at the API level (BFF + quote REST over the compose network, tokens from the dev token-issuer), not through the browser: the change has no UI surface (the checkout response and toast text are unchanged).",
+      "rationale": "Evidence: with history seeded by scripts/seed/seed-credit-history.sh, a checkout of a customer with since=2020 was approved (202, score 610 TENURE_24M), arrears 100 was referred (422 under review, ARREARS) and 2 defaults was declined (422, PRIOR_DEFAULTS); accepted quotes were handed over by pocv and scored on the same records: approved started the saga (INVENTORY), referred and declined ended FAILED at INIT. Credit Check's decision log lines and the audit rows of the seed inserts were seen; no errors or panics in credit-check, bff and pocv logs. Artifacts are in .smoke/ (not committed). Rejected: a Playwright run, which would only repeat the toast the unchanged UI already shows."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

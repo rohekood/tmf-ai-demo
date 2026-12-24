@@ -1,0 +1,41 @@
+{
+  "title": "Raise the Credit Check history database items on the tmf-gitops board",
+  "description": "gap-025-credit-history-source gives Credit Check its own Postgres database (the credit-history store). raise-gitops-credit-check-deployment-items says Credit Check has no database; that is no longer true. Deploying the database and secret is configuration in the tmf-gitops repository, which this board must not edit, and tmf-gitops is on hold (owner, 2026-12-24): this task tracks the items until a PR on that board can carry them. It must land before credit-check.enabled=true and before the BFF is given CREDIT_PRECHECK_ENABLED=true.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-credit-history-source",
+    "raise-gitops-credit-check-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "List in a tmf-gitops task: create the database tmf_credit_check_db on the cluster Postgres (as scripts/db-init.sql does for compose); the service runs its own migrations (000001 credit_history, 000002 audit) at pod start, so the login needs DDL rights on that database",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: the CREDIT_CHECK_DB_URL key in tmf-secrets (the chart's env.postgres.secretKey; env.postgres.secretName overrides the secret), a Postgres URL for that database",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: the networkPolicy postgres egress for the credit-check pods if network policies are on (credit-check chart networkPolicy.egress.postgres.to, port 5432), and dbPool.* sizing against Postgres max_connections",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: ordering, the database and secret must exist before credit-check.enabled=true; and note that history is written by the operator with scripts/seed/seed-credit-history.sh (CREDIT_PSQL pointing at the cluster database) until gap-025-credit-history-admin-api lands; a customer with no row is a clean record, so production needs no initial data",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a follow-up of gap-025-credit-history-source.",
+      "rationale": "tmf-gitops is on hold; per the owner rule the items are a new task, not an edit of raise-gitops-credit-check-deployment-items (whose 'no database' statement this task supersedes)."
+    }
+  ]
+}

@@ -291,7 +291,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | demo-ui | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
 | pocv, pricing, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
-| credit-check | none (answers commands over the broker) | RabbitMQ 5672/5671 (no database) |
+| credit-check | none (answers commands over the broker) | Postgres 5432 (the credit-history store, read only), RabbitMQ 5672/5671 |
 | service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432, RabbitMQ 5672/5671 (publishes only) |
 | quote | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 |
 | account-payment | none until callers are listed (`networkPolicy.ingress.from`; REST APIs on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432 and RabbitMQ 5672/5671 (consumes `evt.customer.created`; calls no service) |

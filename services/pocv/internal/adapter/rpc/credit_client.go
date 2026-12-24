@@ -33,15 +33,13 @@ func NewCreditClient(rpc ExchangeRequestor) ports.CreditClient {
 }
 
 // creditCheckRequest is cmd.credit.check.assess; the BFF's checkout pre-check sends the same shape.
+// It carries no credit facts: Credit Check looks the customer's history up by CustomerID.
 type creditCheckRequest struct {
-	CustomerID           string  `json:"customerId"`
-	MonthlyAmount        float64 `json:"monthlyAmount"`
-	Currency             string  `json:"currency"`
-	TenureMonths         int     `json:"tenureMonths"`
-	DefaultsLast24Months int     `json:"defaultsLast24Months"`
-	ArrearsAmount        float64 `json:"arrearsAmount"`
-	CartID               string  `json:"cartId"`
-	OrderID              string  `json:"orderId"`
+	CustomerID    string  `json:"customerId"`
+	MonthlyAmount float64 `json:"monthlyAmount"`
+	Currency      string  `json:"currency"`
+	CartID        string  `json:"cartId"`
+	OrderID       string  `json:"orderId"`
 }
 
 // creditCheckReply is the decision, or the {"error","code"} envelope when there is none.

@@ -10,14 +10,20 @@ import (
 	"syscall"
 	"time"
 
+	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/credit-check/internal/adapter/handler"
-	"tmf/services/credit-check/internal/adapter/health"
+	"tmf/services/credit-check/internal/adapter/repository"
 	"tmf/services/credit-check/internal/core/domain"
 	"tmf/services/credit-check/internal/usecase"
 
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	_ "github.com/golang-migrate/migrate/v4/source/file"
 	amqp "github.com/rabbitmq/amqp091-go"
+	gormPostgres "gorm.io/driver/postgres"
 )
 
 // Connection names the broker UI lists, so the service's connections can be told apart.
@@ -67,7 +73,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	// 1. Config. CREDIT_EXEMPT_CUSTOMER_IDS is a comma-separated list of customers approved
+	// 1. Config. DB_URL is the credit-history store (required). CREDIT_EXEMPT_CUSTOMER_IDS is a comma-separated list of customers approved
 	// without scoring. CREDIT_CURRENCY_LIMITS is a JSON object of amount thresholds per currency
 	// (domain.ParseCurrencyLimits); EUR has defaults, any currency not listed is refused.
 	rabbitURL := getEnv("RABBITMQ_URL")
@@ -80,23 +86,46 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	dbURL := getEnv("DB_URL")
+	if dbURL == "" {
+		return fmt.Errorf("DB_URL environment variable is required")
+	}
 	limits, err := domain.ParseCurrencyLimits(getEnv("CREDIT_CURRENCY_LIMITS"))
 	if err != nil {
 		return fmt.Errorf("invalid CREDIT_CURRENCY_LIMITS: %w", err)
 	}
 	policy := domain.NewPolicy(strings.Split(getEnv("CREDIT_EXEMPT_CUSTOMER_IDS"), ","), limits)
 
-	// 2. Infrastructure (RabbitMQ): the publisher carries the replies.
+	// 2. Database: the credit-history store the facts are read from.
+	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
+	if err != nil {
+		return fmt.Errorf("failed to connect to database: %w", err)
+	}
+	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
+	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	m, err := migrate.New("file://internal/infrastructure/postgres/migrations", dbURL)
+	if err != nil {
+		return fmt.Errorf("failed to initialize migrations: %w", err)
+	}
+	defer func() { _, _ = m.Close() }()
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		return fmt.Errorf("failed to run migrations: %w", err)
+	}
+	slog.Info("database migrations applied successfully")
+
+	// 3. Infrastructure (RabbitMQ): the publisher carries the replies.
 	pub, err := newPublisher(rabbitURL)
 	if err != nil {
 		return fmt.Errorf("failed to create publisher: %w", err)
 	}
 	defer func() { _ = pub.Close() }()
 
-	// 3. Layers
-	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, logger), pub, logger)
+	// 4. Layers
+	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, repository.NewHistoryStore(db), logger, time.Now), pub, logger)
 
-	// 4. Listener. It runs on the broker connection and dies with it: the shared consumer's
+	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the first
 	// connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
@@ -123,8 +152,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = sup.Close() }()
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
-	// supervisor's current broker connection.
-	probes, err := listenProbes(":"+port, health.New(sup.Conn).Handler())
+	// database and the supervisor's current broker connection.
+	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

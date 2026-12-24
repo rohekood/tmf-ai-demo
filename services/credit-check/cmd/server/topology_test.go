@@ -39,7 +39,7 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 // (its queues are declared passively), so a missing exchange or binding silently drops every
 // credit check command and the caller waits for its RPC timeout.
 func TestDefinitionsBindTheCreditCheckCommand(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
 	require.NoError(t, err)
 	var defs struct {
 		Exchanges []struct {
