@@ -134,7 +134,7 @@ export default function CheckoutPage() {
                     {cart?.items.map(item => (
                         <div key={item.id} className="summary-row">
                             <span>{item.name || item.offeringId} (x{item.quantity})</span>
-                            <span style={{ color: 'var(--text)', fontWeight: 600 }}>{formatMoney(item.price, item.currency)}</span>
+                            <span className="summary-item__price">{formatMoney(item.price, item.currency)}</span>
                         </div>
                     ))}
                     <div className="summary-total">
@@ -147,7 +147,7 @@ export default function CheckoutPage() {
                         type="submit"
                         form="checkout-form"
                         disabled={isPending || !cart?.items.length}
-                        style={{ marginTop: '1.25rem' }}
+                        className="btn--place-order"
                     >
                         {isPending ? 'Processing…' : 'Place Order'}
                     </Button>

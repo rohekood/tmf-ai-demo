@@ -52,7 +52,7 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                 <div className="repeatable-list">
                     {Object.entries(characteristics).map(([name, char], index) => (
                         <div key={name} className="repeatable-item">
-                            <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr 120px auto', gap: '1rem' }}>
+                            <div className="form-grid form-grid--characteristic">
                                 <FormField label="Name" htmlFor={`characteristic-name-${index}`}>
                                     <input
                                         id={`characteristic-name-${index}`}
@@ -73,7 +73,7 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                                         <option value="boolean">Boolean</option>
                                     </select>
                                 </FormField>
-                                <div className="form-field" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                                <div className="form-field form-field--center">
                                     <label className="checkbox-label">
                                         <input
                                             type="checkbox"

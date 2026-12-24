@@ -6,7 +6,7 @@
 
 .customer-name {
     font-weight: 500;
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 .party-link {
@@ -20,7 +20,7 @@
 }
 
 .party-link:hover {
-    color: #818cf8;
+    color: var(--primary-text);
     text-decoration: underline;
 }
 

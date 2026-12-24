@@ -18,18 +18,18 @@
     align-items: center;
     gap: 0.5rem;
     font-weight: 600;
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 .filter-counts {
     display: flex;
     gap: 0.5rem;
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: var(--text-muted);
 }
 
 .count-value {
-    color: #f8fafc;
+    color: var(--text-strong);
     font-family: monospace;
 }
 
@@ -42,7 +42,7 @@
 .filter-group label {
     font-size: 0.75rem;
     text-transform: uppercase;
-    color: #94a3b8;
+    color: var(--text-muted);
     font-weight: 500;
     letter-spacing: 0.05em;
 }
@@ -62,7 +62,7 @@
     background: transparent;
     border: none;
     font-size: 0.875rem;
-    color: #f8fafc;
+    color: var(--text-strong);
     padding: 0;
 }
 
@@ -78,7 +78,7 @@
     /* Pill shape */
     border: 1px solid var(--color-border);
     background: transparent;
-    color: #94a3b8;
+    color: var(--text-muted);
     font-size: 0.75rem;
     cursor: pointer;
     transition: all 0.15s;
@@ -86,7 +86,7 @@
 
 .chip:hover {
     background: rgba(255, 255, 255, 0.05);
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 .chip.active {

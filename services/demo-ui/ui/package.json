@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "smoke": "node smoke/run.mjs",
-    "lint:classes": "node scripts/check-dead-classes.mjs",
+    "lint:classes": "node scripts/check-dead-classes.mjs && node scripts/check-hardcoded-colours.mjs",
     "preview": "vite preview",
     "test": "vitest",
     "test:shuffle": "vitest run --sequence.shuffle",

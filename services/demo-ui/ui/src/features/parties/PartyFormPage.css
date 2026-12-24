@@ -14,7 +14,7 @@
 .form-section h3 {
     margin: 0 0 1rem 0;
     font-size: 1rem;
-    color: #f8fafc;
+    color: var(--text-strong);
     padding-bottom: 0.75rem;
     border-bottom: 1px solid var(--color-border);
 }
@@ -54,7 +54,7 @@
 }
 
 .type-option:hover {
-    border-color: #475569;
+    border-color: var(--neutral-solid);
     background: rgba(255, 255, 255, 0.02);
 }
 
@@ -72,7 +72,7 @@
 .type-label {
     font-weight: 600;
     font-size: 1rem;
-    color: #f8fafc;
+    color: var(--text-strong);
     margin-bottom: 0.25rem;
 }
 
@@ -83,7 +83,7 @@
 }
 
 .attachment-link {
-    color: #818cf8;
+    color: var(--primary-text);
 }
 
 /* Form Grid */

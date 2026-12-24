@@ -76,9 +76,9 @@ export default function CategoryListPage() {
                                 {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                             </button>
                         ) : (
-                            <span style={{ width: '24px' }}></span>
+                            <span className="category-toggle-spacer"></span>
                         )}
-                        <FolderTree size={18} className="text-muted" style={{ opacity: 0.7 }} />
+                        <FolderTree size={18} className="text-muted category-icon-dim" />
                         <div className="category-name">
                             <span>{node.name}</span>
                             {node.description && <span className="category-desc">{node.description}</span>}

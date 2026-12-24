@@ -8,15 +8,15 @@ export default function OrderConfirmationPage() {
     return (
         <div className="page page--narrow confirm">
             <div className="confirm__check">✓</div>
-            <h1 className="page-title" style={{ fontSize: '2.25rem' }}>Order Confirmed!</h1>
-            <p className="page-subtitle" style={{ fontSize: '1.125rem' }}>Thank you for your purchase.</p>
+            <h1 className="page-title page-title--lg">Order Confirmed!</h1>
+            <p className="page-subtitle page-subtitle--lg">Thank you for your purchase.</p>
 
             <div className="card confirm__id-card">
-                <p className="muted" style={{ marginBottom: '0.35rem' }}>Your Order ID is</p>
+                <p className="muted confirm__label">Your Order ID is</p>
                 <p className="confirm__id">{orderId}</p>
             </div>
 
-            <div style={{ paddingTop: '1.5rem' }}>
+            <div className="pt-4">
                 <ButtonLink variant="link" to="/order/qualify">Check availability for another address</ButtonLink>
             </div>
         </div>

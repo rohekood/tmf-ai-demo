@@ -34,7 +34,7 @@ export default function CatalogEditPage() {
 
     return (
         <div className="catalog-edit-page">
-            <Link to={isNew ? "/catalog/catalogs" : `/catalog/catalogs/${id}`} className="back-link" style={{ marginBottom: '1rem', display: 'inline-flex' }}>
+            <Link to={isNew ? "/catalog/catalogs" : `/catalog/catalogs/${id}`} className="back-link back-link--spaced">
                 <ArrowLeft size={18} />
                 <span>Back to {isNew ? 'Catalogs' : 'Details'}</span>
             </Link>
