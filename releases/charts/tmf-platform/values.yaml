@@ -2,8 +2,9 @@
 bff:
   enabled: true
 # Credit Check is stateless (no database) but needs the ex.domain.sales exchange and the
-# q.credit.rpc queue bindings (tmf-gitops) before it can run, and nothing calls it until the
-# checkout pre-check is built: enable it in the environment that provides them.
+# q.credit.rpc queue bindings (tmf-gitops) before it can run. The BFF checkout asks it before it
+# submits an order and refuses when there is no answer (fail closed), so enable it in the
+# environment that provides them before deploying a BFF that has the pre-check.
 credit-check:
   enabled: false
 customer-management:

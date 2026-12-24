@@ -446,7 +446,14 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 }
 
 func TestOrderHandler_Checkout(t *testing.T) {
-	mockClient := &MockRPCClient{}
+	// Credit pre-check peers (credit_precheck_test.go covers it): the cart and customer facts and
+	// an approval, so these cases exercise the checkout itself.
+	mockClient := &MockRPCClient{CallRPCFunc: func(_ context.Context, _, key string, _ any, _ map[string]any) ([]byte, error) {
+		if key == cmdCreditCheckAssess {
+			return []byte(`{"decision":"approved","reasons":[]}`), nil
+		}
+		return []byte(`{}`), nil
+	}}
 	handler := NewOrderHandler(mockClient)
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)

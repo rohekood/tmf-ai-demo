@@ -38,3 +38,17 @@ func TestAssessLogsTheDecision(t *testing.T) {
 		assert.Contains(t, out, want)
 	}
 }
+
+// docs/ANALYSIS_BROADBAND.md s.6.1: every log line carries orderId, customerId and cartId, so the
+// decision of one checkout is found by either id. The caller passes the ids; they are not scored.
+func TestAssessLogsTheCorrelationIDs(t *testing.T) {
+	var buf bytes.Buffer
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil), slog.New(slog.NewJSONHandler(&buf, nil)))
+	got, err := uc.Assess(context.Background(), domain.Application{CustomerID: "c-9", CartID: "cart-7", OrderID: "order-5"})
+	require.NoError(t, err)
+	assert.Equal(t, domain.Approved, got.Decision)
+	out := buf.String()
+	for _, want := range []string{`"customerId":"c-9"`, `"cartId":"cart-7"`, `"orderId":"order-5"`} {
+		assert.Contains(t, out, want)
+	}
+}

@@ -76,7 +76,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Resource Inventory (TMF639) | Mock `mock-inventory` exists; real service is a later split of `gap-025-resource-allocation` |
 | Product Configurator (C027), Policy Management (TMF644) | New: `gap-025-configurator-and-policy` |
 | Quote Management (TMF648), Quote (Sales) | New: `gap-025-quote-management` |
-| Credit Check (Sales) | Exists, first slice: `services/credit-check` (deterministic rules, `cmd.credit.check.assess` request-reply, not yet called by checkout; chart disabled by default). Checkout pre-check: `gap-025-credit-check-checkout-precheck`; cluster deployment: `raise-gitops-credit-check-deployment-items` |
+| Credit Check (Sales) | Exists, first slice: `services/credit-check` (deterministic rules, `cmd.credit.check.assess` request-reply, called by the BFF checkout as a fail-closed pre-check before `cmd.order.checkout.submit`; chart disabled by default). Cluster deployment: `raise-gitops-credit-check-deployment-items` |
 | Recommendation Management (TMF680) | New: `gap-025-recommendation-management` |
 | Appointment Management (TMF646), Work Force Management (TMF697) | New: `gap-025-appointment-and-workforce` |
 | Agreement Management (TMF651) | New: `gap-025-agreement-management` |

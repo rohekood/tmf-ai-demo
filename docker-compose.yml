@@ -110,6 +110,10 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+      # The checkout asks Credit Check (cmd.credit.check.assess) before it submits the order and
+      # refuses when there is no answer, so a stack without it cannot check out.
+      credit-check:
+        condition: service_started
 
   # DEV/TEST ONLY (profile dev-auth): local OIDC issuer that mints tokens with any
   # role/scope, so smoke runs and e2e tests need no Auth0 credentials. It signs tokens

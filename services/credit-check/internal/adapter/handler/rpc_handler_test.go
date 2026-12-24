@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -181,4 +182,19 @@ func TestBindReportsASubscribeFailure(t *testing.T) {
 	err := newHandler(&fakePublisher{}).Bind(&recordingConsumer{err: errors.New("bind refused")})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cmd.credit.check.assess")
+}
+
+// The correlation ids of the command reach the decision log line, whoever asked.
+func TestHandleCreditCheckLogsTheCommandsCorrelationIDs(t *testing.T) {
+	var buf bytes.Buffer
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil), slog.New(slog.NewJSONHandler(&buf, nil)))
+	pub := &fakePublisher{}
+	h := handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
+
+	payload := `{"customerId":"c-1","cartId":"cart-7","orderId":"order-5"}`
+	require.NoError(t, h.HandleCreditCheck(rpcCtx(), []byte(payload)))
+
+	assert.Contains(t, buf.String(), `"cartId":"cart-7"`)
+	assert.Contains(t, buf.String(), `"orderId":"order-5"`)
+	assert.Equal(t, "approved", reply(t, pub)["decision"])
 }

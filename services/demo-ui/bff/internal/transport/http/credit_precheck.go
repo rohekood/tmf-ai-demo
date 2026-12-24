@@ -1,0 +1,226 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// The credit pre-check of the checkout (gap-025-credit-check-checkout-precheck; the decision is in
+// services/credit-check/docs/ARCHITECTURE.md s.5): before cmd.order.checkout.submit is published
+// the BFF reads the facts, asks Credit Check over RPC and lets only an approved checkout through.
+// It is not a saga step: the saga contract (docs/design/04_order_capture_saga.md) is unchanged.
+const (
+	salesExchange        = "ex.domain.sales" // Credit Check's exchange (q.credit.rpc)
+	cmdCreditCheckAssess = "cmd.credit.check.assess"
+
+	// creditRPCTimeout bounds the wait for Credit Check. A missing answer is a refusal (fail
+	// closed): an unscored order must not reach the saga, and a checkout the customer can retry is
+	// cheaper than one that commits them without a credit decision.
+	creditRPCTimeout = 10 * time.Second
+
+	// creditCurrency is the one currency Credit Check's thresholds are written in. The BFF does not
+	// convert: a cart in another currency is refused rather than scored on a wrong scale.
+	creditCurrency = "EUR"
+
+	// Customer characteristics (customer-management has no credit-history fields beyond the risk
+	// score) that carry the facts Credit Check scores. Absent means no record, i.e. zero.
+	charDefaults = "creditDefaultsLast24Months"
+	charArrears  = "creditArrearsAmount"
+
+	decisionApproved = "approved"
+	decisionDeclined = "declined"
+	decisionReferred = "referred"
+)
+
+// creditCheckRequest is cmd.credit.check.assess (services/credit-check/docs/ARCHITECTURE.md s.2).
+// CartID and OrderID only correlate the decision log line with the checkout (ANALYSIS_BROADBAND
+// s.6.1); OrderID is the saga id, the only identifier the order-to-be has before the saga runs.
+type creditCheckRequest struct {
+	CustomerID           string  `json:"customerId"`
+	MonthlyAmount        float64 `json:"monthlyAmount"`
+	Currency             string  `json:"currency"`
+	TenureMonths         int     `json:"tenureMonths"`
+	DefaultsLast24Months int     `json:"defaultsLast24Months"`
+	ArrearsAmount        float64 `json:"arrearsAmount"`
+	CartID               string  `json:"cartId"`
+	OrderID              string  `json:"orderId"`
+}
+
+// creditCheckReply is the answer, or the {"error","code"} envelope when there is no decision.
+type creditCheckReply struct {
+	Decision string   `json:"decision"`
+	Reasons  []string `json:"reasons"`
+}
+
+// creditRejectedBody is the body of a refused checkout. error is the text the UI toast shows.
+type creditRejectedBody struct {
+	Error         string   `json:"error"`
+	CorrelationID string   `json:"correlationId"`
+	Decision      string   `json:"decision"`
+	Reasons       []string `json:"reasons"`
+}
+
+// creditPrecheck asks Credit Check whether the checkout may proceed. It reports true when the
+// checkout is approved; otherwise it has written the response and the caller must stop.
+func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter, headers map[string]any, customerID, cartID, sagaID string) bool {
+	cart, ok := h.readReply(ctx, w, headers, "read cart", cartExchange, queryCartGet, map[string]string{"cartId": cartID})
+	if !ok {
+		return false
+	}
+	var cartFacts struct {
+		Amount   float64 `json:"totalPriceAmount"`
+		Currency string  `json:"totalPriceCurrency"`
+	}
+	if err := json.Unmarshal(cart, &cartFacts); err != nil {
+		writeRPCFailure(w, "read cart", err)
+		return false
+	}
+	if cartFacts.Currency == "" {
+		cartFacts.Currency = creditCurrency // an unpriced cart has no amount to be in a currency
+	}
+	if cartFacts.Currency != creditCurrency {
+		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
+			Error: fmt.Sprintf("Credit check is only available for %s orders, this cart is in %s.", creditCurrency, cartFacts.Currency)})
+		return false
+	}
+
+	customer, ok := h.readReply(ctx, w, headers, "read customer", customerExchange, queryCustomerGet, map[string]string{"id": customerID})
+	if !ok {
+		return false
+	}
+	req, err := h.creditRequest(customer, customerID, cartID, sagaID, cartFacts.Amount)
+	if err != nil {
+		writeRPCFailure(w, "read customer", err)
+		return false
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, creditRPCTimeout)
+	defer cancel()
+	respBytes, err := h.rpcClient.CallRPC(callCtx, salesExchange, cmdCreditCheckAssess, req, headers)
+	if err != nil {
+		writeRPCFailure(w, "check credit", err)
+		return false
+	}
+	// An error envelope means Credit Check gave no decision: refuse, as for a timeout.
+	if writeServiceReply(w, "check credit", respBytes, http.StatusBadGateway) {
+		return false
+	}
+	var reply creditCheckReply
+	if err := json.Unmarshal(respBytes, &reply); err != nil {
+		writeBadGateway(w, "check credit", fmt.Errorf("unreadable credit check reply: %w", err))
+		return false
+	}
+
+	switch reply.Decision {
+	case decisionApproved:
+		return true
+	case decisionDeclined:
+		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
+			Error: "Credit check declined" + reasonSuffix(reply.Reasons) + ".", Decision: decisionDeclined, Reasons: reply.Reasons})
+	case decisionReferred:
+		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
+			Error: "Your order is under review and cannot be placed yet" + reasonSuffix(reply.Reasons) + ".", Decision: decisionReferred, Reasons: reply.Reasons})
+	default:
+		writeBadGateway(w, "check credit", fmt.Errorf("unknown credit decision %q", reply.Decision))
+	}
+	return false
+}
+
+// readReply makes an RPC whose reply must be a document: a transport error is a failure and an
+// {"error"} envelope is passed through with the status its code maps to (404 without one).
+func (h *OrderHandler) readReply(ctx context.Context, w http.ResponseWriter, headers map[string]any, op, exchange, key string, payload any) ([]byte, bool) {
+	callCtx, cancel := context.WithTimeout(ctx, cartRPCTimeout)
+	defer cancel()
+	resp, err := h.rpcClient.CallRPC(callCtx, exchange, key, payload, headers)
+	if err != nil {
+		writeRPCFailure(w, op, err)
+		return nil, false
+	}
+	if writeServiceReply(w, op, resp, http.StatusNotFound) {
+		return nil, false
+	}
+	return resp, true
+}
+
+// creditRequest assembles the facts Credit Check scores from the customer reply: the tenure from
+// the customer's start date (the creation time when it is unset), defaults and arrears from the
+// characteristics named charDefaults and charArrears.
+func (h *OrderHandler) creditRequest(customer []byte, customerID, cartID, sagaID string, amount float64) (creditCheckRequest, error) {
+	var c struct {
+		ValidForStart   time.Time `json:"validForStart"`
+		CreatedAt       time.Time `json:"createdAt"`
+		Characteristics []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"characteristics"`
+	}
+	if err := json.Unmarshal(customer, &c); err != nil {
+		return creditCheckRequest{}, err
+	}
+	start := c.ValidForStart
+	if start.IsZero() {
+		start = c.CreatedAt
+	}
+	req := creditCheckRequest{
+		CustomerID: customerID, MonthlyAmount: amount, Currency: creditCurrency,
+		TenureMonths: tenureMonths(start, h.now()), CartID: cartID, OrderID: sagaID,
+	}
+	for _, ch := range c.Characteristics {
+		var err error
+		switch ch.Name {
+		case charDefaults:
+			req.DefaultsLast24Months, err = strconv.Atoi(strings.TrimSpace(ch.Value))
+		case charArrears:
+			req.ArrearsAmount, err = strconv.ParseFloat(strings.TrimSpace(ch.Value), 64)
+		}
+		if err != nil {
+			return creditCheckRequest{}, fmt.Errorf("customer characteristic %s: %w", ch.Name, err)
+		}
+	}
+	return req, nil
+}
+
+// tenureMonths is the number of whole months from start to now; an unset or future start is 0.
+func tenureMonths(start, now time.Time) int {
+	if start.IsZero() || !start.Before(now) {
+		return 0
+	}
+	months := (now.Year()-start.Year())*12 + int(now.Month()-start.Month())
+	if now.Before(start.AddDate(0, months, 0)) {
+		months--
+	}
+	return months
+}
+
+func reasonSuffix(reasons []string) string {
+	if len(reasons) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(reasons, ", ") + ")"
+}
+
+// writeCreditRefusal answers a checkout that was refused on credit grounds. The body keeps the
+// {error, correlationId} shape the UI toast reads, plus the decision and the reason codes.
+func writeCreditRefusal(w http.ResponseWriter, status int, body creditRejectedBody) {
+	body.CorrelationID = uuid.New().String()
+	if body.Reasons == nil {
+		body.Reasons = []string{}
+	}
+	writeJSON(w, status, body)
+}
+
+// writeBadGateway answers a reply from Credit Check that cannot be acted on; the detail is logged,
+// never sent.
+func writeBadGateway(w http.ResponseWriter, op string, err error) {
+	id := uuid.New().String()
+	slog.Error("credit check reply unusable", "operation", op, "correlation_id", id, "error", err)
+	writeJSON(w, http.StatusBadGateway, rpcFailureBody{Error: "Failed to " + op + ". Reference: " + id, CorrelationID: id})
+}
