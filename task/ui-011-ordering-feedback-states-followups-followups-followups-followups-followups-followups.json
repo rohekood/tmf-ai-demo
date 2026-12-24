@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #562 (https://github.com/rohekood/tmf-ai-demo/pull/562) for task ui-011-ordering-feedback-states-followups-followups-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/smoke/",
   "depends_on": [
@@ -10,7 +10,22 @@
   "checklist": [
     {
       "step": "Consider moving focus to, or aria-describing the Sign in button with, the inline sign-in failure message, and check it with a real screen reader (not possible in the headless container so far).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T03:58:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Link the inline sign-in failure to the Sign in button with aria-describedby (set only while the failure shows), keeping the failure element as role=alert; do not move focus.",
+      "rationale": "The Sign in button keeps focus after the click, so aria-describedby gives a screen reader the failure as the button's description when it is next read, while the existing role=alert live region announces it on insertion. Moving focus to a non-interactive message was rejected: it would pull focus off the control the user must press again and force a re-navigation. Covered by ErrorState.test.tsx (aria-describedby id match, accessible description, button keeps focus, role=alert, attribute cleared on retry) and by the alert-danger-sign-in-failure smoke scenario."
+    },
+    {
+      "timestamp": "2026-12-24T03:58:10Z",
+      "recorded_by": "task-worker",
+      "decision": "The manual check with a real screen reader (NVDA/VoiceOver/JAWS) was NOT done; recorded as a follow-up note for a human.",
+      "rationale": "No screen reader is available in the headless container. Automated checks only verify the DOM semantics (aria-describedby, role=alert, accessible description via Testing Library/dom-accessibility-api); actual announcement behaviour is unverified."
     }
   ]
 }
