@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-24T17:17:36Z",
@@ -31,5 +31,23 @@
     "pr_number": 659,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/659",
     "pushed_at": "2026-12-24T17:17:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T17:18:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/659",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "nginx memory base depends on node size: the demo-ui image runs stock nginx:stable with `worker_processes auto`, which counts host CPUs, not the pod (the chart sets no CPU limit, request 10m). Measured here with 24 workers; a 64-96 CPU node would add roughly 30-60 MiB base, eating the 2x headroom this PR claims. Pin the worker count in the image (e.g. in services/demo-ui/ui/Dockerfile: `RUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf`, main-context directive so it cannot go in the conf.d template; verify the line exists in the base image), then re-run the nginx stages (100/1000/2000 sockets) with the pinned image, update the table and Reading text in docs/KUBERNETES.md and the values.yaml comment, and re-confirm the 256Mi (or lower) limit against the pinned numbers. The decision rationale 'pinning is out of scope' should be replaced by the new decision.",
+        "file": "services/demo-ui/ui/Dockerfile",
+        "line": 37
+      },
+      {
+        "summary": "Doc claim of a 4000-socket OOM-kill at 128Mi is not backed by any saved log in .smoke (stats/loadgen logs cover only up to 3000). Re-run or record the evidence (e.g. dmesg/inspect OOMKilled output) when re-measuring.",
+        "file": "docs/KUBERNETES.md",
+        "line": 148
+      }
+    ],
+    "notes": "Method, load profile (staged 10..3000 sockets via nginx, 200 ev/s, 30 HTTP workers, per-user dev tokens) and the numbers match the logs (analyze.py reproduces the docs table and ratios 2.4x/2.9x/3.5x/1.8x). helm lint and template pass for demo-ui and tmf-platform; requests 32Mi vs limit 256Mi is Burstable QoS, fine; HPA memory target is a percent of the 32Mi request and is off by default (null); PDB/netpol unaffected. No Go code changed, so coverage not applicable. Blocking issue is only the unpinned worker_processes."
   }
 }
