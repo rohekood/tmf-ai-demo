@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
-	"tmf/services/agreement/internal/adapter/health"
 
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"

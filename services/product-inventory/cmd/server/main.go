@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-inventory/internal/adapter/handler"
-	"tmf/services/product-inventory/internal/adapter/health"
 	"tmf/services/product-inventory/internal/adapter/repository"
 	"tmf/services/product-inventory/internal/usecase"
 
@@ -139,7 +139,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// broker connection).
 	root := http.NewServeMux()
 	root.Handle("/tmf-api/", handler.NewRestHandler(uc).Handler())
-	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).Handler())
+	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	probes, err := listenProbes(":"+port, root)
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)

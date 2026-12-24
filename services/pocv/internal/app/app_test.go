@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
-	"tmf/services/pocv/internal/adapter/health"
 	"tmf/services/pocv/internal/adapter/worker"
 	"tmf/services/pocv/internal/app"
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"

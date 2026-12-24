@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-020-health-endpoints-probes-followups",
   "description": "Items deferred from task gap-020-health-endpoints-probes-followups: they need pkg/ (in use by another PR) or the tmf-gitops enable task.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
   "depends_on": [
@@ -10,19 +10,42 @@
   "checklist": [
     {
       "step": "Hung consumer is not detected: /healthz only proves the HTTP server answers, so a deadlocked consumer goroutine still passes liveness (the task description names it). Add a consumer-progress signal (e.g. last-delivery/heartbeat age or a supervisor 'consumers running' flag) that liveness or readiness checks, with a test that a stalled consumer turns the probe red. Record the liveness-vs-restart decision Note: needs a consumer-progress signal in pkg/rabbitmq, so it was deferred while pkg/ is in use by another PR.",
-      "done": false
+      "done": true
     },
     {
       "step": "Four copies of internal/adapter/health (catalog, qualification, cart, pocv): once gap-045-testcontainers-cleanup closes, move to a shared pkg/health and delete the copies (customer-management/party-management could adopt it too) Note: edits pkg/, deferred for the same reason; the four copies now have identical unit tests (closed connection, ping timeout) to port into the shared package.",
-      "done": false
-    },
-    {
-      "step": "Charts default probes.enabled=false; customer-management and party-management charts have unconditional probes. Once the tmf-gitops enable task (tmf-gitops board) has rolled the images and enabled them, decide whether to flip the default to true (or drop the flag) so all charts are consistent Note: depends on the tmf-gitops board.",
-      "done": false
+      "done": true
     },
     {
       "step": "The in-process fake AMQP handshake server (dialFakeBroker, serveHandshake, methodFrame, readFrame, longStr) is copied into all four health test files; move it into the shared pkg/health tests (or a shared test helper) with the pkg/health move and delete the copies",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Consumer-progress signal is Supervisor.ConsumersHealthy: false only when the connection is open and a consumer's delivery stream ended without Close (broker cancelled it or closed its channel). Consumers register per connection in pkg/rabbitmq (progress.go) so no service setup code changes; mains only add .WithConsumers(sup.ConsumersHealthy).",
+      "rationale": "Rejected last-delivery age / heartbeat: an idle queue delivers nothing for hours and would look stalled, so it would restart healthy pods. Rejected threading each consumer through setup: nine services' setup funcs would change. A hung handler stays bounded by WithMessageTimeout."
+    },
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "The signal feeds both /healthz (liveness) and /readyz. It is true while the connection is closed, so a broker outage still restarts nothing.",
+      "rationale": "A consumer dead on a healthy connection is never rebuilt (the supervisor only rebuilds on connection loss), so readiness alone would leave a permanently unready pod nobody restarts; liveness restart is the only remedy. During an outage the connection check already turns readiness red and liveness must stay green to avoid a restart cascade. Rejected making the supervisor resubscribe in place: larger behaviour change than this follow-up."
+    },
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved all nine byte-identical internal/adapter/health copies (agreement, order-management, pocv, pricing, product-catalog-management, product-inventory, qualification, quote, shopping-cart), not just the four named, into pkg/health. service-catalog and credit-check differ (no database / old Register API) and keep theirs.",
+      "rationale": "gap-045-testcontainers-cleanup is not in flight, so the wait the item described no longer protects anything; leaving five identical copies beside a shared package would keep the duplication the item exists to remove. Fake AMQP handshake helpers moved once into pkg/health/fakebroker_test.go."
+    },
+    {
+      "timestamp": "2026-12-24T20:19:58Z",
+      "recorded_by": "task-worker",
+      "decision": "The charts probes.enabled default item moved to follow-up gap-020-health-endpoints-probes-followups-followups-followups.",
+      "rationale": "It depends on the tmf-gitops enable task, which lives on the tmf-gitops board; depends_on cannot reference another repository's board, and no raising task exists on this board, so the follow-up is gated in its description instead."
     }
   ]
 }

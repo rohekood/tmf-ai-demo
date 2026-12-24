@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -158,6 +159,9 @@ type rabbitConsumer struct {
 
 	done      chan struct{}
 	closeOnce sync.Once
+	// stopped is set when the delivery stream ended without Close: the broker cancelled the
+	// consumer or closed its channel while the connection stayed up. Nothing resubscribes it.
+	stopped atomic.Bool
 
 	mu       sync.RWMutex
 	handlers []subscription
@@ -237,6 +241,7 @@ func newConsumer(conn *amqp.Connection, exchangeName, queueName string, ownsConn
 		return nil, fmt.Errorf("failed to declare queue: %w", err)
 	}
 	c.queueName = q.Name
+	trackConsumer(c)
 	return c, nil
 }
 
@@ -330,6 +335,7 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 
 			c.process(d, handler, topic)
 		}
+		c.streamEnded()
 	}()
 
 	<-ready
@@ -446,7 +452,19 @@ func topicPartsMatch(bindingParts, routingParts []string) bool {
 	return len(routingParts) == 0
 }
 
+// streamEnded runs when the delivery stream closes. Unless Close ended it, the consumer is dead
+// on a healthy connection and the health signal (Supervisor.ConsumersHealthy) turns red.
+func (c *rabbitConsumer) streamEnded() {
+	select {
+	case <-c.done:
+	default:
+		c.stopped.Store(true)
+		slog.Error("Consumer delivery stream ended unexpectedly, no longer consuming", "queue", c.queueName)
+	}
+}
+
 func (c *rabbitConsumer) Close() error {
+	untrackConsumer(c)
 	c.closeOnce.Do(func() { close(c.done) })
 	err := c.channel.Close()
 	if c.ownsConn {

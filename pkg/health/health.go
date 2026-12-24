@@ -1,11 +1,18 @@
 // Package health serves the Kubernetes probe endpoints of a service that has no other HTTP
 // surface.
 //
-//	GET /healthz  liveness: 200 while the process answers HTTP. It checks no dependency, so a
-//	              database or broker outage never makes the orchestrator restart every pod.
-//	GET /readyz   readiness: 200 only while the database answers a ping and the broker
-//	              connection is open, 503 otherwise, with a JSON body naming each check.
+//	GET /healthz  liveness: 200 while the process answers HTTP and, when WithConsumers is set,
+//	              its broker consumers are still consuming. It checks no dependency, so a
+//	              database or broker outage never makes the orchestrator restart every pod; a
+//	              consumer that died on a healthy connection never recovers on its own, so that
+//	              (and only that) is restarted.
+//	GET /readyz   readiness: 200 only while the database answers a ping, the broker
+//	              connection is open and the consumers are consuming, 503 otherwise, with a
+//	              JSON body naming each check.
 //	GET /health   the same as /readyz (the path customer-management and party-management use).
+//
+// The consumer check never measures delivery age: an idle queue delivers nothing for hours and
+// is healthy. It reads the supervisor's signal that a consume loop ended unexpectedly.
 //
 // The broker check reads the state the connection supervisor already tracks (the current
 // connection, closed while it reconnects); no probe dials a connection of its own.
@@ -36,6 +43,8 @@ type Checker struct {
 	conn func() *amqp.Connection
 	// timeout bounds the database ping; New sets pingTimeout, tests shorten it.
 	timeout time.Duration
+	// consumers reports whether every broker consumer is still consuming; nil skips the check.
+	consumers func() bool
 }
 
 // New returns a Checker. ping checks the database; conn returns the current broker connection,
@@ -44,16 +53,31 @@ func New(ping func(ctx context.Context) error, conn func() *amqp.Connection) *Ch
 	return &Checker{ping: ping, conn: conn, timeout: pingTimeout}
 }
 
+// WithConsumers adds the consumer-progress check (rabbitmq.Supervisor.ConsumersHealthy): a
+// consumer that stopped on an open connection turns both liveness and readiness red.
+func (c *Checker) WithConsumers(healthy func() bool) *Checker {
+	c.consumers = healthy
+	return c
+}
+
 // Handler serves the three probe paths.
 func (c *Checker) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, http.StatusOK, map[string]any{"status": "UP"})
-	})
+	mux.HandleFunc("GET /healthz", c.live)
 	mux.HandleFunc("GET /readyz", c.ready)
 	mux.HandleFunc("GET /health", c.ready)
 	return mux
 }
+
+func (c *Checker) live(w http.ResponseWriter, _ *http.Request) {
+	if !c.consumersRunning() {
+		write(w, http.StatusServiceUnavailable, map[string]any{"status": "DOWN", "details": map[string]string{"consumers": "stopped"}})
+		return
+	}
+	write(w, http.StatusOK, map[string]any{"status": "UP"})
+}
+
+func (c *Checker) consumersRunning() bool { return c.consumers == nil || c.consumers() }
 
 func (c *Checker) ready(w http.ResponseWriter, r *http.Request) {
 	status, code := "UP", http.StatusOK
@@ -68,6 +92,13 @@ func (c *Checker) ready(w http.ResponseWriter, r *http.Request) {
 	if conn := c.conn(); conn == nil || conn.IsClosed() {
 		status, code = "DOWN", http.StatusServiceUnavailable
 		details["rabbitmq"] = "disconnected"
+	}
+	if c.consumers != nil {
+		details["consumers"] = "running"
+		if !c.consumers() {
+			status, code = "DOWN", http.StatusServiceUnavailable
+			details["consumers"] = "stopped"
+		}
 	}
 	write(w, code, map[string]any{"status": status, "details": details})
 }
