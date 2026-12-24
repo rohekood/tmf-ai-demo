@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "Until exclusive mode is on, the shared q.bff.events in gitops is bound only to catalog_events (evt.#): scripts/check-rabbitmq-gitops-sync.sh (reverse pass) reports the missing bindings ex.domain.market (evt.qual.#) and ex.domain.order (evt.order.saga.#) -> q.bff.events that definitions.json has. Add both Bindings in clusters/dev/release/rabbitmq/bff/bindings.yaml, or remove q.bff.events in the exclusive-mode change, so the reverse pass no longer reports them",
+      "done": false
+    },
+    {
       "step": "PRECONDITION, do first: plan the orphan queue. Exclusive mode leaves the gitops-declared durable q.bff.events (clusters/dev/release/rabbitmq/bff, no x-max-length/x-message-ttl, bound to catalog_events evt.#) without a consumer, so it grows without bound. The change that sets exclusive must, in the same commit, remove that Queue and its Binding (and the stale ANALYSIS.md notes), or give the queue x-max-length / x-message-ttl",
       "done": false
     },

@@ -1,0 +1,36 @@
+{
+  "title": "Wire check-rabbitmq-gitops-sync.sh into harness checks or CI",
+  "description": "Moved from go-format-lint-baseline-followups-followups-followups. scripts/check-rabbitmq-gitops-sync.sh and its fixture test scripts/check-rabbitmq-gitops-sync.test.sh (both directions: gitops objects missing from definitions.json, and definitions.json objects missing from gitops for deployed services) are run by hand. NEEDS A HUMAN MERGE: wiring touches .claude/harness.json and/or .github/workflows/, which are humanMergePaths. The fixture test needs no tmf-gitops checkout and can be wired as soon as the question below is irrelevant to it; the real check needs a tmf-gitops checkout.",
+  "status": "open",
+  "milestone": "M0",
+  "area": ".claude/harness.json, .github/workflows/",
+  "depends_on": [
+    "go-format-lint-baseline-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add scripts/check-rabbitmq-gitops-sync.test.sh to the CI job and harness checks (needs python3 with PyYAML; no tmf-gitops checkout)",
+      "done": false
+    },
+    {
+      "step": "After the owner answers the question, run the real check (scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>) in the chosen way",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:08:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of go-format-lint-baseline-followups-followups-followups as its own human-merge task.",
+      "rationale": "Keeps the script change in an auto-mergeable PR; .claude/ and .github/workflows/ are humanMergePaths."
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T18:08:02Z",
+      "raised_by": "task-worker",
+      "question": "How should the real drift check get a tmf-gitops checkout? Options: (A) a read-only deploy key (or fine-grained read-only token) stored as an Actions secret, used by actions/checkout of tmf-gitops in a CI job on PRs touching scripts/rabbitmq/ or the script; (B) a scheduled (nightly/weekly) workflow doing the same checkout, opening an issue on drift, so PRs are not blocked by changes made in the other repository; (C) local-only: keep the script manual and wire only the fixture test into CI/checks. Recommendation: C for the fixture test now plus B for the real check, because gitops is edited independently and known differences (gap-006 DLQ items) are tracked on tasks, so a blocking PR check would fail every PR until those land; a scheduled job reports drift without blocking, and needs only one read-only secret.",
+      "context": "tmf-gitops is a separate private repository; CI of this repository has no access to it today. The script currently reports 13 forward and 39 reverse differences against tmf-gitops main, all tracked on tasks, so a blocking check cannot be enabled before those merge. Record the answer (answer, answered_at) and a decisions entry."
+    }
+  ]
+}
