@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CartPage from './CartPage';
@@ -220,5 +220,71 @@ describe('CartPage', () => {
             await renderAndRemove({ response: { status: 504 } });
             expect(screen.getByText('Could not remove the item because of a server problem. Please try again in a moment.')).toBeInTheDocument();
         });
+    });
+
+    const taxedCart = {
+        id: 'c1',
+        status: 'Active',
+        items: [{ id: 'i1', name: 'Fiber Plan', quantity: 1, price: 79.9, currency: 'EUR' }],
+        totalPrice: 95.88,
+        netAmount: 79.9,
+        taxAmount: 15.98,
+        taxRate: 0.2,
+        currency: 'EUR',
+    };
+    const renderCart = (data: unknown) => {
+        vi.mocked(api.useCart).mockReturnValue({ data, isLoading: false } as unknown as ReturnType<typeof api.useCart>);
+        render(
+            <MemoryRouter>
+                <NotificationProvider><CartPage /></NotificationProvider>
+            </MemoryRouter>
+        );
+    };
+
+    it('shows net, tax and the gross total, which is the amount checkout pays', () => {
+        renderCart(taxedCart);
+        expect(screen.getByTestId('cart-net')).toHaveTextContent('€79.90');
+        expect(screen.getByTestId('cart-tax')).toHaveTextContent('€15.98');
+        expect(screen.getByText('Tax (20%)')).toBeInTheDocument();
+        expect(screen.getByText('€95.88')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeEnabled();
+    });
+
+    it('hides the tax lines when the cart has no tax (inline pricing)', () => {
+        renderCart({ ...taxedCart, netAmount: 79.9, taxAmount: 0, taxRate: 0, totalPrice: 79.9 });
+        expect(screen.queryByTestId('cart-tax')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('cart-net')).not.toBeInTheDocument();
+        expect(screen.getAllByText('€79.90')).toHaveLength(2);
+    });
+
+    it('shows a pricing state and disables checkout while the cart is Pricing', () => {
+        renderCart({ ...taxedCart, status: 'Pricing', totalPrice: 0, netAmount: 0, taxAmount: 0, items: [{ ...taxedCart.items[0], price: 0 }] });
+        expect(screen.getByRole('status')).toHaveTextContent('Pricing your cart');
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeDisabled();
+        expect(screen.queryByText('Total')).not.toBeInTheDocument();
+        expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
+    });
+
+    it('explains the disabled Proceed to Checkout button through aria-describedby while Pricing', () => {
+        renderCart({ ...taxedCart, status: 'Pricing', totalPrice: 0, items: [{ ...taxedCart.items[0], price: 0 }] });
+        const button = screen.getByRole('button', { name: /Proceed to Checkout/i });
+        expect(button).toHaveAccessibleDescription(/Pricing your cart/);
+    });
+
+    it('does not describe the button once the cart is priced', () => {
+        renderCart(taxedCart);
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('shows the timeout message and a Retry that polls again when Pricing takes too long', () => {
+        const retryPricing = vi.fn();
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { ...taxedCart, status: 'Pricing', totalPrice: 0 }, isLoading: false, pricingTimedOut: true, retryPricing,
+        } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
+        expect(screen.getByRole('status')).toHaveTextContent('taking longer than expected');
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(retryPricing).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeDisabled();
     });
 });

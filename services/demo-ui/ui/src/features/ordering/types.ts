@@ -70,12 +70,46 @@ export interface CartItem {
     name?: string; // Optional if BFF resolves it
 }
 
+/** Cart status as the shopping-cart service reports it: Pricing while Pricing has not answered. */
+export type CartStatus = 'Active' | 'Pricing' | 'Closed';
+
+/**
+ * The cart as the screens use it (built by normalizeCart from the shopping-cart reply that the BFF
+ * passes through: services/shopping-cart/internal/core/domain/cart.go).
+ * `totalPrice` is the GROSS total (the reply's totalPriceAmount): the amount POCV authorises at
+ * checkout. `netAmount`, `taxAmount` and `taxRate` (a fraction: 0.2 is 20%) explain it and are
+ * absent when the reply carries none.
+ */
 export interface Cart {
     id: string;
-    state: string;
+    status: CartStatus | string;
     items: CartItem[];
     totalPrice: number;
     currency: string;
+    netAmount?: number;
+    taxAmount?: number;
+    taxRate?: number;
+}
+
+/**
+ * The cart service's reply (services/shopping-cart/internal/core/domain/cart.go). The cart's own
+ * totalPrice is never set by the service (always 0), so it is not read: totalPriceAmount is the total.
+ */
+export interface CartWire {
+    id: string;
+    status?: string;
+    totalPriceAmount?: number;
+    totalNetAmount?: number;
+    totalTaxAmount?: number;
+    taxRate?: number;
+    totalPriceCurrency?: string;
+    items?: Array<{
+        id: string;
+        offeringId: string;
+        quantity: number;
+        name?: string;
+        price?: { amount?: number; currency?: string };
+    }>;
 }
 
 export interface CheckoutRequest {

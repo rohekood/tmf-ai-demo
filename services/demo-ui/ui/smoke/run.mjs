@@ -79,6 +79,18 @@ const pickerCategories = [...categoryTree, { id: 'cg-4', name: LONG_CATEGORY, li
 const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep: 'PAYMENT' };
 
 // path (no query) -> JSON body
+const cartItems = (unit1, unit2) => [
+    { id: 'ci-1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, price: { amount: unit1, currency: 'EUR' } },
+    { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: { amount: unit2, currency: 'EUR' } },
+];
+const cartReply = (id, status, totals) => ({
+    id, status, totalPriceCurrency: 'EUR', ...totals,
+    items: status === 'Pricing' ? cartItems(0, 0) : cartItems(49.95, 29.95),
+});
+const pricingTotals = { totalPriceAmount: 0, totalNetAmount: 0, totalTaxAmount: 0, taxRate: 0 };
+const pricedTotals = { totalPriceAmount: 95.88, totalNetAmount: 79.9, totalTaxAmount: 15.98, taxRate: 0.2 };
+// Inline pricing (the live default): no tax, net equals the total.
+const noTaxTotals = { totalPriceAmount: 79.9, totalNetAmount: 79.9, totalTaxAmount: 0, taxRate: 0 };
 const apiRoutes = {
     '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
     '/api/parties': [party, org],
@@ -98,13 +110,8 @@ const apiRoutes = {
         productOfferingPrice: [{ id: 'pr-1', priceType: 'recurring', price: { unit: 'EUR', value: 49.95 }, unitOfMeasure: 'month' }],
         categories: [],
     },
-    '/api/cart/cart-1': {
-        id: 'cart-1', state: 'ACTIVE', totalPrice: 79.9, currency: 'EUR',
-        items: [
-            { id: 'ci-1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, price: 49.95, currency: 'EUR' },
-            { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: 29.95, currency: 'EUR' },
-        ],
-    },
+    // The cart service's reply shape: totalPriceAmount is the GROSS (net + tax) and what checkout pays.
+    '/api/cart/cart-1': cartReply('cart-1', 'Active', { totalPriceAmount: 95.88, totalNetAmount: 79.9, totalTaxAmount: 15.98, taxRate: 0.2 }),
     '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
 
@@ -343,7 +350,7 @@ const plainSpaces = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
 // Cart page: line prices and the total are formatted money (`€49.95`), not `49.95 EUR`.
 async function checkCart(page, problems, requests, shot) {
     const text = plainSpaces((await page.locator('main').textContent()) ?? '');
-    for (const want of ['€49.95', '€29.95', '€79.90']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
+    for (const want of ['€49.95', '€29.95', '€79.90', '€15.98', '€95.88', 'Tax (20%)']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
     if (/\bEUR\b/.test(text)) problems.push('cart still shows a raw currency code');
     const vp = page.viewportSize();
     if (vp.width <= 640) {
@@ -461,7 +468,7 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
         if (kind === 'mixed' ? !plainSpaces(blocks[1] ?? '').includes('Side Rd 2, 50050 Tartu') : blocks.some((b) => b.includes('Static IP'))) problems.push(kind === 'mixed' ? 'mixed cart lacks the second address' : 'the add-on without qualification data is labelled');
     } else if (/Service address|Tallinn|Tartu/.test(summary)) problems.push('an address is shown although no usable qualification data exists');
     if (await group.getAttribute('aria-describedby') !== (await note.getAttribute('id'))) problems.push('payment group is not described by the demo notice');
-    for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
+    for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90', '€15.98', '€95.88']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
     const seen = await checkInputFocus(page, problems, shot, name);
     if (![...seen.values()].some((m) => m.type === 'radio')) problems.push('no payment radio received keyboard focus');
@@ -938,6 +945,65 @@ const scenarios = [
             await checkDetailOutline(page, problems, ['Overview', 'Pricing', 'Categories', 'Attachments']);
             const text = plainSpaces((await page.locator('main').textContent()) ?? '');
             if (/1 (Items|Prices)/.test(text)) problems.push('a count badge still reads "1 Items" or "1 Prices"');
+        },
+    },
+    {
+        // Inline pricing: tax 0, so no net or tax lines; the total is the plain sum.
+        name: 'cart-no-tax', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-nt' },
+        routes: { '/api/cart/cart-nt': cartReply('cart-nt', 'Active', noTaxTotals) },
+        async check(page, problems, requests, shot) {
+            const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+            if (!text.includes('€79.90')) problems.push('no-tax cart lacks the €79.90 total');
+            if (/Tax|Net\b/.test(text)) problems.push('no-tax cart still shows a net or tax line');
+            if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isEnabled())) problems.push('checkout is disabled for a priced cart');
+            await shot('cart-no-tax-check');
+        },
+    },
+    {
+        // Pricing has not answered: a pricing notice replaces the amounts, checkout is disabled, and the poll
+        // (evt.cart.session.priced does not reach the browser) clears it once the cart is priced.
+        name: 'cart-pricing', path: '/order/cart', expect: 'Pricing your cart', storage: { cartId: 'cart-p' },
+        sequence: { '/api/cart/cart-p': [cartReply('cart-p', 'Pricing', pricingTotals), cartReply('cart-p', 'Pricing', pricingTotals), cartReply('cart-p', 'Active', pricedTotals)] },
+        async check(page, problems, requests, shot) {
+            if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isDisabled())) problems.push('checkout is enabled while the cart is Pricing');
+            if ((await page.getByRole('button', { name: 'Proceed to Checkout' }).getAttribute('aria-describedby')) !== 'cart-pricing-notice') problems.push('Proceed to Checkout is not linked to the pricing notice');
+            if (await page.getByText('Total', { exact: true }).count()) problems.push('a total is shown while the cart is Pricing');
+            if ((await page.locator('main').textContent() ?? '').includes('€0.00')) problems.push('a zero amount is shown while the cart is Pricing');
+            await shot('cart-pricing-wait');
+            await page.getByText('€95.88').waitFor({ timeout: 15_000 });
+            if (await page.getByText('Pricing your cart').count()) problems.push('the pricing notice did not clear once priced');
+            if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isEnabled())) problems.push('checkout stays disabled after pricing');
+            const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+            for (const want of ['€79.90', '€15.98', 'Tax (20%)']) if (!text.includes(want)) problems.push(`priced cart lacks ${want}`);
+            await shot('cart-priced-after-pricing');
+        },
+    },
+    {
+        // Pricing never answers: the poll gives up after CART_PRICING_TIMEOUT_MS (30s), the notice says it is
+        // taking longer than expected and offers Retry, which polls again. Real time: the smoke waits it out.
+        name: 'cart-pricing-timeout', path: '/order/cart', expect: 'Pricing your cart', storage: { cartId: 'cart-t' },
+        routes: { '/api/cart/cart-t': cartReply('cart-t', 'Pricing', pricingTotals) },
+        async check(page, problems, requests, shot) {
+            await page.getByText('taking longer than expected').waitFor({ timeout: 45_000 });
+            const retry = page.getByRole('button', { name: 'Retry' });
+            if (!(await retry.isVisible())) problems.push('no Retry after the Pricing poll timed out');
+            if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isDisabled())) problems.push('checkout is enabled after the Pricing timeout');
+            const before = requests.filter((r) => r.includes('/api/cart/cart-t')).length;
+            await page.waitForTimeout(3 * 2000 + 500);
+            if (requests.filter((r) => r.includes('/api/cart/cart-t')).length !== before) problems.push('the cart is still polled after the Pricing timeout');
+            await shot('cart-pricing-timeout-state');
+            await retry.click();
+            await page.waitForTimeout(500);
+            if (requests.filter((r) => r.includes('/api/cart/cart-t')).length <= before) problems.push('Retry did not refetch the cart');
+        },
+    },
+    {
+        name: 'checkout-pricing', path: '/order/checkout', expect: 'Pricing your cart', storage: { cartId: 'cart-p' },
+        routes: { '/api/cart/cart-p': cartReply('cart-p', 'Pricing', pricingTotals) },
+        async check(page, problems, requests, shot) {
+            if (!(await page.getByRole('button', { name: 'Place Order' }).isDisabled())) problems.push('Place Order is enabled while the cart is Pricing');
+            if ((await page.getByRole('button', { name: 'Place Order' }).getAttribute('aria-describedby')) !== 'cart-pricing-notice') problems.push('Place Order is not linked to the pricing notice');
+            await shot('checkout-pricing-wait');
         },
     },
     { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
@@ -1675,6 +1741,9 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}, l
         const queue = deleted && route.request().method() === 'GET' ? scenario.afterDelete?.[pathname] : undefined;
         if (queue) return route.fulfill({ json: queue.length > 1 ? queue.shift() : queue[0] });
         // `stall`: the request is held open (never answered), so the page stays in its loading state.
+        // `sequence`: GETs of a path answer from a queue (the last entry repeats): a cart that is Pricing, then priced.
+        const seq = route.request().method() === 'GET' ? scenario.sequence?.[pathname] : undefined;
+        if (seq) return route.fulfill({ json: seq.length > 1 ? seq.shift() : seq[0] });
         if (scenario.stall?.includes(pathname)) return new Promise(() => {});
         // `unauthorized`: the BFF rejects the token with a 401.
         if (scenario.unauthorized?.includes(pathname)) return route.fulfill({ status: 401, json: { error: 'smoke: unauthorized' } });
