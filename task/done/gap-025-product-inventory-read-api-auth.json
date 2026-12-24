@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Identity comes from the verified token email claim via the same MeHandler helpers as /api/me/customer; caller relatedParty.id is ignored (tested with a forged value, no token 401, foreign 404, empty filter 400). Reviewer changed the PRODUCT_INVENTORY_URL default to empty (routes unregistered where Product Inventory is not deployed, instead of 502) and added the env line to compose bff. Service remains unauthenticated by design; docs say so. BFF and product-inventory at 100% coverage, fmt/vet/lint clean. Non-blocking findings in gap-025-product-inventory-read-api-auth-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T18:20:42Z",
+    "verdict": "merge",
+    "notes": "Re-ran BFF and product-inventory tests (100% coverage), vet, golangci-lint (0 issues); validator clean; merge with origin/main is clean. Read full diff: identity from verified email via findPartyByEmail/findCustomerByPartyID, caller relatedParty ignored, service 400 on empty filter and 404 foreign. Reviewer's default change checked: routes-off path tested (404), config test covers unset/empty/trailing slash, compose bff resolves PRODUCT_INVENTORY_URL=http://product-inventory:8080 (container port 8080, same network; empty override resolves to empty), docker compose config valid, BFF chart does not set it (empty is safe; docs and decision say the chart sets it later). Follow-ups task well-formed. No compose smoke needed."
   }
 }
