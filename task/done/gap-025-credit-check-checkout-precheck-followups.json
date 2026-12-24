@@ -99,5 +99,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 re-review. pocv saga_lifecycle.go trims totalPriceCurrency before the empty->EUR default; contract_test.go adds '   '->EUR and ' USD '->USD cases. Full services/pocv suite passes at 100% in every package (incl. postgres/worker with TESTCONTAINERS_HOST_OVERRIDE). shopping-cart, BFF and demo-ui ui tests 100% coverage; gofmt, vet, golangci-lint clean. Quote ParsePricedCart trim moved to gap-025-quote-management-followups-followups (recorded decision, accepted: avoids concurrent edits in services/quote). No visible-surface change this round (smoke covered in rounds 1-2)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:54:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran with -count=1: shopping-cart repository, pocv usecase, BFF transport/http all 100%; demo-ui yarn test coverage 100% (2889/2889 stmts, 2062/2062 branches), yarn build ok, lint clean; board validator clean (478 files). Skimmed full diff. creditRefusal copy matches credit-check domain reason codes (TENURE_12M/24M and EXEMPT_CUSTOMER filtered as in-favour; PRIOR_DEFAULTS, ARREARS, ARREARS_LIMIT_EXCEEDED, HIGH_MONTHLY_COMMITMENT mapped). Viewed checkout-referred.png and checkout-declined.png: notice, copy and reasons correct. Quote trim is tracked on the gap-025-quote-management-followups-followups branch (item present in its worktree). Branch contains origin/main 438b0bb0."
   }
 }
