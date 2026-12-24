@@ -35,7 +35,7 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- app.Run(ctx, cfg) }()
 
-	if !rec.Await(2, 60*time.Second) {
+	if !rec.Await(3, 60*time.Second) {
 		t.Fatalf("consumers recorded: %v", rec.Queues())
 	}
 	cancel()
@@ -43,5 +43,5 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 		t.Fatalf("Run returned %v", err)
 	}
 
-	topologytest.AssertConsumes(t, &rec, "q.pocv.rpc", "q.pocv.saga")
+	topologytest.AssertConsumes(t, &rec, "q.pocv.quote.accepted", "q.pocv.rpc", "q.pocv.saga")
 }

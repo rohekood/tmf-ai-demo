@@ -549,6 +549,9 @@ services:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       # Customers approved without scoring (comma-separated ids); empty = nobody is exempt.
       - CREDIT_EXEMPT_CUSTOMER_IDS=${CREDIT_EXEMPT_CUSTOMER_IDS:-}
+      # Amount thresholds per currency besides EUR (JSON, see services/credit-check/docs/ARCHITECTURE.md
+      # s.4); empty = EUR only, any other currency is refused.
+      - CREDIT_CURRENCY_LIMITS=${CREDIT_CURRENCY_LIMITS:-}
     depends_on:
       rabbitmq:
         condition: service_healthy

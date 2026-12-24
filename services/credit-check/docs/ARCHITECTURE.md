@@ -28,9 +28,8 @@ reply-to or correlation id is dead-lettered (it can never be answered).
 ```
 The service has no customer data of its own: **the caller supplies the facts the rules score**
 (section 5 says where the BFF reads them). `customerId` is required; the
-numbers must not be negative. `currency` is informational: the thresholds below assume one
-currency (EUR), so a multi-currency caller must convert first (the BFF checkout refuses a cart in
-another currency rather than convert). `cartId` and `orderId` are optional and never scored: they
+numbers must not be negative. `currency` selects the amount thresholds the rules use
+(section 4, "Currency policy"); blank means EUR. `cartId` and `orderId` are optional and never scored: they
 correlate the decision log line with the checkout (`docs/ANALYSIS_BROADBAND.md` s.6.1); the BFF
 sends the saga id as `orderId`, the only identifier the order has before the saga runs.
 
@@ -41,7 +40,9 @@ sends the saga id as `orderId`, the only identifier the order has before the sag
 ```
 An invalid request gets the standard envelope instead of a decision, so the caller never waits for
 its RPC timeout: `{"error": "...", "code": "invalid_request"}` (`internal` for anything else; the
-raw error is logged, never sent). `reasons` lists the rules that applied, as stable codes. `ruleSet`
+raw error is logged, never sent). A currency without configured thresholds gets
+`{"error": "unsupported currency: USD", "code": "unsupported_currency"}`: a policy refusal, not a
+malformed request. `reasons` lists the rules that applied, as stable codes. `ruleSet`
 names the rules version so a logged decision can be traced to the rules in force; bump it when a
 weight or threshold changes.
 
@@ -68,6 +69,27 @@ Score = 550 (base) + adjustments:
 * A new customer with a clean record scores 550 and is approved; one default of a long-standing
   customer is referred; two defaults are declined.
 
+### Currency policy (`gap-025-credit-currency-policy`)
+The score weights are currency-free; three **amounts** are money and are therefore per currency
+(`domain.Limits`): the arrears amount from which the large penalty applies (EUR 100), the arrears
+hard limit (EUR 500) and the monthly amount above which the high-commitment penalty applies
+(EUR 250). The owner chose **per-currency thresholds, an explicit policy per market, no
+exchange-rate conversion** (the platform has no rate source): a currency with no thresholds is
+refused (`unsupported_currency`), never scored on another currency's scale.
+
+Configuration, `CREDIT_CURRENCY_LIMITS` (chart value `currencyLimits`), a JSON object keyed by ISO
+4217 code; unset is EUR only, exactly as before, so existing deployments are unchanged:
+```json
+{"GBP": {"arrearsLargeFrom": 85, "arrearsHardLimit": 430, "highCommitmentFrom": 215}}
+```
+EUR always has the defaults above and may be listed to override them. Every limit must be positive
+and `arrearsLargeFrom` under `arrearsHardLimit`; an invalid value stops the service at startup.
+Codes are matched case-insensitively. Boundaries are the same as EUR's in each currency (arrears
+at the limit weigh the large penalty / decline; an amount equal to the commitment limit is not
+high). An exempt customer is not scored, but a currency without thresholds is still refused: the
+market has no credit policy, whoever asks. Changing a limit changes decisions, so bump `RuleSet`
+when the EUR defaults change; configured limits are the operator's policy and are not part of it.
+
 ## 5. How the result reaches checkout (delivered by `gap-025-credit-check-checkout-precheck`)
 **A pre-check, not a saga step.** The BFF's checkout endpoint (`POST /api/orders/checkout`,
 `services/demo-ui/bff/internal/transport/http/credit_precheck.go`) reads the facts, asks Credit
@@ -80,7 +102,8 @@ Check, and only publishes `cmd.order.checkout.submit` when the answer is `approv
 | `referred` | 422, `{"error": "Your order is under review and cannot be placed yet (REASONS).", ...}` (no referral workflow exists yet) |
 | no answer in 10 s | 504, nothing published (**fail closed**) |
 | error envelope, unreadable or unknown answer | 502, nothing published |
-| cart not in EUR | 422 before Credit Check is asked (no conversion; the thresholds are in EUR) |
+| cart in a currency without thresholds | 422, code `CREDIT_CURRENCY_UNSUPPORTED`, "Credit check is not available for orders in USD yet, so this order cannot be placed." (Credit Check answered `unsupported_currency`; nothing published) |
+| cart in another configured currency | scored on that currency's thresholds, like EUR |
 
 Before the pre-check (and whether or not it is on) the checkout refuses a request without
 `customerId` (400) and a cart whose customer is missing or not the requester (422, code
@@ -100,7 +123,7 @@ credit-check chart and its RabbitMQ topology are live (`raise-gitops-credit-chec
 An unparsable value stops the BFF at startup.
 
 The facts: the monthly amount and currency are the cart's total (`query.cart.get`, an unpriced
-cart is 0 EUR); the tenure is the whole months since the customer's `validForStart` (its
+cart is 0 EUR; any other currency is sent as the cart has it); the tenure is the whole months since the customer's `validForStart` (its
 `createdAt` when unset); defaults and arrears are the customer characteristics
 `creditDefaultsLast24Months` and `creditArrearsAmount` of customer-management (`query.customer.get`).
 customer-management's credit profile only holds a risk score, so these two optional

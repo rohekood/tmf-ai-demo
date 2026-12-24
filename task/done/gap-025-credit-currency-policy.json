@@ -1,0 +1,90 @@
+{
+  "title": "Currency policy of the credit check (non-EUR carts)",
+  "description": "Credit Check's thresholds are in EUR and the BFF pre-check refuses a cart in any other currency (creditCurrency in credit_precheck.go) instead of scoring it on a wrong scale. Split from gap-025-credit-check-checkout-precheck-followups: converting versus per-currency thresholds is a business-policy choice.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/credit-check, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-credit-check-checkout-precheck"
+  ],
+  "checklist": [
+    {
+      "step": "The owner's answer to the question is recorded in decisions",
+      "done": true
+    },
+    {
+      "step": "A non-EUR cart is scored according to the chosen policy; failing tests first (boundary at each threshold)",
+      "done": true
+    },
+    {
+      "step": "services/credit-check/docs/ARCHITECTURE.md and the BFF refusal copy updated; coverage stays 100%",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "raised_by": "task-worker",
+      "question": "How is a non-EUR cart scored? Option A: per-currency thresholds in Credit Check configuration (no exchange rate needed, explicit policy per market). Option B: convert the monthly amount to EUR with a rate source (needs a rate provider and a rounding/staleness rule). Option C: keep refusing non-EUR carts (today's behaviour) and document it. Recommendation: A, because the catalog is priced per market and a conversion would need a rate source the platform does not have; C stays acceptable while only EUR is sold.",
+      "context": "Today the refusal is a 422 with 'Credit check is only available for EUR orders'. Only EUR offerings exist in the seed catalog.",
+      "answer": "Owner (2026-12-24): option A. Per-currency thresholds in Credit Check configuration, an explicit policy per market; no exchange-rate conversion. A currency without configured thresholds stays refused.",
+      "answered_at": "2026-12-24T22:09:16Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a split of item 3 of gap-025-credit-check-checkout-precheck-followups.",
+      "rationale": "Currency policy is a business decision; the worker recorded options and a recommendation instead of choosing."
+    },
+    {
+      "timestamp": "2026-12-24T23:08:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner's answer recorded: option A. Per-currency thresholds in Credit Check configuration, an explicit policy per market, no exchange-rate conversion; a currency without configured thresholds stays refused.",
+      "rationale": "Owner answer of 2026-12-24 to the question on this task. Option B (conversion) needs a rate source the platform lacks; option C (keep refusing) was not chosen."
+    },
+    {
+      "timestamp": "2026-12-24T23:08:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Configuration is CREDIT_CURRENCY_LIMITS, a JSON object keyed by currency code with three amounts per currency (arrearsLargeFrom, arrearsHardLimit, highCommitmentFrom); chart value currencyLimits. EUR always has today's values (100/500/250) as default and may be overridden; unset means EUR only.",
+      "rationale": "Only these three rule constants are money; score weights are currency-free. JSON in one env var maps 1:1 to a Helm map and keeps the existing EUR-only deployments unchanged. Rejected: one env var per currency/limit (unbounded names, hard to validate) and a mounted file (the chart has no config-file mechanism for this service). Invalid config stops startup; unknown fields, non-positive limits and large>=hard are rejected."
+    },
+    {
+      "timestamp": "2026-12-24T23:08:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The request already carried currency; no wire change. A blank currency means EUR (callers that predate the policy), codes are case-insensitive, and an unconfigured currency is answered with envelope code unsupported_currency (not invalid_request, not a decision). An exempt customer in an unconfigured currency is still refused.",
+      "rationale": "Backwards compatible for callers that omit currency. A distinct code lets the BFF tell a policy refusal from a malformed request. Checking currency before exemption keeps one rule: no market without a credit policy is waved through. No docs/interfaces/credit-check.json exists; the contract is documented in services/credit-check/docs/ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2026-12-24T23:08:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF no longer refuses non-EUR locally: it sends the cart's currency (blank stays EUR) and maps Credit Check's unsupported_currency to 422 with code CREDIT_CURRENCY_UNSUPPORTED and the copy 'Credit check is not available for orders in XXX yet, so this order cannot be placed.' The UI needed no change: it shows the error text of a non-decision 422.",
+      "rationale": "The BFF must not duplicate the list of supported currencies. The code name matches the one the quote handover (#666) uses inside pocv, so callers share one vocabulary."
+    },
+    {
+      "timestamp": "2026-12-24T23:08:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not touch pocv or the handover task; created follow-up task gap-025-quote-handover-defer-credit-currency to make the handover's EUR check defer to Credit Check once #666 merges.",
+      "rationale": "Owner rule 2026-12-24: never edit another task's checklist, create a follow-up instead."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-currency-policy",
+    "pr_number": 691,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/691",
+    "pushed_at": "2026-12-24T23:12:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T23:13:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/691",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, coverage (100% credit-check and BFF), gofmt/vet/lint/build, helm lint+template, check-modules-standalone pass. Boundary mutants (>= vs > on large/hard arrears, > vs >= on high commitment, large>=hard) all fail a test; two zero-limit validation mutants survived, so the reviewer added two test cases (zero large limit, zero high limit) to credit_test.go. Only the BFF calls Credit Check on main and it now sends the cart currency; blank still maps to EUR. No compose smoke: no UI change, the broker round trip is covered by the testcontainers end-to-end test in credit-check main_test.go. Non-blocking findings in gap-025-credit-currency-policy-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:20:13Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -count=1 -cover in services/credit-check and services/demo-ui/bff (all 100%), gofmt, go vet, golangci-lint (0 issues), helm lint and template (CREDIT_CURRENCY_LIMITS only when currencyLimits is set). Read the full diff; the two reviewer-added zero-limit rows in credit_test.go are valid invalid-input cases. Branch is one commit behind main with no conflicts. The CheckoutPage 422 follow-up item is covered by the existing generic non-decision toast test (saveErrorMessage ignores the status). Fixed the follow-up file: the exempt-customer item is a questions entry for the owner, not a checklist item."
+  }
+}

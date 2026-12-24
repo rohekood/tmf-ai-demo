@@ -19,6 +19,7 @@ import (
 
 type mockSagaRepository struct {
 	getByCartID func(ctx context.Context, cartID string) (*domain.SagaInstance, error)
+	completed   func(ctx context.Context, cartID string) (*domain.SagaInstance, error)
 	createAlias func(ctx context.Context, aliasID, sagaID string) error
 	getByAlias  func(ctx context.Context, aliasID string) (*domain.SagaInstance, error)
 	create      func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
@@ -67,6 +68,13 @@ func (m *mockSagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID st
 func (m *mockSagaRepository) GetByAlias(ctx context.Context, aliasID string) (*domain.SagaInstance, error) {
 	if m.getByAlias != nil {
 		return m.getByAlias(ctx, aliasID)
+	}
+	return nil, nil
+}
+
+func (m *mockSagaRepository) GetCompletedByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error) {
+	if m.completed != nil {
+		return m.completed(ctx, cartID)
 	}
 	return nil, nil
 }
@@ -1446,5 +1454,458 @@ func TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard(t *testing.T) {
 	recs := records()
 	if len(recs) != 1 || recs[0]["level"] != "WARN" || recs[0]["msg"] != "Ignoring reply that does not fit the saga's state" {
 		t.Errorf("records = %v, want one Warn from the handler guard", recs)
+	}
+}
+
+func quoteFixture() domain.AcceptedQuote {
+	return domain.AcceptedQuote{
+		QuoteID: "quote-1", CartID: "cart-1", CartVersion: 2, CustomerID: "u1",
+		Items:  []domain.QuoteItem{{ID: "i1", OfferingID: "o1", Quantity: 2, UnitAmount: 10, Currency: "EUR"}},
+		Totals: domain.QuoteTotals{Net: 20, Tax: 4, Gross: 24, TaxRate: 0.2, Currency: "EUR"},
+	}
+}
+
+func TestStartSagaFromQuote(t *testing.T) {
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "user-7")
+	failCart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
+		t.Error("the live cart must not be fetched for a quote")
+		return nil, nil
+	}}
+
+	approve := &mockCreditClient{decision: domain.CreditApproved}
+
+	t.Run("starts the saga under the quote id from the quote's snapshot", func(t *testing.T) {
+		var saga *domain.SagaInstance
+		var evts []domain.OutboxEvent
+		repo := &mockSagaRepository{create: func(_ context.Context, s *domain.SagaInstance, e []domain.OutboxEvent) error {
+			saga, evts = s, e
+			return nil
+		}}
+		if _, err := NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		if saga.ID != "quote-1" || saga.CartID != "cart-1" || saga.UserID != "user-7" || saga.CurrentStep != domain.StepInventory {
+			t.Errorf("saga = %+v", saga)
+		}
+		var cart map[string]any
+		_ = json.Unmarshal(saga.Payload, &cart)
+		if cart["totalPriceAmount"] != 24.0 || cart["quoteId"] != "quote-1" {
+			t.Errorf("payload = %s", saga.Payload)
+		}
+		reserve := eventFor(t, evts, rabbitmq.CmdInventoryResourceReserve)
+		var cmd map[string]any
+		_ = json.Unmarshal(reserve.Payload, &cmd)
+		if cmd["sagaId"] != "quote-1" || len(cmd["items"].([]any)) != 1 {
+			t.Errorf("reserve command = %s", reserve.Payload)
+		}
+		requireContract(t, "inventory.json", reserve, "payload")
+	})
+
+	t.Run("a redelivery of the event starts nothing, whatever the saga's state", func(t *testing.T) {
+		for _, status := range []domain.SagaStatus{domain.SagaStatusInProgress, domain.SagaStatusCompleted, domain.SagaStatusFailed} {
+			repo := &mockSagaRepository{
+				get: func(context.Context, string) (*domain.SagaInstance, error) {
+					return &domain.SagaInstance{ID: "quote-1", Status: status}, nil
+				},
+				create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+					t.Error("must not create a second saga")
+					return nil
+				},
+			}
+			if _, err := NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+				t.Errorf("status %s: %v", status, err)
+			}
+		}
+	})
+
+	matchingPayload := json.RawMessage(`{"version":2,"totalPriceAmount":24,"totalPriceCurrency":"EUR "}`)
+
+	t.Run("a cart that already has a running saga: the quote id becomes its alias", func(t *testing.T) {
+		var aliasID, aliasTo string
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) {
+				return &domain.SagaInstance{ID: "cart-saga", Status: domain.SagaStatusInProgress, Payload: matchingPayload}, nil
+			},
+			createAlias: func(_ context.Context, a, s string) error { aliasID, aliasTo = a, s; return nil },
+		}
+		if _, err := NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		if aliasID != "quote-1" || aliasTo != "cart-saga" {
+			t.Errorf("alias = %q -> %q", aliasID, aliasTo)
+		}
+	})
+
+	t.Run("a failing lookup or create is returned so the event is redelivered", func(t *testing.T) {
+		repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) { return nil, errors.New("db") }}
+		if _, err := NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err == nil {
+			t.Error("lookup error swallowed")
+		}
+		repo = &mockSagaRepository{create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db") }}
+		if _, err := NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err == nil {
+			t.Error("create error swallowed")
+		}
+	})
+
+	t.Run("the payment step charges the quoted gross total", func(t *testing.T) {
+		var saga *domain.SagaInstance
+		repo := &mockSagaRepository{create: func(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error {
+			saga = s
+			return nil
+		}}
+		_, _ = NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture())
+		var evts []domain.OutboxEvent
+		repo.get = func(context.Context, string) (*domain.SagaInstance, error) { return saga, nil }
+		repo.update = func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error { evts = e; return nil }
+		if err := NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).HandleInventoryReserved(ctx, "quote-1"); err != nil {
+			t.Fatal(err)
+		}
+		var pay struct {
+			Amount struct {
+				Value    float64 `json:"value"`
+				Currency string  `json:"currency"`
+			} `json:"amount"`
+		}
+		_ = json.Unmarshal(eventFor(t, evts, rabbitmq.CmdPaymentTransactionAuthorize).Payload, &pay)
+		if pay.Amount.Value != 24 || pay.Amount.Currency != "EUR" {
+			t.Errorf("amount = %+v, want 24 EUR", pay.Amount)
+		}
+	})
+}
+
+type mockCreditClient struct {
+	decision string
+	reasons  []string
+	err      error
+	calls    []domain.CreditRequest
+	block    bool // wait for the context, like an unanswered RPC
+}
+
+func (m *mockCreditClient) Assess(ctx context.Context, req domain.CreditRequest) (domain.CreditAssessment, error) {
+	m.calls = append(m.calls, req)
+	if m.block {
+		<-ctx.Done()
+		return domain.CreditAssessment{}, ctx.Err()
+	}
+	return domain.CreditAssessment{Decision: m.decision, Reasons: m.reasons}, m.err
+}
+
+// rejectionRepo records what the handover wrote.
+type rejectionRepo struct {
+	*mockSagaRepository
+	saga   *domain.SagaInstance
+	events []domain.OutboxEvent
+}
+
+func newRejectionRepo() *rejectionRepo {
+	r := &rejectionRepo{mockSagaRepository: &mockSagaRepository{}}
+	r.create = func(_ context.Context, s *domain.SagaInstance, e []domain.OutboxEvent) error {
+		r.saga, r.events = s, e
+		return nil
+	}
+	return r
+}
+
+// assertRejected checks the handover ended in a FAILED saga under the quote id with the reason in
+// its history and status event, and that no reserve or payment command was queued.
+func assertRejected(t *testing.T, r *rejectionRepo, reason string) {
+	t.Helper()
+	if r.saga == nil {
+		t.Fatal("no saga recorded for the rejected quote")
+	}
+	if r.saga.ID != "quote-1" || r.saga.Status != domain.SagaStatusFailed || r.saga.CurrentStep != domain.StepInit {
+		t.Errorf("saga = %+v", r.saga)
+	}
+	var history []map[string]any
+	if err := json.Unmarshal(r.saga.History, &history); err != nil || len(history) != 1 || history[0]["reason"] != reason {
+		t.Errorf("history = %s, want reason %s", r.saga.History, reason)
+	}
+	if len(r.events) != 1 || r.events[0].Topic != rabbitmq.EvtOrderSagaStatusChanged {
+		t.Fatalf("events = %+v, want only the status event", r.events)
+	}
+	var evt map[string]any
+	_ = json.Unmarshal(r.events[0].Payload, &evt)
+	if evt["status"] != "FAILED" || evt["reason"] != reason || evt["sagaId"] != "quote-1" {
+		t.Errorf("status event = %s", r.events[0].Payload)
+	}
+}
+
+func TestStartSagaFromQuote_CreditCheck(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("asks Credit Check with the customer and the quoted gross and starts the order when approved", func(t *testing.T) {
+		repo := newRejectionRepo()
+		credit := &mockCreditClient{decision: domain.CreditApproved}
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		want := domain.CreditRequest{CustomerID: "u1", MonthlyAmount: 24, Currency: "EUR", CartID: "cart-1", OrderID: "quote-1"}
+		if len(credit.calls) != 1 || credit.calls[0] != want {
+			t.Errorf("credit calls = %+v, want %+v", credit.calls, want)
+		}
+		if repo.saga == nil || repo.saga.Status != domain.SagaStatusInProgress {
+			t.Errorf("saga = %+v, want started", repo.saga)
+		}
+	})
+
+	t.Run("an unset currency is scored as EUR, like the BFF", func(t *testing.T) {
+		repo := newRejectionRepo()
+		credit := &mockCreditClient{decision: domain.CreditApproved}
+		q := quoteFixture()
+		q.Totals.Currency = " "
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+		if credit.calls[0].Currency != "EUR" {
+			t.Errorf("currency = %q", credit.calls[0].Currency)
+		}
+	})
+
+	for _, tt := range []struct{ decision, reason string }{
+		{domain.CreditDeclined, domain.QuoteRejectedCreditDeclined},
+		{domain.CreditReferred, domain.QuoteRejectedCreditReferred},
+	} {
+		t.Run(tt.decision+" ends in a FAILED saga with the reason and no side effects", func(t *testing.T) {
+			repo := newRejectionRepo()
+			credit := &mockCreditClient{decision: tt.decision, reasons: []string{"ARREARS_LIMIT_EXCEEDED"}}
+			if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+				t.Fatalf("a decision is not a failure to retry: %v", err)
+			}
+			assertRejected(t, repo, tt.reason)
+			if !strings.Contains(string(repo.saga.History), "ARREARS_LIMIT_EXCEEDED") {
+				t.Errorf("history lacks the credit reasons: %s", repo.saga.History)
+			}
+		})
+	}
+
+	t.Run("fails closed: no decision is an error, nothing is started or recorded", func(t *testing.T) {
+		for name, credit := range map[string]*mockCreditClient{
+			"error":            {err: errors.New("broker down")},
+			"unknown decision": {decision: "maybe"},
+		} {
+			repo := newRejectionRepo()
+			if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, quoteFixture()); err == nil {
+				t.Errorf("%s: want an error so the event is redelivered", name)
+			}
+			if repo.saga != nil {
+				t.Errorf("%s: saga %+v must not be created", name, repo.saga)
+			}
+		}
+	})
+
+	t.Run("fails closed on a timeout", func(t *testing.T) {
+		repo := newRejectionRepo()
+		uc := NewSagaUseCase(repo, repo, nil, WithCreditClient(&mockCreditClient{block: true}), WithCreditTimeout(10*time.Millisecond))
+		if _, err := uc.StartSagaFromQuote(ctx, quoteFixture()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want a deadline error", err)
+		}
+		if repo.saga != nil {
+			t.Error("saga created without a decision")
+		}
+	})
+
+	t.Run("fails closed when no credit client is configured", func(t *testing.T) {
+		repo := newRejectionRepo()
+		if _, err := NewSagaUseCase(repo, repo, nil).StartSagaFromQuote(ctx, quoteFixture()); err == nil || repo.saga != nil {
+			t.Errorf("err = %v, saga = %+v", err, repo.saga)
+		}
+	})
+
+	t.Run("a quote in another currency is refused unscored", func(t *testing.T) {
+		repo := newRejectionRepo()
+		credit := &mockCreditClient{decision: domain.CreditApproved}
+		q := quoteFixture()
+		q.Totals.Currency = "USD"
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+		assertRejected(t, repo, domain.QuoteRejectedCreditCurrency)
+		if len(credit.calls) != 0 {
+			t.Error("Credit Check must not score a currency it has no thresholds for")
+		}
+	})
+
+	t.Run("a refusal that cannot be stored is returned for redelivery", func(t *testing.T) {
+		repo := newRejectionRepo()
+		repo.create = func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db") }
+		credit := &mockCreditClient{decision: domain.CreditDeclined}
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, quoteFixture()); err == nil {
+			t.Error("error swallowed")
+		}
+	})
+}
+
+func TestStartSagaFromQuote_CartConflicts(t *testing.T) {
+	ctx := context.Background()
+	approve := &mockCreditClient{decision: domain.CreditApproved}
+	active := func(payload string) func(context.Context, string) (*domain.SagaInstance, error) {
+		return func(context.Context, string) (*domain.SagaInstance, error) {
+			return &domain.SagaInstance{ID: "cart-saga", Status: domain.SagaStatusInProgress, Payload: json.RawMessage(payload)}, nil
+		}
+	}
+
+	t.Run("a running saga for another cart version, total or currency is not the quote's order", func(t *testing.T) {
+		for name, payload := range map[string]string{
+			"version":              `{"version":3,"totalPriceAmount":24,"totalPriceCurrency":"EUR"}`,
+			"total":                `{"version":2,"totalPriceAmount":25,"totalPriceCurrency":"EUR"}`,
+			"currency":             `{"version":2,"totalPriceAmount":24,"totalPriceCurrency":"USD"}`,
+			"no version":           `{"totalPriceAmount":24,"totalPriceCurrency":"EUR"}`,
+			"no total":             `{"version":2}`,
+			"unreadable":           `nope`,
+			"version not a number": `{"version":"2","totalPriceAmount":24}`,
+		} {
+			repo := newRejectionRepo()
+			repo.getByCartID = active(payload)
+			repo.createAlias = func(context.Context, string, string) error {
+				t.Errorf("%s: aliased a saga that is not the quote's", name)
+				return nil
+			}
+			if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			assertRejected(t, repo, domain.QuoteRejectedCartMismatch)
+		}
+	})
+
+	t.Run("a running saga that matches the quote is aliased without a credit check", func(t *testing.T) {
+		repo := newRejectionRepo()
+		repo.getByCartID = active(`{"version":2,"totalPriceAmount":24.001,"totalPriceCurrency":""}`)
+		var alias string
+		repo.createAlias = func(_ context.Context, a, _ string) error { alias = a; return nil }
+		credit := &mockCreditClient{err: errors.New("must not be asked")}
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		if alias != "quote-1" || repo.saga != nil || len(credit.calls) != 0 {
+			t.Errorf("alias=%q saga=%+v credit calls=%d", alias, repo.saga, len(credit.calls))
+		}
+	})
+
+	t.Run("a cart that was already checked out is refused, not ordered twice", func(t *testing.T) {
+		repo := newRejectionRepo()
+		repo.completed = func(context.Context, string) (*domain.SagaInstance, error) {
+			return &domain.SagaInstance{ID: "old-order-saga", Status: domain.SagaStatusCompleted}, nil
+		}
+		credit := &mockCreditClient{decision: domain.CreditApproved}
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		assertRejected(t, repo, domain.QuoteRejectedCartAlreadyOrdered)
+		if !strings.Contains(string(repo.saga.History), "old-order-saga") || len(credit.calls) != 0 {
+			t.Errorf("history = %s, credit calls = %d", repo.saga.History, len(credit.calls))
+		}
+	})
+
+	t.Run("a cart whose earlier saga failed or timed out may still be ordered", func(t *testing.T) {
+		repo := newRejectionRepo() // GetCompletedByCartID finds nothing: only COMPLETED counts
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		if repo.saga == nil || repo.saga.Status != domain.SagaStatusInProgress {
+			t.Errorf("saga = %+v", repo.saga)
+		}
+	})
+
+	t.Run("lookup errors are returned for redelivery", func(t *testing.T) {
+		boom := func(context.Context, string) (*domain.SagaInstance, error) { return nil, errors.New("db") }
+		for name, set := range map[string]func(*rejectionRepo){
+			"active":    func(r *rejectionRepo) { r.getByCartID = boom },
+			"completed": func(r *rejectionRepo) { r.completed = boom },
+		} {
+			repo := newRejectionRepo()
+			set(repo)
+			if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err == nil {
+				t.Errorf("%s: error swallowed", name)
+			}
+		}
+	})
+
+	t.Run("losing the race for the cart's active slot to a matching saga aliases it; to another, rejects", func(t *testing.T) {
+		for payload, wantReject := range map[string]bool{
+			`{"version":2,"totalPriceAmount":24,"totalPriceCurrency":"EUR"}`: false,
+			`{"version":9,"totalPriceAmount":24,"totalPriceCurrency":"EUR"}`: true,
+		} {
+			repo := newRejectionRepo()
+			calls := 0
+			repo.getByCartID = func(ctx context.Context, c string) (*domain.SagaInstance, error) {
+				calls++
+				if calls == 1 {
+					return nil, nil
+				}
+				return active(payload)(ctx, c)
+			}
+			creates := 0
+			repo.create = func(_ context.Context, s *domain.SagaInstance, e []domain.OutboxEvent) error {
+				creates++
+				if creates == 1 {
+					return domain.ErrActiveSagaExists
+				}
+				repo.saga, repo.events = s, e
+				return nil
+			}
+			aliased := false
+			repo.createAlias = func(context.Context, string, string) error { aliased = true; return nil }
+			if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+				t.Fatal(err)
+			}
+			if wantReject {
+				assertRejected(t, repo, domain.QuoteRejectedCartMismatch)
+			} else if !aliased {
+				t.Error("matching saga not aliased")
+			}
+		}
+	})
+
+	t.Run("a lost race whose winner cannot be found is returned", func(t *testing.T) {
+		repo := newRejectionRepo()
+		repo.create = func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+			return domain.ErrActiveSagaExists
+		}
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); !errors.Is(err, domain.ErrActiveSagaExists) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// TestStartSagaFromQuote_ReportsTheOutcome: the handover says what it did, for the handler's log.
+func TestStartSagaFromQuote_ReportsTheOutcome(t *testing.T) {
+	ctx := context.Background()
+	approve := &mockCreditClient{decision: domain.CreditApproved}
+	run := func(repo *rejectionRepo, credit *mockCreditClient) domain.QuoteHandover {
+		t.Helper()
+		res, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, quoteFixture())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	if got := run(newRejectionRepo(), approve); got != (domain.QuoteHandover{Outcome: domain.QuoteHandoverStarted}) {
+		t.Errorf("started: %+v", got)
+	}
+
+	repo := newRejectionRepo()
+	repo.getByCartID = func(context.Context, string) (*domain.SagaInstance, error) {
+		return &domain.SagaInstance{ID: "cart-saga", Payload: json.RawMessage(`{"version":2,"totalPriceAmount":24,"totalPriceCurrency":"EUR"}`)}, nil
+	}
+	repo.createAlias = func(context.Context, string, string) error { return nil }
+	if got := run(repo, approve); got.Outcome != domain.QuoteHandoverFolded {
+		t.Errorf("folded: %+v", got)
+	}
+	repo.createAlias = func(context.Context, string, string) error { return errors.New("db down") }
+	if res, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture()); err == nil || res != (domain.QuoteHandover{}) {
+		t.Errorf("alias failure: %+v, %v; want the error and no outcome", res, err)
+	}
+
+	if got := run(newRejectionRepo(), &mockCreditClient{decision: domain.CreditDeclined}); got != (domain.QuoteHandover{Outcome: domain.QuoteHandoverRejected, Reason: domain.QuoteRejectedCreditDeclined}) {
+		t.Errorf("rejected: %+v", got)
+	}
+
+	repo = newRejectionRepo()
+	repo.get = func(context.Context, string) (*domain.SagaInstance, error) {
+		return &domain.SagaInstance{ID: "quote-1"}, nil
+	}
+	if got := run(repo, approve); got.Outcome != domain.QuoteHandoverDuplicate {
+		t.Errorf("duplicate: %+v", got)
 	}
 }

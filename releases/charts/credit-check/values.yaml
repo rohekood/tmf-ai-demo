@@ -63,6 +63,11 @@ env:
 # SKIP_CREDIT_CHECK list). Empty = nobody is exempt.
 exemptCustomerIds: []
 
+# Amount thresholds per currency besides EUR (CREDIT_CURRENCY_LIMITS, ARCHITECTURE s.4): a map of
+# currency code to {arrearsLargeFrom, arrearsHardLimit, highCommitmentFrom}. EUR has built-in
+# defaults and may be listed to override them. A currency not listed is refused. Empty = EUR only.
+currencyLimits: {}
+
 # Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
 # leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
 resources:

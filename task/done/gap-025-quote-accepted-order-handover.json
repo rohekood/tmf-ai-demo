@@ -1,0 +1,142 @@
+{
+  "title": "Start an order from an accepted quote (consume evt.quote.accepted, checkout-from-quote)",
+  "description": "services/quote publishes evt.quote.accepted (ex.domain.sales, transactional outbox, contract in docs/interfaces/quote.json) when a quote is accepted (gap-025-quote-management-followups), but nothing consumes it: no queue is bound, so the broker drops it. Decide and build the consumer: Order Management or the POCV saga starting an order from the quote's snapshot (items, totals, cartVersion), idempotent on quoteId because the outbox is at-least-once, with its queue, dead-letter queue and binding in scripts/rabbitmq/definitions.json and the tmf-gitops topology. Also decide whether the BFF/UI gets a quote screen and a checkout-from-quote path, or whether quotes stay an API-only artefact; today checkout works from the cart (cmd.order.checkout.submit).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/pocv, docs, scripts/rabbitmq, pkg/rabbitmq",
+  "depends_on": [
+    "gap-025-quote-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Record the decision: which service consumes evt.quote.accepted and whether checkout-from-quote reuses the checkout saga",
+      "done": true
+    },
+    {
+      "step": "Consumer (idempotent on quoteId) with queue, dead-letter queue and binding in scripts/rabbitmq/definitions.json and the pkg/rabbitmq topology test",
+      "done": true
+    },
+    {
+      "step": "Raise the tmf-gitops item for the new queue and binding",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go); harness:run-checks passes; smoke through docker compose",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T18:55:24Z",
+      "raised_by": "task-worker",
+      "question": "How should the quote handover get the customer's credit facts (tenure, defaults, arrears), given customer-management only serves them to a caller with a user JWT? Options: (A) customer-management adds the credit facts to its service-to-service reply (customer.events / query.customer.get, today tier+segment only; a separate task, services/customer-management is out of bounds here); (B) the quote event carries the user's token or identity (gap-025-quote-api-authentication); (C) accept the zero-facts gate for now (never declines on defaults; only referred above 250 gross).",
+      "context": "Tried and verified in compose: pocv calling query.customer.get on tmf.customer (the BFF's contract) gets {\"error\":\"missing Authorization header\"} from customer-management, because the handover has no user token (the quote API is unauthenticated, the event has no X-User-ID/Authorization). The service-to-service RPC on customer.events returns only id/tier/segment/status. Failing closed on that would make every quote fail, so the facts read was reverted and is NOT in the branch: the pushed gate still sends zero facts, so a customer with prior defaults can get an order via a quote that the cart path declines. Recommendation: (A), then pocv reads the facts as designed (the pocv side is ~100 lines: tenureMonths and characteristics parsing mirror credit_precheck.go, with tests); the gap stays open until then.",
+      "answer": "Owner (2026-12-24): merge this PR with today's zero-facts credit check. The owner decided (task gap-025-credit-history-source) that Credit Check owns the credit history and looks it up itself by customerId, so the handover only needs to pass the customerId, which the quote already carries; no interim plumbing (customer-management RPC facts or identity on the event). Record that gap-025-credit-history-source makes the check real.",
+      "answered_at": "2026-12-24T22:09:55Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:10:30Z",
+      "recorded_by": "task-worker",
+      "decision": "POCV (not Order Management) consumes evt.quote.accepted, and checkout-from-quote reuses the existing checkout saga: StartSagaFromQuote runs the same inventory -> payment -> order-creation flow from the quote's snapshot.",
+      "rationale": "The saga already owns reservation, payment (with timeout and compensation) and the cmd.order.management.create hand-off; Order Management only stores orders on that command. Rejected: Order Management creating the order straight from the event (skips payment and the reservation, or duplicates them, and the credit/pricing hooks around checkout would need a second wiring); a new saga type (a second state machine for the same steps)."
+    },
+    {
+      "timestamp": "2026-12-24T18:10:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency key: saga id = quoteId (a UUID from the quote service). A redelivery finds the saga by id or alias whatever its state, so a finished order is never started again; two concurrent deliveries race on the saga primary key and the loser is retried into the no-op.",
+      "rationale": "Reuses the lookup StartSaga already does for a BFF-issued sagaId and needs no new table or migration. Rejected: a processed_quotes table (a second source of truth that can disagree with the saga row) and keying on cartId (a cart can be checked out again after a terminal saga, which a quote redelivery must not be confused with)."
+    },
+    {
+      "timestamp": "2026-12-24T18:10:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga works from the quote's snapshot: the cart payload is rendered from the event (same keys as the shopping cart's), the amount charged is totals.gross, no query.cart.session.get RPC. If the cart already has a running saga, the quote id is recorded as an alias of it (no second saga, one active saga per cart).",
+      "rationale": "The customer pays the accepted price, not whatever the cart says now. Rejected: fetching the live cart (could differ from the quote, which is the staleness the quote exists to fix) and failing the event when the cart is busy (it would dead-letter an acceptance for an order that is in fact already running)."
+    },
+    {
+      "timestamp": "2026-12-24T18:10:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Own queue q.pocv.quote.accepted (+ .dlx/.dlq) bound to ex.domain.sales with evt.quote.accepted, consumed on a third consumer in pocv's supervisor setup; poison events (not JSON, quoteId not a UUID, no cartId, no items, negative gross) are Permanent and land in the DLQ; DB errors are retried. definitions.json edits are purely additive (appended entries) to stay mergeable with the in-flight PR #663.",
+      "rationale": "q.pocv.saga is bound '#' on ex.domain.order, a different exchange, and its DLQ semantics are the saga's; a separate queue gives the handover its own DLQ and can be drained independently. Verified by the pocv topology test (topologytest.AssertConsumes) and TestDefinitionsBindQuoteAcceptedToPOCV."
+    },
+    {
+      "timestamp": "2026-12-24T18:10:30Z",
+      "recorded_by": "task-worker",
+      "decision": "services/quote code is untouched (docs only: its ARCHITECTURE s.5/s.6 and docs/interfaces/quote.json now describe the consumer). A saga started from a quote has an empty user_id because the quote outbox carries no X-User-ID; this is documented in pocv ARCHITECTURE s.2.2 and tied to gap-025-quote-api-authentication.",
+      "rationale": "The task said keep quote minimal; the consequence is only that the BFF does not route live status events for such orders (polling still works)."
+    },
+    {
+      "timestamp": "2026-12-24T18:10:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The tmf-gitops queue/binding items are tracked in new task raise-gitops-quote-accepted-handover-items, and the owner question whether quotes get a BFF/UI path is a questions entry on new task gap-025-quote-ui-decision (options and recommendation there), not on this task.",
+      "rationale": "This board must not edit tmf-gitops; the UI call is a product decision that must not block this PR."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Credit check in the handover (rework 1): POCV calls cmd.credit.check.assess (ex.domain.sales) with the quote's customerId and totals.gross/currency before reserving anything, via a CreditClient port and rpc adapter that mirror the BFF's request/reply contract. Fails closed: timeout (10 s), broker error, error envelope, unknown decision or no client configured returns an error, so no saga row exists and nothing is reserved. An empty customerId is a Permanent poison event (DLQ). A non-EUR quote is refused unscored, an unset currency counts as EUR, as the BFF does.",
+      "rationale": "Closes the bypass: accepting a quote must not get an order a cart checkout would refuse. Rejected: assessing in services/quote (out of bounds for this task, and the quote service has no RPC client) and treating an unreachable Credit Check as approval (an unscored order). Known limit: the event carries no tenure, defaults or arrears so they are sent as zero; with the real rules-v1 that can yield approved or referred (a gross above 250 is referred) but never declined. The BFF reads those facts from customer-management; doing the same here is a follow-up (added to gap-025-quote-accepted-order-handover-followups)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "A refused handover (declined, referred, unsupported currency, cart already ordered, cart saga mismatch) ends as a saga row under the quote id with status FAILED, step INIT, the reason and detail in saga.history, plus an evt.order.saga.status.changed carrying reason/detail (docs/interfaces/saga.json). No reserve, no payment. A redelivery finds that row (the id lookup) and is a no-op; the refusal does not hold the cart (the active-cart index only covers non-terminal sagas).",
+      "rationale": "The saga is the one record the status query (query.pocv.saga.get) and the UI already read, so the outcome is visible without a new table or endpoint, and idempotent for free. Rejected: dead-lettering the refusal (a business outcome is not an infrastructure failure, and the DLQ is for operators), and publishing a new event type (no consumer and no contract). Whether and how the customer is told is a UI matter, added to gap-025-quote-ui-decision. Since the saga has no user_id for quote-started sagas the BFF does not route this status event either."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Transient Credit Check failures are retried by redelivery, with a longer policy on the quote queue only: 6 retries with backoff doubling from 2 s (about 2 min) instead of the consumer's default 3 retries from 500 ms, then the message is dead-lettered for an operator to replay (the handover is idempotent, so a replay is safe).",
+      "rationale": "A short credit outage should not dead-letter an acceptance after 3.5 s, and a long one must not retry forever (it would block the single-threaded consumer). Rejected: unbounded retry (blocks the queue) and a handover-level retry table (a second mechanism beside the broker's)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Alias onto a running saga only if the saga's payload matches the quote: same cart version, gross total (to 0.005) and currency (unset = EUR); any other running saga (including one whose payload lacks version or total) makes the quote a FAILED saga with CART_SAGA_MISMATCH and the other saga's id. A matching alias needs no credit check (no new order). The same rule applies when the quote loses the race for the cart's active slot.",
+      "rationale": "The saga stores the cart (including version, since #658) so the match is exact and cheap. Rejected: comparing items too (the version plus gross already change on any item change; item ids differ between cart and quote snapshots) and failing closed only on version (a total can differ at the same version while Pricing is pending)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "A cart with a COMPLETED saga refuses a new quote (CART_ALREADY_ORDERED, FAILED saga with the completed saga's id): new repository method GetCompletedByCartID. A cart whose earlier sagas only FAILED or TIMED_OUT may still be ordered. The check runs after the running-saga check and before Credit Check, so it costs no RPC.",
+      "rationale": "GetActiveByCartID ignores finished sagas, so without this an accepted quote after a checkout starts a second order for the same cart. Rejected: refusing on any earlier saga (a failed or timed-out checkout must be re-orderable, as for a cart checkout)."
+    },
+    {
+      "timestamp": "2026-12-24T18:49:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrent PK-race test for the quote start added (repository integration test, 16 workers, 5 rounds, Postgres): exactly one saga and one reserve command, each loser's retry is a no-op. The matching follow-up item is removed from gap-025-quote-accepted-order-handover-followups, and a new one added for reading the customer's credit facts.",
+      "rationale": "The reviewer asked for it to be folded in now; it was small."
+    },
+    {
+      "timestamp": "2026-12-24T22:21:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The handover keeps today's zero-facts credit check (tenure, defaults and arrears sent as zero) until gap-025-credit-history-source lands; the handover passes only the customerId, and Credit Check will look the history up itself. pocv ARCHITECTURE s.2.2 says so and names that task.",
+      "rationale": "Owner answer (2026-12-24, recorded on the question): Credit Check owns the credit history. Rejected: option A (customer-management adds facts to its service-to-service reply) and option B (user token/identity on the quote event) as interim plumbing that the owner's decision makes redundant."
+    },
+    {
+      "timestamp": "2026-12-24T22:54:01Z",
+      "recorded_by": "task-worker",
+      "decision": "StartSagaFromQuote returns a domain.QuoteHandover (started / folded / rejected with reason / already_handled) and the handler logs the real outcome: INFO for started, folded and already handled, WARN with the reason for a refusal.",
+      "rationale": "Rejected a neutral 'quote handover processed' message: the outcome is cheap to return and the old 'saga started' line was wrong for refusals, folds and redeliveries. Rejected exposing it through a side channel: a return value keeps the port explicit."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-quote-accepted-order-handover",
+    "pr_number": 666,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/666",
+    "pushed_at": "2026-12-24T18:49:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T22:57:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/666",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after the rework for the misleading 'saga started from quote' log, diff accebd4f..HEAD (rest of the PR reviewed in full earlier at accebd4f). StartSagaFromQuote now returns a QuoteHandover; outcome mapping verified path by path: existing saga by quote id or alias (including a redelivery of a refused quote, whose FAILED saga sits under the quote id) -> already_handled; running saga matching the quote, directly or after the PK race loser retry -> folded; running saga that does not match (CART_SAGA_MISMATCH), completed cart (CART_ALREADY_ORDERED) and credit refusals -> rejected with the reason code; new saga created -> started; every error path returns an empty handover and the error, so the message is retried as before. Handler logs INFO / INFO / WARN with reason / INFO, each with quote_id and cart_id. No behaviour change beyond the log: the usecase diff only changes return values. Tests TestHandleQuoteAccepted_LogsTheRealOutcome and TestStartSagaFromQuote_ReportsTheOutcome cover each outcome. Fresh go test -count=1 -cover ./... in services/pocv: all packages pass at 100.0%; gofmt clean, go vet clean, golangci-lint 0 issues. PR is MERGEABLE, state CLEAN, all 5 checks SUCCESS. The earlier log follow-up item is already dropped from the followups task; two items remain open there. The fix adds no UI surface, so no smoke run beyond the earlier one."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:03:50Z",
+    "verdict": "merge",
+    "notes": "Verified log fix 0fb97999: StartSagaFromQuote now returns a QuoteHandover outcome (started/folded/rejected+reason/already_handled) and HandleQuoteAccepted logs each truthfully; saga logic otherwise unchanged (return-type plumbing only), tests cover each outcome. Fresh go test -count=1 -cover in services/pocv and pkg: all 100%. gofmt, go vet, go build, golangci-lint clean across all modules; board validator clean. merge-tree vs origin/main (incl. #690) is conflict-free."
+  }
+}

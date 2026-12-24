@@ -40,6 +40,19 @@ func (r *SagaRepository) GetActiveByCartID(ctx context.Context, cartID string) (
 	return toDomainSaga(&dao), nil
 }
 
+// GetCompletedByCartID returns a COMPLETED saga of the cart, or nil: the cart was already
+// checked out, which GetActiveByCartID (finished sagas do not hold the cart) does not tell.
+func (r *SagaRepository) GetCompletedByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error) {
+	var dao SagaTable
+	if err := r.getDB(ctx).First(&dao, "cart_id = ? AND status = ?", cartID, string(domain.SagaStatusCompleted)).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return toDomainSaga(&dao), nil
+}
+
 const (
 	pgUniqueViolation = "23505"
 	activeCartIndex   = "uq_saga_instances_active_cart"

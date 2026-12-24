@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -17,47 +18,205 @@ import (
 )
 
 type sagaUseCase struct {
-	repo       ports.SagaRepository
-	tm         ports.TransactionManager
-	cartClient ports.CartClient
+	repo          ports.SagaRepository
+	tm            ports.TransactionManager
+	cartClient    ports.CartClient
+	credit        ports.CreditClient
+	creditTimeout time.Duration
 }
 
-func NewSagaUseCase(repo ports.SagaRepository, tm ports.TransactionManager, cartClient ports.CartClient) ports.SagaUseCase {
-	return &sagaUseCase{
-		repo:       repo,
-		tm:         tm,
-		cartClient: cartClient,
+// DefaultCreditTimeout bounds the wait for Credit Check, as the BFF's checkout pre-check does.
+const DefaultCreditTimeout = 10 * time.Second
+
+// SagaOption configures NewSagaUseCase.
+type SagaOption func(*sagaUseCase)
+
+// WithCreditClient gates the quote handover on Credit Check. Without it StartSagaFromQuote fails
+// closed: it returns an error and starts nothing.
+func WithCreditClient(c ports.CreditClient) SagaOption {
+	return func(u *sagaUseCase) { u.credit = c }
+}
+
+// WithCreditTimeout overrides DefaultCreditTimeout.
+func WithCreditTimeout(d time.Duration) SagaOption {
+	return func(u *sagaUseCase) { u.creditTimeout = d }
+}
+
+func NewSagaUseCase(repo ports.SagaRepository, tm ports.TransactionManager, cartClient ports.CartClient, opts ...SagaOption) ports.SagaUseCase {
+	u := &sagaUseCase{
+		repo:          repo,
+		tm:            tm,
+		cartClient:    cartClient,
+		creditTimeout: DefaultCreditTimeout,
 	}
+	for _, o := range opts {
+		o(u)
+	}
+	return u
 }
 
 func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
-	if sagaID != "" {
-		// Redelivery of a command whose saga was already created, under its own
-		// id or as an alias (the saga may have become terminal since).
-		if dup, err := u.GetSaga(ctx, sagaID); err != nil || dup != nil {
-			return err
+	return u.start(ctx, cartID, sagaID, func(ctx context.Context) (map[string]any, error) {
+		cart, err := u.cartClient.GetCart(ctx, cartID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch cart: %w", err)
 		}
-	}
+		return cart, nil
+	})
+}
 
-	existing, err := u.repo.GetActiveByCartID(ctx, cartID)
+// StartSagaFromQuote starts the checkout saga for an accepted quote: the same saga as a cart
+// checkout (inventory, payment, order creation), working from the quote's snapshot instead of the
+// live cart, so the customer pays what was quoted. The quote id is the saga id, which makes the
+// handover idempotent (evt.quote.accepted is at-least-once): a redelivery finds the saga by id,
+// whatever state it is in.
+//
+// The handover never starts an order the customer could not get from the cart:
+//   - a cart with a running saga: the quote id becomes an alias of it only if that saga is for the
+//     same cart version and totals as the quote; any other saga is a conflict (see rejectQuote);
+//   - a cart that was already checked out (a COMPLETED saga) is refused, not ordered twice;
+//   - Credit Check must approve the customer for the quoted gross, as for a cart checkout. No
+//     answer (timeout, broker down, error) is an error that is returned, so the event is
+//     redelivered and nothing is started: it fails closed. A declined or referred customer ends
+//     the handover in a FAILED saga with the reason.
+//
+// A refusal is recorded as a saga with id = quote id, status FAILED, step INIT and the reason in
+// its history, plus an evt.order.saga.status.changed event, so it is visible (query.pocv.saga.get)
+// and a redelivery is a no-op. No inventory is reserved and no payment is made.
+func (u *sagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) (domain.QuoteHandover, error) {
+	if dup, err := u.GetSaga(ctx, q.QuoteID); err != nil || dup != nil {
+		if err != nil {
+			return domain.QuoteHandover{}, err
+		}
+		return domain.QuoteHandover{Outcome: domain.QuoteHandoverDuplicate}, nil
+	}
+	active, err := u.repo.GetActiveByCartID(ctx, q.CartID)
 	if err != nil {
-		return err
+		return domain.QuoteHandover{}, err
 	}
-	if existing != nil {
-		return u.aliasToExisting(ctx, existing, sagaID)
+	if active != nil {
+		return u.foldQuoteIntoActive(ctx, q, active)
 	}
-
-	cart, err := u.cartClient.GetCart(ctx, cartID)
+	done, err := u.repo.GetCompletedByCartID(ctx, q.CartID)
 	if err != nil {
-		return fmt.Errorf("failed to fetch cart: %w", err)
+		return domain.QuoteHandover{}, err
+	}
+	if done != nil {
+		return u.rejectQuote(ctx, q, domain.QuoteRejectedCartAlreadyOrdered, map[string]any{"completedSagaId": done.ID})
+	}
+	if reason, detail, err := u.creditGate(ctx, q); err != nil || reason != "" {
+		if err != nil {
+			return domain.QuoteHandover{}, err
+		}
+		return u.rejectQuote(ctx, q, reason, detail)
 	}
 
+	saga, events := u.newSaga(ctx, q.CartID, q.QuoteID, q.CartSnapshot())
+	if err := u.createSaga(ctx, saga, events); err != nil {
+		if errors.Is(err, domain.ErrActiveSagaExists) {
+			if active, lookupErr := u.repo.GetActiveByCartID(ctx, q.CartID); lookupErr == nil && active != nil {
+				return u.foldQuoteIntoActive(ctx, q, active)
+			}
+		}
+		return domain.QuoteHandover{}, err
+	}
+	return domain.QuoteHandover{Outcome: domain.QuoteHandoverStarted}, nil
+}
+
+// foldQuoteIntoActive records the quote as an alias of the cart's running saga when that saga is
+// the quote's order; otherwise the quote is rejected.
+func (u *sagaUseCase) foldQuoteIntoActive(ctx context.Context, q domain.AcceptedQuote, active *domain.SagaInstance) (domain.QuoteHandover, error) {
+	if !sagaMatchesQuote(active, q) {
+		return u.rejectQuote(ctx, q, domain.QuoteRejectedCartMismatch, map[string]any{"activeSagaId": active.ID})
+	}
+	if err := u.aliasToExisting(ctx, active, q.QuoteID); err != nil {
+		return domain.QuoteHandover{}, err
+	}
+	return domain.QuoteHandover{Outcome: domain.QuoteHandoverFolded}, nil
+}
+
+// sagaMatchesQuote reports whether the saga's cart snapshot is the quote's: same cart version,
+// gross total and currency. A saga whose payload lacks any of them does not match.
+func sagaMatchesQuote(saga *domain.SagaInstance, q domain.AcceptedQuote) bool {
+	var cart struct {
+		Version  *int     `json:"version"`
+		Amount   *float64 `json:"totalPriceAmount"`
+		Currency string   `json:"totalPriceCurrency"`
+	}
+	if err := json.Unmarshal(saga.Payload, &cart); err != nil || cart.Version == nil || cart.Amount == nil {
+		return false
+	}
+	return *cart.Version == q.CartVersion &&
+		math.Abs(*cart.Amount-q.Totals.Gross) < 0.005 &&
+		currencyOrDefault(cart.Currency) == currencyOrDefault(q.Totals.Currency)
+}
+
+func currencyOrDefault(c string) string {
+	if c = strings.TrimSpace(c); c != "" {
+		return c
+	}
+	return domain.CreditCurrency
+}
+
+// creditGate asks Credit Check whether the quote's customer may be ordered for. It returns a
+// rejection reason (with detail) for a decision that is not an approval, and an error when there
+// is no decision. Like the BFF, a quote in a currency other than EUR is refused unscored, and an
+// unset currency counts as EUR.
+func (u *sagaUseCase) creditGate(ctx context.Context, q domain.AcceptedQuote) (string, map[string]any, error) {
+	currency := currencyOrDefault(q.Totals.Currency)
+	if currency != domain.CreditCurrency {
+		return domain.QuoteRejectedCreditCurrency, map[string]any{"currency": currency}, nil
+	}
+	if u.credit == nil {
+		return "", nil, errors.New("credit check is not configured; refusing to start an order unscored")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, u.creditTimeout)
+	defer cancel()
+	res, err := u.credit.Assess(callCtx, domain.CreditRequest{
+		CustomerID: q.CustomerID, MonthlyAmount: q.Totals.Gross, Currency: currency, CartID: q.CartID, OrderID: q.QuoteID,
+	})
+	if err != nil {
+		return "", nil, fmt.Errorf("credit check: %w", err)
+	}
+	detail := map[string]any{"decision": res.Decision, "reasons": res.Reasons}
+	switch res.Decision {
+	case domain.CreditApproved:
+		return "", nil, nil
+	case domain.CreditDeclined:
+		return domain.QuoteRejectedCreditDeclined, detail, nil
+	case domain.CreditReferred:
+		return domain.QuoteRejectedCreditReferred, detail, nil
+	}
+	return "", nil, fmt.Errorf("credit check: unknown decision %q", res.Decision)
+}
+
+// rejectQuote ends the handover of q without an order: a FAILED saga under the quote id whose
+// history records why, and a status event carrying the reason. Nothing is reserved or charged.
+func (u *sagaUseCase) rejectQuote(ctx context.Context, q domain.AcceptedQuote, reason string, detail map[string]any) (domain.QuoteHandover, error) {
+	slog.WarnContext(ctx, "Quote handover rejected; no order started", "quoteId", q.QuoteID, "cartId", q.CartID, "reason", reason, "detail", detail)
+	now := time.Now().UTC()
+	history, _ := json.Marshal([]map[string]any{{"at": now, "event": "quote-handover-rejected", "reason": reason, "detail": detail}})
+	payload, _ := json.Marshal(q.CartSnapshot())
+	userID, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
+	saga := &domain.SagaInstance{
+		ID: q.QuoteID, CartID: q.CartID, UserID: userID, Status: domain.SagaStatusFailed, CurrentStep: domain.StepInit,
+		Payload: payload, History: history, CreatedAt: now, UpdatedAt: now,
+	}
+	evt := statusEvent(ctx, saga, withReason(reason, detail))
+	if err := u.createSaga(ctx, saga, []domain.OutboxEvent{evt}); err != nil {
+		return domain.QuoteHandover{}, err
+	}
+	return domain.QuoteHandover{Outcome: domain.QuoteHandoverRejected, Reason: reason}, nil
+}
+
+func (u *sagaUseCase) createSaga(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
+	return u.tm.Run(ctx, func(ctx context.Context) error { return u.repo.Create(ctx, saga, events) })
+}
+
+// newSaga builds the IN_PROGRESS saga of cart under sagaID and the events that start it: the
+// inventory reservation command and the status event.
+func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart map[string]any) (*domain.SagaInstance, []domain.OutboxEvent) {
 	cartJSON, _ := json.Marshal(cart)
-	if sagaID == "" {
-		sagaID = uuid.New().String()
-	}
-
-	// Create Command: Reserve Inventory
 	cmdPayload := map[string]any{
 		"sagaId": sagaID,
 		"items":  cart["items"],
@@ -79,13 +238,41 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 		CreatedAt:   time.Now().UTC(),
 		UpdatedAt:   time.Now().UTC(),
 	}
-
-	events := []domain.OutboxEvent{
+	return saga, []domain.OutboxEvent{
 		newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceReserve, cmdJSON, userID),
 		statusEvent(ctx, saga),
 	}
+}
 
-	if err := u.tm.Run(ctx, func(ctx context.Context) error { return u.repo.Create(ctx, saga, events) }); err != nil {
+// start creates the saga of cartID under sagaID (generated when empty) from the cart that load
+// returns, unless sagaID already names a saga or the cart has a running one.
+func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID string, load func(context.Context) (map[string]any, error)) error {
+	if sagaID != "" {
+		// Redelivery of a command whose saga was already created, under its own
+		// id or as an alias (the saga may have become terminal since).
+		if dup, err := u.GetSaga(ctx, sagaID); err != nil || dup != nil {
+			return err
+		}
+	}
+
+	existing, err := u.repo.GetActiveByCartID(ctx, cartID)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		return u.aliasToExisting(ctx, existing, sagaID)
+	}
+
+	cart, err := load(ctx)
+	if err != nil {
+		return err
+	}
+	if sagaID == "" {
+		sagaID = uuid.New().String()
+	}
+	saga, events := u.newSaga(ctx, cartID, sagaID, cart)
+
+	if err := u.createSaga(ctx, saga, events); err != nil {
 		// Only a lost race for the cart's single active slot is folded into the
 		// running saga; any other failure is returned so the command is retried.
 		if errors.Is(err, domain.ErrActiveSagaExists) {
@@ -464,7 +651,10 @@ func newOutboxEvent(ctx context.Context, topic string, payload []byte, userID st
 // state, stamped with the saga's user. The BFF binds the order exchange's evt.order.saga.#
 // and forwards it to that user's /ws/events connection (sagaId lets the UI pick
 // its own order out).
-func statusEvent(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
+//
+// withReason adds the reason (and its detail) a saga failed before it started: a quote handover
+// that was refused.
+func statusEvent(ctx context.Context, saga *domain.SagaInstance, opts ...func(map[string]any)) domain.OutboxEvent {
 	payload := map[string]any{
 		"sagaId":      saga.ID,
 		"cartId":      saga.CartID,
@@ -474,6 +664,18 @@ func statusEvent(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEv
 	if saga.OrderID != nil {
 		payload["orderId"] = *saga.OrderID
 	}
+	for _, o := range opts {
+		o(payload)
+	}
 	body, _ := json.Marshal(payload)
 	return newOutboxEvent(ctx, rabbitmq.EvtOrderSagaStatusChanged, body, saga.UserID)
+}
+
+func withReason(reason string, detail map[string]any) func(map[string]any) {
+	return func(p map[string]any) {
+		p["reason"] = reason
+		if len(detail) > 0 {
+			p["detail"] = detail
+		}
+	}
 }

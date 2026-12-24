@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -52,10 +53,7 @@ const (
 
 	arrearsSmallPenalty = 60
 	arrearsLargePenalty = 150
-	arrearsLargeFrom    = 100.0 // arrears from this amount weigh the large penalty
-	arrearsHardLimit    = 500.0 // arrears from this amount decline whatever the score
 
-	highCommitmentFrom    = 250.0 // a monthly amount above this adds a penalty
 	highCommitmentPenalty = 60
 
 	approveFrom  = 550 // score at or above: approved
@@ -64,6 +62,61 @@ const (
 
 // ErrInvalidApplication wraps every validation failure of an Application.
 var ErrInvalidApplication = errors.New("invalid credit application")
+
+// ErrUnsupportedCurrency wraps the refusal of an Application whose currency has no configured
+// limits. There is no exchange rate: a currency is scored only on a scale written for it.
+var ErrUnsupportedCurrency = errors.New("unsupported currency")
+
+// DefaultCurrency is the currency of an application that names none (callers that predate the
+// currency policy sent EUR amounts without saying so) and the one that always has limits.
+const DefaultCurrency = "EUR"
+
+// Limits are the amount thresholds of the rules in one currency. The score weights are
+// currency-free; only these three amounts are money.
+type Limits struct {
+	// ArrearsLargeFrom: arrears from this amount weigh the large penalty (smaller ones the small).
+	ArrearsLargeFrom float64 `json:"arrearsLargeFrom"`
+	// ArrearsHardLimit: arrears from this amount decline whatever the score.
+	ArrearsHardLimit float64 `json:"arrearsHardLimit"`
+	// HighCommitmentFrom: a monthly amount above this adds the high-commitment penalty.
+	HighCommitmentFrom float64 `json:"highCommitmentFrom"`
+}
+
+// DefaultEURLimits are the limits rules-v1 was written with, and those of EUR unless configured.
+var DefaultEURLimits = Limits{ArrearsLargeFrom: 100, ArrearsHardLimit: 500, HighCommitmentFrom: 250}
+
+// ParseCurrencyLimits reads the CREDIT_CURRENCY_LIMITS configuration: a JSON object keyed by ISO
+// 4217 code, for example {"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}.
+// Blank input is no extra currency. Codes are upper-cased; every limit must be positive and the
+// large-arrears limit must be under the hard limit. EUR may be listed to override its default.
+func ParseCurrencyLimits(raw string) (map[string]Limits, error) {
+	out := map[string]Limits{}
+	if strings.TrimSpace(raw) == "" {
+		return out, nil
+	}
+	var in map[string]Limits
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		return nil, fmt.Errorf("currency limits: %w", err)
+	}
+	for code, l := range in {
+		code = strings.ToUpper(strings.TrimSpace(code))
+		switch {
+		case len(code) != 3:
+			return nil, fmt.Errorf("currency limits: %q is not a 3-letter currency code", code)
+		case l.ArrearsLargeFrom <= 0 || l.ArrearsHardLimit <= 0 || l.HighCommitmentFrom <= 0:
+			return nil, fmt.Errorf("currency limits: %s: every limit must be positive", code)
+		case l.ArrearsLargeFrom >= l.ArrearsHardLimit:
+			return nil, fmt.Errorf("currency limits: %s: arrearsLargeFrom must be under arrearsHardLimit", code)
+		}
+		if _, dup := out[code]; dup {
+			return nil, fmt.Errorf("currency limits: %s is listed twice", code)
+		}
+		out[code] = l
+	}
+	return out, nil
+}
 
 // Application is what the caller knows about the customer and the order. The service holds no
 // customer data of its own (it has no bureau and no database), so the caller supplies the facts
@@ -98,13 +151,19 @@ type Assessment struct {
 // Policy applies the rules. It is immutable after NewPolicy, so it is safe for concurrent use.
 type Policy struct {
 	exempt map[string]struct{}
+	limits map[string]Limits // by upper-case currency code; always holds DefaultCurrency
 }
 
 // NewPolicy returns the rules-v1 policy. exempt lists customer ids that are approved without
 // scoring (the broadband analysis's SKIP_CREDIT_CHECK list, for example VIP customers); blank
-// entries are ignored and ids are trimmed.
-func NewPolicy(exempt []string) Policy {
-	p := Policy{exempt: map[string]struct{}{}}
+// entries are ignored and ids are trimmed. limits are the amount thresholds per currency (see
+// ParseCurrencyLimits); EUR has DefaultEURLimits unless listed, any other currency is refused
+// with ErrUnsupportedCurrency unless listed.
+func NewPolicy(exempt []string, limits map[string]Limits) Policy {
+	p := Policy{exempt: map[string]struct{}{}, limits: map[string]Limits{DefaultCurrency: DefaultEURLimits}}
+	for code, l := range limits {
+		p.limits[strings.ToUpper(strings.TrimSpace(code))] = l
+	}
 	for _, id := range exempt {
 		if id = strings.TrimSpace(id); id != "" {
 			p.exempt[id] = struct{}{}
@@ -134,8 +193,16 @@ func (p Policy) Assess(a Application) (Assessment, error) {
 	if err := a.validate(); err != nil {
 		return Assessment{}, err
 	}
+	currency := strings.ToUpper(strings.TrimSpace(a.Currency))
+	if currency == "" {
+		currency = DefaultCurrency
+	}
+	limits, ok := p.limits[currency]
+	if !ok {
+		return Assessment{}, fmt.Errorf("%w: %s", ErrUnsupportedCurrency, currency)
+	}
 	out := Assessment{CustomerID: a.CustomerID, Reasons: []Reason{}, RuleSet: RuleSet}
-	if _, ok := p.exempt[a.CustomerID]; ok {
+	if _, exempt := p.exempt[a.CustomerID]; exempt {
 		out.Decision, out.Reasons = Approved, append(out.Reasons, ReasonExempt)
 		return out, nil
 	}
@@ -154,18 +221,18 @@ func (p Policy) Assess(a Application) (Assessment, error) {
 		out.Reasons = append(out.Reasons, ReasonPriorDefaults)
 	}
 	if a.ArrearsAmount > 0 {
-		if a.ArrearsAmount >= arrearsLargeFrom {
+		if a.ArrearsAmount >= limits.ArrearsLargeFrom {
 			score -= arrearsLargePenalty
 		} else {
 			score -= arrearsSmallPenalty
 		}
 		out.Reasons = append(out.Reasons, ReasonArrears)
 	}
-	hardDecline := a.ArrearsAmount >= arrearsHardLimit
+	hardDecline := a.ArrearsAmount >= limits.ArrearsHardLimit
 	if hardDecline {
 		out.Reasons = append(out.Reasons, ReasonArrearsLimit)
 	}
-	if a.MonthlyAmount > highCommitmentFrom {
+	if a.MonthlyAmount > limits.HighCommitmentFrom {
 		score -= highCommitmentPenalty
 		out.Reasons = append(out.Reasons, ReasonHighCommitment)
 	}

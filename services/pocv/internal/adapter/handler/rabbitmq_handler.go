@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
@@ -179,6 +180,45 @@ func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte
 
 	if err := h.useCase.HandleOrderCreated(ctx, evt.SagaID, evt.OrderID); err != nil {
 		return err
+	}
+	return nil
+}
+
+// HandleQuoteAccepted handles evt.quote.accepted (docs/interfaces/quote.json) from
+// q.pocv.quote.accepted: it starts the checkout saga from the quote's snapshot, under the quote
+// id (idempotent: the quote service's outbox is at-least-once). An event that can never start an
+// order is dead-lettered (rabbitmq.Permanent) for an operator: not JSON, a quoteId that is no UUID,
+// no cartId, no customerId (it cannot be credit-checked), no items, or a gross total that is negative. A start that fails is returned, so the
+// message is redelivered.
+func (h *RabbitMQHandler) HandleQuoteAccepted(ctx context.Context, payload []byte) error {
+	var q domain.AcceptedQuote
+	if err := json.Unmarshal(payload, &q); err != nil {
+		slog.Error("POCV: error unmarshaling quote accepted event", "error", err)
+		return malformed("quote accepted event", err)
+	}
+	if _, err := uuid.Parse(q.QuoteID); err != nil {
+		slog.Warn("POCV: dead-lettering quote accepted event with malformed quoteId", "quote_id", q.QuoteID, "error", err)
+		return rabbitmq.Permanent(fmt.Errorf("malformed quoteId %q: %w", q.QuoteID, err))
+	}
+	if q.CartID == "" || strings.TrimSpace(q.CustomerID) == "" || len(q.Items) == 0 || q.Totals.Gross < 0 {
+		slog.Warn("POCV: dead-lettering quote accepted event that cannot start an order", "quote_id", q.QuoteID)
+		return rabbitmq.Permanent(errors.New("quote accepted event needs a cartId, a customerId (the credit check scores it), items and a non-negative gross total"))
+	}
+
+	res, err := h.useCase.StartSagaFromQuote(ctx, q)
+	if err != nil {
+		slog.Error("POCV: error starting saga from quote", "quote_id", q.QuoteID, "error", err)
+		return err // Retry
+	}
+	switch res.Outcome {
+	case domain.QuoteHandoverStarted:
+		slog.Info("POCV: saga started from quote", "quote_id", q.QuoteID, "cart_id", q.CartID)
+	case domain.QuoteHandoverFolded:
+		slog.Info("POCV: quote folded into the cart's running saga", "quote_id", q.QuoteID, "cart_id", q.CartID)
+	case domain.QuoteHandoverRejected:
+		slog.Warn("POCV: quote handover refused; no order started", "quote_id", q.QuoteID, "cart_id", q.CartID, "reason", res.Reason)
+	default:
+		slog.Info("POCV: quote handover already handled", "quote_id", q.QuoteID, "cart_id", q.CartID)
 	}
 	return nil
 }
