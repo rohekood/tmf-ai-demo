@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-pricing-replica-backfill review",
   "description": "Non-blocking findings from the review of gap-023-pricing-replica-backfill (PR https://github.com/rohekood/tmf-ai-demo/pull/630).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pricing, services/customer-management, services/product-catalog-management",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T13:46:15Z",
@@ -51,5 +50,12 @@
     "pr_number": 632,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/632",
     "pushed_at": "2026-12-24T13:46:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T13:50:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/632",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% in pricing, customer-management, product-catalog-management; fmt/vet/lint/build/helm-lint pass. Pruner lifecycle (ticker stopped, ctx exit, joined on shutdown) correct. No smoke: no contract or user-visible surface. Two non-blocking items tracked in gap-023-pricing-replica-backfill-followups-followups."
   }
 }
