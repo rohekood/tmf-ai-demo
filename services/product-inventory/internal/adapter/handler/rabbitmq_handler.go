@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-inventory/internal/core/domain"
@@ -37,6 +38,12 @@ func (h *EventHandler) HandleOrderCompleted(ctx context.Context, payload []byte)
 	})
 	if errors.Is(err, domain.ErrInvalidEvent) {
 		return rabbitmq.Permanent(err)
+	}
+	if err == nil && evt.CustomerID == "" {
+		// Warned only once the event has been accepted. Still accepted (defence in depth): the
+		// products stay reachable by orderId, but they have no owner, so no customer can list them.
+		slog.WarnContext(ctx, "order completed without a customerId: products created without an owner",
+			"orderId", evt.OrderID, "sagaId", evt.SagaID)
 	}
 	return err
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/agreement/internal/core/domain"
@@ -37,6 +38,13 @@ func (h *EventHandler) HandleOrderCompleted(ctx context.Context, payload []byte)
 	})
 	if errors.Is(err, domain.ErrInvalidEvent) {
 		return rabbitmq.Permanent(err)
+	}
+	if err == nil && evt.CustomerID == "" {
+		// Warned only once the event has been accepted, never for one that is dead-lettered or
+		// retried. Still accepted (defence in depth, as Product Inventory does): the agreement stays
+		// reachable by orderId, but it has no engagedParty, so its customer cannot find or sign it.
+		slog.WarnContext(ctx, "order completed without a customerId: agreement created without an engaged party",
+			"orderId", evt.OrderID, "sagaId", evt.SagaID)
 	}
 	return err
 }
