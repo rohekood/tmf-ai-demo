@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Doc matches types.ts and POCV saga JSON tags; validator exit 0; CI green; no code-scanning alerts. Non-blocking: TS block keeps createdAt/updatedAt which types.ts omits; tracked in follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:55:15Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 1 behind). Verified ANALYSIS_ORDERING.md TS block and SagaStatus/SagaStep union against ui types.ts and POCV core/domain/saga.go; folded in the createdAt/updatedAt comment and removed the follow-up task file. Board validator exit 0 (448 files). gh pr checks 624 all pass incl. CodeQL on 893d8c6e; code-scanning alerts for refs/pull/624/merge empty; mergeStateStatus CLEAN."
   }
 }
