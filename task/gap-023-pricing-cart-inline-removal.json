@@ -1,0 +1,34 @@
+{
+  "title": "Remove the cart's inline pricing and product_prices once Pricing is deployed",
+  "description": "gap-023-pricing-cart-reactive added CART_PRICING_SOURCE (default inline) because Pricing is not deployed in the cluster. Once it is, make pricing the only source and delete the inline path.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/shopping-cart, releases/charts/shopping-cart",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-cart-reactive",
+    "raise-gitops-pricing-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "Flip the default to pricing (code, chart, compose) and remove CART_PRICING_SOURCE and the inline option",
+      "done": false
+    },
+    {
+      "step": "Remove the qualification session and product_prices price paths (manage_items.go inlinePrice, sync_catalog.go, the catalog consumer and q.cart.catalog.sync, ErrPriceNotSynced, the qualification RPC if unused) and drop product_prices by migration; nothing left unused",
+      "done": false
+    },
+    {
+      "step": "Coverage stays at 100% and the checks, e2e and compose smoke pass",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-023-pricing-cart-reactive.",
+      "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    }
+  ]
+}

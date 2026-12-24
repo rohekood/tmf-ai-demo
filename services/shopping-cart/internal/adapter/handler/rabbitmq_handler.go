@@ -11,6 +11,8 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/rpc"
 	"tmf/services/shopping-cart/internal/core/ports"
+
+	"github.com/google/uuid"
 )
 
 type CartHandler struct {
@@ -41,6 +43,7 @@ func NewCartHandler(
 func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 	var cmd struct {
 		CartID                 string `json:"cartId"`
+		CustomerID             string `json:"customerId,omitempty"`
 		OfferingID             string `json:"offeringId"`
 		Quantity               int    `json:"quantity"`
 		QualificationSessionID string `json:"qualificationSessionId,omitempty"`
@@ -55,11 +58,20 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 		return rabbitmq.Permanent(fmt.Errorf("add item command quantity must be positive, got %d", cmd.Quantity))
 	}
 
+	// The cart stores the customer in a uuid column and Pricing prices by it: a value that is not
+	// a uuid can never be stored, so it is dead-lettered instead of retried.
+	if cmd.CustomerID != "" {
+		if _, err := uuid.Parse(cmd.CustomerID); err != nil {
+			return rabbitmq.Permanent(fmt.Errorf("add item command customerId is not a uuid: %w", err))
+		}
+	}
+
 	slog.InfoContext(ctx, "Adding item to cart",
 		"cartId", cmd.CartID,
+		"customerId", cmd.CustomerID,
 		"offeringId", cmd.OfferingID,
 		"qualificationSessionId", cmd.QualificationSessionID)
-	err := h.manageUC.AddItem(ctx, cmd.CartID, cmd.OfferingID, cmd.QualificationSessionID, cmd.Quantity)
+	err := h.manageUC.AddItem(ctx, cmd.CartID, cmd.CustomerID, cmd.OfferingID, cmd.QualificationSessionID, cmd.Quantity)
 	if errors.Is(err, rpc.ErrSessionMalformed) {
 		// A reply that is not a session is a service fault or rollout skew, not an expired
 		// session: it stays retryable (bounded retry, then the DLQ) but is logged under its own
@@ -95,9 +107,13 @@ type priceUpdateMessage struct {
 		UnitPrice float64 `json:"unitPrice"`
 		Currency  string  `json:"currency"`
 	} `json:"itemPrices"`
+	// TotalPrice.Amount is the GROSS total (net + VAT); NetAmount, TaxAmount and TaxRate explain it.
 	TotalPrice struct {
-		Amount   float64 `json:"amount"`
-		Currency string  `json:"currency"`
+		Amount    float64 `json:"amount"`
+		NetAmount float64 `json:"netAmount"`
+		TaxAmount float64 `json:"taxAmount"`
+		TaxRate   float64 `json:"taxRate"`
+		Currency  string  `json:"currency"`
 	} `json:"totalPrice"`
 }
 
@@ -118,6 +134,9 @@ func (h *CartHandler) HandleUpdatePrice(ctx context.Context, payload []byte) err
 		CartID:     msg.CartID,
 		ForVersion: msg.ForVersion,
 		Total:      msg.TotalPrice.Amount,
+		Net:        msg.TotalPrice.NetAmount,
+		Tax:        msg.TotalPrice.TaxAmount,
+		TaxRate:    msg.TotalPrice.TaxRate,
 		Currency:   msg.TotalPrice.Currency,
 	}
 	for _, p := range msg.ItemPrices {

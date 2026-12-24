@@ -101,6 +101,23 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 		}
 	})
 
+	// With the Pricing service the cart's totalPriceAmount is the GROSS (net 10 + tax 2.4): the
+	// payment authorizes exactly that, not the net.
+	t.Run("authorize charges the gross", func(t *testing.T) {
+		cart := `{"status":"Active","totalPriceAmount":12.4,"totalNetAmount":10,"totalTaxAmount":2.4,"taxRate":0.24,"totalPriceCurrency":"EUR"}`
+		repo := &mockSagaRepository{get: inStep(domain.StepInventory, cart), update: capture}
+		if err := NewSagaUseCase(repo, repo, nil).HandleInventoryReserved(ctx, "saga-1"); err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Amount struct{ Value float64 } }
+		if err := json.Unmarshal(eventFor(t, captured, rabbitmq.CmdPaymentTransactionAuthorize).Payload, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Amount.Value != 12.4 {
+			t.Errorf("authorized %v, want the gross 12.4", got.Amount.Value)
+		}
+	})
+
 	t.Run("release", func(t *testing.T) {
 		repo := &mockSagaRepository{get: inStep(domain.StepPayment, `{}`), update: capture}
 		if err := NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(ctx, "saga-1"); err != nil {
@@ -133,11 +150,13 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 	// compensates (releases the inventory) instead of sending a command the provider can only
 	// decline. A free cart (0) is legal and is sent.
 	for payload, wantFail := range map[string]bool{
-		`{"totalPriceCurrency":"EUR"}`:                         true,  // absent
-		`{"totalPriceAmount":null,"totalPriceCurrency":"EUR"}`: true,  // null
-		`{"totalPriceAmount":"12","totalPriceCurrency":"EUR"}`: true,  // not a number
-		`{"totalPriceAmount":-1,"totalPriceCurrency":"EUR"}`:   true,  // negative
-		`{"totalPriceAmount":0,"totalPriceCurrency":"EUR"}`:    false, // free
+		`{"totalPriceCurrency":"EUR"}`:                                            true,  // absent
+		`{"totalPriceAmount":null,"totalPriceCurrency":"EUR"}`:                    true,  // null
+		`{"totalPriceAmount":"12","totalPriceCurrency":"EUR"}`:                    true,  // not a number
+		`{"totalPriceAmount":-1,"totalPriceCurrency":"EUR"}`:                      true,  // negative
+		`{"totalPriceAmount":0,"totalPriceCurrency":"EUR"}`:                       false, // free
+		`{"status":"Pricing","totalPriceAmount":12.4,"totalPriceCurrency":"EUR"}`: true,  // Pricing has not answered: not the gross yet
+		`{"status":"Active","totalPriceAmount":12.4,"totalPriceCurrency":"EUR"}`:  false,
 	} {
 		t.Run("total "+payload, func(t *testing.T) {
 			logs := captureLogs(t)

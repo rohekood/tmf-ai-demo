@@ -11,6 +11,7 @@ import { useAuth } from '../../auth/context';
 import { QUALIFY_RESUME_KEY, saveQualifiedService, setCartId } from './storage';
 import { safeSessionItem } from '../../lib/safeStorage';
 import { useCartId } from './useCartId';
+import { useProvisioning } from '../provisioning/useProvisioning';
 import './ordering.css';
 import { Button } from '../../components/button/Button';
 
@@ -24,6 +25,8 @@ export default function QualifyPage() {
     const { mutate: checkQualify, isPending, data: result, error, reset, variables } = useCheckQualification();
     const { mutate: addToCart, isPending: isAddingToCart } = useAddCartItem();
     const existingCartId = useCartId();
+    // The cart records the customer so the Pricing service can price the cart (customer tier).
+    const { customerId } = useProvisioning();
     const [sessionExpired, setSessionExpired] = useState(false);
     const [redirectingToSignIn, setRedirectingToSignIn] = useState(false);
 
@@ -91,7 +94,7 @@ export default function QualifyPage() {
         }
 
         addToCart(
-            { cartId: existingCartId, offeringId, quantity: 1, qualificationSessionId: sessionId },
+            { cartId: existingCartId, customerId, offeringId, quantity: 1, qualificationSessionId: sessionId },
             {
                 onSuccess: (response) => {
                     if (response?.cartId) {

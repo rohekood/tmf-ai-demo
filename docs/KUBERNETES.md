@@ -99,9 +99,10 @@ spec:
 
 ## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
 
-Every chart under `releases/charts/` (`bff`, `credit-check`, `customer-management`, `demo-ui`, `party-management`,
-`pocv`, `pricing`, `product-catalog-management`, `qualification`, `service-catalog`, `shopping-cart`, and the `mock-*` stand-ins)
-sets these in `values.yaml`; the umbrella `tmf-platform` passes them through under each alias key.
+Every chart under `releases/charts/` (`bff`, `credit-check`, `customer-management`, `demo-ui`,
+`party-management`, `pocv`, `pricing`, `product-catalog-management`, `qualification`,
+`service-catalog`, `shopping-cart`, and the `mock-*` stand-ins) sets these in `values.yaml`; the
+umbrella `tmf-platform` passes them through under each alias key.
 
 ### Requests and limits
 
@@ -126,8 +127,8 @@ conservative starting points chosen from the services' footprint (one process, a
   single consumer). The `bff` has an HPA and PDB like the others (see the bff fan-out below).
 - What makes more than one replica safe, and what does not:
   - The `FOR UPDATE SKIP LOCKED` claim covers only the seven outbox relays (customer-management,
-    party-management, shopping-cart, pricing, product-catalog-management, pocv, qualification): replicas
-    never publish the same outbox row twice.
+    party-management, shopping-cart, pricing, product-catalog-management, pocv, qualification):
+    replicas never publish the same outbox row twice.
   - The pocv timeout monitor is a separate loop: it lists stale sagas without a lock, then
     re-reads each saga under `SELECT ... FOR UPDATE` and only transitions it while it is still
     pending and stale, so the replica that loses the race does nothing.

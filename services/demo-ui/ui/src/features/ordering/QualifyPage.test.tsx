@@ -28,6 +28,10 @@ vi.mock('../../auth/context', () => ({
     }),
 }));
 
+vi.mock('../provisioning/useProvisioning', () => ({
+    useProvisioning: () => ({ customerId: 'cust-1' }),
+}));
+
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {
     const actual = await vi.importActual('react-router-dom');
@@ -158,7 +162,10 @@ describe('QualifyPage', () => {
         expect(screen.getByText(/^€49\.99$/)).toBeInTheDocument();
 
         await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
-        expect(mockAddToCart).toHaveBeenCalled();
+        expect(mockAddToCart).toHaveBeenCalledWith(
+            expect.objectContaining({ customerId: 'cust-1', offeringId: 'off1', qualificationSessionId: 'sess123' }),
+            expect.anything()
+        );
         expect(mockNavigate).toHaveBeenCalledWith('/order/cart');
     });
 

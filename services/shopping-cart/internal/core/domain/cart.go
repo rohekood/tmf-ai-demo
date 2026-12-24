@@ -6,15 +6,21 @@ import (
 )
 
 type Cart struct {
-	ID                 string     `json:"id"`
-	CustomerID         string     `json:"customerId"`
-	Items              []CartItem `json:"items"`
-	Status             string     `json:"status"` // Active, Closed
-	TotalPrice         float64    `json:"totalPrice"`
-	TotalPriceAmount   float64    `json:"totalPriceAmount"`
-	TotalPriceCurrency string     `json:"totalPriceCurrency"`
-	Version            int        `json:"version"`
-	ValidForEnd        time.Time  `json:"validForEnd"`
+	ID         string     `json:"id"`
+	CustomerID string     `json:"customerId"`
+	Items      []CartItem `json:"items"`
+	Status     string     `json:"status"` // Active, Pricing (waiting for Pricing's answer), Closed
+	TotalPrice float64    `json:"totalPrice"`
+	// TotalPriceAmount is what the customer pays: the GROSS total (net + VAT) once Pricing has
+	// priced the cart. TotalNetAmount, TotalTaxAmount and TaxRate explain it (gross = net + tax).
+	// Without Pricing (inline pricing) there is no tax: net equals the total, tax and rate are 0.
+	TotalPriceAmount   float64   `json:"totalPriceAmount"`
+	TotalNetAmount     float64   `json:"totalNetAmount"`
+	TotalTaxAmount     float64   `json:"totalTaxAmount"`
+	TaxRate            float64   `json:"taxRate"`
+	TotalPriceCurrency string    `json:"totalPriceCurrency"`
+	Version            int       `json:"version"`
+	ValidForEnd        time.Time `json:"validForEnd"`
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }

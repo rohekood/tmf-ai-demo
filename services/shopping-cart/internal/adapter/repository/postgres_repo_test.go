@@ -173,3 +173,26 @@ func TestPostgresRepo_UpsertPriceError(t *testing.T) {
 	err := repo.UpsertPrice(ctx, price)
 	assert.Error(t, err)
 }
+
+// The gross total, its net and tax parts, the rate and the customer survive a save and a get
+// (migration 000004 adds the net/tax/rate columns).
+func TestPostgresRepo_NetTaxRateRoundTrip(t *testing.T) {
+	repo := repository.NewCartRepository(setupDB(t))
+	ctx := context.Background()
+	cart := &domain.Cart{
+		ID: uuid.New().String(), CustomerID: uuid.New().String(), Status: domain.CartStatusPricing, Version: 2,
+		TotalPriceAmount: 12.4, TotalNetAmount: 10, TotalTaxAmount: 2.4, TaxRate: 0.24, TotalPriceCurrency: "EUR",
+		ValidForEnd: time.Now().UTC().Add(time.Hour),
+	}
+	require.NoError(t, repo.Save(ctx, cart, nil))
+
+	got, err := repo.Get(ctx, cart.ID)
+
+	require.NoError(t, err)
+	assert.Equal(t, 12.4, got.TotalPriceAmount)
+	assert.Equal(t, 10.0, got.TotalNetAmount)
+	assert.Equal(t, 2.4, got.TotalTaxAmount)
+	assert.Equal(t, 0.24, got.TaxRate)
+	assert.Equal(t, cart.CustomerID, got.CustomerID)
+	assert.Equal(t, domain.CartStatusPricing, got.Status)
+}

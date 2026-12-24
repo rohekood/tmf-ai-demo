@@ -49,6 +49,8 @@ spec:
               value: {{ .Values.dbPool.connMaxIdleTime | quote }}
             - name: HTTP_PORT
               value: {{ .Values.health.port | quote }}
+            - name: CART_PRICING_SOURCE
+              value: {{ .Values.env.pricingSource | default "inline" | quote }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

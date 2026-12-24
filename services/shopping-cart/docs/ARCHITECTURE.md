@@ -24,7 +24,7 @@ The service consumes commands via RabbitMQ (from BFF or Pricing Service).
 | Topic / Subject | Payload Schema | Source | Description |
 | :--- | :--- | :--- | :--- |
 | `cmd.cart.session.create` | `CreateCartCmd` | BFF | Create a new session. |
-| `cmd.cart.item.add` | `AddCartItemCmd` | BFF | Add an offering to the cart, priced from the qualification session or, without one, from the price the cart synced from `evt.catalog.offering.created`. A synced price of 0 is a free offering and is added at 0. An offering with no synced price yet is NOT added at 0: the command fails with a retryable error (`ports.ErrPriceNotSynced`), is retried with the consumer's bounded backoff so the sync can land, then dead-lettered. The command is fire-and-forget (the BFF has answered 202), so the user sees the item missing from the cart, never a free one. The consumer is serial, so a retried `ErrPriceNotSynced` holds the cart command queue for about 3.5s per message (3 retries at 0.5s, 1s and 2s) before it dead-letters. |
+| `cmd.cart.item.add` | `AddCartItemCmd` | BFF | Carries `customerId` (a uuid, optional; a non-uuid is dead-lettered), which the cart stores so Pricing can price by the customer's tier. **Pricing source** (`CART_PRICING_SOURCE`, see "Pricing source" below): with `pricing` the item is added unpriced (unit price 0, cart status `Pricing`, totals cleared) and `evt.cart.session.updated` asks Pricing; the qualification session and `product_prices` are not read. With `inline` (default) the cart prices the item itself: priced from the qualification session or, without one, from the price the cart synced from `evt.catalog.offering.created`. A synced price of 0 is a free offering and is added at 0. An offering with no synced price yet is NOT added at 0: the command fails with a retryable error (`ports.ErrPriceNotSynced`), is retried with the consumer's bounded backoff so the sync can land, then dead-lettered. The command is fire-and-forget (the BFF has answered 202), so the user sees the item missing from the cart, never a free one. The consumer is serial, so a retried `ErrPriceNotSynced` holds the cart command queue for about 3.5s per message (3 retries at 0.5s, 1s and 2s) before it dead-letters. |
 | `cmd.cart.item.update` | `UpdateCartItemCmd` | BFF | Change quantity/config. |
 | `cmd.cart.item.remove` | `RemoveCartItemCmd` | BFF | Remove an item. An RPC: replies when committed (also for an already-removed item), or `NOT_FOUND` for an unknown cart (acked after that reply, not dead-lettered: the caller already has its answer; only a reply that fails to publish is retried); needs a `replyTo`. `query.cart.get` for an unknown cart still replies `null` (not NOT_FOUND): the UI stores the cartId before the async add creates the cart and reads `null` as an empty cart. |
 | `cmd.cart.price.update` | `UpdateCartPriceCmd` | Pricing Svc | Apply calculated prices to items/total. |
@@ -82,7 +82,8 @@ internal/
 | `customer_id` | UUID | Nullable (Guest) |
 | `status` | VARCHAR | Active, Pricing, CheckedOut |
 | `version` | INT | For Optimistic Locking |
-| `total_price_amount` | DECIMAL | |
+| `total_price_amount` | DECIMAL | GROSS (net + VAT): what the customer pays and what the order saga authorizes |
+| `total_net_amount`, `total_tax_amount`, `tax_rate` | DECIMAL | Migration 000004. From Pricing's `totalPrice.netAmount/taxAmount/taxRate`; inline-priced carts have net = total, tax 0, rate 0 |
 | `total_price_currency` | CHAR(3) | |
 | `valid_for_end` | TIMESTAMP | TTL |
 
@@ -119,3 +120,18 @@ The nullable JSONB `headers` column (migration `000003_outbox_headers`) holds th
 3.  Comparison: `cmd.for_version (1) != cart.version (2)`.
 4.  Action: **Ignore/Drop** the command.
 5.  Outcome: Pricing Service will eventually process v2 and send a new command (for v2), which will be accepted.
+
+## Pricing source (`CART_PRICING_SOURCE`)
+
+`inline` (the default in code and in the chart, `env.pricingSource`): the cart prices items itself
+(qualification session price, else the synced `product_prices` row), exactly as before
+gap-023-pricing-cart-reactive. This is the only mode that works where the Pricing service is not
+deployed, and the cluster runs it until Pricing is (the cart image auto-deploys).
+`pricing` (on in `docker-compose.yml`): the cart is a reactive state machine. Adding or removing an
+item sets status `Pricing`, clears the totals and publishes `evt.cart.session.updated` (with
+`customerId` and `version`); Pricing's `cmd.cart.price.update` for that version stores the unit
+prices, the gross total and net/tax/rate, sets `Active` and publishes `evt.cart.session.priced`; an
+answer for an older version is dropped. A cart Pricing cannot price (no customer, customer tier or
+offering price replicated yet) stays in `Pricing`; the order saga refuses to charge a cart in
+`Pricing`. An unknown value fails the startup. The inline path and `product_prices` are removed by
+`gap-023-pricing-cart-inline-removal`, after Pricing is deployed (`raise-gitops-pricing-deployment-items`).

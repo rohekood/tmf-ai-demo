@@ -62,6 +62,9 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 	}
 
 	cart.TotalPriceAmount = cmd.Total
+	cart.TotalNetAmount = cmd.Net
+	cart.TotalTaxAmount = cmd.Tax
+	cart.TaxRate = cmd.TaxRate
 	cart.TotalPriceCurrency = cmd.Currency
 	cart.Status = domain.CartStatusActive // Back to Active
 

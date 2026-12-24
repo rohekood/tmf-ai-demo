@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of gap-011-ws-events-auth-origin-followups-followups",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-011-ws-events-auth-origin-followups-followups decided to drop correlation-id routing from the BFF events hub entirely (event injection risk), and the code holds it (services/demo-ui/bff/internal/events/hub.go:150-151: 'The correlation id is deliberately NOT a routing id'). docs/ARCHITECTURE.md line 81 (WebSocket authentication bullet, last edited by #425) still says events are routed by X-User-ID 'and, for events whose X-Correlation-ID equals the sub, by correlation id', which documents the removed behaviour. Docs only.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "docs/ARCHITECTURE.md",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ARCHITECTURE.md line 81: remove the correlation-id routing clause; state that /ws/events routes only on the user id (X-User-ID / ContextKeyUserID and the user keys) and that X-Correlation-ID is deliberately not a routing id (client-controlled), matching services/demo-ui/bff/internal/events/hub.go",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-011-ws-events-auth-origin-followups-followups-followups-2",
+    "pr_number": 623,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/623",
+    "pushed_at": "2026-12-24T08:45:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T08:45:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/623",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Line 81 verified against hub.go routingIDs/HandleEvent. Non-blocking: docs/plans/01_foundation_setup.md:41 still describes correlation-id routing (tracked in followups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:48:06Z",
+    "verdict": "merge",
+    "notes": "Docs-only PR. Verified ARCHITECTURE.md WebSocket text against hub.go routingIDs (user id keys only, no correlation id). Folded in dated note in docs/plans/01_foundation_setup.md and removed the followup task file. Board validator exit 0. CodeQL and all PR checks pass on head a9ee0e54; no open code-scanning alerts; mergeStateStatus CLEAN."
+  }
+}

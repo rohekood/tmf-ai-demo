@@ -1,0 +1,33 @@
+{
+  "title": "Show net, tax and gross in demo-ui and handle the Pricing state",
+  "description": "The cart API now returns totalPriceAmount (gross), totalNetAmount, totalTaxAmount, taxRate and status Pricing while Pricing has not answered.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-cart-reactive"
+  ],
+  "checklist": [
+    {
+      "step": "Cart view shows net, tax and gross; the shown total equals the payment amount",
+      "done": false
+    },
+    {
+      "step": "While the cart status is Pricing the view shows a pricing state and checkout is disabled; evt.cart.session.priced or a refetch clears it",
+      "done": false
+    },
+    {
+      "step": "UI gates (lint, tsc, build, storybook, vitest, coverage 100%, yarn smoke) pass with stories for the states",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-023-pricing-cart-reactive.",
+      "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    }
+  ]
+}

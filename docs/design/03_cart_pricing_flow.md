@@ -4,9 +4,13 @@
 > `services/pricing` service as described here. Built (task `gap-023-pricing-service`): the service
 > (price and customer-tier replicas, tier discounts ported from qualification, versioned
 > `cmd.cart.price.update`), and the cart consuming `cmd.cart.price.update` with stale-version
-> protection. **Not yet built** (task `gap-023-pricing-cart-reactive`): the cart still takes its
-> prices from the qualification session when an item is added (`manage_items.go`) and does not yet
-> record the customer, so Pricing only answers carts that carry a `customerId`; campaigns are not built. Tax is built
+> protection. Built (task `gap-023-pricing-cart-reactive`): the cart records `customerId` from
+> `cmd.cart.item.add` and stores Pricing's gross, net, tax and rate; with `CART_PRICING_SOURCE=pricing`
+> (on in compose, **off by default** in code and in the chart, because Pricing is not deployed in the
+> cluster) it adds items unpriced (status `Pricing`) and waits for Pricing's answer, then publishes
+> `evt.cart.session.priced`. **Not yet built**: removing the cart's inline pricing and `product_prices`
+> (`gap-023-pricing-cart-inline-removal`, after Pricing is deployed), the replica backfill, and net/tax/gross in
+> demo-ui (follow-up tasks); campaigns are not built. Tax is built
 > (`gap-023-tax-calculation`): one configurable VAT rate, exclusive, see s.5. Customer-tier discounts still also live in
 > `services/qualification` until `gap-023-tier-discounts-to-pricing`.
 > Details: `services/pricing/docs/ARCHITECTURE.md`.

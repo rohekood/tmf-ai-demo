@@ -104,4 +104,6 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
 * Known limits of this first slice: carts priced before their customer's tier, or an offering's
   price, was replicated are priced at their next change; replica backfill for customers that
-  existed before Pricing was deployed is a follow-up (see `gap-023-pricing-cart-reactive`).
+  existed before Pricing was deployed is a follow-up (`gap-023-pricing-replica-backfill`). The cart
+  records `customerId` and stores gross/net/tax/rate (`gap-023-pricing-cart-reactive`), but a cart in
+  `Pricing` that Pricing could not price stays there until its next change or the backfill.

@@ -1,0 +1,3 @@
+ALTER TABLE carts DROP COLUMN IF EXISTS tax_rate;
+ALTER TABLE carts DROP COLUMN IF EXISTS total_tax_amount;
+ALTER TABLE carts DROP COLUMN IF EXISTS total_net_amount;
