@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Whitespace-normalized content identical to main; only table rows exceed 100 columns; list indentation kept; docs-only diff; validator exit 0; CI green, no code-scanning alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:42:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently: diff is only docs/KUBERNETES.md plus task file; whitespace-normalized content sha256 identical to origin/main (7ef4dcca...); awk length>100 lists 5 lines, all table rows; validate_tasks.py exit 0 (444 files); branch not behind main; gh pr checks 622 all pass incl. CodeQL; code-scanning alerts for refs/pull/622/merge empty."
   }
 }
