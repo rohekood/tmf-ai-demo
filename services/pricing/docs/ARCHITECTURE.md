@@ -75,11 +75,16 @@ recurring or one_time price, *deactivates* the `price_lookup` row (`active = fal
 deleting it. The row stays as a tombstone with its `source_updated_at`, so an older event
 arriving later cannot bring the price back (a plain delete could not give that). Pricing then
 treats the offering as having no price: a cart containing it gets no answer (all or nothing,
-section 2), and carts that already hold a price keep it. A delete carries only `{id}` and no
-timestamp, so it is ordered by receipt. A newer `updated` with a price reactivates the row. The
+section 2), and carts that already hold a price keep it. A delete carries the catalog's own
+`deletedAt`, so it is ordered like every other write, on the catalog's clock; only an event
+without `deletedAt` (published before the field existed) is ordered by its receipt time, which
+is unsafe (a delayed or replayed delete can deactivate an offering re-created since, and a
+catalog clock ahead of Pricing's loses the delete) until such events are drained. A newer `updated` with a price reactivates the row. The
 delete key is covered by the existing `evt.catalog.offering.#` binding of
 `q.pricing.catalog.sync` in `scripts/rabbitmq/definitions.json` (pinned by
-`cmd/server/topology_test.go`). The answer is written to the
+`cmd/server/topology_test.go`).
+
+The answer is written to the
 transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, with the
 `X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
 

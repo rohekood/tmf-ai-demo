@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "services/pricing/docs/ARCHITECTURE.md section 5: the sentence 'The answer is written to the transactional outbox and relayed by the outbox worker ...' was left dangling at the end of the new 'Offering price removal' paragraph and has lost its antecedent. Move it back to its own paragraph about the outbox",
-      "done": false
-    },
-    {
       "step": "The cart's product_prices replica (services/shopping-cart) is still last-write-wins on evt.catalog.offering.* (decided 'not changed here' in gap-023-pricing-service-followups). Make it order-safe the same way as Pricing (offering lastUpdate, conditional upsert, failing test first) or record why not, and handle .deleted there too",
       "done": false
     },

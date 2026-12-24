@@ -2,6 +2,7 @@ package offering
 
 import (
 	"context"
+	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
 	"tmf/services/product-catalog-management/internal/core/ports"
@@ -32,7 +33,7 @@ func (uc *DeleteProductOfferingUseCase) Execute(ctx context.Context, input ports
 		if err := uc.repo.Delete(ctx, existing.ID); err != nil {
 			return err
 		}
-		if err := uc.publisher.PublishProductOfferingDeleted(ctx, domain.ProductOfferingDeletedEvent{ID: existing.ID}); err != nil {
+		if err := uc.publisher.PublishProductOfferingDeleted(ctx, domain.ProductOfferingDeletedEvent{ID: existing.ID, DeletedAt: time.Now().UTC()}); err != nil {
 			return err
 		}
 		return nil

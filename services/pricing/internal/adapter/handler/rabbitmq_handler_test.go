@@ -142,14 +142,102 @@ func TestHandleCatalogEvent_UpdateWithoutUnitPriceRemovesTheOffering(t *testing.
 	assert.Empty(t, uc.offering.id)
 }
 
-// A deleted offering stops pricing carts; the delete carries no timestamp, so receipt orders it.
-func TestHandleCatalogEvent_DeleteRemovesTheOffering(t *testing.T) {
+// A deleted offering stops pricing carts, ordered by the catalog's own deletedAt.
+func TestHandleCatalogEvent_DeleteIsOrderedByDeletedAt(t *testing.T) {
+	uc := &fakeUC{}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1", "deletedAt": "2026-12-01T10:00:00+01:00"}`)))
+	assert.Equal(t, "o1", uc.removedID)
+	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.removedAt), "got %s", uc.removedAt)
+}
+
+// An event from before deletedAt existed is ordered by receipt (documented fallback).
+func TestHandleCatalogEvent_DeleteWithoutDeletedAtIsOrderedByReceipt(t *testing.T) {
 	uc := &fakeUC{}
 	before := time.Now()
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
 	require.NoError(t, newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1"}`)))
 	assert.Equal(t, "o1", uc.removedID)
 	assert.False(t, uc.removedAt.Before(before))
+}
+
+// replica mimics the repository's rule: a write applies only when strictly newer than the row.
+type replica struct {
+	at     time.Time
+	active bool
+	known  bool
+}
+
+func (r *replica) apply(at time.Time, active bool) {
+	if r.known && !at.After(r.at) {
+		return
+	}
+	r.known, r.at, r.active = true, at, active
+}
+
+type replicaUC struct {
+	fakeUC
+	r *replica
+}
+
+func (u *replicaUC) SyncOffering(_ context.Context, _ string, _ float64, _ string, at time.Time) error {
+	u.r.apply(at, true)
+	return nil
+}
+
+func (u *replicaUC) RemoveOffering(_ context.Context, _ string, at time.Time) error {
+	u.r.apply(at, false)
+	return nil
+}
+
+func replicaHandler(r *replica) *handler.PricingHandler {
+	uc := &replicaUC{r: r}
+	return handler.NewPricingHandler(uc, uc, uc)
+}
+
+func deleteEvent(t *testing.T, h *handler.PricingHandler, deletedAt string) {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+	require.NoError(t, h.HandleCatalogEvent(ctx, []byte(`{"id":"o1","deletedAt":"`+deletedAt+`"}`)))
+}
+
+func updateEvent(t *testing.T, h *handler.PricingHandler, lastUpdate string) {
+	t.Helper()
+	p := `{"productOffering":{"id":"o1","lastUpdate":"` + lastUpdate + `","productOfferingPrice":[{"priceType":"one_time","price":{"unit":"EUR","value":5}}]}}`
+	require.NoError(t, h.HandleCatalogEvent(context.Background(), []byte(p)))
+}
+
+// A delete followed by a newer update (the offering was re-created or re-priced): the update wins,
+// even though the delete is received after it.
+func TestCatalogReplica_DeleteThenNewerUpdateTheUpdateWins(t *testing.T) {
+	r := &replica{}
+	h := replicaHandler(r)
+	updateEvent(t, h, "2026-12-01T10:00:00Z")
+	updateEvent(t, h, "2026-12-01T12:00:00Z") // the re-create, processed first
+	deleteEvent(t, h, "2026-12-01T11:00:00Z") // delayed delete from before it
+	assert.True(t, r.active, "a delete older than the re-create must not deactivate it")
+}
+
+// A redelivered or replayed old delete after the offering was re-created does not win.
+func TestCatalogReplica_RedeliveredDeleteAfterRecreateDoesNotWin(t *testing.T) {
+	r := &replica{}
+	h := replicaHandler(r)
+	updateEvent(t, h, "2026-12-01T10:00:00Z")
+	deleteEvent(t, h, "2026-12-01T11:00:00Z")
+	assert.False(t, r.active)
+	updateEvent(t, h, "2026-12-01T12:00:00Z") // re-created
+	assert.True(t, r.active)
+	deleteEvent(t, h, "2026-12-01T11:00:00Z") // the same delete, redelivered (receipt time is now)
+	assert.True(t, r.active, "a replayed delete must not kill the re-created offering")
+}
+
+// A delete newer than the stored row deactivates it, whatever Pricing's own clock says.
+func TestCatalogReplica_NewerDeleteDeactivates(t *testing.T) {
+	r := &replica{}
+	h := replicaHandler(r)
+	updateEvent(t, h, "2999-01-01T10:00:00Z") // catalog clock far ahead of Pricing's
+	deleteEvent(t, h, "2999-01-01T11:00:00Z")
+	assert.False(t, r.active, "a delete newer than the row must deactivate it")
 }
 
 func TestHandleCatalogEvent_DeleteWithoutIDIsRejected(t *testing.T) {
