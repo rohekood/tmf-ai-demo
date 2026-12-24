@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-order-management-cancel-handler-followups review",
   "description": "Non-blocking findings from the review of gap-005-order-management-cancel-handler-followups (PR #642, https://github.com/rohekood/tmf-ai-demo/pull/642).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "tests/e2e nextForSaga: a closed delivery channel yields zero-value deliveries forever, so the loop busy-spins until the 60s deadline and then reports 'timeout waiting for ...' instead of the real cause; receive with `d, ok := <-msgs` and fail immediately when !ok",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
