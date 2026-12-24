@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-topology-registry-replace-source-scan-followups review",
   "description": "Non-blocking findings from the review of PR #515 (https://github.com/rohekood/tmf-ai-demo/pull/515) for task consumer-topology-registry-replace-source-scan-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T08:16:36Z",
@@ -47,5 +46,12 @@
     "pr_number": 621,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/621",
     "pushed_at": "2026-12-24T08:37:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T09:00:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/621",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reverting the function body to origin/main makes all four new negative cases fail (file-level func literal, helper no Test calls, method named Test, dot-import shadowed by closure). ParseFile mode 0 keeps Ident.Obj populated, so the Obj==nil check is live. All 6 service topology_test.go call AssertConsumes directly in Test funcs. Gate 100%, lint 12/12, standalone, E2E, validator, CodeQL green. No non-blocking findings."
   }
 }
