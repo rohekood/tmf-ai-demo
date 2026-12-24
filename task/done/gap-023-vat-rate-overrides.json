@@ -103,5 +103,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Doc-only changes since the earlier accept: product-catalog-management ANALYSIS.md names the two TMF620 deviations; pricing ARCHITECTURE.md and docs/design/03_cart_pricing_flow.md state totalPrice.taxRate is informational when mixed (119.98 x 0.1234 = 14.81 vs real 14.80, checked). Code diff for pricing/catalog since the earlier accept is empty; the only other change is the origin/main merge (#666, #691). Merged docker-compose.yml parses (docker compose config ok) with both PRICING_TAX_RATES and CREDIT_CURRENCY_LIMITS present. Against origin/main the PR edits only its own task files. Earlier coverage, checks and smoke results stand. Non-blocking findings stay in gap-023-vat-rate-overrides-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:27:43Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check at cc5bbfbd: both doc notes verified (catalog ANALYSIS.md TMF620 deviations; pricing ARCHITECTURE.md and docs/design/03_cart_pricing_flow.md taxRate informational when mixed). No Go diff in pricing/product-catalog-management since previous check (only main merge: docker-compose, credit-check chart). go test -count=1 -cover ./... in services/pricing and services/product-catalog-management: all packages 100%. Board validator clean. Branch 0 behind origin/main, merge-tree clean, docker-compose.yml parses."
   }
 }
