@@ -208,9 +208,11 @@ func TestErrors_MapToTheTMFErrorEnvelope(t *testing.T) {
 		"POST": func(f *fakeService) *httptest.ResponseRecorder {
 			return serve(t, f, http.MethodPost, base, `{"name":"x"}`)
 		},
-		"GET":    func(f *fakeService) *httptest.ResponseRecorder { return serve(t, f, http.MethodGet, base+"/x", "") },
-		"LIST":   func(f *fakeService) *httptest.ResponseRecorder { return serve(t, f, http.MethodGet, base, "") },
-		"PATCH":  func(f *fakeService) *httptest.ResponseRecorder { return serve(t, f, http.MethodPatch, base+"/x", `{}`) },
+		"GET":  func(f *fakeService) *httptest.ResponseRecorder { return serve(t, f, http.MethodGet, base+"/x", "") },
+		"LIST": func(f *fakeService) *httptest.ResponseRecorder { return serve(t, f, http.MethodGet, base, "") },
+		"PATCH": func(f *fakeService) *httptest.ResponseRecorder {
+			return serve(t, f, http.MethodPatch, base+"/x", `{}`, "Content-Type", "application/merge-patch+json")
+		},
 		"DELETE": func(f *fakeService) *httptest.ResponseRecorder { return serve(t, f, http.MethodDelete, base+"/x", "") },
 	}
 	for _, tc := range tests {
@@ -275,7 +277,7 @@ func TestPatch_MapsOnlyTheFieldsPresent(t *testing.T) {
 	rec := serve(t, svc, http.MethodPatch, base+"/CFS_HSI",
 		`{"description":"","lifecycleStatus":"Retired","@type":"CustomerFacingServiceSpecification",
 		  "validFor":{"endDateTime":"2031-01-01T00:00:00Z"},"serviceSpecCharacteristic":[],
-		  "serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency"}]}`)
+		  "serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency"}]}`, "Content-Type", "application/merge-patch+json")
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "CFS_HSI", svc.gotID)
@@ -295,7 +297,7 @@ func TestPatch_MapsOnlyTheFieldsPresent(t *testing.T) {
 	assert.Equal(t, []domain.Relationship{{ID: "RFS_GPON", RelationshipType: domain.RelDependency}}, *p.Relationships)
 
 	svc2 := &fakeService{spec: sample()}
-	serve(t, svc2, http.MethodPatch, base+"/CFS_HSI", `{"name":"n","version":"2.0","isBundle":false}`)
+	serve(t, svc2, http.MethodPatch, base+"/CFS_HSI", `{"name":"n","version":"2.0","isBundle":false}`, "Content-Type", "application/json; charset=utf-8")
 	assert.Equal(t, "n", *svc2.gotPatch.Name)
 	assert.Equal(t, "2.0", *svc2.gotPatch.Version)
 	assert.False(t, *svc2.gotPatch.IsBundle)
@@ -305,9 +307,34 @@ func TestPatch_RejectsBadBodies(t *testing.T) {
 	for name, body := range map[string]string{"not json": `{`, "bad date": `{"validFor":{"startDateTime":"x"}}`, "too large": `{"description":"` + strings.Repeat("a", 1<<20) + `"}`} {
 		t.Run(name, func(t *testing.T) {
 			svc := &fakeService{spec: sample()}
-			rec := serve(t, svc, http.MethodPatch, base+"/CFS_HSI", body)
+			rec := serve(t, svc, http.MethodPatch, base+"/CFS_HSI", body, "Content-Type", "application/merge-patch+json")
 			assert.GreaterOrEqual(t, rec.Code, 400)
 			assert.Empty(t, svc.gotID, "the use case must not be called")
+		})
+	}
+}
+
+func TestPatch_RequiresAMergePatchOrJSONContentType(t *testing.T) {
+	for name, hdr := range map[string][]string{
+		"missing":    nil,
+		"text":       {"Content-Type", "text/plain"},
+		"form":       {"Content-Type", "application/x-www-form-urlencoded"},
+		"malformed":  {"Content-Type", "application/json;;="},
+		"json-patch": {"Content-Type", "application/json-patch+json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := &fakeService{spec: sample()}
+			rec := serve(t, svc, http.MethodPatch, base+"/CFS_HSI", `{"name":"n"}`, hdr...)
+			out := assertError(t, rec, http.StatusUnsupportedMediaType, "unsupportedMediaType")
+			assert.Contains(t, out["message"], "application/merge-patch+json")
+			assert.Empty(t, svc.gotID, "the use case must not be called")
+		})
+	}
+	for _, ct := range []string{"application/merge-patch+json", "application/json", "Application/JSON; charset=utf-8"} {
+		t.Run("accepts "+ct, func(t *testing.T) {
+			svc := &fakeService{spec: sample()}
+			rec := serve(t, svc, http.MethodPatch, base+"/CFS_HSI", `{"name":"n"}`, "Content-Type", ct)
+			assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		})
 	}
 }

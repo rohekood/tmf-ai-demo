@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -100,6 +101,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) patch(w http.ResponseWriter, r *http.Request) {
+	if !isPatchMediaType(r.Header.Get("Content-Type")) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupportedMediaType",
+			"Content-Type must be application/merge-patch+json or application/json")
+		return
+	}
 	var in patchDTO
 	if !decodeBody(w, r, &in) {
 		return
@@ -115,6 +121,13 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, fromDomain(updated))
+}
+
+// isPatchMediaType reports whether the Content-Type header names a media type a merge patch may
+// be sent as; parameters such as charset are ignored.
+func isPatchMediaType(header string) bool {
+	mediaType, _, err := mime.ParseMediaType(header)
+	return err == nil && (mediaType == "application/merge-patch+json" || mediaType == "application/json")
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {

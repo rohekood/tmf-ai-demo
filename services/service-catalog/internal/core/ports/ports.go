@@ -30,6 +30,10 @@ type SpecificationRepository interface {
 	// Update replaces every writable field and the relationships of spec.ID.
 	Update(ctx context.Context, spec *domain.ServiceSpecification) error
 	Delete(ctx context.Context, id string) error
+	// LockWrites serialises this transaction with every other one that took the lock, until it
+	// ends: a write that reads the relationship graph (or the row it replaces) and then writes
+	// must hold it, or two concurrent ones can each pass a check the other invalidates.
+	LockWrites(ctx context.Context) error
 }
 
 // TransactionManager runs fn in one database transaction, attributed to the user in ctx.

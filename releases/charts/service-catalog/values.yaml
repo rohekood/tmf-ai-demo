@@ -78,7 +78,7 @@ resources:
 # `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
 # reset it. Needs metrics-server and the CPU/memory requests under `resources`.
 # The service keeps no state in memory: every request reads or writes PostgreSQL, so replicas need no
-# coordination. A create races on the (name, version) unique constraint, a patch is last write wins.
+# coordination. A create races on the (name, version) unique constraint; writes that read the relationship graph and every patch serialise on a Postgres advisory lock, so replicas still need no coordination.
 # Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
 # (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
 autoscaling:

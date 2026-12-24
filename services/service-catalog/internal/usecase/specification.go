@@ -52,6 +52,11 @@ func (u *SpecificationUseCase) Create(ctx context.Context, spec domain.ServiceSp
 		return nil, err
 	}
 	err := u.tm.Run(ctx, func(ctx context.Context) error {
+		if len(spec.Relationships) > 0 {
+			if err := u.repo.LockWrites(ctx); err != nil {
+				return err
+			}
+		}
 		if err := u.checkRelationships(ctx, &spec); err != nil {
 			return err
 		}
@@ -78,6 +83,11 @@ func (u *SpecificationUseCase) List(ctx context.Context, filter ports.ListFilter
 func (u *SpecificationUseCase) Patch(ctx context.Context, id string, patch domain.SpecificationPatch) (*domain.ServiceSpecification, error) {
 	var updated domain.ServiceSpecification
 	err := u.tm.Run(ctx, func(ctx context.Context) error {
+		// Held before the read, so the patch applies to the row as it is when the lock is won
+		// (no lost update) and the cycle check sees every earlier commit.
+		if err := u.repo.LockWrites(ctx); err != nil {
+			return err
+		}
 		current, err := u.repo.Get(ctx, id)
 		if err != nil {
 			return err

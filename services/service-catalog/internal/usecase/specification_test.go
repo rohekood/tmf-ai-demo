@@ -19,6 +19,8 @@ import (
 type memRepo struct {
 	specs                                            map[string]domain.ServiceSpecification
 	createErr, getErr, listErr, updateErr, deleteErr error
+	lockErr                                          error
+	locks                                            int // LockWrites calls
 	getAfter                                         int // fail Get with getErr only from this call on (0 = always when set)
 	gets                                             int
 }
@@ -70,6 +72,11 @@ func (r *memRepo) Update(_ context.Context, s *domain.ServiceSpecification) erro
 	}
 	r.specs[s.ID] = *s
 	return nil
+}
+
+func (r *memRepo) LockWrites(context.Context) error {
+	r.locks++
+	return r.lockErr
 }
 
 func (r *memRepo) Delete(_ context.Context, id string) error {
@@ -315,4 +322,37 @@ func TestPatch_OnlyDependenciesAreFollowedWhenLookingForACycle(t *testing.T) {
 	_, err := uc.Patch(context.Background(), "a", domain.SpecificationPatch{Relationships: &rels})
 
 	assert.NoError(t, err)
+}
+
+func TestWrites_TakeTheWriteLockWhereTheyReadTheGraphOrTheRow(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemRepo(rfs("r1"), cfs("c1"))
+	uc := newUC(repo)
+
+	_, err := uc.Create(ctx, cfs("ignored"))
+	require.NoError(t, err)
+	assert.Equal(t, 0, repo.locks, "a create with no relationship reads no graph")
+
+	_, err = uc.Create(ctx, cfs("ignored", dep("r1")))
+	require.NoError(t, err)
+	assert.Equal(t, 1, repo.locks)
+
+	status := domain.StatusRetired
+	_, err = uc.Patch(ctx, "c1", domain.SpecificationPatch{LifecycleStatus: &status})
+	require.NoError(t, err)
+	assert.Equal(t, 2, repo.locks, "every patch locks: it replaces the row it read")
+}
+
+func TestWrites_FailWhenTheLockCannotBeTaken(t *testing.T) {
+	boom := errors.New("lock failed")
+	repo := newMemRepo(rfs("r1"), cfs("c1"))
+	repo.lockErr = boom
+	uc := newUC(repo)
+
+	_, err := uc.Create(context.Background(), cfs("ignored", dep("r1")))
+	assert.ErrorIs(t, err, boom)
+	status := domain.StatusRetired
+	_, err = uc.Patch(context.Background(), "c1", domain.SpecificationPatch{LifecycleStatus: &status})
+	assert.ErrorIs(t, err, boom)
+	assert.Equal(t, domain.StatusActive, repo.specs["c1"].LifecycleStatus, "nothing was written")
 }

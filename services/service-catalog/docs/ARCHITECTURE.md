@@ -118,17 +118,22 @@ connection pool is bounded from the `DB_*` variables (`pkg/dbpool`).
   a target.
 * **Dependency cycles are rejected, other relationship types are not.** A cycle in `dependency` would
   make decomposition loop forever; `exclusivity` and `substitution` are legitimately mutual.
-* **No cycle or target check across concurrent writes beyond the foreign key.** Two concurrent patches
-  that each add half of a cycle can both pass the check (both read the old graph); the foreign key
-  keeps the graph well-formed, and decomposition must still bound its walk. A lock per graph was not
-  worth a seed catalog of a handful of rows.
+* **One advisory lock serialises the writes that read the graph.** A create with relationships and
+  every patch start with `pg_advisory_xact_lock` on a fixed key (`SpecificationRepo.LockWrites`),
+  released at commit or rollback. Without it two concurrent patches that each add half of a cycle
+  both read the old graph and both pass the check, and two patches of one row lose an update (a
+  patch replaces the whole row it read). One lock for the catalog, not per graph: it is a small,
+  rarely written table. Reads and deletes do not take it (the foreign key guards a delete).
+* **PATCH media types.** `Content-Type` must be `application/merge-patch+json` or `application/json`
+  (parameters such as `charset` are ignored); anything else, or none, is a 415 with the TMF error body.
 
 ## 6. Not in this slice
 * **Events** (`evt.service.specification.created|updated|deleted` through the transactional outbox,
   `docs/architecture/POSTGRES_STANDARDS.md` s.3, and the `/hub` subscription): the first consumer
   (order decomposition) can read over REST, and publishing needs the relay, the exchange and queue
   bindings and the tmf-gitops topology. Tracked as `gap-025-service-catalog-events`; until it lands
-  the standard's "every state change has an outbox event" is deliberately not met.
+  the standard's "every state change has an outbox event" is deliberately not met (the exception is
+  recorded in `docs/architecture/POSTGRES_STANDARDS.md` s.3).
 * The Resource catalog (TMF634) is part of `gap-025-resource-allocation`; the `serviceCategory`,
   `serviceCandidate` and `serviceCatalog` resources are added when a consumer needs them.
 * Specification versioning workflow (cloning a version, retiring the previous one on launch) and

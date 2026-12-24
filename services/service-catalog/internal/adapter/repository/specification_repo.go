@@ -35,6 +35,20 @@ func (r *SpecificationRepo) Create(ctx context.Context, spec *domain.ServiceSpec
 	return insertRelationships(tx, spec)
 }
 
+// writeLockKey is the fixed key of the advisory lock that serialises writes that read the
+// relationship graph (the ASCII of "svcspec").
+const writeLockKey int64 = 0x73766373706563
+
+// LockWrites takes the transaction-scoped advisory lock on writeLockKey; it is released at commit
+// or rollback. One lock for the whole catalog: it is a small, rarely written table.
+func (r *SpecificationRepo) LockWrites(ctx context.Context) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(?)", writeLockKey).Error
+}
+
 // Get returns the specification with its relationships in the order they were written.
 func (r *SpecificationRepo) Get(ctx context.Context, id string) (*domain.ServiceSpecification, error) {
 	db := GetTx(ctx, r.db)

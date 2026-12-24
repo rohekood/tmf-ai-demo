@@ -356,7 +356,7 @@ services:
     container_name: tmf-service-catalog
     restart: unless-stopped
     ports:
-      - "${SERVICE_CATALOG_PORT:-8083}:8080"
+      - "127.0.0.1:${SERVICE_CATALOG_PORT:-8083}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_catalog_db?sslmode=disable
     depends_on:
