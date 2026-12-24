@@ -1,7 +1,7 @@
 {
   "title": "Agreement Management (TMF651)",
   "description": "New. docs/ANALYSIS.md s.2.2 TMF651. First slice: persist a customer agreement (terms, validity, signature state) created on order acceptance and expose the TMF651 API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/agreement",
   "skill": "harness:spec-review",
@@ -88,15 +88,19 @@
   "review": {
     "reviewed_at": "2026-12-24T18:56:31Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/669",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Pending-order machinery duplicated from product-inventory (carries the #652 fixes: created_at kept for the TTL, updated_at ordering, permanent-4xx handling); extraction tracked in follow-ups"
       },
       {
         "summary": "Term id minimum-term does not match its description; tracked in follow-ups"
+      },
+      {
+        "summary": "pr-decision: rename term id 'minimum-term' (services/agreement/internal/core/domain/agreement.go:128) in this PR to e.g. 'validity'; it is a one-constant change now but needs a data migration once agreements are stored. Remove the matching item from gap-025-agreement-management-followups.json."
       }
     ],
-    "notes": "Tests: services/agreement all packages 100% coverage; pkg topologytest ok; vet, golangci-lint, gofmt clean; check-modules-standalone passes for agreement (quote and product-inventory tidy failures pre-exist, tracked by fix-quote-product-inventory-go-mod-tidy). Smoke (compose): create from saga event, list filters, PATCH sign 200, repeat 200, opposite 409, 400s, 404; logs free of errors. PATCH is unauthenticated: exposure limited to compose 127.0.0.1 and docs say internal-only; gap-025-agreement-read-api-auth covers list, read and sign/decline."
-  }
+    "notes": "Tests: services/agreement all packages 100% coverage; pkg topologytest ok; vet, golangci-lint, gofmt clean; check-modules-standalone passes for agreement (quote and product-inventory tidy failures pre-exist, tracked by fix-quote-product-inventory-go-mod-tidy). Smoke (compose): create from saga event, list filters, PATCH sign 200, repeat 200, opposite 409, 400s, 404; logs free of errors. PATCH is unauthenticated: exposure limited to compose 127.0.0.1 and docs say internal-only; gap-025-agreement-read-api-auth covers list, read and sign/decline. pr-decision override: the minimum-term id was filed as a follow-up, but fixing it after merge costs a migration and now costs one constant, so it is blocking. All else re-verified (tests 100%, topologytest, vet, smoke logs)."
+  },
+  "stage": "needs_work"
 }
