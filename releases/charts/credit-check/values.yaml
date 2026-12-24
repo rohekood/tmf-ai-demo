@@ -1,0 +1,127 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/credit-check
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# credit-check answers a RabbitMQ request-reply command (cmd.credit.check.assess); it has no
+# business HTTP endpoint, only the probe server below, and no database
+service:
+  enabled: false
+
+# Probe server: every pod answers on health.port (HTTP_PORT). No Kubernetes Service is needed,
+# the kubelet probes the pod directly.
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database or
+#             broker outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the RabbitMQ connection is open; 503 takes the pod out of rotation while the connection
+#             supervisor reconnects.
+#
+# OPT-IN, default off: images built before these endpoints existed do not listen on health.port,
+# so enabling probes against them makes liveness kill the pod (CrashLoop). Set probes.enabled=true
+# only once the deployed image tag contains the endpoints. Within an enabled set, set one probe to
+# {} to omit it.
+health:
+  port: 8080
+
+probes:
+  enabled: false
+
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for database migrations and the broker dial.
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: health
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: health
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: health
+  periodSeconds: 5
+  failureThreshold: 2
+
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  extra: []
+
+# Customers approved without scoring (CREDIT_EXEMPT_CUSTOMER_IDS, the broadband analysis's
+# SKIP_CREDIT_CHECK list). Empty = nobody is exempt.
+exemptCustomerIds: []
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state: every answer is a pure function of the request, so replicas need no
+# coordination (competing consumers on one shared durable queue, at-least-once: a redelivered
+# command is simply answered again).
+# See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker runs outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URL in the secret (RABBITMQ_URL). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Nothing calls it over HTTP: callers use the broker, so ingress stays denied by default. Add peers
+    # here to let them reach the probe port.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

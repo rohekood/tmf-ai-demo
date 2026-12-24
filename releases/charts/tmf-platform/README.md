@@ -5,6 +5,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 ## Included subcharts
 
 - bff
+- credit-check (disabled by default)
 - customer-management
 - demo-ui
 - mock-billing (disabled by default)
@@ -32,6 +33,7 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 Each child chart is configured under its alias key in `values.yaml`:
 
 - `bff`
+- `credit-check`
 - `customer-management`
 - `demo-ui`
 - `mock-billing`
