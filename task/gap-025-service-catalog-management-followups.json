@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-service-catalog-management review",
+  "description": "Non-blocking findings from the review of PR #616 (https://github.com/rohekood/tmf-ai-demo/pull/616), parent task gap-025-service-catalog-management.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/service-catalog",
+  "depends_on": [
+    "gap-025-service-catalog-management"
+  ],
+  "checklist": [
+    {
+      "step": "Close the concurrent half-cycle limit and the lost-update on patch at the database: take a transaction-scoped advisory lock (pg_advisory_xact_lock on a constant key) at the start of Patch/Create when relationships are involved, or SELECT ... FOR UPDATE on the source row plus a SERIALIZABLE transaction; add a test with two concurrent patches that each add half a cycle, and update services/service-catalog/docs/ARCHITECTURE.md s.5 and the chart values comment ('a patch is last write wins')",
+      "done": false
+    },
+    {
+      "step": "docker-compose.yml publishes service-catalog on 0.0.0.0:8083 although it is an unauthenticated writable API that trusts X-User-ID; bind it to 127.0.0.1 (as the 9000 and DEV_UI_PORT mappings do) or record why not",
+      "done": false
+    },
+    {
+      "step": "PATCH does not check the request Content-Type: accept application/merge-patch+json and application/json explicitly (415 otherwise) and document the media types in services/service-catalog/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "Before gap-025-service-catalog-events is picked up, record in POSTGRES_STANDARDS s.3 (or the events task) that service-catalog is the one deliberate exception until it lands, so the 'MUST' has a visible, dated exception",
+      "done": false
+    }
+  ]
+}
