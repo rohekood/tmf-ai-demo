@@ -13,6 +13,9 @@ import (
 const (
 	creditExchange       = "ex.domain.sales" // Credit Check's exchange (q.credit.rpc)
 	cmdCreditCheckAssess = "cmd.credit.check.assess"
+
+	// codeUnsupportedCurrency is Credit Check's envelope code for a currency without thresholds.
+	codeUnsupportedCurrency = "unsupported_currency"
 )
 
 // ExchangeRequestor makes an RPC on a named exchange (rabbitmq.RPCClient.RequestToExchange).
@@ -44,6 +47,7 @@ type creditCheckRequest struct {
 // creditCheckReply is the decision, or the {"error","code"} envelope when there is none.
 type creditCheckReply struct {
 	Error    string   `json:"error"`
+	Code     string   `json:"code"`
 	Decision string   `json:"decision"`
 	Reasons  []string `json:"reasons"`
 }
@@ -62,6 +66,9 @@ func (c *creditClient) Assess(ctx context.Context, req domain.CreditRequest) (do
 	var reply creditCheckReply
 	if err := json.Unmarshal(resp, &reply); err != nil {
 		return domain.CreditAssessment{}, fmt.Errorf("unreadable credit check reply: %w", err)
+	}
+	if reply.Code == codeUnsupportedCurrency {
+		return domain.CreditAssessment{}, fmt.Errorf("%w: %s", domain.ErrCreditCurrencyUnsupported, reply.Error)
 	}
 	if reply.Error != "" {
 		return domain.CreditAssessment{}, errors.New("credit check gave no decision: " + reply.Error)

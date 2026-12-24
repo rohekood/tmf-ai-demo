@@ -160,13 +160,11 @@ func currencyOrDefault(c string) string {
 
 // creditGate asks Credit Check whether the quote's customer may be ordered for. It returns a
 // rejection reason (with detail) for a decision that is not an approval, and an error when there
-// is no decision. Like the BFF, a quote in a currency other than EUR is refused unscored, and an
-// unset currency counts as EUR.
+// is no decision. The quote's currency is sent as is (an unset one counts as EUR); a currency
+// Credit Check has no thresholds for is a permanent refusal (CREDIT_CURRENCY_UNSUPPORTED), not a
+// retry, as for the BFF.
 func (u *sagaUseCase) creditGate(ctx context.Context, q domain.AcceptedQuote) (string, map[string]any, error) {
 	currency := currencyOrDefault(q.Totals.Currency)
-	if currency != domain.CreditCurrency {
-		return domain.QuoteRejectedCreditCurrency, map[string]any{"currency": currency}, nil
-	}
 	if u.credit == nil {
 		return "", nil, errors.New("credit check is not configured; refusing to start an order unscored")
 	}
@@ -175,6 +173,9 @@ func (u *sagaUseCase) creditGate(ctx context.Context, q domain.AcceptedQuote) (s
 	res, err := u.credit.Assess(callCtx, domain.CreditRequest{
 		CustomerID: q.CustomerID, MonthlyAmount: q.Totals.Gross, Currency: currency, CartID: q.CartID, OrderID: q.QuoteID,
 	})
+	if errors.Is(err, domain.ErrCreditCurrencyUnsupported) {
+		return domain.QuoteRejectedCreditCurrency, map[string]any{"currency": currency}, nil
+	}
 	if err != nil {
 		return "", nil, fmt.Errorf("credit check: %w", err)
 	}

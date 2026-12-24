@@ -61,7 +61,8 @@ type SagaUseCase interface {
 
 // CreditClient asks Credit Check (cmd.credit.check.assess) for a decision. An error means there
 // is no decision (timeout, broker down, error envelope, unreadable or unknown answer): callers
-// must treat it as a refusal to proceed, never as an approval.
+// must treat it as a refusal to proceed, never as an approval. domain.ErrCreditCurrencyUnsupported
+// is the exception: Credit Check refused the currency, which is a final answer.
 type CreditClient interface {
 	Assess(ctx context.Context, req domain.CreditRequest) (domain.CreditAssessment, error)
 }
