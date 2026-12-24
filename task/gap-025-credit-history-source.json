@@ -127,5 +127,11 @@
       "rationale": "Evidence: with history seeded by scripts/seed/seed-credit-history.sh, a checkout of a customer with since=2020 was approved (202, score 610 TENURE_24M), arrears 100 was referred (422 under review, ARREARS) and 2 defaults was declined (422, PRIOR_DEFAULTS); accepted quotes were handed over by pocv and scored on the same records: approved started the saga (INVENTORY), referred and declined ended FAILED at INIT. Credit Check's decision log lines and the audit rows of the seed inserts were seen; no errors or panics in credit-check, bff and pocv logs. Artifacts are in .smoke/ (not committed). Rejected: a Playwright run, which would only repeat the toast the unchanged UI already shows."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-history-source",
+    "pr_number": 696,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/696",
+    "pushed_at": "2026-12-24T23:59:56Z"
+  }
 }
