@@ -9,11 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Open a PR on the tmf-gitops board adding a task for the account-payment image (ghcr.io/rohekood/account-payment), the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL in tmf-secrets (the key the chart's env.postgres.secretKey reads) and RABBITMQ_URL in tmf-secrets (the key env.rabbitmq.secretKey reads; the broker must also allow egress on 5672/5671 when networkPolicy is enabled). The database must accept up to dbPool.maxOpenConns (default 10) connections per replica: a payment capture holds one connection for its whole duration. If networkPolicy is enabled in the cluster, pin networkPolicy.egress.postgres.to to the database (it is open to any destination on 5432 by default)",
-      "done": false
-    },
-    {
-      "step": "Same tmf-gitops task: the RabbitMQ topology the service consumes (mirror scripts/rabbitmq/definitions.json): queue q.account.payment (durable, x-dead-letter-exchange q.account.payment.dlx), durable fanout exchange q.account.payment.dlx, durable queue q.account.payment.dlq bound to it, and a binding of exchange customer.events (topic, durable; customer-management's outbox publishes evt.customer.created there, not on tmf.events) to q.account.payment with routing key evt.customer.created; run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift; the chart is deployed with RABBITMQ_PASSIVE_DECLARE=true under env.extra when gitops owns the topology",
+      "step": "Open a PR on the tmf-gitops board adding a task for the account-payment image (ghcr.io/rohekood/account-payment), the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL in tmf-secrets (the key the chart's env.postgres.secretKey reads; the service needs no RabbitMQ topology and no RABBITMQ_URL). The database must accept up to dbPool.maxOpenConns (default 10) connections per replica: a payment capture holds one connection for its whole duration. If networkPolicy is enabled in the cluster, pin networkPolicy.egress.postgres.to to the database (it is open to any destination on 5432 by default)",
       "done": false
     },
     {
@@ -32,12 +28,6 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops."
-    },
-    {
-      "timestamp": "2026-12-24T22:08:48Z",
-      "recorded_by": "task-worker",
-      "decision": "The RabbitMQ topology of the customer-created consumer is carried by this item, not a new one.",
-      "rationale": "gap-025-account-payment-customer-created-consumer added the queue, DLX/DLQ and binding to definitions.json; the same tmf-gitops task already covers the secrets and enabling the chart. The earlier text that said the service needs no RabbitMQ was removed."
     }
   ]
 }

@@ -11,10 +11,6 @@
     {
       "step": "No CI workflow builds and publishes ghcr.io/rohekood/account-payment (.github/workflows has per-service CI only for some services; quote, pricing and others are likewise missing), so the chart cannot be enabled with a real image. Add an account-payment-ci.yml using _service-ci-template.yml (.github/workflows/ is a human-merge path) or a shared publish job",
       "done": false
-    },
-    {
-      "step": "Once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges, switch services/account-payment/internal/adapter/health (a copy of agreement's, with the broker connection check) to pkg/health and report consumer health with .WithConsumers(sup.ConsumersHealthy), so readiness also covers the q.account.payment consumer being subscribed, not only an open connection; delete the local copy and its tests",
-      "done": false
     }
   ],
   "questions": [],
