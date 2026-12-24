@@ -19,6 +19,10 @@
     {
       "step": "Add a queue-depth alert (and metric) for every <queue>.dlq in the gitops monitoring manifests, with a runbook link",
       "done": false
+    },
+    {
+      "step": "The tmf-gitops task gap-006-dlq-queue-topology-gitops must cover these 12 queues, which check-rabbitmq-gitops-sync.sh reports as lacking x-dead-letter-exchange (and their .dlx/.dlq objects) in gitops: q.bff.events, customer_rpc_queue, q.pocv.saga, q.pocv.rpc, catalog_commands, catalog_queries, catalog_rpc_queue, q.qual.command, q.qual.rpc, q.cart.commands, q.cart.catalog.sync, q.cart.rpc.v2; after it merges, scripts/check-rabbitmq-gitops-sync.sh against tmf-gitops reports no queue difference",
+      "done": false
     }
   ]
 }

@@ -7,6 +7,7 @@
 # ignored. definitions.json may hold more than gitops (services not yet deployed).
 #
 # Usage: check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> [definitions.json]
+# Needs python3 with PyYAML (exit 2 with a message when missing).
 # tmf-gitops is a separate repository, so this runs locally, not in this repository's CI.
 set -euo pipefail
 gitops="${1:?usage: $0 <tmf-gitops checkout> [definitions.json]}"
@@ -18,7 +19,11 @@ dir="$gitops/clusters/dev/release/rabbitmq"
 
 python3 -I - "$dir" "$defs" <<'PY'
 import glob, json, os, sys
-import yaml
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required (pip install pyyaml, or apt install python3-yaml)", file=sys.stderr)
+    sys.exit(2)
 
 dir_, defs_path = sys.argv[1:3]
 defs = json.load(open(defs_path))

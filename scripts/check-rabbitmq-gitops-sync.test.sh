@@ -44,6 +44,29 @@ run_case queue-args-drift 1 '{}' topic k
 run_case exchange-type-drift 1 '{x-dead-letter-exchange: dlx}' fanout k
 run_case binding-missing 1 '{x-dead-letter-exchange: dlx}' topic other
 
+# Quoted values, several documents in one file, and a different vhost (ignored).
+q="$tmp/quoted/clusters/dev/release/rabbitmq/svc"
+mkdir -p "$q"
+cat >"$q/queues.yaml" <<'YAML'
+---
+kind: Queue
+spec: {name: "a.q", durable: true, autoDelete: false, vhost: "other", arguments: {"x-dead-letter-exchange": "dlx"}}
+---
+kind: Exchange
+spec: {name: 'ex', type: 'topic', durable: true, autoDelete: false, vhost: "other"}
+---
+kind: Binding
+spec: {source: "ex", destination: "a.q", destinationType: "queue", vhost: "other", routingKey: "k"}
+YAML
+if "$script" "$tmp/quoted" "$defs" >"$tmp/quoted.out" 2>&1; then echo "ok: quoted-multidoc"; else echo "FAIL: quoted-multidoc"; sed 's/^/  /' "$tmp/quoted.out"; failures=$((failures + 1)); fi
+
+# A gitops queue that definitions.json does not have.
+m="$tmp/missing-queue/clusters/dev/release/rabbitmq/svc"
+mkdir -p "$m"
+printf '%s\n' '---' 'kind: Queue' 'spec: {name: b.q, durable: true, autoDelete: false, vhost: tmf}' >"$m/queues.yaml"
+"$script" "$tmp/missing-queue" "$defs" >"$tmp/missing-queue.out" 2>&1
+if [ $? -eq 1 ] && grep -q 'queue b.q missing' "$tmp/missing-queue.out"; then echo "ok: queue-missing-from-definitions"; else echo "FAIL: queue-missing-from-definitions"; sed 's/^/  /' "$tmp/missing-queue.out"; failures=$((failures + 1)); fi
+
 "$script" "$tmp/nonexistent" "$defs" >/dev/null 2>&1
 if [ $? -eq 2 ]; then echo "ok: missing-dir"; else echo "FAIL: missing-dir"; failures=$((failures + 1)); fi
 

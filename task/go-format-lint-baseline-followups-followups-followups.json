@@ -15,14 +15,6 @@
     {
       "step": "check-rabbitmq-gitops-sync.sh is one-directional (every gitops object must be in definitions.json); it does not report definitions.json objects that gitops should already have for deployed services (for example <queue>.dlx exchanges and <queue>.dlq queues, which gitops lacks for 12 queues); add a mode or second pass for services gitops deploys",
       "done": false
-    },
-    {
-      "step": "The script imports PyYAML (python3 -I) without saying so; document the dependency in scripts/rabbitmq/README.md or fail with a clear message when it is missing",
-      "done": false
-    },
-    {
-      "step": "The fixture test covers only single-queue drift cases; add a case for a multi-document file with quoted values and a vhost difference ignored, and for a queue missing from definitions.json",
-      "done": false
     }
   ]
 }

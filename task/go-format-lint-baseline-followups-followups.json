@@ -43,7 +43,7 @@
     {
       "timestamp": "2026-12-24T18:01:00Z",
       "recorded_by": "task-worker",
-      "decision": "Item 1 (definitions.json sync): added scripts/check-rabbitmq-gitops-sync.sh (+ .test.sh fixture tests) that compares every gitops Queue/Exchange/Binding with scripts/rabbitmq/definitions.json (vhost ignored), and scripts/rabbitmq/README.md noting the guest/guest user is dev-only and how to run the check. Run against current tmf-gitops it reports 13 real differences (queues lacking the x-dead-letter-exchange argument that definitions.json carries, plus binding tmf.customer -> customer.commands cmd.customer.patch): gitops is behind, and is another repository, so it is only reported here.",
+      "decision": "Item 1 (definitions.json sync): added scripts/check-rabbitmq-gitops-sync.sh (+ .test.sh fixture tests) that compares every gitops Queue/Exchange/Binding with scripts/rabbitmq/definitions.json (vhost ignored), and scripts/rabbitmq/README.md noting the guest/guest user is dev-only and how to run the check. Run against current tmf-gitops it reports 13 real differences (queues lacking the x-dead-letter-exchange argument that definitions.json carries, plus binding tmf.customer -> customer.commands cmd.customer.patch): gitops is behind, and is another repository, so it is only reported here. The 12 queue differences (x-dead-letter-exchange missing in gitops: q.bff.events, customer_rpc_queue, q.pocv.saga, q.pocv.rpc, catalog_commands, catalog_queries, catalog_rpc_queue, q.qual.command, q.qual.rpc, q.cart.commands, q.cart.catalog.sync, q.cart.rpc.v2) are tracked by gap-006-dlq-operability-and-topology in this repository (checklist item added naming the 12 queues) and by tmf-gitops task gap-006-dlq-queue-topology-gitops. The stale binding cmd.customer.patch is tracked by raise-gitops-customer-patch-binding-removal. The script also now fails with a clear message when PyYAML is missing (documented in scripts/rabbitmq/README.md), and the fixture test covers a quoted multi-document file and a gitops queue missing from definitions.json.",
       "rationale": "Chose a local script taking the gitops checkout path over a CI job: tmf-gitops is a separate repository (CI here cannot read it), and committing a copy of its manifests would just be a second hand-copied file. Rejected generating definitions.json from gitops: it holds 50 queues vs 18 in gitops (services not deployed yet) and uses vhost /."
     },
     {
@@ -75,9 +75,15 @@
       "recorded_by": "task-worker",
       "decision": "Item 6 (customer-management transport/rabbitmq handlers.go coverage) is resolved: coverage-100-customer-management and its five follow-up tasks are closed in task/done/ and the coverage gate is 100% repo-wide.",
       "rationale": "Closed tasks cover it; the repo-wide gate would fail otherwise."
+    },
+    {
+      "timestamp": "2026-12-24T18:02:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: folded the PyYAML requirement (README + explicit error, exit 2) and the two extra fixture cases into this PR, and trimmed the follow-up task to CI/harness wiring and the reverse-direction comparison.",
+      "rationale": "Orchestrator preference: fix small things in the same PR rather than add a follow-up level."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/go-format-lint-baseline-followups-followups",
     "pr_number": 663,
