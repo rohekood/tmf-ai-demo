@@ -92,5 +92,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Module tests 100% coverage, topologytest, vet, golangci-lint, gofmt, check-modules-standalone pass. Compose smoke (own project, down -v after): completed event produced one decompositions row (CFS_HSI reliesOn RFS_GPON, ids i1.1/i1.2, router i2 unmapped), a redelivery added no second row or outbox row, an invalid orderId went to q.order.decomposition.dlq, outbox row PUBLISHED with no queue bound (command dropped; tracked). Env var parsing handles empty and whitespace. Port 8090 unused elsewhere. Non-blocking findings tracked in gap-025-order-decomposition-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:38:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-decomposition module tests (100.0% all packages, testcontainers), pkg/rabbitmq topologytest, go vet, golangci-lint, gofmt, check-modules-standalone, board validator (no violations); skimmed full diff (domain, usecase, relay, handler, definitions.json, compose). Dropped-command decision judged acceptable (nothing deployed, no consumer; follow-up covers mandatory publish or parking queue plus replay of decompositions.service_order). Reverted the reviewer's edit to task/gap-020-health-endpoints-probes-followups-followups.json (belongs to PR #680) and moved the health-copy note into gap-025-order-decomposition-followups. Merged origin/main (#684) cleanly. No compose smoke re-run: reviewer's smoke accepted; module integration tests cover the DB/outbox paths."
   }
 }
