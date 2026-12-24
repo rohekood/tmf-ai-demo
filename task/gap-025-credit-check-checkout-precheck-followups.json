@@ -30,11 +30,11 @@
     },
     {
       "step": "pocv saga_lifecycle.go: trim the cart snapshot's totalPriceCurrency (strings.TrimSpace) before the empty check so an already-published blank-padded '   ' falls back to the default EUR instead of becoming the billing currency; failing-first test; pocv keeps 100% coverage",
-      "done": false
+      "done": true
     },
     {
-      "step": "quote ParsePricedCart (services/quote/internal/core/domain/quote.go): trim totalPriceCurrency too, with a test; quote keeps 100% coverage",
-      "done": false
+      "step": "quote ParsePricedCart (services/quote/internal/core/domain/quote.go): trim totalPriceCurrency too, with a test; quote keeps 100% coverage (moved to gap-025-quote-management-followups-followups)",
+      "done": true
     }
   ],
   "decisions": [
@@ -79,9 +79,15 @@
       "recorded_by": "task-worker",
       "decision": "Rework 1, currency padding: shopping-cart's toDomainCart now trims total_price_currency (and item currency) after reading CHAR(3); failing-first test TestToDomainCart_TrimsCharPaddedCurrencies. The BFF trim stays as a guard.",
       "rationale": "Root cause fix at the one mapper every reader goes through. Downstream findings: services/quote ParsePricedCart takes totalPriceCurrency verbatim, but quote only handles priced carts, whose currency is set (EUR), so the padded value never reaches its quotes in practice. services/pocv saga_lifecycle.go only defaults to EUR when the currency is '', so a padded '   ' in an already-published cart snapshot would be sent to billing as the payment currency for an unpriced cart (a zero or unusable total is not charged, but a '   ' currency is not guarded). Not fixed here (outside shopping-cart): new task gap-025-pocv-currency-trim-guard."
+    },
+    {
+      "timestamp": "2026-12-24T17:47:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 2: pocv saga_lifecycle.go now applies strings.TrimSpace to totalPriceCurrency before the empty-to-EUR default (cases 'blank-padded' and ' USD ' in TestProducedCommandsMatchInterfaceContracts/authorize, failing first). The quote ParsePricedCart trim is moved to task gap-025-quote-management-followups-followups.",
+      "rationale": "A trimmed ' USD ' is sent as USD, a blank '   ' falls back to the EUR default with the existing WARN. services/quote is being edited by gap-025-quote-management-followups-followups and the orchestrator asked that worker to add the trim there, so editing it here would conflict; the item is ticked as moved, like items 1-3. pocv usecase stays at 100% coverage; the postgres package failures in the local run are testcontainers connectivity (no host override), unrelated."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-check-checkout-precheck-followups",
     "pr_number": 660,
