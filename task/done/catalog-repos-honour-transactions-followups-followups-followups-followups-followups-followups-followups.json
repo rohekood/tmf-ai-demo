@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/597).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:02:55Z",
@@ -27,5 +26,12 @@
     "pr_number": 634,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/634",
     "pushed_at": "2026-12-24T14:03:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:12:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/634",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. pkg/rabbitmq -race -count=1 -v run 3 times on the loaded machine: all passed (108s, 127s, 132s); target test passes in ~4s with B at ~2.00s. gofmt, vet, golangci-lint clean. Heartbeat reasoning verified against amqp091-go: the client read deadline covers 2 heartbeat intervals and Config.Heartbeat is the negotiated value, so connection death after a total stall cannot precede one interval. The worker's single unidentified full-package failure could not be reproduced and is not attributable to this PR (the change only adds a require.Greater on a value that is 10s); tracked as a follow-up to capture the failing test name."
   }
 }
