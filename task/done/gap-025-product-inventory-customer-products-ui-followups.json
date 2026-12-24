@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-customer-products-ui review",
   "description": "Non-blocking findings from the review of gap-025-product-inventory-customer-products-ui (PR #667, https://github.com/rohekood/tmf-ai-demo/pull/667).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -32,11 +32,17 @@
       "rationale": "No extra probe request; Sidebar change is one hook call and one conditional. Rejected a separate probe endpoint/query and hiding while loading (would flicker the item in on every load)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-inventory-customer-products-ui-followups",
     "pr_number": 668,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/668",
     "pushed_at": "2026-12-24T18:47:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T18:59:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/668",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "TestCheckoutCreditPrecheck_ThroughARealBroker passed 5/5 (-count=5) and the full BFF module passed at 100%: no flake reproduced (worker's single failure not reproducible; likely load/testcontainers timing). COUNT shares the filtered gorm session with the page query (same customer filter; tests cover filter, paging, failure). Sidebar hook reuses the first-page query (staleTime 1m, shared cache with the page), only for authenticated users; 5xx keeps the item (only 404 hides, 404 not retried). QueryClientProvider wraps the app in main.tsx, so the six layout test mocks of features/products/api hide nothing real; Sidebar.myProducts.test uses a real provider. product-inventory and BFF 100% coverage, ui coverage gate 100%, lint, lint:classes, build, go vet/golangci-lint/gofmt clean. Screenshots checked: list and 404 empty state. No non-blocking findings."
   }
 }
