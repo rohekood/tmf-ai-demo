@@ -28,7 +28,11 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/645",
     "verdict": "needs_work",
     "comments": [
-      "pr-decision override: tests/e2e/e2e_test.go:1804 watchCartCommandDeadLetters (`case d := <-dead`) has the same closed-channel pattern and was left for a follow-up task; also assertNoPriceAnswer at :1770 (`case d := <-answers`). The task said to check other helpers for the same pattern and the fix is one line per site, so fix them in this PR instead of another follow-up level: receive with `d, ok := <-ch` and FailNow when !ok. watchCartCommandDeadLetters is the worse case: a closed channel appends zero deliveries for the 3s settle window and then passes silently."
+      {
+        "summary": "pr-decision override: tests/e2e/e2e_test.go:1804 watchCartCommandDeadLetters (`case d := <-dead`) has the same closed-channel pattern and was left for a follow-up task; also assertNoPriceAnswer at :1770 (`case d := <-answers`). The task said to check other helpers for the same pattern and the fix is one line per site, so fix them in this PR instead of another follow-up level: receive with `d, ok := <-ch` and FailNow when !ok. watchCartCommandDeadLetters is the worse case: a closed channel appends zero deliveries for the 3s settle window and then passes silently.",
+        "file": "tests/e2e/e2e_test.go",
+        "line": 1804
+      }
     ],
     "notes": "All four receive sites now fail fast on a closed channel; FailNow runs on the test goroutine; deadlines are created before the loop and untouched. Full tests/e2e suite passed (79s). One missed same-pattern site filed as follow-up. | pr-decision overrode the accept: remaining same-pattern helpers must be fixed here, not deferred. After fixing, delete the follow-up task task/gap-005-order-management-cancel-handler-followups-followups-followups.json (it becomes redundant)."
   },
