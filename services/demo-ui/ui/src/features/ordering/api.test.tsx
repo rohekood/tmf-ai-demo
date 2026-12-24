@@ -22,7 +22,7 @@ describe('ordering api functions', () => {
     })
     it('getCart and removeCartItem hit cart endpoints', async () => {
         vi.mocked(apiClient.get).mockResolvedValue({ data: { id: 'c1' } })
-        await expect(api.getCart('c1')).resolves.toEqual({ id: 'c1' })
+        await expect(api.getCart('c1')).resolves.toMatchObject({ id: 'c1', items: [], totalPrice: 0 })
         expect(apiClient.get).toHaveBeenCalledWith('/api/cart/c1')
         vi.mocked(apiClient.delete).mockResolvedValue({})
         await api.removeCartItem('c1', 'i1')
@@ -51,7 +51,7 @@ describe('ordering hooks', () => {
         vi.mocked(apiClient.get).mockImplementation(async (url: string) => ({ data: { url } }))
         const { wrapper } = createQueryWrapper()
         const c = renderHook(() => api.useCart('c1'), { wrapper })
-        await waitFor(() => expect(c.result.current.data).toEqual({ url: '/api/cart/c1' }))
+        await waitFor(() => expect(c.result.current.data).toMatchObject({ id: undefined, items: [] }))
     })
 
     it('mutations call through', async () => {
@@ -95,5 +95,84 @@ describe('ordering hooks', () => {
         expect(api.shouldRetrySagaStatus(3, { response: { status: 500 } })).toBe(false)
         expect(api.shouldRetrySagaStatus(1, new Error('network'))).toBe(true)
         expect(api.shouldRetrySagaStatus(3, new Error('network'))).toBe(false)
+    })
+})
+
+describe('normalizeCart', () => {
+    const wire = {
+        id: 'c1',
+        status: 'Active',
+        totalPrice: 0,
+        totalPriceAmount: 95.88,
+        totalNetAmount: 79.9,
+        totalTaxAmount: 15.98,
+        taxRate: 0.2,
+        totalPriceCurrency: 'EUR',
+        items: [{ id: 'i1', offeringId: 'o1', quantity: 2, unitAmount: 49.95, currency: 'EUR', price: { amount: 49.95, currency: 'EUR' } }],
+    }
+
+    it('takes the gross total from totalPriceAmount, never the unset totalPrice', () => {
+        expect(api.normalizeCart(wire)).toEqual({
+            id: 'c1', status: 'Active', currency: 'EUR', totalPrice: 95.88, netAmount: 79.9, taxAmount: 15.98, taxRate: 0.2,
+            items: [{ id: 'i1', offeringId: 'o1', quantity: 2, name: undefined, price: 49.95, currency: 'EUR' }],
+        })
+    })
+
+    it('keeps missing net, tax and rate undefined and defaults a missing status to Active', () => {
+        const cart = api.normalizeCart({ id: 'c2', totalPriceAmount: 10, totalPriceCurrency: 'EUR' })
+        expect(cart).toMatchObject({ status: 'Active', totalPrice: 10, items: [] })
+        expect(cart.netAmount).toBeUndefined()
+        expect(cart.taxAmount).toBeUndefined()
+        expect(cart.taxRate).toBeUndefined()
+    })
+
+    it('tolerates the older flat shape (numeric item price, totalPrice and currency)', () => {
+        const cart = api.normalizeCart({
+            id: 'c3', totalPrice: 79.9, currency: 'EUR',
+            items: [{ id: 'i', offeringId: 'o', quantity: 1, price: 29.95, currency: 'USD' }],
+        })
+        expect(cart).toMatchObject({ totalPrice: 79.9, currency: 'EUR' })
+        expect(cart.items[0]).toMatchObject({ price: 29.95, currency: 'USD' })
+    })
+
+    it('falls back to unitAmount and the cart currency, then to 0, for an item without a price', () => {
+        const cart = api.normalizeCart({
+            id: 'c4', totalPriceCurrency: 'EUR',
+            items: [
+                { id: 'a', offeringId: 'o', quantity: 1, unitAmount: 5 },
+                { id: 'b', offeringId: 'o', quantity: 1 },
+            ],
+        })
+        expect(cart.totalPrice).toBe(0)
+        expect(cart.items.map((i) => [i.price, i.currency])).toEqual([[5, 'EUR'], [0, 'EUR']])
+        expect(api.normalizeCart({ id: 'c5' }).currency).toBe('')
+    })
+
+    it('getCart keeps a null reply (unknown cart) as null', async () => {
+        vi.mocked(apiClient.get).mockResolvedValue({ data: null })
+        await expect(api.getCart('gone')).resolves.toBeNull()
+    })
+})
+
+describe('useCart polling', () => {
+    it('refetches every CART_PRICING_POLL_INTERVAL_MS only while the cart is Pricing', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+            let status = 'Pricing'
+            vi.mocked(apiClient.get).mockImplementation(async () => ({ data: { id: 'c1', status } }))
+            const { wrapper } = createQueryWrapper()
+            const c = renderHook(() => api.useCart('c1'), { wrapper })
+            await waitFor(() => expect(c.result.current.data?.status).toBe('Pricing'))
+            const calls = vi.mocked(apiClient.get).mock.calls.length
+            status = 'Active'
+            await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_POLL_INTERVAL_MS + 50) })
+            await waitFor(() => expect(c.result.current.data?.status).toBe('Active'))
+            expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(calls)
+            const settled = vi.mocked(apiClient.get).mock.calls.length
+            await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_POLL_INTERVAL_MS * 3) })
+            expect(vi.mocked(apiClient.get).mock.calls.length).toBe(settled)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 })

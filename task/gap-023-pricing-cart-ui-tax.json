@@ -1,7 +1,7 @@
 {
   "title": "Show net, tax and gross in demo-ui and handle the Pricing state",
   "description": "The cart API now returns totalPriceAmount (gross), totalNetAmount, totalTaxAmount, taxRate and status Pricing while Pricing has not answered.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui",
   "skill": "service-architecture-review",
@@ -11,15 +11,15 @@
   "checklist": [
     {
       "step": "Cart view shows net, tax and gross; the shown total equals the payment amount",
-      "done": false
+      "done": true
     },
     {
       "step": "While the cart status is Pricing the view shows a pricing state and checkout is disabled; evt.cart.session.priced or a refetch clears it",
-      "done": false
+      "done": true
     },
     {
       "step": "UI gates (lint, tsc, build, storybook, vitest, coverage 100%, yarn smoke) pass with stories for the states",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -28,6 +28,25 @@
       "recorded_by": "task-worker",
       "decision": "Split out of gap-023-pricing-cart-reactive.",
       "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    },
+    {
+      "timestamp": "2026-12-24T09:12:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Normalize the cart reply in api.ts (normalizeCart) and take the gross total from totalPriceAmount; the screens' Cart keeps totalPrice as that gross.",
+      "rationale": "The cart service returns status, totalPriceAmount/NetAmount/TaxAmount, taxRate, totalPriceCurrency and items[].price={amount,currency}; its own totalPrice field is never set (always 0), so the old UI (state, totalPrice, currency, numeric item price) read wrong fields. POCV authorises cart.totalPriceAmount, so showing the same field makes the shown total equal the payment amount on both Cart and Checkout. Rejected: changing Go services (all fields are already exposed). The older flat shape is still tolerated."
+    },
+    {
+      "timestamp": "2026-12-24T09:12:57Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.cart.session.priced does not reach the browser, so the Pricing state clears by polling: useCart refetches every 2s (CART_PRICING_POLL_INTERVAL_MS) only while status is Pricing.",
+      "rationale": "The BFF fan-out binds only catalog_events evt.#, ex.domain.order evt.order.saga.# and ex.domain.market evt.qual.#; ex.domain.cart is not bound. Rejected: widening the BFF bindings (out of scope, Go change) and a websocket-triggered refetch that would never fire."
+    },
+    {
+      "timestamp": "2026-12-24T09:12:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Inline pricing (live default, tax 0 or fields missing): hide the Net and Tax rows and show only the Total; the tax rows appear only when taxAmount > 0 and netAmount is present.",
+      "rationale": "Inline sends net = total and tax/rate 0, so a 'Tax EUR 0.00' line adds nothing and could mislead; the total is identical either way. Rejected: always showing 0 (noise, and indistinguishable from a real zero-rate result). While Pricing, amounts (total, line prices) are replaced by a status notice so the unpriced 0 is never shown, and Place Order / Proceed to Checkout are disabled (the checkout handler also refuses a bypassing submit)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

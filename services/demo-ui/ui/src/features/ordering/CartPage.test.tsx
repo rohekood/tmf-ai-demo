@@ -221,4 +221,47 @@ describe('CartPage', () => {
             expect(screen.getByText('Could not remove the item because of a server problem. Please try again in a moment.')).toBeInTheDocument();
         });
     });
+
+    const taxedCart = {
+        id: 'c1',
+        status: 'Active',
+        items: [{ id: 'i1', name: 'Fiber Plan', quantity: 1, price: 79.9, currency: 'EUR' }],
+        totalPrice: 95.88,
+        netAmount: 79.9,
+        taxAmount: 15.98,
+        taxRate: 0.2,
+        currency: 'EUR',
+    };
+    const renderCart = (data: unknown) => {
+        vi.mocked(api.useCart).mockReturnValue({ data, isLoading: false } as unknown as ReturnType<typeof api.useCart>);
+        render(
+            <MemoryRouter>
+                <NotificationProvider><CartPage /></NotificationProvider>
+            </MemoryRouter>
+        );
+    };
+
+    it('shows net, tax and the gross total, which is the amount checkout pays', () => {
+        renderCart(taxedCart);
+        expect(screen.getByTestId('cart-net')).toHaveTextContent('€79.90');
+        expect(screen.getByTestId('cart-tax')).toHaveTextContent('€15.98');
+        expect(screen.getByText('Tax (20%)')).toBeInTheDocument();
+        expect(screen.getByText('€95.88')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeEnabled();
+    });
+
+    it('hides the tax lines when the cart has no tax (inline pricing)', () => {
+        renderCart({ ...taxedCart, netAmount: 79.9, taxAmount: 0, taxRate: 0, totalPrice: 79.9 });
+        expect(screen.queryByTestId('cart-tax')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('cart-net')).not.toBeInTheDocument();
+        expect(screen.getAllByText('€79.90')).toHaveLength(2);
+    });
+
+    it('shows a pricing state and disables checkout while the cart is Pricing', () => {
+        renderCart({ ...taxedCart, status: 'Pricing', totalPrice: 0, netAmount: 0, taxAmount: 0, items: [{ ...taxedCart.items[0], price: 0 }] });
+        expect(screen.getByRole('status')).toHaveTextContent('Pricing your cart');
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeDisabled();
+        expect(screen.queryByText('Total')).not.toBeInTheDocument();
+        expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
+    });
 });

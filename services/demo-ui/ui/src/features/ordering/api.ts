@@ -6,6 +6,7 @@ import type {
     CartItemRequest,
     AddCartItemResponse,
     Cart,
+    CartWire,
     CheckoutRequest,
     SagaStatusResponse
 } from './types';
@@ -22,9 +23,42 @@ export const addCartItem = async (request: CartItemRequest): Promise<AddCartItem
     return data;
 };
 
-export const getCart = async (cartId: string): Promise<Cart> => {
-    const { data } = await apiClient.get<Cart>(`/api/cart/${cartId}`);
-    return data;
+const finite = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) ? n : undefined);
+
+/**
+ * Maps the cart service's reply to the screens' Cart. The gross total is totalPriceAmount (what
+ * checkout pays), so the total shown and the payment amount are one field. A missing net, tax or
+ * rate stays undefined (inline pricing may send zeros or nothing): the screens decide what to show.
+ */
+export const normalizeCart = (raw: CartWire): Cart => {
+    const currency = raw.totalPriceCurrency ?? raw.currency ?? '';
+    return {
+        id: raw.id,
+        status: raw.status ?? 'Active',
+        currency,
+        totalPrice: finite(raw.totalPriceAmount) ?? finite(raw.totalPrice) ?? 0,
+        netAmount: finite(raw.totalNetAmount),
+        taxAmount: finite(raw.totalTaxAmount),
+        taxRate: finite(raw.taxRate),
+        items: (raw.items ?? []).map((item) => {
+            const price = item.price;
+            const priced = typeof price === 'object' && price !== null ? price : undefined;
+            return {
+                id: item.id,
+                offeringId: item.offeringId,
+                quantity: item.quantity,
+                name: item.name,
+                price: finite(priced?.amount) ?? finite(price) ?? finite(item.unitAmount) ?? 0,
+                currency: priced?.currency ?? item.currency ?? currency,
+            };
+        }),
+    };
+};
+
+// GET of an unknown cart answers null (the BFF passes the service's reply through): keep that as null.
+export const getCart = async (cartId: string): Promise<Cart | null> => {
+    const { data } = await apiClient.get<CartWire | null>(`/api/cart/${cartId}`);
+    return data ? normalizeCart(data) : null;
 };
 
 export const removeCartItem = async (cartId: string, itemId: string): Promise<void> => {
@@ -50,11 +84,18 @@ export const useCheckQualification = () => {
     });
 };
 
+// How often a cart in status Pricing is refetched. evt.cart.session.priced does not reach the browser
+// (the BFF's /ws/events binds only catalog, order saga and qualification events), so polling is the way
+// the pricing state clears. The browser smoke reads this constant from this file's source: keep the
+// `export const CART_PRICING_POLL_INTERVAL_MS = <number>;` form.
+export const CART_PRICING_POLL_INTERVAL_MS = 2000;
+
 export const useCart = (cartId?: string) => {
     return useQuery({
         queryKey: ['cart', cartId],
         queryFn: () => getCart(cartId!),
         enabled: !!cartId,
+        refetchInterval: (query) => (query.state.data?.status === 'Pricing' ? CART_PRICING_POLL_INTERVAL_MS : false),
     });
 };
 

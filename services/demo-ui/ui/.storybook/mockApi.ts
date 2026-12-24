@@ -8,9 +8,21 @@ import { apiClient } from '../src/api/client';
 // instead of hitting a missing backend.
 //
 // Add a fixture here when a story renders a component that calls the API.
+const storyCart = (status: string, totals: Record<string, number>, unit = 79.9) => ({
+    id: 'story-cart',
+    status,
+    totalPriceCurrency: 'EUR',
+    ...totals,
+    items: [{ id: 'i1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, unitAmount: unit, currency: 'EUR', price: { amount: unit, currency: 'EUR' } }],
+});
+
 const fixtures: Record<string, unknown> = {
     // CategoryPicker calls useCategories() even when a story passes `categories` explicitly.
     '/api/categories': [],
+    // The cart service's reply shape (totalPriceAmount is the gross), one cart per CartPage story.
+    '/api/cart/story-priced': storyCart('Active', { totalPriceAmount: 95.88, totalNetAmount: 79.9, totalTaxAmount: 15.98, taxRate: 0.2 }),
+    '/api/cart/story-no-tax': storyCart('Active', { totalPriceAmount: 79.9, totalNetAmount: 79.9, totalTaxAmount: 0, taxRate: 0 }),
+    '/api/cart/story-pricing': storyCart('Pricing', { totalPriceAmount: 0, totalNetAmount: 0, totalTaxAmount: 0, taxRate: 0 }, 0),
 };
 
 const respond = (config: InternalAxiosRequestConfig, status: number, data: unknown): AxiosResponse => ({

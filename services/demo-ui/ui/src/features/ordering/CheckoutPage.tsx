@@ -8,6 +8,8 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
+import { PricingNotice, TaxBreakdown } from './cartTotals';
+import { isPricing } from './cartState';
 import { useQualifiedSummary } from './useQualifiedSummary';
 import { formatMoney } from '../../lib/format';
 import { saveErrorMessage } from '../../lib/saveError';
@@ -51,9 +53,13 @@ export default function CheckoutPage() {
 
     if (isLoading) return <PageLoader />;
 
+    const pricing = isPricing(cart);
+
     // Defined after the empty-cart guard so cartId is narrowed to a string here.
     const handleCheckout = (e: React.FormEvent) => {
         e.preventDefault();
+        // The button is disabled while Pricing answers; this refuses a submit that reaches the form anyway.
+        if (pricing) return;
         // Defensive, unreachable through the UI: ProvisioningGate renders this page only once the customer exists.
         // Kept because customerId is typed optional here and a silent no-op submit would be worse than a toast.
         if (!customerId) {
@@ -134,19 +140,26 @@ export default function CheckoutPage() {
                     {cart?.items.map(item => (
                         <div key={item.id} className="summary-row">
                             <span>{item.name || item.offeringId} (x{item.quantity})</span>
-                            <span className="summary-item__price">{formatMoney(item.price, item.currency)}</span>
+                            {!pricing && <span className="summary-item__price">{formatMoney(item.price, item.currency)}</span>}
                         </div>
                     ))}
-                    <div className="summary-total">
-                        <span>Total</span>
-                        <span>{formatMoney(cart?.totalPrice, cart?.currency)}</span>
-                    </div>
+                    {pricing ? (
+                        <PricingNotice />
+                    ) : (
+                        <>
+                            <TaxBreakdown cart={cart} />
+                            <div className="summary-total">
+                                <span>Total</span>
+                                <span>{formatMoney(cart?.totalPrice, cart?.currency)}</span>
+                            </div>
+                        </>
+                    )}
                     <Button
                         variant="primary"
                         block
                         type="submit"
                         form="checkout-form"
-                        disabled={isPending || !cart?.items.length}
+                        disabled={isPending || pricing || !cart?.items.length}
                         className="btn--place-order"
                     >
                         {isPending ? 'Processing…' : 'Place Order'}
