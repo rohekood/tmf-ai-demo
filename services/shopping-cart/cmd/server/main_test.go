@@ -294,6 +294,16 @@ func TestMain_FatalErrorExitsWithOne(t *testing.T) {
 
 var dbCounter atomic.Int64
 
+// seedPrice stores the price the cart syncs from the catalog for an offering: an add without a
+// qualification session is refused for an offering that has none. The service migrates its schema
+// as it starts, so the insert is retried until the table exists.
+func seedPrice(t *testing.T, db *gorm.DB, offeringID string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return db.Exec("INSERT INTO product_prices (id, unit_amount, currency, updated_at) VALUES (?, 10, 'EUR', now()) ON CONFLICT DO NOTHING", offeringID).Error == nil
+	}, 30*time.Second, 100*time.Millisecond, "product_prices never accepted the seeded price")
+}
+
 // newDatabase creates an empty, uniquely named database on the test Postgres and returns its
 // URL. The name is prefix plus a per-process counter and a random suffix, so repeated runs
 // (-count>1) and parallel tests never collide; the database is dropped on cleanup.
@@ -470,6 +480,7 @@ func TestRun_ConsumedUserReachesAuditRow(t *testing.T) {
 	require.NoError(t, pub.DeclareTopicExchange("ex.domain.commerce", true, false, false, false))
 
 	cartID, offeringID := uuid.New().String(), uuid.New().String()
+	seedPrice(t, db, offeringID)
 	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderUserID), "alice")
 	cmd := map[string]any{"cartId": cartID, "offeringId": offeringID, "quantity": 1}
 
@@ -530,6 +541,7 @@ func TestRun_ConsumedUserAndCorrelationReachTheRelayedEvent(t *testing.T) {
 
 	const token = "Bearer eyJ.secret.token"
 	cartID, offeringID := uuid.New().String(), uuid.New().String()
+	seedPrice(t, db, offeringID)
 	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderUserID), "auth0|alice")
 	pubCtx = context.WithValue(pubCtx, prabbit.Key(prabbit.HeaderCorrelationID), "corr-e2e")
 	pubCtx = context.WithValue(pubCtx, prabbit.Key(prabbit.HeaderAuthorization), token)
@@ -659,9 +671,10 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 		pch, err := conn.Channel()
 		require.NoError(t, err)
 
-		cartID := uuid.New().String()
+		cartID, offeringID := uuid.New().String(), uuid.New().String()
+		seedPrice(t, db, offeringID)
 		add := func() {
-			body, _ := json.Marshal(map[string]any{"cartId": cartID, "offeringId": uuid.New().String(), "quantity": 1})
+			body, _ := json.Marshal(map[string]any{"cartId": cartID, "offeringId": offeringID, "quantity": 1})
 			// The exchange is declared by the consumers; ignore the publish while it is missing.
 			_ = pch.PublishWithContext(ctx, "ex.domain.commerce", prabbit.CmdCartItemAdd, false, false,
 				amqp.Publishing{ContentType: "application/json", Body: body})
@@ -868,6 +881,7 @@ func TestRun_PriceUpdateCommandIsConsumedAndStaleVersionsAreDropped(t *testing.T
 	require.NoError(t, pub.DeclareTopicExchange("ex.domain.commerce", true, false, false, false))
 
 	cartID, offeringID := uuid.New().String(), uuid.New().String()
+	seedPrice(t, db, offeringID)
 	// Wait for the command queue's consumer, so the single add below is not published before the
 	// queue is bound and consumed (republishing would add more items and move the version).
 	conn, err := amqp.Dial(testRabbitURL)
