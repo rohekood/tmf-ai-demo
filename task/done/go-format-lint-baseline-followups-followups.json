@@ -95,5 +95,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round-1 findings fixed: raise-gitops-customer-patch-binding-removal task added; 12 DLX queue differences linked to gap-006-dlq-operability-and-topology (new checklist item, names match script output) and tmf-gitops gap-006-dlq-queue-topology-gitops (exists). PyYAML exit 2 handled, fixture test passes (7 cases), shellcheck clean, script vs tmf-gitops gives the expected 13 differences. No visible surface. Non-blocking follow-ups tracked in go-format-lint-baseline-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T18:04:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran fixture test (7 cases ok), shellcheck v0.10.0 clean, script vs tmf-gitops (13 differences, rc 1, as claimed), PyYAML-missing path via python3 shim blocking yaml import (exit 2 with message), board validator clean (482 files). Read full diff of scripts/README/task files. Spot-checked items 2 (party listener.go DLX args, compose:191 auto-declare false) and 5 (purity_test.go:17 forbids gorm.io/) on main; supervise.go exists. New tasks and gap-006/gap-043 entries present. Branch is 1 commit behind main and carries the pre-squash #662 commit, but diff vs origin/main is only the 9 scope files and merge-tree is clean. No Go code change."
   }
 }
