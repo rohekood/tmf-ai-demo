@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-020-health-endpoints-probes-followups",
   "description": "Items deferred from task gap-020-health-endpoints-probes-followups: they need pkg/ (in use by another PR) or the tmf-gitops enable task.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
   "depends_on": [
@@ -66,18 +66,10 @@
     "pushed_at": "2026-12-24T21:30:22Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T22:18:19Z",
+    "reviewed_at": "2026-12-24T22:44:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "severity": "blocking",
-        "file": "pkg/rabbitmq/progress_test.go",
-        "line": 10,
-        "summary": "TestTrackConsumerAfterConnReleaseRearmsWatcher does not guard the fix. Mutation: split releaseConn (progress.go:59-65) back into forgetConsumers(conn) plus a separate lock for delete(watched), and the test still passes (go test -race -run TrackConsumerAfter ok). The test calls releaseConn synchronously, so no trackConsumer can land between the two steps, and one-lock vs two-lock is indistinguishable. It only covers the re-arm-after-release path, which also worked before the fix. Add a test that fails when the two deletes are not atomic, for example an unexported hook or a lock-held interleave that runs trackConsumer between the byConn delete and the watched delete (and so cannot be reached when they share one critical section), or a concurrent hammer of trackConsumer vs a closing receiver under -race that fails on the old split code. Verify by repeating the mutation."
-      }
-    ],
-    "notes": "Rework round 2 reviewed at 00ed1dc1. Verified: releaseConn deletes byConn and watched under one lock (progress.go:59-65); amqp091-go Connection.NotifyClose closes the receiver immediately when noNotify is set (connection already shut down), so a late re-armed watcher fires at once and forgets the entry; the seams notifyConnClose and watcherDone default to the real NotifyClose and nil, so production behaviour is unchanged; rebase kept the pkg/health migration in agreement/product-inventory and the diff touches no handler logging. go test -race -count=1 -cover in pkg: all 100%; gofmt and check-modules-standalone pass. Not rerun after the verdict because it is blocking: services tests, vet, lint, topologytest was part of pkg run (ok), board validator. Only blocking item: the race test is not mutation-sensitive. No new non-blocking findings."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 at 97968415. Mutation repeated: splitting releaseConn into two lock scopes with the hook between fails TestReleaseConnIsAtomicAgainstRacingTrackConsumer (trackConsumer ran in the middle of releaseConn); restored passes -race -count=5. The atomic version blocks the racer on the lock regardless of timing, so the 200ms wait cannot false-fail; the mutated version only falsely passes under >200ms scheduler stall (acceptable). releaseConnHook defaults to nil (no-op in production). go test -race -count=1 -cover ok in pkg, pricing, shopping-cart, agreement; gofmt, vet, golangci-lint clean; diff vs origin/main touches only this task file and its followups file."
+  }
 }
