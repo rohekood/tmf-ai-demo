@@ -22,7 +22,7 @@
     },
     {
       "step": "Fix pending_orders starvation: rows never expire and ListPendingOrders orders by created_at, so any non-404 Order Management answer (400/401/403/410, persistent 5xx) is retried forever and 100 such rows starve every newer pending order. Add a TTL (compare pricing's PendingCartPruner) and/or an attempt cap that logs and drops expired rows, rotate the batch (order by updated_at, which markPending refreshes), and classify permanent 4xx (other than 408/429) as permanent; with tests",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -43,6 +43,12 @@
       "recorded_by": "task-worker",
       "decision": "Do not add auth to the read API here; split to new task gap-025-product-inventory-read-api-auth and document that the API must stay cluster-internal.",
       "rationale": "No backend service validates JWTs: Auth0 validation is in the BFF's internal package (not importable from another module), and sharing it needs a pkg/ change, which this task must not make (shared area). Duplicating JWT validation in the service would fork the auth design ahead of gap-010-jwt-roles-scopes-authorization. Whether the BFF or the service enforces customer scoping is a platform decision for the new task."
+    },
+    {
+      "timestamp": "2026-12-24T16:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Bound pending_orders by a time TTL only (PENDING_ORDER_TTL, default 168h, validated positive in main, measured from created_at); order the sweep by updated_at, which every failed retry refreshes; add domain.ErrOrderRejected for Order Management 4xx other than 404/408/429 (permanent), keep 408/429/5xx/network transient. Migration 000003 is unchanged and no attempts column was added.",
+      "rationale": "An attempt cap needs a new column (migration 000004) and, with updated_at rotation, depends on sweep frequency; a TTL needs no schema change, bounds the work in wall-clock time which is what an operator reasons about, and mirrors pricing PendingCartPruner. updated_at rotation already exists in the upsert (no migration). Rejected: editing 000003 (unnecessary) and an attempts cap (extra column for no extra safety)."
     }
   ],
   "git": {
@@ -64,5 +70,5 @@
     ],
     "notes": "Coverage gate (go) passed at 100% for every module incl. product-inventory; gofmt/vet/golangci-lint/build clean for the module (shellcheck not installed here, no scripts changed). Lifecycle verified by reading: consumer and sweep share the idempotent createProducts (ON CONFLICT DO NOTHING on order_id/order_item_id), pending upsert keeps created_at, success deletes the row, permanent errors (ErrInvalidEvent/ErrOrderNotFound) are never recorded and are dropped by the sweep; races between consumer and sweep or between replicas only cause duplicate idempotent work (no SKIP LOCKED needed). Migration 000003 up/down is symmetric. RECONCILE_INTERVAL parsing rejects invalid and non-positive values. No HTTP-visible change, no smoke. One non-blocking follow-up filed: no TTL and oldest-first batching can starve under persistent transient-classified failures. OVERRIDDEN by pr-decision: the starvation finding is blocking, not a follow-up; the follow-up task gap-025-product-inventory-management-followups-followups was removed and folded into the checklist."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

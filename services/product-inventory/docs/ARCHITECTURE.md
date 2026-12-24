@@ -44,10 +44,17 @@ ex.domain.order  evt.order.saga.status.changed -> q.product.inventory -> status 
   Before it returns a failure that may pass (Order Management unreachable or answering 5xx, a
   database error) the use case records the order in `pending_orders` (`order_id` primary key, so
   recording it again only refreshes `last_error`). `worker.Reconciler` (every `RECONCILE_INTERVAL`,
-  default 1m, 100 orders per sweep, oldest first, same shape as pricing's `PendingCartPruner`)
+  default 1m, 100 orders per sweep, same shape as pricing's `PendingCartPruner`)
   retries each pending order through the same idempotent path as the consumer; success deletes the
-  row (a redelivery that succeeds deletes it too). An order that can never succeed (unknown to Order
-  Management, items not a list) is logged and dropped from the table. Rejected: replaying
+  row (a redelivery that succeeds deletes it too). The sweep takes the least recently attempted
+  rows first (`ORDER BY updated_at`; every failed retry refreshes `updated_at`), so a row that keeps
+  failing rotates to the back and cannot starve newer ones. A row still failing `PENDING_ORDER_TTL`
+  (default `168h`) after its first failure (`created_at`) is logged at error level (order, saga,
+  last error) and dropped without a retry: its products were never created. An order that can never
+  succeed is logged and dropped at once: unknown to Order Management (404), rejected by it with any
+  other 4xx except 408 and 429 (`domain.ErrOrderRejected`), or items not a list. Order Management
+  answering 408, 429, 5xx, or being unreachable is transient (retried until the TTL). No attempts
+  column: a TTL bounds the retries by time, and migration `000003` is unchanged. Rejected: replaying
   `q.product.inventory.dlq` (needs broker-side get/republish plumbing and cannot tell a transient
   from a permanent dead letter) and listing completed orders from Order Management (it has no
   "completed" state or status filter yet, and a full scan would couple the sweep to its paging).
@@ -73,7 +80,7 @@ is the follow-up task `gap-025-product-inventory-read-api-auth`.
 
 ## 3. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_URL`, `RECONCILE_INTERVAL` (Go duration,
-  default `1m`), `HTTP_PORT` (default 8080; the REST
+  default `1m`), `PENDING_ORDER_TTL` (Go duration, default `168h`), `HTTP_PORT` (default 8080; the REST
   API and the probes `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of
   `pkg/dbpool`.
 * Compose database `tmf_product_inventory_db` (`scripts/db-init.sql`, fresh volume only), host port

@@ -29,6 +29,10 @@ var ErrInvalidEvent = errors.New("invalid order event")
 // ErrOrderNotFound is returned by the order source when the completed order does not exist.
 var ErrOrderNotFound = errors.New("order not found")
 
+// ErrOrderRejected is returned by the order source when Order Management answers with a client
+// error that retrying cannot change (any 4xx but 404, 408 and 429).
+var ErrOrderRejected = errors.New("order rejected by order management")
+
 // ErrNotFound is returned when no product has the requested id.
 var ErrNotFound = errors.New("product not found")
 
@@ -60,7 +64,7 @@ type PendingOrder struct {
 
 // Permanent reports whether err can never pass however often the order is retried.
 func Permanent(err error) bool {
-	return errors.Is(err, ErrInvalidEvent) || errors.Is(err, ErrOrderNotFound)
+	return errors.Is(err, ErrInvalidEvent) || errors.Is(err, ErrOrderNotFound) || errors.Is(err, ErrOrderRejected)
 }
 
 // Order is what Product Inventory needs from a completed ProductOrder: who ordered and what.

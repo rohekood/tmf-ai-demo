@@ -21,7 +21,8 @@ type Repository interface {
 	// AddPendingOrder records a completed order whose products are still missing; recording it
 	// again only refreshes the error.
 	AddPendingOrder(ctx context.Context, orderID, sagaID, cause string) error
-	// ListPendingOrders returns up to limit pending orders, oldest first.
+	// ListPendingOrders returns up to limit pending orders, least recently attempted first
+	// (so a row that keeps failing does not hold back newer ones).
 	ListPendingOrders(ctx context.Context, limit int) ([]domain.PendingOrder, error)
 	// DeletePendingOrder forgets a pending order (its products exist, or it can never succeed).
 	DeletePendingOrder(ctx context.Context, orderID string) error

@@ -585,6 +585,20 @@ func TestRun_RejectsAnInvalidReconcileInterval(t *testing.T) {
 	}
 }
 
+func TestRun_RejectsAnInvalidPendingOrderTTL(t *testing.T) {
+	for _, v := range []string{"later", "0s", "-5h"} {
+		env := func(k string) string {
+			if k == "PENDING_ORDER_TTL" {
+				return v
+			}
+			return testEnv(k)
+		}
+		err := run(context.Background(), env)
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "PENDING_ORDER_TTL", v)
+	}
+}
+
 // The outage the reconciler exists for: the order was recorded as pending (its event failed and
 // was dead-lettered while Order Management was down), no event will ever come again, and the
 // products must appear once Order Management answers.
@@ -611,6 +625,8 @@ func TestRun_ReconcilesPendingOrders(t *testing.T) {
 			return orders.URL
 		case "RECONCILE_INTERVAL":
 			return "100ms"
+		case "PENDING_ORDER_TTL":
+			return "1h"
 		}
 		return testEnv(k)
 	}

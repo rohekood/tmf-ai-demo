@@ -17,11 +17,15 @@ type productUseCase struct {
 	repo   ports.Repository
 	orders ports.OrderSource
 	now    func() time.Time
+	// pendingTTL is how long a pending order is retried before it is dropped (0: forever).
+	pendingTTL time.Duration
 }
 
-// NewProductUseCase returns the product use case over its repository and order source.
-func NewProductUseCase(repo ports.Repository, orders ports.OrderSource) ports.ProductUseCase {
-	return &productUseCase{repo: repo, orders: orders, now: time.Now}
+// NewProductUseCase returns the product use case over its repository and order source. A pending
+// order still failing pendingTTL after its first failure is logged and dropped (0 keeps it
+// forever).
+func NewProductUseCase(repo ports.Repository, orders ports.OrderSource, pendingTTL time.Duration) ports.ProductUseCase {
+	return &productUseCase{repo: repo, orders: orders, now: time.Now, pendingTTL: pendingTTL}
 }
 
 func (u *productUseCase) OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error {
@@ -70,6 +74,12 @@ func (u *productUseCase) ReconcilePending(ctx context.Context, limit int) (int, 
 	}
 	recovered := 0
 	for _, p := range pending {
+		if u.pendingTTL > 0 && u.now().Sub(p.CreatedAt) > u.pendingTTL {
+			slog.Error("dropping a pending order that kept failing past its TTL: its products were never created",
+				"orderId", p.OrderID, "sagaId", p.SagaID, "pendingSince", p.CreatedAt, "ttl", u.pendingTTL, "lastError", p.LastError)
+			u.forget(ctx, p.OrderID)
+			continue
+		}
 		err := u.createProducts(ctx, p.OrderID)
 		switch {
 		case err == nil:
@@ -78,15 +88,19 @@ func (u *productUseCase) ReconcilePending(ctx context.Context, limit int) (int, 
 		case domain.Permanent(err):
 			// It can never succeed: stop retrying it (the failure stays in the log).
 			slog.Error("dropping a pending order that can never be processed", "orderId", p.OrderID, "error", err)
-			if delErr := u.repo.DeletePendingOrder(ctx, p.OrderID); delErr != nil {
-				slog.Error("dropping a pending order failed", "orderId", p.OrderID, "error", delErr)
-			}
+			u.forget(ctx, p.OrderID)
 		default:
 			slog.Warn("pending order still failing", "orderId", p.OrderID, "error", err)
 			u.markPending(ctx, p.OrderID, p.SagaID, err)
 		}
 	}
 	return recovered, nil
+}
+
+func (u *productUseCase) forget(ctx context.Context, orderID string) {
+	if err := u.repo.DeletePendingOrder(ctx, orderID); err != nil {
+		slog.Error("dropping a pending order failed", "orderId", orderID, "error", err)
+	}
 }
 
 func (u *productUseCase) GetProduct(ctx context.Context, id string) (domain.Product, error) {

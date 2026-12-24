@@ -47,6 +47,10 @@ func (s *httpSource) GetOrder(ctx context.Context, id string) (domain.Order, err
 	case http.StatusNotFound:
 		return domain.Order{}, domain.ErrOrderNotFound
 	default:
+		if permanentStatus(resp.StatusCode) {
+			return domain.Order{}, fmt.Errorf("get order: order management answered %d: %w", resp.StatusCode, domain.ErrOrderRejected)
+		}
+		// 408, 429, 5xx and anything unexpected may pass: retried.
 		return domain.Order{}, fmt.Errorf("get order: order management answered %d", resp.StatusCode)
 	}
 	var o struct {
@@ -69,4 +73,10 @@ func (s *httpSource) GetOrder(ctx context.Context, id string) (domain.Order, err
 		}
 	}
 	return order, nil
+}
+
+// permanentStatus reports whether a non-200 answer can never change on a retry: a client error,
+// except the ones that mean "try again" (408 Request Timeout, 429 Too Many Requests).
+func permanentStatus(code int) bool {
+	return code >= 400 && code < 500 && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests
 }

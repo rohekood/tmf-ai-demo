@@ -131,7 +131,7 @@ func TestOrderCompleted_FailuresArePropagated(t *testing.T) {
 
 func TestGetProduct(t *testing.T) {
 	repo := &fakeRepo{product: domain.Product{ID: "p"}}
-	uc := NewProductUseCase(repo, &fakeOrders{})
+	uc := NewProductUseCase(repo, &fakeOrders{}, 0)
 
 	_, err := uc.GetProduct(context.Background(), "not-a-uuid")
 	assert.True(t, errors.Is(err, domain.ErrNotFound), "a non-UUID id never reaches the database")
@@ -144,7 +144,7 @@ func TestGetProduct(t *testing.T) {
 func TestListProducts_PassesTheFilterAndPaging(t *testing.T) {
 	repo := &fakeRepo{list: []domain.Product{{ID: "p"}}}
 
-	got, err := NewProductUseCase(repo, &fakeOrders{}).ListProducts(context.Background(), "c1", 5, 10)
+	got, err := NewProductUseCase(repo, &fakeOrders{}, 0).ListProducts(context.Background(), "c1", 5, 10)
 
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
@@ -235,3 +235,52 @@ func TestReconcilePending_Failures(t *testing.T) {
 type orderFunc func(string) (domain.Order, error)
 
 func (f orderFunc) GetOrder(_ context.Context, id string) (domain.Order, error) { return f(id) }
+
+func TestReconcilePending_DropsOrdersPastTheTTL(t *testing.T) {
+	expired, fresh, edge := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	outage := errors.New("connection refused")
+	repo := &fakeRepo{pending: []domain.PendingOrder{
+		{OrderID: expired, SagaID: "s1", CreatedAt: fixed.Add(-25 * time.Hour), LastError: "boom"},
+		{OrderID: fresh, SagaID: "s2", CreatedAt: fixed.Add(-time.Hour)},
+		{OrderID: edge, SagaID: "s3", CreatedAt: fixed.Add(-24 * time.Hour)},
+	}}
+	orders := &fakeOrders{err: outage}
+	uc := newUC(repo, orders)
+	uc.pendingTTL = 24 * time.Hour
+
+	n, err := uc.ReconcilePending(context.Background(), 10)
+
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Equal(t, []string{expired}, repo.deleted, "only the expired order is dropped, without a retry")
+	require.Len(t, repo.added, 2, "the others are retried and refreshed (rotated to the back)")
+	assert.Contains(t, repo.added[0], fresh+"|s2|")
+	assert.Contains(t, repo.added[1], edge+"|s3|")
+	assert.NotEqual(t, expired, orders.asked, "an expired order is not read again")
+}
+
+func TestReconcilePending_NoTTLKeepsOrdersForever(t *testing.T) {
+	repo := &fakeRepo{pending: []domain.PendingOrder{{OrderID: uuid.NewString(), CreatedAt: fixed.Add(-10000 * time.Hour)}}}
+	_, err := newUC(repo, &fakeOrders{err: errors.New("down")}).ReconcilePending(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Empty(t, repo.deleted)
+	assert.Len(t, repo.added, 1)
+}
+
+func TestReconcilePending_ExpiredOrderWhoseDeleteFailsIsLoggedAndSkipped(t *testing.T) {
+	repo := &fakeRepo{pending: []domain.PendingOrder{{OrderID: uuid.NewString(), CreatedAt: fixed.Add(-time.Hour)}}, deleteErr: errors.New("db down")}
+	uc := newUC(repo, &fakeOrders{})
+	uc.pendingTTL = time.Minute
+	n, err := uc.ReconcilePending(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+}
+
+func TestReconcilePending_RejectedOrderIsDropped(t *testing.T) {
+	id := uuid.NewString()
+	repo := &fakeRepo{pending: []domain.PendingOrder{{OrderID: id}}}
+	_, err := newUC(repo, &fakeOrders{err: domain.ErrOrderRejected}).ReconcilePending(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, []string{id}, repo.deleted)
+	assert.Empty(t, repo.added)
+}

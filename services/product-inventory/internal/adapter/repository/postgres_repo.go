@@ -89,8 +89,9 @@ func (r *postgresRepo) ListProducts(ctx context.Context, customerID string, offs
 	return products, nil
 }
 
-// AddPendingOrder upserts the pending order: a repeated failure refreshes the error and keeps
-// the first failure's created_at.
+// AddPendingOrder upserts the pending order: a repeated failure refreshes the error and
+// updated_at (which rotates the order to the back of the sweep) and keeps the first failure's
+// created_at (the start of its TTL).
 func (r *postgresRepo) AddPendingOrder(ctx context.Context, orderID, sagaID, cause string) error {
 	row := PendingOrderTable{OrderID: orderID, SagaID: sagaID, LastError: cause}
 	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
@@ -105,7 +106,7 @@ func (r *postgresRepo) AddPendingOrder(ctx context.Context, orderID, sagaID, cau
 
 func (r *postgresRepo) ListPendingOrders(ctx context.Context, limit int) ([]domain.PendingOrder, error) {
 	var rows []PendingOrderTable
-	if err := r.db.WithContext(ctx).Order("created_at, order_id").Limit(limit).Find(&rows).Error; err != nil {
+	if err := r.db.WithContext(ctx).Order("updated_at, order_id").Limit(limit).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("db list pending orders failed: %w", err)
 	}
 	out := make([]domain.PendingOrder, len(rows))

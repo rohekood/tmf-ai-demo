@@ -46,6 +46,9 @@ const defaultOrderManagementURL = "http://order-management:8080"
 const (
 	defaultReconcileInterval = time.Minute
 	reconcileBatch           = 100
+	// defaultPendingOrderTTL is how long a pending order is retried unless PENDING_ORDER_TTL says
+	// otherwise; after it the order is logged and dropped.
+	defaultPendingOrderTTL = 7 * 24 * time.Hour
 )
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
@@ -96,6 +99,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		}
 		reconcileInterval = d
 	}
+	pendingTTL := defaultPendingOrderTTL
+	if v := getEnv("PENDING_ORDER_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("PENDING_ORDER_TTL %q must be a positive duration such as 168h", v)
+		}
+		pendingTTL = d
+	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
@@ -130,7 +141,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 4. Layers
 	repo := repository.NewRepository(db)
-	uc := usecase.NewProductUseCase(repo, ordersource.New(orderURL))
+	uc := usecase.NewProductUseCase(repo, ordersource.New(orderURL), pendingTTL)
 	events := handler.NewEventHandler(uc)
 
 	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's

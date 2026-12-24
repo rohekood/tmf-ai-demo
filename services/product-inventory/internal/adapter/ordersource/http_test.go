@@ -68,6 +68,23 @@ func TestGetOrder_Failures(t *testing.T) {
 		assert.False(t, errors.Is(err, domain.ErrOrderNotFound))
 		assert.Contains(t, err.Error(), "500")
 	})
+	t.Run("client errors other than 404, 408 and 429 are permanent", func(t *testing.T) {
+		for _, code := range []int{400, 401, 403, 410, 422} {
+			srv, _ := serve(t, code, `{}`)
+			_, err := ordersource.New(srv.URL).GetOrder(context.Background(), "o1")
+			assert.ErrorIs(t, err, domain.ErrOrderRejected, code)
+			assert.True(t, domain.Permanent(err), code)
+			assert.False(t, errors.Is(err, domain.ErrOrderNotFound), code)
+		}
+	})
+	t.Run("408, 429 and 5xx are transient", func(t *testing.T) {
+		for _, code := range []int{408, 429, 500, 502, 503, 504} {
+			srv, _ := serve(t, code, `{}`)
+			_, err := ordersource.New(srv.URL).GetOrder(context.Background(), "o1")
+			require.Error(t, err, code)
+			assert.False(t, domain.Permanent(err), code)
+		}
+	})
 	t.Run("bad body", func(t *testing.T) {
 		srv, _ := serve(t, http.StatusOK, `{`)
 		_, err := ordersource.New(srv.URL).GetOrder(context.Background(), "o1")
