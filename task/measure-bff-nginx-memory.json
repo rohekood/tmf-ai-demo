@@ -17,20 +17,26 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T17:17:36Z",
       "recorded_by": "task-worker",
-      "decision": "Measured bff and demo-ui nginx memory with a compose stack (rabbitmq, credit-check, bff, demo-ui, dev token-issuer; project memsmoke, containers capped with mem_limit) and a Go load generator container on the compose network: staged 10..3000 websocket clients to /ws/events through nginx (500 users, own dev-issuer token each), 200 events/s of ~1 KB via catalog_events, 30 HTTP workers (static, /readyz, /api). Peaks (docker stats every 2 s): bff 27/61/108/158 MiB at 100/500/1000/2000 sockets; nginx 28/46/72/80 MiB (26/40/66/89/112 in a second run at 100/500/1000/2000/3000). bff 256Mi kept (2.4x at 1000 sockets). demo-ui nginx limit raised 128Mi -> 256Mi (only 1.8x at 1000 sockets; OOM-killed at 4000 sockets with 128Mi; no OOM up to 3000 at 256Mi). Design point 1000 sockets per replica. Details in docs/KUBERNETES.md section 4.",
-      "rationale": "Rejected keeping 128Mi for nginx: under 2x headroom at the chosen 1000-socket design point and its base grows with node CPU count (worker_processes auto). Rejected also pinning worker_processes in nginx.conf or raising bff: out of scope and bff already has 2.4x. The umbrella tmf-platform has no resources pass-through values (subchart defaults apply), so nothing changes there. The load generator lives outside the repo (.smoke, untracked) to avoid new gated Go code; the method is documented instead."
+      "decision": "(Superseded by the rework entry below on the nginx limit and pinning.) First pass: measured with a compose stack (rabbitmq, credit-check, bff, demo-ui, dev token-issuer; project memsmoke, containers capped with mem_limit) and a Go load generator container on the compose network: staged websocket clients to /ws/events through nginx (500 users, own dev-issuer token each), 200 events/s of ~1 KB via catalog_events, 30 HTTP workers. Design point 1000 sockets per replica. bff 256Mi kept (about 2.4-3x at 1000 sockets). With the unpinned image nginx showed only 1.8x at 128Mi, so it was raised to 256Mi; the rework pinned the workers and returned it to 128Mi.",
+      "rationale": "The load generator lives outside the repo (.smoke, untracked) to avoid new gated Go code; the method is documented in docs/KUBERNETES.md. The umbrella tmf-platform has no resources pass-through values (subchart defaults apply), so nothing changes there."
+    },
+    {
+      "timestamp": "2026-12-24T17:32:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: pinned nginx in services/demo-ui/ui/Dockerfile (checked sed on /etc/nginx/nginx.conf: worker_processes 2, worker_rlimit_nofile 20000, worker_connections 8192; build fails if a line is missing) and re-measured on the rebuilt image. nginx peaks at 128Mi: 21 MiB at 100 sockets, 43-47 at 1000 (2.7-3.0x), 72-83 at 2000, 101 at 3000, 128 at 4000 (right at the limit, no OOMKilled, no restarts; bff 252/256 at 4000). Idle 9 MiB. Reverted the demo-ui limit to 128Mi (was raised to 256Mi in the first pass) because the pinned base gives at least 2x at the 1000-socket design point; values.yaml comment and docs/KUBERNETES.md section 4 (table, Reading) updated. The 4000-socket OOM claim now refers to the earlier unpinned-image run, backed by the kernel log line (Memory cgroup out of memory: Killed process (nginx)); no pinned run OOMs.",
+      "rationale": "Chose 2 workers: static files plus a proxy need no more, and a fixed count makes the base memory independent of node CPUs (the chart has no CPU limit). worker_connections raised because each proxied websocket uses 2 connections: 2 x 1024 would cap a replica near 1000 sockets; 8192 x 2 covers the measured 4000 (connections are allocated lazily, so the higher cap costs little memory; verified at 4000 sockets all connected). worker_rlimit_nofile 20000 so the fd limit is not below the connection cap. Rejected `worker_processes 1` (single point of CPU for TLS-less but busy proxying, little memory saved) and keeping 256Mi (no longer needed, and a bigger limit hides leaks). Rejected `envsubst`-templating the worker count: not needed for a fixed demo value. Replaces the earlier rationale that pinning was out of scope."
     }
   ],
   "git": {
     "branch": "task/measure-bff-nginx-memory",
     "pr_number": 659,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/659",
-    "pushed_at": "2026-12-24T17:17:59Z"
+    "pushed_at": "2026-12-24T17:32:29Z"
   },
   "review": {
     "reviewed_at": "2026-12-24T17:18:58Z",

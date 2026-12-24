@@ -109,7 +109,7 @@ umbrella `tmf-platform` passes them through under each alias key.
 | Chart | cpu request | memory request | memory limit |
 |-------|-------------|----------------|--------------|
 | bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog | 25m | 64Mi | 256Mi |
-| demo-ui (nginx) | 10m | 32Mi | 256Mi |
+| demo-ui (nginx) | 10m | 32Mi | 128Mi |
 | mock-* | 10m | 32Mi | 128Mi (unchanged) |
 
 There is no CPU limit on purpose (a limit only throttles a briefly busy Go service). Override under
@@ -121,12 +121,14 @@ values are conservative starting points (their e2e peak RSS was 8-29 MiB): check
 
 Method: the compose stack (`rabbitmq`, `credit-check`, `bff`, `demo-ui`, and the dev `token-issuer`
 for tokens the BFF accepts) in a rootless Podman devcontainer, with the containers capped at the
-chart limits (`mem_limit`/`memswap_limit` 256m for bff, 128m for demo-ui in the first runs, 256m for
-demo-ui afterwards). A small Go load generator ran as a container on the compose network and:
+chart limits (`mem_limit`/`memswap_limit` 256m for bff, 128m for demo-ui), the demo-ui image built
+from the repository Dockerfile (nginx pinned to 2 workers, see below). A small Go load generator ran
+as a container on the compose network and:
 
-- opened N WebSocket clients to `/ws/events` **through nginx** (`demo-ui`), staged up from 10 to 3000,
-  each stage held 40 s, with 500 distinct users (so about N/500 sockets per user) and a token minted
-  by the dev issuer per user (`access_token.<jwt>` subprotocol);
+- opened N WebSocket clients to `/ws/events` **through nginx** (`demo-ui`), staged up (100, 1000,
+  2000, 3000 in one run; 1000, 2000, 3000, 4000 in a second run on a fresh stack), each stage held
+  40 s, with 500 distinct users (so about N/500 sockets per user) and a token minted by the dev
+  issuer per user (`access_token.<jwt>` subprotocol);
 - published 200 events/s (about 1 KB each, routing key `evt.catalog.offering.updated`, header
   `X-User-ID` = a random user) to the `catalog_events` exchange, so the BFF fanned each out to the
   sockets of that user (at 2000 sockets about 800 deliveries/s);
@@ -135,35 +137,40 @@ demo-ui afterwards). A small Go load generator ran as a container on the compose
   running, so those API calls ended in the BFF's RPC error path).
 
 `docker stats --no-stream` was sampled every 2 s for `bff` and `demo-ui`; peaks per stage (MiB, the
-memory-limit usage `docker stats` reports, page cache included; a cgroup `memory.peak` read for
-nginx agreed within 5 %):
+memory-limit usage `docker stats` reports, page cache included), run A / run B:
 
-| WebSocket clients | bff peak | nginx peak (128Mi run) | nginx peak (256Mi run) |
-|-------------------|----------|------------------------|------------------------|
-| 10 | 12 | 23 | n/a |
-| 50 | 19 | 26 | n/a |
-| 100 | 27 | 28 | 26 |
-| 250 | 35 | 31 | n/a |
-| 500 | 61 | 46 | 40 |
-| 1000 | 108 | 72 | 66 |
-| 2000 | 158 | 80 | 89 |
-| 3000 | n/a | n/a | 112 (bff 205) |
+| WebSocket clients | bff peak (256Mi limit) | nginx peak (128Mi limit) |
+|-------------------|------------------------|--------------------------|
+| idle | 8 | 9 |
+| 100 | 28 / n/a | 21 / n/a |
+| 1000 | 79 / 87 | 43 / 47 |
+| 2000 | 156 / 148 | 83 / 72 |
+| 3000 | 198 / 203 | 101 / 101 |
+| 4000 | n/a / 252 | n/a / 128 |
 
-(bff peaks from the first run; the second run, a fresh bff, gave 19 / 47 / 89 / 143 / 205 MiB at 100 /
-500 / 1000 / 2000 / 3000.) With the 128Mi nginx limit a separate 4000-socket run **OOM-killed nginx**
-(OOMKilled; every socket was dropped, so the bff peak of 204 MiB in that run is not a steady 4000-socket
-figure). No run up to 2000 sockets at 128Mi (nginx) / 256Mi (bff), nor the 3000-socket run at 256Mi,
-restarted or OOM-killed anything.
+No run restarted or OOM-killed anything (`OOMKilled=false`, `RestartCount=0` for bff and demo-ui after
+every run); at 4000 sockets nginx peaked right at its 128Mi limit (the figure includes reclaimable
+page cache) and bff at 252 of 256 MiB, so 4000 sockets per replica is the ceiling. An earlier set of
+runs with the stock image (`worker_processes auto`, 24 workers on the 24-CPU test node) had a 20 MiB
+base and OOM-killed nginx at 128Mi with 4000 sockets (kernel log: `Memory cgroup out of memory:
+Killed process ... (nginx)`); that is what the worker pinning removes.
 
-Reading: bff grows about 0.07 MiB per socket (1 KiB read/write buffers, send queue, goroutines) on a
-~8 MiB base; nginx about 0.045 MiB per socket (two connections and proxy buffers each) on a base of
-~20 MiB that depends on the node: `worker_processes auto` starts one worker per node CPU (24 here).
-Chosen design point: 1000 concurrent browser sockets per replica (far above a demo's tens of users).
+**nginx is pinned in the image.** The stock `nginx.conf` has `worker_processes auto`, which counts
+the node's CPUs (the chart sets no CPU limit), so the base memory would grow with node size. The
+demo-ui Dockerfile now sets `worker_processes 2` (plenty for static files plus a proxy), and
+`worker_connections 8192` plus `worker_rlimit_nofile 20000` (each proxied WebSocket takes two
+connections, so the default 2 x 1024 would cap a replica at about 1000 sockets), with checked `sed`s
+that fail the image build if the base image's `nginx.conf` changes shape.
 
-- bff 256Mi: 2.4x headroom at 1000 sockets (2.9x in the other run), 1.6x at 2000. Kept.
-- demo-ui nginx 128Mi: only 1.8x at 1000 sockets, and a bigger node (more workers) raises the base.
-  **Raised to 256Mi** (3.5x at 1000, 2.9x at 2000, no OOM up to 3000 sockets). The memory request
-  (32Mi) is unchanged: idle use is 20-27 MiB.
+Reading: bff grows about 0.06 MiB per socket (1 KiB read/write buffers, send queue, goroutines) on a
+~8 MiB base; nginx about 0.03 MiB per socket (two connections and proxy buffers each) on a ~10 MiB
+base that no longer depends on the node. Chosen design point: 1000 concurrent browser sockets per
+replica (far above a demo's tens of users).
+
+- bff 256Mi: about 3x headroom at 1000 sockets, 1.7x at 2000. Kept.
+- demo-ui nginx 128Mi: 2.7-3.0x headroom at 1000 sockets and 1.5-1.8x at 2000 with the pinned workers,
+  so the first measurement's raise to 256Mi is not needed. **Kept at 128Mi.** The memory request
+  (32Mi) is unchanged: idle use is about 10 MiB.
 - Past about 2000 sockets per replica, run more replicas (`autoscaling`) or raise the bff limit.
 
 ### HPA and PDB (off by default)

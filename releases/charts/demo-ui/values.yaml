@@ -27,16 +27,15 @@ env:
 
 # Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
 # leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
-# The 256Mi limit is measured (docs/KUBERNETES.md section 4): nginx proxies every /ws/ socket of the
-# BFF, about 50 KiB per socket on top of ~20 MiB for the workers (`worker_processes auto` starts one
-# per node CPU), 66-72 MiB with 1000 sockets; 128Mi left under 2x headroom there and OOM-killed it
-# at 4000 sockets.
+# The 128Mi limit is measured (docs/KUBERNETES.md section 4): nginx proxies every /ws/ socket of the
+# BFF, about 30 KiB per socket on a ~10 MiB base (the image pins nginx to 2 workers, so the base does
+# not grow with node CPUs): 43-47 MiB with 1000 sockets (2.7x headroom), 72-83 MiB with 2000.
 resources:
   requests:
     cpu: 10m
     memory: 32Mi
   limits:
-    memory: 256Mi
+    memory: 128Mi
 
 # Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
 # `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
