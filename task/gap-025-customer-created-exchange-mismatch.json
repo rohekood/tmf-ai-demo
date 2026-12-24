@@ -42,5 +42,11 @@
       "rationale": "Checked by searching services/ and definitions.json for evt.customer. keys."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-created-exchange-mismatch",
+    "pr_number": 690,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/690",
+    "pushed_at": "2026-12-24T22:44:28Z"
+  }
 }
