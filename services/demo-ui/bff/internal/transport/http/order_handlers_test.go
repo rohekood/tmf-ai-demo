@@ -471,6 +471,9 @@ func TestOrderHandler_Checkout(t *testing.T) {
 		if key == cmdCreditCheckAssess {
 			return []byte(`{"decision":"approved","reasons":[]}`), nil
 		}
+		if key == queryCartGet {
+			return []byte(`{"id":"cart1","customerId":"cust1"}`), nil
+		}
 		return []byte(`{}`), nil
 	}}
 	handler := NewOrderHandler(mockClient)
@@ -538,6 +541,21 @@ func TestOrderHandler_Checkout(t *testing.T) {
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("Expected status BadRequest, got %v", w.Code)
+		}
+	})
+
+	t.Run("MissingCustomerId_Returns400AndPublishesNothing", func(t *testing.T) {
+		published := false
+		mockClient.PublishCommandFunc = func(context.Context, string, string, any) error { published = true; return nil }
+		for _, body := range []string{`{"cartId":"cart1"}`, `{"cartId":"cart1","customerId":""}`, `{"cartId":"cart1","customerId":7}`} {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(body)))
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "customerId is required") {
+				t.Errorf("body %s: got %d %q, want 400 customerId is required", body, w.Code, w.Body.String())
+			}
+		}
+		if published {
+			t.Error("a checkout without a customer reached the saga")
 		}
 	})
 

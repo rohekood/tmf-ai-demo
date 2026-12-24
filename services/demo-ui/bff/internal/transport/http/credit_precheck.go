@@ -70,19 +70,12 @@ type creditRejectedBody struct {
 
 // creditPrecheck asks Credit Check whether the checkout may proceed. It reports true when the
 // checkout is approved; otherwise it has written the response and the caller must stop.
-func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter, headers map[string]any, customerID, cartID, sagaID string) bool {
-	cart, ok := h.readReply(ctx, w, headers, "read cart", cartExchange, queryCartGet, map[string]string{"cartId": cartID})
-	if !ok {
-		return false
-	}
+func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter, headers map[string]any, cart []byte, customerID, cartID, sagaID string) bool {
 	var cartFacts struct {
 		Amount   float64 `json:"totalPriceAmount"`
 		Currency string  `json:"totalPriceCurrency"`
 	}
-	if err := json.Unmarshal(cart, &cartFacts); err != nil {
-		writeRPCFailure(w, "read cart", err)
-		return false
-	}
+	_ = json.Unmarshal(cart, &cartFacts) // the checkout has already parsed this reply (cartBelongsTo)
 	// The cart service stores the currency as CHAR(3): an unpriced cart answers it blank-padded.
 	cartFacts.Currency = strings.TrimSpace(cartFacts.Currency)
 	if cartFacts.Currency == "" {
@@ -225,4 +218,43 @@ func writeBadGateway(w http.ResponseWriter, op string, err error) {
 	id := uuid.New().String()
 	slog.Error("credit check reply unusable", "operation", op, "correlation_id", id, "error", err)
 	writeJSON(w, http.StatusBadGateway, rpcFailureBody{Error: "Failed to " + op + ". Reference: " + id, CorrelationID: id})
+}
+
+// Refusal codes of a checkout that has no customer to own the order (body field "code").
+const (
+	codeCartHasNoCustomer = "CART_HAS_NO_CUSTOMER"
+	codeCartOtherCustomer = "CART_OF_OTHER_CUSTOMER"
+)
+
+// checkoutRefusedBody is the body of a checkout refused because the cart's customer is missing or
+// is not the one checking out. error is the text the UI toast shows.
+type checkoutRefusedBody struct {
+	Error         string `json:"error"`
+	Code          string `json:"code"`
+	CorrelationID string `json:"correlationId"`
+}
+
+// cartBelongsTo reports whether the cart reply names customerID as its customer. When it does not
+// (an anonymous cart, or one that belongs to somebody else) it has answered 422 and the caller
+// must stop: the order created from the cart would otherwise have no owner or the wrong one.
+func cartBelongsTo(w http.ResponseWriter, cart []byte, customerID string) bool {
+	var c struct {
+		CustomerID string `json:"customerId"`
+	}
+	if err := json.Unmarshal(cart, &c); err != nil {
+		writeRPCFailure(w, "read cart", err)
+		return false
+	}
+	refuse := func(code, msg string) bool {
+		writeJSON(w, http.StatusUnprocessableEntity, checkoutRefusedBody{Error: msg, Code: code, CorrelationID: uuid.New().String()})
+		return false
+	}
+	switch c.CustomerID {
+	case customerID:
+		return true
+	case "":
+		return refuse(codeCartHasNoCustomer, "This cart has no customer. Add the items again while signed in to your account.")
+	default:
+		return refuse(codeCartOtherCustomer, "This cart belongs to another customer.")
+	}
 }

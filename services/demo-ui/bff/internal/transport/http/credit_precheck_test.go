@@ -277,7 +277,7 @@ func TestCheckoutCreditPrecheck_FactLookupFailuresStopTheCheckout(t *testing.T) 
 func TestCheckoutCreditPrecheck_CurrencyHandling(t *testing.T) {
 	t.Run("another currency is rejected before the credit check", func(t *testing.T) {
 		s := newStub()
-		s.cart = []byte(`{"totalPriceAmount":49.9,"totalPriceCurrency":"USD"}`)
+		s.cart = []byte(`{"customerId":"cust1","totalPriceAmount":49.9,"totalPriceCurrency":"USD"}`)
 		w := s.post(s.handler(), checkoutBody)
 		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "USD") {
 			t.Fatalf("status = %d body = %s", w.Code, w.Body)
@@ -289,7 +289,7 @@ func TestCheckoutCreditPrecheck_CurrencyHandling(t *testing.T) {
 	})
 	t.Run("a cart without a total is scored as a zero EUR amount", func(t *testing.T) {
 		s := newStub()
-		s.cart = []byte(`{"id":"cart1"}`)
+		s.cart = []byte(`{"id":"cart1","customerId":"cust1"}`)
 		w := s.post(s.handler(), checkoutBody)
 		if w.Code != http.StatusAccepted || s.creditReq["monthlyAmount"] != 0.0 || s.creditReq["currency"] != "EUR" {
 			t.Fatalf("status = %d request = %v", w.Code, s.creditReq)
@@ -297,7 +297,7 @@ func TestCheckoutCreditPrecheck_CurrencyHandling(t *testing.T) {
 	})
 	t.Run("a blank-padded currency (CHAR(3) of an unpriced cart) is no currency", func(t *testing.T) {
 		s := newStub()
-		s.cart = []byte(`{"id":"cart1","totalPriceAmount":0,"totalPriceCurrency":"   "}`)
+		s.cart = []byte(`{"id":"cart1","customerId":"cust1","totalPriceAmount":0,"totalPriceCurrency":"   "}`)
 		w := s.post(s.handler(), checkoutBody)
 		if w.Code != http.StatusAccepted || s.creditReq["currency"] != "EUR" {
 			t.Fatalf("status = %d body = %s request = %v", w.Code, w.Body, s.creditReq)
@@ -379,28 +379,60 @@ func TestCheckoutCreditPrecheck_RefusalWithoutReasons(t *testing.T) {
 	}
 }
 
-// With the pre-check off (the default; CREDIT_PRECHECK_ENABLED unset) the checkout is what it was
-// before the pre-check: no cart, customer or credit RPC, and no customerId requirement.
-func TestCheckoutCreditPrecheck_OffBehavesAsBefore(t *testing.T) {
-	for _, body := range []string{`{"cartId":"cart1","customerId":"cust1"}`, `{"cartId":"cart1"}`} {
-		var rpcs []string
-		c := &MockRPCClient{
-			CallRPCFunc: func(_ context.Context, _, key string, _ any, _ map[string]any) ([]byte, error) {
-				rpcs = append(rpcs, key)
-				return nil, fmt.Errorf("credit-check is not deployed")
-			},
-			PublishCommandFunc: func(_ context.Context, _, key string, _ any) error {
-				rpcs = append(rpcs, "publish:"+key)
-				return nil
-			},
-		}
-		s := newStub()
-		w := s.post(NewOrderHandler(c), body) // the default: off
-		if w.Code != http.StatusAccepted {
-			t.Fatalf("body %s: status = %d (%s), want 202", body, w.Code, w.Body.String())
-		}
-		if len(rpcs) != 1 || rpcs[0] != "publish:"+cmdOrderCheckoutSubmit {
-			t.Errorf("body %s: calls = %v, want only the checkout publish", body, rpcs)
+// With the pre-check off (the default; CREDIT_PRECHECK_ENABLED unset) the checkout makes no
+// customer or credit RPC; it still reads the cart to be sure the order has an owner.
+func TestCheckoutCreditPrecheck_OffReadsOnlyTheCart(t *testing.T) {
+	var rpcs []string
+	c := &MockRPCClient{
+		CallRPCFunc: func(_ context.Context, _, key string, _ any, _ map[string]any) ([]byte, error) {
+			rpcs = append(rpcs, key)
+			if key == queryCartGet {
+				return newStub().cart, nil
+			}
+			return nil, fmt.Errorf("credit-check is not deployed")
+		},
+		PublishCommandFunc: func(_ context.Context, _, key string, _ any) error {
+			rpcs = append(rpcs, "publish:"+key)
+			return nil
+		},
+	}
+	w := newStub().post(NewOrderHandler(c), checkoutBody) // the default: off
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d (%s), want 202", w.Code, w.Body.String())
+	}
+	if len(rpcs) != 2 || rpcs[0] != queryCartGet || rpcs[1] != "publish:"+cmdOrderCheckoutSubmit {
+		t.Errorf("calls = %v, want the cart read then the checkout publish", rpcs)
+	}
+}
+
+// The order is created from the cart, so a cart with no customer (an anonymous one) or another
+// customer's is refused with 422 whether or not the pre-check is on, and nothing is published.
+func TestCheckout_CartWithoutTheCheckingOutCustomerIsRefused(t *testing.T) {
+	cases := []struct{ name, cart, code string }{
+		{"anonymous cart", `{"id":"cart1","customerId":""}`, codeCartHasNoCustomer},
+		{"cart without the field", `{"id":"cart1"}`, codeCartHasNoCustomer},
+		{"another customer's cart", `{"id":"cart1","customerId":"cust2"}`, codeCartOtherCustomer},
+	}
+	for _, precheck := range []bool{true, false} {
+		for _, tc := range cases {
+			s := newStub()
+			s.cart = []byte(tc.cart)
+			h := s.handler()
+			h.EnableCreditPrecheck(precheck)
+			w := s.post(h, checkoutBody)
+			if w.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("%s (precheck %v): status = %d (%s), want 422", tc.name, precheck, w.Code, w.Body)
+			}
+			body := decode(t, w)
+			if body["code"] != tc.code || body["error"] == "" || body["correlationId"] == "" {
+				t.Errorf("%s: body = %v, want code %s with error and correlationId", tc.name, body, tc.code)
+			}
+			s.assertNothingPublished(t)
+			for _, call := range s.calls {
+				if strings.Contains(call, "credit") {
+					t.Errorf("%s: credit was asked for a cart that cannot be ordered", tc.name)
+				}
+			}
 		}
 	}
 }
@@ -408,7 +440,10 @@ func TestCheckoutCreditPrecheck_OffBehavesAsBefore(t *testing.T) {
 func TestHandler_EnableCreditPrecheckReachesTheCheckout(t *testing.T) {
 	var asked bool
 	c := &MockRPCClient{
-		CallRPCFunc: func(_ context.Context, _, _ string, _ any, _ map[string]any) ([]byte, error) {
+		CallRPCFunc: func(_ context.Context, _, key string, _ any, _ map[string]any) ([]byte, error) {
+			if key == queryCartGet {
+				return newStub().cart, nil
+			}
 			asked = true
 			return nil, errors.New("no peer")
 		},
@@ -418,7 +453,7 @@ func TestHandler_EnableCreditPrecheckReachesTheCheckout(t *testing.T) {
 		mux := http.NewServeMux()
 		h.RegisterRoutes(mux)
 		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"c","customerId":"u"}`)))
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"cart1","customerId":"cust1"}`)))
 		return w.Code
 	}
 	h := NewHandler(c, nil)

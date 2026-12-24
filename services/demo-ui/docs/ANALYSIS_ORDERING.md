@@ -682,13 +682,24 @@ Response 202:
 }
 ```
 
+- **Every checkout has an owner** (gap-025-product-inventory-order-completed-event-followups). The order
+  is created from the cart, and Order Management's `evt.order.management.completed` carries the
+  cart's customer to Product Inventory (and Agreement); a product with no owner is invisible to
+  `GET /api/me/products`. So, with the pre-check on or off, before anything else: `customerId` is
+  required (`400 customerId is required`; the demo-ui sends the provisioned customer, so a user who
+  is not provisioned yet cannot check out), and the BFF reads the cart (`query.cart.get`) and
+  refuses with `422 {"error", "code", "correlationId"}` when the cart has no customer
+  (`CART_HAS_NO_CUSTOMER`, e.g. items added before provisioning: add them again) or another
+  customer's (`CART_OF_OTHER_CUSTOMER`). Nothing is published for a refused checkout. The checkout
+  route is behind the JWT middleware, so there is no anonymous checkout, only an unprovisioned or
+  malformed one.
 - The **credit pre-check** is switched by the BFF setting `CREDIT_PRECHECK_ENABLED` (default `false`;
-  chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`). Off, checkout is exactly
-  as before the pre-check: no credit RPC and `customerId` is not required. The rest of this bullet
+  chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`). Off, there is no
+  customer or credit RPC (the cart read above still happens). The rest of this bullet
   describes the on state.
-- `customerId` is required (400 without it) when the pre-check is on. Before publishing, the BFF runs the **credit pre-check**
-  (`services/credit-check/docs/ARCHITECTURE.md` s.5): it reads the cart and the customer, asks Credit
-  Check over RPC, and only an `approved` answer goes on. `declined` and `referred` are `422`
+- Before publishing, the BFF runs the **credit pre-check**
+  (`services/credit-check/docs/ARCHITECTURE.md` s.5): it reads the customer (the cart is already read), asks Credit
+Check over RPC, and only an `approved` answer goes on. `declined` and `referred` are `422`
   (`{"error", "decision", "reasons", "correlationId"}`, the UI toast shows `error`), and no answer
   (timeout, error, unreadable) refuses the checkout (fail closed, `504`/`502`).
 - Publishes `cmd.order.checkout.submit` as a **fire-and-forget command** (no RPC reply needed for submission).
