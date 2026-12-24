@@ -459,3 +459,55 @@ func TestARetryAfterALostCommitWithAnotherBodyIsKeyReused(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrKeyReused, "the gateway remembers the key: another body is a reused key, not a 500")
 	assert.Equal(t, 1, gw.Captures())
 }
+
+func TestEnsureAccountCreatesOneAccountPerCustomer(t *testing.T) {
+	repo, _, uc := setup()
+	ctx := context.Background()
+
+	created, err := uc.EnsureAccount(ctx, "cust-1", "Ada Lovelace")
+	require.NoError(t, err)
+	assert.True(t, created)
+	list, err := uc.ListAccounts(ctx, "cust-1", 0, 10)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, "Billing account of Ada Lovelace", list[0].Name)
+	assert.Equal(t, domain.AccountActive, list[0].State)
+	assert.Equal(t, t0, list[0].CreatedAt)
+
+	// A redelivery, or an account that a POST created first, is not a failure and creates nothing.
+	created, err = uc.EnsureAccount(ctx, "cust-1", "Ada Lovelace")
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Len(t, repo.accounts, 1)
+
+	// No name: the account is named after the customer id.
+	created, err = uc.EnsureAccount(ctx, "cust-2", " ")
+	require.NoError(t, err)
+	assert.True(t, created)
+	list, _ = uc.ListAccounts(ctx, "cust-2", 0, 10)
+	assert.Equal(t, "Billing account of customer cust-2", list[0].Name)
+}
+
+func TestEnsureAccountAfterAnExplicitCreateKeepsTheExplicitAccount(t *testing.T) {
+	_, _, uc := setup()
+	ctx := context.Background()
+	explicit, err := uc.CreateAccount(ctx, "cust-1", "Chosen name", "")
+	require.NoError(t, err)
+
+	created, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
+	require.NoError(t, err)
+	assert.False(t, created)
+	got, _ := uc.GetAccount(ctx, explicit.ID)
+	assert.Equal(t, "Chosen name", got.Name)
+}
+
+func TestEnsureAccountFailures(t *testing.T) {
+	repo, _, uc := setup()
+	ctx := context.Background()
+	_, err := uc.EnsureAccount(ctx, " ", "Ada")
+	assert.ErrorIs(t, err, domain.ErrInvalid, "an event without a customer id can never succeed")
+
+	repo.fail["CreateAccount"] = errBoom
+	_, err = uc.EnsureAccount(ctx, "cust-1", "Ada")
+	assert.ErrorIs(t, err, errBoom, "a storage failure is returned so the event is retried")
+}

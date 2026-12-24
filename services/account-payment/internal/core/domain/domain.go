@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -100,6 +101,23 @@ func NewAccount(customerID, name, description string, now time.Time) (Account, e
 		ID: uuid.NewString(), CustomerID: customerID, Name: name, Description: description,
 		State: AccountActive, CreatedAt: t, UpdatedAt: t,
 	}, nil
+}
+
+// BillingAccountNameFor is the name of the account that is created for a customer from its created
+// event: "Billing account of <customer name>", cut on a character boundary to the column's size so a
+// customer with a very long name still gets an account. It is empty when the customer has no name
+// (NewAccount then names the account after the customer id).
+func BillingAccountNameFor(customerName string) string {
+	customerName = strings.TrimSpace(customerName)
+	if customerName == "" {
+		return ""
+	}
+	name := "Billing account of " + customerName
+	for len(name) > maxName {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return strings.TrimSpace(name)
 }
 
 var amountPattern = regexp.MustCompile(`^(\d{1,9})(?:\.(\d{1,2}))?$`)
