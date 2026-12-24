@@ -505,7 +505,10 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	deadline := time.After(30 * time.Second)
 	for !seen["COMPLETED"] {
 		select {
-		case d := <-msgsStatus:
+		case d, ok := <-msgsStatus:
+			if !ok {
+				s.FailNow("delivery channel closed while waiting for the COMPLETED saga status event")
+			}
 			var st struct {
 				SagaID  string `json:"sagaId"`
 				Status  string `json:"status"`
@@ -1767,7 +1770,10 @@ func (s *E2ESuite) assertNoPriceAnswer(ch *amqp.Channel, answers <-chan amqp.Del
 	timeout := time.After(3 * time.Second)
 	for {
 		select {
-		case d := <-answers:
+		case d, ok := <-answers:
+			if !ok {
+				s.FailNow("delivery channel closed while asserting Pricing sent no answer for the cart " + cartID)
+			}
 			var u priceUpdate
 			s.Require().NoError(json.Unmarshal(d.Body, &u))
 			s.False(u.CartID == cartID && u.ForVersion >= probe, "Pricing answered cart version %d: %s", u.ForVersion, string(d.Body))
@@ -1801,7 +1807,10 @@ func (s *E2ESuite) watchCartCommandDeadLetters(ch *amqp.Channel) func(cartID str
 		settle := time.After(3 * time.Second)
 		for {
 			select {
-			case d := <-dead:
+			case d, ok := <-dead:
+				if !ok {
+					s.FailNow("dead-letter delivery channel closed while watching the cart's rejected commands")
+				}
 				seen = append(seen, d)
 			case <-settle:
 				for _, d := range seen {
