@@ -41,6 +41,8 @@ const CheckoutPage = lazy(() => import('./features/ordering/CheckoutPage'));
 const OrderStatusPage = lazy(() => import('./features/ordering/OrderStatusPage'));
 const OrderConfirmationPage = lazy(() => import('./features/ordering/OrderConfirmationPage'));
 
+const MyProductsPage = lazy(() => import('./features/products/MyProductsPage'));
+
 const DebugConsolePage = lazy(() => import('./features/debug/DebugConsolePage'));
 
 const CompleteProfilePage = lazy(() => import('./features/provisioning/CompleteProfilePage'));
@@ -356,6 +358,15 @@ export const router = createBrowserRouter([
                                                 ),
                                             },
                                         ],
+                                    },
+                                    // The signed-in customer's own products
+                                    {
+                                        path: 'my-products',
+                                        element: (
+                                            <LazyRoute>
+                                                <MyProductsPage />
+                                            </LazyRoute>
+                                        ),
                                     },
                                     // Debug route
                                     {

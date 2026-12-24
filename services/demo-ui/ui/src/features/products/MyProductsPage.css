@@ -1,0 +1,32 @@
+.my-products-page {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.my-products-offering {
+    display: flex;
+    flex-direction: column;
+}
+
+.my-products-name {
+    font-weight: 500;
+    color: var(--text-strong);
+}
+
+.my-products-id,
+.my-products-muted {
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+
+.my-products-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.my-products-paging {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}

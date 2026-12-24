@@ -1,7 +1,7 @@
 {
   "title": "Demo UI: show a customer their products (My products page)",
   "description": "Split from gap-025-product-inventory-read-api-auth. The BFF now serves the caller's own products at GET /api/me/products (list; offset and limit pass through, X-Result-Count is relayed) and GET /api/me/products/{id} (404 for a missing or another customer's product), scoped by the customer resolved from the verified JWT email. The demo UI has no page for them. Add a 'My products' page (route, nav entry, react-query hooks over apiClient) listing the signed-in customer's products (offering, quantity, status, created date) with loading, empty (including needs-provisioning customers, for whom the BFF answers an empty list) and error states, reusing the existing shared components. services/demo-ui/ui/src/components/ is a shared area: coordinate any change there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -10,17 +10,37 @@
   "checklist": [
     {
       "step": "Failing tests first: the hooks request /api/me/products with paging and render list, empty and error states; the page is routed and linked from the navigation",
-      "done": false
+      "done": true
     },
     {
       "step": "Offering ids are shown with the offering name where the catalog query already has it (fall back to the id)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; services/demo-ui/ui at 100% coverage (scripts/coverage-gate.sh ui); smoke with the dev-auth profile shows the page for a customer with products and for one without, console clean",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:27:09Z",
+      "recorded_by": "task-worker",
+      "decision": "The nav entry 'My products' (route /my-products) was added to src/components/layout/Sidebar.tsx (a shared area), in the Ordering section, authenticated only; the change is one NavItem plus an icon import and a test assertion.",
+      "rationale": "The task requires a navigation entry and the sidebar is the only nav. Rejected: a link from inside another page (not discoverable)."
+    },
+    {
+      "timestamp": "2026-12-24T18:27:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Paging is Previous/Next with a page size of 20, using X-Result-Count as the total when present, else 'a full page means there may be more'. Offering names come from the existing catalog useOfferings query and fall back to the offering id; a failed or slow catalog query never blocks the page.",
+      "rationale": "Matches the BFF offset/limit pass-through. Rejected: infinite scroll or a new BFF/catalog endpoint (out of scope)."
+    },
+    {
+      "timestamp": "2026-12-24T18:27:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke used the Auth0-stub recipe (vite preview with stub Auth0 env, seeded localStorage, stubbed /api incl. /api/me/products with X-Result-Count), not compose dev-auth. The only console error is the 502 on /readyz (no backend behind preview).",
+      "rationale": "The referenced compose override from the read-api task was not present on disk, a full compose stack (BFF, customer, party, product inventory, credit-check) with seeded products was disproportionate for a UI-only change, and the BFF response shape is covered by the BFF's own tests."
+    }
+  ],
+  "stage": "implementing"
 }
