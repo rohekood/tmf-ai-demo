@@ -79,5 +79,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100% (race), fmt/vet/lint ok, pkg/rabbitmq incl. topologytest ok and full tests/e2e ok on a clean test-merge with main; smoke evidence in .smoke/ inspected (create/get/accept/idempotent accept/expiry/409/400, quote log clean). Version guard (version <= excluded.version) correct. Stale-price window and unauthenticated API are accepted for a first slice and already tracked in gap-025-quote-management-followups (same as other compose-only services, which have no auth either). Additional queue on evt.cart.session.priced does not affect other consumers."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:41:56Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/quote tests with -race: 100% statement coverage in all packages; golangci-lint 0 issues. Skimmed full diff incl. compose, definitions.json (queue+DLX+DLQ+binding), go.work, seams_test, db-init.sql: additive only; test-merge with main (a70903af) is conflict-free (branch is 2 commits behind). Handler: empty/blank cartId 400, unknown cart 409, non-UUID quote id 404, PATCH with any state other than accepted or bad JSON 400, bodies capped at 64KiB, paging validated. Note: cartVersion is stored on the quote but not exposed in the REST response (only cartId), so a client cannot yet detect staleness; stale-price window itself is tracked in gap-025-quote-management-followups (item 2), which should include exposing cartVersion."
   }
 }
