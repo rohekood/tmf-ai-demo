@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T04:33:14Z",
@@ -65,5 +65,11 @@
       "decision": "Catalog Create and Update stamp lastUpdate inside the tm.Run closure, just before the repository write, as Delete stamps deletedAt; other entities (category, catalog, specification) are unchanged.",
       "rationale": "Minimal change for the finding, which concerns offerings and the events Pricing orders by. The tests use a transaction manager that records its start and assert lastUpdate is not older than it (they fail with the stamp before Run). Rejected: stamping in the repository (the use cases own the timestamp) and touching the other entities (no consumer orders on them)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-service-followups-followups",
+    "pr_number": 617,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/617",
+    "pushed_at": "2026-12-24T04:53:09Z"
+  }
 }
