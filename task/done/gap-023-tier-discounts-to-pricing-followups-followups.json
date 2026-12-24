@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Notes accurate (tier discounts in services/pricing, qualification returns base prices), well placed, baseline snapshots not rewritten. Grep of docs/ and services/*/docs found no remaining stale claim. Board validator clean. No visible surface; no code, so coverage/checks not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:24:06Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read full diff (3 docs, pointer/historical notes only, baselines not rewritten). Verified against code: qualification pricing.go has only CalculateGenericPrice, no CalculatePrice/tier discount; services/pricing exists with discounts; gap-023-tax-calculation task exists. Board validator clean (464 files). Branch up to date with origin/main. No code, coverage/checks/smoke not applicable."
   }
 }
