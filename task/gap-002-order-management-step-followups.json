@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-002-order-management-step review",
+  "description": "Non-blocking findings from the review of gap-002-order-management-step (PR #633, https://github.com/rohekood/tmf-ai-demo/pull/633).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-step"
+  ],
+  "checklist": [
+    {
+      "step": "usecase.createdEvent stamps the outbox row with time.Now() while the use case has an injectable u.now clock; pass the clock (or the order's CreatedAt) so the event time is testable and consistent",
+      "done": false
+    },
+    {
+      "step": "Add a CI workflow for services/order-management (like pocv-ci.yml / shopping-cart-ci.yml built on _service-ci-template.yml), or record why Postgres-backed services such as pricing run only in the central gate",
+      "done": false
+    },
+    {
+      "step": "A redelivered create queues a new outbox reply row every time; consider skipping the insert when an unpublished reply for that sagaId already exists, to bound outbox growth under redelivery storms (correctness is unaffected)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

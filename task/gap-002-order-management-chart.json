@@ -1,0 +1,37 @@
+{
+  "title": "Deploy Order Management: Helm chart, umbrella wiring and gitops items",
+  "description": "services/order-management exists (gap-002-order-management-step) and runs in docker-compose.yml, but there is no releases/charts/order-management and the tmf-platform umbrella does not know it, so no cluster runs it and a deployed checkout saga cannot reach COMPLETED. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_order_management_db database and role, ORDER_MANAGEMENT_DB_URL in tmf-secrets, RabbitMQ topology q.order.management with q.order.management.dlx and q.order.management.dlq, binding ex.domain.order cmd.order.management.create, as in scripts/rabbitmq/definitions.json). The BFF/UI access to orders (GET /api/orders, order screen) and authentication of the read API are separate follow-ups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-002-order-management-step"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/order-management (Deployment, Service, probes, dbPool values, secret refs) modelled on releases/charts/pricing; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: order-management dependency, default enabled false until the gitops items exist",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board for: tmf_order_management_db database and role, ORDER_MANAGEMENT_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, order-management.enabled=true, network policy egress if enabled",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T13:58:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart and gitops deployment split out of gap-002-order-management-step.",
+      "rationale": "The step task delivers the service, its compose wiring and the saga completing; the release chart and the cluster configuration (a separate repository this board must not edit) are a separate review surface."
+    }
+  ]
+}

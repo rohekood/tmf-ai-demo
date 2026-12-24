@@ -5,6 +5,7 @@ use (
 	./services/credit-check
 	./services/customer-management
 	./services/demo-ui/bff
+	./services/order-management
 	./services/party-management
 	./services/pocv
 	./services/pricing

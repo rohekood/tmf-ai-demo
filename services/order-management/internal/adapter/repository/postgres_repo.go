@@ -1,0 +1,121 @@
+// Package repository is the PostgreSQL adapter of ports.Repository.
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"tmf/pkg/audituser"
+	"tmf/pkg/rabbitmq"
+	"tmf/services/order-management/internal/core/domain"
+	"tmf/services/order-management/internal/core/ports"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// systemUser is the audit identity of a write that carries no user.
+var systemUser = audituser.SystemUser("order-management")
+
+type postgresRepo struct{ db *gorm.DB }
+
+// NewRepository returns the PostgreSQL repository.
+func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+
+// withUser runs fn in a transaction whose first statement sets app.current_user, so the audit
+// trigger attributes the writes to the acting user (docs/architecture/POSTGRES_STANDARDS.md s.5).
+func (r *postgresRepo) withUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	user := audituser.FromContext(ctx, systemUser)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+func toDomain(row OrderTable) domain.ProductOrder {
+	return domain.ProductOrder{
+		ID: row.ID, SagaID: row.SagaID, CartID: row.CartID, CustomerID: row.CustomerID,
+		State: row.State, Cart: row.Cart, CreatedAt: row.CreatedAt.UTC(),
+	}
+}
+
+func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error) {
+	row := OrderTable{
+		ID: order.ID, SagaID: order.SagaID, CartID: order.CartID, CustomerID: order.CustomerID,
+		State: order.State, Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
+	}
+	var stored OrderTable
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// The unique saga_id makes the insert a no-op on a redelivery; the order that holds the
+		// saga is read back either way, and the reply is queued for it in this transaction.
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "saga_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
+			return err
+		}
+		if err := tx.First(&stored, "saga_id = ?", order.SagaID).Error; err != nil {
+			return err
+		}
+		evt := created(toDomain(stored))
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if err != nil {
+		return domain.ProductOrder{}, fmt.Errorf("db create order failed: %w", err)
+	}
+	return toDomain(stored), nil
+}
+
+func (r *postgresRepo) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {
+	var row OrderTable
+	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ProductOrder{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.ProductOrder{}, fmt.Errorf("db get order failed: %w", err)
+	}
+	return toDomain(row), nil
+}
+
+func (r *postgresRepo) ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error) {
+	var rows []OrderTable
+	if err := r.db.WithContext(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db list orders failed: %w", err)
+	}
+	orders := make([]domain.ProductOrder, len(rows))
+	for i, row := range rows {
+		orders[i] = toDomain(row)
+	}
+	return orders, nil
+}
+
+// outboxHeaders returns the headers stored on the outbox rows SaveEvents writes, per the GAP-012
+// contract (docs/design/01_architecture_eda.md s.4.2): a JSON object with the keys user,
+// X-User-ID (the acting user) and X-Correlation-ID (of the message being handled). The
+// Authorization bearer token is never stored, because the row sits at rest in the database; the
+// relay re-attaches only these keys. nil when ctx holds none.
+func outboxHeaders(ctx context.Context) []byte {
+	headers := map[string]string{}
+	user, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
+	if user == "" {
+		user, _ = ctx.Value(rabbitmq.ContextKeyUser).(string)
+	}
+	if user != "" {
+		headers[rabbitmq.HeaderUser] = user
+		headers[rabbitmq.HeaderUserID] = user
+	}
+	if corr, _ := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); corr != "" {
+		headers[rabbitmq.HeaderCorrelationID] = corr
+	}
+	if len(headers) == 0 {
+		return nil
+	}
+	// Marshalling a map[string]string cannot fail.
+	b, _ := json.Marshal(headers)
+	return b
+}
