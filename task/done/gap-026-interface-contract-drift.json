@@ -1,7 +1,7 @@
 {
   "title": "Resolve contract drift vs docs/interfaces/*.json and design docs",
   "description": "Minor. docs/interfaces/billing.json wants amount as {value,currency}, paymentMethodToken and description; POCV sends a bare number and the hard-coded token tok_visa_mock (services/pocv/internal/usecase/saga_lifecycle.go:93-98) and mock-billing decodes amount as float64 (cmd/mock-billing/main.go:50). docs/design/02 s.3.3 and plan 2.2 name evt.qual.eligibility.checked but the event is evt.qual.checked; docs/design/01 s.2.2 lists evt.order.checkout.failed which exists nowhere in Go; mock-inventory capacity returns free only (cmd/mock-inventory/main.go:80) while the contract has total/used/reserved/free. Fix one direction per item (docs or code). Source: docs/analysis/GAP_ANALYSIS.md GAP-026. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "skill": "harness:spec-review",
@@ -71,11 +71,17 @@
       "rationale": "No pkg/ edit (shared area). Chosen over shared payload structs in pkg for that reason; JSON-schema-style fixtures straight from the documented contracts keep docs and code from drifting again. Each new test was shown to fail with its fix reverted: authorize (missing description, missing paymentMethodToken, undocumented token), mock-inventory (reply map[free:100] lacks total/used/reserved), mock-billing (authorized reply missing transactionId)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-026-interface-contract-drift",
     "pr_number": 607,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/607",
     "pushed_at": "2026-12-24T00:19:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T00:41:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/607",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 1cec89a2. gofmt clean; golangci-lint clean on all 9 modules; coverage-gate go 100% on every module; check-modules-standalone passes; TestE2ESuite passes; board validator rc=0; CodeQL and all PR checks green, 0 open code-scanning alerts for refs/pull/607/merge. Mutation checks (rename, type change, extra field on authorize and reserve; mock-billing reply rename; mock-inventory extra field and type change) all fail the contract tests and were restored. No consumer of the authorize payload or billing replies in services, BFF, tests/e2e or tmf-gitops reads the changed fields; bare-number fallback tested. Non-blocking findings tracked in gap-026-interface-contract-drift-followups."
   }
 }
