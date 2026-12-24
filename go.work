@@ -10,6 +10,7 @@ use (
 	./services/pricing
 	./services/product-catalog-management
 	./services/qualification
+	./services/service-catalog
 	./services/shopping-cart
 	./tests/e2e
 )

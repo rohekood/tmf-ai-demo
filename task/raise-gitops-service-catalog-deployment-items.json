@@ -1,0 +1,32 @@
+{
+  "title": "Raise the Service Catalog deployment items on the tmf-gitops board",
+  "description": "services/service-catalog and releases/charts/service-catalog exist (gap-025-service-catalog-management) and the umbrella has service-catalog.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Service Catalog has no broker connection, so there is no RabbitMQ item.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-service-catalog-management"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: a tmf_service_catalog_db database and role, a SERVICE_CATALOG_DB_URL key in the tmf-secrets secret (a postgres:// URL, as DB_URL in the chart's secret reads it) and the service-catalog image (ghcr.io/rohekood/service-catalog) so the service-catalog chart can run",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set service-catalog.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, the networkPolicy.ingress.from peers for the pods that will call the REST API (none until order decomposition or the BFF uses it), and the egress to Postgres for the service-catalog pods if network policies are on",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T04:11:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-credit-check-deployment-items and raise-gitops-pricing-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them. Unlike credit-check there is no RabbitMQ topology item (the service has no broker connection), but unlike it there is a database item."
+    }
+  ]
+}
