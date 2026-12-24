@@ -19,7 +19,7 @@
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
@@ -78,6 +78,12 @@
       "rationale": "The orchestrator allowed the edit: the constraint against editing pkg/ was its own, not an owner decision, and in-flight PR #666 touches a different pkg file (definitions_guard_test.go). Without the line the Go coverage gate fails in module pkg."
     }
   ],
-  "stage": "implementing",
-  "questions": []
+  "stage": "in_review",
+  "questions": [],
+  "git": {
+    "branch": "task/gap-025-agreement-management",
+    "pr_number": 669,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/669",
+    "pushed_at": "2026-12-24T18:53:56Z"
+  }
 }
