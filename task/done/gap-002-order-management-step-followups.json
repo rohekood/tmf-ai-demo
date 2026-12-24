@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-002-order-management-step review",
   "description": "Non-blocking findings from the review of gap-002-order-management-step (PR #633, https://github.com/rohekood/tmf-ai-demo/pull/633).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "Bounds outbox growth. Race with the relay: it claims rows with FOR UPDATE SKIP LOCKED and keeps them PENDING until its transaction commits, so a row seen PENDING will still be published after this redelivery; once PUBLISHED, a redelivery queues a fresh reply, so a reply lost downstream is still repeated. Rejected: unique index on pending sagaId (schema change in shared db-init, heavier); no lock (two concurrent redeliveries could both insert, harmless but unbounded). Tests: pending skip, published repeats, 8 concurrent deliveries give one row."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-002-order-management-step-followups",
     "pr_number": 641,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/641",
     "pushed_at": "2026-12-24T15:06:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:07:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/641",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% coverage all packages, concurrent test x5 clean, vet/lint/gofmt clean, board validates. First delivery: ON CONFLICT insert makes a concurrent second insert wait for the first commit, then FOR UPDATE reads the committed row and sees the PENDING reply: no double insert, no deadlock (single row lock order). Relay SKIP LOCKED claim: the count is a plain read, so it neither blocks nor double-queues; a claimed-uncommitted row reads PENDING and will still be published. Item 2 honestly split into gap-002-order-management-ci (well-formed). Non-blocking findings tracked in gap-002-order-management-step-followups-followups."
   }
 }
