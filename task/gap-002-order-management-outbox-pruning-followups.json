@@ -1,0 +1,12 @@
+{
+  "title": "Follow-ups from gap-002-order-management-outbox-pruning review",
+  "description": "Non-blocking findings from the review of PR #670 (https://github.com/rohekood/tmf-ai-demo/pull/670), task gap-002-order-management-outbox-pruning.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": ["gap-002-order-management-outbox-pruning"],
+  "checklist": [
+    {"step": "parsePositiveDuration and the OutboxPruner are copied verbatim between services/quote and services/order-management: decide whether to share them in pkg/ (shared area) or accept the duplication, and record it in a decisions entry", "done": false},
+    {"step": "No test applies migration 000004 down then up (only the index definition is asserted): add a migration round-trip check for the new pair", "done": false}
+  ]
+}
