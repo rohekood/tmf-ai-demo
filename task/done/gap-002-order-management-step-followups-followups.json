@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-002-order-management-step-followups review",
   "description": "Non-blocking findings from the review of gap-002-order-management-step-followups (PR #641, https://github.com/rohekood/tmf-ai-demo/pull/641).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "Cheap and sound: the partial index only holds unpublished rows, so it stays tiny however large the PUBLISHED history grows; the existing idx_outbox_status is low-selectivity and does not serve the sagaId expression. A test asserts the planner uses it. Rejected: a full expression index (indexes every published row for no benefit) and a GIN index on payload (larger, unneeded for equality on one key)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-002-order-management-step-followups-followups",
     "pr_number": 643,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/643",
     "pushed_at": "2026-12-24T15:15:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:16:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/643",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Index predicate matches query; EXPLAIN test uses SET LOCAL enable_seqscan=off (deterministic, 5 runs green); all CancelOrder callers updated; window comment accurate vs outbox_worker.go; 100% coverage, vet/lint/gofmt clean."
   }
 }
