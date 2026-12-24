@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of head 6e667f37 after rework round 1. Both findings fixed: ARCHITECTURE.md in quote and order-management now describe the shared tmf/pkg/outbox.Pruner and pkg/envconfig (accurate); migrations_test.go registers t.Cleanup DROP DATABASE IF EXISTS migration_roundtrip WITH (FORCE) first so it runs last (LIFO, after migrate and connections close). The name is a fixed literal constant (no injection); each package's TestMain starts its own container, so no cross-package collision. go test -count=2 -run TestMigration000004 passes in quote and order-management. go test -count=1 -cover: pkg, services/quote, services/order-management 100% in every package (.smoke/cover.log). gofmt, go vet, golangci-lint clean. No visible surface, no smoke run. Remaining follow-up (other services' duration parsing to pkg/envconfig) is tracked in gap-002-order-management-outbox-pruning-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:11:15Z",
+    "verdict": "merge",
+    "notes": "Re-checked head b9a5cd7b after rework round 1. Read full PR diff and the delta since my override (docs now name pkg/outbox.Pruner and pkg/envconfig; migration test registers DROP DATABASE IF EXISTS ... WITH (FORCE) cleanup before caller cleanups, LIFO). Re-ran go test -count=2 -run TestMigration000004 in quote and order-management (pass); go test -count=1 -cover in pkg, services/quote, services/order-management: every package 100% (.smoke/cover-decision2.log); gofmt, go vet, golangci-lint clean on the three modules; go build of all workspace modules ok; no leftover references to worker.OutboxPruner or parsePositiveDuration; board validator clean (495 files). git merge-tree against origin/main is clean; PR does not touch go.mod, so PR #676 (quote/go.mod) cannot conflict. No UI surface, no smoke."
   }
 }
