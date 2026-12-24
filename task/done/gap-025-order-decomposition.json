@@ -1,7 +1,7 @@
 {
   "title": "Order Decomposition: product order items to service order items",
   "description": "New. docs/ANALYSIS.md s.5 and docs/ANALYSIS_BROADBAND.md s.5.2 (TMF622 to TMF641). First slice: consume the order-created event from Order Management (gap-002), map each product order item to CFS/RFS via the service catalog and emit the decomposed service order commands; the mapping rules start with the Fiber 1G bundle. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition",
   "skill": "harness:spec-review",
@@ -72,13 +72,25 @@
       "recorded_by": "task-worker",
       "decision": "Own copies of the outbox relay and health adapter in the service (not pkg), the pkg change limited to the topologytest recordedSeams entry.",
       "rationale": "Instructed not to edit pkg/ (PR #680 reworks pkg/rabbitmq and pkg/health); the existing health adapter pattern of the other services is used and #680 will migrate it. pkg/outbox's Pruner is reused as is."
+    },
+    {
+      "timestamp": "2026-12-24T21:35:21Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Until Service Ordering Management binds a queue to cmd.service.order.create, the non-mandatory publish lets the broker drop the command and the outbox row is still marked PUBLISHED; accepted for the compose-only first slice, tracked in gap-025-order-decomposition-followups.",
+      "rationale": "Reviewer smoke confirmed it: with no bound queue the row goes PUBLISHED and no queue receives the message. The service is not deployed (chart and gitops tasks open) and the contract doc states the drop, but orders completed before the consumer exists would never be commanded. The decompositions table keeps each service_order, so a replay is possible; the follow-up decides between rabbitmq.WithMandatory (row stays PENDING) and a parking queue, and replays."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-order-decomposition",
     "pr_number": 685,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/685",
     "pushed_at": "2026-12-24T21:31:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T21:35:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/685",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Module tests 100% coverage, topologytest, vet, golangci-lint, gofmt, check-modules-standalone pass. Compose smoke (own project, down -v after): completed event produced one decompositions row (CFS_HSI reliesOn RFS_GPON, ids i1.1/i1.2, router i2 unmapped), a redelivery added no second row or outbox row, an invalid orderId went to q.order.decomposition.dlq, outbox row PUBLISHED with no queue bound (command dropped; tracked). Env var parsing handles empty and whitespace. Port 8090 unused elsewhere. Non-blocking findings tracked in gap-025-order-decomposition-followups."
   }
 }
