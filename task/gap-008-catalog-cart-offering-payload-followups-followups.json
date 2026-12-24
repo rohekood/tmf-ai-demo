@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:56:15Z",
@@ -25,5 +25,11 @@
       "decision": "Multiple charges (recurring + one-time install fee) are documented as out of scope; no contract change to cmd.cart.price.update.",
       "rationale": "Cart line, order and payment each carry a single amount per item and nothing understands a second charge. Implementing a oneTimePrice on the item price would change the cart/UI/order/payment flow and needs a product call (fee charged with first period or separately, discount/VAT on the fee), so it is deferred rather than guessed. Rejected: summing the fee into unitPrice (would misstate the recurring price and be repeated every period)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload-followups-followups",
+    "pr_number": 640,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/640",
+    "pushed_at": "2026-12-24T14:56:34Z"
+  }
 }
