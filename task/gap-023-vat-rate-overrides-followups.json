@@ -1,0 +1,30 @@
+{
+  "title": "Follow-ups of per-category VAT rates: region source, per-line rates in cart/order/quote, gitops values, UI tax category",
+  "description": "Split from gap-023-vat-rate-overrides. (1) Region: Pricing's rate table supports category@REGION but no cart or customer event carries a region (CartSession.Region is always empty); decide the source (customer address/country in Customer Management, or the market of the catalog) and wire it through. (2) Per-line rates: Pricing now answers itemPrices[].taxRate and an effective totalPrice.taxRate for mixed carts, but the cart, order and quote store and show only one taxRate; carry the per-line rate where a line's tax is displayed or invoiced. (3) tmf-gitops is on hold: when it is released, set PRICING_TAX_RATES in the pricing chart values of tmf-gitops (the chart default is 'reduced=0.10,zero=0'; the real per-environment table must be set by the owner) and note that an unset table means every offering takes PRICING_VAT_RATE. (4) The demo UI offering form and the catalog seed do not offer a tax category; add it to the offering editor and to the seeded offerings if a demo needs it.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pricing, services/shopping-cart, services/quote, services/demo-ui, releases, docs",
+  "depends_on": [
+    "gap-023-vat-rate-overrides"
+  ],
+  "checklist": [
+    {
+      "step": "Owner picks the region source; Pricing replicates it and passes CartSession.Region, with tests for a region-specific rate",
+      "done": false
+    },
+    {
+      "step": "Cart, order and quote carry and show the per-line taxRate (or the decision to keep one effective rate is recorded)",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops pricing values set PRICING_TAX_RATES once gitops is off hold",
+      "done": false
+    },
+    {
+      "step": "The demo UI offering editor and the catalog seed can set a tax category",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

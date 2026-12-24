@@ -63,9 +63,15 @@ env:
   # Extra container env (list of EnvVar).
   # PRICING_VAT_RATE: the one VAT rate added to every priced cart, a fraction from 0 to 1 (0.24 is
   # 24 %, 0 or unset is no tax). The demo default is 0.24; set your own rate per environment.
+  # PRICING_TAX_RATES: the rates of the tax categories the catalog puts on an offering's price
+  # (TMF620 ProductOfferingPrice.tax[].taxCategory): comma-separated "category=rate" or
+  # "category@REGION=rate", each rate a fraction from 0 to 1. An offering without a category, or
+  # with one not listed, takes PRICING_VAT_RATE. An invalid table fails the pod at startup.
   extra:
     - name: PRICING_VAT_RATE
       value: "0.24"
+    - name: PRICING_TAX_RATES
+      value: "reduced=0.10,zero=0"
     # PRICING_PENDING_CART_TTL: how long a cart waits unpriced for its replica rows before it is
     # pruned (Go duration; 720h, 30 days, is the service default).
     - name: PRICING_PENDING_CART_TTL

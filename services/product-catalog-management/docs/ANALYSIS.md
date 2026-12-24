@@ -25,7 +25,8 @@ The initial implementation will focus on the following TMF620 entities:
 #### Product Offering Price
 *   **Definition**: Code charges associated with an offering.
 *   **Types**: `recurring`, `one_time`, `usage`.
-*   **Key Attributes**: `priceType`, `price` (Money), `unitOfMeasure`, `priceAlteration` (Discounts).
+*   **Key Attributes**: `priceType`, `price` (Money), `unitOfMeasure`, `priceAlteration` (Discounts), `tax` (TMF620 v5 `ProductOfferingPrice.tax[]`, reduced to `TaxItem.taxCategory`).
+*   **Tax category**: a short code (1 to 64 letters, digits, `_`, `.`, `-`; e.g. `reduced`) naming the kind of supply, carried inside the price in the offering create/update commands and in `evt.catalog.offering.created|updated`. The catalog does not hold rates (`taxRate`/`taxAmount` are not kept): Pricing maps the category to a rate (`PRICING_TAX_RATES`). A price without one is taxed at Pricing's default rate.
 
 ## 3. Relationships
 ```mermaid

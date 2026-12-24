@@ -17,10 +17,11 @@ import (
 type fakeUC struct {
 	session  domain.CartSession
 	offering struct {
-		id       string
-		amount   float64
-		currency string
-		at       time.Time
+		id          string
+		amount      float64
+		currency    string
+		taxCategory string
+		at          time.Time
 	}
 	removedID        string
 	removedAt        time.Time
@@ -37,9 +38,9 @@ func (f *fakeUC) PriceCart(_ context.Context, s domain.CartSession) error {
 	return f.err
 }
 
-func (f *fakeUC) SyncOffering(_ context.Context, id string, amount float64, currency string, at time.Time) error {
+func (f *fakeUC) SyncOffering(_ context.Context, id string, amount float64, currency, taxCategory string, at time.Time) error {
 	f.calls++
-	f.offering.id, f.offering.amount, f.offering.currency, f.offering.at = id, amount, currency, at
+	f.offering.id, f.offering.amount, f.offering.currency, f.offering.taxCategory, f.offering.at = id, amount, currency, taxCategory, at
 	return f.err
 }
 
@@ -138,6 +139,24 @@ func TestHandleCatalogEvent_PrefersTheRecurringPrice(t *testing.T) {
 	assert.Equal(t, "USD", uc.offering.currency)
 }
 
+func TestHandleCatalogEvent_ReadsTheTaxCategoryOfTheChosenPrice(t *testing.T) {
+	for name, tc := range map[string]struct{ tax, want string }{
+		"no tax":            {``, ""},
+		"empty tax":         {`, "tax": []`, ""},
+		"first category":    {`, "tax": [{"taxCategory": "reduced", "taxRate": 0.1}, {"taxCategory": "other"}]`, "reduced"},
+		"skips blank items": {`, "tax": [{"taxRate": 0.1}, {"taxCategory": " "}, {"taxCategory": " books "}]`, "books"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			uc := &fakeUC{}
+			payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a1", "productOfferingPrice": [
+				{"priceType": "usage", "price": {"unit": "EUR", "value": 1}, "tax": [{"taxCategory": "usage-only"}]},
+				{"priceType": "recurring", "price": {"unit": "EUR", "value": 20}` + tc.tax + `}]}}`
+			require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+			assert.Equal(t, tc.want, uc.offering.taxCategory)
+		})
+	}
+}
+
 // Pinned rule for an offering with several unit-price candidates: the first recurring price in
 // the event wins, whatever its currency, and a later recurring price (even in another currency)
 // and the one_time price (e.g. an install fee) never contribute to the unit price. A currency
@@ -225,7 +244,7 @@ type replicaUC struct {
 	r *replica
 }
 
-func (u *replicaUC) SyncOffering(_ context.Context, _ string, _ float64, _ string, at time.Time) error {
+func (u *replicaUC) SyncOffering(_ context.Context, _ string, _ float64, _, _ string, at time.Time) error {
 	u.r.apply(at, true)
 	return nil
 }

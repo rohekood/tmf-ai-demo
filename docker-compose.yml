@@ -350,6 +350,10 @@ services:
       - RABBITMQ_AUTO_DECLARE=true
       # VAT added to every priced cart, a fraction (0.24 is 24%, 0 is no tax); demo value.
       - PRICING_VAT_RATE=0.24
+      # Rates of the tax categories the catalog puts on an offering's price (TMF620
+      # tax[].taxCategory): category=rate or category@REGION=rate, comma-separated; an offering
+      # without a listed category takes PRICING_VAT_RATE. Demo value.
+      - PRICING_TAX_RATES=${PRICING_TAX_RATES:-reduced=0.10,zero=0}
       # How long a cart waits unpriced for its replica rows before it is pruned (Go duration; 720h is the default).
       - PRICING_PENDING_CART_TTL=720h
     depends_on:

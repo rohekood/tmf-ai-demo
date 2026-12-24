@@ -80,6 +80,11 @@ type catalogOfferingEvent struct {
 				Unit  string  `json:"unit"`
 				Value float64 `json:"value"`
 			} `json:"price"`
+			// Tax is TMF620 ProductOfferingPrice.tax[]: the TaxItems of the price. Only the
+			// taxCategory is read; Pricing owns the rates.
+			Tax []struct {
+				TaxCategory string `json:"taxCategory"`
+			} `json:"tax"`
 		} `json:"productOfferingPrice"`
 	} `json:"productOffering"`
 }
@@ -133,7 +138,14 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 	for _, t := range unitPriceTypes {
 		for _, p := range o.ProductOfferingPrice {
 			if p.PriceType == t {
-				return h.catalogUC.SyncOffering(ctx, o.ID, p.Price.Value, p.Price.Unit, at)
+				category := ""
+				for _, ti := range p.Tax {
+					if strings.TrimSpace(ti.TaxCategory) != "" {
+						category = strings.TrimSpace(ti.TaxCategory)
+						break
+					}
+				}
+				return h.catalogUC.SyncOffering(ctx, o.ID, p.Price.Value, p.Price.Unit, category, at)
 			}
 		}
 	}

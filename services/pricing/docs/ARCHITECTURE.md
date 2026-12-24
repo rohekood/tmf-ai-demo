@@ -66,17 +66,36 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   give the same amount until the cutover (`gap-023-tier-discounts-to-pricing`) removes
   qualification's copy.
 * The net total is the sum of `unit price x quantity`.
-* **Tax (VAT)**: one rate for the whole service, `PRICING_VAT_RATE`, a fraction from 0 to 1
-  (`0.2` is 20 %; unset or empty is 0, i.e. no tax; anything else is a startup error). Tax is
-  **exclusive**: the catalog's list prices are net (it carries no tax flag), item unit prices stay
-  net, and the tax is added once on the net total after the tier discount:
-  `tax = round2(net x rate)`, `total = round2(net + tax)`; `round2` rounds half up to the cent, also
-  for a half cent that binary floats hold a hair low (0.35 x 10 % is 0.035, tax 0.04). The answer's `totalPrice` is
+* **Tax (VAT)**: `PRICING_VAT_RATE` is the default rate, a fraction from 0 to 1 (`0.2` is 20 %;
+  unset or empty is 0, i.e. no tax; anything else is a startup error). Tax is **exclusive**: the
+  catalog's list prices are net, item unit prices stay net, and tax is added after the tier
+  discount.
+  * **Rate per tax category.** The catalog (TMF620) names the *kind* of supply on an offering's
+    price (`productOfferingPrice[].tax[].taxCategory`, e.g. `reduced`); Pricing owns the *rates*
+    in its own small table, `PRICING_TAX_RATES`: comma-separated `category=rate` or
+    `category@REGION=rate` entries (`reduced=0.10,zero=0,reduced@FI=0.14`), each rate a fraction
+    from 0 to 1; categories are case-insensitive, regions upper-cased; a malformed or duplicate
+    entry is a startup error. Resolution for an item: the category's rate for the cart's region,
+    else the category's rate everywhere, else `PRICING_VAT_RATE` (an offering with no category,
+    or one the table does not list, is taxed at the default). No external tax service.
+  * **Category replica.** `price_lookup.tax_category` (migration 000006, `''` = none) holds the
+    `taxCategory` of the price Pricing chose as the unit price (the first non-blank `taxCategory`
+    of its `tax[]`; `taxRate`/`taxAmount` on the wire are ignored). It is written like the price,
+    order-safe by `lastUpdate`; a newer event without a category clears it.
+  * **Mixed rates.** Each item gets its rate (`itemPrices[].taxRate`). The tax is computed per
+    rate, on that rate's net, like the tax lines of an invoice:
+    `tax = sum over rates of round2(net of the rate x rate)`, `total = round2(net + tax)`;
+    `round2` rounds half up to the cent, also for a half cent that binary floats hold a hair low
+    (0.35 x 10 % is 0.035, tax 0.04). With a single rate this is `round2(net x rate)` as before.
+    `totalPrice.taxRate` is that rate when all items share it, else the effective rate
+    `taxAmount / netAmount` to 4 decimals (0 for a zero net); `taxAmount` is authoritative.
+  * **Region.** The table supports `category@REGION`, but neither the cart nor the customer
+    carries a region yet, so `CartSession.Region` is empty and only region-less entries apply.
+    Wiring a region in is a follow-up.
+  The answer's `totalPrice` is
   `{amount (gross, the design's "taxIncluded" value), netAmount, taxAmount, taxRate, currency}`;
-  the cart stores `amount` and ignores the other three. Not built: rates per region or per product
-  category. The replica holds no category or customer region, and no source of those rates
-  exists; add a per-category override when the catalog replicates `categoryIds` and a rate table
-  is owned (a follow-up, not part of `gap-023-tax-calculation`).
+  the cart stores `amount`, `netAmount`, `taxAmount` and `taxRate` and ignores the per-item
+  `taxRate` for now.
 * Items with a quantity of zero or less are not priced.
 * **All or nothing**: Pricing answers only when it can price the whole cart. A cart without a
   customer, a customer whose tier is not replicated, an offering without a replicated price, a
@@ -179,7 +198,7 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 `X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
 
 ## 6. Operations
-* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
+* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_TAX_RATES` (rate table per tax category, default empty; the demo value is `reduced=0.10,zero=0`), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
 * Known limits: a cart that Pricing could not price is priced when the missing replica row
   arrives (section 3a), but only if it became pending after that slice was deployed (carts

@@ -15,8 +15,8 @@ import (
 )
 
 type priceCart struct {
-	repo    ports.Repository
-	vatRate float64
+	repo ports.Repository
+	tax  domain.TaxTable
 }
 
 // outcome is what pricing one cart session came to.
@@ -33,9 +33,9 @@ const (
 )
 
 // NewPriceCartUseCase returns the use case that prices a cart from the replicas, adding VAT at
-// vatRate (a fraction; 0 means no tax).
-func NewPriceCartUseCase(repo ports.Repository, vatRate float64) ports.PriceCartUseCase {
-	return &priceCart{repo: repo, vatRate: vatRate}
+// the rates of the tax table (see domain.TaxTable).
+func NewPriceCartUseCase(repo ports.Repository, tax domain.TaxTable) ports.PriceCartUseCase {
+	return &priceCart{repo: repo, tax: tax}
 }
 
 // priceUpdateMessage is the cmd.cart.price.update payload the cart consumes
@@ -54,6 +54,8 @@ type itemPriceMessage struct {
 	UnitPrice float64           `json:"unitPrice"`
 	Currency  string            `json:"currency"`
 	Discounts []discountMessage `json:"discounts,omitempty"`
+	// TaxRate is the VAT rate applied to this item; the cart ignores it today.
+	TaxRate float64 `json:"taxRate"`
 }
 
 type discountMessage struct {
@@ -116,7 +118,7 @@ func (u *priceCart) price(ctx context.Context, session domain.CartSession) (outc
 		return outcomeSkipped, err
 	}
 
-	update, err := domain.Calculate(session, prices, tier, campaigns, time.Now().UTC(), u.vatRate)
+	update, err := domain.Calculate(session, prices, tier, campaigns, time.Now().UTC(), u.tax)
 	if err != nil {
 		// Calculate fails only with domain.ErrNothingToPrice, ErrNoPrice or ErrMixedCurrency:
 		// facts about this cart and the replicas that a redelivery would not change. A new
@@ -146,8 +148,8 @@ type repricer struct{ priceCart }
 
 // NewRepriceUseCase returns the use case that prices the carts left pending because a replica
 // row was missing, once that row arrives.
-func NewRepriceUseCase(repo ports.Repository, vatRate float64) ports.RepriceUseCase {
-	return &repricer{priceCart{repo: repo, vatRate: vatRate}}
+func NewRepriceUseCase(repo ports.Repository, tax domain.TaxTable) ports.RepriceUseCase {
+	return &repricer{priceCart{repo: repo, tax: tax}}
 }
 
 func (u *repricer) RepriceCustomer(ctx context.Context, customerID string) error {
@@ -186,7 +188,7 @@ func toMessage(u domain.PriceUpdate) priceUpdateMessage {
 			TaxRate: u.TaxRate, Currency: u.Currency},
 	}
 	for _, p := range u.Items {
-		item := itemPriceMessage{ItemID: p.ItemID, UnitPrice: p.UnitPrice, Currency: p.Currency}
+		item := itemPriceMessage{ItemID: p.ItemID, UnitPrice: p.UnitPrice, Currency: p.Currency, TaxRate: p.TaxRate}
 		for _, d := range p.Discounts {
 			item.Discounts = append(item.Discounts, discountMessage{Name: d.Name, Amount: d.Amount})
 		}

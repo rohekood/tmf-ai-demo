@@ -41,6 +41,7 @@ func TestOfferingRepository_CRUD(t *testing.T) {
 				ID:        "price-1",
 				PriceType: "recurring",
 				Price:     domain.Money{Unit: "USD", Value: 99.99},
+				Tax:       []domain.TaxItem{{TaxCategory: "reduced"}},
 			},
 		},
 	}
@@ -54,6 +55,7 @@ func TestOfferingRepository_CRUD(t *testing.T) {
 	assert.Equal(t, "iPhone 13 Offer", fetched.Name)
 	assert.Len(t, fetched.ProductOfferingPrice, 1)
 	assert.Equal(t, 99.99, fetched.ProductOfferingPrice[0].Price.Value)
+	assert.Equal(t, []domain.TaxItem{{TaxCategory: "reduced"}}, fetched.ProductOfferingPrice[0].Tax)
 
 	// List
 	list, err := repo.List(ctx, map[string]any{"name": "iPhone%"})

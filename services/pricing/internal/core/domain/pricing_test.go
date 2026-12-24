@@ -35,7 +35,7 @@ func TestCalculate_StandardHasNoDiscount(t *testing.T) {
 	got, err := domain.Calculate(session(
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2},
 		domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1},
-	), prices, domain.TierStandard, nil, now, 0)
+	), prices, domain.TierStandard, nil, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	assert.Equal(t, "c1", got.CartID)
 	assert.Equal(t, 4, got.ForVersion)
@@ -46,7 +46,7 @@ func TestCalculate_StandardHasNoDiscount(t *testing.T) {
 }
 
 func TestCalculate_TierDiscountIsListedAndRounded(t *testing.T) {
-	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, nil, now, 0)
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, nil, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	require.Len(t, got.Items, 1)
 	// 19.99 * 20% = 3.998 -> 4.00 off; 15.99 each, 47.97 in total.
@@ -60,7 +60,7 @@ func TestCalculate_SkipsItemsWithoutQuantity(t *testing.T) {
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 0},
 		domain.CartItem{ID: "i2", OfferingID: "unknown", Quantity: -1},
 		domain.CartItem{ID: "i3", OfferingID: "o1", Quantity: 1},
-	), prices, domain.TierPremium, nil, now, 0)
+	), prices, domain.TierPremium, nil, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	require.Len(t, got.Items, 1)
 	assert.Equal(t, "i3", got.Items[0].ItemID)
@@ -68,25 +68,25 @@ func TestCalculate_SkipsItemsWithoutQuantity(t *testing.T) {
 }
 
 func TestCalculate_Failures(t *testing.T) {
-	_, err := domain.Calculate(session(), prices, domain.TierVIP, nil, now, 0)
+	_, err := domain.Calculate(session(), prices, domain.TierVIP, nil, now, domain.FlatTax(0))
 	assert.ErrorIs(t, err, domain.ErrNothingToPrice)
 
-	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 0}), prices, domain.TierVIP, nil, now, 0)
+	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 0}), prices, domain.TierVIP, nil, now, domain.FlatTax(0))
 	assert.ErrorIs(t, err, domain.ErrNothingToPrice)
 
-	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "nope", Quantity: 1}), prices, domain.TierVIP, nil, now, 0)
+	_, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "nope", Quantity: 1}), prices, domain.TierVIP, nil, now, domain.FlatTax(0))
 	assert.ErrorIs(t, err, domain.ErrNoPrice)
 	assert.ErrorContains(t, err, "nope")
 
 	_, err = domain.Calculate(session(
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 1},
 		domain.CartItem{ID: "i2", OfferingID: "o3", Quantity: 1},
-	), prices, domain.TierVIP, nil, now, 0)
+	), prices, domain.TierVIP, nil, now, domain.FlatTax(0))
 	assert.ErrorIs(t, err, domain.ErrMixedCurrency)
 }
 
 func TestCalculate_NoTaxWhenTheRateIsZero(t *testing.T) {
-	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2}), prices, domain.TierStandard, nil, now, 0)
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2}), prices, domain.TierStandard, nil, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	assert.InDelta(t, 100, got.NetAmount, 1e-9)
 	assert.Zero(t, got.TaxAmount)
@@ -100,7 +100,7 @@ func TestCalculate_AddsTaxOnTheNetTotal(t *testing.T) {
 	got, err := domain.Calculate(session(
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 2},
 		domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1},
-	), prices, domain.TierStandard, nil, now, 0.20)
+	), prices, domain.TierStandard, nil, now, domain.FlatTax(0.20))
 	require.NoError(t, err)
 	// net 119.99; tax 20% = 23.998 -> 24.00; gross 143.99.
 	assert.InDelta(t, 119.99, got.NetAmount, 1e-9)
@@ -111,7 +111,7 @@ func TestCalculate_AddsTaxOnTheNetTotal(t *testing.T) {
 }
 
 func TestCalculate_TaxIsOnThePriceAfterTheTierDiscount(t *testing.T) {
-	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, nil, now, 0.19)
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o2", Quantity: 3}), prices, domain.TierVIP, nil, now, domain.FlatTax(0.19))
 	require.NoError(t, err)
 	// net 47.97; tax 19% = 9.1143 -> 9.11; gross 57.08.
 	assert.InDelta(t, 47.97, got.NetAmount, 1e-9)
@@ -149,7 +149,7 @@ func TestCalculate_TaxRoundsHalfCentsUp(t *testing.T) {
 		{10.00, 0.0124, 0.12, 10.12}, // 0.124 is below half: down
 	} {
 		prices := map[string]domain.ListPrice{"o": {OfferingID: "o", Amount: tc.net, Currency: "EUR"}}
-		got, err := domain.Calculate(session(domain.CartItem{ID: "i", OfferingID: "o", Quantity: 1}), prices, domain.TierStandard, nil, now, tc.rate)
+		got, err := domain.Calculate(session(domain.CartItem{ID: "i", OfferingID: "o", Quantity: 1}), prices, domain.TierStandard, nil, now, domain.FlatTax(tc.rate))
 		require.NoError(t, err)
 		assert.Equal(t, tc.tax, got.TaxAmount, "tax on %v at %v", tc.net, tc.rate)
 		assert.Equal(t, tc.total, got.TotalAmount, "total for %v at %v", tc.net, tc.rate)
@@ -162,7 +162,7 @@ func oneItem() domain.CartSession {
 
 func TestCalculate_ActiveCampaignIsANamedDiscountAndLowersTheTotal(t *testing.T) {
 	campaigns := []domain.Campaign{{ID: "k1", Name: "Winter sale", Percent: 15}}
-	got, err := domain.Calculate(oneItem(), prices, domain.TierStandard, campaigns, now, 0)
+	got, err := domain.Calculate(oneItem(), prices, domain.TierStandard, campaigns, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	require.Len(t, got.Items, 1)
 	assert.Equal(t, []domain.Discount{{Name: "Winter sale", Amount: -7.5}}, got.Items[0].Discounts)
@@ -173,7 +173,7 @@ func TestCalculate_ActiveCampaignIsANamedDiscountAndLowersTheTotal(t *testing.T)
 // The tier discount and the campaigns are each a percentage of the list price and add up.
 func TestCalculate_CampaignsStackWithTheTierDiscountOnTheListPrice(t *testing.T) {
 	campaigns := []domain.Campaign{{ID: "k1", Name: "Winter sale", Percent: 10}, {ID: "k2", Name: "Loyalty", Percent: 5}}
-	got, err := domain.Calculate(oneItem(), prices, domain.TierVIP, campaigns, now, 0.25)
+	got, err := domain.Calculate(oneItem(), prices, domain.TierVIP, campaigns, now, domain.FlatTax(0.25))
 	require.NoError(t, err)
 	assert.Equal(t, []domain.Discount{{Name: "VIP tier discount", Amount: -10}, {Name: "Winter sale", Amount: -5}, {Name: "Loyalty", Amount: -2.5}}, got.Items[0].Discounts)
 	assert.InDelta(t, 32.5, got.Items[0].UnitPrice, 1e-9)
@@ -187,7 +187,7 @@ func TestCalculate_CampaignsThatDoNotApplyAreIgnored(t *testing.T) {
 		{ID: "future", Name: "Spring sale", Percent: 50, ValidFrom: now.Add(time.Hour)},
 		{ID: "other", Name: "Router offer", Percent: 50, OfferingIDs: []string{"o2"}},
 	}
-	got, err := domain.Calculate(oneItem(), prices, domain.TierStandard, campaigns, now, 0)
+	got, err := domain.Calculate(oneItem(), prices, domain.TierStandard, campaigns, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	assert.Empty(t, got.Items[0].Discounts)
 	assert.InDelta(t, 100, got.TotalAmount, 1e-9)
@@ -198,7 +198,7 @@ func TestCalculate_CampaignOnlyDiscountsTheOfferingsItCovers(t *testing.T) {
 	got, err := domain.Calculate(session(
 		domain.CartItem{ID: "i1", OfferingID: "o1", Quantity: 1},
 		domain.CartItem{ID: "i2", OfferingID: "o2", Quantity: 1},
-	), prices, domain.TierStandard, campaigns, now, 0)
+	), prices, domain.TierStandard, campaigns, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	assert.Empty(t, got.Items[0].Discounts)
 	assert.Equal(t, []domain.Discount{{Name: "Router offer", Amount: -10}}, got.Items[1].Discounts)
@@ -208,14 +208,14 @@ func TestCalculate_CampaignOnlyDiscountsTheOfferingsItCovers(t *testing.T) {
 // Discounts never take the unit price below zero: the last one is cut to what is left.
 func TestCalculate_DiscountsNeverGoBelowZero(t *testing.T) {
 	campaigns := []domain.Campaign{{ID: "k1", Name: "Half", Percent: 50}, {ID: "k2", Name: "Most", Percent: 100}}
-	got, err := domain.Calculate(oneItem(), prices, domain.TierVIP, campaigns, now, 0)
+	got, err := domain.Calculate(oneItem(), prices, domain.TierVIP, campaigns, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	assert.Equal(t, []domain.Discount{{Name: "VIP tier discount", Amount: -10}, {Name: "Half", Amount: -25}, {Name: "Most", Amount: -15}}, got.Items[0].Discounts)
 	assert.Zero(t, got.Items[0].UnitPrice)
 	assert.Zero(t, got.TotalAmount)
 
 	more := append(campaigns, domain.Campaign{ID: "k3", Name: "Extra", Percent: 10})
-	got, err = domain.Calculate(oneItem(), prices, domain.TierVIP, more, now, 0)
+	got, err = domain.Calculate(oneItem(), prices, domain.TierVIP, more, now, domain.FlatTax(0))
 	require.NoError(t, err)
 	assert.Len(t, got.Items[0].Discounts, 3, "nothing is left for a discount that would be 0")
 }
@@ -258,4 +258,136 @@ func TestValidateID(t *testing.T) {
 		err := domain.ValidateID("x", id)
 		assert.ErrorIs(t, err, domain.ErrInvalidID, id)
 	}
+}
+
+func TestTaxTable_RateResolution(t *testing.T) {
+	tax := domain.TaxTable{Default: 0.24, Rates: map[string]float64{"reduced": 0.10, "reduced@FI": 0.14, "books": 0}}
+	for _, tc := range []struct {
+		category, region string
+		want             float64
+	}{
+		{"", "", 0.24},          // no category: the default
+		{"  ", "FI", 0.24},      // blank category: the default
+		{"unknown", "", 0.24},   // category not in the table: the default
+		{"reduced", "", 0.10},   // the category's rate
+		{"Reduced", "", 0.10},   // case-insensitive
+		{"reduced", "fi", 0.14}, // the region's own rate wins
+		{"reduced", "SE", 0.10}, // region without its own rate: the category's
+		{"books", "FI", 0},      // a zero rate is a rate, not "missing"
+		{"unknown", "FI", 0.24}, // unknown in a region: the default
+	} {
+		assert.InDelta(t, tc.want, tax.Rate(tc.category, tc.region), 1e-9, "%s@%s", tc.category, tc.region)
+	}
+	assert.InDelta(t, 0.2, domain.FlatTax(0.2).Rate("reduced", "FI"), 1e-9)
+}
+
+func TestParseTaxRates(t *testing.T) {
+	got, err := domain.ParseTaxRates(" reduced = 0.10 , Reduced@fi=0.14,books=0")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]float64{"reduced": 0.10, "reduced@FI": 0.14, "books": 0}, got)
+
+	empty, err := domain.ParseTaxRates("  ")
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	for _, bad := range []string{
+		"reduced", "=0.1", "@FI=0.1", "reduced@=0.1", "a@b@c=0.1", "reduced=", "reduced=abc", "reduced=1.5",
+		"reduced=0.1,", "reduced=0.1,Reduced=0.2", "reduced@FI=0.1,REDUCED@fi=0.2",
+	} {
+		_, err := domain.ParseTaxRates(bad)
+		assert.Error(t, err, bad)
+	}
+}
+
+var taxedPrices = map[string]domain.ListPrice{
+	"std":  {OfferingID: "std", Amount: 100, Currency: "EUR"},
+	"red":  {OfferingID: "red", Amount: 50, Currency: "EUR", TaxCategory: "reduced"},
+	"zero": {OfferingID: "zero", Amount: 20, Currency: "EUR", TaxCategory: "books"},
+	"free": {OfferingID: "free", Amount: 0, Currency: "EUR", TaxCategory: "reduced"},
+}
+
+var testTax = domain.TaxTable{Default: 0.24, Rates: map[string]float64{"reduced": 0.10, "books": 0, "reduced@FI": 0.14}}
+
+// A cart of a standard and a reduced-rate offering is taxed per line: each item carries its
+// rate and the tax is the sum of the tax of each rate's net.
+func TestCalculate_MixedRatesTaxEachLine(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "std", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "red", Quantity: 2},
+		domain.CartItem{ID: "i3", OfferingID: "zero", Quantity: 1},
+	), taxedPrices, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.InDelta(t, 0.24, got.Items[0].TaxRate, 1e-9)
+	assert.InDelta(t, 0.10, got.Items[1].TaxRate, 1e-9)
+	assert.InDelta(t, 0, got.Items[2].TaxRate, 1e-9)
+	assert.InDelta(t, 220, got.NetAmount, 1e-9)
+	assert.InDelta(t, 34, got.TaxAmount, 1e-9) // 24 + 10 + 0
+	assert.InDelta(t, 254, got.TotalAmount, 1e-9)
+	assert.InDelta(t, 0.1545, got.TaxRate, 1e-9) // effective: 34 / 220
+}
+
+func TestCalculate_AUniformReducedCartCarriesThatRate(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "red", Quantity: 1},
+	), taxedPrices, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.InDelta(t, 0.10, got.TaxRate, 1e-9)
+	assert.InDelta(t, 5, got.TaxAmount, 1e-9)
+	assert.InDelta(t, 55, got.TotalAmount, 1e-9)
+}
+
+// The tier discount comes off before tax, and the tax is on the discounted net of each rate.
+func TestCalculate_MixedRatesTaxTheDiscountedNet(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "std", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "red", Quantity: 1},
+	), taxedPrices, domain.TierVIP, nil, now, testTax)
+	require.NoError(t, err)
+	assert.InDelta(t, 120, got.NetAmount, 1e-9)  // 80 + 40
+	assert.InDelta(t, 23.2, got.TaxAmount, 1e-9) // 19.2 + 4
+	assert.InDelta(t, 143.2, got.TotalAmount, 1e-9)
+}
+
+// Half-cent rounding happens once per rate on that rate's net, like the tax lines of an invoice.
+func TestCalculate_MixedRatesRoundHalfCentsPerRate(t *testing.T) {
+	prices := map[string]domain.ListPrice{
+		"a": {OfferingID: "a", Amount: 0.30, Currency: "EUR"},
+		"b": {OfferingID: "b", Amount: 0.35, Currency: "EUR", TaxCategory: "low"},
+		"c": {OfferingID: "c", Amount: 0.35, Currency: "EUR", TaxCategory: "low"},
+	}
+	tax := domain.TaxTable{Default: 0.25, Rates: map[string]float64{"low": 0.10}}
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "a", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "b", Quantity: 1},
+		domain.CartItem{ID: "i3", OfferingID: "c", Quantity: 1},
+	), prices, domain.TierStandard, nil, now, tax)
+	require.NoError(t, err)
+	assert.InDelta(t, 1.00, got.NetAmount, 1e-9)
+	// 0.30 x 25% = 0.075 -> 0.08; 0.70 x 10% = 0.07 -> 0.07 (rounding each 0.35 line would give 0.04 + 0.04).
+	assert.InDelta(t, 0.15, got.TaxAmount, 1e-9)
+	assert.InDelta(t, 1.15, got.TotalAmount, 1e-9)
+}
+
+func TestCalculate_TheRegionSelectsTheRate(t *testing.T) {
+	s := session(domain.CartItem{ID: "i1", OfferingID: "red", Quantity: 1})
+	s.Region = "FI"
+	got, err := domain.Calculate(s, taxedPrices, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.InDelta(t, 0.14, got.TaxRate, 1e-9)
+	assert.InDelta(t, 7, got.TaxAmount, 1e-9)
+}
+
+// A cart that nets to zero has no effective rate to report.
+func TestCalculate_MixedRatesWithAZeroNetHaveNoEffectiveRate(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "free", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "zero", Quantity: 1},
+	), map[string]domain.ListPrice{
+		"free": taxedPrices["free"],
+		"zero": {OfferingID: "zero", Amount: 0, Currency: "EUR"},
+	}, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.Zero(t, got.NetAmount)
+	assert.Zero(t, got.TaxRate)
+	assert.Zero(t, got.TaxAmount)
 }
