@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-late-success-compensation review",
   "description": "Non-blocking findings from the review of PR #489 (gap-005-late-success-compensation, https://github.com/rohekood/tmf-ai-demo/pull/489).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T15:33:36Z",
@@ -27,5 +26,12 @@
     "pr_number": 648,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/648",
     "pushed_at": "2026-12-24T15:33:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:34:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/648",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Decision evidence verified on main (cancel handler decisions, definitions.json cancel binding, e2e Test8, docs s.4.4 compose-vs-cluster qualification, gap-002-order-management-chart tracking). Board validator clean. No follow-ups."
   }
 }
