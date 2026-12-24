@@ -64,11 +64,34 @@
       "rationale": "These are dated analysis or historical plan documents that describe the state at the time they were written; rewriting them would falsify the record. Only GAP_ANALYSIS GAP-027 got a resolution note. The link check (grep of backticked repo paths and markdown links across all tracked .md) otherwise finds only paths that are relative to the document's own folder, not missing files."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-027-documentation-drift",
     "pr_number": 656,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/656",
     "pushed_at": "2026-12-24T16:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:53:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/656",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Falsely ticked box: the Phase 6 'Trace: Follow CorrelationID from BFF -> Qual -> Cart -> Pricing -> POCV -> Inventory -> Billing -> Order' is checked, but tests/e2e/e2e_test.go (Test1_HappyPath_FiberOrder) asserts only X-User-ID propagation (lines ~427, ~473, ~519) and never asserts a CorrelationID across the hops; it only sets a fresh CorrelationId on requests. Uncheck it or annotate it with where the propagation is implemented (pkg/rabbitmq/context.go) and that no e2e test asserts it.",
+        "file": "docs/plans/FINAL_IMPLEMENTATION_PLAN.md",
+        "line": 105
+      },
+      {
+        "summary": "releases/README.md Quick Start (Flux) tells the reader to create a single `tmf-secrets` Secret, but tmf-gitops uses per-service Secrets (party-management-secrets, customer-management-secrets, ...; see tmf-gitops/README.md 'Runtime secrets', plus tmf/scripts/rabbitmq-setup-prod.sh). Scope the tmf-secrets block to the direct Helm/umbrella path and point the Flux path to the per-service secrets in the tmf-gitops README.",
+        "file": "releases/README.md",
+        "line": 39
+      },
+      {
+        "summary": "Link check incomplete: docs/plans/05_rpc_client_hardening.md has a broken relative link (../../../pkg/rabbitmq/rpc.go, one level too many). Fix it or add it to the kept-as-is decision.",
+        "file": "docs/plans/05_rpc_client_hardening.md",
+        "line": null
+      }
+    ],
+    "notes": "Other focus items verified: ANALYSIS s.2.6 rows match main (order-management, pricing, product-inventory, quote, credit-check, service-catalog exist; charts named exist; unbuilt rows stay New/Board); customer-management JWTMiddleware only checks a non-empty Authorization header and the gap is tracked by open tasks gap-010-backend-scope-enforcement and gap-010-jwt-roles-scopes-authorization (no follow-up needed); ARCHITECTURE s.4 and design/04 consistent; other spot-checked plan boxes (topics, definitions.json, interfaces JSON, release on decline, price version check, outbox, price_lookup) hold. Docs-only change, no code diff, no visible surface; coverage/checks not applicable."
   }
 }
