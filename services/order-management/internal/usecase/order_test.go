@@ -110,6 +110,17 @@ func TestCreateOrder_UsesItsClock(t *testing.T) {
 	require.NoError(t, uc.CreateOrder(context.Background(), domain.CreateCommand{SagaID: uuid.NewString()}))
 
 	assert.Equal(t, 2026, repo.created[0].CreatedAt.Year())
+	assert.Equal(t, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), repo.events[0].CreatedAt, "the reply is stamped by the same clock")
+}
+
+func TestCancelOrder_StampsTheAnswerWithItsClock(t *testing.T) {
+	repo := &fakeRepo{result: domain.CancelResultCancelled}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	uc := &orderUseCase{repo: repo, now: func() time.Time { return at }}
+
+	require.NoError(t, uc.CancelOrder(context.Background(), domain.CancelCommand{SagaID: uuid.NewString(), OrderID: uuid.NewString()}))
+
+	assert.Equal(t, at, repo.answers[0].CreatedAt)
 }
 
 func TestGetOrder_NonUUIDIdIsNotFoundWithoutAQuery(t *testing.T) {

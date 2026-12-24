@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-002-order-management-step review",
+  "description": "Non-blocking findings from the review of gap-002-order-management-step (PR #633, https://github.com/rohekood/tmf-ai-demo/pull/633).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-step"
+  ],
+  "checklist": [
+    {
+      "step": "usecase.createdEvent stamps the outbox row with time.Now() while the use case has an injectable u.now clock; pass the clock (or the order's CreatedAt) so the event time is testable and consistent",
+      "done": true
+    },
+    {
+      "step": "CI workflow for services/order-management: split into task gap-002-order-management-ci (.github/workflows is a humanMergePaths entry, so it needs a human merge and must not hold up these code fixes)",
+      "done": true
+    },
+    {
+      "step": "A redelivered create queues a new outbox reply row every time; consider skipping the insert when an unpublished reply for that sagaId already exists, to bound outbox growth under redelivery storms (correctness is unaffected)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the CI workflow into the new task gap-002-order-management-ci; this PR holds items 1 and 3 only.",
+      "rationale": "Changes under .github/workflows/ require a human merge (humanMergePaths); bundling would hold the code fixes. Rejected: skipping CI (a Postgres-backed service like pocv/shopping-cart has a template-based workflow)."
+    },
+    {
+      "timestamp": "2026-12-24T15:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "createdEvent and cancelledEvent take the use case clock (u.now()) instead of time.Now(); the repository's cancel updated_at still uses time.Now (storage detail, not the event).",
+      "rationale": "Testable, consistent event time; cancel path had the same defect."
+    },
+    {
+      "timestamp": "2026-12-24T15:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "CreateOrder skips the outbox insert when a PENDING evt.order.management.created row for the sagaId exists, and the order row is read with FOR UPDATE first so concurrent deliveries of one saga serialise.",
+      "rationale": "Bounds outbox growth. Race with the relay: it claims rows with FOR UPDATE SKIP LOCKED and keeps them PENDING until its transaction commits, so a row seen PENDING will still be published after this redelivery; once PUBLISHED, a redelivery queues a fresh reply, so a reply lost downstream is still repeated. Rejected: unique index on pending sagaId (schema change in shared db-init, heavier); no lock (two concurrent redeliveries could both insert, harmless but unbounded). Tests: pending skip, published repeats, 8 concurrent deliveries give one row."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-step-followups",
+    "pr_number": 641,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/641",
+    "pushed_at": "2026-12-24T15:06:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:07:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/641",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% coverage all packages, concurrent test x5 clean, vet/lint/gofmt clean, board validates. First delivery: ON CONFLICT insert makes a concurrent second insert wait for the first commit, then FOR UPDATE reads the committed row and sees the PENDING reply: no double insert, no deadlock (single row lock order). Relay SKIP LOCKED claim: the count is a plain read, so it neither blocks nor double-queues; a claimed-uncommitted row reads PENDING and will still be published. Item 2 honestly split into gap-002-order-management-ci (well-formed). Non-blocking findings tracked in gap-002-order-management-step-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:10:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-management tests -race -count=1 (7 packages 100% coverage), concurrency test -race -count=5, vet/gofmt clean, tests/e2e passed. Read the diff: ON CONFLICT insert + FOR UPDATE read serialises concurrent first deliveries; the pending-reply count is a plain READ COMMITTED read so it never blocks the relay's SKIP LOCKED claim. Narrow window (relay published, not yet committed, redelivery sees PENDING and skips) loses nothing: the broker already accepted that reply, and if the relay commit fails the row stays PENDING and is republished. Branch is 0 behind main."
+  }
+}

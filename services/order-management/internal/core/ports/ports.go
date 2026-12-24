@@ -11,7 +11,7 @@ import (
 type Repository interface {
 	// CreateOrder stores order unless an order already exists for its SagaID, and in the same
 	// transaction queues the outbox event built by created for the order that holds that saga:
-	// the new one, or the existing one on a redelivery (the reply is repeated, at-least-once).
+	// the new one, or the existing one on a redelivery (the reply is repeated, at-least-once, unless an earlier reply for the saga is still unpublished).
 	CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error)
 	// CancelOrder cancels the order with the id and in the same transaction queues the outbox
 	// event built by answer for the result: CancelResultCancelled (it was not cancelled and is

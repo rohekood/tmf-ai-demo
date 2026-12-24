@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,7 +112,7 @@ func TestCreateOrder_StoresTheOrderAndQueuesTheReplyInOneTransaction(t *testing.
 	assert.Equal(t, "auth0|u1", auditUser, "the order insert is audited as the commanding user")
 }
 
-func TestCreateOrder_ARedeliveryReturnsTheFirstOrderAndRepeatsTheReply(t *testing.T) {
+func TestCreateOrder_ARedeliveryReturnsTheFirstOrderAndQueuesNoSecondPendingReply(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewRepository(db)
 	sagaID := uuid.NewString()
@@ -122,17 +123,53 @@ func TestCreateOrder_ARedeliveryReturnsTheFirstOrderAndRepeatsTheReply(t *testin
 
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, second.ID, "one order per saga")
-	var orders, events int64
+	var orders int64
 	require.NoError(t, db.Model(&repository.OrderTable{}).Where("saga_id = ?", sagaID).Count(&orders).Error)
-	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("payload->>'sagaId' = ?", sagaID).Count(&events).Error)
 	assert.EqualValues(t, 1, orders)
-	assert.EqualValues(t, 2, events, "the reply is repeated, carrying the first order's id")
 	var rows []repository.OutboxTable
 	require.NoError(t, db.Where("payload->>'sagaId' = ?", sagaID).Find(&rows).Error)
+	require.Len(t, rows, 1, "the reply still waiting in the outbox covers the redelivery")
+	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+first.ID+`"}`, string(rows[0].Payload))
+	assert.Nil(t, rows[0].Headers, "a message without identity stores no headers")
+}
+
+func TestCreateOrder_ARedeliveryAfterThePublishedReplyRepeatsIt(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	sagaID := uuid.NewString()
+	first, err := repo.CreateOrder(context.Background(), newOrder(sagaID, t0), eventFor)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("payload->>'sagaId' = ?", sagaID).Update("status", domain.OutboxStatusPublished).Error)
+
+	_, err = repo.CreateOrder(context.Background(), newOrder(sagaID, t0.Add(time.Hour)), eventFor)
+
+	require.NoError(t, err)
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("payload->>'sagaId' = ?", sagaID).Find(&rows).Error)
+	require.Len(t, rows, 2, "a reply lost downstream is repeated once the earlier one was published")
 	for _, r := range rows {
 		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+first.ID+`"}`, string(r.Payload))
-		assert.Nil(t, r.Headers, "a message without identity stores no headers")
 	}
+}
+
+func TestCreateOrder_ConcurrentDeliveriesOfOneSagaQueueOneReply(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	sagaID := uuid.NewString()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := repo.CreateOrder(context.Background(), newOrder(sagaID, t0), eventFor)
+			assert.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+
+	var events int64
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("payload->>'sagaId' = ?", sagaID).Count(&events).Error)
+	assert.EqualValues(t, 1, events)
 }
 
 func TestCreateOrder_FailureLeavesNothingBehind(t *testing.T) {
@@ -140,6 +177,7 @@ func TestCreateOrder_FailureLeavesNothingBehind(t *testing.T) {
 		{"user setting", "raw", "set_config"},
 		{"order insert", "create", "product_orders"},
 		{"order read back", "query", "product_orders"},
+		{"pending reply check", "query", "outbox_events"},
 		{"outbox insert", "create", "outbox_events"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
