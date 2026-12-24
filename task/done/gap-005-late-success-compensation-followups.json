@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Decision evidence verified on main (cancel handler decisions, definitions.json cancel binding, e2e Test8, docs s.4.4 compose-vs-cluster qualification, gap-002-order-management-chart tracking). Board validator clean. No follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:35:02Z",
+    "verdict": "merge",
+    "notes": "Task-JSON-only PR. Re-verified on origin/main 0fbd3762: cancel binding and q.order.management in scripts/rabbitmq/definitions.json, e2e Test8_LateSuccessAfterTimeout_IsCompensated, design doc 04 s4.4 compose-vs-cluster caveat, cancel binding item on open gap-002-order-management-chart, reconciliation rejection in the cancel-handler decisions. Board validator clean; branch merges cleanly with main (behind, no conflicts). No code, so tests/coverage not applicable."
   }
 }
