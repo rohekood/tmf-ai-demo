@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from revalidate-done-tasks-2026-12-24 review",
+  "description": "Follow-up to task revalidate-done-tasks-2026-12-24 (PR #620). Non-blocking finding from its review.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "task/",
+  "depends_on": [
+    "revalidate-done-tasks-2026-12-24"
+  ],
+  "checklist": [
+    {
+      "step": "Re-verify with concrete file:line evidence the closed tasks that the 2026-12-24 revalidation marked ok only as 'checklist items are reviews/decisions; artifacts spot-checked under parent task' or 'artifacts spot-checked present' (e.g. coverage-100-bff-followups-followups, coverage-100-pkg-followups, ui-015-followups-followups, ui-component-app-shell-followups-followups-followups-followups-followups, ui-component-status-badge-followups-followups; grep the findings-batch files for those phrases); open a follow-up task for any real gap",
+      "done": false
+    }
+  ]
+}
