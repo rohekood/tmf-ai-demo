@@ -1,0 +1,57 @@
+{
+  "title": "Agreement: drop the unused pending_orders table",
+  "description": "gap-025-agreement-management-followups removed the pending_orders reconciler and its repository code but left the table (migration 000003) in place for one release so a rollback to the previous image still works (expand/contract), as Product Inventory did (gap-025-product-inventory-drop-pending-orders). Once that release is deployed and stable, drop it.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "gap-025-agreement-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Before the migration: confirm no pending_orders rows remain that matter (select order_id from pending_orders); any left are completed orders without agreements, so back-fill them or record them as accepted loss in a decision. (Agreement is compose-only so far, so this is expected to be a no-op.)",
+      "done": true
+    },
+    {
+      "step": "Migration 000004 drops pending_orders (up) and recreates it as migration 000003 defined it (down); the migration test proves up then down then up; update services/agreement/docs/ARCHITECTURE.md (the 'table of migration 000003 stays' sentence)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; services/agreement stays at 100% coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the table drop from the event switch.",
+      "rationale": "A drop in the same release as the code change would make a rollback to the previous image fail on the missing table; dropping one release later is the down-migration-safe order, and matches Product Inventory."
+    },
+    {
+      "timestamp": "2026-12-24T21:13:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (rows that matter): no pending_orders rows matter anywhere, so none are back-filled; accepted loss is nil.",
+      "rationale": "agreement has never been deployed: there is no releases/charts/agreement chart and tmf-gitops has no agreement manifests. The only databases are local docker-compose volumes and test containers, which are disposable. Rejected: a back-fill script, since there is nothing to back-fill. Migration number 000004 verified as the next free one (000001-000003 exist)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-agreement-drop-pending-orders",
+    "pr_number": 683,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/683",
+    "pushed_at": "2026-12-24T21:13:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T21:15:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/683",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "000004.down matches 000003.up column for column; round-trip test uses its own DB (agreement_migration_roundtrip, distinct from backstage and the cmd/server test DBs) with FORCE cleanup; no releases/charts/agreement and no agreement manifests in tmf-gitops, so never-deployed holds; go test -race -count=2 100% everywhere; vet, golangci-lint, gofmt, tidy clean. No user-visible surface, no smoke run. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:17:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=2 -cover ./... in services/agreement (100% in every package, testcontainers), go vet, golangci-lint (0 issues), gofmt clean, board validator clean. Diffed 000004.down against 000003.up: identical DDL. Read full diff incl. round-trip test (up/down/up, own DB) and ARCHITECTURE.md. No agreement chart in releases/charts or manifests in tmf-gitops, so never-deployed holds. Branch contains origin/main (no merge conflicts). No user-visible surface, no smoke."
+  }
+}
