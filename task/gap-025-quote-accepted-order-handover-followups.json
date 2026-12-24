@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "Quote handover credit check sends zero tenure, defaults and arrears (the quote carries none): read the customer's facts from customer-management as the BFF pre-check does, so a customer with arrears or defaults is scored on them",
+      "step": "Quote handover credit check sends zero tenure, defaults and arrears: no work here. gap-025-credit-history-source makes Credit Check look the history up by customerId (the handover already passes it). When that task closes, verify the handover is scored on real history (add a test with a customer that has defaults) and drop the zero-facts note from services/pocv/docs/ARCHITECTURE.md s.2.2",
       "done": false
     }
   ]

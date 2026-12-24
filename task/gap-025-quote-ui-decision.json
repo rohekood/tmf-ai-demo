@@ -1,6 +1,6 @@
 {
-  "title": "Decide whether quotes get a BFF/UI screen and a checkout-from-quote path",
-  "description": "The accepted-quote handover is built end to end in the backend: services/quote publishes evt.quote.accepted and POCV starts the checkout saga from the quote's snapshot (gap-025-quote-accepted-order-handover). Nothing in services/demo-ui (BFF or UI) exposes quotes: the BFF has no quote routes and the UI has no screen, so a quote can only be created and accepted through the quote REST API (which also has no authentication yet, gap-025-quote-api-authentication). Today checkout works only from the cart (cmd.order.checkout.submit). Whether quotes are a customer-facing feature is a product call, recorded as a question on this task. Building the screen is out of scope until it is answered; services/demo-ui is not touched by this task.",
+  "title": "Quote screens: BFF quote routes and demo-ui screens to view a quote and order from it",
+  "description": "Owner decision (2026-12-24): quotes get a customer-facing path. The backend handover is built (services/quote publishes evt.quote.accepted, POCV starts the checkout saga from the quote's snapshot, saga id == quote id; gap-025-quote-accepted-order-handover), but services/demo-ui exposes nothing: the BFF has no quote routes and the UI no screen. Build BFF routes under the user's token and demo-ui screens to view a quote and order from it (checkout-from-quote = accepting the quote). Blocked in part by gap-025-quote-api-authentication: the quote API has no authentication, so the BFF routes need it (or the BFF must enforce ownership by customerId itself) before this ships, and quote-originated sagas have no user_id so live status events are not routed to the user until quote carries identity; the order status page falls back to polling useSagaStatus (keyed by the quote id). Work in slices, each with failing tests first, 100% coverage of touched files and a smoke; split into follow-up tasks if a slice grows.",
   "status": "open",
   "milestone": "M4",
   "area": "services/demo-ui",
@@ -9,19 +9,23 @@
   ],
   "checklist": [
     {
-      "step": "Owner answers the question below (recorded in decisions)",
+      "step": "BFF: quote routes under the user's JWT (list/get a quote, create from a priced cart, accept, reject/cancel) proxying the quote service, with ownership enforced (a user only sees their own customerId's quotes); depends on gap-025-quote-api-authentication or an equivalent ownership check; tests and docs/interfaces update",
       "done": false
     },
     {
-      "step": "If the answer is a UI: split it into tasks (BFF quote routes with the user's token, a quote screen reached from a priced cart, accept/reject/cancel, an order-status page keyed by the quote id which is the saga id, which the existing useSagaStatus polling already understands), each with tests and a smoke",
+      "step": "demo-ui: 'Request quote' on the priced cart, and a quote screen showing items, totals (net/tax/gross), validity and status, with accept, reject and cancel actions",
       "done": false
     },
     {
-      "step": "If the answer is API-only: record the decision in services/quote/docs/ARCHITECTURE.md s.5 and close this task",
+      "step": "demo-ui: accepting a quote navigates to the existing order status page keyed by the quote id (the saga id), reusing useSagaStatus polling",
       "done": false
     },
     {
-      "step": "If the answer is a UI: show a quote whose handover was refused: the saga under the quote id ends FAILED at step INIT with reason CREDIT_DECLINED | CREDIT_REFERRED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH (saga.history[0].reason, query.pocv.saga.get), and the customer must be told why (the status event does not reach the BFF until quote carries a user); decide the wording and whether a referred customer can retry",
+      "step": "Show a quote whose handover was refused: saga under the quote id ends FAILED at step INIT with reason CREDIT_DECLINED | CREDIT_REFERRED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH (saga.history[0].reason, query.pocv.saga.get); tell the customer why, decide wording and whether a referred customer can retry (see gap-025-credit-referral-review)",
+      "done": false
+    },
+    {
+      "step": "Unit/component tests for the new BFF handlers and screens at 100% of touched files; harness:run-checks; smoke through docker compose (create a quote, accept, order completes) with screenshots",
       "done": false
     }
   ],
@@ -35,5 +39,12 @@
       "answered_at": "2026-12-24T22:09:55Z"
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T22:21:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answered the question with 'add quote screens' (option B/C direction): the task is now an implementable plan with a five-item checklist (BFF routes, quote screen, order status hand-off, refused-handover display, tests and smoke) kept as one task, to be split by the implementing worker if a slice grows.",
+      "rationale": "The slices share one contract (the quote API shape) and splitting now would create tasks with no independent value. Rejected: splitting into BFF and UI tasks immediately (the UI cannot be smoke-tested without the BFF routes)."
+    }
+  ]
 }

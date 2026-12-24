@@ -107,6 +107,12 @@
       "recorded_by": "task-worker",
       "decision": "Concurrent PK-race test for the quote start added (repository integration test, 16 workers, 5 rounds, Postgres): exactly one saga and one reserve command, each loser's retry is a no-op. The matching follow-up item is removed from gap-025-quote-accepted-order-handover-followups, and a new one added for reading the customer's credit facts.",
       "rationale": "The reviewer asked for it to be folded in now; it was small."
+    },
+    {
+      "timestamp": "2026-12-24T22:21:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The handover keeps today's zero-facts credit check (tenure, defaults and arrears sent as zero) until gap-025-credit-history-source lands; the handover passes only the customerId, and Credit Check will look the history up itself. pocv ARCHITECTURE s.2.2 says so and names that task.",
+      "rationale": "Owner answer (2026-12-24, recorded on the question): Credit Check owns the credit history. Rejected: option A (customer-management adds facts to its service-to-service reply) and option B (user token/identity on the quote event) as interim plumbing that the owner's decision makes redundant."
     }
   ],
   "stage": "in_review",

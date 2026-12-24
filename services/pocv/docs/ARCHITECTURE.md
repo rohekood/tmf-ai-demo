@@ -67,8 +67,11 @@ the payment, or duplicate them. Order Management stays the provider of `cmd.orde
 *   **Credit check**: the handover asks Credit Check (`cmd.credit.check.assess` on `ex.domain.sales`, the
     contract the BFF's checkout pre-check uses) for the quote's `customerId` and `totals.gross` in
     `totals.currency` before anything is reserved. The quote carries no tenure, defaults or arrears, so
-    those facts are sent as zero (the BFF reads them from customer-management; the quote path does not
-    yet). It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
+    those facts are sent as zero. This is deliberate and stays until `gap-025-credit-history-source`
+    lands: Credit Check will own the credit history and look it up itself by `customerId`, which is all
+    the handover passes, so no interim plumbing (customer-management facts, identity on the event) is
+    built. Until then the check never declines a quote on defaults or arrears and only refers a gross
+    above the referral limit. It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
     client configured) is an error, nothing is started and the event is retried. A quote without a
     `customerId` is dead-lettered, a currency other than EUR is refused unscored (as the BFF does).
 *   **Refusals are visible**: a declined or referred customer, a currency Credit Check cannot score, a
