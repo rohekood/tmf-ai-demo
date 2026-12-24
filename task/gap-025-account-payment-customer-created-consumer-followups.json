@@ -58,11 +58,29 @@
       "rationale": "Matches the created-event handling; ignoring a missing account avoids dead-lettering customers that predate the service."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-account-payment-customer-created-consumer-followups",
     "pr_number": 695,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/695",
     "pushed_at": "2026-12-24T23:43:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T23:45:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/695",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking: closed is not terminal. SetAccountState uses WHERE state <> new, so a late or redelivered evt.customer.updated/stateChange with status Active reopens an account closed by evt.customer.deleted (or Closed). A deleted customer's account must stay closed: make the Active/Suspended writes conditional on state <> 'closed' (e.g. a guard in SetAccountState for non-closed targets), keep deleted/Closed unconditional; add repository (real Postgres) and usecase tests for 'updated Active after deleted stays closed' and update the ARCHITECTURE.md 'Not done' and the decision that says Active reopens a closed account.",
+        "file": "services/account-payment/internal/adapter/repository/postgres_repo.go",
+        "line": 105
+      },
+      {
+        "summary": "Blocking: CapturePayment does not refuse an inactive or closed account, so this PR, which is what starts closing accounts, lets a deleted/closed customer's account still be charged. Add a state check after GetAccount in CapturePayment (a new domain error such as ErrAccountNotActive mapped to 409/422 accountNotActive in the REST handler and docs/interfaces/account-payment.json), place it so an existing idempotent replay of an earlier payment is still decided deliberately (document which), with usecase and handler tests and doc update; remove the 'Not done' note.",
+        "file": "services/account-payment/internal/usecase/usecase.go",
+        "line": 132
+      }
+    ],
+    "notes": "Coverage 100% on all account-payment packages, gofmt/vet/golangci-lint clean, check-modules-standalone ok, topology test passes, migration 000003 up/down reviewed (down resets to active before narrowing the check, fine). Non-blocking findings tracked in gap-025-account-payment-customer-created-consumer-followups-followups. The task file diff vs origin/main shows another task's file only because the branch is behind main (#693); against the merge base only this task's file changed."
   }
 }

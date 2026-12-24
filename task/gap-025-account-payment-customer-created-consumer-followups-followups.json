@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-account-payment-customer-created-consumer-followups review",
+  "description": "Non-blocking findings from the review of PR #695 (task gap-025-account-payment-customer-created-consumer-followups).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/account-payment",
+  "depends_on": [
+    "gap-025-account-payment-customer-created-consumer-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Backfill heuristic in migration 000003 (name LIKE 'Billing account of %' => name_derived) can misclassify a client-chosen name with that prefix, which a later customer rename would then overwrite. Accepted for the demo as the reviewer's call; revisit only if real data exists: document the limit in ARCHITECTURE.md (or tighten to the exact 'Billing account of customer <customer_id>' shape plus names equal to the customer's name)",
+      "done": false
+    },
+    {
+      "step": "evt.customer.stateChange is bound and consumed but Customer Management publishes no such event; add a test or contract note that fails or reminds when it starts publishing (or drop the binding if the owner prefers)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
