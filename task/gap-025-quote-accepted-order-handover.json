@@ -64,5 +64,11 @@
       "rationale": "This board must not edit tmf-gitops; the UI call is a product decision that must not block this PR."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-quote-accepted-order-handover",
+    "pr_number": 666,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/666",
+    "pushed_at": "2026-12-24T18:26:56Z"
+  }
 }
