@@ -47,5 +47,11 @@
       "rationale": "Follows the service-prefixed QUOTE_OUTBOX_RETENTION naming and the quote port shape. An EXPLAIN on the empty test table prefers idx_outbox_status, so the plan test would be flaky; the index definition is asserted instead."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-002-order-management-outbox-pruning",
+    "pr_number": 670,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/670",
+    "pushed_at": "2026-12-24T18:58:35Z"
+  }
 }
