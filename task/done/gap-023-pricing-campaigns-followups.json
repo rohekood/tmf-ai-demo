@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from gap-023-pricing-campaigns review",
+  "description": "Non-blocking findings from the review of PR #636 (https://github.com/rohekood/tmf-ai-demo/pull/636), parent task gap-023-pricing-campaigns.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pricing",
+  "depends_on": [
+    "gap-023-pricing-campaigns"
+  ],
+  "checklist": [
+    {
+      "step": "Add the campaign topology to the tmf-gitops RabbitMQ items (extend raise-gitops-pricing-deployment-items): queue q.pricing.campaign.sync with q.pricing.campaign.sync.dlx and .dlq, and bindings tmf.events evt.campaign.created|updated|deleted, as in scripts/rabbitmq/definitions.json; without it Pricing cannot start in the cluster (tracked in raise-gitops-pricing-deployment-items, which now lists it)",
+      "done": true
+    },
+    {
+      "step": "Campaign id is a UUID column but HandleCampaignEvent/Campaign.Validate do not check the format: a non-UUID id fails in the DB and is retried instead of dead-lettered (same gap exists for the customer and catalog handlers); validate in the domain and dead-letter (done: domain.ValidateID in services/pricing, used by Campaign.Validate and the campaign, customer and catalog handlers)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 and 3 (owner confirmation of the campaign shape and payload; documenting the evt.campaign.* contract) moved to the new task design-tmf677-promotion-campaign-producer.",
+      "rationale": "Both depend on a campaign producer (promotion service TMF677) that had no task. A question here would block the real fixes, so a task for the producer design carries them, with the owner confirmation as a question there. Rejected: leaving them unchecked here, which would keep this task open indefinitely."
+    },
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (gitops topology) is satisfied by adding it to raise-gitops-pricing-deployment-items; tmf-gitops is not edited.",
+      "rationale": "The board rule is that this repository only tracks tmf-gitops items; the actual change lands through that repository's pipeline."
+    },
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "recorded_by": "task-worker",
+      "decision": "UUID check is domain.ValidateID (canonical 36-character form via google/uuid), applied to the campaign id (Campaign.Validate and the delete event), the customer id and the catalog offering id (update and delete). The cart handler is covered too (cart id mandatory; the event's customerId only when non-empty, because a cart without a customer is valid and skipped by the use case); offeringIds (stored as jsonb) are unchanged.",
+      "rationale": "The campaign, customer and catalog ids are UUID columns, so a non-UUID id failed in the DB and was retried forever. Brace, urn and hyphenless forms are rejected as well: no producer sends them and a strict form is simpler to reason about. The cart id is a UUID column as well; the cart customer id is nullable, so an absent one is accepted and only a present non-UUID one is dead-lettered. Requiring it was rejected: it would dead-letter valid anonymous carts."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-campaigns-followups",
+    "pr_number": 649,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/649",
+    "pushed_at": "2026-12-24T15:37:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:30:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/649",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: HandleCartUpdated validates customerId only when non-empty; TestHandleCartUpdated_WithoutCustomerReachesTheUseCase proves a customer-less cart reaches the use case; wrong dead-letter row removed, ARCHITECTURE.md and decision updated. Re-checked every ValidateID call site against producers: cart id, customer id (whole customer entity, uuid), catalog offering id (UUIDv5 / uuid) and campaign id are always present on their events; only cart customerId is optional and is handled. services/pricing 100% coverage in every package, golangci-lint 0 issues, tests/e2e pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:32:19Z",
+    "verdict": "merge",
+    "notes": "Round 2: earlier finding resolved (HandleCartUpdated validates customerId only when non-empty; TestHandleCartUpdated_WithoutCustomerReachesTheUseCase). Re-skimmed full diff: only behaviour change on valid inputs is none; non-UUID ids now dead-lettered as intended. Re-ran services/pricing tests with coverage (all packages 100%), golangci-lint 0 issues, gofmt clean, board validator clean, branch 0 behind origin/main."
+  }
+}

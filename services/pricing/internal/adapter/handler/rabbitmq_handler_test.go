@@ -72,16 +72,24 @@ func newHandler(uc *fakeUC) *handler.PricingHandler { return handler.NewPricingH
 func TestHandleCartUpdated(t *testing.T) {
 	uc := &fakeUC{}
 	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{
-		"id": "c1", "customerId": "u1", "version": 3, "status": "Active",
+		"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "00000000-0000-4000-8000-0000000000b1", "version": 3, "status": "Active",
 		"items": [{"id": "i1", "offeringId": "o1", "quantity": 2, "unitAmount": 9}]}`))
 	require.NoError(t, err)
-	assert.Equal(t, domain.CartSession{CartID: "c1", CustomerID: "u1", Version: 3,
+	assert.Equal(t, domain.CartSession{CartID: "00000000-0000-4000-8000-0000000000d1", CustomerID: "00000000-0000-4000-8000-0000000000b1", Version: 3,
 		Items: []domain.CartItem{{ID: "i1", OfferingID: "o1", Quantity: 2}}}, uc.session)
+}
+
+func TestHandleCartUpdated_WithoutCustomerReachesTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000d1", "version": 1}`))
+	require.NoError(t, err)
+	assert.Equal(t, 1, uc.calls)
+	assert.Equal(t, domain.CartSession{CartID: "00000000-0000-4000-8000-0000000000d1", Version: 1}, uc.session)
 }
 
 func TestHandleCartUpdated_UseCaseErrorIsReturned(t *testing.T) {
 	uc := &fakeUC{err: errors.New("db down")}
-	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "c1"}`))
+	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "00000000-0000-4000-8000-0000000000b1"}`))
 	require.Error(t, err)
 	assert.False(t, rabbitmq.IsPermanent(err))
 }
@@ -91,15 +99,20 @@ func TestHandlers_RejectPayloadsThatCanNeverBeProcessed(t *testing.T) {
 		call    func(h *handler.PricingHandler, payload []byte) error
 		payload string
 	}{
-		"cart malformed":        {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{`},
-		"cart without id":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{}`},
-		"catalog malformed":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{`},
-		"catalog without id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {}}`},
-		"catalog without offer": {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{}`},
-		"customer malformed":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{`},
-		"campaign malformed":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{`},
-		"campaign invalid":      {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"k1","name":"x","discountPercent":0}`},
-		"customer without id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{}`},
+		"cart malformed":         {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{`},
+		"cart non-uuid id":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "c1", "customerId": "00000000-0000-4000-8000-0000000000b1"}`},
+		"cart non-uuid customer": {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "u1"}`},
+		"cart without id":        {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{}`},
+		"catalog malformed":      {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{`},
+		"catalog without id":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {}}`},
+		"catalog without offer":  {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{}`},
+		"customer malformed":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{`},
+		"campaign malformed":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{`},
+		"campaign invalid":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"00000000-0000-4000-8000-0000000000c1","name":"x","discountPercent":0}`},
+		"catalog non-uuid id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {"id": "o1"}}`},
+		"customer non-uuid id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{"id": "u1"}`},
+		"campaign non-uuid id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"k1","name":"x","discountPercent":5}`},
+		"customer without id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{}`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -112,7 +125,7 @@ func TestHandlers_RejectPayloadsThatCanNeverBeProcessed(t *testing.T) {
 	}
 }
 
-const offeringEvent = `{"productOffering": {"id": "o1", "productOfferingPrice": [
+const offeringEvent = `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a1", "productOfferingPrice": [
 	{"priceType": "usage", "price": {"unit": "EUR", "value": 1}},
 	{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}},
 	{"priceType": "recurring", "price": {"unit": "USD", "value": 49.9}}]}}`
@@ -120,7 +133,7 @@ const offeringEvent = `{"productOffering": {"id": "o1", "productOfferingPrice": 
 func TestHandleCatalogEvent_PrefersTheRecurringPrice(t *testing.T) {
 	uc := &fakeUC{}
 	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(offeringEvent)))
-	assert.Equal(t, "o1", uc.offering.id)
+	assert.Equal(t, "00000000-0000-4000-8000-0000000000a1", uc.offering.id)
 	assert.InDelta(t, 49.9, uc.offering.amount, 1e-9)
 	assert.Equal(t, "USD", uc.offering.currency)
 }
@@ -131,26 +144,26 @@ func TestHandleCatalogEvent_PrefersTheRecurringPrice(t *testing.T) {
 // mismatch is not summed or converted; the winning price keeps its own currency.
 func TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies(t *testing.T) {
 	uc := &fakeUC{}
-	payload := `{"productOffering": {"id": "o3", "productOfferingPrice": [
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a3", "productOfferingPrice": [
 		{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}},
 		{"priceType": "recurring", "price": {"unit": "EUR", "value": 30}},
 		{"priceType": "recurring", "price": {"unit": "USD", "value": 35}}]}}`
 	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
-	assert.Equal(t, "o3", uc.offering.id)
+	assert.Equal(t, "00000000-0000-4000-8000-0000000000a3", uc.offering.id)
 	assert.InDelta(t, 30, uc.offering.amount, 1e-9)
 	assert.Equal(t, "EUR", uc.offering.currency)
 }
 
 func TestHandleCatalogEvent_FallsBackToTheOneTimePrice(t *testing.T) {
 	uc := &fakeUC{}
-	payload := `{"productOffering": {"id": "o2", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}}]}}`
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a2", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}}]}}`
 	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
 	assert.InDelta(t, 99, uc.offering.amount, 1e-9)
 }
 
 func TestHandleCatalogEvent_OrdersByTheOfferingsLastUpdate(t *testing.T) {
 	uc := &fakeUC{}
-	payload := `{"productOffering": {"id": "o1", "lastUpdate": "2026-12-01T10:00:00+01:00", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 5}}]}}`
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a1", "lastUpdate": "2026-12-01T10:00:00+01:00", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 5}}]}}`
 	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
 	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.offering.at), "got %s", uc.offering.at)
 }
@@ -158,7 +171,7 @@ func TestHandleCatalogEvent_OrdersByTheOfferingsLastUpdate(t *testing.T) {
 func TestHandleCatalogEvent_WithoutLastUpdateIsOrderedByReceipt(t *testing.T) {
 	uc := &fakeUC{}
 	before := time.Now()
-	payload := `{"productOffering": {"id": "o1", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 5}}]}}`
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a1", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 5}}]}}`
 	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
 	assert.False(t, uc.offering.at.Before(before))
 }
@@ -166,9 +179,9 @@ func TestHandleCatalogEvent_WithoutLastUpdateIsOrderedByReceipt(t *testing.T) {
 // An offering updated to have no recurring or one_time price stops pricing carts.
 func TestHandleCatalogEvent_UpdateWithoutUnitPriceRemovesTheOffering(t *testing.T) {
 	uc := &fakeUC{}
-	payload := `{"productOffering": {"id": "o1", "lastUpdate": "2026-12-01T10:00:00Z", "productOfferingPrice": [{"priceType": "usage"}]}}`
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a1", "lastUpdate": "2026-12-01T10:00:00Z", "productOfferingPrice": [{"priceType": "usage"}]}}`
 	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
-	assert.Equal(t, "o1", uc.removedID)
+	assert.Equal(t, "00000000-0000-4000-8000-0000000000a1", uc.removedID)
 	assert.True(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).Equal(uc.removedAt))
 	assert.Empty(t, uc.offering.id)
 }
@@ -177,8 +190,8 @@ func TestHandleCatalogEvent_UpdateWithoutUnitPriceRemovesTheOffering(t *testing.
 func TestHandleCatalogEvent_DeleteIsOrderedByDeletedAt(t *testing.T) {
 	uc := &fakeUC{}
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
-	require.NoError(t, newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1", "deletedAt": "2026-12-01T10:00:00+01:00"}`)))
-	assert.Equal(t, "o1", uc.removedID)
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "00000000-0000-4000-8000-0000000000a1", "deletedAt": "2026-12-01T10:00:00+01:00"}`)))
+	assert.Equal(t, "00000000-0000-4000-8000-0000000000a1", uc.removedID)
 	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.removedAt), "got %s", uc.removedAt)
 }
 
@@ -187,7 +200,7 @@ func TestHandleCatalogEvent_DeleteIsOrderedByDeletedAt(t *testing.T) {
 func TestHandleCatalogEvent_DeleteWithoutDeletedAtIsDeadLettered(t *testing.T) {
 	uc := &fakeUC{}
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
-	err := newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1"}`))
+	err := newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "00000000-0000-4000-8000-0000000000a1"}`))
 	require.Error(t, err)
 	assert.True(t, rabbitmq.IsPermanent(err))
 	assert.Zero(t, uc.calls)
@@ -230,12 +243,12 @@ func replicaHandler(r *replica) *handler.PricingHandler {
 func deleteEvent(t *testing.T, h *handler.PricingHandler, deletedAt string) {
 	t.Helper()
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
-	require.NoError(t, h.HandleCatalogEvent(ctx, []byte(`{"id":"o1","deletedAt":"`+deletedAt+`"}`)))
+	require.NoError(t, h.HandleCatalogEvent(ctx, []byte(`{"id":"00000000-0000-4000-8000-0000000000a1","deletedAt":"`+deletedAt+`"}`)))
 }
 
 func updateEvent(t *testing.T, h *handler.PricingHandler, lastUpdate string) {
 	t.Helper()
-	p := `{"productOffering":{"id":"o1","lastUpdate":"` + lastUpdate + `","productOfferingPrice":[{"priceType":"one_time","price":{"unit":"EUR","value":5}}]}}`
+	p := `{"productOffering":{"id":"00000000-0000-4000-8000-0000000000a1","lastUpdate":"` + lastUpdate + `","productOfferingPrice":[{"priceType":"one_time","price":{"unit":"EUR","value":5}}]}}`
 	require.NoError(t, h.HandleCatalogEvent(context.Background(), []byte(p)))
 }
 
@@ -281,6 +294,15 @@ func TestHandleCatalogEvent_DeleteWithoutIDIsRejected(t *testing.T) {
 	assert.Zero(t, uc.calls)
 }
 
+func TestHandleCatalogEvent_DeleteWithNonUUIDIDIsDeadLettered(t *testing.T) {
+	uc := &fakeUC{}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+	err := newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1", "deletedAt": "2026-12-01T10:00:00Z"}`))
+	require.ErrorIs(t, err, domain.ErrInvalidID)
+	assert.True(t, rabbitmq.IsPermanent(err))
+	assert.Zero(t, uc.calls)
+}
+
 func TestHandleCatalogEvent_UseCaseErrorIsReturned(t *testing.T) {
 	uc := &fakeUC{err: errors.New("db down")}
 	require.Error(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(offeringEvent)))
@@ -288,42 +310,42 @@ func TestHandleCatalogEvent_UseCaseErrorIsReturned(t *testing.T) {
 
 func TestHandleCustomerEvent_ReadsTheTierCharacteristic(t *testing.T) {
 	uc := &fakeUC{}
-	payload := `{"id": "u1", "name": "Ann", "characteristics": [{"name": "segment", "value": "x"}, {"name": "tier", "value": "VIP"}]}`
+	payload := `{"id": "00000000-0000-4000-8000-0000000000b1", "name": "Ann", "characteristics": [{"name": "segment", "value": "x"}, {"name": "tier", "value": "VIP"}]}`
 	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(payload)))
-	assert.Equal(t, "u1", uc.customerID)
+	assert.Equal(t, "00000000-0000-4000-8000-0000000000b1", uc.customerID)
 	assert.Equal(t, "VIP", uc.tier)
 }
 
 func TestHandleCustomerEvent_OrdersByUpdatedAt(t *testing.T) {
 	uc := &fakeUC{}
-	payload := `{"id": "u1", "updatedAt": "2026-12-01T10:00:00Z"}`
+	payload := `{"id": "00000000-0000-4000-8000-0000000000b1", "updatedAt": "2026-12-01T10:00:00Z"}`
 	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(payload)))
 	assert.True(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).Equal(uc.customerAt))
 
 	before := time.Now()
-	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "u1"}`)))
+	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000b1"}`)))
 	assert.False(t, uc.customerAt.Before(before), "without updatedAt the receipt orders it")
 }
 
 func TestHandleCustomerEvent_DefaultsToStandard(t *testing.T) {
 	uc := &fakeUC{}
-	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "u2"}`)))
+	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000b2"}`)))
 	assert.Equal(t, domain.TierStandard, uc.tier)
 }
 
 func TestHandleCustomerEvent_UseCaseErrorIsReturned(t *testing.T) {
 	uc := &fakeUC{err: errors.New("db down")}
-	require.Error(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "u2"}`)))
+	require.Error(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000b2"}`)))
 }
 
-const campaignEventJSON = `{"id": "k1", "name": "Winter sale", "discountPercent": 15, "offeringIds": ["o1", "o2"],
+const campaignEventJSON = `{"id": "00000000-0000-4000-8000-0000000000c1", "name": "Winter sale", "discountPercent": 15, "offeringIds": ["o1", "o2"],
 	"validFrom": "2026-12-01T00:00:00+01:00", "validTo": "2027-01-01T00:00:00Z", "updatedAt": "2026-11-30T10:00:00Z"}`
 
 func TestHandleCampaignEvent_ReplicatesTheCampaign(t *testing.T) {
 	uc := &fakeUC{}
 	require.NoError(t, newHandler(uc).HandleCampaignEvent(context.Background(), []byte(campaignEventJSON)))
 	c := uc.campaign
-	assert.Equal(t, "k1", c.ID)
+	assert.Equal(t, "00000000-0000-4000-8000-0000000000c1", c.ID)
 	assert.Equal(t, "Winter sale", c.Name)
 	assert.InDelta(t, 15, c.Percent, 1e-9)
 	assert.Equal(t, []string{"o1", "o2"}, c.OfferingIDs)
@@ -335,7 +357,7 @@ func TestHandleCampaignEvent_ReplicatesTheCampaign(t *testing.T) {
 func TestHandleCampaignEvent_OpenWindowAndReceiptOrder(t *testing.T) {
 	uc := &fakeUC{}
 	before := time.Now()
-	require.NoError(t, newHandler(uc).HandleCampaignEvent(context.Background(), []byte(`{"id":"k1","name":"Sale","discountPercent":5}`)))
+	require.NoError(t, newHandler(uc).HandleCampaignEvent(context.Background(), []byte(`{"id":"00000000-0000-4000-8000-0000000000c1","name":"Sale","discountPercent":5}`)))
 	assert.True(t, uc.campaign.ValidFrom.IsZero())
 	assert.True(t, uc.campaign.ValidTo.IsZero())
 	assert.Empty(t, uc.campaign.OfferingIDs)
@@ -345,11 +367,11 @@ func TestHandleCampaignEvent_OpenWindowAndReceiptOrder(t *testing.T) {
 func TestHandleCampaignEvent_DeleteIsOrderedByDeletedAt(t *testing.T) {
 	uc := &fakeUC{}
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.campaign.deleted")
-	require.NoError(t, newHandler(uc).HandleCampaignEvent(ctx, []byte(`{"id": "k1", "deletedAt": "2026-12-01T10:00:00+01:00"}`)))
-	assert.Equal(t, "k1", uc.removedID)
+	require.NoError(t, newHandler(uc).HandleCampaignEvent(ctx, []byte(`{"id": "00000000-0000-4000-8000-0000000000c1", "deletedAt": "2026-12-01T10:00:00+01:00"}`)))
+	assert.Equal(t, "00000000-0000-4000-8000-0000000000c1", uc.removedID)
 	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.removedAt))
 
-	for _, payload := range []string{`{"deletedAt": "2026-12-01T10:00:00Z"}`, `{"id": "k1"}`} {
+	for _, payload := range []string{`{"deletedAt": "2026-12-01T10:00:00Z"}`, `{"id": "00000000-0000-4000-8000-0000000000c1"}`, `{"id": "k1", "deletedAt": "2026-12-01T10:00:00Z"}`} {
 		uc := &fakeUC{}
 		err := newHandler(uc).HandleCampaignEvent(ctx, []byte(payload))
 		require.Error(t, err)

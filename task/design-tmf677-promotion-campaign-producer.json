@@ -1,0 +1,40 @@
+{
+  "title": "Design the TMF677 promotion/campaign producer of evt.campaign.*",
+  "description": "Pricing (gap-023-pricing-campaigns) consumes evt.campaign.created|updated|deleted from tmf.events, but no service publishes them: the payload contract is defined only by services/pricing/docs/ARCHITECTURE.md. Design the promotion service (TMF677) that owns campaigns and produces these events. Moved here from gap-023-pricing-campaigns-followups, whose two items only make sense once a producer is designed.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "docs/design (promotion service TMF677)",
+  "depends_on": [
+    "gap-023-pricing-campaigns"
+  ],
+  "checklist": [
+    {
+      "step": "Design the promotion service (TMF677) and the evt.campaign.created|updated|deleted producer, and file the implementation tasks",
+      "done": false
+    },
+    {
+      "step": "Owner confirmation of the campaign shape: percentage of list price, additive non-compounding after the tier discount, validFrom inclusive / validTo exclusive, no coupons / fixed-amount / targeting; and of the evt.campaign.* payload contract (see services/pricing/docs/ARCHITECTURE.md)",
+      "done": false
+    },
+    {
+      "step": "Document the evt.campaign.* event contract where the other event contracts live (docs/interfaces or the design docs) once the producer exists; today it is only in services/pricing/docs/ARCHITECTURE.md",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "raised_by": "task-worker",
+      "question": "Does the owner confirm the campaign shape (percentage of list price, additive and non-compounding after the tier discount, validFrom inclusive, validTo exclusive, no coupons, fixed-amount discounts or targeting) and the evt.campaign.created|updated|deleted payload that Pricing consumes today?",
+      "context": "Both are defined only by Pricing (services/pricing/docs/ARCHITECTURE.md) and published by nobody. This task can wait for the answer; nothing else is blocked on it."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as its own task from gap-023-pricing-campaigns-followups items 2 and 3.",
+      "rationale": "Both items are conditional on a campaign producer that has no task yet. Raising a blocking question on the follow-ups task would stall its real fixes (topology, UUID validation), so they moved here, where waiting for the owner is harmless."
+    }
+  ]
+}
