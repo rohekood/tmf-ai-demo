@@ -119,5 +119,11 @@
       "rationale": "The change touches no UI page. The published ports are unreachable from this devcontainer (rootless Podman, and port 80 is privileged), so the requests ran from a curl container on the compose network; the stale exited tmf-* containers of earlier runs hold the fixed container_name values, so the run used a generated compose override (.smoke/compose.override.yml, not committed) renaming containers to smoke002-*, and those other containers were left untouched. The price/tier replicas of pricing are not fed in the stack (gap-023-pricing-replica-backfill), so the script announces the offering and the customer on the broker like the e2e does."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-002-order-management-step",
+    "pr_number": 633,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/633",
+    "pushed_at": "2026-12-24T13:59:15Z"
+  }
 }
