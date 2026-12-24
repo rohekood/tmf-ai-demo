@@ -12,5 +12,13 @@
       "step": "Human: verify with a real screen reader (NVDA, JAWS, VoiceOver) that the inline sign-in failure in ErrorState is announced once on insertion, and that the Sign in button then reads the failure as its description (aria-describedby); confirm the role=alert plus aria-describedby combination is not annoying. Record the outcome in the task decisions.",
       "done": false
     }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T04:07:00Z",
+      "raised_by": "pr-decision",
+      "question": "A human must check with NVDA, JAWS and VoiceOver that the inline sign-in failure in ErrorState is announced once on insertion and that the Sign in button reads it as its description. Record the outcome as the answer.",
+      "context": "This task needs a real screen reader and cannot be done by an agent. It stays blocked until the owner answers; then record the answer (answer, answered_at) and a decisions entry."
+    }
   ]
 }
