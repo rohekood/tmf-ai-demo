@@ -74,5 +74,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1, head a2baec53. Both prior blockers fixed. Full tests/e2e suite passes (go test ./... -count=1, 75s, TESTCONTAINERS_HOST_OVERRIDE set); gofmt and go vet clean on tests/e2e. pricingUnitPrice drives the real Pricing service: it publishes the tier and offering events, waits for Pricing's replicas, adds a real cart item and reads Pricing's unit price answer, with no discount maths in the test; Test4/5/7/19 assert qualification returns the base price and the tier price comes from Pricing. No file under .smoke/ is tracked and .gitignore has .smoke/. Merge state: 5 ahead and 0 behind origin/main at review time, merge-tree clean, mergeable MERGEABLE (status UNSTABLE is pending checks). If gap-002 (#633) merges and conflicts in Test1 of e2e_test.go, a rebase is needed. Earlier-pass coverage, checks, spec and smoke results stand (diff since then touches only tests/e2e, .gitignore and task JSON). 3 non-blocking follow-ups remain in gap-023-tier-discounts-to-pricing-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:31:09Z",
+    "verdict": "merge",
+    "notes": "Test-merged origin/main (incl. #633) into the branch without conflicts (aborted afterwards): full tests/e2e passes on merged tree (go vet clean, 76s). Qualification module 100% statements all packages; demo-ui coverage-gate ui 100%. Read the diff: qualification now returns base price/generic for all callers, customer RPC client and tier maths removed, OfferingCard shows tier-in-cart note when signed in. CART_PRICING_SOURCE=inline default regression is tracked in gap-023-tier-discounts-to-pricing-followups and gap-023-pricing-cart-inline-removal. Smoke not rerun: review smoke stands, diff since touches only tests/e2e."
   }
 }
