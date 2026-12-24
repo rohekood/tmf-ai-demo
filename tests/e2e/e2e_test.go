@@ -1902,8 +1902,9 @@ func (s *E2ESuite) Test19_FractionalPrice_VIPDiscountRoundsToCentsInBothServices
 // gross the customer pays equal to net + tax. The cart reads no price of its own: the offering is
 // announced to Pricing alone (the cart's product_prices would not hold it either way).
 func (s *E2ESuite) Test20_CartPricedByPricing_ItemAddedUnpricedThenPriced() {
-	s.restartCart("CART_PRICING_SOURCE=pricing")
+	// Registered first: a restart that fails part-way still restores the inline cart.
 	defer s.restartCart("CART_PRICING_SOURCE=inline")
+	s.restartCart("CART_PRICING_SOURCE=pricing")
 
 	conn, err := amqp.Dial(s.rabbitURL)
 	s.Require().NoError(err)
