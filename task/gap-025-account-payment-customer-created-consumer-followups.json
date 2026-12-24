@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-account-payment-customer-created-consumer review",
   "description": "Non-blocking findings and hand-offs from gap-025-account-payment-customer-created-consumer (PR https://github.com/rohekood/tmf-ai-demo/pull/688). Items for other tasks live here, not in those tasks' checklists (owner rule of 2026-12-24: a task never edits another task's checklist).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/account-payment, tmf-gitops (separate repository)",
   "depends_on": [
@@ -23,6 +23,10 @@
     {
       "step": "For task gap-025-account-payment-saga-payment-step: accounts created from the customer event carry no currency (a payment carries its own unit), so the saga's payment step must pass the currency on each payment and must not read one from the account; check this when that task is worked (OPEN POINTER ONLY: this task does not edit gap-025-account-payment-saga-payment-step; the check happens when that task is worked) (handed over: tracked as an item of gap-025-account-payment-customer-created-consumer-followups-followups, which stays open)",
       "done": true
+    },
+    {
+      "step": "Close the capture-state race this PR introduces (round 3, pr-decision): CapturePayment (services/account-payment/internal/usecase/usecase.go:~137) reads the account state with GetAccount BEFORE u.repo.WithPaymentLock and passes acc.State into capture, so a customer deletion landing between the read and the lock lets one new charge through on a closed account. The lock (pg_advisory_xact_lock per account+key, postgres_repo.go:195) does not serialise against the account update. Read the account state inside the locked transaction after the idempotency lookup (and take SELECT ... FOR SHARE on the account row in that same tx so a concurrent close waits until the charge commits), instead of passing a pre-lock value. Add a test that interleaves a close between the existing-account check and the lock via a seam/hook on the repository stub (no sleeps) and asserts ErrAccountNotActive and no gateway call; mutation-check it by restoring the pre-lock read. Keep 100% coverage.",
+      "done": false
     }
   ],
   "questions": [],
@@ -79,8 +83,16 @@
   "review": {
     "reviewed_at": "2026-12-24T23:52:55Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/695",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Round 2: both blockers fixed. Closed is terminal (Active/Suspended writes guarded AND state <> 'closed'); capture refuses inactive/closed with ErrAccountNotActive -> 422 accountNotActive, checked after the idempotency lookup under the payment lock (replay of a pre-close payment returns the stored result, different body is idempotencyKeyReused, new key refused). Mutation checks: dropping the closed guard fails TestClosedIsTerminalInTheDatabase; dropping the capture state check fails TestCaptureRefusesAnAccountThatIsNotActive and the replay test; moving the check before the idempotency lookup fails the replay test. No other write path (only POST billingAccount creates; no PATCH). Account-payment tests 100% coverage, gofmt/vet/golangci-lint clean. Compose smoke (postgres, rabbitmq, account-payment; events published on customer.events as the outbox does): capture k1 201, delete, new key 422 accountNotActive, k1 replay 200, k1 other body 422 idempotencyKeyReused, late updated Active leaves account closed, new key still 422. One non-blocking follow-up recorded."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/account-payment/internal/usecase/usecase.go",
+        "line": 137,
+        "severity": "blocking",
+        "summary": "Close the capture-state race this PR introduces (round 3, pr-decision): CapturePayment (services/account-payment/internal/usecase/usecase.go:~137) reads the account state with GetAccount BEFORE u.repo.WithPaymentLock and passes acc.State into capture, so a customer deletion landing between the read and the lock lets one new charge through on a closed account. The lock (pg_advisory_xact_lock per account+key, postgres_repo.go:195) does not serialise against the account update. Read the account state inside the locked transaction after the idempotency lookup (and take SELECT ... FOR SHARE on the account row in that same tx so a concurrent close waits until the charge commits), instead of passing a pre-lock value. Add a test that interleaves a close between the existing-account check and the lock via a seam/hook on the repository stub (no sleeps) and asserts ErrAccountNotActive and no gateway call; mutation-check it by restoring the pre-lock read. Keep 100% coverage."
+      }
+    ],
+    "notes": "Round 2: both blockers fixed. Closed is terminal (Active/Suspended writes guarded AND state <> 'closed'); capture refuses inactive/closed with ErrAccountNotActive -> 422 accountNotActive, checked after the idempotency lookup under the payment lock (replay of a pre-close payment returns the stored result, different body is idempotencyKeyReused, new key refused). Mutation checks: dropping the closed guard fails TestClosedIsTerminalInTheDatabase; dropping the capture state check fails TestCaptureRefusesAnAccountThatIsNotActive and the replay test; moving the check before the idempotency lookup fails the replay test. No other write path (only POST billingAccount creates; no PATCH). Account-payment tests 100% coverage, gofmt/vet/golangci-lint clean. Compose smoke (postgres, rabbitmq, account-payment; events published on customer.events as the outbox does): capture k1 201, delete, new key 422 accountNotActive, k1 replay 200, k1 other body 422 idempotencyKeyReused, late updated Active leaves account closed, new key still 422. One non-blocking follow-up recorded. PR-DECISION OVERRIDE (round 3): the reviewer's accept stands for the closed-terminal and replay behaviour, but the capture-state check it accepted reads the account before the payment lock; the race is in code this PR adds and the fix is small, so it is folded into this PR instead of left as a follow-up. That item is removed from the -followups-followups task."
+  },
+  "stage": "needs_work"
 }
