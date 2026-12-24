@@ -17,7 +17,7 @@
       "done": false
     },
     {
-      "step": "Switch services/order-decomposition/internal/adapter/health to pkg/health once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges and delete the local copy and its tests; add the order-decomposition copy to the health-copy list of that task's follow-up.",
+      "step": "Switch services/order-decomposition/internal/adapter/health to pkg/health once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges and delete the local copy and its tests. Note: task gap-020-health-endpoints-probes-followups-followups (PR #680's branch) lists the other health copies; it is not edited here to avoid a modify/delete conflict with #680, so this item is the only place that names the order-decomposition copy (services/order-decomposition/internal/adapter/health). Also replay: decompositions.service_order of orders decomposed before the consumer existed must be republished (see the first item).",
       "done": false
     },
     {

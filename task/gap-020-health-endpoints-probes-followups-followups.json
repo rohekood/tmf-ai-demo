@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "Four copies of internal/adapter/health (catalog, qualification, cart, pocv): once gap-045-testcontainers-cleanup closes, move to a shared pkg/health and delete the copies (customer-management/party-management could adopt it too) Note: edits pkg/, deferred for the same reason; the four copies now have identical unit tests (closed connection, ping timeout) to port into the shared package. Also services/order-decomposition/internal/adapter/health (gap-025-order-decomposition) and any other health copy added since.",
+      "step": "Four copies of internal/adapter/health (catalog, qualification, cart, pocv): once gap-045-testcontainers-cleanup closes, move to a shared pkg/health and delete the copies (customer-management/party-management could adopt it too) Note: edits pkg/, deferred for the same reason; the four copies now have identical unit tests (closed connection, ping timeout) to port into the shared package.",
       "done": false
     },
     {
