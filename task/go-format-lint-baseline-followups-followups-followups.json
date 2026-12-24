@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T18:08:02Z",
@@ -41,5 +41,11 @@
       "decision": "Reverse differences against tmf-gitops (39 objects) are all tracked: the <queue>.dlx/.dlq/binding objects for the 12 queues by tmf-gitops task gap-006-dlq-queue-topology-gitops and tmf-ai-demo gap-006-dlq-operability-and-topology; binding ex.domain.commerce -> q.cart.commands (cmd.cart.price.update) by raise-gitops-pricing-deployment-items. The two q.bff.events bindings (ex.domain.market evt.qual.#, ex.domain.order evt.order.saga.#) were untracked, so a checklist item was added to bff-events-exclusive-queue-gitops.",
       "rationale": "That task already owns the bff queue in gitops and either removes q.bff.events (exclusive mode) or must bind it; rejected: a new task for two bindings."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/go-format-lint-baseline-followups-followups-followups",
+    "pr_number": 664,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/664",
+    "pushed_at": "2026-12-24T18:08:30Z"
+  }
 }
