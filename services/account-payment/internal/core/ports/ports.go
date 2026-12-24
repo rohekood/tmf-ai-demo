@@ -4,6 +4,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"tmf/services/account-payment/internal/core/domain"
 )
@@ -18,6 +19,13 @@ type Repository interface {
 	// ListAccounts returns accounts newest first; a non-empty customerID keeps only that
 	// customer's.
 	ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error)
+	// RenameDerivedAccount renames the customer's account to name when the account's name is
+	// still derived (never chosen by a client) and differs from name; it reports whether it
+	// changed a row. No account, a chosen name or the same name is false, not an error.
+	RenameDerivedAccount(ctx context.Context, customerID, name string, now time.Time) (bool, error)
+	// SetAccountState sets the state of the customer's account and reports whether it changed a
+	// row; no account, or one already in that state, is false, not an error.
+	SetAccountState(ctx context.Context, customerID, state string, now time.Time) (bool, error)
 	// SavePayment stores the payment unless the account already has one for the same
 	// idempotency key. It returns the stored payment (the argument when created, else the earlier
 	// one) and whether this call created it, so two concurrent captures with one key store one
@@ -60,6 +68,18 @@ type UseCase interface {
 	// first). Concurrent calls, and a concurrent POST, create one account. A blank or over-long
 	// customer id is domain.ErrInvalid.
 	EnsureAccount(ctx context.Context, customerID, customerName string) (created bool, err error)
+	// SyncCustomer follows a customer change (evt.customer.updated, evt.customer.stateChange): it
+	// renames the customer's account to "Billing account of <customerName>" when the account's name
+	// is derived (a name a client chose with POST is kept) and the customer has a name, and sets
+	// the account state from customerStatus (Active, Suspended, Closed: domain.AccountStateFor)
+	// when it is not empty. changed reports whether anything was written. A customer without an
+	// account is not an error (nothing to follow), an unknown status or a blank or over-long
+	// customer id is domain.ErrInvalid and nothing is written. Idempotent.
+	SyncCustomer(ctx context.Context, customerID, customerName, customerStatus string) (changed bool, err error)
+	// CloseCustomerAccount closes the account of a deleted customer (evt.customer.deleted) and
+	// reports whether it did; the account and its payments are kept. A customer without an
+	// account, or one already closed, is false, not an error. Idempotent.
+	CloseCustomerAccount(ctx context.Context, customerID string) (closed bool, err error)
 	GetAccount(ctx context.Context, id string) (domain.Account, error)
 	ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error)
 	// CapturePayment captures a payment against a billing account. It is idempotent on

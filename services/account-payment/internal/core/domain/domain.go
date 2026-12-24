@@ -16,9 +16,28 @@ import (
 	"github.com/google/uuid"
 )
 
-// AccountActive is the state of every billing account the service creates (TMF666
-// BillingAccount.state); closing an account is not offered yet.
-const AccountActive = "active"
+// TMF666 BillingAccount.state values the service uses. Every account is created active; the
+// customer's lifecycle moves it: a suspended customer's account is inactive, a closed or deleted
+// customer's account is closed (never removed: payments reference it).
+const (
+	AccountActive   = "active"
+	AccountInactive = "inactive"
+	AccountClosed   = "closed"
+)
+
+// AccountStateFor maps a Customer Management customer status (Active, Suspended, Closed, in any
+// letter case) to the billing account state that follows it. Any other status is domain.ErrInvalid.
+func AccountStateFor(customerStatus string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(customerStatus)) {
+	case "active":
+		return AccountActive, nil
+	case "suspended":
+		return AccountInactive, nil
+	case "closed":
+		return AccountClosed, nil
+	}
+	return "", invalid("unknown customer status %q", customerStatus)
+}
 
 // Payment statuses (TMF676 Payment.status): the gateway captured the money (done) or refused it
 // (declined). A declined payment is still a stored result: the same idempotency key returns it.
@@ -74,32 +93,49 @@ type Account struct {
 	Name        string
 	Description string
 	State       string
+	// NameDerived is true while the name is the one the service made up (from the customer's name,
+	// or after the customer id), false once a client chose it with POST: only a derived name
+	// follows the customer's name.
+	NameDerived bool
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
 
-// NewAccount validates and builds the billing account of customerID. A blank name defaults to one
-// naming the customer.
-func NewAccount(customerID, name, description string, now time.Time) (Account, error) {
+// CleanCustomerID trims a customer id from an event and refuses a blank or over-long one
+// (domain.ErrInvalid): no account can exist for it.
+func CleanCustomerID(customerID string) (string, error) {
 	customerID = strings.TrimSpace(customerID)
-	name = strings.TrimSpace(name)
 	switch {
 	case customerID == "":
-		return Account{}, invalid("the account needs a customer: relatedParty with role customer and an id")
+		return "", invalid("the account needs a customer: relatedParty with role customer and an id")
 	case len(customerID) > maxID:
-		return Account{}, invalid("the customer id is longer than %d characters", maxID)
+		return "", invalid("the customer id is longer than %d characters", maxID)
+	}
+	return customerID, nil
+}
+
+// NewAccount validates and builds the billing account of customerID. A blank name defaults to one
+// naming the customer, and that name is derived (Account.NameDerived).
+func NewAccount(customerID, name, description string, now time.Time) (Account, error) {
+	customerID, err := CleanCustomerID(customerID)
+	if err != nil {
+		return Account{}, err
+	}
+	name = strings.TrimSpace(name)
+	switch {
 	case len(name) > maxName:
 		return Account{}, invalid("the name is longer than %d characters", maxName)
 	case len(description) > maxDescription:
 		return Account{}, invalid("the description is longer than %d characters", maxDescription)
 	}
-	if name == "" {
+	derived := name == ""
+	if derived {
 		name = "Billing account of customer " + customerID
 	}
 	t := stored(now)
 	return Account{
 		ID: uuid.NewString(), CustomerID: customerID, Name: name, Description: description,
-		State: AccountActive, CreatedAt: t, UpdatedAt: t,
+		State: AccountActive, NameDerived: derived, CreatedAt: t, UpdatedAt: t,
 	}, nil
 }
 

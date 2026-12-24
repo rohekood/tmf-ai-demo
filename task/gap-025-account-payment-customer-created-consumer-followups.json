@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-account-payment-customer-created-consumer review",
   "description": "Non-blocking findings and hand-offs from gap-025-account-payment-customer-created-consumer (PR https://github.com/rohekood/tmf-ai-demo/pull/688). Items for other tasks live here, not in those tasks' checklists (owner rule of 2026-12-24: a task never edits another task's checklist).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/account-payment, tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,22 +9,54 @@
   ],
   "checklist": [
     {
-      "step": "For task gap-025-account-payment-chart-followups: once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges, switch services/account-payment/internal/adapter/health (a copy of agreement's, with the broker connection check) to pkg/health and report consumer health with .WithConsumers(sup.ConsumersHealthy), so readiness also covers the q.account.payment consumer being subscribed, not only an open connection; delete the local copy and its tests",
+      "step": "For task gap-025-account-payment-chart-followups: once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges, switch services/account-payment/internal/adapter/health (a copy of agreement's, with the broker connection check) to pkg/health and report consumer health with .WithConsumers(sup.ConsumersHealthy), so readiness also covers the q.account.payment consumer being subscribed, not only an open connection; delete the local copy and its tests (done: services/account-payment now uses pkg/health with .WithConsumers(sup.ConsumersHealthy); the local adapter/health copy and its tests are deleted)",
+      "done": true
+    },
+    {
+      "step": "For task raise-gitops-account-payment-deployment-items: its first item says the service 'needs no RabbitMQ topology and no RABBITMQ_URL', which is now false. The tmf-gitops task must add RABBITMQ_URL to tmf-secrets (the key env.rabbitmq.secretKey of the chart reads), allow broker egress on 5672/5671 when networkPolicy is enabled, and the topology mirroring scripts/rabbitmq/definitions.json: queue q.account.payment (durable, x-dead-letter-exchange q.account.payment.dlx), durable fanout exchange q.account.payment.dlx, durable queue q.account.payment.dlq bound to it, and a binding of exchange customer.events (topic, durable; customer-management's outbox publishes evt.customer.created there, not on tmf.events) to q.account.payment with routing key evt.customer.created; run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift; the chart is deployed with RABBITMQ_PASSIVE_DECLARE=true under env.extra when gitops owns the topology. Apply it when that task is worked (and correct its 'needs no RabbitMQ' wording then) (OPEN, waits for gitops to resume: tmf-gitops is on hold per the owner, 2026-12-24. When that task is worked it must also mirror the three new bindings of customer.events to q.account.payment, routing keys evt.customer.updated, evt.customer.stateChange and evt.customer.deleted, added by this task in scripts/rabbitmq/definitions.json)",
       "done": false
     },
     {
-      "step": "For task raise-gitops-account-payment-deployment-items: its first item says the service 'needs no RabbitMQ topology and no RABBITMQ_URL', which is now false. The tmf-gitops task must add RABBITMQ_URL to tmf-secrets (the key env.rabbitmq.secretKey of the chart reads), allow broker egress on 5672/5671 when networkPolicy is enabled, and the topology mirroring scripts/rabbitmq/definitions.json: queue q.account.payment (durable, x-dead-letter-exchange q.account.payment.dlx), durable fanout exchange q.account.payment.dlx, durable queue q.account.payment.dlq bound to it, and a binding of exchange customer.events (topic, durable; customer-management's outbox publishes evt.customer.created there, not on tmf.events) to q.account.payment with routing key evt.customer.created; run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift; the chart is deployed with RABBITMQ_PASSIVE_DECLARE=true under env.extra when gitops owns the topology. Apply it when that task is worked (and correct its 'needs no RabbitMQ' wording then)",
-      "done": false
+      "step": "evt.customer.updated, evt.customer.stateChange and evt.customer.deleted are not consumed (documented in docs/interfaces/account-payment.json): the account is not renamed, closed or removed with its customer. Decide and implement once an account update/close exists (rename on a name change; close the account, never delete it, when the customer is deleted, since payments reference it), with a binding, test and topology entry for each event consumed (done: updated and stateChange rename a derived account name and move the state; deleted closes the account; bindings, topology tests, docs and an end-to-end test added; no account PATCH/close endpoint was needed)",
+      "done": true
     },
     {
-      "step": "evt.customer.updated, evt.customer.stateChange and evt.customer.deleted are not consumed (documented in docs/interfaces/account-payment.json): the account is not renamed, closed or removed with its customer. Decide and implement once an account update/close exists (rename on a name change; close the account, never delete it, when the customer is deleted, since payments reference it), with a binding, test and topology entry for each event consumed",
-      "done": false
-    },
-    {
-      "step": "For task gap-025-account-payment-saga-payment-step: accounts created from the customer event carry no currency (a payment carries its own unit), so the saga's payment step must pass the currency on each payment and must not read one from the account; check this when that task is worked",
+      "step": "For task gap-025-account-payment-saga-payment-step: accounts created from the customer event carry no currency (a payment carries its own unit), so the saga's payment step must pass the currency on each payment and must not read one from the account; check this when that task is worked (OPEN POINTER ONLY: this task does not edit gap-025-account-payment-saga-payment-step; the check happens when that task is worked)",
       "done": false
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "A derived account name is told from a chosen one with a new column billing_accounts.name_derived (migration 000003): true for names made up by the service (created event, or POST without a name), false for a name given to POST. A customer rename renames only derived accounts.",
+      "rationale": "Rejected: recomputing the name from the old customer name (the event has no old name; breaks after two renames) and renaming every account (overwrites a name somebody chose). Existing rows are backfilled as derived when the name starts with 'Billing account of '."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF666 BillingAccount.state follows the customer: Active -> active, Suspended -> inactive, Closed -> closed; a deleted customer's account is closed and never removed. The state column check is widened to these three values.",
+      "rationale": "Payments reference the account (foreign key) and must stay readable, so deleting is out. 'suspended' is not a TMF666 account state, hence inactive. Active reopens a closed or inactive account. Rejected: refusing payment capture on a non-active account in this task (a behaviour change for the saga that nobody asked for; noted in ARCHITECTURE.md as not done)."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer Management publishes evt.customer.created, evt.customer.updated (full customer entity, also for status changes) and evt.customer.deleted ({id}); it declares evt.customer.stateChange but never publishes it. The service still consumes stateChange (same handler as updated) and binds it.",
+      "rationale": "The task asked for it and the binding costs nothing; the docs say plainly that no event carries that key today. Rejected: leaving it out (a later publisher would silently be ignored) ."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Rename and state change are two conditional single-statement UPDATEs (WHERE name_derived AND name <> new; WHERE state <> new) each writing only its own column; no read-modify-write, no event ordering or versioning.",
+      "rationale": "Makes redeliveries, replicas and a rename racing a state change idempotent without a lock. Out-of-order delivery of old updated events is not handled (events carry no version); documented as not done."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Event bodies with a wrong-typed field, a blank/over-long id or an unknown status are dead-lettered (rabbitmq.Permanent); a customer without an account is acknowledged and ignored.",
+      "rationale": "Matches the created-event handling; ignoring a missing account avoids dead-lettering customers that predate the service."
+    }
+  ],
+  "stage": "implementing"
 }

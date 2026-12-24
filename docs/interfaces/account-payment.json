@@ -1,9 +1,31 @@
 {
   "evt.customer.created": {
-    "description": "Consumed by services/account-payment from q.account.payment (bound to the topic exchange customer.events with this routing key, dead-letter exchange q.account.payment.dlx, DLQ q.account.payment.dlq); published by services/customer-management through its transactional outbox when a customer is created (its relay publishes to exchange customer.events; definitions.json forwards evt.customer.# from it to tmf.events, where party-management and pricing bind the same key). The body is the customer entity as Customer Management stores it; only id and name are read, every other field is ignored. The customer gets its one billing account unless it already has one: the account is named 'Billing account of <name>' (cut to 255 characters; 'Billing account of customer <id>' when the customer has no name), state active, no description, and carries no currency (a payment carries its own unit). The creation is idempotent per customer id (billing_accounts.customer_id is unique, the insert is ON CONFLICT DO NOTHING), so a redelivery, two replicas and the race with POST billingAccount create one account: an account that already exists is not an error and is left as it is, and a POST for a customer whose account the event created is 409 accountExists. A body that is not a JSON object, an id or name that is not a string, or a missing, blank or over-long (255) id is dead-lettered (q.account.payment.dlq) without retries; a database failure is retried (3 retries with backoff, then dead-lettered). evt.customer.updated, evt.customer.stateChange and evt.customer.deleted are not consumed: the account is not renamed, closed or removed with its customer (there is no account update or close yet).",
+    "description": "Consumed by services/account-payment from q.account.payment (bound to the topic exchange customer.events with this routing key, dead-letter exchange q.account.payment.dlx, DLQ q.account.payment.dlq); published by services/customer-management through its transactional outbox when a customer is created (its relay publishes to exchange customer.events; definitions.json forwards evt.customer.# from it to tmf.events, where party-management and pricing bind the same key). The body is the customer entity as Customer Management stores it; only id and name are read, every other field is ignored. The customer gets its one billing account unless it already has one: the account is named 'Billing account of <name>' (cut to 255 characters; 'Billing account of customer <id>' when the customer has no name), state active, no description, and carries no currency (a payment carries its own unit). The creation is idempotent per customer id (billing_accounts.customer_id is unique, the insert is ON CONFLICT DO NOTHING), so a redelivery, two replicas and the race with POST billingAccount create one account: an account that already exists is not an error and is left as it is, and a POST for a customer whose account the event created is 409 accountExists. A body that is not a JSON object, an id or name that is not a string, or a missing, blank or over-long (255) id is dead-lettered (q.account.payment.dlq) without retries; a database failure is retried (3 retries with backoff, then dead-lettered). The account's name is derived (it follows the customer's name, see evt.customer.updated) unless a client chose it with POST.",
     "payload": {
       "id": "string (required: the customer id, at most 255 characters; becomes the account's relatedParty customer id)",
       "name": "string (optional: the customer's display name)"
+    }
+  },
+  "evt.customer.updated": {
+    "description": "Consumed by services/account-payment from q.account.payment (bound to customer.events with this routing key; same dead-letter exchange and DLQ as evt.customer.created); published by services/customer-management through its outbox on every customer update, status changes included. The body is the customer entity; id, name and status are read. The customer's billing account follows it: (1) a name that is non-blank renames the account to 'Billing account of <name>' (cut to 255) only while the account's name is derived, that is made up by the service (from an event, or the 'Billing account of customer <id>' default of a POST without a name); a name a client chose with POST is never overwritten. (2) A non-empty status sets the account state per TMF666 BillingAccount.state: Active -> active, Suspended -> inactive, Closed -> closed (letter case ignored); a closed customer that becomes Active again reopens the account. Each is one conditional UPDATE writing only its own column, so a redelivery, two replicas and a rename racing a state change are idempotent and never undo each other. A customer without an account is acknowledged and ignored (nothing to follow). A body that is not a JSON object, an id, name or status that is not a string, a blank or over-long (255) id or a status other than Active, Suspended or Closed is dead-lettered without retries; a database failure is retried (3 retries with backoff, then dead-lettered). Payments are not affected: capture does not look at the account state yet.",
+    "payload": {
+      "id": "string (required: the customer id)",
+      "name": "string (optional: the customer's display name)",
+      "status": "string (optional: Active | Suspended | Closed)"
+    }
+  },
+  "evt.customer.stateChange": {
+    "description": "Consumed by services/account-payment from q.account.payment (bound to customer.events with this routing key) and handled exactly like evt.customer.updated (same body: the customer entity, status read). services/customer-management declares this key but publishes no such event today (a status change is published as evt.customer.updated), so the binding is for the day it does.",
+    "payload": {
+      "id": "string (required: the customer id)",
+      "name": "string (optional)",
+      "status": "string (optional: Active | Suspended | Closed)"
+    }
+  },
+  "evt.customer.deleted": {
+    "description": "Consumed by services/account-payment from q.account.payment (bound to customer.events with this routing key); published by services/customer-management through its outbox when a customer is deleted, with the body {\"id\": \"<customer id>\"}. The customer's billing account is CLOSED (state closed), never deleted: payments reference it and must stay readable. A customer without an account, or an account already closed, is acknowledged and nothing changes (idempotent). A body that is not a JSON object, an id that is not a string, or a blank or over-long (255) id is dead-lettered without retries; a database failure is retried.",
+    "payload": {
+      "id": "string (required: the customer id)"
     }
   },
   "POST /tmf-api/accountManagement/v4/billingAccount": {
@@ -13,7 +35,7 @@
       "href": "string",
       "name": "string",
       "description": "string (omitted when empty)",
-      "state": "string (active)",
+      "state": "string (active | inactive | closed: follows the customer, see evt.customer.updated and evt.customer.deleted)",
       "relatedParty": "[{id, role: customer, @referredType: Customer}]",
       "lastModified": "date-time",
       "@type": "BillingAccount"

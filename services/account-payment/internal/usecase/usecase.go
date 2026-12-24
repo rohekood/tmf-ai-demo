@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,10 @@ func (u *useCase) CreateAccount(ctx context.Context, customerID, name, descripti
 	if err != nil {
 		return domain.Account{}, err
 	}
+	return u.store(ctx, a)
+}
+
+func (u *useCase) store(ctx context.Context, a domain.Account) (domain.Account, error) {
 	if err := u.repo.CreateAccount(ctx, a); err != nil {
 		return domain.Account{}, err
 	}
@@ -40,11 +45,57 @@ func (u *useCase) CreateAccount(ctx context.Context, customerID, name, descripti
 // loser of a race, a redelivered event and an event after a POST all see domain.ErrAccountExists,
 // which here is the goal reached, not a failure.
 func (u *useCase) EnsureAccount(ctx context.Context, customerID, customerName string) (bool, error) {
-	_, err := u.CreateAccount(ctx, customerID, domain.BillingAccountNameFor(customerName), "")
+	a, err := domain.NewAccount(customerID, domain.BillingAccountNameFor(customerName), "", u.now())
+	if err != nil {
+		return false, err
+	}
+	// Whatever name the event gave, the account's name is the service's: it follows the customer.
+	a.NameDerived = true
+	_, err = u.store(ctx, a)
 	if errors.Is(err, domain.ErrAccountExists) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// SyncCustomer renames (only a derived name) and then sets the state, each as one conditional
+// UPDATE in the repository, so a redelivery, two replicas and a rename racing a state change write
+// only their own column and never undo each other.
+func (u *useCase) SyncCustomer(ctx context.Context, customerID, customerName, customerStatus string) (bool, error) {
+	customerID, err := domain.CleanCustomerID(customerID)
+	if err != nil {
+		return false, err
+	}
+	state := ""
+	if strings.TrimSpace(customerStatus) != "" {
+		if state, err = domain.AccountStateFor(customerStatus); err != nil {
+			return false, err
+		}
+	}
+	changed := false
+	if name := domain.BillingAccountNameFor(customerName); name != "" {
+		renamed, err := u.repo.RenameDerivedAccount(ctx, customerID, name, u.now())
+		if err != nil {
+			return false, err
+		}
+		changed = renamed
+	}
+	if state != "" {
+		moved, err := u.repo.SetAccountState(ctx, customerID, state, u.now())
+		if err != nil {
+			return changed, err
+		}
+		changed = changed || moved
+	}
+	return changed, nil
+}
+
+func (u *useCase) CloseCustomerAccount(ctx context.Context, customerID string) (bool, error) {
+	customerID, err := domain.CleanCustomerID(customerID)
+	if err != nil {
+		return false, err
+	}
+	return u.repo.SetAccountState(ctx, customerID, domain.AccountClosed, u.now())
 }
 
 func (u *useCase) GetAccount(ctx context.Context, id string) (domain.Account, error) {

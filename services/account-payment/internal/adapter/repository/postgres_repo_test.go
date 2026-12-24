@@ -60,6 +60,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+needle, fn)
 	case "query":
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
+	case "update":
+		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -97,6 +99,81 @@ func TestAccountRoundTrip(t *testing.T) {
 
 	_, err = repo.GetAccount(ctx, uuid.NewString())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestRenameDerivedAccountOnlyRenamesADerivedName(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	derived := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, derived))
+	chosen, err := domain.NewAccount("cust-"+uuid.NewString(), "Chosen", "", t0)
+	require.NoError(t, err)
+	require.NoError(t, repo.CreateAccount(ctx, chosen))
+	later := t0.Add(time.Hour)
+
+	renamed, err := repo.RenameDerivedAccount(ctx, derived.CustomerID, "Billing account of Ada", later)
+	require.NoError(t, err)
+	assert.True(t, renamed)
+	got, _ := repo.GetAccount(ctx, derived.ID)
+	assert.Equal(t, "Billing account of Ada", got.Name)
+	assert.True(t, got.NameDerived, "a renamed account keeps following the customer")
+	assert.Equal(t, later, got.UpdatedAt)
+	assert.Equal(t, derived.CreatedAt, got.CreatedAt)
+
+	renamed, err = repo.RenameDerivedAccount(ctx, derived.CustomerID, "Billing account of Ada", later)
+	require.NoError(t, err)
+	assert.False(t, renamed, "the same name is no change")
+
+	renamed, err = repo.RenameDerivedAccount(ctx, chosen.CustomerID, "Billing account of Ada", later)
+	require.NoError(t, err)
+	assert.False(t, renamed, "a name a client chose is never overwritten")
+	got, _ = repo.GetAccount(ctx, chosen.ID)
+	assert.Equal(t, "Chosen", got.Name)
+
+	renamed, err = repo.RenameDerivedAccount(ctx, "nobody-"+uuid.NewString(), "x", later)
+	require.NoError(t, err)
+	assert.False(t, renamed)
+}
+
+func TestSetAccountStateChangesOnlyTheState(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	a := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+	_, _, err := repo.SavePayment(ctx, newPayment(a.ID, "k", 100, t0))
+	require.NoError(t, err)
+
+	for _, state := range []string{domain.AccountInactive, domain.AccountClosed, domain.AccountActive} {
+		changed, err := repo.SetAccountState(context.WithValue(ctx, rabbitmq.ContextKeyUserID, "alice"), a.CustomerID, state, t0.Add(time.Hour))
+		require.NoError(t, err)
+		assert.True(t, changed, state)
+		got, _ := repo.GetAccount(ctx, a.ID)
+		assert.Equal(t, state, got.State)
+		assert.Equal(t, a.Name, got.Name)
+		changed, err = repo.SetAccountState(ctx, a.CustomerID, state, t0.Add(2*time.Hour))
+		require.NoError(t, err)
+		assert.False(t, changed, "already in the state")
+	}
+	_, err = repo.GetPaymentByKey(ctx, a.ID, "k")
+	assert.NoError(t, err, "the payments stay")
+
+	var user string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'billing_accounts' AND action = 'U' AND new_data->>'id' = ? ORDER BY action_tstamp_clk LIMIT 1`, a.ID).Scan(&user).Error)
+	assert.Equal(t, "alice", user, "the update is audited as the acting user")
+
+	changed, err := repo.SetAccountState(ctx, "nobody-"+uuid.NewString(), domain.AccountClosed, t0)
+	require.NoError(t, err)
+	assert.False(t, changed)
+}
+
+func TestTheStateColumnRefusesAnUnknownState(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	a := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+	_, err := repo.SetAccountState(ctx, a.CustomerID, "frozen", t0)
+	assert.Error(t, err)
 }
 
 func TestSecondAccountForACustomerIsRefused(t *testing.T) {
@@ -331,6 +408,18 @@ func TestDatabaseFailuresAreReported(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "query", "billing_accounts")
 		_, err := repository.NewRepository(db).ListAccounts(ctx, "", 0, 10)
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("rename account", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "billing_accounts")
+		_, err := repository.NewRepository(db).RenameDerivedAccount(ctx, "c", "n", t0)
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("set account state", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "billing_accounts")
+		_, err := repository.NewRepository(db).SetAccountState(ctx, "c", domain.AccountClosed, t0)
 		assert.ErrorIs(t, err, errInjected)
 	})
 	t.Run("save payment", func(t *testing.T) {

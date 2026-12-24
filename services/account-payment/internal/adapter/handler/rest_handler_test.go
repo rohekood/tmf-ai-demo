@@ -42,6 +42,12 @@ func (s *stub) CreateAccount(_ context.Context, customerID, name, description st
 
 func (s *stub) EnsureAccount(context.Context, string, string) (bool, error) { return false, s.err }
 
+func (s *stub) SyncCustomer(context.Context, string, string, string) (bool, error) {
+	return false, s.err
+}
+
+func (s *stub) CloseCustomerAccount(context.Context, string) (bool, error) { return false, s.err }
+
 func (s *stub) GetAccount(context.Context, string) (domain.Account, error) { return s.account, s.err }
 
 func (s *stub) ListAccounts(_ context.Context, customerID string, offset, limit int) ([]domain.Account, error) {

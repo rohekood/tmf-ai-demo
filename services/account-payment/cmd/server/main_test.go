@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
-	"tmf/services/account-payment/internal/adapter/health"
 
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -545,4 +545,84 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+// TestRun_FollowsTheCustomerLifecycle drives the real wiring through the customer's events: a
+// derived account name follows evt.customer.updated, a chosen name does not, a status change
+// (updated or stateChange) moves the account between active, inactive and closed, and
+// evt.customer.deleted closes the account, which is kept with its payments. Redelivering a
+// change changes nothing more, and malformed change events are dead-lettered.
+func TestRun_FollowsTheCustomerLifecycle(t *testing.T) {
+	port := boundPort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "lifecycle")})) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + port()
+	const accounts = "/tmf-api/accountManagement/v4/billingAccount"
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	publish := func(key string, body any) {
+		_ = pub.Publish(context.Background(), "customer.events", key, body)
+	}
+	account := func(customer string) map[string]any {
+		resp, err := http.Get(base + accounts + "?relatedParty.id=" + customer)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		if len(out) != 1 {
+			return nil
+		}
+		return out[0]
+	}
+	// eventually republishes the event until the account shows want: the queue is bound
+	// asynchronously, and every event is idempotent.
+	eventually := func(key string, body map[string]any, customer, field, want string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			publish(key, body)
+			a := account(customer)
+			return a != nil && a[field] == want
+		}, 30*time.Second, 300*time.Millisecond, "%s of %s never became %q after %s", field, customer, want, key)
+	}
+
+	derived := "cust-" + uuid.NewString()
+	eventually("evt.customer.created", map[string]any{"id": derived, "name": "Ada Lovelace"}, derived, "name", "Billing account of Ada Lovelace")
+	eventually("evt.customer.updated", map[string]any{"id": derived, "name": "Ada King", "status": "Active"}, derived, "name", "Billing account of Ada King")
+	eventually("evt.customer.updated", map[string]any{"id": derived, "name": "Ada King", "status": "Suspended"}, derived, "state", "inactive")
+	eventually("evt.customer.stateChange", map[string]any{"id": derived, "name": "Ada King", "status": "Active"}, derived, "state", "active")
+
+	// A name a client chose is kept, the state still follows.
+	chosen := "cust-" + uuid.NewString()
+	code, _, _ := call(t, http.MethodPost, base+accounts, `{"name":"Chosen","relatedParty":[{"id":"`+chosen+`","role":"customer"}]}`)
+	require.Equal(t, http.StatusCreated, code)
+	eventually("evt.customer.updated", map[string]any{"id": chosen, "name": "Someone", "status": "Closed"}, chosen, "state", "closed")
+	assert.Equal(t, "Chosen", account(chosen)["name"])
+
+	// Deletion closes the account and keeps it, with its payments.
+	id := account(derived)["id"].(string)
+	code, _, payment := call(t, http.MethodPost, base+"/tmf-api/paymentManagement/v4/payment",
+		`{"amount":{"unit":"EUR","value":10},"account":{"id":"`+id+`"},"paymentMethod":{"id":"pm-1"}}`, "Idempotency-Key", "k-"+derived)
+	require.Equal(t, http.StatusCreated, code)
+	eventually("evt.customer.deleted", map[string]any{"id": derived}, derived, "state", "closed")
+	code, _, kept := call(t, http.MethodGet, base+accounts+"/"+id, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "closed", kept["state"])
+	code, _, _ = call(t, http.MethodGet, base+"/tmf-api/paymentManagement/v4/payment/"+payment["id"].(string), "")
+	assert.Equal(t, http.StatusOK, code, "the payment stays readable")
+
+	// A change for a customer without an account is acknowledged and ignored; a malformed one is
+	// dead-lettered and the event behind it is still processed.
+	publish("evt.customer.updated", map[string]any{"id": "nobody-" + uuid.NewString(), "name": "X", "status": "Closed"})
+	publish("evt.customer.updated", "not a customer")
+	publish("evt.customer.deleted", map[string]any{"id": 42})
+	other := "cust-" + uuid.NewString()
+	eventually("evt.customer.created", map[string]any{"id": other}, other, "state", "active")
+	assertDeadLettered(t, "q.account.payment.dlq")
 }

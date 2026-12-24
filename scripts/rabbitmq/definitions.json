@@ -1441,6 +1441,30 @@
       "arguments": {}
     },
     {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.account.payment",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.updated",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.account.payment",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.stateChange",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.account.payment",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
       "source": "q.account.payment.dlx",
       "vhost": "/",
       "destination": "q.account.payment.dlq",

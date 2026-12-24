@@ -14,6 +14,7 @@ import (
 
 	"tmf/services/account-payment/internal/adapter/gateway"
 	"tmf/services/account-payment/internal/core/domain"
+	"tmf/services/account-payment/internal/core/ports"
 )
 
 var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -74,6 +75,34 @@ func (r *fakeRepo) ListAccounts(_ context.Context, customerID string, offset, li
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CustomerID < out[j].CustomerID })
 	return out, nil
+}
+
+func (r *fakeRepo) RenameDerivedAccount(_ context.Context, customerID, name string, now time.Time) (bool, error) {
+	if err := r.fail["RenameDerivedAccount"]; err != nil {
+		return false, err
+	}
+	for id, a := range r.accounts {
+		if a.CustomerID == customerID && a.NameDerived && a.Name != name {
+			a.Name, a.UpdatedAt = name, now
+			r.accounts[id] = a
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *fakeRepo) SetAccountState(_ context.Context, customerID, state string, now time.Time) (bool, error) {
+	if err := r.fail["SetAccountState"]; err != nil {
+		return false, err
+	}
+	for id, a := range r.accounts {
+		if a.CustomerID == customerID && a.State != state {
+			a.State, a.UpdatedAt = state, now
+			r.accounts[id] = a
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r *fakeRepo) SavePayment(_ context.Context, p domain.Payment) (domain.Payment, bool, error) {
@@ -510,4 +539,116 @@ func TestEnsureAccountFailures(t *testing.T) {
 	repo.fail["CreateAccount"] = errBoom
 	_, err = uc.EnsureAccount(ctx, "cust-1", "Ada")
 	assert.ErrorIs(t, err, errBoom, "a storage failure is returned so the event is retried")
+}
+
+func accountOf(t *testing.T, uc ports.UseCase, customerID string) domain.Account {
+	t.Helper()
+	list, err := uc.ListAccounts(context.Background(), customerID, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	return list[0]
+}
+
+func TestSyncCustomerRenamesADerivedAccountAndFollowsTheStatus(t *testing.T) {
+	_, _, uc := setup()
+	ctx := context.Background()
+	_, err := uc.EnsureAccount(ctx, "cust-1", "Ada Lovelace")
+	require.NoError(t, err)
+
+	changed, err := uc.SyncCustomer(ctx, "cust-1", "Ada King", "Suspended")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	a := accountOf(t, uc, "cust-1")
+	assert.Equal(t, "Billing account of Ada King", a.Name)
+	assert.Equal(t, domain.AccountInactive, a.State)
+
+	// The same event again changes nothing; reactivating reopens the account.
+	changed, err = uc.SyncCustomer(ctx, "cust-1", "Ada King", "Suspended")
+	require.NoError(t, err)
+	assert.False(t, changed, "idempotent")
+	changed, err = uc.SyncCustomer(ctx, "cust-1", "Ada King", "active")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, domain.AccountActive, accountOf(t, uc, "cust-1").State)
+}
+
+func TestSyncCustomerKeepsAChosenName(t *testing.T) {
+	_, _, uc := setup()
+	ctx := context.Background()
+	_, err := uc.CreateAccount(ctx, "cust-1", "Chosen name", "")
+	require.NoError(t, err)
+
+	changed, err := uc.SyncCustomer(ctx, "cust-1", "Ada King", "")
+	require.NoError(t, err)
+	assert.False(t, changed)
+	assert.Equal(t, "Chosen name", accountOf(t, uc, "cust-1").Name)
+
+	// A POST without a name is derived: the customer's name is followed.
+	_, err = uc.CreateAccount(ctx, "cust-2", "", "")
+	require.NoError(t, err)
+	changed, err = uc.SyncCustomer(ctx, "cust-2", "Bob", "")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, "Billing account of Bob", accountOf(t, uc, "cust-2").Name)
+}
+
+func TestSyncCustomerWithoutNameOrStatusOrAccountIsANoOp(t *testing.T) {
+	_, _, uc := setup()
+	ctx := context.Background()
+	_, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
+	require.NoError(t, err)
+
+	changed, err := uc.SyncCustomer(ctx, "cust-1", " ", " ")
+	require.NoError(t, err)
+	assert.False(t, changed)
+	changed, err = uc.SyncCustomer(ctx, "nobody", "Ada", "Closed")
+	require.NoError(t, err)
+	assert.False(t, changed, "a customer without an account has nothing to follow")
+}
+
+func TestSyncCustomerRefusals(t *testing.T) {
+	repo, _, uc := setup()
+	ctx := context.Background()
+	_, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
+	require.NoError(t, err)
+
+	_, err = uc.SyncCustomer(ctx, " ", "Ada", "Active")
+	assert.ErrorIs(t, err, domain.ErrInvalid)
+	_, err = uc.SyncCustomer(ctx, "cust-1", "Ada King", "Pending")
+	assert.ErrorIs(t, err, domain.ErrInvalid)
+	assert.Equal(t, "Billing account of Ada", accountOf(t, uc, "cust-1").Name, "an unknown status writes nothing, not even the rename")
+
+	repo.fail["RenameDerivedAccount"] = errBoom
+	_, err = uc.SyncCustomer(ctx, "cust-1", "Ada King", "Closed")
+	assert.ErrorIs(t, err, errBoom)
+	delete(repo.fail, "RenameDerivedAccount")
+	repo.fail["SetAccountState"] = errBoom
+	_, err = uc.SyncCustomer(ctx, "cust-1", "Ada King", "Closed")
+	assert.ErrorIs(t, err, errBoom)
+}
+
+func TestCloseCustomerAccountClosesAndKeepsTheAccount(t *testing.T) {
+	repo, _, uc := setup()
+	ctx := context.Background()
+	_, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
+	require.NoError(t, err)
+
+	closed, err := uc.CloseCustomerAccount(ctx, "cust-1")
+	require.NoError(t, err)
+	assert.True(t, closed)
+	assert.Equal(t, domain.AccountClosed, accountOf(t, uc, "cust-1").State)
+	assert.Len(t, repo.accounts, 1, "the account is never deleted: payments reference it")
+
+	closed, err = uc.CloseCustomerAccount(ctx, "cust-1")
+	require.NoError(t, err)
+	assert.False(t, closed, "idempotent")
+	closed, err = uc.CloseCustomerAccount(ctx, "nobody")
+	require.NoError(t, err)
+	assert.False(t, closed)
+
+	_, err = uc.CloseCustomerAccount(ctx, "")
+	assert.ErrorIs(t, err, domain.ErrInvalid)
+	repo.fail["SetAccountState"] = errBoom
+	_, err = uc.CloseCustomerAccount(ctx, "cust-1")
+	assert.ErrorIs(t, err, errBoom)
 }
