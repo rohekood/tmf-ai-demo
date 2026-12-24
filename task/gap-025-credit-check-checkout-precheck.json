@@ -24,6 +24,10 @@
     {
       "step": "Compose smoke: checkout with an approved, a referred and a declined customer; responses and logs saved and inspected",
       "done": false
+    },
+    {
+      "step": "Pass orderId/cartId correlation context to Credit Check so its decision log line satisfies docs/ANALYSIS_BROADBAND.md s.6.1",
+      "done": false
     }
   ],
   "decisions": [

@@ -54,6 +54,9 @@ Score = 550 (base) + adjustments:
 | Arrears of 100 or more | -150 | `ARREARS` |
 | Monthly amount above 250 | -60 | `HIGH_MONTHLY_COMMITMENT` |
 
+* Every weight is a multiple of 30 and the base is 550, so scores move in steps of 30: a score of
+  549 or 399 is unreachable. The thresholds are only ever met exactly (550 approved, 400 referred)
+  or missed by a whole step (490 referred, 370 declined); the tests pin both boundaries.
 * **Approved** at a score of 550 or more, **referred** from 400 to 549, **declined** below 400.
 * **Hard decline**: arrears of 500 or more are declined whatever the score
   (`ARREARS_LIMIT_EXCEEDED`).
