@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Starvation fixed: PENDING_ORDER_TTL (default 168h, validated positive) drops rows past created_at+TTL with an error log; ListPendingOrders orders by updated_at,order_id and the upsert assigns updated_at (real-Postgres test shows the refreshed row moves back); ErrOrderRejected makes 4xx except 404/408/429 permanent, so the reconciler deletes the row and the consumer dead-letters without recording a pending row. One sweep per tick, so no spin. Main (726408c6) test-merges cleanly; product-inventory build, vet and tests pass at 100% coverage."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:47:32Z",
+    "verdict": "merge",
+    "notes": "Round 2. Earlier pending_orders starvation finding resolved: PENDING_ORDER_TTL (default 168h, validated) drops rows past created_at+TTL; ListPendingOrders orders by updated_at,order_id and the upsert refreshes updated_at; ErrOrderRejected makes 4xx except 404/408/429 permanent. Skimmed the rework diff. Re-ran product-inventory build, vet, tests with coverage (100% every package, real Postgres testcontainers) and golangci-lint (0 issues). Main 726408c6 is 2 commits ahead but test-merges cleanly."
   }
 }
