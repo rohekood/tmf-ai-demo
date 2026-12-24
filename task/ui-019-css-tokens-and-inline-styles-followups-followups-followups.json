@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-019-css-tokens-and-inline-styles-followups-followups review",
+  "description": "Non-blocking finding from the review of PR 610 (https://github.com/rohekood/tmf-ai-demo/pull/610), parent task ui-019-css-tokens-and-inline-styles-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/scripts/check-hardcoded-colours.mjs",
+  "depends_on": [
+    "ui-019-css-tokens-and-inline-styles-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Make scripts/check-hardcoded-colours.mjs flag a named colour in a custom-property value outside index.css (e.g. `--x: red` in a component .css is not caught today because COLOUR_DECL only matches colour-bearing property names), or document that it is allowed; add a unit test",
+      "done": false
+    }
+  ]
+}
