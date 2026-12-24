@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T16:51:00Z",
@@ -41,5 +41,11 @@
       "decision": "Removed RABBITMQ_AUTO_DECLARE=true from mock-gis and mock-inventory in docker-compose.yml.",
       "rationale": "grep shows no mock reads it (mocks only read RABBITMQ_URL via run(getEnv); pkg/rabbitmq reads only PREFETCH and RABBITMQ_PASSIVE_DECLARE); the charts set only RABBITMQ_URL, so compose and chart env now agree. docker compose config -q passes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-provider-charts-followups",
+    "pr_number": 655,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/655",
+    "pushed_at": "2026-12-24T16:53:00Z"
+  }
 }
