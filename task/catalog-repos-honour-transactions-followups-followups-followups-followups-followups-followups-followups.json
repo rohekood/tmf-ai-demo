@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:02:55Z",
@@ -21,5 +21,11 @@
       "decision": "Derive the margin from the live connection's negotiated heartbeat (require heartbeat > 6s bound + 2s) instead of a shared constant with the proxy or a separate connection-death-time test.",
       "rationale": "Connection death cannot precede one heartbeat interval, so asserting the heartbeat leaves the margin is deterministic and fast. Rejected: a dedicated test measuring death time (~15s extra runtime, itself timing-dependent) and a constant shared with the proxy (the proxy does not know the heartbeat; the client negotiates it)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 634,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/634",
+    "pushed_at": "2026-12-24T14:03:03Z"
+  }
 }
