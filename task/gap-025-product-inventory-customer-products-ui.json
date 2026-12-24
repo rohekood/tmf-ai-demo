@@ -42,5 +42,11 @@
       "rationale": "The referenced compose override from the read-api task was not present on disk, a full compose stack (BFF, customer, party, product inventory, credit-check) with seeded products was disproportionate for a UI-only change, and the BFF response shape is covered by the BFF's own tests."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-customer-products-ui",
+    "pr_number": 667,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/667",
+    "pushed_at": "2026-12-24T18:27:32Z"
+  }
 }
