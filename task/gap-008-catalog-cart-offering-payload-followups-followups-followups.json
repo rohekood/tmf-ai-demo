@@ -9,8 +9,16 @@
   ],
   "checklist": [
     {
-      "step": "Product owner decision needed: how is a one-time fee (e.g. install fee) next to a recurring price handled? Currently documented as out of scope and dropped (services/pricing/docs/ARCHITECTURE.md section 2, docs/design/03_cart_pricing_flow.md). Open questions: charged with the first period or as a separate payment; discount/VAT on the fee. Record the decision; if the fee is to be charged, add a task to model it across pricing, cart, order and payment",
+      "step": "After the owner answers: record the answer and a decisions entry; if the one-time fee is to be charged, add tasks to model it across pricing, cart, order and payment and update services/pricing/docs/ARCHITECTURE.md section 2 and docs/design/03_cart_pricing_flow.md",
       "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T14:57:51Z",
+      "raised_by": "pr-decision",
+      "question": "How should a one-time fee (e.g. an install fee) next to a recurring price be handled? Today it is documented as out of scope and dropped: the unit price is the first recurring price only. Is it charged with the first period or as a separate payment, and do discounts and VAT apply to the fee? Or stay out of scope?",
+      "context": "Documented in services/pricing/docs/ARCHITECTURE.md section 2 and docs/design/03_cart_pricing_flow.md (PR #640). cmd.cart.price.update, the cart, the saga order items and the payment each carry a single amount per item, so charging the fee changes the whole flow; this needs a product decision before any implementation."
     }
   ]
 }

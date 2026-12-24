@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Claims verified against unitPriceTypes (pricing and cart handlers) and TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies. Owner decision on one-time fees tracked in gap-008-catalog-cart-offering-payload-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:57:51Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read the full diff. Verified unitPriceTypes in pricing and cart handlers (first recurring, else first one_time) and re-ran TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies and FallsBackToTheOneTimePrice (pass). Verified single amount per item: cart item unitPrice, pocv OrderItemDTO.Price, payment amount from cart totalPriceAmount; order-management has no price/amount code. Converted the follow-up's owner decision from an open checklist item into an unanswered questions entry so the task is blocked. Branch is 0 behind main."
   }
 }
