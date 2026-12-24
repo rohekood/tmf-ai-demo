@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from go-format-lint-baseline-followups-followups review",
+  "description": "Non-blocking findings from the review of go-format-lint-baseline-followups-followups (PR #663, https://github.com/rohekood/tmf-ai-demo/pull/663).",
+  "status": "open",
+  "milestone": "M0",
+  "area": "scripts/, .claude/",
+  "depends_on": [
+    "go-format-lint-baseline-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Wire scripts/check-rabbitmq-gitops-sync.sh (and its .test.sh) into the harness checks or a CI job; .claude/ and .github/workflows/ are humanMergePaths so this needs a human-merged PR. The script needs a tmf-gitops checkout, so decide how CI obtains it (or run it as a local/scheduled check only)",
+      "done": false
+    },
+    {
+      "step": "check-rabbitmq-gitops-sync.sh is one-directional (every gitops object must be in definitions.json); it does not report definitions.json objects that gitops should already have for deployed services (for example <queue>.dlx exchanges and <queue>.dlq queues, which gitops lacks for 12 queues); add a mode or second pass for services gitops deploys",
+      "done": false
+    }
+  ]
+}

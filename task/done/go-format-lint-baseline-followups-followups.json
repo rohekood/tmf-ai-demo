@@ -1,0 +1,104 @@
+{
+  "title": "Follow-ups from go-format-lint-baseline-followups review",
+  "description": "Non-blocking findings from the review of go-format-lint-baseline-followups (PR #213, https://github.com/rohekood/tmf-ai-demo/pull/213).",
+  "status": "closed",
+  "milestone": "M0",
+  "area": "pkg/, services/, tests/e2e",
+  "depends_on": [
+    "go-format-lint-baseline-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Keep scripts/rabbitmq/definitions.json in sync with tmf-gitops clusters/dev/release/rabbitmq: it is hand-copied (vhost / instead of tmf) with no generator script or CI drift check; add a script or check that regenerates/compares it (and note guest/guest dev-only in a README beside it)",
+      "done": true
+    },
+    {
+      "step": "party-management: auto-declare mode (RABBITMQ_AUTO_DECLARE=true) declares party queues with different arguments than the gitops topology (PRECONDITION_FAILED), and the other services in docker-compose.yml still run auto-declare=true on top of the pre-provisioned topology; align the services' declare args with gitops (or set auto-declare false everywhere in compose) so dev matches production",
+      "done": true
+    },
+    {
+      "step": "Services do not reconnect to RabbitMQ after a broker restart: after docker restart tmf-rabbitmq (healthy again) every queue had 0 consumers and the services stayed up but idle; add reconnect handling in pkg/rabbitmq consumers or fail fast so the restart policy recovers them",
+      "done": true
+    },
+    {
+      "step": "tests/e2e Test3 seeds a hand-made offering event {id, price:{amount,currency}} while product-catalog-management publishes ProductOffering with productOfferingPrice[] (no top-level price) to catalog_events and shopping-cart's HandleCatalogEvent reads price.amount (CURRENT_STATE F4): add a contract test feeding a real catalog event into the cart handler, and fix the shape mismatch",
+      "done": true
+    },
+    {
+      "step": "docs/ARCHITECTURE.md 2.2: customer-management internal/domain still imports gorm.io/gorm (domain must stay infrastructure-free); the amqp import is gone with this PR",
+      "done": true
+    },
+    {
+      "step": "customer-management transport/rabbitmq/handlers.go still has 7 handlers below 100% (covered by coverage-100-customer-management); verify that task covers them",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:34:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Test3_UnhappyPath_PaymentDeclined passes on current main plus gap-004 (run twice, 47-63 s for the suite): the 'Timeout waiting for compensation' failure no longer reproduces. Test3 already seeds the real ProductOffering shape (productOfferingPrice[]), so the seeding half of checklist item 4 is stale; its contract-test half (feed a real catalog event into the shopping-cart handler) is still open and was left untouched.",
+      "rationale": "Found while completing gap-004-saga-compensation-completes (which also made Test3 assert that the saga ends FAILED). Not fixed here: a cart-handler contract test is out of gap-004's scope. The checklist item stays open so that test is still written."
+    },
+    {
+      "timestamp": "2026-12-24T18:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (definitions.json sync): added scripts/check-rabbitmq-gitops-sync.sh (+ .test.sh fixture tests) that compares every gitops Queue/Exchange/Binding with scripts/rabbitmq/definitions.json (vhost ignored), and scripts/rabbitmq/README.md noting the guest/guest user is dev-only and how to run the check. Run against current tmf-gitops it reports 13 real differences (queues lacking the x-dead-letter-exchange argument that definitions.json carries, plus binding tmf.customer -> customer.commands cmd.customer.patch): gitops is behind, and is another repository, so it is only reported here. The 12 queue differences (x-dead-letter-exchange missing in gitops: q.bff.events, customer_rpc_queue, q.pocv.saga, q.pocv.rpc, catalog_commands, catalog_queries, catalog_rpc_queue, q.qual.command, q.qual.rpc, q.cart.commands, q.cart.catalog.sync, q.cart.rpc.v2) are tracked by gap-006-dlq-operability-and-topology in this repository (checklist item added naming the 12 queues) and by tmf-gitops task gap-006-dlq-queue-topology-gitops. The stale binding cmd.customer.patch is tracked by raise-gitops-customer-patch-binding-removal. The script also now fails with a clear message when PyYAML is missing (documented in scripts/rabbitmq/README.md), and the fixture test covers a quoted multi-document file and a gitops queue missing from definitions.json.",
+      "rationale": "Chose a local script taking the gitops checkout path over a CI job: tmf-gitops is a separate repository (CI here cannot read it), and committing a copy of its manifests would just be a second hand-copied file. Rejected generating definitions.json from gitops: it holds 50 queues vs 18 in gitops (services not deployed yet) and uses vhost /."
+    },
+    {
+      "timestamp": "2026-12-24T18:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (RABBITMQ_AUTO_DECLARE) is already resolved on main: party-management's listener declares the command and event queues with x-dead-letter-exchange=tmf.dlx when auto-declared (services/party-management/internal/transport/rabbitmq/listener.go:123-127,153-154), matching definitions.json party.commands/party.events and the gitops queues; docker-compose.yml:191 runs party-management with RABBITMQ_AUTO_DECLARE=false on the pre-provisioned topology. The other services' auto-declare=true is kept: their declare args are pinned to definitions.json by the per-service topology tests (rabbitmq/topologytest, pkg/rabbitmq/definitions_guard_test.go).",
+      "rationale": "Verified by reading current main; no code change needed. Setting auto-declare false everywhere was rejected as out of scope for a compose-only convenience that the topology tests already make safe."
+    },
+    {
+      "timestamp": "2026-12-24T18:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (reconnect after broker restart) is resolved on main by the supervise-consumers-* tasks and gap-006: pkg/rabbitmq/supervise.go (Supervise with backoff) is used by credit-check, customer-management, order-management, pocv, pricing, product-catalog-management, product-inventory, qualification, quote and shopping-cart cmd/server/main.go; party-management has its own superviseListener (services/party-management/cmd/server/main.go:158-190, reconnect wait loop); the BFF watches its dedicated connection's NotifyClose (services/demo-ui/bff/cmd/server/main.go:270, eventLost) and exits so the restart policy recovers it; service-catalog only publishes (no consumers).",
+      "rationale": "Checked every service's cmd/server for Supervise or an equivalent; no service is left with an unsupervised consumer."
+    },
+    {
+      "timestamp": "2026-12-24T18:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (Test3 shape vs cart HandleCatalogEvent): the shape mismatch is fixed by gap-008-catalog-cart-offering-payload (services/shopping-cart/internal/adapter/handler/rabbitmq_handler.go:171-195 reads productOffering.productOfferingPrice[] by priceType; handler test rabbitmq_handler_test.go:343 uses that shape) and Test3 seeds the real shape (earlier decision). The remaining contract-test half (feed a real catalog event into the cart handler) is exactly the catalog->cart contract of the open task gap-043-cross-service-contract-tests (its checklist: contract tests for the catalog offering event, catalog->cart).",
+      "rationale": "Moved to gap-043-cross-service-contract-tests rather than duplicating it here; it needs the shared-struct vs JSON-schema decision that task owns."
+    },
+    {
+      "timestamp": "2026-12-24T18:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (customer-management internal/domain gorm import) is resolved: no non-test file in services/customer-management/internal/domain imports gorm; purity_test.go:17 now forbids gorm.io/, amqp, gin, tmf/pkg/rabbitmq and database/sql, and persistence_tags_test.go:33 forbids gorm/db/sql struct tags.",
+      "rationale": "Verified with grep on current main."
+    },
+    {
+      "timestamp": "2026-12-24T18:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 6 (customer-management transport/rabbitmq handlers.go coverage) is resolved: coverage-100-customer-management and its five follow-up tasks are closed in task/done/ and the coverage gate is 100% repo-wide.",
+      "rationale": "Closed tasks cover it; the repo-wide gate would fail otherwise."
+    },
+    {
+      "timestamp": "2026-12-24T18:02:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: folded the PyYAML requirement (README + explicit error, exit 2) and the two extra fixture cases into this PR, and trimmed the follow-up task to CI/harness wiring and the reverse-direction comparison.",
+      "rationale": "Orchestrator preference: fix small things in the same PR rather than add a follow-up level."
+    }
+  ],
+  "git": {
+    "branch": "task/go-format-lint-baseline-followups-followups",
+    "pr_number": 663,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/663",
+    "pushed_at": "2026-12-24T18:05:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T18:03:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/663",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round-1 findings fixed: raise-gitops-customer-patch-binding-removal task added; 12 DLX queue differences linked to gap-006-dlq-operability-and-topology (new checklist item, names match script output) and tmf-gitops gap-006-dlq-queue-topology-gitops (exists). PyYAML exit 2 handled, fixture test passes (7 cases), shellcheck clean, script vs tmf-gitops gives the expected 13 differences. No visible surface. Non-blocking follow-ups tracked in go-format-lint-baseline-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T18:04:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran fixture test (7 cases ok), shellcheck v0.10.0 clean, script vs tmf-gitops (13 differences, rc 1, as claimed), PyYAML-missing path via python3 shim blocking yaml import (exit 2 with message), board validator clean (482 files). Read full diff of scripts/README/task files. Spot-checked items 2 (party listener.go DLX args, compose:191 auto-declare false) and 5 (purity_test.go:17 forbids gorm.io/) on main; supervise.go exists. New tasks and gap-006/gap-043 entries present. Branch is 1 commit behind main and carries the pre-squash #662 commit, but diff vs origin/main is only the 9 scope files and merge-tree is clean. No Go code change."
+  }
+}

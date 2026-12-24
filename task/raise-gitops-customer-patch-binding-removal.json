@@ -1,0 +1,29 @@
+{
+  "title": "Raise the stale customer.patch binding removal on the tmf-gitops board",
+  "description": "gap-031-dead-code-cleanup-general removed the cmd.customer.patch binding (tmf.customer -> customer.commands) from this repository's topology (scripts/rabbitmq/definitions.json and the services), but tmf-gitops clusters/dev/release/rabbitmq/customer-management/bindings.yaml still has the Binding customer-commands-patch. scripts/check-rabbitmq-gitops-sync.sh reports it as a gitops object missing from definitions.json. Removing it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting the item onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M0",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-031-dead-code-cleanup-general",
+    "go-format-lint-baseline-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task to delete the Binding customer-commands-patch (source tmf.customer, destination customer.commands, routing key cmd.customer.patch) from clusters/dev/release/rabbitmq/customer-management/bindings.yaml",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here, confirm scripts/check-rabbitmq-gitops-sync.sh no longer reports the cmd.customer.patch binding, and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:02:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Tracked as its own raise-gitops task.",
+      "rationale": "Same pattern as the other raise-gitops-* tasks: this board must not edit tmf-gitops, and review of go-format-lint-baseline-followups-followups found this drift untracked."
+    }
+  ]
+}
