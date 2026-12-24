@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Fixture test passes (14 cases), shellcheck clean. Against tmf-gitops: 13 forward + 39 reverse lines reproduced; 39 = 12 dlx + 12 dlq + 12 dlq bindings + cart cmd.cart.price.update + 2 bff bindings. Each class traced to a task (gap-006-dlq-operability-and-topology / tmf-gitops gap-006-dlq-queue-topology-gitops, raise-gitops-pricing-deployment-items, raise-gitops-customer-patch-binding-removal, bff-events-exclusive-queue-gitops). The q.bff.events finding is correct: shared mode is the default and the gitops queue lacks the order-saga and qualification bindings, so it is a real gap until exclusive mode removes the queue; the new checklist item covers both outcomes. New task and question well-formed. Known limit (documented in decisions): a deployed service's definitions.json queue with no gitops queue is not reported. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T18:09:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran fixture test (14 cases ok), shellcheck clean, script against tmf-gitops (13 forward + 39 reverse), board validator clean, branch up to date with origin/main. Read full diff of reverse pass (gitops-folder attribution, DLX derivation, binding comparison). Ad-hoc fixture: headers-exchange bindings with differing arguments collapse to one key (pre-existing key ignores arguments) and a queue in two service folders is attributed to the last folder alphabetically; both sensible, non-blocking edge limits."
   }
 }
