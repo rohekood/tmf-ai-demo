@@ -11,18 +11,6 @@
     {
       "step": "Decide whether a user-visible signal is needed when shopping-cart AddItem fails (ErrPriceNotSynced after retries, expired qualification session): the BFF answers 202 and the item silently never appears, and no evt.cart.* failure event exists (only session.updated and session.priced). Options: a cart item-add-failed event relayed by the BFF and shown in the UI, or accept and document",
       "done": false
-    },
-    {
-      "step": "tests/e2e/e2e_test.go: awaitCartPrice was inserted between sagaForCart and its doc comment, so the sagaForCart comment now sits above awaitCartPrice; move awaitCartPrice (or the comment) so each doc comment precedes its function",
-      "done": false
-    },
-    {
-      "step": "services/pocv/internal/contract/contract.go: the Validate doc comment lines were extended to very long single lines; rewrap them",
-      "done": false
-    },
-    {
-      "step": "Document in shopping-cart ARCHITECTURE.md that a retried ErrPriceNotSynced holds the cart command queue for about 3.5s per message (serial consumer, 3 retries at 0.5s doubling), or give that command a shorter or dedicated policy if unpriced adds become common",
-      "done": false
     }
   ]
 }

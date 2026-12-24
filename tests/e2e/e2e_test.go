@@ -492,8 +492,6 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	s.True(seen["IN_PROGRESS"], "the saga's start must be published too")
 }
 
-// sagaForCart returns the status and order id of the newest saga of a cart in the pocv database
-// ("" for each if there is none; the order id is "" until the saga completed).
 // awaitCartPrice waits, bounded, until the cart service has synced the offering's price row (it
 // does so from evt.catalog.offering.created). A cart item added before that has no price to use
 // and the add is retried or dead-lettered, so a test that adds right after announcing an offering
@@ -508,6 +506,8 @@ func (s *E2ESuite) awaitCartPrice(offeringID string) {
 	}, 30*time.Second, 100*time.Millisecond, "the cart never synced a price row for offering %s", offeringID)
 }
 
+// sagaForCart returns the status and order id of the newest saga of a cart in the pocv database
+// ("" for each if there is none; the order id is "" until the saga completed).
 func (s *E2ESuite) sagaForCart(cartID string) (status, orderID string) {
 	u, err := url.Parse(s.dbURL)
 	s.Require().NoError(err)

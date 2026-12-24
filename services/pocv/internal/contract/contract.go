@@ -45,10 +45,12 @@ func section4(raw []byte, file, topic, section string) (any, error) {
 	return spec, nil
 }
 
-// Validate checks payload (the JSON a producer emitted) against spec (a contract section): the key
-// sets must be equal at every level (a contract key written "name?" may be absent) and each leaf must have the documented JSON type. A leaf type
-// is the first word of the contract string: uuid and string are JSON strings, decimal and integer
-// are numbers, array is any JSON array, object is any JSON object (or null: an empty map); a contract number (an example value) is a number.
+// Validate checks payload (the JSON a producer emitted) against spec (a contract section): the
+// key sets must be equal at every level (a contract key written "name?" may be absent) and each
+// leaf must have the documented JSON type. A leaf type is the first word of the contract string:
+// uuid and string are JSON strings, decimal and integer are numbers, array is any JSON array,
+// object is any JSON object (or null: an empty map); a contract number (an example value) is a
+// number.
 func Validate(spec any, payload []byte) error {
 	var got any
 	if err := json.Unmarshal(payload, &got); err != nil {
