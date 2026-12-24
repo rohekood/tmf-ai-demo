@@ -1,0 +1,369 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/account-payment/internal/core/domain"
+)
+
+var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+var errBoom = errors.New("boom")
+
+// fakeRepo is an in-memory ports.Repository whose failures can be injected per method.
+type fakeRepo struct {
+	mu       sync.Mutex
+	accounts map[string]domain.Account
+	payments map[string]domain.Payment
+	fail     map[string]error
+	// raceWith, when set, is stored under the same key just before SavePayment, simulating a
+	// concurrent capture that won.
+	raceWith *domain.Payment
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{accounts: map[string]domain.Account{}, payments: map[string]domain.Payment{}, fail: map[string]error{}}
+}
+
+func (r *fakeRepo) CreateAccount(_ context.Context, a domain.Account) error {
+	if err := r.fail["CreateAccount"]; err != nil {
+		return err
+	}
+	for _, e := range r.accounts {
+		if e.CustomerID == a.CustomerID {
+			return domain.ErrAccountExists
+		}
+	}
+	r.accounts[a.ID] = a
+	return nil
+}
+
+func (r *fakeRepo) GetAccount(_ context.Context, id string) (domain.Account, error) {
+	if err := r.fail["GetAccount"]; err != nil {
+		return domain.Account{}, err
+	}
+	a, ok := r.accounts[id]
+	if !ok {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	return a, nil
+}
+
+func (r *fakeRepo) ListAccounts(_ context.Context, customerID string, offset, limit int) ([]domain.Account, error) {
+	if err := r.fail["ListAccounts"]; err != nil {
+		return nil, err
+	}
+	var out []domain.Account
+	for _, a := range r.accounts {
+		if customerID == "" || a.CustomerID == customerID {
+			out = append(out, a)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CustomerID < out[j].CustomerID })
+	return out, nil
+}
+
+func (r *fakeRepo) SavePayment(_ context.Context, p domain.Payment) (domain.Payment, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.fail["SavePayment"]; err != nil {
+		return domain.Payment{}, false, err
+	}
+	if r.raceWith != nil {
+		r.payments[r.raceWith.ID] = *r.raceWith
+	}
+	for _, e := range r.payments {
+		if e.AccountID == p.AccountID && e.IdempotencyKey == p.IdempotencyKey {
+			return e, false, nil
+		}
+	}
+	r.payments[p.ID] = p
+	return p, true, nil
+}
+
+func (r *fakeRepo) GetPayment(_ context.Context, id string) (domain.Payment, error) {
+	if err := r.fail["GetPayment"]; err != nil {
+		return domain.Payment{}, err
+	}
+	p, ok := r.payments[id]
+	if !ok {
+		return domain.Payment{}, domain.ErrNotFound
+	}
+	return p, nil
+}
+
+func (r *fakeRepo) GetPaymentByKey(_ context.Context, accountID, key string) (domain.Payment, error) {
+	if err := r.fail["GetPaymentByKey"]; err != nil {
+		return domain.Payment{}, err
+	}
+	for _, p := range r.payments {
+		if p.AccountID == accountID && p.IdempotencyKey == key {
+			return p, nil
+		}
+	}
+	return domain.Payment{}, domain.ErrNotFound
+}
+
+func (r *fakeRepo) ListPayments(_ context.Context, _ string, _, _ int) ([]domain.Payment, error) {
+	if err := r.fail["ListPayments"]; err != nil {
+		return nil, err
+	}
+	return []domain.Payment{{ID: "p"}}, nil
+}
+
+// fakeGateway counts its calls and answers with a scripted result.
+type fakeGateway struct {
+	calls  int
+	result domain.GatewayResult
+	err    error
+}
+
+func (g *fakeGateway) Capture(context.Context, domain.CaptureRequest) (domain.GatewayResult, error) {
+	g.calls++
+	return g.result, g.err
+}
+
+func setup() (*fakeRepo, *fakeGateway, *useCase) {
+	repo := newFakeRepo()
+	gw := &fakeGateway{result: domain.GatewayResult{Approved: true, Reference: "ref-1"}}
+	uc := New(repo, gw).(*useCase)
+	uc.now = func() time.Time { return t0 }
+	return repo, gw, uc
+}
+
+func request(accountID string) domain.CaptureRequest {
+	return domain.CaptureRequest{
+		AccountID: accountID, IdempotencyKey: "key-1", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 1250,
+	}
+}
+
+func TestCreateAndReadAccount(t *testing.T) {
+	_, _, uc := setup()
+	ctx := context.Background()
+	a, err := uc.CreateAccount(ctx, "cust-1", "", "")
+	require.NoError(t, err)
+	assert.Equal(t, t0, a.CreatedAt)
+
+	got, err := uc.GetAccount(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, a, got)
+
+	list, err := uc.ListAccounts(ctx, "cust-1", 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Account{a}, list)
+}
+
+func TestCreateAccountFailures(t *testing.T) {
+	repo, _, uc := setup()
+	ctx := context.Background()
+	_, err := uc.CreateAccount(ctx, " ", "", "")
+	assert.ErrorIs(t, err, domain.ErrInvalid)
+
+	_, err = uc.CreateAccount(ctx, "cust-1", "", "")
+	require.NoError(t, err)
+	_, err = uc.CreateAccount(ctx, "cust-1", "", "")
+	assert.ErrorIs(t, err, domain.ErrAccountExists, "a customer has one account")
+
+	repo.fail["CreateAccount"] = errBoom
+	_, err = uc.CreateAccount(ctx, "cust-2", "", "")
+	assert.ErrorIs(t, err, errBoom)
+}
+
+func TestGetAccountOfANonUUIDIsNotFound(t *testing.T) {
+	repo, _, uc := setup()
+	repo.fail["GetAccount"] = errBoom // never reached: the id cannot exist
+	_, err := uc.GetAccount(context.Background(), "nope")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestGetPaymentOfANonUUIDIsNotFound(t *testing.T) {
+	repo, _, uc := setup()
+	repo.fail["GetPayment"] = errBoom
+	_, err := uc.GetPayment(context.Background(), "nope")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestCaptureStoresAndGetReads(t *testing.T) {
+	_, gw, uc := setup()
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+
+	p, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+	assert.False(t, replayed)
+	assert.Equal(t, domain.PaymentDone, p.Status)
+	assert.Equal(t, "ref-1", p.GatewayReference)
+	assert.Equal(t, 1, gw.calls)
+
+	got, err := uc.GetPayment(ctx, p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, p, got)
+
+	list, err := uc.ListPayments(ctx, acc.ID, 0, 10)
+	require.NoError(t, err)
+	assert.Len(t, list, 1)
+}
+
+func TestCaptureOfADeclinedPaymentIsStored(t *testing.T) {
+	_, gw, uc := setup()
+	gw.result = domain.GatewayResult{DeclineReason: "over limit"}
+	acc, _ := uc.CreateAccount(context.Background(), "cust-1", "", "")
+	p, _, err := uc.CapturePayment(context.Background(), request(acc.ID))
+	require.NoError(t, err)
+	assert.Equal(t, domain.PaymentDeclined, p.Status)
+	assert.Equal(t, "over limit", p.DeclineReason)
+}
+
+func TestCaptureWithTheSameKeyAndRequestReplaysWithoutTheGateway(t *testing.T) {
+	_, gw, uc := setup()
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+	first, _, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+
+	again, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+	assert.True(t, replayed)
+	assert.Equal(t, first, again, "the stored payment comes back unchanged")
+	assert.Equal(t, 1, gw.calls, "a replay never asks the gateway again")
+}
+
+func TestCaptureWithTheSameKeyAndAnotherRequestIsRefused(t *testing.T) {
+	_, gw, uc := setup()
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+	_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+	require.NoError(t, err)
+
+	other := request(acc.ID)
+	other.AmountMinor = 9999
+	_, _, err = uc.CapturePayment(ctx, other)
+	assert.ErrorIs(t, err, domain.ErrKeyReused)
+	assert.Equal(t, 1, gw.calls)
+}
+
+func TestTheSameKeyOnAnotherAccountIsAnotherPayment(t *testing.T) {
+	_, gw, uc := setup()
+	ctx := context.Background()
+	a1, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+	a2, _ := uc.CreateAccount(ctx, "cust-2", "", "")
+	p1, _, err := uc.CapturePayment(ctx, request(a1.ID))
+	require.NoError(t, err)
+	p2, replayed, err := uc.CapturePayment(ctx, request(a2.ID))
+	require.NoError(t, err)
+	assert.False(t, replayed)
+	assert.NotEqual(t, p1.ID, p2.ID)
+	assert.Equal(t, 2, gw.calls)
+}
+
+func TestCaptureRace(t *testing.T) {
+	// Another request with the same key stored its payment between the lookup and the save.
+	t.Run("same request: its payment is returned as a replay", func(t *testing.T) {
+		repo, _, uc := setup()
+		ctx := context.Background()
+		acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+		winner := domain.NewPayment(request(acc.ID), domain.GatewayResult{Approved: true, Reference: "winner"}, t0)
+		repo.raceWith = &winner
+
+		p, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
+		require.NoError(t, err)
+		assert.True(t, replayed)
+		assert.Equal(t, "winner", p.GatewayReference)
+	})
+	t.Run("another request: the key is reused", func(t *testing.T) {
+		repo, _, uc := setup()
+		ctx := context.Background()
+		acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+		other := request(acc.ID)
+		other.AmountMinor = 1
+		winner := domain.NewPayment(other, domain.GatewayResult{Approved: true}, t0)
+		repo.raceWith = &winner
+
+		_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+		assert.ErrorIs(t, err, domain.ErrKeyReused)
+	})
+}
+
+func TestCaptureFailures(t *testing.T) {
+	ctx := context.Background()
+	t.Run("invalid request", func(t *testing.T) {
+		_, gw, uc := setup()
+		r := request(uuid.NewString())
+		r.AmountMinor = 0
+		_, _, err := uc.CapturePayment(ctx, r)
+		assert.ErrorIs(t, err, domain.ErrInvalid)
+		assert.Zero(t, gw.calls)
+	})
+	t.Run("non-UUID account", func(t *testing.T) {
+		_, _, uc := setup()
+		_, _, err := uc.CapturePayment(ctx, request("nope"))
+		assert.ErrorIs(t, err, domain.ErrUnknownAccount)
+	})
+	t.Run("unknown account", func(t *testing.T) {
+		_, gw, uc := setup()
+		_, _, err := uc.CapturePayment(ctx, request(uuid.NewString()))
+		assert.ErrorIs(t, err, domain.ErrUnknownAccount)
+		assert.Zero(t, gw.calls)
+	})
+	t.Run("account lookup fails", func(t *testing.T) {
+		repo, _, uc := setup()
+		repo.fail["GetAccount"] = errBoom
+		_, _, err := uc.CapturePayment(ctx, request(uuid.NewString()))
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("key lookup fails", func(t *testing.T) {
+		repo, gw, uc := setup()
+		acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+		repo.fail["GetPaymentByKey"] = errBoom
+		_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+		assert.ErrorIs(t, err, errBoom)
+		assert.Zero(t, gw.calls)
+	})
+	t.Run("gateway fails: nothing is stored, a retry asks again", func(t *testing.T) {
+		repo, gw, uc := setup()
+		acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+		gw.err = errBoom
+		_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+		assert.ErrorIs(t, err, errBoom)
+		assert.Empty(t, repo.payments)
+
+		gw.err = nil
+		p, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
+		require.NoError(t, err)
+		assert.False(t, replayed)
+		assert.Equal(t, domain.PaymentDone, p.Status)
+	})
+	t.Run("save fails", func(t *testing.T) {
+		repo, _, uc := setup()
+		acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+		repo.fail["SavePayment"] = errBoom
+		_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+		assert.ErrorIs(t, err, errBoom)
+	})
+}
+
+func TestReadsPassRepositoryErrorsThrough(t *testing.T) {
+	repo, _, uc := setup()
+	ctx := context.Background()
+	repo.fail["ListAccounts"] = errBoom
+	_, err := uc.ListAccounts(ctx, "", 0, 1)
+	assert.ErrorIs(t, err, errBoom)
+	repo.fail["ListPayments"] = errBoom
+	_, err = uc.ListPayments(ctx, "", 0, 1)
+	assert.ErrorIs(t, err, errBoom)
+	none, err := uc.ListPayments(ctx, "not-a-uuid", 0, 1)
+	require.NoError(t, err, "a filter that is no account id matches nothing, without asking the database")
+	assert.Empty(t, none)
+	repo.fail["GetPayment"] = errBoom
+	_, err = uc.GetPayment(ctx, uuid.NewString())
+	assert.ErrorIs(t, err, errBoom)
+}

@@ -1,0 +1,33 @@
+{
+  "title": "Deploy Account and Payment Management: Helm chart and umbrella wiring",
+  "description": "services/account-payment exists (gap-025-account-and-payment-management) and runs in docker-compose.yml (port 8089), but there is no releases/charts/account-payment and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL from the secret, probes on /healthz and /readyz, dbPool values like the other Postgres services; the service uses no RabbitMQ, so no RABBITMQ_URL, and calls no other service, so no egress beyond the database), enable it in the umbrella (default false until the gitops items exist), keep the API cluster-internal (no ingress, ClusterIP only) until gap-025-account-payment-api-auth. The gitops items are raise-gitops-account-payment-deployment-items.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-account-and-payment-management"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/account-payment (Deployment, Service, probes, dbPool values, secret refs) modelled on releases/charts/pricing or the agreement chart; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: account-payment dependency, default enabled false until the gitops items exist",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint, scripts/check-helm-charts.sh)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:19:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart tracked as its own task, like gap-025-agreement-chart.",
+      "rationale": "The chart touches a shared area (releases/charts/tmf-platform); the first slice ships compose-only."
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/httpport"
+	"tmf/services/account-payment/internal/adapter/gateway"
+	"tmf/services/account-payment/internal/adapter/handler"
+	"tmf/services/account-payment/internal/adapter/health"
+	"tmf/services/account-payment/internal/adapter/repository"
+	"tmf/services/account-payment/internal/usecase"
+
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	_ "github.com/golang-migrate/migrate/v4/source/file"
+	gormPostgres "gorm.io/driver/postgres"
+)
+
+// Seams for tests: the process exit, and the HTTP server's bind, which tests wrap to learn the
+// port the kernel assigned to a test port, instead of probing for a free port and racing other
+// processes for it.
+var (
+	exit         = os.Exit
+	listenProbes = health.Listen
+)
+
+// defaultHealthPort is the HTTP server's port unless HTTP_PORT says otherwise; a variable so
+// tests can point it at their sentinel port.
+var defaultHealthPort = "8080"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx, os.Getenv); err != nil {
+		slog.Error("Fatal error", "error", err)
+		exit(1)
+	}
+}
+
+func run(ctx context.Context, getEnv func(string) string) error {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	// 1. Config
+	dbURL := getEnv("DB_URL")
+	if dbURL == "" {
+		return fmt.Errorf("DB_URL environment variable is required")
+	}
+	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
+	// probe. Tests that need a kernel-assigned port rewrite the address in the listenProbes seam.
+	port, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
+	if err != nil {
+		return err
+	}
+
+	// 2. Database connection
+	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
+	if err != nil {
+		return fmt.Errorf("failed to connect to database: %w", err)
+	}
+	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
+	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+
+	// 3. Database migrations
+	m, err := migrate.New("file://internal/infrastructure/postgres/migrations", dbURL)
+	if err != nil {
+		return fmt.Errorf("failed to initialize migrations: %w", err)
+	}
+	defer func() { _, _ = m.Close() }()
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		return fmt.Errorf("failed to run migrations: %w", err)
+	}
+	slog.Info("database migrations applied successfully")
+
+	// 4. Layers. The payment gateway is the in-process mock: no network, no container.
+	uc := usecase.New(repository.NewRepository(db), gateway.NewMock())
+
+	// One HTTP server: the TMF666 and TMF676 APIs under /tmf-api/, the probes everywhere else
+	// (/healthz is liveness, /readyz and /health report the database).
+	root := http.NewServeMux()
+	root.Handle("/tmf-api/", handler.NewRestHandler(uc).Handler())
+	root.Handle("/", health.New(sqlDB.PingContext).Handler())
+	server, err := listenProbes(":"+port, root)
+	if err != nil {
+		return fmt.Errorf("failed to start http server: %w", err)
+	}
+	defer server.Close()
+
+	slog.Info("Account Payment Service Started")
+	<-ctx.Done()
+	slog.Info("Shutting down...")
+	return nil
+}

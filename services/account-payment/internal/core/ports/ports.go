@@ -1,0 +1,57 @@
+// Package ports declares what the use cases need from the outside: the repository and the payment
+// gateway.
+package ports
+
+import (
+	"context"
+
+	"tmf/services/account-payment/internal/core/domain"
+)
+
+// Repository is the secondary port: the stored billing accounts and payments.
+type Repository interface {
+	// CreateAccount stores the account, or returns domain.ErrAccountExists when its customer
+	// already has one (the customer id is unique).
+	CreateAccount(ctx context.Context, a domain.Account) error
+	// GetAccount returns the account with the id, or domain.ErrNotFound.
+	GetAccount(ctx context.Context, id string) (domain.Account, error)
+	// ListAccounts returns accounts newest first; a non-empty customerID keeps only that
+	// customer's.
+	ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error)
+	// SavePayment stores the payment unless the account already has one for the same
+	// idempotency key. It returns the stored payment (the argument when created, else the earlier
+	// one) and whether this call created it, so two concurrent captures with one key store one
+	// payment.
+	SavePayment(ctx context.Context, p domain.Payment) (stored domain.Payment, created bool, err error)
+	// GetPayment returns the payment with the id, or domain.ErrNotFound.
+	GetPayment(ctx context.Context, id string) (domain.Payment, error)
+	// GetPaymentByKey returns the account's payment for the idempotency key, or
+	// domain.ErrNotFound.
+	GetPaymentByKey(ctx context.Context, accountID, key string) (domain.Payment, error)
+	// ListPayments returns payments newest first; a non-empty accountID keeps only that account's.
+	ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error)
+}
+
+// Gateway is the secondary port to the payment gateway that captures the money. The only
+// implementation is the in-process mock (adapter/gateway).
+type Gateway interface {
+	// Capture asks the gateway to capture the amount. A refusal is a result (Approved false),
+	// not an error; an error means the gateway could not be asked or did not answer, and nothing
+	// was captured.
+	Capture(ctx context.Context, req domain.CaptureRequest) (domain.GatewayResult, error)
+}
+
+// UseCase is the primary port.
+type UseCase interface {
+	// CreateAccount creates the billing account of a customer, or domain.ErrAccountExists.
+	CreateAccount(ctx context.Context, customerID, name, description string) (domain.Account, error)
+	GetAccount(ctx context.Context, id string) (domain.Account, error)
+	ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error)
+	// CapturePayment captures a payment against a billing account. It is idempotent on
+	// (account, IdempotencyKey): the same key with the same request returns the stored payment
+	// (replayed true) and asks the gateway nothing; the same key with a different request is
+	// domain.ErrKeyReused. An unknown account is domain.ErrUnknownAccount.
+	CapturePayment(ctx context.Context, req domain.CaptureRequest) (p domain.Payment, replayed bool, err error)
+	GetPayment(ctx context.Context, id string) (domain.Payment, error)
+	ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error)
+}

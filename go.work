@@ -2,6 +2,7 @@ go 1.26.2
 
 use (
 	./pkg
+	./services/account-payment
 	./services/agreement
 	./services/credit-check
 	./services/customer-management
