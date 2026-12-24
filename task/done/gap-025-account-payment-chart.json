@@ -1,7 +1,7 @@
 {
   "title": "Deploy Account and Payment Management: Helm chart and umbrella wiring",
   "description": "services/account-payment exists (gap-025-account-and-payment-management) and runs in docker-compose.yml (port 8089), but there is no releases/charts/account-payment and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL from the secret, probes on /healthz and /readyz, dbPool values like the other Postgres services; the service uses no RabbitMQ, so no RABBITMQ_URL, and calls no other service, so no egress beyond the database), enable it in the umbrella (default false until the gitops items exist), keep the API cluster-internal (no ingress, ClusterIP only) until gap-025-account-payment-api-auth. The gitops items are raise-gitops-account-payment-deployment-items.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -36,11 +36,17 @@
       "rationale": "A capture holds one connection (advisory-lock transaction, no second connection), so maxOpenConns caps concurrent captures per pod and a small pool queues rather than deadlocks; 10 leaves room for reads and /readyz. Rejected a larger pool: it multiplies Postgres connections per replica for no demonstrated need. Ingress stays empty like quote because the API is unauthenticated and no caller exists yet; the RabbitMQ egress rule was removed since the service has no broker."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-account-payment-chart",
     "pr_number": 678,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/678",
     "pushed_at": "2026-12-24T20:32:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T20:30:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/678",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: service serves /healthz, /readyz (and /health) on HTTP_PORT (chart sets it from service.port, 8080 = compose/default); only DB_URL, HTTP_PORT and the pkg/dbpool DB_* vars are read and all are set; secret key ACCOUNT_PAYMENT_DB_URL follows QUOTE_DB_URL naming; image ghcr.io/rohekood/account-payment matches the ghcr.io/<owner>/<service> CI convention, but NO CI workflow publishes it (tracked in follow-ups). helm lint and scripts/check-helm-charts.sh pass. helm template with networkPolicy.enabled=true renders policyTypes Ingress+Egress with no ingress rules (deny-all, not allow-all), egress DNS (kube-system) plus 5432 any destination (documented, pinned via gitops item). Probes render at /healthz startup+liveness and /readyz readiness. Umbrella diff is one dependency block plus enabled false. Chart-only change: no Go code touched, no smoke surface."
   }
 }
