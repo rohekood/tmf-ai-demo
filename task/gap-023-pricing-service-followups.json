@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-24T00:49:39Z",
@@ -53,5 +53,18 @@
     "pr_number": 609,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/609",
     "pushed_at": "2026-12-24T00:56:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T01:32:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/609",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Mixed clocks make the order-safe replica unsafe on the delete path. A .deleted event is stamped with the pricing service's receipt time (orderingTime(time.Time{})) and compared with the catalog's lastUpdate of later updates, so (a) a delete that is delayed, redelivered or replayed from the DLQ stamps 'now' and deactivates an offering that was re-created or re-priced meanwhile (the newer update has lastUpdate < receipt time and is ignored, or a later redelivered delete kills it); the catalog accepts a client-supplied id on create, so delete then re-create with the same id is possible; (b) with the catalog clock ahead of the pricing clock the delete (receipt <= stored lastUpdate) is silently lost and the removed offering keeps pricing carts. Simplest safe rule: carry the producer's timestamp on the delete (add deletedAt to the catalog's ProductOfferingDeletedEvent, which today is only {id}) and order the tombstone by it, so every write is ordered by the catalog clock; fall back to receipt only for an event that lacks it. Add repository/handler tests for delete-then-newer-update and redelivered-delete-after-recreate, failing first.",
+        "file": "services/pricing/internal/adapter/handler/rabbitmq_handler.go",
+        "line": 100
+      }
+    ],
+    "notes": "Verified: coverage gate 100% on all modules, TestE2ESuite passes; gofmt clean; golangci-lint 0 issues on all 10 modules; check-modules-standalone passes; board validator exit 0; CodeQL green, 0 open code-scanning alerts for refs/pull/609/merge; mergeStateStatus CLEAN. Reverting qualification pricing.go fails TestPricingCalculator_CalculatePrice (15.992); mutating the delete branch of the handler to return nil fails TestHandleCatalogEvent_DeleteRemovesTheOffering, and dropping the conditional WHERE in UpsertPrice fails three repository tests. Rounding change is safe: cart stores decimal(10,2) and the UI formats to cents, e2e prices are round numbers. XXX tombstone cannot leak: GetPrices is the only reader of price_lookup and filters active. Migration defaults old rows to epoch/active so the first event applies."
   }
 }
