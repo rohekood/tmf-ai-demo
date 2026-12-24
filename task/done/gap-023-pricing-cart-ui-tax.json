@@ -72,5 +72,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Field mapping verified against shopping-cart domain/cart.go tags and the BFF GetCart pass-through (old UI read state/totalPrice/numeric price: total was always 0). POCV authorises cart totalPriceAmount and refuses Pricing carts (saga_lifecycle.go:249), matching the shown total in pricing and inline mode. Gates passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 167 files/1759 tests, coverage-gate ui 100%, yarn smoke (screenshots inspected: cart with tax, no-tax, checkout pricing), board validator exit 0, PR checks green, no open code-scanning alerts, mergeStateStatus CLEAN. Non-blocking findings tracked in gap-023-pricing-cart-ui-tax-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T09:40:12Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (167 files, 1768 tests), coverage-gate ui 100%, yarn smoke (cart, cart-no-tax, pricing, checkout-pricing and the new timeout state inspected), board validator exit 0. Verified shopping-cart cart.go (totalPriceAmount is the gross, totalPrice never set, items[].price always {amount,currency}) and pocv saga_lifecycle.go:246-258 (payment authorises cart totalPriceAmount, refuses Pricing carts): the shown total is the authorised amount. Folded in the 3 follow-up items (30s poll bound with Retry and no polling through errors, aria-describedby on Proceed to Checkout and Place Order, legacy normalizeCart fallbacks removed) tests first; revert-proved the poll bound and aria link (4 tests fail without the fix); removed the follow-up task file. Merged origin/main into the branch. PR checks incl. CodeQL green, no open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
