@@ -178,6 +178,9 @@ func TestCheckoutCreditPrecheck_NoAnswerFailsClosed(t *testing.T) {
 	t.Run("the wait is bounded", func(t *testing.T) {
 		s := newStub()
 		s.post(s.handler(), checkoutBody)
+		if s.creditCtx == nil {
+			t.Fatal("credit check was not asked")
+		}
 		dl, ok := s.creditCtx.Deadline()
 		if !ok || time.Until(dl) > 11*time.Second {
 			t.Errorf("credit RPC deadline = %v (set %v), want one of at most 10s", dl, ok)
