@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-management review",
   "description": "Non-blocking findings from the review of gap-025-product-inventory-management (PR #644, https://github.com/rohekood/tmf-ai-demo/pull/644).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory",
   "depends_on": [
@@ -58,17 +58,10 @@
     "pushed_at": "2026-12-24T16:01:06Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T16:21:08Z",
+    "reviewed_at": "2026-12-24T16:46:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/652",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/product-inventory/internal/adapter/repository/postgres_repo.go",
-        "line": null,
-        "summary": "pr-decision: pending_orders has no TTL or attempt cap, ListPendingOrders (services/product-inventory/internal/adapter/repository/postgres_repo.go) orders by created_at, and any non-404 Order Management answer is transient (usecase/product.go ReconcilePending default branch), so 100 poison rows starve every newer pending order forever. This is a defect in the mechanism this PR introduces and is small to fix, so it must be fixed here rather than filed as a follow-up."
-      }
-    ],
-    "notes": "Coverage gate (go) passed at 100% for every module incl. product-inventory; gofmt/vet/golangci-lint/build clean for the module (shellcheck not installed here, no scripts changed). Lifecycle verified by reading: consumer and sweep share the idempotent createProducts (ON CONFLICT DO NOTHING on order_id/order_item_id), pending upsert keeps created_at, success deletes the row, permanent errors (ErrInvalidEvent/ErrOrderNotFound) are never recorded and are dropped by the sweep; races between consumer and sweep or between replicas only cause duplicate idempotent work (no SKIP LOCKED needed). Migration 000003 up/down is symmetric. RECONCILE_INTERVAL parsing rejects invalid and non-positive values. No HTTP-visible change, no smoke. One non-blocking follow-up filed: no TTL and oldest-first batching can starve under persistent transient-classified failures. OVERRIDDEN by pr-decision: the starvation finding is blocking, not a follow-up; the follow-up task gap-025-product-inventory-management-followups-followups was removed and folded into the checklist."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Starvation fixed: PENDING_ORDER_TTL (default 168h, validated positive) drops rows past created_at+TTL with an error log; ListPendingOrders orders by updated_at,order_id and the upsert assigns updated_at (real-Postgres test shows the refreshed row moves back); ErrOrderRejected makes 4xx except 404/408/429 permanent, so the reconciler deletes the row and the consumer dead-letters without recording a pending row. One sweep per tick, so no spin. Main (726408c6) test-merges cleanly; product-inventory build, vet and tests pass at 100% coverage."
+  }
 }
