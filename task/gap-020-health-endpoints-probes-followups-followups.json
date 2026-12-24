@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-020-health-endpoints-probes-followups",
   "description": "Items deferred from task gap-020-health-endpoints-probes-followups: they need pkg/ (in use by another PR) or the tmf-gitops enable task.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
   "depends_on": [
@@ -62,8 +62,22 @@
   "review": {
     "reviewed_at": "2026-12-24T20:49:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "pkg and nine services pass go test -race -cover at 100%; gofmt, vet, golangci-lint, check-modules-standalone clean. Shared pkg/health is byte-identical in behaviour to the nine deleted copies (all nine had the same md5) plus the optional WithConsumers; all nine mains wire it (pricing, quote, agreement all Supervise consumers). Liveness decision judged sound and recorded (reviewer decision added): restart redeclares topology, passive mode behaves like a fresh deploy, and without restart a dead consumer never recovers. Race review: amqp091 marks the connection closed before closing channels, Close closes done before the channel, reconnect drops the old connection's registry entry. Merge order: PR #679 edits order-management and product-inventory main.go and main_test.go; a one-line health.New(...) change conflicts mechanically, whichever merges second rebases. Not run: scripts/coverage-gate.sh go. No visible surface, so no smoke run."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "pkg/rabbitmq/progress.go",
+        "line": 13,
+        "comment": "consumerRegistry is a package-level map keyed by *amqp.Connection. trackConsumer (consumer.go:244) registers every consumer, but entries leave only on consumer Close (consumer.go:467) or Supervisor forgetConsumers (supervise.go:232). A plain NewConsumerWithConnection user whose connection drops without Close leaks the entry and pins the connection. This PR introduces it in shared pkg code: scope the registry to the Supervisor or drop entries on connection close (NotifyClose), with a test.",
+        "summary": "consumerRegistry leaks entries for unsupervised connections; scope to Supervisor or clean on connection close"
+      },
+      {
+        "file": "pkg/rabbitmq/supervise.go",
+        "line": 151,
+        "comment": "Behaviour change with no docs: a consumer dead on an open connection now fails /healthz and restarts the pod; with RABBITMQ_PASSIVE_DECLARE=true a deleted queue shows as CrashLoopBackOff until topology is restored. Add the operator note (service ARCHITECTURE docs or runbook) in this PR.",
+        "summary": "Missing operator note: dead consumer now fails /healthz and restarts the pod"
+      }
+    ],
+    "notes": "pkg and nine services pass go test -race -cover at 100%; gofmt, vet, golangci-lint, check-modules-standalone clean. Shared pkg/health is byte-identical in behaviour to the nine deleted copies (all nine had the same md5) plus the optional WithConsumers; all nine mains wire it (pricing, quote, agreement all Supervise consumers). Liveness decision judged sound and recorded (reviewer decision added): restart redeclares topology, passive mode behaves like a fresh deploy, and without restart a dead consumer never recovers. Race review: amqp091 marks the connection closed before closing channels, Close closes done before the channel, reconnect drops the old connection's registry entry. Merge order: PR #679 edits order-management and product-inventory main.go and main_test.go; a one-line health.New(...) change conflicts mechanically, whichever merges second rebases. Not run: scripts/coverage-gate.sh go. No visible surface, so no smoke run. pr-decision override: tests/vet re-run green (pkg, order-management, pocv at 100%), but the registry leak and the missing operator note both belong in this PR, not the follow-up. Rework: fix both, remove those two items from task/gap-020-health-endpoints-probes-followups-followups-followups.json (leave only the charts probes.enabled item), and rebase on origin/main (PR #679 merged, edits order-management and product-inventory main.go/main_test.go; expect a mechanical health.New(...) conflict)."
+  },
+  "stage": "needs_work"
 }
