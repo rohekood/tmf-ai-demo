@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-quote-accepted-order-handover review",
+  "description": "Non-blocking findings of the review of gap-025-quote-accepted-order-handover (PR #666).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs, scripts/rabbitmq, pkg/rabbitmq",
+  "depends_on": [
+    "gap-025-quote-accepted-order-handover"
+  ],
+  "checklist": [
+    {
+      "step": "Add an integration test for two concurrent StartSagaFromQuote deliveries of the same quoteId (PK race): exactly one saga and one reserve command, the loser returns an error and its retry is a no-op; today only the repository duplicate-PK case is covered",
+      "done": false
+    },
+    {
+      "step": "Saga from quote has empty user_id so the BFF does not route live status events for it: link to gap-025-quote-api-authentication and add the customerId-to-user mapping once identity exists",
+      "done": false
+    }
+  ]
+}
