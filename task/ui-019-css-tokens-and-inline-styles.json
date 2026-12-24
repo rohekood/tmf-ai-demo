@@ -79,5 +79,11 @@
       "rationale": "Pixel-exact diff is impossible in the dev-server smoke run because of animations and clocks; masking plus a main-vs-main noise baseline was the best available."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-019-css-tokens-and-inline-styles",
+    "pr_number": 606,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/606",
+    "pushed_at": "2026-12-24T00:15:56Z"
+  }
 }
