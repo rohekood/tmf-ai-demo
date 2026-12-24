@@ -78,5 +78,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted, no blocking findings. Verified at 752ff2ab: coverage gate 100% (rc=0), gofmt clean, golangci-lint 0 issues on all 12 modules, check-modules-standalone rc=0, helm lint + check-helm-charts rc=0, TestE2ESuite ok (21 subtests pass), CI/CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Mutation checks: GetTx(ctx,nil) in place of WriteTx fails TestPublish_OutsideATransactionIsRefused; moving the Patch event outside tm.Run fails TestCreatePatchDelete_EachWritesOneOutboxRow.... Rollback proven by TestStateAndEvent_RollBackTogether (both directions); refused 409/404/400 writes no row (TestFailedWrites_LeaveNoOutboxRow and compose smoke). Relay matches product-catalog-management (SKIP LOCKED, backoff, DEAD after 8, detached save, shutdown handling). tmf-gitops has no reference to service-catalog, umbrella enabled:false, so the required RABBITMQ_URL changes nothing live. Non-blocking findings in gap-025-service-catalog-events-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T10:20:40Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (#621, #626). Folded in the follow-ups: documented that seeded CFS_HSI/RFS_GPON emit no events (initial REST load then events; no replay path; ARCHITECTURE s.6 decision), rewrapped the long lines, removed the followups file. Skimmed the diff. Atomicity: TestFailedWrites_LeaveNoOutboxRow and the tm.Run wiring leave no outbox row on a refused write. tmf-platform umbrella has service-catalog.enabled false. Re-ran gofmt, golangci-lint on 12 modules, coverage gate 100%, check-modules-standalone, TestE2ESuite, helm lint, check-helm-charts, board validator (rc 0). CodeQL and all checks pass, no open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
