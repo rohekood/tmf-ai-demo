@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T19:41:52Z",
@@ -21,5 +21,11 @@
       "decision": "Email search now uses LOWER(value) = LOWER(?) plus the partial index predicate (value IS NOT NULL AND value <> ''). It is the only place party-management compares emails; the duplicate check is the DB unique index on LOWER(value), and no contact-medium update path compares values in SQL.",
       "rationale": "Migration 000012 does not normalise stored values, so case-folding at query time is required. EXPLAIN with seqscan off showed the planner picks uq_party_contact_mediums_email only when the query includes the partial index's value <> '' predicate (it cannot imply it from LOWER(value)=...), so that predicate was added; a test asserts the index is used. Rejected: a data migration lowercasing values (changes stored data, risks collisions) and a plain LOWER() without the predicate (index unusable)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-read-api-auth-followups-followups",
+    "pr_number": 675,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/675",
+    "pushed_at": "2026-12-24T19:42:11Z"
+  }
 }
