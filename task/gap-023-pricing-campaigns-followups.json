@@ -34,8 +34,8 @@
     {
       "timestamp": "2026-12-24T15:36:56Z",
       "recorded_by": "task-worker",
-      "decision": "UUID check is domain.ValidateID (canonical 36-character form via google/uuid), applied to the campaign id (Campaign.Validate and the delete event), the customer id and the catalog offering id (update and delete). The cart handler and offeringIds (stored as jsonb) are unchanged.",
-      "rationale": "The campaign, customer and catalog ids are UUID columns, so a non-UUID id failed in the DB and was retried forever. Brace, urn and hyphenless forms are rejected as well: no producer sends them and a strict form is simpler to reason about. The cart id is also a UUID column but the task scoped the fix to these three handlers; noted for a follow-up."
+      "decision": "UUID check is domain.ValidateID (canonical 36-character form via google/uuid), applied to the campaign id (Campaign.Validate and the delete event), the customer id and the catalog offering id (update and delete). The cart handler (cart id and the event's customerId) is covered too, added at the coordinator's request; offeringIds (stored as jsonb) are unchanged.",
+      "rationale": "The campaign, customer and catalog ids are UUID columns, so a non-UUID id failed in the DB and was retried forever. Brace, urn and hyphenless forms are rejected as well: no producer sends them and a strict form is simpler to reason about. The cart id and customer id are UUID columns as well, so the cart handler validates them too."
     }
   ],
   "git": {

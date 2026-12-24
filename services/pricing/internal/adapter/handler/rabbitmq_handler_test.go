@@ -72,16 +72,16 @@ func newHandler(uc *fakeUC) *handler.PricingHandler { return handler.NewPricingH
 func TestHandleCartUpdated(t *testing.T) {
 	uc := &fakeUC{}
 	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{
-		"id": "c1", "customerId": "u1", "version": 3, "status": "Active",
+		"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "00000000-0000-4000-8000-0000000000b1", "version": 3, "status": "Active",
 		"items": [{"id": "i1", "offeringId": "o1", "quantity": 2, "unitAmount": 9}]}`))
 	require.NoError(t, err)
-	assert.Equal(t, domain.CartSession{CartID: "c1", CustomerID: "u1", Version: 3,
+	assert.Equal(t, domain.CartSession{CartID: "00000000-0000-4000-8000-0000000000d1", CustomerID: "00000000-0000-4000-8000-0000000000b1", Version: 3,
 		Items: []domain.CartItem{{ID: "i1", OfferingID: "o1", Quantity: 2}}}, uc.session)
 }
 
 func TestHandleCartUpdated_UseCaseErrorIsReturned(t *testing.T) {
 	uc := &fakeUC{err: errors.New("db down")}
-	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "c1"}`))
+	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "00000000-0000-4000-8000-0000000000b1"}`))
 	require.Error(t, err)
 	assert.False(t, rabbitmq.IsPermanent(err))
 }
@@ -91,18 +91,21 @@ func TestHandlers_RejectPayloadsThatCanNeverBeProcessed(t *testing.T) {
 		call    func(h *handler.PricingHandler, payload []byte) error
 		payload string
 	}{
-		"cart malformed":        {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{`},
-		"cart without id":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{}`},
-		"catalog malformed":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{`},
-		"catalog without id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {}}`},
-		"catalog without offer": {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{}`},
-		"customer malformed":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{`},
-		"campaign malformed":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{`},
-		"campaign invalid":      {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"00000000-0000-4000-8000-0000000000c1","name":"x","discountPercent":0}`},
-		"catalog non-uuid id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {"id": "o1"}}`},
-		"customer non-uuid id":  {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{"id": "u1"}`},
-		"campaign non-uuid id":  {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"k1","name":"x","discountPercent":5}`},
-		"customer without id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{}`},
+		"cart malformed":         {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{`},
+		"cart non-uuid id":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "c1", "customerId": "00000000-0000-4000-8000-0000000000b1"}`},
+		"cart non-uuid customer": {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "u1"}`},
+		"cart without customer":  {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "00000000-0000-4000-8000-0000000000d1"}`},
+		"cart without id":        {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{}`},
+		"catalog malformed":      {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{`},
+		"catalog without id":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {}}`},
+		"catalog without offer":  {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{}`},
+		"customer malformed":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{`},
+		"campaign malformed":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{`},
+		"campaign invalid":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"00000000-0000-4000-8000-0000000000c1","name":"x","discountPercent":0}`},
+		"catalog non-uuid id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {"id": "o1"}}`},
+		"customer non-uuid id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{"id": "u1"}`},
+		"campaign non-uuid id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCampaignEvent(context.Background(), p) }, `{"id":"k1","name":"x","discountPercent":5}`},
+		"customer without id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{}`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -46,8 +46,11 @@ func (h *PricingHandler) HandleCartUpdated(ctx context.Context, payload []byte) 
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return rabbitmq.Permanent(err)
 	}
-	if event.ID == "" {
-		return rabbitmq.Permanent(errors.New("cart updated event has no id"))
+	if err := domain.ValidateID("cart", event.ID); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	if err := domain.ValidateID("cart customer", event.CustomerID); err != nil {
+		return rabbitmq.Permanent(err)
 	}
 	session := domain.CartSession{CartID: event.ID, CustomerID: event.CustomerID, Version: event.Version}
 	for _, item := range event.Items {
