@@ -41,5 +41,11 @@
       "rationale": "No backend service validates JWTs: Auth0 validation is in the BFF's internal package (not importable from another module), and sharing it needs a pkg/ change, which this task must not make (shared area). Duplicating JWT validation in the service would fork the auth design ahead of gap-010-jwt-roles-scopes-authorization. Whether the BFF or the service enforces customer scoping is a platform decision for the new task."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-management-followups",
+    "pr_number": 652,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/652",
+    "pushed_at": "2026-12-24T16:01:06Z"
+  }
 }
