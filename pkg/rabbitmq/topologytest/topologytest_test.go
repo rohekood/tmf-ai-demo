@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -154,5 +155,52 @@ func TestAssertDefinitions_RealFile(t *testing.T) {
 	AssertDefinitions(bad, "q.not.defined")
 	if len(bad.errors) == 0 {
 		t.Error("an undefined queue must fail against the real definitions")
+	}
+}
+
+const routeDefs = `{
+ "bindings": [
+  {"source":"a","destination":"q.exact","destination_type":"queue","routing_key":"evt.x.created"},
+  {"source":"a","destination":"q.star","destination_type":"queue","routing_key":"evt.*.created"},
+  {"source":"a","destination":"q.hash","destination_type":"queue","routing_key":"evt.#"},
+  {"source":"a","destination":"q.all","destination_type":"queue","routing_key":"#"},
+  {"source":"a","destination":"q.other","destination_type":"queue","routing_key":"evt.x.deleted"},
+  {"source":"a","destination":"q.short","destination_type":"queue","routing_key":"evt"},
+  {"source":"a","destination":"b","destination_type":"exchange","routing_key":"evt.x.#"},
+  {"source":"b","destination":"a","destination_type":"exchange","routing_key":"#"},
+  {"source":"b","destination":"q.viab","destination_type":"queue","routing_key":"evt.x.created"},
+  {"source":"c","destination":"q.c","destination_type":"queue","routing_key":"evt.x.created"},
+  {"source":"c","destination":"q.tail","destination_type":"queue","routing_key":"#.created"}
+ ]
+}`
+
+func TestRoutesAt_FollowsTopicsAndExchangeBindings(t *testing.T) {
+	path := writeDefs(t, routeDefs)
+	tb := &fakeTB{}
+	got := routesAt(tb, path, "a", "evt.x.created")
+	want := []string{"q.all", "q.exact", "q.hash", "q.star", "q.viab"}
+	if strings.Join(got, ",") != strings.Join(want, ",") || len(tb.errors) != 0 {
+		t.Errorf("routes = %v, want %v (errors %v)", got, want, tb.errors)
+	}
+	if got := routesAt(tb, path, "c", "evt.x.deleted"); len(got) != 0 { // "#.created" must not match a key ending in .deleted
+		t.Errorf("routes from c = %v, want none", got)
+	}
+	if got := routesAt(tb, path, "a", "evt.x"); strings.Join(got, ",") != "q.all,q.hash" {
+		t.Errorf("a short key must match # and evt.# only, got %v", got)
+	}
+}
+
+func TestRoutesAt_UnreadableDefinitionsAreFatal(t *testing.T) {
+	bad := &fakeTB{}
+	if got := routesAt(bad, writeDefs(t, "{"), "a", "k"); got != nil || !bad.fatal {
+		t.Errorf("malformed definitions must be fatal, got %v", got)
+	}
+}
+
+// Routes reads the repository's real definitions.json.
+func TestRoutes_RealFile(t *testing.T) {
+	got := Routes(t, "tmf.events", "evt.party.deletion_initiated")
+	if !slices.Contains(got, "customer.events") {
+		t.Errorf("routes = %v, want customer.events among them", got)
 	}
 }

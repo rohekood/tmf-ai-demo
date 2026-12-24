@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -135,6 +136,7 @@ type definitions struct {
 		Source          string `json:"source"`
 		Destination     string `json:"destination"`
 		DestinationType string `json:"destination_type"`
+		RoutingKey      string `json:"routing_key"`
 	} `json:"bindings"`
 }
 
@@ -201,6 +203,69 @@ func assertDefinitionsAt(t TB, path string, queues []string) {
 			t.Errorf("binding %q -> %q missing from definitions.json", dlx, dlq)
 		}
 	}
+}
+
+// Routes returns the queues a message published to exchange with routing key reaches in
+// scripts/rabbitmq/definitions.json, sorted: bindings to queues, and exchange-to-exchange bindings
+// followed transitively, with the topic matching RabbitMQ applies ("*" one word, "#" zero or more).
+// It treats every exchange as a topic exchange, which holds for the event exchanges tests ask about.
+func Routes(t TB, exchange, key string) []string {
+	t.Helper()
+	return routesAt(t, definitionsPath(), exchange, key)
+}
+
+func routesAt(t TB, path, exchange, key string) []string {
+	t.Helper()
+	defs, err := load(path)
+	if err != nil {
+		t.Fatalf("%v", err)
+		return nil
+	}
+	reached := map[string]bool{}
+	seen := map[string]bool{}
+	var walk func(ex string)
+	walk = func(ex string) {
+		if seen[ex] {
+			return
+		}
+		seen[ex] = true
+		for _, b := range defs.Bindings {
+			if b.Source != ex || !topicMatch(strings.Split(b.RoutingKey, "."), strings.Split(key, ".")) {
+				continue
+			}
+			if b.DestinationType == "exchange" {
+				walk(b.Destination)
+			} else {
+				reached[b.Destination] = true
+			}
+		}
+	}
+	walk(exchange)
+	out := make([]string, 0, len(reached))
+	for q := range reached {
+		out = append(out, q)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// topicMatch reports whether the dot-separated routing key words match the binding pattern words.
+func topicMatch(pattern, words []string) bool {
+	if len(pattern) == 0 {
+		return len(words) == 0
+	}
+	switch pattern[0] {
+	case "#":
+		for i := 0; i <= len(words); i++ {
+			if topicMatch(pattern[1:], words[i:]) {
+				return true
+			}
+		}
+		return false
+	case "*":
+		return len(words) > 0 && topicMatch(pattern[1:], words[1:])
+	}
+	return len(words) > 0 && words[0] == pattern[0] && topicMatch(pattern[1:], words[1:])
 }
 
 func sorted(s []string) []string {

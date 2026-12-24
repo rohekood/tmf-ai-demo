@@ -11,6 +11,7 @@ Design: `docs/design/03_cart_pricing_flow.md`; plan: `docs/plans/FINAL_IMPLEMENT
 ```
 catalog_events      evt.catalog.offering.#            -> q.pricing.catalog.sync   -> price_lookup
 tmf.events          evt.customer.created|updated      -> q.pricing.customer.sync  -> customer_tiers
+                    (customer-management publishes to customer.events; definitions.json forwards evt.customer.# from it to tmf.events)
 tmf.events          evt.campaign.created|updated|deleted -> q.pricing.campaign.sync -> campaigns
 ex.domain.commerce  evt.cart.session.updated          -> q.pricing.cart.events    -> price the cart
                     cmd.cart.price.update  <- outbox  (bound to q.cart.commands, consumed by the cart)

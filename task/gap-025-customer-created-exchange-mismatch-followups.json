@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-customer-created-exchange-mismatch",
+  "description": "Hand-offs from gap-025-customer-created-exchange-mismatch. The fix is an exchange-to-exchange binding customer.events -> tmf.events (evt.customer.#) in scripts/rabbitmq/definitions.json. tmf-gitops is on hold (owner decision of 2026-12-24), so the topology change is recorded here, ready for when gitops resumes, instead of on the tmf-gitops board.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository), scripts/rabbitmq",
+  "depends_on": [
+    "gap-025-customer-created-exchange-mismatch"
+  ],
+  "checklist": [
+    {
+      "step": "When tmf-gitops work resumes, add to clusters/dev/release/rabbitmq/customer-management/bindings.yaml a Binding (rabbitmq.com/v1beta1, namespace tmf, vhost tmf, connectionSecret rabbitmq-topology-credentials) named for example customer-events-to-tmf-events with source customer.events, destination tmf.events, destinationType exchange, routingKey evt.customer.#. Both exchanges already exist there (customer-management/exchanges.yaml). Today prod has party's binding party.events <- tmf.events evt.customer.created, but nothing publishes evt.customer.created to tmf.events there, so party's race guard receives no event. Until this binding is applied the dev cluster shows the bug this task fixed in compose. Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift",
+      "done": false
+    },
+    {
+      "step": "Check that scripts/check-rabbitmq-gitops-sync.sh handles a destinationType exchange binding in both directions (gitops object missing from definitions.json, and the reverse pass); extend scripts/check-rabbitmq-gitops-sync.test.sh if it does not",
+      "done": false
+    },
+    {
+      "step": "The production RabbitMQ user (scripts/rabbitmq-setup-prod.sh) must be allowed to bind exchange to exchange: binding customer.events -> tmf.events needs write on tmf.events and read on customer.events; check the permission patterns there once gitops resumes (configure is empty, write and read are .* today, which suffices, but confirm against the applied user)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

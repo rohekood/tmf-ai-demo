@@ -39,7 +39,7 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
 
 ### Consuming `evt.customer.created`
 * **Contract.** Customer Management writes the event to its transactional outbox with the customer
-  entity as the body and relays it to exchange `customer.events` (topic; not `tmf.events`, which party-management and pricing bind for the same key, see the finding below), routing key `evt.customer.created`
+  entity as the body and relays it to exchange `customer.events` (topic; `scripts/rabbitmq/definitions.json` forwards `evt.customer.#` from it to `tmf.events`, which party-management and pricing bind, see the note below), routing key `evt.customer.created`
   (`services/customer-management/internal/transport/rabbitmq`, `handlers.go`; it also publishes
   `evt.customer.updated`, `stateChange` and `deleted`, which this service does not consume: there is no
   account update or close). Only `id` and `name` are read; the rest is ignored (documented in
@@ -63,12 +63,13 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
   `active`, no description, and **no currency**: the account stores none (a payment carries its own
   `unit`) and the customer entity has none to give, so inventing one (EUR) would be a guess. The
   customer's status is not looked at (a created customer gets its account).
-* **Finding, not fixed here.** Customer Management's outbox relay publishes to `customer.events`, but
-  `party-management` (queue `party.events`) and `pricing` (queue `q.pricing.customer.sync`) bind
-  `evt.customer.created` on `tmf.events`, where this relay never publishes: against the compose broker
-  neither queue receives the event from the real publisher (found by the smoke run of this task: the
-  event never reached `q.account.payment` while it was bound to `tmf.events`). This service binds
-  where the event really goes; the other two are tracked in `gap-025-customer-created-exchange-mismatch`.
+* **One event, three consumers.** Customer Management publishes to `customer.events` only. This
+  service binds that exchange directly; party-management (`party.events`) and pricing
+  (`q.pricing.customer.sync`) bind `tmf.events`, which receives `evt.customer.#` through the
+  exchange-to-exchange binding `customer.events` -> `tmf.events` in `definitions.json` (fixed by
+  `gap-025-customer-created-exchange-mismatch`; before it only this queue received the event from
+  the real publisher). `customer-management/internal/infrastructure/postgres/outbox_topology_test.go`
+  pins that all three queues are reached from the publisher's exchange.
 * **Malformed events are dead-lettered** (`rabbitmq.Permanent`, no retries): a body that is not a JSON
   object, an `id` or `name` that is not a string, or a missing, blank or over-long (255) id. A database
   failure is returned and retried.
