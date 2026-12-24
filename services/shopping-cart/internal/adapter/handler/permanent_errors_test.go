@@ -39,13 +39,13 @@ func TestHandleAddItem_PermanentErrors(t *testing.T) {
 			err := h.HandleAddItem(ctx, []byte(payload))
 
 			assert.True(t, rabbitmq.IsPermanent(err), "got %v", err)
-			uc.AssertNotCalled(t, "AddItem", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			uc.AssertNotCalled(t, "AddItem", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 
 	t.Run("unavailable qualification session", func(t *testing.T) {
 		h, uc, _ := newPermHandler()
-		uc.On("AddItem", ctx, "c", "o", "s", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionUnavailable))
+		uc.On("AddItem", ctx, "c", "", "o", "s", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionUnavailable))
 
 		err := h.HandleAddItem(ctx, []byte(`{"cartId":"c","offeringId":"o","quantity":1,"qualificationSessionId":"s"}`))
 
@@ -55,7 +55,7 @@ func TestHandleAddItem_PermanentErrors(t *testing.T) {
 
 	t.Run("malformed qualification reply stays retryable", func(t *testing.T) {
 		h, uc, _ := newPermHandler()
-		uc.On("AddItem", ctx, "c", "o", "s", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionMalformed))
+		uc.On("AddItem", ctx, "c", "", "o", "s", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionMalformed))
 
 		err := h.HandleAddItem(ctx, []byte(`{"cartId":"c","offeringId":"o","quantity":1,"qualificationSessionId":"s"}`))
 
@@ -69,7 +69,7 @@ func TestHandleAddItem_PermanentErrors(t *testing.T) {
 		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
 		t.Cleanup(func() { slog.SetDefault(prev) })
 		h, uc, _ := newPermHandler()
-		uc.On("AddItem", ctx, "cart-9", "off-9", "sess-9", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionMalformed))
+		uc.On("AddItem", ctx, "cart-9", "", "off-9", "sess-9", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionMalformed))
 
 		_ = h.HandleAddItem(ctx, []byte(`{"cartId":"cart-9","offeringId":"off-9","quantity":1,"qualificationSessionId":"sess-9"}`))
 
@@ -84,7 +84,7 @@ func TestHandleAddItem_PermanentErrors(t *testing.T) {
 
 	t.Run("transient use case error stays retryable", func(t *testing.T) {
 		h, uc, _ := newPermHandler()
-		uc.On("AddItem", ctx, "c", "o", "", 1).Return(errors.New("connection refused"))
+		uc.On("AddItem", ctx, "c", "", "o", "", 1).Return(errors.New("connection refused"))
 
 		err := h.HandleAddItem(ctx, []byte(`{"cartId":"c","offeringId":"o","quantity":1}`))
 

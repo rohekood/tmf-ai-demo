@@ -127,7 +127,7 @@ func TestManageItems_ConcurrentAddItem_NoLostUpdate(t *testing.T) {
 		}, nil))
 
 		for _, err := range runConcurrently(n, func(int) error {
-			return uc.AddItem(ctx, cartID, pricedOffering(t, repo), "", 1)
+			return uc.AddItem(ctx, cartID, "", pricedOffering(t, repo), "", 1)
 		}) {
 			require.NoError(t, err)
 		}
@@ -148,7 +148,7 @@ func TestManageItems_ConcurrentAddItem_NoLostUpdate(t *testing.T) {
 		cartID := uuid.New().String()
 
 		for _, err := range runConcurrently(n, func(int) error {
-			return uc.AddItem(ctx, cartID, pricedOffering(t, repo), "", 1)
+			return uc.AddItem(ctx, cartID, "", pricedOffering(t, repo), "", 1)
 		}) {
 			require.NoError(t, err)
 		}
@@ -319,7 +319,7 @@ func TestUpdatePrice_ConcurrentWithAddItem_NoLostUpdate(t *testing.T) {
 
 		errs := runConcurrently(2, func(i int) error {
 			if i == 0 {
-				return add.AddItem(ctx, cart.ID, pricedOffering(t, repo), "", 1)
+				return add.AddItem(ctx, cart.ID, "", pricedOffering(t, repo), "", 1)
 			}
 			return price.UpdatePrice(ctx, ports.UpdateCartPriceCommand{
 				CartID: cart.ID, ForVersion: 1, Total: 5, Currency: "EUR",
@@ -372,7 +372,7 @@ func TestManageItems_ConcurrentAddAndRemove_NoLostUpdate(t *testing.T) {
 		if i < n {
 			return uc.RemoveItem(ctx, cart.ID, removed[i].ID)
 		}
-		return uc.AddItem(ctx, cart.ID, pricedOffering(t, repo), "", 1)
+		return uc.AddItem(ctx, cart.ID, "", pricedOffering(t, repo), "", 1)
 	}) {
 		require.NoError(t, err)
 	}

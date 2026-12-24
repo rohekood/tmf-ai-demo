@@ -28,6 +28,7 @@ func TestCharacterisation_SchemaColumns(t *testing.T) {
 			"version:integer:NO", "total_price_amount:numeric:YES",
 			"total_price_currency:character:YES", "valid_for_end:timestamp without time zone:YES",
 			"created_at:timestamp without time zone:YES", "updated_at:timestamp without time zone:YES",
+			"total_net_amount:numeric:NO", "total_tax_amount:numeric:NO", "tax_rate:numeric:NO", // 000004
 		},
 		"cart_items": {
 			"id:uuid:NO", "cart_id:uuid:NO", "offering_id:uuid:NO", "quantity:integer:NO",

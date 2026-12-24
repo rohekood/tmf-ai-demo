@@ -207,7 +207,7 @@ func TestManageItemsUseCase_AddItem(t *testing.T) {
 		})).Return(nil)
 
 		// Act
-		err := uc.AddItem(ctx, cartID, offeringID, "", qty)
+		err := uc.AddItem(ctx, cartID, "", offeringID, "", qty)
 
 		// Assert
 		assert.NoError(t, err)
@@ -247,7 +247,7 @@ func TestManageItemsUseCase_AddItem(t *testing.T) {
 		}), mock.Anything).Return(nil)
 
 		// Act
-		err := uc.AddItem(ctx, cartID, offeringID, "", qty)
+		err := uc.AddItem(ctx, cartID, "", offeringID, "", qty)
 
 		// Assert
 		assert.NoError(t, err)
@@ -259,7 +259,7 @@ func TestManageItemsUseCase_AddItem(t *testing.T) {
 		uc := usecase.NewManageItemsUseCase(mockRepo, mockQual)
 		mockRepo.On("GetPrice", ctx, "off-1").Return((*domain.ProductPrice)(nil), nil)
 		mockRepo.On("Get", ctx, "cart-1").Return((*domain.Cart)(nil), errors.New("db error"))
-		err := uc.AddItem(ctx, "cart-1", "off-1", "", 1)
+		err := uc.AddItem(ctx, "cart-1", "", "off-1", "", 1)
 		assert.Error(t, err)
 	})
 
@@ -272,7 +272,7 @@ func TestManageItemsUseCase_AddItem(t *testing.T) {
 		mockRepo.On("Get", ctx, "cart-1").Return(cart, nil)
 		mockQual.On("GetSession", ctx, "sess-1").Return((usecase.QualificationSession)(nil), errors.New("rpc error"))
 
-		err := uc.AddItem(ctx, "cart-1", "off-1", "sess-1", 1)
+		err := uc.AddItem(ctx, "cart-1", "", "off-1", "sess-1", 1)
 		assert.Error(t, err)
 	})
 
@@ -286,7 +286,7 @@ func TestManageItemsUseCase_AddItem(t *testing.T) {
 		mockRepo.On("GetPrice", ctx, "off-1").Return(&domain.ProductPrice{UnitAmount: 10.0, Currency: "USD"}, nil)
 		mockRepo.On("Save", ctx, mock.Anything, mock.Anything).Return(errors.New("db error"))
 
-		err := uc.AddItem(ctx, "cart-1", "off-1", "", 1)
+		err := uc.AddItem(ctx, "cart-1", "", "off-1", "", 1)
 		assert.Error(t, err)
 	})
 }

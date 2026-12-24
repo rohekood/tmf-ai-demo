@@ -24,8 +24,8 @@ type MockManageItemsUseCase struct {
 	mock.Mock
 }
 
-func (m *MockManageItemsUseCase) AddItem(ctx context.Context, cartID, offeringID, qualificationSessionID string, qty int) error {
-	args := m.Called(ctx, cartID, offeringID, qualificationSessionID, qty)
+func (m *MockManageItemsUseCase) AddItem(ctx context.Context, cartID, customerID, offeringID, qualificationSessionID string, qty int) error {
+	args := m.Called(ctx, cartID, customerID, offeringID, qualificationSessionID, qty)
 	return args.Error(0)
 }
 
@@ -137,7 +137,7 @@ func TestCartHandler_HandleAddItem(t *testing.T) {
 		}
 		payloadBytes, _ := json.Marshal(payload)
 
-		mockManageUC.On("AddItem", ctx, "cart-123", "offering-abc", "session-xyz", 2).
+		mockManageUC.On("AddItem", ctx, "cart-123", "", "offering-abc", "session-xyz", 2).
 			Return(nil)
 
 		// Act
@@ -165,7 +165,7 @@ func TestCartHandler_HandleAddItem(t *testing.T) {
 		}
 		payloadBytes, _ := json.Marshal(payload)
 
-		mockManageUC.On("AddItem", ctx, "cart-123", "offering-abc", "", 1).
+		mockManageUC.On("AddItem", ctx, "cart-123", "", "offering-abc", "", 1).
 			Return(nil)
 
 		// Act
@@ -183,7 +183,7 @@ func TestCartHandler_HandleAddItem(t *testing.T) {
 			"cartId": "cart-123", "offeringId": "offering-abc", "quantity": 1, "qualificationSessionId": "gone",
 		})
 		sessionErr := fmt.Errorf("failed to get qualification session: %w", rpc.ErrSessionUnavailable)
-		mockManageUC.On("AddItem", ctx, "cart-123", "offering-abc", "gone", 1).Return(sessionErr)
+		mockManageUC.On("AddItem", ctx, "cart-123", "", "offering-abc", "gone", 1).Return(sessionErr)
 
 		err := h.HandleAddItem(ctx, payloadBytes)
 
@@ -226,7 +226,7 @@ func TestCartHandler_HandleAddItem(t *testing.T) {
 		}
 		payloadBytes, _ := json.Marshal(payload)
 
-		mockManageUC.On("AddItem", ctx, "cart-123", "offering-abc", "session-expired", 1).
+		mockManageUC.On("AddItem", ctx, "cart-123", "", "offering-abc", "session-expired", 1).
 			Return(errors.New("session has expired"))
 
 		// Act
@@ -248,8 +248,8 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 	t.Run("maps the Pricing service payload to the command, keeping the priced version", func(t *testing.T) {
 		mockPriceUC := new(MockUpdatePriceUseCase)
 		// Discounts are explanatory and ignored; unitPrice is the price after them. The total is
-		// the gross amount (net 76.25 + tax 9.25 = 85.5); netAmount, taxAmount and taxRate only
-		// explain it and the cart ignores them.
+		// the gross amount (net 76.25 + tax 9.25 = 85.5); netAmount, taxAmount and taxRate explain
+		// it and the cart stores them beside it.
 		payload := `{
 			"cartId": "cart-1", "forVersion": 4,
 			"itemPrices": [
@@ -264,6 +264,9 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 				{ItemID: "item-2", UnitAmount: 5.5, Currency: "EUR"},
 			},
 			Total:    85.5,
+			Net:      76.25,
+			Tax:      9.25,
+			TaxRate:  0.1213,
 			Currency: "EUR",
 		}).Return(nil)
 
@@ -291,6 +294,33 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 				mockPriceUC.AssertNotCalled(t, "UpdatePrice")
 			})
 		}
+	})
+}
+
+func TestCartHandler_HandleAddItem_Customer(t *testing.T) {
+	ctx := context.Background()
+	const customerID = "5f0b8e4a-0000-4000-8000-000000000001"
+
+	t.Run("passes the customer to the use case so the cart records it", func(t *testing.T) {
+		uc := new(MockManageItemsUseCase)
+		uc.On("AddItem", ctx, "cart-1", customerID, "offering-1", "", 1).Return(nil)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), new(MockPublisher))
+
+		err := h.HandleAddItem(ctx, []byte(`{"cartId":"cart-1","customerId":"`+customerID+`","offeringId":"offering-1","quantity":1}`))
+
+		require.NoError(t, err)
+		uc.AssertExpectations(t)
+	})
+
+	t.Run("a customerId that is not a uuid is dead-lettered, nothing is added", func(t *testing.T) {
+		uc := new(MockManageItemsUseCase)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), new(MockPublisher))
+
+		err := h.HandleAddItem(ctx, []byte(`{"cartId":"cart-1","customerId":"not-a-uuid","offeringId":"offering-1","quantity":1}`))
+
+		require.Error(t, err)
+		assert.True(t, rabbitmq.IsPermanent(err), "a value that can never be stored is not retried")
+		uc.AssertNotCalled(t, "AddItem")
 	})
 }
 
