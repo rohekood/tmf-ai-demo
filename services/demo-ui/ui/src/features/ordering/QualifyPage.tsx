@@ -8,7 +8,7 @@ import { OfferingCard } from './OfferingCard';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useAuth } from '../../auth/context';
-import { QUALIFY_RESUME_KEY, saveQualifiedService, setCartId } from './storage';
+import { QUALIFY_RESUME_KEY, clearCartId, saveQualifiedService, setCartId } from './storage';
 import { safeSessionItem } from '../../lib/safeStorage';
 import { useCartId } from './useCartId';
 import { useProvisioning } from '../provisioning/useProvisioning';
@@ -105,7 +105,19 @@ export default function QualifyPage() {
                     navigate('/order/cart');
                 },
                 onError: (err) => {
+                    // This page is public (outside ProvisioningGate): a signed-in user with no customer yet
+                    // is refused by the BFF and sent to the profile form, then back here.
+                    if (isAxiosError(err) && err.response?.status === 403 && err.response.data?.code === 'CUSTOMER_NOT_PROVISIONED') {
+                        navigate('/complete-profile', { state: { returnTo: '/order/qualify' } });
+                        return;
+                    }
                     if (isAxiosError(err) && err.response?.status === 422) {
+                        // The stored cart is another account's (e.g. a shared browser): forget it so the next add starts a new one.
+                        if (err.response.data?.code === 'CART_OF_OTHER_CUSTOMER') {
+                            clearCartId();
+                            showToast('That cart belongs to another account, so it was reset. Add the service again to start a new cart.', 'error');
+                            return;
+                        }
                         const errorCode = err.response.data?.error;
                         // Reserved contract: no backend emits SESSION_EXPIRED today (cart add is
                         // fire-and-forget over RabbitMQ, the BFF answers 202). Kept so a synchronous

@@ -1,0 +1,106 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-order-completed-event-followups review",
+  "description": "Non-blocking findings from the review of PR #684 (gap-025-product-inventory-order-completed-event-followups).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-product-inventory-order-completed-event-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Derive the checkout customer from the verified token, not the body: POST /api/orders/checkout still trusts body customerId, compared only with the cart's customer (both client-chosen), so a signed-in user can check out any cart by naming its customer. Resolve the caller's customer as /api/me/* does (findPartyByEmail, findCustomerByPartyID, shared helpers in me_handlers.go), refuse a body/cart customer that differs (403 or 422), failing-first tests, keep coverage 100%. Same flaw on cart add (customerId from body). Not done in PR #684: it needs the MeHandler lookups wired into OrderHandler, two extra RPCs per checkout and reworking every checkout test's claims",
+      "done": true
+    },
+    {
+      "step": "A non-UUID cartId in POST /api/orders/checkout is not rejected up front: the cart read fails downstream and the caller gets 504 instead of 400 (pre-existing). Validate the id with uuid.Parse and answer 400, test it",
+      "done": true
+    },
+    {
+      "step": "Review fix: QualifyPage sends a 403 CUSTOMER_NOT_PROVISIONED add to /complete-profile (returnTo /order/qualify) and resets a cart refused as CART_OF_OTHER_CUSTOMER with its own message; UI tests at 100%",
+      "done": true
+    },
+    {
+      "step": "Review fix: owner check on GET /api/cart/{id} and DELETE /api/cart/{id}/items/{itemId} (failing-first BFF tests, 100%); qualification/check customerId tracked in gap-025-product-inventory-order-completed-event-followups-followups-followups and ANALYSIS_ORDERING.md",
+      "done": true
+    },
+    {
+      "step": "Review fix (round 2): in services/demo-ui/docs/ANALYSIS_ORDERING.md (about line 716) replace the reference to a checklist item of gap-010-backend-scope-enforcement for POST /api/qualification/check with a reference to gap-025-product-inventory-order-completed-event-followups-followups-followups (gap-010 stays named only for the staff CRM routes, its own scope)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Checkout and cart-add take the customer from the verified token: a shared MeHandler.resolveCallerCustomerID (party by email, then customer by party id, 409 on ambiguity; ProductHandler now uses it too) is wired into OrderHandler. Checkout refuses 403 CUSTOMER_NOT_PROVISIONED (no customer), 403 CUSTOMER_MISMATCH (body customerId names someone else), 422 CART_OF_OTHER_CUSTOMER / CART_HAS_NO_CUSTOMER (existing codes, cart's customer differs from the token's); 401 without a verified email.",
+      "rationale": "403 for an identity problem with the request (the caller is not that customer) and 422 kept for the cart-state refusals the UI already handles. Rejected: 422 for the body mismatch (it is an authorization failure, not a validation one), and trusting the body when it equals the cart's customer (that was the flaw)."
+    },
+    {
+      "timestamp": "2026-12-24T21:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Body customerId is optional and ignored when absent, null, empty or equal to the token's customer; the published command always carries the token's customer. A different or wrongly typed value is refused rather than silently overridden.",
+      "rationale": "CheckoutPage and QualifyPage keep sending it, so the UI needs no change (no UI tests required); refusing instead of overriding surfaces a confused or hostile client. Rejected: dropping the field from the UI now, since older bundles would then break nothing but the field is harmless."
+    },
+    {
+      "timestamp": "2026-12-24T21:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart add (POST /api/cart/items) is fixed the same way: the command's customerId is the token's, a different body customerId is 403, and when a cartId is supplied the cart is read first and another customer's cart is 422 CART_OF_OTHER_CUSTOMER (new/NOT_FOUND and anonymous carts are accepted). A cartId the BFF generates needs no read.",
+      "rationale": "The cart service keeps the latest non-empty customerId on every add, so checking only the body would still let a caller re-own someone else's cart by adding to it. Anonymous carts are accepted so a stale pre-login cart in localStorage still works (checkout then refuses it as before if it is never claimed). Rejected: always reading the cart (a wasted RPC for new carts)."
+    },
+    {
+      "timestamp": "2026-12-24T21:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit of BFF routes that take a customer from the client. Fixed here: POST /api/cart/items (body customerId) and POST /api/orders/checkout (body customerId). Tracked, not fixed: POST /api/qualification/check forwards a body customerId to Qualification (it only stores it on the session; no order is derived from it, and the cart takes its customer from the token), the staff CRM routes /api/customers/{id}[...] and /api/parties/{id}[...] (any authenticated caller names the customer in the path: that is gap-010-backend-scope-enforcement's role/scope work), and GET /api/cart/{cartId} / DELETE /api/cart/{cartId}/items/{itemId} (no client customerId, but no owner check either; the UUID is the only capability). /api/me/* and /api/orders/saga/{sagaId} take none or no customer.",
+      "rationale": "Scope: the task names checkout and cart add; the role-based routes belong to gap-010, and owner checks on cart read/remove would add an RPC to each route, so they are recorded here (and in ANALYSIS_ORDERING.md) for a follow-up rather than widened into this PR."
+    },
+    {
+      "timestamp": "2026-12-24T21:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Cost: checkout now makes two extra RPCs (query.party.search, query.customer.search) before the cart read; cart add makes the same two plus one cart read when a cartId is supplied. No caching.",
+      "rationale": "Both are cheap indexed lookups on a user action; a cache would need invalidation on party/customer changes and is not trivial. Rejected: caching customer id per email."
+    },
+    {
+      "timestamp": "2026-12-24T21:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart ids in the cart and checkout routes (cartId in the checkout and add bodies, cartId and itemId in GET/DELETE cart paths) must parse as UUIDs, else 400 'cartId must be a UUID' before any RPC.",
+      "rationale": "Ids are always generated as UUIDs; a non-UUID id made the cart read fail downstream as a 504. Cheap for the other cart routes, so done for them too. Rejected: validating sagaId and qualification sessionId (not in scope)."
+    },
+    {
+      "timestamp": "2026-12-24T22:11:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: GET /api/cart/{cartId} and DELETE /api/cart/{cartId}/items/{itemId} are owner-checked with resolveCallerCustomerID: a cart that is anonymous (no customerId) or the caller's is served/changed, another customer's is 422 CART_OF_OTHER_CUSTOMER (body carries no cart data), a caller with no customer owns nothing (so an owned cart is refused for them), 401 without a verified email. Removal reuses cartAddable (read first, NOT_FOUND falls through to the remove's own 404).",
+      "rationale": "Same rule as cart add so the UI works unchanged for every signed-in user (all cart routes already need a JWT; only qualification is public) and a stale anonymous pre-provisioning cart still loads. 422 with the existing code keeps one refusal shape for cart ownership. Rejected: 403 (a second shape for the same condition) and 404 (hides the cause from the UI); rejected refusing anonymous carts (breaks carts created before provisioning)."
+    },
+    {
+      "timestamp": "2026-12-24T22:11:38Z",
+      "recorded_by": "task-worker",
+      "decision": "POST /api/qualification/check body customerId is not fixed here; tracked in the follow-up task gap-025-product-inventory-order-completed-event-followups-followups-followups (gap-010-backend-scope-enforcement is not edited: a worker never changes another task's checklist) and referenced in ANALYSIS_ORDERING.md.",
+      "rationale": "The route is public with optional auth, so deriving the customer means a conditional lookup on an anonymous-capable hot path and a contract change with Qualification; not small. It only stores the id on the session, no order is derived from it."
+    },
+    {
+      "timestamp": "2026-12-24T22:11:38Z",
+      "recorded_by": "task-worker",
+      "decision": "QualifyPage handles the BFF refusals: 403 CUSTOMER_NOT_PROVISIONED navigates to /complete-profile with state.returnTo '/order/qualify' (as ProvisioningGate does, no toast); 422 CART_OF_OTHER_CUSTOMER clears the stored cart id and toasts 'That cart belongs to another account, so it was reset. Add the service again to start a new cart.' CheckoutPage is unchanged: it sits behind ProvisioningGate and already shows the BFF's own text (saveErrorMessage) for the 403 and 422 refusals.",
+      "rationale": "Clearing the stale cart id makes the retry succeed (it would otherwise hit the same 422 forever, e.g. a shared browser). Rejected: sending the user to a new cart silently (they should know the basket was reset), and gating the public qualify page (anonymous availability checks must stay public)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-order-completed-event-followups-followups",
+    "pr_number": 687,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/687",
+    "pushed_at": "2026-12-24T21:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T22:20:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/687",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3: the round-2 blocker is fixed. ANALYSIS_ORDERING.md:716 now points the qualification/check customerId at the -followups-followups-followups task, and gap-010 is named only for the staff CRM routes. The duplicate PR-workflow item was removed from the follow-up (pointer to ci-quality-gates in its description). Code is unchanged since c10f3148: git diff fe8e9350..HEAD touches only the doc and two task JSON files. Round 2 full run stands: BFF go test 100% statements, lint clean, UI vitest and tsc pass. Against origin/main the PR edits only its own task and the follow-up it creates; no other task file is touched. The branch is behind origin/main (#686, #689, #685) but merge-tree shows no conflicts and main touched no bff or demo-ui paths, so no rebase or re-run was needed. Follow-up: gap-025-product-inventory-order-completed-event-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T22:26:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran BFF go test -count=1 -cover ./... (all packages 100%), gofmt, go vet, golangci-lint (0 issues), UI ordering vitest (268 pass) and tsc, board validator (clean). Branch behind origin/main but merge-tree conflict-free and main touched no bff/demo-ui paths. Read the diff as an attacker: caller customer comes only from the verified token; checkout and cart add refuse a different body customerId (403) and another customer's cart (422); GET cart and DELETE item are owner-checked (a caller with no customer owns nothing); cart ids are UUID-validated; no cart price-update route and no cart data on /ws/events. Residual, accepted by design: anonymous carts are claimable by UUID holders, and a sub-RPC read-then-publish window in checkout (cart already requires the caller's customer, and cart add is owner-guarded). qualification/check customerId is tracked in the -followups-followups-followups task."
+  }
+}

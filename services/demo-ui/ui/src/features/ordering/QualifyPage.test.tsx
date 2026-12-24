@@ -458,6 +458,64 @@ describe('QualifyPage', () => {
         expect(toast).toHaveTextContent('Not available at your address');
     });
 
+    it('sends a signed-in user without a customer to the profile form, returning to the qualify page', async () => {
+        const user = userEvent.setup();
+        const mockAddToCart = vi.fn().mockImplementation((_, options) => {
+            options?.onError?.({
+                isAxiosError: true,
+                response: { status: 403, data: { error: 'Complete your profile before ordering.', code: 'CUSTOMER_NOT_PROVISIONED' } },
+            });
+        });
+        vi.mocked(api.useCheckQualification).mockReturnValue({
+            mutate: vi.fn(), isPending: false, reset: vi.fn(), data: sessionWithOfferings,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+        vi.mocked(api.useAddCartItem).mockReturnValue({
+            mutate: mockAddToCart, isPending: false,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        render(
+            <NotificationProvider>
+                <MemoryRouter>
+                    <QualifyPage />
+                </MemoryRouter>
+            </NotificationProvider>
+        );
+
+        await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
+        expect(mockNavigate).toHaveBeenCalledWith('/complete-profile', { state: { returnTo: '/order/qualify' } });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('resets a cart that belongs to another account and says so', async () => {
+        const user = userEvent.setup();
+        localStorage.setItem('cartId', 'stale-cart');
+        const mockAddToCart = vi.fn().mockImplementation((_, options) => {
+            options?.onError?.({
+                isAxiosError: true,
+                response: { status: 422, data: { error: 'This cart belongs to another customer.', code: 'CART_OF_OTHER_CUSTOMER' } },
+            });
+        });
+        vi.mocked(api.useCheckQualification).mockReturnValue({
+            mutate: vi.fn(), isPending: false, reset: vi.fn(), data: sessionWithOfferings,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+        vi.mocked(api.useAddCartItem).mockReturnValue({
+            mutate: mockAddToCart, isPending: false,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        render(
+            <NotificationProvider>
+                <MemoryRouter>
+                    <QualifyPage />
+                </MemoryRouter>
+            </NotificationProvider>
+        );
+
+        await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('That cart belongs to another account');
+        expect(localStorage.getItem('cartId')).toBeNull();
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
     it('shows generic error toast for non-422 errors', async () => {
         const user = userEvent.setup();
         const genericError = new Error('Network error');

@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -224,6 +225,8 @@ func writeBadGateway(w http.ResponseWriter, op string, err error) {
 const (
 	codeCartHasNoCustomer = "CART_HAS_NO_CUSTOMER"
 	codeCartOtherCustomer = "CART_OF_OTHER_CUSTOMER"
+	codeNoCustomer        = "CUSTOMER_NOT_PROVISIONED" // the caller has no customer yet (403)
+	codeCustomerMismatch  = "CUSTOMER_MISMATCH"        // the body names a customer other than the caller's (403)
 )
 
 // checkoutRefusedBody is the body of a checkout refused because the cart's customer is missing or
@@ -246,7 +249,7 @@ func cartBelongsTo(w http.ResponseWriter, cart []byte, customerID string) bool {
 		return false
 	}
 	refuse := func(code, msg string) bool {
-		writeJSON(w, http.StatusUnprocessableEntity, checkoutRefusedBody{Error: msg, Code: code, CorrelationID: uuid.New().String()})
+		writeCheckoutRefusal(w, http.StatusUnprocessableEntity, code, msg)
 		return false
 	}
 	switch c.CustomerID {
@@ -257,4 +260,80 @@ func cartBelongsTo(w http.ResponseWriter, cart []byte, customerID string) bool {
 	default:
 		return refuse(codeCartOtherCustomer, "This cart belongs to another customer.")
 	}
+}
+
+// callerCustomer returns the caller's customer id, resolved from the verified token. When it
+// cannot be (no verified email 401, an RPC failure, an ambiguous match 409) or the caller has no
+// customer yet (403) it has answered and the caller must stop.
+func (h *OrderHandler) callerCustomer(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id, found, ok := h.me.resolveCallerCustomerID(w, r)
+	if !ok {
+		return "", false
+	}
+	if !found {
+		writeCheckoutRefusal(w, http.StatusForbidden, codeNoCustomer, "Complete your profile before ordering.")
+		return "", false
+	}
+	return id, true
+}
+
+// bodyCustomerMatches accepts a body whose customerId is absent, empty or the caller's own; a
+// customerId naming anyone else has been answered 403 and the caller must stop.
+func bodyCustomerMatches(w http.ResponseWriter, payload map[string]any, customerID string) bool {
+	if v, present := payload["customerId"]; present && v != nil && v != "" && v != customerID {
+		writeCheckoutRefusal(w, http.StatusForbidden, codeCustomerMismatch, "The customer does not match the signed-in account.")
+		return false
+	}
+	return true
+}
+
+// cartAddable reports whether items may be added to (or removed from) cartID for customerID: a cart that does not
+// exist yet (the cart service replies NOT_FOUND) or is anonymous or the caller's own. Another
+// customer's cart is refused 422 and any other failure answered; the caller must then stop.
+func (h *OrderHandler) cartAddable(ctx context.Context, w http.ResponseWriter, headers map[string]any, cartID, customerID string) bool {
+	resp, err := h.rpcClient.CallRPC(ctx, cartExchange, queryCartGet, map[string]string{"cartId": cartID}, headers)
+	if err == nil {
+		err = replyError(resp)
+	}
+	var reply *rpcReplyError
+	if errors.As(err, &reply) && reply.code == "NOT_FOUND" {
+		return true
+	}
+	if err != nil {
+		writeRPCFailure(w, "read cart", err)
+		return false
+	}
+	return cartAccessible(w, resp, customerID)
+}
+
+// cartAccessible reports whether a cart reply may be shown to customerID: it is theirs or still
+// anonymous (or is an error envelope, which carries no customer). Another customer's cart is
+// answered 422 and the caller must stop.
+func cartAccessible(w http.ResponseWriter, cart []byte, customerID string) bool {
+	var c struct {
+		CustomerID string `json:"customerId"`
+	}
+	if err := json.Unmarshal(cart, &c); err != nil {
+		writeRPCFailure(w, "read cart", err)
+		return false
+	}
+	if c.CustomerID != "" && c.CustomerID != customerID {
+		writeCheckoutRefusal(w, http.StatusUnprocessableEntity, codeCartOtherCustomer, "This cart belongs to another customer.")
+		return false
+	}
+	return true
+}
+
+// requireUUID answers 400 unless value is a UUID: ids are generated as UUIDs, so anything else
+// cannot name a cart and would only fail downstream (as a 504).
+func requireUUID(w http.ResponseWriter, name, value string) bool {
+	if _, err := uuid.Parse(value); err != nil {
+		writeBadRequest(w, name+" must be a UUID")
+		return false
+	}
+	return true
+}
+
+func writeCheckoutRefusal(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, checkoutRefusedBody{Error: msg, Code: code, CorrelationID: uuid.New().String()})
 }

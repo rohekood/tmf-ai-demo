@@ -420,7 +420,8 @@ flowchart TD
 ```
 Request Body:
 {
-  "cartId": "string",             // optional: omit to let service create/auto-assign
+  "cartId": "string",             // optional UUID: omit to let service create/auto-assign
+  "customerId": "string",         // optional: the caller's customer comes from the token; another one is 403
   "offeringId": "string",         // required
   "quantity": 1,                  // required, > 0
   "qualificationSessionId": "string"  // required for ordering flow
@@ -670,8 +671,8 @@ flowchart TD
 ```
 Request Body:
 {
-  "cartId": "string",
-  "customerId": "string"
+  "cartId": "string",            // a UUID
+  "customerId": "string"         // optional: ignored when it is the caller's, 403 when not
 }
 
 Response 202:
@@ -682,17 +683,40 @@ Response 202:
 }
 ```
 
-- **Every checkout has an owner** (gap-025-product-inventory-order-completed-event-followups). The order
-  is created from the cart, and Order Management's `evt.order.management.completed` carries the
-  cart's customer to Product Inventory (and Agreement); a product with no owner is invisible to
-  `GET /api/me/products`. So, with the pre-check on or off, before anything else: `customerId` is
-  required (`400 customerId is required`; the demo-ui sends the provisioned customer, so a user who
-  is not provisioned yet cannot check out), and the BFF reads the cart (`query.cart.get`) and
-  refuses with `422 {"error", "code", "correlationId"}` when the cart has no customer
-  (`CART_HAS_NO_CUSTOMER`, e.g. items added before provisioning: add them again) or another
-  customer's (`CART_OF_OTHER_CUSTOMER`). Nothing is published for a refused checkout. The checkout
-  route is behind the JWT middleware, so there is no anonymous checkout, only an unprovisioned or
-  malformed one.
+- **Every checkout has an owner, and it is the caller** (gap-025-product-inventory-order-completed-event-followups-followups).
+  The order is created from the cart, and Order Management's `evt.order.management.completed`
+  carries the cart's customer to Product Inventory (and Agreement); a product with no owner is
+  invisible to `GET /api/me/products`. The BFF therefore resolves the caller's customer from the
+  verified email claim of the JWT, exactly as `/api/me/*` does (`query.party.search` by email, then
+  `query.customer.search` by party id; an ambiguous match fails closed with 409), and never from
+  the body. Before anything else, with the pre-check on or off:
+  - `cartId` must be a UUID (`400 cartId must be a UUID`, no RPC is made).
+  - No verified email is `401`; a caller with no party or no customer yet is
+    `403 CUSTOMER_NOT_PROVISIONED`.
+  - `customerId` in the body is **optional**: absent, empty or the caller's own is accepted, and
+    the command carries the token's customer; any other value is `403 CUSTOMER_MISMATCH` and the
+    cart is not even read. The demo-ui still sends it.
+  - The BFF reads the cart (`query.cart.get`) and refuses with `422 {"error", "code",
+    "correlationId"}` when the cart has no customer (`CART_HAS_NO_CUSTOMER`, e.g. items added before
+    provisioning: add them again) or another customer's (`CART_OF_OTHER_CUSTOMER`). Nothing is
+    published for a refused checkout.
+  - Cost: two extra RPCs per checkout (party and customer lookup), not cached.
+- **Cart ownership.** `POST /api/cart/items` takes the cart's customer from the token the same way
+  (the body `customerId` is optional and a different one is `403 CUSTOMER_MISMATCH`; the command
+  always carries the token's customer), and when a `cartId` is supplied it reads the cart first: a
+  cart that is new, anonymous or the caller's is accepted, another customer's is
+  `422 CART_OF_OTHER_CUSTOMER` (the cart service keeps the latest non-empty customer, so without
+  this check anyone could take over a cart). `cartId` and `itemId` in the cart routes
+  (`GET /api/cart/{cartId}`, `DELETE /api/cart/{cartId}/items/{itemId}`) must be UUIDs (400).
+  `GET /api/cart/{cartId}` and the item removal are owner-checked too (the same token-derived
+  customer; a cart that is anonymous or the caller's is served, another customer's is
+  `422 CART_OF_OTHER_CUSTOMER` and is neither revealed nor changed; a caller with no customer yet
+  owns nothing; 401 without a verified email). Cost: the party and customer lookups per call (the
+  removal also reads the cart first).
+  Not yet fixed, tracked in `gap-025-product-inventory-order-completed-event-followups-followups-followups`: the public
+  `POST /api/qualification/check` forwards a body `customerId` to Qualification (it only stores it on
+  the session) instead of deriving it from the token, and, tracked in `gap-010-backend-scope-enforcement`, the staff CRM routes
+  `/api/customers/{id}...` and `/api/parties/{id}...` (role/scope enforcement).
 - The **credit pre-check** is switched by the BFF setting `CREDIT_PRECHECK_ENABLED` (default `false`;
   chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`). Off, there is no
   customer or credit RPC (the cart read above still happens). The rest of this bullet
