@@ -58,11 +58,24 @@
       "rationale": "Mirrors the established catalog replica handling so behaviour is uniform. The tmf-gitops RabbitMQ topology (clusters/dev/release/rabbitmq) needs the same queue/bindings: left to the existing gitops task, noted in the report."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-023-pricing-campaigns",
     "pr_number": 636,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/636",
     "pushed_at": "2026-12-24T14:24:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:26:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/636",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Specs contradict the implementation: docs/design/03_cart_pricing_flow.md s.5 step 3 still says 'Query promotion-service for active coupons' (an RPC, rejected by the decision) and its status note says 'campaigns are not built'; docs/plans/FINAL_IMPLEMENTATION_PLAN.md line 66 also says 'Campaigns are not built'. Update them to the event-fed replica (evt.campaign.* -> q.pricing.campaign.sync) and built status.",
+        "file": "docs/design/03_cart_pricing_flow.md",
+        "line": 119
+      }
+    ],
+    "notes": "Tests (pricing 100% all packages, -race), gofmt, vet, golangci-lint, definitions.json validity pass; no conflict with main (#633 not yet there at review time; additive edit, worker rebases). Decisions judged technical (consumer-side contract, no producer, reversible) with a follow-up for owner confirmation of stacking rules. Smoke skipped acceptably: no publisher exists, behaviour proven by testcontainers integration tests. Only blocker is stale design/plan docs."
   }
 }
