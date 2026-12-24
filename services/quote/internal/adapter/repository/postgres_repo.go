@@ -189,6 +189,25 @@ func (r *postgresRepo) MarkAccepted(ctx context.Context, id string, at time.Time
 	return nil
 }
 
+func (r *postgresRepo) MarkClosed(ctx context.Context, id, state string, at time.Time) error {
+	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error {
+		return tx.Model(&QuoteTable{}).Where("id = ? AND state = ?", id, domain.StateApproved).
+			Updates(map[string]any{"state": state, "updated_at": at}).Error
+	})
+	if err != nil {
+		return fmt.Errorf("db close quote failed: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepo) PruneOutbox(ctx context.Context, before time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Where("status = ? AND created_at < ?", domain.OutboxStatusPublished, before).Delete(&OutboxTable{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("db prune outbox failed: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
 func (r *postgresRepo) UpsertCartVersion(ctx context.Context, cartID string, version int) error {
 	row := CartVersionTable{CartID: cartID, Version: version}
 	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{

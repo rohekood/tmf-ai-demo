@@ -60,7 +60,15 @@ func (f *fakeUC) ListQuotes(_ context.Context, customer string, offset, limit in
 }
 
 func (f *fakeUC) AcceptQuote(context.Context, string) (domain.Quote, error) { return f.quote, f.err }
-func (f *fakeUC) Now() time.Time                                            { return f.now }
+func (f *fakeUC) RejectQuote(context.Context, string) (domain.Quote, error) {
+	f.quote.State = domain.StateRejected
+	return f.quote, f.err
+}
+func (f *fakeUC) CancelQuote(context.Context, string) (domain.Quote, error) {
+	f.quote.State = domain.StateCancelled
+	return f.quote, f.err
+}
+func (f *fakeUC) Now() time.Time { return f.now }
 
 func TestHandleCartPriced_PassesTheCartToTheUseCase(t *testing.T) {
 	uc := &fakeUC{}
@@ -193,11 +201,35 @@ func TestRest_AcceptQuote(t *testing.T) {
 	assert.Contains(t, body, `"state":"accepted"`)
 }
 
+func TestRest_RejectAndCancelQuote(t *testing.T) {
+	for _, state := range []string{"rejected", "cancelled"} {
+		uc := &fakeUC{quote: sampleQuote(), now: t0}
+
+		resp, body := do(t, handler.NewRestHandler(uc).Handler(), http.MethodPatch, handler.BasePath+"/q1", `{"state":"`+state+`"}`)
+
+		assert.Equal(t, http.StatusOK, resp.StatusCode, state)
+		assert.Contains(t, body, `"state":"`+state+`"`)
+	}
+}
+
+func TestRest_TransitionFailures(t *testing.T) {
+	for _, state := range []string{"accepted", "rejected", "cancelled"} {
+		h := handler.NewRestHandler(&fakeUC{err: domain.ErrInvalidTransition}).Handler()
+		resp, body := do(t, h, http.MethodPatch, handler.BasePath+"/q1", `{"state":"`+state+`"}`)
+		assert.Equal(t, http.StatusConflict, resp.StatusCode, state)
+		assert.Contains(t, body, "invalidTransition")
+
+		h = handler.NewRestHandler(&fakeUC{err: domain.ErrNotFound}).Handler()
+		resp, _ = do(t, h, http.MethodPatch, handler.BasePath+"/q1", `{"state":"`+state+`"}`)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, state)
+	}
+}
+
 func TestRest_AcceptQuoteFailures(t *testing.T) {
 	h := func(err error) http.Handler { return handler.NewRestHandler(&fakeUC{err: err}).Handler() }
 	path := handler.BasePath + "/q1"
 
-	for _, body := range []string{"{", `{}`, `{"state":"rejected"}`} {
+	for _, body := range []string{"{", `{}`, `{"state":"approved"}`, `{"state":"pendingApproval"}`} {
 		resp, _ := do(t, h(nil), http.MethodPatch, path, body)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, body)
 	}

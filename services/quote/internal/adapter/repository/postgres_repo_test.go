@@ -421,3 +421,85 @@ func TestMarkAccepted_ACorruptStoredQuoteFailsTheAcceptAndRollsBack(t *testing.T
 	require.NoError(t, db.Raw("SELECT state FROM quotes WHERE id = ?", id).Scan(&state).Error)
 	assert.Equal(t, domain.StateApproved, state)
 }
+
+func TestMarkClosed_RejectsOrCancelsOnlyAnApprovedQuote(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	for _, state := range []string{domain.StateRejected, domain.StateCancelled} {
+		q := newQuote("c", t0)
+		require.NoError(t, repo.CreateQuote(ctx, q))
+
+		require.NoError(t, repo.MarkClosed(ctx, q.ID, state, t0.Add(time.Hour)))
+		got, err := repo.GetQuote(ctx, q.ID)
+		require.NoError(t, err)
+		assert.Equal(t, state, got.State)
+		assert.Nil(t, got.AcceptedAt)
+
+		other := domain.StateRejected
+		if state == other {
+			other = domain.StateCancelled
+		}
+		require.NoError(t, repo.MarkClosed(ctx, q.ID, other, t0.Add(2*time.Hour)), "a quote that is no longer approved is left alone")
+		got, _ = repo.GetQuote(ctx, q.ID)
+		assert.Equal(t, state, got.State)
+	}
+
+	accepted := newQuote("c", t0)
+	require.NoError(t, repo.CreateQuote(ctx, accepted))
+	require.NoError(t, repo.MarkAccepted(ctx, accepted.ID, t0, acceptedEvent))
+	require.NoError(t, repo.MarkClosed(ctx, accepted.ID, domain.StateRejected, t0))
+	got, _ := repo.GetQuote(ctx, accepted.ID)
+	assert.Equal(t, domain.StateAccepted, got.State, "an accepted quote cannot be rejected")
+
+	assert.NoError(t, repo.MarkClosed(ctx, uuid.NewString(), domain.StateRejected, t0), "an unknown quote is not an error")
+}
+
+func TestMarkClosed_WritesAuditTheActingUserAndFails(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	q := newQuote("c", t0)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "bob")
+	require.NoError(t, repo.CreateQuote(ctx, q))
+	require.NoError(t, repo.MarkClosed(ctx, q.ID, domain.StateRejected, t0))
+	var user string
+	require.NoError(t, db.Raw("SELECT user_name FROM audit.logged_actions WHERE action = 'U' AND new_data->>'id' = ?", q.ID).Scan(&user).Error)
+	assert.Equal(t, "bob", user)
+
+	failing := setupDB(t)
+	failWhen(t, failing, "update", "quotes")
+	assert.ErrorIs(t, repository.NewRepository(failing).MarkClosed(context.Background(), q.ID, domain.StateRejected, t0), errInjected)
+}
+
+func TestPruneOutbox_RemovesOnlyPublishedRowsOlderThanTheCutoff(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	ancient := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	mk := func(status string, at time.Time) string {
+		id := uuid.NewString()
+		require.NoError(t, db.Create(&repository.OutboxTable{
+			ID: id, Topic: domain.TopicQuoteAccepted, Payload: []byte(`{}`), Status: status, CreatedAt: at,
+		}).Error)
+		return id
+	}
+	oldPublished := mk(domain.OutboxStatusPublished, ancient)
+	oldPending := mk(domain.OutboxStatusPending, ancient)
+	freshPublished := mk(domain.OutboxStatusPublished, time.Now())
+
+	removed, err := repo.PruneOutbox(ctx, ancient.AddDate(1, 0, 0))
+
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, removed, int64(1), "other tests' ancient published rows may go too")
+	var left []string
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("id IN ?", []string{oldPublished, oldPending, freshPublished}).Pluck("id", &left).Error)
+	assert.ElementsMatch(t, []string{oldPending, freshPublished}, left, "a PENDING row is never pruned, nor a recent published one")
+}
+
+func TestPruneOutbox_Failure(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "delete", "outbox_events")
+	removed, err := repository.NewRepository(db).PruneOutbox(context.Background(), t0)
+	assert.ErrorIs(t, err, errInjected)
+	assert.Zero(t, removed)
+}

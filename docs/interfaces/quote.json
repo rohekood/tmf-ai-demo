@@ -42,7 +42,7 @@
     "response": {
       "id": "uuid",
       "href": "string",
-      "state": "string (approved | accepted | cancelled)",
+      "state": "string (approved | accepted | rejected | cancelled)",
       "quoteDate": "date-time",
       "validFor": "{startDateTime, endDateTime}",
       "effectiveQuoteCompletionDate": "date-time (set once accepted)",
@@ -61,9 +61,9 @@
     "description": "One quote; an unknown or non-UUID id is 404 {code, reason}. An unaccepted quote past its validity is reported with state cancelled (TMF648 has no expired state)."
   },
   "PATCH /tmf-api/quoteManagement/v4/quote/{id}": {
-    "description": "State transition. Body {\"state\":\"accepted\"} is the only one built. Idempotent: accepting an accepted quote returns it unchanged (the first acceptance time is kept), even after its validity ended. An unaccepted quote past its validity is 409 quoteExpired. Any other body is 400.",
+    "description": "State transition of an approved quote: {\"state\":\"accepted\"}, {\"state\":\"rejected\"} or {\"state\":\"cancelled\"} (final states). Idempotent: repeating the transition the quote is already in returns it unchanged (200; for accepted the first acceptance time is kept, even after the validity ended). A transition out of another final state is 409 invalidTransition (accepting a rejected or cancelled quote, rejecting an accepted or cancelled one, cancelling an accepted or rejected one). An approved quote past its validity is 409 quoteExpired for accepted and rejected; cancelling it is 200 (it already reads as cancelled). Only accepted publishes evt.quote.accepted. Any other body or state (e.g. approved, pendingApproval) is 400; unknown or non-UUID id is 404.",
     "request": {
-      "state": "accepted"
+      "state": "accepted | rejected | cancelled"
     }
   }
 }

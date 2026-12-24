@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -26,7 +27,7 @@ const (
 	maxBody = 1 << 16
 )
 
-// RestHandler serves the TMF648 Quote resource: create from a priced cart, read, and accept.
+// RestHandler serves the TMF648 Quote resource: create from a priced cart, read, and accept, reject or cancel.
 type RestHandler struct{ uc ports.QuoteUseCase }
 
 // NewRestHandler returns a RestHandler over uc.
@@ -152,18 +153,28 @@ func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromDomain(q, h.uc.Now()))
 }
 
-// patch is the state transition: {"state":"accepted"} accepts the quote, any other state is
-// refused (the other transitions are not built).
+// patch is the state transition: {"state":"accepted"}, {"state":"rejected"} or
+// {"state":"cancelled"} (the customer's answer to an approved quote); any other state is refused.
 func (h *RestHandler) patch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		State string `json:"state"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.State != domain.StateAccepted {
-		writeError(w, http.StatusBadRequest, "badRequest", `the body must be {"state":"accepted"}: accepting is the only transition`)
+	transitions := map[string]func(context.Context, string) (domain.Quote, error){
+		domain.StateAccepted:  h.uc.AcceptQuote,
+		domain.StateRejected:  h.uc.RejectQuote,
+		domain.StateCancelled: h.uc.CancelQuote,
+	}
+	var transition func(context.Context, string) (domain.Quote, error)
+	err := json.NewDecoder(r.Body).Decode(&body)
+	if err == nil {
+		transition = transitions[body.State]
+	}
+	if transition == nil {
+		writeError(w, http.StatusBadRequest, "badRequest", `the body must be {"state":"accepted"}, {"state":"rejected"} or {"state":"cancelled"}`)
 		return
 	}
-	q, err := h.uc.AcceptQuote(r.Context(), r.PathValue("id"))
+	q, err := transition(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -223,6 +234,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "cartNotPriced", "the cart has not been priced by Pricing, or has no items")
 	case errors.Is(err, domain.ErrCartPricingPending):
 		writeError(w, http.StatusConflict, "cartPricingPending", "the cart changed and Pricing has not priced the new version yet; retry shortly")
+	case errors.Is(err, domain.ErrInvalidTransition):
+		writeError(w, http.StatusConflict, "invalidTransition", "the quote's state does not allow this transition")
 	case errors.Is(err, domain.ErrQuoteExpired):
 		writeError(w, http.StatusConflict, "quoteExpired", "the quote is past its validity and can no longer be accepted")
 	default:

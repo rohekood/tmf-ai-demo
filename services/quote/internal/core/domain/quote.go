@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
 // Quote states (TMF648 Quote.state). A quote is created `approved`: it is priced by Pricing and
-// waits for the customer. Accepting it makes it `accepted`. An unaccepted quote past its validity
-// is reported as `cancelled` (TMF648 has no expired state) without being rewritten.
+// waits for the customer, who can accept it (`accepted`), reject it (`rejected`) or cancel it
+// (`cancelled`); the three are final. An approved quote past its validity is reported as
+// `cancelled` too (TMF648 has no expired state) without being rewritten.
 const (
 	StateApproved  = "approved"
 	StateAccepted  = "accepted"
+	StateRejected  = "rejected"
 	StateCancelled = "cancelled"
 )
 
@@ -33,6 +36,9 @@ var (
 	ErrCartPricingPending = errors.New("cart pricing is pending")
 	// ErrQuoteExpired is returned when an unaccepted quote is past its validity.
 	ErrQuoteExpired = errors.New("quote has expired")
+	// ErrInvalidTransition is returned when the quote's state does not allow the requested one
+	// (for example accepting a rejected quote, or rejecting an accepted one).
+	ErrInvalidTransition = errors.New("invalid quote state transition")
 )
 
 // Item is one priced line of a cart, as Pricing priced it.
@@ -85,9 +91,13 @@ func ParsePricedCart(payload []byte) (PricedCart, error) {
 	if c.ID == "" {
 		return PricedCart{}, fmt.Errorf("%w: the cart has no id", ErrInvalidEvent)
 	}
+	// The cart once published its CHAR(3) currency blank-padded for unpriced carts: trim it.
+	for i := range c.Items {
+		c.Items[i].Currency = strings.TrimSpace(c.Items[i].Currency)
+	}
 	return PricedCart{
 		CartID: c.ID, CustomerID: c.CustomerID, Version: c.Version, Items: c.Items,
-		Totals: Totals{Net: c.Net, Tax: c.Tax, Gross: c.Gross, TaxRate: c.TaxRate, Currency: c.Currency},
+		Totals: Totals{Net: c.Net, Tax: c.Tax, Gross: c.Gross, TaxRate: c.TaxRate, Currency: strings.TrimSpace(c.Currency)},
 	}, nil
 }
 
@@ -114,7 +124,7 @@ type Quote struct {
 	CartID      string
 	CartVersion int
 	CustomerID  string
-	// State is the stored state (approved or accepted); see EffectiveState.
+	// State is the stored state (approved, accepted, rejected or cancelled); see EffectiveState.
 	State      string
 	Items      []Item
 	Totals     Totals
@@ -123,10 +133,10 @@ type Quote struct {
 	AcceptedAt *time.Time
 }
 
-// EffectiveState is the state a client sees at now: an unaccepted quote past ValidUntil is
-// cancelled.
+// EffectiveState is the state a client sees at now: an approved quote past ValidUntil is
+// cancelled; a quote that was accepted, rejected or cancelled keeps its state.
 func (q Quote) EffectiveState(now time.Time) string {
-	if q.State != StateAccepted && !now.Before(q.ValidUntil) {
+	if q.State == StateApproved && !now.Before(q.ValidUntil) {
 		return StateCancelled
 	}
 	return q.State

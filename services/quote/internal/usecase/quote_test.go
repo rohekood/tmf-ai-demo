@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tmf/services/quote/internal/core/domain"
+	"tmf/services/quote/internal/core/ports"
 )
 
 var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -30,6 +31,10 @@ type fakeRepo struct {
 	versionErr error
 	versions   map[string]int
 	events     []domain.OutboxEvent
+	// closed records the states MarkClosed was called with; raceState, when set, is the state a
+	// concurrent request left the quote in instead.
+	closed    []string
+	raceState string
 }
 
 func (f *fakeRepo) UpsertCartVersion(_ context.Context, cartID string, v int) error {
@@ -43,6 +48,16 @@ func (f *fakeRepo) LatestCartVersion(context.Context, string) (int, error) {
 	return f.latest, f.versionErr
 }
 func (f *fakeRepo) PruneCartReplicas(context.Context, time.Time) (int64, error) { return 0, nil }
+func (f *fakeRepo) PruneOutbox(context.Context, time.Time) (int64, error)       { return 0, nil }
+func (f *fakeRepo) MarkClosed(_ context.Context, _ string, state string, _ time.Time) error {
+	f.closed = append(f.closed, state)
+	if f.raceState != "" {
+		f.quote.State = f.raceState
+	} else {
+		f.quote.State = state
+	}
+	return f.markErr
+}
 
 func (f *fakeRepo) UpsertPricedCart(_ context.Context, c domain.PricedCart) error {
 	f.upserted = append(f.upserted, c)
@@ -68,7 +83,7 @@ func (f *fakeRepo) MarkAccepted(_ context.Context, _ string, at time.Time, accep
 	return f.markErr
 }
 
-func newUC(repo *fakeRepo) *quoteUseCase {
+func newUC(repo ports.Repository) *quoteUseCase {
 	uc := NewQuoteUseCase(repo, 24*time.Hour).(*quoteUseCase)
 	uc.now = func() time.Time { return t0 }
 	return uc
@@ -209,4 +224,132 @@ func TestAcceptQuote_Failures(t *testing.T) {
 	repo := &fakeRepo{quote: domain.Quote{ID: id, State: domain.StateApproved, ValidUntil: t0.Add(time.Hour)}, markErr: boom}
 	_, err = newUC(repo).AcceptQuote(context.Background(), id)
 	assert.ErrorIs(t, err, boom)
+}
+
+func approvedQuote(id string, validUntil time.Time) domain.Quote {
+	return domain.Quote{ID: id, State: domain.StateApproved, ValidUntil: validUntil}
+}
+
+func TestAcceptQuote_RejectedOrCancelledQuoteIsAnInvalidTransition(t *testing.T) {
+	for _, state := range []string{domain.StateRejected, domain.StateCancelled} {
+		id := uuid.NewString()
+		repo := &fakeRepo{quote: domain.Quote{ID: id, State: state, ValidUntil: t0.Add(time.Hour)}}
+
+		_, err := newUC(repo).AcceptQuote(context.Background(), id)
+
+		assert.ErrorIs(t, err, domain.ErrInvalidTransition, state)
+		assert.Empty(t, repo.marked, state)
+	}
+}
+
+func TestRejectAndCancelQuote_MoveAnApprovedQuote(t *testing.T) {
+	for state, call := range map[string]func(*quoteUseCase, context.Context, string) (domain.Quote, error){
+		domain.StateRejected:  (*quoteUseCase).RejectQuote,
+		domain.StateCancelled: (*quoteUseCase).CancelQuote,
+	} {
+		id := uuid.NewString()
+		repo := &fakeRepo{quote: approvedQuote(id, t0.Add(time.Hour))}
+
+		q, err := call(newUC(repo), context.Background(), id)
+
+		require.NoError(t, err, state)
+		assert.Equal(t, state, q.State)
+		assert.Equal(t, []string{state}, repo.closed)
+		assert.Empty(t, repo.events, "no event is published for a rejection or cancellation")
+	}
+}
+
+func TestRejectAndCancelQuote_AreIdempotent(t *testing.T) {
+	for state, call := range map[string]func(*quoteUseCase, context.Context, string) (domain.Quote, error){
+		domain.StateRejected:  (*quoteUseCase).RejectQuote,
+		domain.StateCancelled: (*quoteUseCase).CancelQuote,
+	} {
+		id := uuid.NewString()
+		repo := &fakeRepo{quote: domain.Quote{ID: id, State: state, ValidUntil: t0.Add(-time.Hour)}}
+
+		q, err := call(newUC(repo), context.Background(), id)
+
+		require.NoError(t, err, state)
+		assert.Equal(t, state, q.State)
+		assert.Empty(t, repo.closed, "a repeated transition is not written again")
+	}
+}
+
+func TestRejectAndCancelQuote_FromAnotherFinalStateIsAnInvalidTransition(t *testing.T) {
+	cases := []struct {
+		stored string
+		call   func(*quoteUseCase, context.Context, string) (domain.Quote, error)
+	}{
+		{domain.StateAccepted, (*quoteUseCase).RejectQuote},
+		{domain.StateAccepted, (*quoteUseCase).CancelQuote},
+		{domain.StateCancelled, (*quoteUseCase).RejectQuote},
+		{domain.StateRejected, (*quoteUseCase).CancelQuote},
+	}
+	for _, tc := range cases {
+		id := uuid.NewString()
+		repo := &fakeRepo{quote: domain.Quote{ID: id, State: tc.stored, ValidUntil: t0.Add(time.Hour)}}
+
+		_, err := tc.call(newUC(repo), context.Background(), id)
+
+		assert.ErrorIs(t, err, domain.ErrInvalidTransition, tc.stored)
+		assert.Empty(t, repo.closed)
+	}
+}
+
+func TestRejectAndCancelQuote_PastValidity(t *testing.T) {
+	id := uuid.NewString()
+	repo := &fakeRepo{quote: approvedQuote(id, t0)}
+
+	_, err := newUC(repo).RejectQuote(context.Background(), id)
+	assert.ErrorIs(t, err, domain.ErrQuoteExpired, "too late to reject")
+
+	q, err := newUC(repo).CancelQuote(context.Background(), id)
+	require.NoError(t, err, "it already reads as cancelled")
+	assert.Equal(t, domain.StateCancelled, q.EffectiveState(t0))
+	assert.Empty(t, repo.closed)
+}
+
+func TestRejectAndCancelQuote_ALostRaceIsJudgedByTheReloadedState(t *testing.T) {
+	id := uuid.NewString()
+	repo := &fakeRepo{quote: approvedQuote(id, t0.Add(time.Hour)), raceState: domain.StateAccepted}
+	_, err := newUC(repo).RejectQuote(context.Background(), id)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "a concurrent accept won")
+
+	repo = &fakeRepo{quote: approvedQuote(id, t0.Add(time.Hour)), raceState: domain.StateRejected}
+	q, err := newUC(repo).RejectQuote(context.Background(), id)
+	require.NoError(t, err, "a concurrent identical request won: same outcome")
+	assert.Equal(t, domain.StateRejected, q.State)
+}
+
+func TestRejectAndCancelQuote_Failures(t *testing.T) {
+	_, err := newUC(&fakeRepo{}).RejectQuote(context.Background(), "nope")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = newUC(&fakeRepo{}).CancelQuote(context.Background(), "nope")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	id := uuid.NewString()
+	boom := errors.New("db down")
+	_, err = newUC(&fakeRepo{quote: approvedQuote(id, t0.Add(time.Hour)), markErr: boom}).CancelQuote(context.Background(), id)
+	assert.ErrorIs(t, err, boom)
+
+	// The quote cannot be read back after the write.
+	repo := &fakeRepo{quote: approvedQuote(id, t0.Add(time.Hour))}
+	reads := 0
+	_, err = newUC(&readFailsAfterFirst{fakeRepo: repo, reads: &reads, err: boom}).CancelQuote(context.Background(), id)
+	assert.ErrorIs(t, err, boom)
+}
+
+// readFailsAfterFirst serves the first GetQuote and fails the next ones.
+type readFailsAfterFirst struct {
+	*fakeRepo
+	reads *int
+	err   error
+}
+
+func (r *readFailsAfterFirst) GetQuote(ctx context.Context, id string) (domain.Quote, error) {
+	*r.reads++
+	if *r.reads > 1 {
+		return domain.Quote{}, r.err
+	}
+	return r.fakeRepo.GetQuote(ctx, id)
 }
