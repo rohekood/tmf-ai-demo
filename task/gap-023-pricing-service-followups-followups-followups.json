@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-023-pricing-service-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #617 (task gap-023-pricing-service-followups-followups). Parent task: gap-023-pricing-service-followups-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-023-pricing-service-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "e2e Test18/Test19 publish evt.cart.session.updated for carts that do not exist, so the cart service dead-letters each provoked cmd.cart.price.update (ErrCartNotFound); once gap-023-pricing-cart-reactive records customerId, drive Pricing through real carts instead, or consume the answers on a queue the cart does not share",
+      "done": false
+    },
+    {
+      "step": "e2e Test18 leaves its price_lookup and customer replica rows in the pricing database and spends about 6s in fixed 3s negative-assertion windows; clean the rows up and consider a shorter or event-driven quiet window",
+      "done": false
+    }
+  ]
+}

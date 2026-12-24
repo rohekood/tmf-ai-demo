@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-pricing-service-followups review",
   "description": "Non-blocking findings from the review of PR #609 (task gap-023-pricing-service-followups). Parent task: gap-023-pricing-service-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pricing, services/shopping-cart, docs",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T04:33:14Z",
@@ -71,5 +70,19 @@
     "pr_number": 617,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/617",
     "pushed_at": "2026-12-24T04:53:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T05:15:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/617",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: Test18/Test19 answer carts that do not exist in the cart service, so every cmd.cart.price.update they provoke is dead-lettered (ErrCartNotFound, Permanent) in the cart's DLQ during the e2e run; tracked in follow-ups"
+      },
+      {
+        "summary": "Non-blocking: Test18 leaves its price_lookup and customer replica rows in the pricing e2e database (random ids, harmless today); Test18 spends about 6s in two fixed 3s negative-assertion windows; tracked in follow-ups"
+      }
+    ],
+    "notes": "Head 211ce962, CLEAN. gofmt ok; golangci-lint 0 issues on all 11 modules; coverage-gate 100% all modules (rc 0, first run); check-modules-standalone rc 0; TestE2ESuite -v PASS 65s (Test18 7.2s, Test19 1.0s); validate_tasks.py rc 0 before my edit; gh pr checks green (CodeQL, 4 Analyze), 0 open code-scanning alerts on refs/pull/617/merge. Only producer of evt.catalog.offering.deleted is the catalog delete use case, which sets deletedAt; no seeds or e2e publish it other than Test18 (sets deletedAt); shopping-cart's consumer reads only the id. Mutation: moved the update's lastUpdate stamp back before tm.Run: TestUpdateOffering_LastUpdateIsStampedInsideTheTransaction failed, restored. Event payload lastUpdate equals stored (same pointer stamped inside tm.Run, asserted in tests)."
   }
 }
