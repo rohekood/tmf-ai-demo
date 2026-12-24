@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-order-completed-event-followups review",
+  "description": "Non-blocking findings from the review of PR #684 (gap-025-product-inventory-order-completed-event-followups).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-product-inventory-order-completed-event-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Derive the checkout customer from the verified token, not the body: POST /api/orders/checkout still trusts body customerId, compared only with the cart's customer (both client-chosen), so a signed-in user can check out any cart by naming its customer. Resolve the caller's customer as /api/me/* does (findPartyByEmail, findCustomerByPartyID, shared helpers in me_handlers.go), refuse a body/cart customer that differs (403 or 422), failing-first tests, keep coverage 100%. Same flaw on cart add (customerId from body). Not done in PR #684: it needs the MeHandler lookups wired into OrderHandler, two extra RPCs per checkout and reworking every checkout test's claims",
+      "done": false
+    },
+    {
+      "step": "A non-UUID cartId in POST /api/orders/checkout is not rejected up front: the cart read fails downstream and the caller gets 504 instead of 400 (pre-existing). Validate the id with uuid.Parse and answer 400, test it",
+      "done": false
+    }
+  ]
+}

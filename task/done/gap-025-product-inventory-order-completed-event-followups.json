@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-order-completed-event review",
   "description": "Non-blocking findings from the review of PR #679 (gap-025-product-inventory-order-completed-event). Also: the ownerless-order guard found in that review (an empty customerId flowed from an anonymous cart through evt.order.management.completed).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory, services/order-management",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:06:18Z",
@@ -61,5 +60,12 @@
     "pr_number": 684,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/684",
     "pushed_at": "2026-12-24T21:23:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T21:24:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/684",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "BFF module tests pass at 100% coverage, vet, gofmt, golangci-lint clean. Failing-first confirmed: with the guard reverted, 3 tests fail (TestCheckout_CartWithoutTheCheckingOutCustomerIsRefused, TestOrderHandler_Checkout, TestCheckoutCreditPrecheck_FactLookupFailuresStopTheCheckout). demo-ui CheckoutPage always sends customerId (refuses to submit without it), so enabling the 400 with the pre-check off does not break the app. Token-derived customer (real ownership) and non-UUID cartId 504 tracked in gap-025-product-inventory-order-completed-event-followups-followups."
   }
 }
