@@ -1,7 +1,7 @@
 {
   "title": "Credit Check",
   "description": "New. docs/ANALYSIS_BROADBAND.md s.1.1 (Sales: Credit Check) and s.2.1. First slice: a credit check service scoring a customer (deterministic rules, no external bureau) answering a command with approved/declined/referred; wiring into the checkout is a later split because it changes the saga contract. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/credit-check",
   "skill": "harness:spec-review",
@@ -11,28 +11,66 @@
   "checklist": [
     {
       "step": "Credit decision API/command with deterministic rules and tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide how the result reaches checkout (saga step or pre-check) and record it, without implementing the saga change",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T03:11:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Result reaches checkout as a pre-check in the BFF checkout endpoint, not a saga step. Not implemented; split into gap-025-credit-check-checkout-precheck.",
+      "rationale": "Owner decision Q1=D keeps the saga at three steps; a credit step would add a state, timeout and compensation for a rule known before any resource is reserved, and 'referred' (human review) has no saga meaning. Matches docs/ANALYSIS_BROADBAND.md s.5.1 (credit check before Validating). Rejected: saga step (changes the saga contract), cart-side check (cart has no customer facts)."
+    },
+    {
+      "timestamp": "2026-12-24T03:11:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Transport is RabbitMQ request-reply (cmd.credit.check.assess on a new ex.domain.sales exchange, queue q.credit.rpc), answered on the caller's reply-to.",
+      "rationale": "Checkout needs the answer synchronously; the repo's RPC pattern (qualification, customer-management) already does this. Rejected: an event pair (needs a correlation store in the caller) and an HTTP endpoint (GENERAL_STANDARDS: inter-service is asynchronous RabbitMQ). The routing key is a constant in the service, not pkg/rabbitmq/topics.go, so the pkg change stays one seam line."
+    },
+    {
+      "timestamp": "2026-12-24T03:11:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Stateless service: no database, migrations or outbox; the decision is logged (slog) as the audit trail.",
+      "rationale": "The rules are a pure function of the request, so there is no state to own and redelivery is safe. Rejected: persisting decisions and publishing an event through an outbox (a decision history is a later slice, listed as a known limit in the service docs)."
+    },
+    {
+      "timestamp": "2026-12-24T03:11:22Z",
+      "recorded_by": "task-worker",
+      "decision": "The caller supplies the facts (tenure, defaults, arrears, monthly amount); the service looks nothing up.",
+      "rationale": "No external bureau and no cross-service DB access (GENERAL_STANDARDS); an RPC to customer-management from here would couple two services for a first slice. Thresholds assume one currency; the currency field is informational (tracked in the pre-check task)."
+    },
+    {
+      "timestamp": "2026-12-24T03:11:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Rules-v1: base 550, tenure +30/+60, defaults -120 (max 3), arrears -60/-150, monthly amount over 250 -60; approved >=550, referred 400-549, declined <400; arrears >=500 decline outright; exempt ids (CREDIT_EXEMPT_CUSTOMER_IDS, the broadband analysis's SKIP_CREDIT_CHECK list) approved unscored.",
+      "rationale": "The docs give no numbers; these are demo values, versioned by the ruleSet field so changes are traceable. Pinned boundary by boundary in domain/credit_test.go."
+    },
+    {
+      "timestamp": "2026-12-24T03:11:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Wiring shipped in this PR (go.work, Dockerfile, compose, definitions.json, chart disabled by default, docs); cluster items split into raise-gitops-credit-check-deployment-items. Not done: shellcheck (not installed in this environment).",
+      "rationale": "The wiring is small because the service has no database, so one PR stays reviewable. spec-review gap noted: docs/ANALYSIS_BROADBAND.md s.6.1 wants orderId/cartId in log lines; the service only receives customerId, so the pre-check task should pass correlation context."
+    }
+  ],
+  "stage": "implementing"
 }
