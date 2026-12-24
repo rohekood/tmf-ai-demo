@@ -27,6 +27,9 @@ env:
 
 # Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
 # leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+# The 128Mi limit is measured (docs/KUBERNETES.md section 4): nginx proxies every /ws/ socket of the
+# BFF, about 30 KiB per socket on a ~10 MiB base (the image pins nginx to 2 workers, so the base does
+# not grow with node CPUs): 43-47 MiB with 1000 sockets (2.7x headroom), 72-83 MiB with 2000.
 resources:
   requests:
     cpu: 10m

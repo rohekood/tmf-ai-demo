@@ -1,0 +1,52 @@
+{
+  "title": "Measure real bff and demo-ui nginx memory under load",
+  "description": "The chart defaults (gap-030-chart-resources-hpa-pdb-netpol) set a 256Mi memory limit for bff and 128Mi for demo-ui nginx. The review measured only the Go services in the e2e suite (peak RSS 8-29 MiB) because docker compose could not be used (fixed container names clash), so bff and nginx are unmeasured.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol"
+  ],
+  "checklist": [
+    {
+      "step": "Measure peak memory (kubectl top or docker stats) of bff (with websocket clients) and demo-ui nginx under a realistic load and record the numbers",
+      "done": true
+    },
+    {
+      "step": "Confirm the 256Mi/128Mi limits keep at least 2x headroom, otherwise change the values in releases/charts/bff and releases/charts/demo-ui, the umbrella pass-through and the table in docs/KUBERNETES.md section 4",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:17:36Z",
+      "recorded_by": "task-worker",
+      "decision": "(Superseded by the rework entry below on the nginx limit and pinning.) First pass: measured with a compose stack (rabbitmq, credit-check, bff, demo-ui, dev token-issuer; project memsmoke, containers capped with mem_limit) and a Go load generator container on the compose network: staged websocket clients to /ws/events through nginx (500 users, own dev-issuer token each), 200 events/s of ~1 KB via catalog_events, 30 HTTP workers. Design point 1000 sockets per replica. bff 256Mi kept (about 2.4-3x at 1000 sockets). With the unpinned image nginx showed only 1.8x at 128Mi, so it was raised to 256Mi; the rework pinned the workers and returned it to 128Mi.",
+      "rationale": "The load generator lives outside the repo (.smoke, untracked) to avoid new gated Go code; the method is documented in docs/KUBERNETES.md. The umbrella tmf-platform has no resources pass-through values (subchart defaults apply), so nothing changes there."
+    },
+    {
+      "timestamp": "2026-12-24T17:32:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: pinned nginx in services/demo-ui/ui/Dockerfile (checked sed on /etc/nginx/nginx.conf: worker_processes 2, worker_rlimit_nofile 20000, worker_connections 8192; build fails if a line is missing) and re-measured on the rebuilt image. nginx peaks at 128Mi: 21 MiB at 100 sockets, 43-47 at 1000 (2.7-3.0x), 72-83 at 2000, 101 at 3000, 128 at 4000 (right at the limit, no OOMKilled, no restarts; bff 252/256 at 4000). Idle 9 MiB. Reverted the demo-ui limit to 128Mi (was raised to 256Mi in the first pass) because the pinned base gives at least 2x at the 1000-socket design point; values.yaml comment and docs/KUBERNETES.md section 4 (table, Reading) updated. The 4000-socket OOM claim now refers to the earlier unpinned-image run, backed by the kernel log line (Memory cgroup out of memory: Killed process (nginx)); no pinned run OOMs.",
+      "rationale": "Chose 2 workers: static files plus a proxy need no more, and a fixed count makes the base memory independent of node CPUs (the chart has no CPU limit). worker_connections raised because each proxied websocket uses 2 connections: 2 x 1024 would cap a replica near 1000 sockets; 8192 x 2 covers the measured 4000 (connections are allocated lazily, so the higher cap costs little memory; verified at 4000 sockets all connected). worker_rlimit_nofile 20000 so the fd limit is not below the connection cap. Rejected `worker_processes 1` (single point of CPU for TLS-less but busy proxying, little memory saved) and keeping 256Mi (no longer needed, and a bigger limit hides leaks). Rejected `envsubst`-templating the worker count: not needed for a fixed demo value. Replaces the earlier rationale that pinning was out of scope."
+    }
+  ],
+  "git": {
+    "branch": "task/measure-bff-nginx-memory",
+    "pr_number": 659,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/659",
+    "pushed_at": "2026-12-24T17:32:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T17:35:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/659",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified. Built the demo-ui image: nginx -T shows worker_processes 2, worker_rlimit_nofile 20000, worker_connections 8192. The RUN line greps each pinned value after sed; a negative build with the worker_connections line removed fails (exit 1). analyze.py on the saved p128 and p128-4k logs reproduces the docs table (nginx 43/47 at 1000, 83/72 at 2000, 101 at 3000, 128 at 4000; all sockets connected, 0 errors). 4000 sockets at exactly the limit is acceptable: the design point is 1000 (2.7-3.0x headroom), and the docs state 4000 is the ceiling and recommend replicas beyond ~2000. The unpinned OOM claim is now attributed to the earlier stock-image run, with the kernel log line present in dmesg (Memory cgroup out of memory: Killed process (nginx)); only OOMKilled=false is not saved in a log file (minor, untracked .smoke). helm lint and template for demo-ui are clean (128Mi limit). No Go code changed, so coverage is not applicable. No follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:35:05Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Dockerfile RUN: sed patterns anchored, greps exact; ran the sed on nginx:stable and diffed: only worker_processes/rlimit/worker_connections lines changed, nginx -t ok. analyze.py on p128 and p128-4k logs matches the docs table (all sockets connected, 0 errors). 4000 sockets = 8000 connections <= 8192 worker_connections, nofile 20000 >= 8192 per worker: consistent. helm lint clean, demo-ui template shows 128Mi limit. Board validator clean. Branch is 1 commit behind main (cf08b200) but git merge-tree shows no conflict. No Go code changed, coverage n/a."
+  }
+}

@@ -27,6 +27,20 @@ FROM nginx:stable
 # Remove default nginx static assets
 RUN rm -rf /usr/share/nginx/html/*
 
+# Pin the nginx worker count and connection limits. The stock config has `worker_processes auto`,
+# which starts one worker per CPU of the NODE (the chart sets no CPU limit), so the base memory
+# grew with node size (about 20 MiB at 24 CPUs). 2 workers is plenty for a static site plus a
+# proxy, and keeps the memory limit in the chart valid on any node. Each proxied WebSocket uses 2
+# connections (client and upstream), so worker_connections is raised from 1024: 2 x 8192
+# connections cover about 8000 sockets per replica. These are main/events-context directives, so
+# they cannot go in the conf.d template; each sed is checked so a change to the base image's
+# nginx.conf fails the build instead of silently un-pinning.
+RUN sed -i -e 's/^worker_processes .*/worker_processes  2;\nworker_rlimit_nofile  20000;/' \
+           -e 's/^\( *\)worker_connections .*/\1worker_connections  8192;/' /etc/nginx/nginx.conf \
+    && grep -q '^worker_processes  2;$' /etc/nginx/nginx.conf \
+    && grep -q '^worker_rlimit_nofile  20000;$' /etc/nginx/nginx.conf \
+    && grep -q '^ *worker_connections  8192;$' /etc/nginx/nginx.conf
+
 # Copy built assets from builder stage
 COPY --from=builder /app/dist /usr/share/nginx/html
 
