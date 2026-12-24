@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-026-interface-contract-drift review",
   "description": "Non-blocking findings from the review of PR #607 (task gap-026-interface-contract-drift).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T02:35:46Z",
@@ -67,5 +66,12 @@
     "pr_number": 614,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/614",
     "pushed_at": "2026-12-24T03:42:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T04:04:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/614",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted at b309bc96: gofmt, golangci-lint (10 modules), coverage gate 100%, check-modules-standalone, TestE2ESuite (18 PASS), board validator, CodeQL green with 0 open alerts. Revert proofs for AddItem and the pocv payment step fail without the fix. Non-blocking findings tracked in gap-026-interface-contract-drift-followups-followups."
   }
 }
