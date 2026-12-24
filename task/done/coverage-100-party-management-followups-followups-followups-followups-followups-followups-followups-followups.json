@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. Responder goroutine cannot hang the wait: ch.Close/conn.Close close msgs so the range ends; PublishWithContext is non-confirm and returns an error on a closed channel. Forced Parallel probe printed 'file:line:col calls Parallel; ...' once (no duplicate filename). go test -race -count=2 ./... in pkg/rabbitmq passed. Flake link is unproven, as the worker stated."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:56:21Z",
+    "verdict": "merge",
+    "notes": "Read full diff (test-only, pkg/rabbitmq). Re-ran in pkg/rabbitmq: go test -race -count=1 ./... pass, 100.0% coverage in all 3 packages; gofmt clean, go vet clean, golangci-lint 0 issues; board validator clean. Branch is up to date with origin/main. Responder wait cannot hang: channel/conn close ends msgs range."
   }
 }
