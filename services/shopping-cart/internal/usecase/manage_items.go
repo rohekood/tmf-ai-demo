@@ -76,6 +76,12 @@ func (u *manageItemsUseCase) recalculate(cart *domain.Cart) {
 	cart.TotalNetAmount = total
 	cart.TotalTaxAmount = 0
 	cart.TaxRate = 0
+	// Rollback safety: a cart left in Pricing by a run with CART_PRICING_SOURCE=pricing would never
+	// get an answer inline, so the next add or remove recovers it. Only Pricing moves to Active:
+	// any other status (Closed) is left alone.
+	if cart.Status == domain.CartStatusPricing {
+		cart.Status = domain.CartStatusActive
+	}
 }
 
 // RemoveItem runs under the cart lock: the read-modify-write of the cart must not interleave

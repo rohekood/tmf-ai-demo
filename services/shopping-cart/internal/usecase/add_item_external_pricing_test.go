@@ -161,3 +161,69 @@ func TestUpdatePrice_StaleAnswerKeepsTheCartWaiting(t *testing.T) {
 	assert.Equal(t, 0.0, cart.TotalPriceAmount)
 	repo.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
 }
+
+// Rollback safety: a cart left in Pricing by a run with external pricing recovers inline on the
+// next add or remove; a Closed cart keeps its status.
+func TestInlinePricing_RecoversACartLeftInPricing(t *testing.T) {
+	ctx := context.Background()
+	newCart := func(status string) *domain.Cart {
+		return &domain.Cart{ID: "c", Status: status, Version: 2,
+			Items: []domain.CartItem{{ID: "i1", OfferingID: "o1", Quantity: 1, UnitAmount: 10, Currency: "EUR"}, {ID: "i2", OfferingID: "o2", Quantity: 1, UnitAmount: 5, Currency: "EUR"}}}
+	}
+
+	t.Run("an add recovers Pricing to Active", func(t *testing.T) {
+		repo := new(MockCartRepository)
+		uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
+		cart := newCart(domain.CartStatusPricing)
+		repo.On("GetPrice", ctx, "o").Return(&domain.ProductPrice{UnitAmount: 1, Currency: "EUR"}, nil)
+		repo.On("Get", ctx, "c").Return(cart, nil)
+		repo.On("Save", ctx, cart, mock.Anything).Return(nil)
+		require.NoError(t, uc.AddItem(ctx, "c", "", "o", "", 1))
+		assert.Equal(t, domain.CartStatusActive, cart.Status)
+		assert.Equal(t, 16.0, cart.TotalPriceAmount)
+	})
+
+	t.Run("a remove recovers Pricing to Active", func(t *testing.T) {
+		repo := new(MockCartRepository)
+		uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
+		cart := newCart(domain.CartStatusPricing)
+		repo.On("Get", ctx, "c").Return(cart, nil)
+		repo.On("Save", ctx, cart, mock.Anything).Return(nil)
+		require.NoError(t, uc.RemoveItem(ctx, "c", "i1"))
+		assert.Equal(t, domain.CartStatusActive, cart.Status)
+		assert.Equal(t, 5.0, cart.TotalPriceAmount)
+	})
+
+	t.Run("a Closed cart keeps its status", func(t *testing.T) {
+		repo := new(MockCartRepository)
+		uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
+		cart := newCart(domain.CartStatusClosed)
+		repo.On("Get", ctx, "c").Return(cart, nil)
+		repo.On("Save", ctx, cart, mock.Anything).Return(nil)
+		require.NoError(t, uc.RemoveItem(ctx, "c", "i1"))
+		assert.Equal(t, domain.CartStatusClosed, cart.Status)
+	})
+}
+
+// An emptied cart (Active at 0) is not waiting for Pricing: a late answer for the pre-removal
+// version is dropped and cannot resurrect totals or items.
+func TestUpdatePrice_LateAnswerForAnEmptiedCartIsDropped(t *testing.T) {
+	ctx := context.Background()
+	repo := new(MockCartRepository)
+	manage := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient), usecase.WithExternalPricing())
+	cart := &domain.Cart{ID: "c", Status: domain.CartStatusPricing, Version: 2,
+		Items: []domain.CartItem{{ID: "i1", Quantity: 1}}}
+	repo.On("Get", ctx, "c").Return(cart, nil)
+	repo.On("Save", ctx, cart, mock.Anything).Return(nil).Once()
+	require.NoError(t, manage.RemoveItem(ctx, "c", "i1"))
+	require.Equal(t, 3, cart.Version)
+	require.Equal(t, domain.CartStatusActive, cart.Status)
+
+	update := usecase.NewUpdatePriceUseCase(repo)
+	require.NoError(t, update.UpdatePrice(ctx, ports.UpdateCartPriceCommand{CartID: "c", ForVersion: 2, Total: 12.4, Net: 10, Tax: 2.4}))
+
+	assert.Equal(t, domain.CartStatusActive, cart.Status)
+	assert.Equal(t, 0.0, cart.TotalPriceAmount)
+	assert.Empty(t, cart.Items)
+	repo.AssertNumberOfCalls(t, "Save", 1)
+}
