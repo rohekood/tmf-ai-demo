@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T19:10:00Z",
@@ -31,5 +31,11 @@
       "decision": "The migration round-trip test (000004 down then up) creates its own database in the shared testcontainer instead of using setupDB's, and is added to both order-management and quote (migrations_test.go).",
       "rationale": "Stepping the shared database down would break the other tests of the package that rely on the full schema; a fresh database isolates it. The helper was trivial to repeat for quote. gorm (already a direct dependency) is used for the queries so go.mod is not changed; services/quote/go.mod is untouched, so its untidiness stays with fix-quote-product-inventory-go-mod-tidy."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-outbox-pruning-followups",
+    "pr_number": 673,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/673",
+    "pushed_at": "2026-12-24T19:34:43Z"
+  }
 }
