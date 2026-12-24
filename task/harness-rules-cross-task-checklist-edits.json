@@ -17,7 +17,9 @@
       "timestamp": "2026-12-21T12:30:36Z",
       "raised_by": "task-worker",
       "question": "May a task worker amend (move/add items to) another open task's checklist, and under what conditions?",
-      "context": "CLAUDE.md harness rules do not say. Suggested wording is in the PR body of ui-004-router-error-and-not-found-followups-followups."
+      "context": "CLAUDE.md harness rules do not say. Suggested wording is in the PR body of ui-004-router-error-and-not-found-followups-followups.",
+      "answer": "Owner (2026-12-24): never edit another task's checklist. When a worker or reviewer finds an item that belongs to another open task, it creates a follow-up task instead (referencing the other task by id in its description and, where useful, depends_on). Document this in the harness rules.",
+      "answered_at": "2026-12-24T22:09:16Z"
     }
   ]
 }

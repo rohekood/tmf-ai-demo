@@ -30,7 +30,9 @@
       "timestamp": "2026-12-24T17:07:35Z",
       "raised_by": "task-worker",
       "question": "Which service owns a referral review case and what happens on approval? Option A: Credit Check stores the referral and exposes approve/reject (it already owns the decision); an approval lets the customer's retried checkout through. Option B: order-management opens a manual-review task (TMF622 order held), approval resumes the order automatically. Option C: no workflow in the demo, referral stays a refusal and an operator is told by a log/event only. Recommendation: A with a customer-retry on approval, the smallest slice that keeps the saga contract (docs/design/04_order_capture_saga.md) unchanged.",
-      "context": "The pre-check is deliberately not a saga step; B would pull the review into the saga and change that contract."
+      "context": "The pre-check is deliberately not a saga step; B would pull the review into the saga and change that contract.",
+      "answer": "Owner (2026-12-24): option B, the TMF622 way. A referred credit check creates the order and puts it in state held (TMF622 ProductOrder state); approving the referral resumes the order automatically, rejecting it cancels/rejects it. The saga and order-management change accordingly (update docs/design/04_order_capture_saga.md). The owner chose this over the smaller Credit-Check-case option deliberately.",
+      "answered_at": "2026-12-24T22:09:16Z"
     }
   ],
   "decisions": [

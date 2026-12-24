@@ -30,7 +30,9 @@
       "timestamp": "2026-12-24T17:07:35Z",
       "raised_by": "task-worker",
       "question": "Where does the credit history live and who writes it? Option A: first-class fields on the customer-management customer (a creditHistory sub-resource or columns: defaultsLast24Months, arrearsAmount, with an owner-only write API). Option B: Credit Check owns a credit-history store and looks the facts up itself by customerId, so the BFF stops assembling them. Option C: keep the characteristics and document them as the contract (the demo choice). Recommendation: B, since Credit Check already owns the decision and its docs call the BFF-assembled facts an interim; it removes the BFF's customer lookup for credit facts and keeps TMF629 customer data free of risk data.",
-      "context": "Today the BFF sends defaultsLast24Months, arrearsAmount and tenureMonths in cmd.credit.check.assess (services/credit-check/docs/ARCHITECTURE.md s.2). B changes that contract; A and C do not."
+      "context": "Today the BFF sends defaultsLast24Months, arrearsAmount and tenureMonths in cmd.credit.check.assess (services/credit-check/docs/ARCHITECTURE.md s.2). B changes that contract; A and C do not.",
+      "answer": "Owner (2026-12-24): option B. Credit Check owns a credit-history store (standing in for an external credit agency) and looks the facts up itself by customerId; the BFF stops assembling credit facts from customer-management characteristics. Customer data (TMF629) stays free of risk data. This also unblocks the quote handover: it only needs to pass the customerId.",
+      "answered_at": "2026-12-24T22:09:16Z"
     }
   ],
   "decisions": [
