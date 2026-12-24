@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -49,7 +50,13 @@ type Config struct {
 	WSAllowedOrigins []string
 	// EventsQueueMode is "shared" (default) or "exclusive" (EVENTS_QUEUE_MODE).
 	EventsQueueMode string
-	Port            string
+	// CreditPrecheckEnabled turns on the credit pre-check of the checkout
+	// (CREDIT_PRECHECK_ENABLED, default false): the checkout asks Credit Check before it submits
+	// the order and refuses when there is no answer. Off, the checkout is unchanged and makes no
+	// credit RPC. Enable it only where credit-check is deployed.
+	CreditPrecheckEnabled bool
+	creditPrecheckRaw     string
+	Port                  string
 }
 
 func Load() *Config {
@@ -67,6 +74,9 @@ func Load() *Config {
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
+	// Empty or unparsable (Validate refuses the latter) means off.
+	cfg.creditPrecheckRaw = getEnv("CREDIT_PRECHECK_ENABLED", "")
+	cfg.CreditPrecheckEnabled, _ = strconv.ParseBool(cfg.creditPrecheckRaw)
 	cfg.WSAllowedOrigins = splitList(getEnv("WS_ALLOWED_ORIGINS", ""))
 	// An empty value (e.g. compose passing ${AUTH_ISSUER_MODE:-}) means the default.
 	if cfg.AuthIssuerMode == "" {
@@ -91,6 +101,11 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 	case "", EventsQueueExclusive, EventsQueueShared: // empty = the default, shared
 	default:
 		return fmt.Errorf("EVENTS_QUEUE_MODE %q is not supported (use %q or %q)", c.EventsQueueMode, EventsQueueExclusive, EventsQueueShared)
+	}
+	if c.creditPrecheckRaw != "" {
+		if _, err := strconv.ParseBool(c.creditPrecheckRaw); err != nil {
+			return fmt.Errorf("CREDIT_PRECHECK_ENABLED %q is not a boolean (use true or false)", c.creditPrecheckRaw)
+		}
 	}
 	switch c.AuthIssuerMode {
 	case IssuerModeAuth0:

@@ -85,6 +85,15 @@ Check, and only publishes `cmd.order.checkout.submit` when the answer is `approv
 Fail closed because a missing answer must not let an unscored order reach the saga, and the
 customer can simply retry. The cost is that checkout needs Credit Check to be deployed and up.
 
+**Rollout switch: `CREDIT_PRECHECK_ENABLED` (BFF).** The pre-check is off by default in code and in
+the `bff` chart (`env.creditPrecheckEnabled: false`) because every main release auto-deploys the
+BFF image (Flux semver policy) while credit-check is not yet deployed in the cluster; fail closed
+would otherwise turn every live checkout into a 504. Off, the checkout is exactly as before: no
+cart, customer or credit RPC and `customerId` stays optional. On (`true` in `docker-compose.yml`,
+where credit-check runs) it behaves as described above. Enable it in the cluster only after the
+credit-check chart and its RabbitMQ topology are live (`raise-gitops-credit-check-deployment-items`).
+An unparsable value stops the BFF at startup.
+
 The facts: the monthly amount and currency are the cart's total (`query.cart.get`, an unpriced
 cart is 0 EUR); the tenure is the whole months since the customer's `validForStart` (its
 `createdAt` when unset); defaults and arrears are the customer characteristics
@@ -92,6 +101,13 @@ cart is 0 EUR); the tenure is the whole months since the customer's `validForSta
 customer-management's credit profile only holds a risk score, so these two optional
 characteristics are the minimal source: **absent means no record (zero)**, an unreadable value
 refuses the checkout. Persisting real credit history is a later slice.
+
+**Demo flow.** A fresh demo customer (tenure 0, no characteristics) scores 550 and is approved, but
+a cart total above 250 EUR adds the high-commitment penalty (550 - 60 = 490) and is `referred` (422
+"under review"). The seeded catalog (`scripts/seed/seed-catalog.sh`) has one offering, Fiber Internet
+1000 at 49.90 EUR per month, so a typical demo cart (one to five units, up to 249.50 EUR) is approved;
+only six or more units trip the referral. This is therefore documented rather than changed: seeding a
+`validForStart` for demo customers would hide the rules from the demo.
 
 Why not a saga step: the owner decision on Q1 keeps the saga at three steps (reserve resource,
 authorize payment, create order); a credit step would add a state, a timeout and a compensation
@@ -105,7 +121,8 @@ no saga meaning (a human review is asynchronous). The pre-check leaves the saga 
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (broker connection).
 * Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer, cart and order ids,
   decision, score, reasons, rule set); with no database, the log is the audit trail.
-* Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella. Cluster
+* Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella; the BFF
+  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default false). Cluster
   deployment items (the `ex.domain.sales` exchange and `q.credit.rpc` bindings) belong to tmf-gitops
   (`raise-gitops-credit-check-deployment-items`).
 * Known limits of this first slice: rules are fixed in code (a rule-set change is a release),

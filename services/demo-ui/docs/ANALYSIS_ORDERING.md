@@ -687,7 +687,11 @@ Response 202:
 }
 ```
 
-- `customerId` is required (400 without it). Before publishing, the BFF runs the **credit pre-check**
+- The **credit pre-check** is switched by the BFF setting `CREDIT_PRECHECK_ENABLED` (default `false`;
+  chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`). Off, checkout is exactly
+  as before the pre-check: no credit RPC and `customerId` is not required. The rest of this bullet
+  describes the on state.
+- `customerId` is required (400 without it) when the pre-check is on. Before publishing, the BFF runs the **credit pre-check**
   (`services/credit-check/docs/ARCHITECTURE.md` s.5): it reads the cart and the customer, asks Credit
   Check over RPC, and only an `approved` answer goes on. `declined` and `referred` are `422`
   (`{"error", "decision", "reasons", "correlationId"}`, the UI toast shows `error`), and no answer

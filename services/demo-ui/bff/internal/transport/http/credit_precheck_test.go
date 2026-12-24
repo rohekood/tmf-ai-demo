@@ -53,6 +53,7 @@ func (s *checkoutStub) handler() *OrderHandler {
 		},
 	}
 	h := NewOrderHandler(c)
+	h.EnableCreditPrecheck(true)
 	h.now = func() time.Time { return now }
 	return h
 }
@@ -367,5 +368,57 @@ func TestCheckoutCreditPrecheck_RefusalWithoutReasons(t *testing.T) {
 	}
 	if body := decode(t, w); body["error"] != "Credit check declined." || fmt.Sprint(body["reasons"]) != "[]" {
 		t.Errorf("body = %v", body)
+	}
+}
+
+// With the pre-check off (the default; CREDIT_PRECHECK_ENABLED unset) the checkout is what it was
+// before the pre-check: no cart, customer or credit RPC, and no customerId requirement.
+func TestCheckoutCreditPrecheck_OffBehavesAsBefore(t *testing.T) {
+	for _, body := range []string{`{"cartId":"cart1","customerId":"cust1"}`, `{"cartId":"cart1"}`} {
+		var rpcs []string
+		c := &MockRPCClient{
+			CallRPCFunc: func(_ context.Context, _, key string, _ any, _ map[string]any) ([]byte, error) {
+				rpcs = append(rpcs, key)
+				return nil, fmt.Errorf("credit-check is not deployed")
+			},
+			PublishCommandFunc: func(_ context.Context, _, key string, _ any) error {
+				rpcs = append(rpcs, "publish:"+key)
+				return nil
+			},
+		}
+		s := newStub()
+		w := s.post(NewOrderHandler(c), body) // the default: off
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("body %s: status = %d (%s), want 202", body, w.Code, w.Body.String())
+		}
+		if len(rpcs) != 1 || rpcs[0] != "publish:"+cmdOrderCheckoutSubmit {
+			t.Errorf("body %s: calls = %v, want only the checkout publish", body, rpcs)
+		}
+	}
+}
+
+func TestHandler_EnableCreditPrecheckReachesTheCheckout(t *testing.T) {
+	var asked bool
+	c := &MockRPCClient{
+		CallRPCFunc: func(_ context.Context, _, _ string, _ any, _ map[string]any) ([]byte, error) {
+			asked = true
+			return nil, errors.New("no peer")
+		},
+		PublishCommandFunc: func(context.Context, string, string, any) error { return nil },
+	}
+	post := func(h *Handler) int {
+		mux := http.NewServeMux()
+		h.RegisterRoutes(mux)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"c","customerId":"u"}`)))
+		return w.Code
+	}
+	h := NewHandler(c, nil)
+	if code := post(h); code != http.StatusAccepted || asked {
+		t.Fatalf("default: status %d, asked credit %v; want 202 and no RPC", code, asked)
+	}
+	h.EnableCreditPrecheck(true)
+	if code := post(h); code == http.StatusAccepted || !asked {
+		t.Fatalf("enabled: status %d, asked %v; want a refusal after an RPC", code, asked)
 	}
 }

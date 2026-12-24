@@ -72,6 +72,24 @@
       "recorded_by": "task-worker",
       "decision": "A refused checkout is 422 with {error, correlationId, decision, reasons}: declined reads 'Credit check declined (REASON_CODES).', referred reads 'Your order is under review and cannot be placed yet (REASON_CODES).' No UI change.",
       "rationale": "CheckoutPage already shows saveErrorMessage(err) as a toast and that reads the body's error field, so the text reaches the customer today; reason codes are stable codes, not prose. Friendlier per-reason copy and a review-status screen are UI work with no workflow behind them yet, recorded in gap-025-credit-check-checkout-precheck-followups. Rejected: 403/409 for referred (the response is the same refusal; decision distinguishes them) and a new UI banner (not needed to ship the gate)."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the pre-check is behind a BFF setting CREDIT_PRECHECK_ENABLED, default OFF in code (config.Load) and in the bff chart (env.creditPrecheckEnabled: false, rendered as the env var; the umbrella passes bff.env.* through), ON in docker-compose.yml for the bff service (overridable with CREDIT_PRECHECK_ENABLED=false). This supersedes the kill-switch rejection in the fail-closed decision above.",
+      "rationale": "The reviewer found that every main release auto-deploys the BFF image (Flux semver imagepolicy) while credit-check is not deployed in the cluster, so fail closed would turn every live checkout into a 504. A default-off switch removes the rollout ordering hazard; the cluster flips it on only after credit-check and its topology are live (raise-gitops-credit-check-deployment-items). Rejected: default on with ops disabling it (the first release breaks live checkout), and fail open (loses the guarantee when on). An unparsable value makes Validate fail at startup rather than silently meaning off."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "With the switch off, checkout behaves exactly as on main before this task: no cart, customer or credit RPC, and customerId is NOT required (the 400 for a missing customerId applies only when the pre-check is on). Fail closed is unchanged when on.",
+      "rationale": "customerId was never required before this task, so requiring it with the feature off would break callers for no benefit. Tests: TestCheckoutCreditPrecheck_OffBehavesAsBefore (only the publish happens, with and without customerId, even though credit RPCs would fail), TestHandler_EnableCreditPrecheckReachesTheCheckout, config tests for parsing and validation."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Demo happy path documented, not changed (credit-check ARCHITECTURE s.5): the only seeded offering is 49.90 EUR per month, so a cart up to five units (249.50) is approved for a fresh customer; the referral (550-60=490) starts above 250, i.e. six or more units.",
+      "rationale": "Typical demo carts do not exceed 250, so the compose demo passes; seeding validForStart for demo customers would hide the rules from the demo. The follow-up item on this is closed."
     }
   ],
   "stage": "needs_work",

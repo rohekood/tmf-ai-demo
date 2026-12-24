@@ -41,12 +41,18 @@ const (
 type OrderHandler struct {
 	rpcClient RPCClient
 	now       func() time.Time // the clock the credit pre-check measures tenure against
+	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). Off, the
+	// checkout is what it was before the pre-check: no credit RPC and no customerId requirement.
+	precheckOn bool
 }
 
 // NewOrderHandler creates a new OrderHandler
 func NewOrderHandler(client RPCClient) *OrderHandler {
 	return &OrderHandler{rpcClient: client, now: time.Now}
 }
+
+// EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).
+func (h *OrderHandler) EnableCreditPrecheck(on bool) { h.precheckOn = on }
 
 // RegisterRoutes registers all ordering routes
 func (h *OrderHandler) RegisterRoutes(mux *http.ServeMux) {
@@ -335,7 +341,7 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	customerID, _ := payload["customerId"].(string)
-	if customerID == "" {
+	if h.precheckOn && customerID == "" {
 		http.Error(w, "customerId is required", http.StatusBadRequest)
 		return
 	}
@@ -350,7 +356,7 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 
 	// Credit pre-check: only an approved checkout reaches the saga. It has answered the request
 	// itself when it refuses.
-	if !h.creditPrecheck(ctx, w, getHeaders(r), customerID, cartID, sagaID) {
+	if h.precheckOn && !h.creditPrecheck(ctx, w, getHeaders(r), customerID, cartID, sagaID) {
 		return
 	}
 

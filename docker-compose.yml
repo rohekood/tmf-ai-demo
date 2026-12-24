@@ -107,11 +107,14 @@ services:
       # and Sec-WebSocket-Protocol through, so the nginx-served origin is already the BFF's
       # same origin; the list covers direct and dev-server origins (add yours if they differ).
       - WS_ALLOWED_ORIGINS=${WS_ALLOWED_ORIGINS:-http://localhost,http://localhost:5173,http://localhost:8088}
+      # The checkout asks Credit Check (cmd.credit.check.assess) before it submits the order and
+      # refuses when there is no answer. The BFF default is off; compose runs credit-check, so it
+      # is on here (CREDIT_PRECHECK_ENABLED=false skips it, e.g. when credit-check is stopped).
+      - CREDIT_PRECHECK_ENABLED=${CREDIT_PRECHECK_ENABLED:-true}
     depends_on:
       rabbitmq:
         condition: service_healthy
-      # The checkout asks Credit Check (cmd.credit.check.assess) before it submits the order and
-      # refuses when there is no answer, so a stack without it cannot check out.
+      # With the pre-check on, a stack without Credit Check cannot check out.
       credit-check:
         condition: service_started
 

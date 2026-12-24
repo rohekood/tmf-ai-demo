@@ -25,14 +25,6 @@
       "done": false
     },
     {
-      "step": "Decide whether operations need a kill switch for the pre-check (an env var that skips it) for rollouts where credit-check is not yet deployed",
-      "done": false
-    },
-    {
-      "step": "Demo flow: a new customer (no characteristics, tenure 0) with a cart above 250 scores 550-60=490 under rules-v1 and is referred; document it in the demo guide or seed tenure for demo customers, and verify against real catalog prices",
-      "done": false
-    },
-    {
       "step": "Automated compose-level test of BFF checkout through credit-check (approved, referred, declined, no credit-check); tests/e2e publishes the checkout command directly and bypasses the pre-check",
       "done": false
     }
