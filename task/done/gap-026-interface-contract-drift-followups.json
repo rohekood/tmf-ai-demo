@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted at b309bc96: gofmt, golangci-lint (10 modules), coverage gate 100%, check-modules-standalone, TestE2ESuite (18 PASS), board validator, CodeQL green with 0 open alerts. Revert proofs for AddItem and the pocv payment step fail without the fix. Non-blocking findings tracked in gap-026-interface-contract-drift-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T04:24:11Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (#612, #613) cleanly; folded in follow-up items 2-4 (item 1 kept). Skimmed full diff; spot-checked AddItem (ErrPriceNotSynced retryable, free price 0 added, tests) and pocv PAYMENT-fail path (invalid totalPriceAmount compensates without authorize, free cart sent). gofmt clean; golangci-lint 0 issues on 11 modules; coverage-gate 100% on all modules; check-modules-standalone exit 0; TestE2ESuite -v pass (19 PASS); board validator exit 0; gh pr checks all pass incl CodeQL; no open code-scanning alerts; mergeStateStatus CLEAN."
   }
 }
