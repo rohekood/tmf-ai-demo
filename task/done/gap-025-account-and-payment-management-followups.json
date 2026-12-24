@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. ErrKeyMismatch now wraps domain.ErrKeyReused; usecase wraps the gateway error with %w and the handler maps via errors.Is to 422 idempotencyKeyReused (rest_handler_test covers that mapping). Mutation by reviewer: changing %w to %v in mock.go fails TestMockHonoursTheIdempotencyKey and TestARetryAfterALostCommitWithAnotherBodyIsKeyReused; restored. Contract and mock comments state per-process and unbounded limits. TestMockIsSafeForConcurrentUse passes under -race. Module go test -race -count=1 -cover ./... 100% everywhere (log .smoke/review-cover.log); gofmt, vet, golangci-lint clean. .smoke/ is git-ignored (also under services/account-payment), nothing committed. No visible surface, no smoke run. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:26:16Z",
+    "verdict": "merge",
+    "notes": "Read the full diff (mock.go, ports.go, tests, contract). Mutation: broke the mock's seen-key lookup, which failed TestACommitFailureAfterTheCaptureDoesNotCaptureTwice, TestARetryAfterALostCommitWithAnotherBodyIsKeyReused, TestMockHonoursTheIdempotencyKey and TestMockIsSafeForConcurrentUse; restored. Module go test -race -count=1 -cover ./... is 100% in every package (log .smoke/pr-decision-cover.log); go vet, gofmt and golangci-lint clean; board validator clean (501 files). review.reviewed_at is full RFC3339. Branch contains origin/main. No visible surface, no smoke."
   }
 }
