@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Value 720h matches defaultPendingCartTTL (30*24h) and parses as a Go duration (parsePendingCartTTL). docker compose config valid; helm lint ok; helm template of pricing chart and umbrella (pricing.enabled=true) render PRICING_PENDING_CART_TTL=720h. ARCHITECTURE.md note matches PendingCartPruner/ttl behaviour. No Go changes; no coverage or smoke needed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:46:24Z",
+    "verdict": "merge",
+    "notes": "Read full diff; 720h equals defaultPendingCartTTL (30*24h) in services/pricing/cmd/server/main.go and parses via parsePendingCartTTL. Re-ran helm lint (ok), helm template pricing chart (renders PRICING_PENDING_CART_TTL=720h), docker compose config -q (ok), board validator (no violations). Branch contains origin/main 726408c6. Config/docs only; no Go changes so coverage/smoke not needed."
   }
 }
