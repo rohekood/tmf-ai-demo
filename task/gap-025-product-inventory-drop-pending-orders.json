@@ -36,5 +36,11 @@
       "rationale": "product-inventory has never been deployed: its Helm chart does not exist in releases/charts and tmf-gitops has no product-inventory manifests. The only databases are local docker-compose volumes and test containers, which are disposable. Rejected: a back-fill script, since there is nothing to back-fill."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-drop-pending-orders",
+    "pr_number": 681,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/681",
+    "pushed_at": "2026-12-24T20:55:06Z"
+  }
 }
