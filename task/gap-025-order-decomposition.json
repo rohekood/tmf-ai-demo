@@ -74,5 +74,11 @@
       "rationale": "Instructed not to edit pkg/ (PR #680 reworks pkg/rabbitmq and pkg/health); the existing health adapter pattern of the other services is used and #680 will migrate it. pkg/outbox's Pruner is reused as is."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-order-decomposition",
+    "pr_number": 685,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/685",
+    "pushed_at": "2026-12-24T21:31:24Z"
+  }
 }
