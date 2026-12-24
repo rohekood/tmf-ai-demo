@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pkg/rabbitmq tests pass with -race at 100.0% coverage; vet, golangci-lint, gofmt clean. Test-only change, no smoke surface. Both decisions recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T13:36:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran pkg/rabbitmq tests with -race: pass, 100.0% coverage (rabbitmq, rabbittest, topologytest); go vet, gofmt, golangci-lint clean. Ran the new barrier test and the no-parallel guard alone: pass. Skimmed full diff (test-only, no smoke surface). Non-blocking findings have follow-up task; decisions recorded."
   }
 }
