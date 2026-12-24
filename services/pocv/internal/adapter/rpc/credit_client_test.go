@@ -65,3 +65,16 @@ func TestCreditClient_Assess(t *testing.T) {
 		})
 	}
 }
+
+func TestCreditClient_Assess_UnsupportedCurrency(t *testing.T) {
+	rpc := &mockExchangeRPC{reply: `{"error":"unsupported currency: USD","code":"unsupported_currency"}`}
+	_, err := NewCreditClient(rpc).Assess(context.Background(), domain.CreditRequest{CustomerID: "c1", Currency: "USD"})
+	if !errors.Is(err, domain.ErrCreditCurrencyUnsupported) {
+		t.Fatalf("err = %v, want ErrCreditCurrencyUnsupported", err)
+	}
+	var sent map[string]any
+	_ = json.Unmarshal(rpc.sentBytes, &sent)
+	if sent["currency"] != "USD" {
+		t.Errorf("request = %s", rpc.sentBytes)
+	}
+}
