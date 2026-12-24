@@ -1,7 +1,7 @@
 {
   "title": "Quote Management follow-ups: accepted-quote event, staleness, replica pruning",
   "description": "Left out of the first slice of services/quote (gap-025-quote-management, services/quote/docs/ARCHITECTURE.md s.5). (1) Publish evt.quote.accepted through a transactional outbox so Order Management / POCV can start an order from an accepted quote (and decide checkout-from-quote). (2) Staleness: the priced_carts replica holds the last priced cart version; a quote taken while the cart changed and Pricing has not yet answered uses older prices. evt.cart.session.updated carries no version today (services/shopping-cart CartUpdatedEvent), so invalidating on it needs a cart change; alternatively the cart could publish a not-priced event. (3) Prune priced_carts rows of closed or abandoned carts (no cart-closed event exists; Pricing has a pending_carts pruner as a model). (4) Other TMF648 states (rejected, customer cancel, pending approval) and authentication of the API.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/quote, services/shopping-cart",
   "depends_on": [
@@ -58,11 +58,17 @@
       "rationale": "The cluster topology lives in tmf-gitops and the chart does not exist yet, so it belongs to the chart task that already raises the gitops items. Without ex.domain.sales in a cluster the relay logs publish errors and retries; accepting still works."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-quote-management-followups",
     "pr_number": 658,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/658",
     "pushed_at": "2026-12-24T17:14:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T17:20:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/658",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran pkg/rabbitmq tests and tests/e2e on a test-merge with main 7e8e526b (pass), quote module 100% coverage, gofmt/vet/golangci-lint clean, reviewed .smoke evidence (accept queues one evt.quote.accepted on ex.domain.sales). Outbox: state update and outbox insert share one transaction, row only when RowsAffected>0; relay is non-mandatory so an unbound exchange drops the event and marks it PUBLISHED (documented, handover task exists); ex.domain.sales already exists in definitions.json. Cart evt.cart.session.updated payload is json.Marshal(cart) incl. version, bumped on add and remove; both upserts keep the highest version so any order/redelivery is safe. Pruned replica makes POST answer 409 cartNotPriced (loud, never a silent stale quote). Description item (4) (other TMF648 states, API authentication) had no checklist entry or task: tracked in gap-025-quote-management-followups-followups."
   }
 }
