@@ -42,11 +42,24 @@
       "rationale": "The behaviour already existed in the handler; only the contract was silent."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-account-and-payment-management-followups",
     "pr_number": 677,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/677",
     "pushed_at": "2026-12-24T20:22:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T20:23:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/677",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Retry after a lost commit with a different body: the mock returns gateway.ErrKeyMismatch, which the use case wraps as 'payment gateway: ...' and the handler maps to 500. It must be 422 idempotencyKeyReused (the key was already used by a different request). Fix: have the mock return domain.ErrKeyReused (or wrap it), so writeFailure maps it to 422; add a use-case test (commit failure, retry with another body -> ErrKeyReused) and a handler/contract line. Replace the 'accepted as a rare edge' decision.",
+        "file": "services/account-payment/internal/adapter/gateway/mock.go",
+        "line": 43
+      }
+    ],
+    "notes": "Verified: module go test -race -count=1 -cover ./... 100% everywhere (log .smoke/account-payment-cover.log); gofmt, go vet, golangci-lint clean. Mutation check done by reviewer: disabling the mock's seen-lookup makes TestACommitFailureAfterTheCaptureDoesNotCaptureTwice and TestMockHonoursTheIdempotencyKey fail (captures 2 vs 1); restored. Mock is mutex-guarded (race clean). No visible surface (API contract/mock only), no smoke run. Non-blocking findings tracked in gap-025-account-and-payment-management-followups-followups."
   }
 }
