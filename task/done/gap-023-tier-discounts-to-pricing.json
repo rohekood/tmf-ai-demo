@@ -1,7 +1,7 @@
 {
   "title": "Move customer-tier discounts out of qualification into Pricing",
   "description": "Follow-on of owner answer A to Q2 (2026-12-21). Customer-tier discounts and the TaxIncluded TODO live in services/qualification/internal/usecase/pricing.go:27-83. Once services/pricing owns them (gap-023-pricing-service), remove the pricing logic and the GetCustomer pricing dependency from qualification so qualification only decides eligibility, and keep the demo-ui/BFF offer display working (qualification offers carry catalog base prices or none). Note docs/plans/07_anonymous_access.md: anonymous users see generic prices; confirm which service supplies them after the move and record it. Source: docs/analysis/GAP_ANALYSIS.md GAP-023.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -62,7 +62,6 @@
       "rationale": "Authenticated cart flow needs real Auth0; its tier pricing is covered by services/pricing tests. Stale containers were exited for days and blocked the fixed tmf-* names; running containers of other projects were not touched."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-tier-discounts-to-pricing",
     "pr_number": 635,
@@ -70,21 +69,10 @@
     "pushed_at": "2026-12-24T14:25:29Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T14:21:37Z",
+    "reviewed_at": "2026-12-24T14:27:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/635",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "tests/e2e still asserts the removed behaviour and now fails: Test4 (VIP 80 vs 100), Test5 (Premium 90 vs 100) fail when run; Test7 (qualification price expected 80) and Test19 (qualification 15.99 for 19.99 VIP) assert tier prices in the qualification session too. Update them: qualification returns the base price with priceType generic; tier price asserted only via Pricing (cart runs pricing source), drop or rewrite the price-consistency check, and fix Test19's comment about 'both services'.",
-        "file": "tests/e2e/e2e_test.go",
-        "line": 785
-      },
-      {
-        "summary": ".smoke/qualify-form.png and .smoke/qualify-offers.png are committed in the PR (git ls-files .smoke) although smoke artifacts are 'not committed' and the 'Untrack smoke artifacts' commit only touched the task JSON. git rm them (and ignore .smoke if not ignored).",
-        "file": ".smoke/qualify-offers.png",
-        "line": 0
-      }
-    ],
-    "notes": "Head c71b4775. Qualification module 100% (all packages), demo-ui 100%, gofmt/vet/golangci-lint/build/ui-lint/ui-build pass (shellcheck not installed; helm untouched). Dead code check clean (no PriceTypeCustomer, CustomerPricingClient, customer RPC left in qualification). Signed-in smoke via the repo's yarn smoke harness (Auth0 localStorage seed, BFF mocked): the OfferingCard shows 'Standard price - your tier pricing is applied in the cart' (screenshot inspected); the real signed-in cart-with-BFF path is covered by tests only. Blocking: e2e suite regressions and committed smoke PNGs. Inline mode: chart and code default is still inline (only compose defaults to pricing), so a cluster deployment without CART_PRICING_SOURCE=pricing loses tier discounts: accepted decision pending gap-023-pricing-cart-inline-removal, but tracked as a follow-up. 'session not found' log errors not examined in a compose run (no compose run; e2e covers)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1, head a2baec53. Both prior blockers fixed. Full tests/e2e suite passes (go test ./... -count=1, 75s, TESTCONTAINERS_HOST_OVERRIDE set); gofmt and go vet clean on tests/e2e. pricingUnitPrice drives the real Pricing service: it publishes the tier and offering events, waits for Pricing's replicas, adds a real cart item and reads Pricing's unit price answer, with no discount maths in the test; Test4/5/7/19 assert qualification returns the base price and the tier price comes from Pricing. No file under .smoke/ is tracked and .gitignore has .smoke/. Merge state: 5 ahead and 0 behind origin/main at review time, merge-tree clean, mergeable MERGEABLE (status UNSTABLE is pending checks). If gap-002 (#633) merges and conflicts in Test1 of e2e_test.go, a rebase is needed. Earlier-pass coverage, checks, spec and smoke results stand (diff since then touches only tests/e2e, .gitignore and task JSON). 3 non-blocking follow-ups remain in gap-023-tier-discounts-to-pricing-followups."
   }
 }
