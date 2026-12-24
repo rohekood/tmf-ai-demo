@@ -59,7 +59,7 @@ func (row PaymentTable) domain() domain.Payment {
 // audit trigger attributes the writes (docs/architecture/POSTGRES_STANDARDS.md s.5).
 func (r *postgresRepo) withAuditUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	user := audituser.FromContext(ctx, systemUser)
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.conn(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
 			return err
 		}
@@ -97,7 +97,7 @@ func (r *postgresRepo) CreateAccount(ctx context.Context, a domain.Account) erro
 
 func (r *postgresRepo) GetAccount(ctx context.Context, id string) (domain.Account, error) {
 	var row AccountTable
-	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
+	err := r.conn(ctx).First(&row, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return domain.Account{}, domain.ErrNotFound
 	}
@@ -108,7 +108,7 @@ func (r *postgresRepo) GetAccount(ctx context.Context, id string) (domain.Accoun
 }
 
 func (r *postgresRepo) ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error) {
-	q := r.db.WithContext(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
+	q := r.conn(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
 	if customerID != "" {
 		q = q.Where("customer_id = ?", customerID)
 	}
@@ -138,17 +138,30 @@ func (r *postgresRepo) SavePayment(ctx context.Context, p domain.Payment) (domai
 	return existing, false, err
 }
 
+// txKey carries the lock transaction in the context fn receives.
+type txKey struct{}
+
+// conn is the handle for a statement: the lock transaction when ctx carries one, else the pool.
+func (r *postgresRepo) conn(ctx context.Context) *gorm.DB {
+	if tx, ok := ctx.Value(txKey{}).(*gorm.DB); ok {
+		return tx.WithContext(ctx)
+	}
+	return r.db.WithContext(ctx)
+}
+
 // WithPaymentLock holds a transaction-level advisory lock on a 64-bit hash of (account, key)
-// while fn runs; the transaction does nothing else, so it commits (or is rolled back by a dead
-// connection) and releases the lock whatever fn does. fn gets the caller's ctx and uses the pool
-// for its own statements.
+// while fn runs. The transaction is the only connection the call holds: the context fn gets
+// routes the repository's statements through it, so a burst of same-key callers larger than the
+// pool queues on the lock without any holder waiting for a second connection. The lock is
+// released when the transaction ends, whatever fn does (a dead connection rolls it back too).
+// The account's length prefixes the hashed text, so ("a/b","c") and ("a","b/c") differ.
 func (r *postgresRepo) WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error {
 	var fnErr error
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", accountID+"/"+key).Error; err != nil {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", fmt.Sprintf("%d:%s/%s", len(accountID), accountID, key)).Error; err != nil {
 			return fmt.Errorf("db payment lock failed: %w", err)
 		}
-		fnErr = fn(ctx)
+		fnErr = fn(context.WithValue(ctx, txKey{}, tx))
 		return nil
 	})
 	if err != nil {
@@ -167,7 +180,7 @@ func (r *postgresRepo) GetPaymentByKey(ctx context.Context, accountID, key strin
 
 func (r *postgresRepo) findPayment(ctx context.Context, query string, args ...any) (domain.Payment, error) {
 	var row PaymentTable
-	err := r.db.WithContext(ctx).First(&row, append([]any{query}, args...)...).Error
+	err := r.conn(ctx).First(&row, append([]any{query}, args...)...).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return domain.Payment{}, domain.ErrNotFound
 	}
@@ -178,7 +191,7 @@ func (r *postgresRepo) findPayment(ctx context.Context, query string, args ...an
 }
 
 func (r *postgresRepo) ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error) {
-	q := r.db.WithContext(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
+	q := r.conn(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
 	}

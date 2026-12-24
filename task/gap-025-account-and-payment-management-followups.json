@@ -11,6 +11,10 @@
     {
       "step": "Decide and document whether a lower-case currency such as eur is rejected (today 400) or normalised to upper case before hashing",
       "done": false
+    },
+    {
+      "step": "Handle a failed commit of the capture lock transaction after a successful gateway capture: the saved payment row is lost and a retry with the same key asks the gateway again (needs a gateway-side idempotency key or a pending-row claim committed before the gateway call)",
+      "done": false
     }
   ],
   "questions": [],

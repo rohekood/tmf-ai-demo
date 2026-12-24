@@ -2,6 +2,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -322,6 +323,9 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "unknownAccount", err.Error())
 	case errors.Is(err, domain.ErrKeyReused):
 		writeError(w, http.StatusUnprocessableEntity, "idempotencyKeyReused", err.Error())
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		// e.g. a capture that waited too long behind another one with the same key: retry-able.
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "the request timed out or was cancelled; retry with the same idempotency key")
 	default:
 		slog.Error("account-payment request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")

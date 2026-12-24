@@ -446,6 +446,35 @@ func TestConcurrentSameKeyCapturesAskTheGatewayOnce(t *testing.T) {
 	assert.Len(t, ids, 1)
 }
 
+// A burst of same-key requests larger than the pool must queue on the lock, not deadlock with the
+// holder waiting for a second connection while the waiters hold all the others.
+func TestSameKeyBurstLargerThanThePoolDoesNotDeadlock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db := setupDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(2)
+	gw := &countingGateway{}
+	repo := repository.NewRepository(db)
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+	uc := usecase.New(repo, gw)
+	req := domain.CaptureRequest{
+		AccountID: acc.ID, IdempotencyKey: "burst", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 500,
+	}
+
+	const n = 6
+	errs := make(chan error, n)
+	for range n {
+		go func() { _, _, err := uc.CapturePayment(ctx, req); errs <- err }()
+	}
+	for range n {
+		require.NoError(t, <-errs)
+	}
+	assert.EqualValues(t, 1, gw.calls.Load())
+}
+
 func TestPaymentLockWaitsForTheHolderAndReleasesOnError(t *testing.T) {
 	repo := repository.NewRepository(setupDB(t))
 	ctx := context.Background()

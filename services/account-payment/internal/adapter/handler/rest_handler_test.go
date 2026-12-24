@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -271,6 +272,8 @@ func TestCapturePaymentUseCaseFailures(t *testing.T) {
 		"unknown account":              {domain.ErrUnknownAccount, http.StatusUnprocessableEntity, "unknownAccount"},
 		"key reused":                   {domain.ErrKeyReused, http.StatusUnprocessableEntity, "idempotencyKeyReused"},
 		"gateway":                      {errors.New("payment gateway: down"), http.StatusInternalServerError, "internalError"},
+		"timed out waiting":            {fmt.Errorf("db payment lock failed: %w", context.DeadlineExceeded), http.StatusServiceUnavailable, "unavailable"},
+		"cancelled":                    {context.Canceled, http.StatusServiceUnavailable, "unavailable"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStub()
