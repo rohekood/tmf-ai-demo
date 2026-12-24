@@ -290,6 +290,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.product.inventory.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -642,6 +651,22 @@
     },
     {
       "name": "q.order.management.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.product.inventory",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.product.inventory.dlx"
+      }
+    },
+    {
+      "name": "q.product.inventory.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1221,6 +1246,22 @@
       "source": "q.order.management.dlx",
       "vhost": "/",
       "destination": "q.order.management.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.product.inventory",
+      "destination_type": "queue",
+      "routing_key": "evt.order.saga.status.changed",
+      "arguments": {}
+    },
+    {
+      "source": "q.product.inventory.dlx",
+      "vhost": "/",
+      "destination": "q.product.inventory.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

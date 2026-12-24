@@ -1,0 +1,88 @@
+{
+  "title": "Product Inventory Management (TMF637)",
+  "description": "New. docs/ANALYSIS.md s.2.3 TMF637: what the customer owns. First slice: create product inventory entries from completed orders and expose the TMF637 read API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/product-inventory",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-002-order-management-step"
+  ],
+  "checklist": [
+    {
+      "step": "TMF637 Product persisted when an order completes (idempotent on redelivery)",
+      "done": true
+    },
+    {
+      "step": "REST read API by customer",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "'Order completes' = POCV's evt.order.saga.status.changed with status COMPLETED (published by POCV, consumed from q.product.inventory bound to ex.domain.order).",
+      "rationale": "It is the only completion signal that exists and it is published after inventory, payment and order creation all succeeded. Rejected: evt.order.management.created (only means the order is stored, before the saga is known to complete) and a new order-completed event from Order Management (it does not complete orders yet and PR #637 is editing it)."
+    },
+    {
+      "timestamp": "2026-12-24T15:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga event carries no customer or items, so the service reads the order from Order Management's TMF622 REST API (ORDER_MANAGEMENT_URL) and forwards the correlation id.",
+      "rationale": "Avoids changing POCV's event contract for all consumers or Order Management. Cost: a synchronous dependency; an unreachable Order Management is retried, an unknown order is dead-lettered."
+    },
+    {
+      "timestamp": "2026-12-24T15:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "One TMF637 Product (status created) per order item, unique on (order_id, order_item_id); the item's id, else its position, is the key. No outbox or publisher in this slice.",
+      "rationale": "Makes redelivery idempotent with ON CONFLICT DO NOTHING. 'created' is the TMF637 state before activation, which belongs to the later fulfilment components. The service emits no events yet, so an outbox would be dead code."
+    },
+    {
+      "timestamp": "2026-12-24T15:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "REST read API at /tmf-api/productInventory/v4/product with the TMF filter relatedParty.id for per-customer reads; read-only, unauthenticated, compose-published on 127.0.0.1:8085.",
+      "rationale": "Matches the order-management precedent and TMF query conventions; rejected a custom customerId parameter."
+    },
+    {
+      "timestamp": "2026-12-24T15:16:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Helm chart, umbrella and gitops wiring recorded as follow-up task gap-025-product-inventory-chart; coverage gate run for the new module and pkg only.",
+      "rationale": "Mirrors gap-002-order-management-chart. The full-workspace coverage gate was too slow to finish on the shared host, so it was stopped after pkg, credit-check, customer-management and bff passed at 100%; every other module is untouched and product-inventory and pkg were verified at 100% directly (go test -cover)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-management",
+    "pr_number": 644,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/644",
+    "pushed_at": "2026-12-24T15:16:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:43:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/644",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full coverage gate passed (100% all modules, run by reviewer); merged-tree test with origin/main: pkg/rabbitmq topology tests and tests/e2e pass; gofmt/vet/golangci-lint/build clean for the new module; compose config valid. Smoke evidence in .smoke inspected: checkout saga COMPLETED -> product created, per-customer filter, other customer empty, 404 on unknown id, redelivery, logs free of errors. Design: COMPLETED-event trigger plus REST read-back from Order Management accepted as a first slice (decision recorded, bounded retry then DLQ, so no infinite retry), with tracked follow-ups in gap-025-product-inventory-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:46:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran product-inventory module tests (100% every package, incl. testcontainers) and golangci-lint (0 issues); pkg/rabbitmq tests incl. topologytest seams pass. Skimmed diff: go.work, seams_test, compose (127.0.0.1:8085), definitions.json (queue+DLX+DLQ+binding), db-init, docs. Order Management and service-catalog read APIs are also unauthenticated compose-only, so the auth follow-up is appropriate. git merge-tree with main 07c21089 is clean; no rebase needed. All three review follow-ups are in gap-025-product-inventory-management-followups plus chart task."
+  }
+}

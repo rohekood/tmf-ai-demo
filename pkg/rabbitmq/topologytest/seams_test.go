@@ -30,6 +30,7 @@ var recordedSeams = []string{
 	"pocv/internal/app/app.go",
 	"pricing/cmd/server/main.go",
 	"product-catalog-management/cmd/server/main.go",
+	"product-inventory/cmd/server/main.go",
 	"qualification/cmd/server/main.go",
 	"shopping-cart/cmd/server/main.go",
 }
