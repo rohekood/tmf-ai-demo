@@ -22,10 +22,21 @@
       "done": false
     },
     {
+      "step": "Network exposure (moved from gap-025-product-inventory-read-api-auth-followups): the Service is ClusterIP only, a NetworkPolicy allows ingress only from the BFF (demo-ui bff pods), and there is no Ingress/route for product-inventory, because the read API is unauthenticated and trusts the BFF-supplied customer scope; keep the gap-010 service-side check on the list",
+      "done": false
+    },
+    {
       "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
       "done": false
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the ClusterIP-only / BFF-only NetworkPolicy / no-ingress step here from gap-025-product-inventory-read-api-auth-followups.",
+      "rationale": "This task creates the chart, so the exposure rule belongs with it; the follow-up task could not complete it before the chart exists."
+    }
+  ]
 }

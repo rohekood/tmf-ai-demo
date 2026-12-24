@@ -215,6 +215,9 @@ func (h *MeHandler) findCustomerByPartyID(ctx context.Context, partyID string, h
 	if len(customers) == 0 {
 		return nil, false, nil
 	}
+	if len(customers) > 1 {
+		return nil, false, errAmbiguousMatch("customer")
+	}
 	return customers[0], true, nil
 }
 
@@ -274,8 +277,17 @@ func (h *MeHandler) createCustomer(ctx context.Context, partyID, email string, r
 	return respBytes, nil
 }
 
-// firstResult unmarshals an RPC search reply (a JSON array) and returns the
-// first element as a generic map.
+// errAmbiguousMatch is the fail-closed error for an identity lookup that matched
+// more than one record. It is a CONFLICT reply, so writeRPCFailure answers 409
+// (the same status the BFF uses for other upstream data conflicts) with a generic
+// message and never picks one of the matches.
+func errAmbiguousMatch(kind string) error {
+	return &rpcReplyError{msg: "More than one " + kind + " matches this account; contact support", code: "CONFLICT"}
+}
+
+// firstResult unmarshals an RPC search reply (a JSON array) and returns its only
+// element as a generic map. More than one element is an error: the caller's
+// identity must resolve to exactly one record.
 func firstResult(respBytes []byte) (map[string]any, bool, error) {
 	var arr []map[string]any
 	if err := json.Unmarshal(respBytes, &arr); err != nil {
@@ -283,6 +295,9 @@ func firstResult(respBytes []byte) (map[string]any, bool, error) {
 	}
 	if len(arr) == 0 {
 		return nil, false, nil
+	}
+	if len(arr) > 1 {
+		return nil, false, errAmbiguousMatch("party")
 	}
 	return arr[0], true, nil
 }
