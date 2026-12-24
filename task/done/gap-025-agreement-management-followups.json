@@ -1,0 +1,78 @@
+{
+  "title": "Follow-ups from gap-025-agreement-management review",
+  "description": "Non-blocking findings from the review of PR #669 (https://github.com/rohekood/tmf-ai-demo/pull/669), task gap-025-agreement-management.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "gap-025-agreement-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record whether to extract the pending-order machinery duplicated between services/product-inventory and services/agreement (consumer handler, HTTP order source with permanent-4xx handling, pending_orders repository upsert/list ordered by updated_at, TTL reconciler) into a shared pkg/ package; if yes implement it and switch both services, else record the rejection. Do it before a third service copies it.",
+      "done": true
+    },
+    {
+      "step": "Decide and record whether services/agreement should consume evt.order.management.completed (gap-025-product-inventory-order-completed-event; published by Order Management once the saga completed the order, carrying sagaId, orderId, customerId and items, docs/interfaces/order-management.json) instead of evt.order.saga.status.changed plus its REST read of Order Management. If yes, switch it and remove ordersource, ORDER_MANAGEMENT_URL, the pending_orders reconciler and its binding change in scripts/rabbitmq/definitions.json; this may make the pending-order extraction into pkg/ (first item) moot, so decide this item first.",
+      "done": true
+    },
+    {
+      "step": "Fix the stale comment in services/agreement/internal/adapter/handler/rabbitmq_handler.go:23 ('idempotent per order item') to 'per order' and any matching wording in services/agreement/docs/ARCHITECTURE.md, if the agreement is created per order (check the repository's unique key first)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No pkg/ extraction of the pending-order machinery.",
+      "rationale": "With Product Inventory's copy gone (PR #679) and the agreement's own removed here, nothing is duplicated any more: extraction would share code nobody uses. Rejected: extracting before the switch (it would have moved machinery destined for deletion)."
+    },
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Agreement consumes evt.order.management.completed; ordersource, ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL, PENDING_ORDER_TTL, reconciler and pending-order repository code removed; q.agreement binding changed in definitions.json (rebinding, queue and DLX unchanged).",
+      "rationale": "The event carries customer and items, so the REST read and its outage handling are unnecessary and the agreement no longer depends on Order Management availability. Rejected: keeping the saga event (it needs the machinery this task removes). No pkg/ edit was needed (recordedSeams unchanged: same consumer file)."
+    },
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The pending_orders table is kept without a migration; its drop is the new task gap-025-agreement-drop-pending-orders.",
+      "rationale": "Expand/contract as in Product Inventory: a rollback to the previous image still finds its table. Rejected: dropping now (breaks rollback)."
+    },
+    {
+      "timestamp": "2026-12-24T20:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Comment and doc wording changed to 'per order'.",
+      "rationale": "agreements.order_id is unique (one agreement per order, items are inside it), so 'per order item' was wrong."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-agreement-management-followups",
+    "pr_number": 682,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/682",
+    "pushed_at": "2026-12-24T21:01:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T21:04:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/682",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Empty customerId is accepted (consistent with Product Inventory); tracked as a decision follow-up"
+      },
+      {
+        "summary": "Stale event name in migration 000001 comment; tracked"
+      },
+      {
+        "summary": "Fixed in review: stale event name in rest_handler.go doc comment"
+      }
+    ],
+    "notes": "Agreement 100% coverage, order-management 100%, topologytest, gofmt/vet/golangci-lint pass. Validation matches Product Inventory (bad JSON, non-UUID orderId, non-array items dead-letter; DB errors retried), idempotent on unique order_id, main.go wiring and definitions.json rebinding correct, rollout order (add new binding, deploy, remove old; queued old-key events dropped) is in raise-gitops-order-completed-event-topology-items. No UI surface; integration tests drive a real broker and Postgres."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:09:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran agreement module tests with coverage (100% all packages, incl. cmd/server topology test), go vet, golangci-lint, gofmt; order-management builds. Read the diff (consumer, usecase, main wiring, definitions.json rebinding, docs, reviewer's rest_handler doc comment edit, follow-up tasks). Compose smoke (postgres, rabbitmq, order-management, agreement): create command + saga COMPLETED yielded one agreement (customer cust-smoke-1); duplicate COMPLETED produced no second event or agreement; no errors in logs; project torn down with down -v. Branch merges cleanly with origin/main (#681). Board validator clean."
+  }
+}

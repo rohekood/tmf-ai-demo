@@ -32,7 +32,7 @@ const (
 )
 
 // RestHandler serves the TMF651 Agreement resource: read, and the signature answer as a PATCH.
-// Agreements are created by the completion of an order (evt.order.saga.status.changed), never
+// Agreements are created by the completion of an order (evt.order.management.completed), never
 // through this API.
 type RestHandler struct{ uc ports.AgreementUseCase }
 

@@ -456,9 +456,9 @@ services:
         condition: service_healthy
 
   agreement:
-    # TMF651 Agreement Management: consumes evt.order.saga.status.changed (ex.domain.order ->
-    # q.agreement); for a COMPLETED saga it reads the order from order-management and stores one
-    # customer agreement per order (terms, validity, signature state awaiting). The customer signs
+    # TMF651 Agreement Management: consumes evt.order.management.completed (ex.domain.order ->
+    # q.agreement), which carries the customer and the items, and stores one customer agreement
+    # per order (terms, validity, signature state awaiting; no call to order-management). The customer signs
     # or declines it with a PATCH. API:
     # http://localhost:${AGREEMENT_PORT:-8087}/tmf-api/agreementManagement/v4/agreement
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
@@ -473,15 +473,12 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_agreement_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - ORDER_MANAGEMENT_URL=http://order-management:8080
       - AGREEMENT_VALIDITY=${AGREEMENT_VALIDITY:-720h}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      order-management:
-        condition: service_started
 
   account-payment:
     # TMF666 billing accounts (one per customer, created with a POST) and TMF676 payment capture

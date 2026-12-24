@@ -8,40 +8,41 @@ signature state), linked to the product order, and serves it over a TMF651 REST 
 customer signs or declines it. Hexagonal layout like the other Postgres services (`internal/core`,
 `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate migrations. It
 publishes no events yet, so there is no outbox. It is modelled on `services/product-inventory`
-(same consumer, order source and reconciler).
+(same consumer of `evt.order.management.completed`).
 
 ## 1. Flow
 
 ```
-ex.domain.order  evt.order.saga.status.changed -> q.agreement -> status == COMPLETED ?
-                 GET Order Management /tmf-api/productOrderingManagement/v4/productOrder/{orderId}
-                 -> one Agreement (signature state awaiting) for the order
+ex.domain.order  evt.order.management.completed {sagaId, orderId, cartId, customerId, items}
+                 -> q.agreement -> one Agreement (signature state awaiting) for the order
 PATCH .../agreement/{id}  {"agreementAuthorization":[{"state":"signed"}]}  -> signed | declined
 ```
 
-* **Which event, and why.** "Order acceptance" is the checkout saga reaching `COMPLETED` (inventory
-  reserved, payment authorised, Order Management created the order,
-  `docs/design/04_order_capture_saga.md`), the same trigger as Product Inventory. Other statuses
-  are ignored. Rejected: `evt.order.management.created` (the order is stored before payment and
-  saga completion are known, so an agreement could exist for an order that is then compensated) and
+* **Which event, and why.** "Order acceptance" is Order Management completing the order: it does
+  so when the checkout saga reaches `COMPLETED` (inventory reserved, payment authorised, order
+  created, `docs/design/04_order_capture_saga.md`) and publishes `evt.order.management.completed`
+  through its outbox, with the customer and the items (`docs/interfaces/order-management.json`).
+  Same trigger and event as Product Inventory. Rejected: `evt.order.saga.status.changed` plus a
+  REST read of Order Management (the first slice's design: the event carries neither customer nor
+  items, so it needed an HTTP order source, a `pending_orders` table and a reconciler to survive an
+  Order Management outage, all removed now that the event is self-contained);
+  `evt.order.management.created` (the order is stored before payment and saga completion are
+  known, so an agreement could exist for an order that is then compensated) and
   `evt.quote.accepted` (a quote is not an order; the order handover is a separate, open task,
-  `gap-025-quote-accepted-order-handover`). When Order Management itself completes and publishes
-  orders (`gap-025-product-inventory-order-completed-event`) this service follows the same switch.
-* **Why the order is read back.** The saga event carries neither customer nor items, so the service
-  reads the order from Order Management's REST API (`ORDER_MANAGEMENT_URL`, default
-  `http://order-management:8080`), forwarding the correlation id, exactly as Product Inventory does
-  (its architecture doc has the rejected alternatives).
+  `gap-025-quote-accepted-order-handover`).
+* **No extraction into `pkg/`.** The pending-order machinery both services once duplicated (HTTP
+  order source, `pending_orders` repository, TTL reconciler) is gone from both, so there is
+  nothing left to share (`gap-025-agreement-management-followups`).
 * **Idempotency**: `agreements.order_id` is unique, so an agreement is linked to exactly one
-  product order and a redelivered event inserts nothing (`ON CONFLICT DO NOTHING`), keeping the
-  first delivery's agreement id and signature state.
-* **Errors and reconciliation** are Product Inventory's: a message that can never succeed (not
-  JSON, COMPLETED without a UUID `orderId`, an unknown or rejected order, items that are not a
-  JSON array) is dead-lettered to `q.agreement.dlq`; any other failure is retried by the consumer
-  and, before it is returned, the order is recorded in `pending_orders`, which `worker.Reconciler`
-  (every `RECONCILE_INTERVAL`, default 1m, 100 orders per sweep) retries through the same
-  idempotent path until it succeeds or `PENDING_ORDER_TTL` (default `168h`) passes.
+  product order (one agreement per order, not per order item) and a redelivered event inserts
+  nothing (`ON CONFLICT DO NOTHING`), keeping the first delivery's agreement id and signature state.
+* **Errors**: a message that can never succeed (not JSON, a `orderId` that is not a UUID, items that
+  are not a JSON array) is dead-lettered to `q.agreement.dlq`; any other failure (the database) is
+  retried by the consumer. Nothing else can fail transiently: the service calls nobody, so there is
+  no reconciler. The `pending_orders` table of migration 000003 stays, unused, for one release so a
+  rollback to the previous image still works; `gap-025-agreement-drop-pending-orders` drops it.
 * The writes (creation and signature) are audited (`audit.logged_actions`) as the acting user
-  the messaging layer carries (`X-User-ID` of the saga event), else `system.agreement`. The REST
+  the messaging layer carries (`X-User-ID` of the order-completed event), else `system.agreement`. The REST
   PATCH carries no identity until the API is authenticated, so a signature is audited as
   `system.agreement` for now.
 
@@ -85,8 +86,7 @@ services. Authentication and customer-scoped access wait for `gap-010-backend-sc
 and are the follow-up task `gap-025-agreement-read-api-auth`.
 
 ## 4. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_URL`, `AGREEMENT_VALIDITY`,
-  `RECONCILE_INTERVAL`, `PENDING_ORDER_TTL`, `HTTP_PORT` (default 8080; the API and the probes
+* `DB_URL` (required), `RABBITMQ_URL`, `AGREEMENT_VALIDITY`, `HTTP_PORT` (default 8080; the API and the probes
   `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_agreement_db` (`scripts/db-init.sql`, fresh volume only), host port
   `AGREEMENT_PORT` (default 8087).

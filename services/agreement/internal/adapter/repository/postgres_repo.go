@@ -135,37 +135,3 @@ func (r *postgresRepo) SaveSignature(ctx context.Context, a domain.Agreement, fr
 	}
 	return nil
 }
-
-// AddPendingOrder upserts the pending order: a repeated failure refreshes the error and
-// updated_at (which rotates the order to the back of the sweep) and keeps the first failure's
-// created_at (the start of its TTL).
-func (r *postgresRepo) AddPendingOrder(ctx context.Context, orderID, sagaID, cause string) error {
-	row := PendingOrderTable{OrderID: orderID, SagaID: sagaID, LastError: cause}
-	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "order_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"last_error", "updated_at"}),
-	}).Create(&row).Error
-	if err != nil {
-		return fmt.Errorf("db add pending order failed: %w", err)
-	}
-	return nil
-}
-
-func (r *postgresRepo) ListPendingOrders(ctx context.Context, limit int) ([]domain.PendingOrder, error) {
-	var rows []PendingOrderTable
-	if err := r.db.WithContext(ctx).Order("updated_at, order_id").Limit(limit).Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("db list pending orders failed: %w", err)
-	}
-	out := make([]domain.PendingOrder, len(rows))
-	for i, row := range rows {
-		out[i] = domain.PendingOrder{OrderID: row.OrderID, SagaID: row.SagaID, LastError: row.LastError, CreatedAt: row.CreatedAt.UTC()}
-	}
-	return out, nil
-}
-
-func (r *postgresRepo) DeletePendingOrder(ctx context.Context, orderID string) error {
-	if err := r.db.WithContext(ctx).Delete(&PendingOrderTable{}, "order_id = ?", orderID).Error; err != nil {
-		return fmt.Errorf("db delete pending order failed: %w", err)
-	}
-	return nil
-}

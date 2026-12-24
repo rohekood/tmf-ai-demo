@@ -88,9 +88,8 @@ customer nor items. Order Management now completes the order itself:
   to have succeeded: the order would be "completed" for a saga that can still fail and compensate),
   and POCV publishing the event itself (POCV does not own the order or hold the customer/items
   beyond the cart payload; the order of record must publish its own state changes).
-* Consumers: Product Inventory (`q.product.inventory`, one product per item). Agreement Management
-  still reads the saga status event and calls this service over REST; whether it should take this
-  event instead is a follow-up on `gap-025-agreement-management-followups`.
+* Consumers: Product Inventory (`q.product.inventory`, one product per item) and Agreement
+  Management (`q.agreement`, one agreement per order); neither calls this service back.
 
 ## 2. REST API (read only)
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
