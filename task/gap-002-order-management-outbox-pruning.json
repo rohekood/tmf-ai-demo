@@ -1,0 +1,38 @@
+{
+  "title": "Prune PUBLISHED outbox rows in services/order-management",
+  "description": "Found in the pr-decision of PR #658 (quote): an outbox relay that marks rows PUBLISHED never deletes them, so outbox_events grows without bound. services/order-management has the same gap (its relay only marks PUBLISHED). Add an env-configurable, validated retention (Go duration, positive, default a few days) and a periodic pruner that deletes PUBLISHED rows created before now-retention and never PENDING ones, as services/quote does (services/quote/internal/adapter/worker/outbox_pruner.go, QUOTE_OUTBOX_RETENTION, partial index on created_at WHERE status='PUBLISHED'). Mind the existing partial index idx_outbox_pending_saga and the saga lookups that read the outbox by payload sagaId: check whether any reader needs PUBLISHED rows beyond the retention before choosing the default.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-step",
+    "gap-025-quote-management-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Verify against main which readers use PUBLISHED outbox rows (sagaId lookups) and record the safe default retention in a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: the pruner deletes only PUBLISHED rows older than the retention, leaves PENDING and recent ones, logs failures; an invalid retention stops the service at start",
+      "done": false
+    },
+    {
+      "step": "Migration with the partial index; docs (service architecture doc, env table) updated",
+      "done": false
+    },
+    {
+      "step": "services/order-management at 100% statement coverage (scripts/coverage-gate.sh go) and harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:31:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Created from gap-025-quote-management-followups-followups.",
+      "rationale": "See that task's decisions; depends_on keeps it after the quote implementation it copies from and, for authentication, after the unfinished gap-010 tasks."
+    }
+  ]
+}

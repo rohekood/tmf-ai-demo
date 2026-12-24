@@ -50,6 +50,14 @@ const (
 	defaultCartReplicaTTL = 30 * 24 * time.Hour
 )
 
+// defaultOutboxRetention is how long a PUBLISHED outbox row is kept (for diagnosis and replay)
+// before the outbox pruner deletes it.
+const defaultOutboxRetention = 7 * 24 * time.Hour
+
+// outboxPruneInterval is how often published outbox rows are looked for; a variable so a test
+// can shorten it.
+var outboxPruneInterval = time.Hour
+
 // cartReplicaPruneInterval is how often closed or abandoned carts are looked for; a variable so
 // a test can shorten it.
 var cartReplicaPruneInterval = time.Hour
@@ -81,8 +89,9 @@ var (
 	newPublisher     = func(url string) (rabbitmq.Publisher, error) {
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
-	runOutbox = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
-	runPruner = func(ctx context.Context, p *worker.CartReplicaPruner) { p.Start(ctx) }
+	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
+	runPruner       = func(ctx context.Context, p *worker.CartReplicaPruner) { p.Start(ctx) }
+	runOutboxPruner = func(ctx context.Context, p *worker.OutboxPruner) { p.Start(ctx) }
 	// listenProbes binds the HTTP server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
@@ -116,6 +125,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	replicaTTL, err := parsePositiveDuration("QUOTE_CART_REPLICA_TTL", getEnv("QUOTE_CART_REPLICA_TTL"), defaultCartReplicaTTL)
+	if err != nil {
+		return err
+	}
+	outboxRetention, err := parsePositiveDuration("QUOTE_OUTBOX_RETENTION", getEnv("QUOTE_OUTBOX_RETENTION"), defaultOutboxRetention)
 	if err != nil {
 		return err
 	}
@@ -164,6 +177,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	events := handler.NewEventHandler(uc)
 	outboxWorker := worker.NewOutboxWorker(db, pub, quoteExchange)
 	pruner := worker.NewCartReplicaPruner(repo, replicaTTL, cartReplicaPruneInterval)
+	outboxPruner := worker.NewOutboxPruner(repo, outboxRetention, outboxPruneInterval)
 
 	// 6. Listeners. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the
@@ -221,7 +235,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 7. Start. Run waits for the workers before returning, so no tick is left running against
 	// the pool or the publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, outboxPrunerDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		runOutbox(ctx, outboxWorker)
@@ -230,7 +244,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		defer close(prunerDone)
 		runPruner(ctx, pruner)
 	}()
-	defer func() { <-outboxDone; <-prunerDone }()
+	go func() {
+		defer close(outboxPrunerDone)
+		runOutboxPruner(ctx, outboxPruner)
+	}()
+	defer func() { <-outboxDone; <-prunerDone; <-outboxPrunerDone }()
 
 	slog.Info("Quote Service Started")
 	<-ctx.Done()

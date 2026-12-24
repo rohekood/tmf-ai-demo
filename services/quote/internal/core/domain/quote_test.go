@@ -26,6 +26,17 @@ func TestParsePricedCart_ReadsTheCartAsPricingPricedIt(t *testing.T) {
 	}, c)
 }
 
+// The cart used to publish its CHAR(3) currency blank-padded for unpriced carts, and such events
+// may already be in the broker.
+func TestParsePricedCart_TrimsBlankPaddedCurrencies(t *testing.T) {
+	c, err := domain.ParsePricedCart([]byte(`{"id":"c","items":[{"id":"i","currency":" EUR "},{"id":"j","currency":"   "}],"totalPriceCurrency":"   "}`))
+
+	require.NoError(t, err)
+	assert.Equal(t, "", c.Totals.Currency)
+	assert.Equal(t, "EUR", c.Items[0].Currency)
+	assert.Equal(t, "", c.Items[1].Currency)
+}
+
 func TestParsePricedCart_RejectsWhatCanNeverBeProcessed(t *testing.T) {
 	for name, payload := range map[string]string{"not JSON": "{", "no id": `{"customerId":"u1"}`} {
 		t.Run(name, func(t *testing.T) {
@@ -67,6 +78,12 @@ func TestEffectiveState(t *testing.T) {
 
 	q.State = domain.StateAccepted
 	assert.Equal(t, domain.StateAccepted, q.EffectiveState(t0.Add(time.Hour)), "an accepted quote stays accepted")
+
+	q.State = domain.StateRejected
+	assert.Equal(t, domain.StateRejected, q.EffectiveState(t0.Add(time.Hour)), "a rejected quote stays rejected, not cancelled")
+
+	q.State = domain.StateCancelled
+	assert.Equal(t, domain.StateCancelled, q.EffectiveState(t0.Add(-time.Hour)), "a cancelled quote is cancelled within its validity")
 }
 
 func TestErrorsAreDistinct(t *testing.T) {

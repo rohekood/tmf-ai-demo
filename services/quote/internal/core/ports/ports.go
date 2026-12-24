@@ -32,6 +32,13 @@ type Repository interface {
 	// does nothing (and queues nothing) for a quote that is already accepted or unknown: it is
 	// idempotent, and exactly one caller queues the event.
 	MarkAccepted(ctx context.Context, id string, at time.Time, accepted func(domain.Quote) domain.OutboxEvent) error
+	// MarkClosed sets a quote that is still approved to state (StateRejected or StateCancelled) at
+	// the given time. It does nothing for a quote in any other state or unknown: the caller reads
+	// the quote back to see whether its transition won.
+	MarkClosed(ctx context.Context, id, state string, at time.Time) error
+	// PruneOutbox deletes the PUBLISHED outbox rows created before the cutoff and returns how many
+	// it removed; PENDING rows are never deleted.
+	PruneOutbox(ctx context.Context, before time.Time) (int64, error)
 }
 
 // QuoteUseCase is the primary port.
@@ -47,8 +54,17 @@ type QuoteUseCase interface {
 	GetQuote(ctx context.Context, id string) (domain.Quote, error)
 	ListQuotes(ctx context.Context, customerID string, offset, limit int) ([]domain.Quote, error)
 	// AcceptQuote accepts the quote. It is idempotent: accepting an accepted quote returns it
-	// unchanged. An unaccepted quote past its validity is domain.ErrQuoteExpired.
+	// unchanged. An approved quote past its validity is domain.ErrQuoteExpired; a rejected or cancelled one is
+	// domain.ErrInvalidTransition.
 	AcceptQuote(ctx context.Context, id string) (domain.Quote, error)
+	// RejectQuote rejects an approved quote. It is idempotent (a rejected quote is returned
+	// unchanged); a quote in any other state is domain.ErrInvalidTransition, an approved one past
+	// its validity domain.ErrQuoteExpired.
+	RejectQuote(ctx context.Context, id string) (domain.Quote, error)
+	// CancelQuote cancels an approved quote on the customer's behalf. It is idempotent (a
+	// cancelled quote, stored or by expiry, is returned unchanged); an accepted or rejected quote
+	// is domain.ErrInvalidTransition.
+	CancelQuote(ctx context.Context, id string) (domain.Quote, error)
 	// Now is the clock the use case judges validity by, so the API reports states by the same one.
 	Now() time.Time
 }

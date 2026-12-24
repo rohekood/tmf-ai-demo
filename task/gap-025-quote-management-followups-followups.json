@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-quote-management-followups review",
-  "description": "Item (4) of gap-025-quote-management-followups (PR #658, services/quote/docs/ARCHITECTURE.md s.5) was not done there and had no task: other TMF648 states and authentication of the quote API. Tracked here so it does not stay only in the task description.",
-  "status": "open",
+  "description": "Item (4) of gap-025-quote-management-followups (PR #658, services/quote/docs/ARCHITECTURE.md s.5) was not done there and had no task: other TMF648 states and authentication of the quote API. Tracked here so it does not stay only in the task description. Scope (2026-12-24): authentication moved to gap-025-quote-api-authentication; outbox pruning added here (pr-decision on PR #658 noted PUBLISHED rows are never pruned).",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/quote",
   "depends_on": [
@@ -10,13 +10,51 @@
   "checklist": [
     {
       "step": "Decide and implement the other TMF648 quote states and transitions (rejected, cancelled by the customer, pending approval) or record why each stays out; update docs/interfaces/quote.json and the architecture doc",
-      "done": false
+      "done": true
     },
     {
-      "step": "Authenticate the quote API (JWT through the gateway, with roles/scopes as gap-010-jwt-roles-scopes-authorization defines) and add the gateway route; coordinate with gap-025-quote-chart for deployment",
-      "done": false
+      "step": "Prune PUBLISHED outbox rows in services/quote after QUOTE_OUTBOX_RETENTION (env-configurable, validated, hourly OutboxPruner like the replica pruner; PENDING never deleted), with tests, docs/interfaces and ARCHITECTURE.md",
+      "done": true
+    },
+    {
+      "step": "Authentication of the quote API: moved to gap-025-quote-api-authentication (depends on gap-010-jwt-roles-scopes-authorization and gap-010-backend-scope-enforcement); see decisions",
+      "done": true
+    },
+    {
+      "step": "ParsePricedCart trims blank-padded cart and item currencies (moved from gap-025-credit-check-checkout-precheck-followups review, PR #660), with a test",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage (scripts/coverage-gate.sh go) and harness:run-checks passes (coverage gate passed 100%; gofmt/vet/golangci-lint/build clean; shellcheck not installed in this container, no scripts touched; compose smoke of the PATCH transitions OK)",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:31:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Built `rejected` and `cancelled` as PATCH transitions out of `approved` only; both idempotent (200, nothing written), 409 invalidTransition from another final state (accepted/rejected/cancelled), 409 quoteExpired for accept/reject of an approved quote past validity; cancelling an expired approved quote is a 200 no-op because it already reads as cancelled. No event is published for them and effectiveQuoteCompletionDate stays acceptance-only. `pendingApproval` (and other TMF648 states) stay out.",
+      "rationale": "A quote is created already priced and approved by Pricing, so no internal approval step exists to enter pendingApproval; a state nothing enters is dead surface. Rejected/cancelled are the customer's natural answers to an approved quote. Rejected: writing 'cancelled' for an expired quote (churn for no information, stored state would diverge from nothing); an event per transition (no consumer; GET /quote shows them); making accept of a stored-cancelled quote quoteExpired (it is an invalid transition, expiry is only the time rule)."
+    },
+    {
+      "timestamp": "2026-12-24T17:31:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (authentication) moved to new task gap-025-quote-api-authentication with depends_on gap-010-jwt-roles-scopes-authorization, gap-010-backend-scope-enforcement and gap-025-quote-chart; not implemented here.",
+      "rationale": "Both gap-010 tasks are open: the BFF part defines the scope names/claim, the backend part is meant to add the JWT validation (signature, issuer, expiry) and names only customer-management, party-management and 'other consumers'; pkg/ has no JWT validation to reuse (grep: none), and customer/party only check header presence on RabbitMQ. Inventing auth here would fork the scope model and need pkg/ edits (a shared area, forbidden for this task). Keeping the item in this task would leave it unfinishable at review, so it is split out."
+    },
+    {
+      "timestamp": "2026-12-24T17:31:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox pruning: QUOTE_OUTBOX_RETENTION (Go duration, default 168h, positive or the service refuses to start), hourly OutboxPruner deleting status='PUBLISHED' AND created_at < now-retention, plus partial index idx_outbox_published (migration 000004).",
+      "rationale": "Same pattern as CartReplicaPruner. created_at is used because the table has no published-at column and rows are relayed within about a second; adding a column would change the shared outbox shape for no benefit. 7 days keeps recent events for diagnosis. Rejected: deleting on publish in the relay (loses the replay/diagnosis window, changes the relay's tested contract); a Helm/compose env entry (default suffices, releases/charts and docker-compose.yml are out of scope here)."
+    },
+    {
+      "timestamp": "2026-12-24T17:31:30Z",
+      "recorded_by": "task-worker",
+      "decision": "services/order-management has the same gap (its relay never deletes PUBLISHED outbox rows); tracked as new task gap-002-order-management-outbox-pruning, not touched here.",
+      "rationale": "The task forbids editing services/order-management; no existing open order-management task covers service code (gap-002-order-management-chart is the chart, -ci the workflow), so a new task depending on gap-002-order-management-step is the right place."
+    }
+  ],
+  "stage": "implementing"
 }
