@@ -112,9 +112,9 @@ is the snapshot an order is started from: quote id, cart id and version, custome
   quote is a sales-domain artefact); publishing synchronously after the commit (an event lost on a
   crash between commit and publish); outbox headers (REST requests carry no identity into the
   service today, so the column would always be empty).
-* **Published rows are pruned.** The relay never deletes what it published, so an `OutboxPruner`
-  (the pattern of the `CartReplicaPruner`, s.7) deletes, once an hour, the PUBLISHED rows created more
-  than `QUOTE_OUTBOX_RETENTION` ago (default 7 days; Go duration, must be positive, an invalid value
+* **Published rows are pruned.** The relay never deletes what it published, so the shared `tmf/pkg/outbox.Pruner`
+  (the same pattern as the `CartReplicaPruner`, s.7) deletes, once an hour, the PUBLISHED rows created more
+  than `QUOTE_OUTBOX_RETENTION` ago (default 7 days; Go duration parsed by `pkg/envconfig`, must be positive, an invalid value
   stops the service at start). PENDING rows are never deleted, however old. The age is the row's
   `created_at` (there is no published-at column; a row is relayed within a second of creation, so
   the difference is negligible), served by the partial index `idx_outbox_published` (migration 4).

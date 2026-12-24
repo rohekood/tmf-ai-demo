@@ -26,9 +26,9 @@ ex.domain.order  cmd.order.management.create  -> q.order.management  -> store Pr
 * The order and its outbox row are written in **one transaction**; the outbox worker relays
   the row to `ex.domain.order` (at-least-once), re-attaching only the stored `user`, `X-User-ID` and
   `X-Correlation-ID` headers (never an Authorization).
-* **Published rows are pruned.** The relay never deletes what it published, so an `OutboxPruner`
-  deletes, once an hour, the PUBLISHED rows created more than `ORDER_MANAGEMENT_OUTBOX_RETENTION`
-  ago (default 7 days). PENDING rows are never deleted, however old. The age is the row's
+* **Published rows are pruned.** The relay never deletes what it published, so the shared `tmf/pkg/outbox.Pruner`
+  (wired by the service) deletes, once an hour, the PUBLISHED rows created more than `ORDER_MANAGEMENT_OUTBOX_RETENTION`
+  ago (default 7 days; a Go duration parsed by `pkg/envconfig`, must be positive). PENDING rows are never deleted, however old. The age is the row's
   `created_at` (there is no published-at column; a row is relayed within a second of creation),
   served by the partial index `idx_outbox_published` (migration 4). No reader needs a PUBLISHED row:
   the redelivery lookup (`idx_outbox_pending_saga`) reads PENDING rows only, and idempotency rests

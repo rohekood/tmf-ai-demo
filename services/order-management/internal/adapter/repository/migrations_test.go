@@ -33,6 +33,9 @@ func freshDBURL(t *testing.T, name string) string {
 	base := strings.TrimSpace(dbURL)
 	admin := openGorm(t, base)
 	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	// Registered before the caller's own cleanups, so it runs after they have closed their
+	// migrate instance and connections (t.Cleanup is LIFO); FORCE covers any straggler.
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
 
 	u, err := url.Parse(base)
 	require.NoError(t, err)
