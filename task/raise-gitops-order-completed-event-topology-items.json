@@ -22,7 +22,7 @@
       "done": false
     },
     {
-      "step": "Same tmf-gitops task, Agreement Management (not deployed yet, gap-025-agreement-chart): provision q.agreement with its binding ex.domain.order -> q.agreement with evt.order.management.completed (not evt.order.saga.status.changed), as in scripts/rabbitmq/definitions.json; nothing to remove if the cluster never had the old binding. Agreement needs no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL and no egress to order-management. If a cluster already ran the previous agreement image: add the new binding first, deploy the new image, remove the old evt.order.saga.status.changed binding last",
+      "step": "Same tmf-gitops task, Agreement Management (not deployed yet, gap-025-agreement-chart): provision q.agreement with its binding ex.domain.order -> q.agreement with evt.order.management.completed (not evt.order.saga.status.changed), as in scripts/rabbitmq/definitions.json; nothing to remove if the cluster never had the old binding. Agreement needs no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL and no egress to order-management. If a cluster already ran the previous agreement image: add the new binding first, deploy the new image, remove the old evt.order.saga.status.changed binding last (a status event still queued under the old key is acked and dropped by the new consumer: drain q.agreement first, or accept and record the loss)",
       "done": false
     },
     {
