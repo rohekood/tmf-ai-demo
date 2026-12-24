@@ -48,5 +48,11 @@
       "rationale": "Inline sends net = total and tax/rate 0, so a 'Tax EUR 0.00' line adds nothing and could mislead; the total is identical either way. Rejected: always showing 0 (noise, and indistinguishable from a real zero-rate result). While Pricing, amounts (total, line prices) are replaced by a status notice so the unpriced 0 is never shown, and Place Order / Proceed to Checkout are disabled (the checkout handler also refuses a bypassing submit)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-pricing-cart-ui-tax",
+    "pr_number": 626,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/626",
+    "pushed_at": "2026-12-24T09:13:19Z"
+  }
 }
