@@ -287,7 +287,7 @@ func bodyCustomerMatches(w http.ResponseWriter, payload map[string]any, customer
 	return true
 }
 
-// cartAddable reports whether items may be added to cartID for customerID: a cart that does not
+// cartAddable reports whether items may be added to (or removed from) cartID for customerID: a cart that does not
 // exist yet (the cart service replies NOT_FOUND) or is anonymous or the caller's own. Another
 // customer's cart is refused 422 and any other failure answered; the caller must then stop.
 func (h *OrderHandler) cartAddable(ctx context.Context, w http.ResponseWriter, headers map[string]any, cartID, customerID string) bool {
@@ -303,14 +303,21 @@ func (h *OrderHandler) cartAddable(ctx context.Context, w http.ResponseWriter, h
 		writeRPCFailure(w, "read cart", err)
 		return false
 	}
-	var cart struct {
+	return cartAccessible(w, resp, customerID)
+}
+
+// cartAccessible reports whether a cart reply may be shown to customerID: it is theirs or still
+// anonymous (or is an error envelope, which carries no customer). Another customer's cart is
+// answered 422 and the caller must stop.
+func cartAccessible(w http.ResponseWriter, cart []byte, customerID string) bool {
+	var c struct {
 		CustomerID string `json:"customerId"`
 	}
-	if err := json.Unmarshal(resp, &cart); err != nil {
+	if err := json.Unmarshal(cart, &c); err != nil {
 		writeRPCFailure(w, "read cart", err)
 		return false
 	}
-	if cart.CustomerID != "" && cart.CustomerID != customerID {
+	if c.CustomerID != "" && c.CustomerID != customerID {
 		writeCheckoutRefusal(w, http.StatusUnprocessableEntity, codeCartOtherCustomer, "This cart belongs to another customer.")
 		return false
 	}

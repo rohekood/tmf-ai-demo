@@ -364,7 +364,7 @@ func TestOrderHandler_GetCart(t *testing.T) {
 	handler.RegisterRoutes(mux)
 
 	t.Run("Success", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			if exchange != cartExchange {
 				t.Errorf("Expected exchange %q, got %q", cartExchange, exchange)
 			}
@@ -378,9 +378,9 @@ func TestOrderHandler_GetCart(t *testing.T) {
 				}
 			}
 			return []byte(`{"id":"11111111-1111-4111-8111-111111111111"}`), nil
-		}
+		})
 
-		req := httptest.NewRequest("GET", "/api/cart/11111111-1111-4111-8111-111111111111", nil)
+		req := asCaller(httptest.NewRequest("GET", "/api/cart/11111111-1111-4111-8111-111111111111", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 
@@ -390,10 +390,10 @@ func TestOrderHandler_GetCart(t *testing.T) {
 	})
 
 	t.Run("RPCError", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return nil, errors.New("rpc error")
-		}
-		req := httptest.NewRequest("GET", "/api/cart/11111111-1111-4111-8111-111111111111", nil)
+		})
+		req := asCaller(httptest.NewRequest("GET", "/api/cart/11111111-1111-4111-8111-111111111111", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusInternalServerError {
@@ -409,7 +409,7 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 	handler.RegisterRoutes(mux)
 
 	t.Run("Success", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(ownCart(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			if exchange != cartExchange {
 				t.Errorf("Expected exchange %q, got %q", cartExchange, exchange)
 			}
@@ -417,9 +417,9 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 				t.Errorf("Expected routing key %q, got %q", cmdCartItemRemove, routingKey)
 			}
 			return []byte(`{"cartId":"11111111-1111-4111-8111-111111111111","itemId":"22222222-2222-4222-8222-222222222222","status":"removed"}`), nil
-		}
+		}))
 
-		req := httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil)
+		req := asCaller(httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 
@@ -429,10 +429,10 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 	})
 
 	t.Run("UnknownCartReplyIs404", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(ownCart(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return []byte(`{"error":"cart not found","code":"NOT_FOUND"}`), nil
-		}
-		req := httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil)
+		}))
+		req := asCaller(httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusNotFound {
@@ -444,10 +444,10 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 	})
 
 	t.Run("TimeoutIs504", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(ownCart(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return nil, context.DeadlineExceeded
-		}
-		req := httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil)
+		}))
+		req := asCaller(httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusGatewayTimeout {
@@ -456,10 +456,10 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 	})
 
 	t.Run("RPCError", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(ownCart(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return nil, errors.New("rpc error")
-		}
-		req := httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil)
+		}))
+		req := asCaller(httptest.NewRequest("DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusInternalServerError {

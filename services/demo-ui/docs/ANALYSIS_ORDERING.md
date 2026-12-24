@@ -708,9 +708,15 @@ Response 202:
   `422 CART_OF_OTHER_CUSTOMER` (the cart service keeps the latest non-empty customer, so without
   this check anyone could take over a cart). `cartId` and `itemId` in the cart routes
   (`GET /api/cart/{cartId}`, `DELETE /api/cart/{cartId}/items/{itemId}`) must be UUIDs (400).
-  Not yet owner-checked: `GET /api/cart/{cartId}` and the item removal (they take no customer from
-  the client; the cart id is an unguessable UUID capability) and the staff CRM routes
-  `/api/customers/{id}...` (gap-010-backend-scope-enforcement).
+  `GET /api/cart/{cartId}` and the item removal are owner-checked too (the same token-derived
+  customer; a cart that is anonymous or the caller's is served, another customer's is
+  `422 CART_OF_OTHER_CUSTOMER` and is neither revealed nor changed; a caller with no customer yet
+  owns nothing; 401 without a verified email). Cost: the party and customer lookups per call (the
+  removal also reads the cart first).
+  Not yet fixed, tracked as a checklist item of `gap-010-backend-scope-enforcement`: the public
+  `POST /api/qualification/check` forwards a body `customerId` to Qualification (it only stores it on
+  the session) instead of deriving it from the token, and the staff CRM routes
+  `/api/customers/{id}...` and `/api/parties/{id}...` (role/scope enforcement, the same task).
 - The **credit pre-check** is switched by the BFF setting `CREDIT_PRECHECK_ENABLED` (default `false`;
   chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`). Off, there is no
   customer or credit RPC (the cart read above still happens). The rest of this bullet

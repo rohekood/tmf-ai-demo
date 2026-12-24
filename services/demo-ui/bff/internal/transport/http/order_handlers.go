@@ -273,6 +273,13 @@ func (h *OrderHandler) GetCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A cart is readable by its owner (or while still anonymous, like cart add); the UUID alone is
+	// not a capability. A caller with no customer yet owns nothing.
+	callerID, _, ok := h.me.resolveCallerCustomerID(w, r)
+	if !ok {
+		return
+	}
+
 	payload := map[string]string{"cartId": cartId}
 
 	ctx, cancel := context.WithTimeout(r.Context(), cartRPCTimeout)
@@ -281,6 +288,9 @@ func (h *OrderHandler) GetCart(w http.ResponseWriter, r *http.Request) {
 	responseBytes, err := h.rpcClient.CallRPC(ctx, cartExchange, queryCartGet, payload, getHeaders(r))
 	if err != nil {
 		writeRPCFailure(w, "get cart", err)
+		return
+	}
+	if !cartAccessible(w, responseBytes, callerID) {
 		return
 	}
 
@@ -309,6 +319,13 @@ func (h *OrderHandler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only the cart's owner (or anybody while it is anonymous) may remove its items; an unknown
+	// cart falls through to the remove, which answers its NOT_FOUND.
+	callerID, _, ok := h.me.resolveCallerCustomerID(w, r)
+	if !ok {
+		return
+	}
+
 	payload := map[string]string{
 		"cartId": cartId,
 		"itemId": itemId,
@@ -316,6 +333,10 @@ func (h *OrderHandler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), cartRPCTimeout)
 	defer cancel()
+
+	if !h.cartAddable(ctx, w, getHeaders(r), cartId, callerID) {
+		return
+	}
 
 	// cmd.cart.item.remove is an RPC command: the cart replies once the removal is committed
 	// (so the UI's refetch sees it) or with an {"error","code"} envelope, e.g. NOT_FOUND for an

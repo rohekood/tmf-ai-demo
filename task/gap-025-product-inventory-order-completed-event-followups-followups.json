@@ -15,9 +15,17 @@
     {
       "step": "A non-UUID cartId in POST /api/orders/checkout is not rejected up front: the cart read fails downstream and the caller gets 504 instead of 400 (pre-existing). Validate the id with uuid.Parse and answer 400, test it",
       "done": true
+    },
+    {
+      "step": "Review fix: QualifyPage sends a 403 CUSTOMER_NOT_PROVISIONED add to /complete-profile (returnTo /order/qualify) and resets a cart refused as CART_OF_OTHER_CUSTOMER with its own message; UI tests at 100%",
+      "done": true
+    },
+    {
+      "step": "Review fix: owner check on GET /api/cart/{id} and DELETE /api/cart/{id}/items/{itemId} (failing-first BFF tests, 100%); qualification/check customerId tracked in gap-010-backend-scope-enforcement and ANALYSIS_ORDERING.md",
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:49:00Z",
@@ -54,6 +62,24 @@
       "recorded_by": "task-worker",
       "decision": "Cart ids in the cart and checkout routes (cartId in the checkout and add bodies, cartId and itemId in GET/DELETE cart paths) must parse as UUIDs, else 400 'cartId must be a UUID' before any RPC.",
       "rationale": "Ids are always generated as UUIDs; a non-UUID id made the cart read fail downstream as a 504. Cheap for the other cart routes, so done for them too. Rejected: validating sagaId and qualification sessionId (not in scope)."
+    },
+    {
+      "timestamp": "2026-12-24T22:11:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: GET /api/cart/{cartId} and DELETE /api/cart/{cartId}/items/{itemId} are owner-checked with resolveCallerCustomerID: a cart that is anonymous (no customerId) or the caller's is served/changed, another customer's is 422 CART_OF_OTHER_CUSTOMER (body carries no cart data), a caller with no customer owns nothing (so an owned cart is refused for them), 401 without a verified email. Removal reuses cartAddable (read first, NOT_FOUND falls through to the remove's own 404).",
+      "rationale": "Same rule as cart add so the UI works unchanged for every signed-in user (all cart routes already need a JWT; only qualification is public) and a stale anonymous pre-provisioning cart still loads. 422 with the existing code keeps one refusal shape for cart ownership. Rejected: 403 (a second shape for the same condition) and 404 (hides the cause from the UI); rejected refusing anonymous carts (breaks carts created before provisioning)."
+    },
+    {
+      "timestamp": "2026-12-24T22:11:38Z",
+      "recorded_by": "task-worker",
+      "decision": "POST /api/qualification/check body customerId is not fixed here; added as a checklist item of gap-010-backend-scope-enforcement and referenced in ANALYSIS_ORDERING.md.",
+      "rationale": "The route is public with optional auth, so deriving the customer means a conditional lookup on an anonymous-capable hot path and a contract change with Qualification; not small. It only stores the id on the session, no order is derived from it."
+    },
+    {
+      "timestamp": "2026-12-24T22:11:38Z",
+      "recorded_by": "task-worker",
+      "decision": "QualifyPage handles the BFF refusals: 403 CUSTOMER_NOT_PROVISIONED navigates to /complete-profile with state.returnTo '/order/qualify' (as ProvisioningGate does, no toast); 422 CART_OF_OTHER_CUSTOMER clears the stored cart id and toasts 'That cart belongs to another account, so it was reset. Add the service again to start a new cart.' CheckoutPage is unchanged: it sits behind ProvisioningGate and already shows the BFF's own text (saveErrorMessage) for the 403 and 422 refusals.",
+      "rationale": "Clearing the stale cart id makes the retry succeed (it would otherwise hit the same 422 forever, e.g. a shared browser). Rejected: sending the user to a new cart silently (they should know the basket was reset), and gating the public qualify page (anonymous availability checks must stay public)."
     }
   ],
   "git": {

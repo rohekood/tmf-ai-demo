@@ -271,3 +271,80 @@ func TestCartRoutes_NonUUIDIdsAreRefused(t *testing.T) {
 		t.Errorf("calls = %v, want none", r.calls)
 	}
 }
+
+func (r *callerRig) do(method, path string, verified bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, nil)
+	if verified {
+		req = asCaller(req)
+	}
+	w := httptest.NewRecorder()
+	r.mux.ServeHTTP(w, req)
+	return w
+}
+
+// Reading a cart and removing its items are the owner's: the cart's UUID is not a capability.
+func TestCartReadAndRemove_AreTheOwners(t *testing.T) {
+	cartPath := "/api/cart/" + testCartID
+	itemPath := cartPath + "/items/" + testItemID
+	routes := []struct{ name, method, path, command string }{
+		{"get", "GET", cartPath, ""},
+		{"remove", "DELETE", itemPath, cmdCartItemRemove},
+	}
+	other := []byte(`{"id":"` + testCartID + `","customerId":"cust2"}`)
+	for _, rt := range routes {
+		t.Run(rt.name+": another customer's cart is 422 and not revealed or changed", func(t *testing.T) {
+			r := newCallerRig()
+			r.replies[queryCartGet] = other
+			w := r.do(rt.method, rt.path, true)
+			if w.Code != http.StatusUnprocessableEntity || decode(t, w)["code"] != codeCartOtherCustomer {
+				t.Fatalf("got %d %s, want 422 %s", w.Code, w.Body, codeCartOtherCustomer)
+			}
+			if strings.Contains(w.Body.String(), "cust2") || (rt.command != "" && r.called(rt.command)) {
+				t.Errorf("body %s calls %v: leaked or changed the cart", w.Body, r.calls)
+			}
+		})
+		t.Run(rt.name+": a caller without a customer cannot touch an owned cart", func(t *testing.T) {
+			r := newCallerRig()
+			r.replies[queryCustomerSearch] = []byte(`[]`)
+			if w := r.do(rt.method, rt.path, true); w.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("got %d, want 422", w.Code)
+			}
+		})
+		t.Run(rt.name+": no verified email is 401", func(t *testing.T) {
+			r := newCallerRig()
+			if w := r.do(rt.method, rt.path, false); w.Code != http.StatusUnauthorized || len(r.calls) != 0 {
+				t.Fatalf("got %d calls %v, want 401 and no RPC", w.Code, r.calls)
+			}
+		})
+		t.Run(rt.name+": an identity lookup failure is answered", func(t *testing.T) {
+			r := newCallerRig()
+			r.errs[queryPartySearch] = errors.New("boom")
+			if w := r.do(rt.method, rt.path, true); w.Code == http.StatusOK || w.Code == http.StatusNoContent {
+				t.Fatalf("got %d, want a failure", w.Code)
+			}
+		})
+	}
+	t.Run("get: the owner and an anonymous cart are served", func(t *testing.T) {
+		for _, cart := range []string{`{"id":"x","customerId":"` + testCustomer + `"}`, `{"id":"x"}`} {
+			r := newCallerRig()
+			r.replies[queryCartGet] = []byte(cart)
+			if w := r.do("GET", cartPath, true); w.Code != http.StatusOK || w.Body.String() != cart {
+				t.Fatalf("cart %s: got %d %s", cart, w.Code, w.Body)
+			}
+		}
+	})
+	t.Run("get: an unparseable cart reply is a failure", func(t *testing.T) {
+		r := newCallerRig()
+		r.replies[queryCartGet] = []byte(`not json`)
+		if w := r.do("GET", cartPath, true); w.Code == http.StatusOK {
+			t.Fatalf("got %d, want a failure", w.Code)
+		}
+	})
+	t.Run("remove: the owner's item is removed", func(t *testing.T) {
+		r := newCallerRig()
+		r.replies[cmdCartItemRemove] = []byte(`{"status":"removed"}`)
+		if w := r.do("DELETE", itemPath, true); w.Code != http.StatusNoContent || !r.called(cmdCartItemRemove) {
+			t.Fatalf("got %d calls %v, want 204 and a remove", w.Code, r.calls)
+		}
+	})
+}

@@ -43,3 +43,14 @@ func serveAsCaller(mux *http.ServeMux, method, path, body string) *httptest.Resp
 	mux.ServeHTTP(w, asCaller(httptest.NewRequest(method, path, strings.NewReader(body))))
 	return w
 }
+
+// ownCart answers the owner check that precedes a cart removal with an anonymous cart and hands
+// every other RPC to next.
+func ownCart(next func(ctx context.Context, ex, key string, payload any, headers map[string]any) ([]byte, error)) func(ctx context.Context, ex, key string, payload any, headers map[string]any) ([]byte, error) {
+	return func(ctx context.Context, ex, key string, payload any, headers map[string]any) ([]byte, error) {
+		if key == queryCartGet {
+			return []byte(`{"id":"` + testCartID + `"}`), nil
+		}
+		return next(ctx, ex, key, payload, headers)
+	}
+}
