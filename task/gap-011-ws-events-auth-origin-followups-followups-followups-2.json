@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of gap-011-ws-events-auth-origin-followups-followups",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-011-ws-events-auth-origin-followups-followups decided to drop correlation-id routing from the BFF events hub entirely (event injection risk), and the code holds it (services/demo-ui/bff/internal/events/hub.go:150-151: 'The correlation id is deliberately NOT a routing id'). docs/ARCHITECTURE.md line 81 (WebSocket authentication bullet, last edited by #425) still says events are routed by X-User-ID 'and, for events whose X-Correlation-ID equals the sub, by correlation id', which documents the removed behaviour. Docs only.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "docs/ARCHITECTURE.md",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ARCHITECTURE.md line 81: remove the correlation-id routing clause; state that /ws/events routes only on the user id (X-User-ID / ContextKeyUserID and the user keys) and that X-Correlation-ID is deliberately not a routing id (client-controlled), matching services/demo-ui/bff/internal/events/hub.go",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of gap-023-pricing-service",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-023-pricing-scope-decision marked docs/design/01 s.2.2, design 03 and plan 3.2 as 'decided target, not yet built'. gap-023-pricing-service then built services/pricing and updated design 03 (lines 4-12) and plan 3.2 (line 66, 'partly built'), but docs/design/01_architecture_eda.md line 23 still says '`services/pricing` is not built yet (task `gap-023-pricing-service`). Until then the cart takes prices from the qualification session.' Docs only.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "docs/design/01_architecture_eda.md",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "docs/design/01_architecture_eda.md line 23: replace 'services/pricing is not built yet' with the current state, consistent with docs/design/03_cart_pricing_flow.md lines 4-12 and docs/plans/FINAL_IMPLEMENTATION_PLAN.md 3.2: Pricing consumes evt.cart.session.updated and answers cmd.cart.price.update (built), while the cart's switch away from qualification-session prices is still open in gap-023-pricing-cart-reactive",
+      "done": false
+    }
+  ]
+}
