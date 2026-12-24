@@ -33,6 +33,9 @@
     }
   ],
   "git": {
-    "branch": "chore/revalidate-done-tasks-2026-12-24"
+    "branch": "chore/revalidate-done-tasks-2026-12-24",
+    "pr_number": 620,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/620",
+    "pushed_at": "2026-12-24T08:30:15Z"
   }
 }
