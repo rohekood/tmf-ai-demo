@@ -736,3 +736,109 @@ func TestRun_CancelsAnOrderEndToEnd(t *testing.T) {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&order))
 	assert.Equal(t, "cancelled", order.State)
 }
+
+func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
+	for _, v := range []string{"soon", "0s", "-1h"} {
+		err := run(context.Background(), func(k string) string {
+			if k == "ORDER_MANAGEMENT_OUTBOX_RETENTION" {
+				return v
+			}
+			return testEnv(k)
+		})
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "invalid ORDER_MANAGEMENT_OUTBOX_RETENTION")
+	}
+}
+
+func TestParsePositiveDuration(t *testing.T) {
+	d, err := parsePositiveDuration("X", "", 5*time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, 5*time.Hour, d)
+	d, err = parsePositiveDuration("X", "90m", 5*time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, 90*time.Minute, d)
+}
+
+// TestRun_WaitsForTheOutboxPruner: like the relay, the pruner is waited for before run returns.
+func TestRun_WaitsForTheOutboxPruner(t *testing.T) {
+	started, ctxEnded, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	old := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *worker.OutboxPruner) {
+		close(started)
+		<-ctx.Done()
+		close(ctxEnded)
+		<-release
+	}
+	defer func() { runOutboxPruner = old }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox pruner was not started")
+	}
+	cancel()
+	<-ctxEnded
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("run returned (%v) while the outbox pruner was still running", err)
+	case <-time.After(3 * time.Second):
+	}
+	close(release)
+	require.NoError(t, <-done)
+}
+
+// The outbox pruner is wired with the configured retention and interval: the reply of a created
+// order is relayed (PUBLISHED) and, once older than the retention, deleted; the order stays.
+func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
+	oldInterval := outboxPruneInterval
+	outboxPruneInterval = 100 * time.Millisecond
+	defer func() { outboxPruneInterval = oldInterval }()
+	probePort := boundProbePort(t)
+	dbURL := newDatabase(t, "order_outbox_prune")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, func(k string) string {
+			switch k {
+			case "DB_URL":
+				return dbURL
+			case "HTTP_PORT":
+				return testProbePort
+			case "ORDER_MANAGEMENT_OUTBOX_RETENTION":
+				return "3s"
+			}
+			return testEnv(k)
+		})
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	waitProbe(t, probePort(), "/healthz", http.StatusOK)
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", prabbit.CmdOrderManagementCreate, map[string]any{
+		"sagaId": uuid.NewString(), "cartId": uuid.NewString(), "customerId": "cust-7",
+		"items": []map[string]any{{"offeringId": "off-1", "quantity": 1}},
+	}))
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	count := func(table, where string) int64 {
+		var n int64
+		require.NoError(t, db.Table(table).Where(where).Count(&n).Error)
+		return n
+	}
+	require.Eventually(t, func() bool { return count("outbox_events", "status = 'PUBLISHED'") == 1 }, 30*time.Second, 100*time.Millisecond, "the reply was never relayed")
+	require.Eventually(t, func() bool { return count("outbox_events", "true") == 0 }, 30*time.Second, 200*time.Millisecond, "the published row was never pruned")
+	assert.EqualValues(t, 1, count("product_orders", "true"), "pruning the outbox leaves the order")
+}
