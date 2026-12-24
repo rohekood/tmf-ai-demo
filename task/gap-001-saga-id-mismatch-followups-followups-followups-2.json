@@ -29,5 +29,11 @@
       "decision": "Corrected the Issue 4 acceptance criterion in place (now lists id, cartId, status, currentStep, orderId once COMPLETED, no failureReason) with a short dated note '(Corrected 2026-12-24 ...)'. In the TypeScript block, kept createdAt/updatedAt, which POCV does send and the response block lists.",
       "rationale": "Rejected marking the whole issue historical: the criterion is a live spec that contradicts the contract, and a correction is shorter and less ambiguous. Rejected dropping createdAt/updatedAt: they are real wire fields and the task only called for id, no failureReason, orderId? kept."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-001-saga-id-mismatch-followups-followups-followups-2",
+    "pr_number": 624,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/624",
+    "pushed_at": "2026-12-24T08:52:00Z"
+  }
 }
