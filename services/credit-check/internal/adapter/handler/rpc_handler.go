@@ -19,7 +19,10 @@ const CmdCreditCheckAssess = "cmd.credit.check.assess"
 // Codes of the error envelope {"error", "code"} a caller gets instead of a decision.
 const (
 	codeInvalidRequest = "invalid_request"
-	codeInternal       = "internal"
+	// codeUnsupportedCurrency: no limits are configured for the request's currency, so there is no
+	// decision. The BFF turns it into a refusal the customer can read.
+	codeUnsupportedCurrency = "unsupported_currency"
+	codeInternal            = "internal"
 )
 
 // errMissingReply: a request that names no reply destination can never be answered, however
@@ -75,6 +78,8 @@ func (h *CreditHandler) HandleCreditCheck(ctx context.Context, payload []byte) e
 	}
 	out, err := h.assess.Assess(ctx, domain.Application(req))
 	switch {
+	case errors.Is(err, domain.ErrUnsupportedCurrency):
+		return h.publisher.PublishToQueue(ctx, replyTo, correlationID, envelope(codeUnsupportedCurrency, err.Error()))
 	case errors.Is(err, domain.ErrInvalidApplication):
 		return h.publisher.PublishToQueue(ctx, replyTo, correlationID, envelope(codeInvalidRequest, err.Error()))
 	case err != nil:

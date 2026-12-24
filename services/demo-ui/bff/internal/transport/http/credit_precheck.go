@@ -27,9 +27,16 @@ const (
 	// cheaper than one that commits them without a credit decision.
 	creditRPCTimeout = 10 * time.Second
 
-	// creditCurrency is the one currency Credit Check's thresholds are written in. The BFF does not
-	// convert: a cart in another currency is refused rather than scored on a wrong scale.
-	creditCurrency = "EUR"
+	// defaultCreditCurrency is the currency of an unpriced cart, which has no amount to be in one.
+	// Every other currency is sent as the cart has it: Credit Check holds the thresholds per
+	// currency and refuses (codeUnsupportedCurrency) one it has none for. The BFF neither converts
+	// nor decides which currencies are supported.
+	defaultCreditCurrency = "EUR"
+
+	// codeUnsupportedCurrency is Credit Check's envelope code for a currency without thresholds;
+	// codeCreditCurrencyUnsupported is the code of the checkout refusal the BFF answers with.
+	codeUnsupportedCurrency       = "unsupported_currency"
+	codeCreditCurrencyUnsupported = "CREDIT_CURRENCY_UNSUPPORTED"
 
 	// Customer characteristics (customer-management has no credit-history fields beyond the risk
 	// score) that carry the facts Credit Check scores. Absent means no record, i.e. zero.
@@ -64,6 +71,7 @@ type creditCheckReply struct {
 // creditRejectedBody is the body of a refused checkout. error is the text the UI toast shows.
 type creditRejectedBody struct {
 	Error         string   `json:"error"`
+	Code          string   `json:"code,omitempty"`
 	CorrelationID string   `json:"correlationId"`
 	Decision      string   `json:"decision"`
 	Reasons       []string `json:"reasons"`
@@ -80,19 +88,14 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 	// The cart service stores the currency as CHAR(3): an unpriced cart answers it blank-padded.
 	cartFacts.Currency = strings.TrimSpace(cartFacts.Currency)
 	if cartFacts.Currency == "" {
-		cartFacts.Currency = creditCurrency // an unpriced cart has no amount to be in a currency
-	}
-	if cartFacts.Currency != creditCurrency {
-		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
-			Error: fmt.Sprintf("Credit check is only available for %s orders, this cart is in %s.", creditCurrency, cartFacts.Currency)})
-		return false
+		cartFacts.Currency = defaultCreditCurrency
 	}
 
 	customer, ok := h.readReply(ctx, w, headers, "read customer", customerExchange, queryCustomerGet, map[string]string{"id": customerID})
 	if !ok {
 		return false
 	}
-	req, err := h.creditRequest(customer, customerID, cartID, sagaID, cartFacts.Amount)
+	req, err := h.creditRequest(customer, customerID, cartID, sagaID, cartFacts.Amount, cartFacts.Currency)
 	if err != nil {
 		writeRPCFailure(w, "read customer", err)
 		return false
@@ -103,6 +106,16 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 	respBytes, err := h.rpcClient.CallRPC(callCtx, salesExchange, cmdCreditCheckAssess, req, headers)
 	if err != nil {
 		writeRPCFailure(w, "check credit", err)
+		return false
+	}
+	// A currency without thresholds is a policy refusal, not a fault: the customer is told.
+	var envelope struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(respBytes, &envelope) == nil && envelope.Code == codeUnsupportedCurrency {
+		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
+			Error: fmt.Sprintf("Credit check is not available for orders in %s yet, so this order cannot be placed.", cartFacts.Currency),
+			Code:  codeCreditCurrencyUnsupported})
 		return false
 	}
 	// An error envelope means Credit Check gave no decision: refuse, as for a timeout.
@@ -149,7 +162,7 @@ func (h *OrderHandler) readReply(ctx context.Context, w http.ResponseWriter, hea
 // creditRequest assembles the facts Credit Check scores from the customer reply: the tenure from
 // the customer's start date (the creation time when it is unset), defaults and arrears from the
 // characteristics named charDefaults and charArrears.
-func (h *OrderHandler) creditRequest(customer []byte, customerID, cartID, sagaID string, amount float64) (creditCheckRequest, error) {
+func (h *OrderHandler) creditRequest(customer []byte, customerID, cartID, sagaID string, amount float64, currency string) (creditCheckRequest, error) {
 	var c struct {
 		ValidForStart   time.Time `json:"validForStart"`
 		CreatedAt       time.Time `json:"createdAt"`
@@ -166,7 +179,7 @@ func (h *OrderHandler) creditRequest(customer []byte, customerID, cartID, sagaID
 		start = c.CreatedAt
 	}
 	req := creditCheckRequest{
-		CustomerID: customerID, MonthlyAmount: amount, Currency: creditCurrency,
+		CustomerID: customerID, MonthlyAmount: amount, Currency: currency,
 		TenureMonths: tenureMonths(start, h.now()), CartID: cartID, OrderID: sagaID,
 	}
 	for _, ch := range c.Characteristics {

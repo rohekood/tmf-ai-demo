@@ -17,7 +17,7 @@ func clean() domain.Application {
 // The rule table is the contract: every row pins a decision, the score it comes from and the
 // reasons that explain it, so a threshold or weight change is a visible test change.
 func TestAssess(t *testing.T) {
-	policy := domain.NewPolicy([]string{"vip-1"})
+	policy := domain.NewPolicy([]string{"vip-1"}, nil)
 	tests := []struct {
 		name    string
 		mutate  func(*domain.Application)
@@ -64,7 +64,7 @@ func TestAssess(t *testing.T) {
 }
 
 func TestAssessIsDeterministic(t *testing.T) {
-	policy := domain.NewPolicy(nil)
+	policy := domain.NewPolicy(nil, nil)
 	app := clean()
 	app.TenureMonths, app.ArrearsAmount = 30, 120
 	first, err := policy.Assess(app)
@@ -77,7 +77,7 @@ func TestAssessIsDeterministic(t *testing.T) {
 }
 
 func TestAssessRejectsAnInvalidApplication(t *testing.T) {
-	policy := domain.NewPolicy(nil)
+	policy := domain.NewPolicy(nil, nil)
 	tests := []struct {
 		name   string
 		mutate func(*domain.Application)
@@ -102,7 +102,7 @@ func TestAssessRejectsAnInvalidApplication(t *testing.T) {
 }
 
 func TestNewPolicyIgnoresBlankExemptions(t *testing.T) {
-	policy := domain.NewPolicy([]string{"", "  ", " vip-2 "})
+	policy := domain.NewPolicy([]string{"", "  ", " vip-2 "}, nil)
 	app := clean()
 	app.CustomerID = "vip-2"
 	got, err := policy.Assess(app)
@@ -111,9 +111,101 @@ func TestNewPolicyIgnoresBlankExemptions(t *testing.T) {
 }
 
 func TestNewPolicyNeverExemptsTheBlankCustomer(t *testing.T) {
-	policy := domain.NewPolicy([]string{""})
+	policy := domain.NewPolicy([]string{""}, nil)
 	app := clean()
 	app.CustomerID = ""
 	_, err := policy.Assess(app)
 	require.ErrorIs(t, err, domain.ErrInvalidApplication)
+}
+
+var gbp = map[string]domain.Limits{"GBP": {ArrearsLargeFrom: 85, ArrearsHardLimit: 430, HighCommitmentFrom: 215}}
+
+func assessIn(t *testing.T, limits map[string]domain.Limits, mutate func(*domain.Application)) domain.Assessment {
+	t.Helper()
+	app := clean()
+	mutate(&app)
+	got, err := domain.NewPolicy(nil, limits).Assess(app)
+	require.NoError(t, err)
+	return got
+}
+
+// Each configured currency is scored on its own scale: the boundary of every threshold is pinned
+// on both sides, for EUR (the default) and for a configured currency.
+func TestAssessScoresEachCurrencyOnItsOwnLimits(t *testing.T) {
+	tests := []struct {
+		name     string
+		currency string
+		mutate   func(*domain.Application)
+		want     domain.Decision
+		score    int
+		reasons  []domain.Reason
+	}{
+		{"EUR 250 is not a high commitment", "EUR", func(a *domain.Application) { a.MonthlyAmount = 250 }, domain.Approved, 550, []domain.Reason{}},
+		{"EUR 250.01 is", "EUR", func(a *domain.Application) { a.MonthlyAmount = 250.01 }, domain.Referred, 490, []domain.Reason{domain.ReasonHighCommitment}},
+		{"GBP 215 is not a high commitment", "GBP", func(a *domain.Application) { a.MonthlyAmount = 215 }, domain.Approved, 550, []domain.Reason{}},
+		{"GBP 215.01 is", "GBP", func(a *domain.Application) { a.MonthlyAmount = 215.01 }, domain.Referred, 490, []domain.Reason{domain.ReasonHighCommitment}},
+		{"GBP 230 would not be high in EUR terms", "GBP", func(a *domain.Application) { a.MonthlyAmount = 230 }, domain.Referred, 490, []domain.Reason{domain.ReasonHighCommitment}},
+		{"GBP arrears of 84.99 weigh the small penalty", "GBP", func(a *domain.Application) { a.ArrearsAmount = 84.99 }, domain.Referred, 490, []domain.Reason{domain.ReasonArrears}},
+		{"GBP arrears of 85 weigh the large penalty", "GBP", func(a *domain.Application) { a.ArrearsAmount = 85 }, domain.Referred, 400, []domain.Reason{domain.ReasonArrears}},
+		{"EUR arrears of 85 still weigh the small penalty", "EUR", func(a *domain.Application) { a.ArrearsAmount = 85 }, domain.Referred, 490, []domain.Reason{domain.ReasonArrears}},
+		{"GBP arrears of 429.99 are under the hard limit", "GBP", func(a *domain.Application) { a.ArrearsAmount = 429.99; a.TenureMonths = 36 }, domain.Referred, 460, []domain.Reason{domain.ReasonTenure24, domain.ReasonArrears}},
+		{"GBP arrears of 430 decline whatever the score", "GBP", func(a *domain.Application) { a.ArrearsAmount = 430; a.TenureMonths = 36 }, domain.Declined, 460, []domain.Reason{domain.ReasonTenure24, domain.ReasonArrears, domain.ReasonArrearsLimit}},
+		{"EUR arrears of 430 stay under the EUR hard limit", "EUR", func(a *domain.Application) { a.ArrearsAmount = 430; a.TenureMonths = 36 }, domain.Referred, 460, []domain.Reason{domain.ReasonTenure24, domain.ReasonArrears}},
+		{"a lower-case code with blanks is the same currency", " gbp ", func(a *domain.Application) { a.MonthlyAmount = 215.01 }, domain.Referred, 490, []domain.Reason{domain.ReasonHighCommitment}},
+		{"a blank currency is EUR", "", func(a *domain.Application) { a.MonthlyAmount = 250.01 }, domain.Referred, 490, []domain.Reason{domain.ReasonHighCommitment}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := assessIn(t, gbp, func(a *domain.Application) { a.Currency = tc.currency; tc.mutate(a) })
+			assert.Equal(t, tc.want, got.Decision)
+			assert.Equal(t, tc.score, got.Score)
+			assert.Equal(t, tc.reasons, got.Reasons)
+		})
+	}
+}
+
+func TestAssessRefusesACurrencyWithoutLimits(t *testing.T) {
+	for _, currency := range []string{"GBP", "USD"} {
+		app := clean()
+		app.Currency = currency
+		_, err := domain.NewPolicy(nil, map[string]domain.Limits{"SEK": gbp["GBP"]}).Assess(app)
+		require.ErrorIs(t, err, domain.ErrUnsupportedCurrency)
+		assert.NotErrorIs(t, err, domain.ErrInvalidApplication)
+		assert.Contains(t, err.Error(), currency)
+	}
+}
+
+func TestConfiguredLimitsCanOverrideEUR(t *testing.T) {
+	got := assessIn(t, map[string]domain.Limits{"eur": {ArrearsLargeFrom: 10, ArrearsHardLimit: 20, HighCommitmentFrom: 30}},
+		func(a *domain.Application) { a.MonthlyAmount = 31 })
+	assert.Equal(t, []domain.Reason{domain.ReasonHighCommitment}, got.Reasons)
+}
+
+func TestParseCurrencyLimits(t *testing.T) {
+	t.Run("blank is no extra currency", func(t *testing.T) {
+		got, err := domain.ParseCurrencyLimits("  ")
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+	t.Run("codes are upper-cased", func(t *testing.T) {
+		got, err := domain.ParseCurrencyLimits(`{"gbp":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}`)
+		require.NoError(t, err)
+		assert.Equal(t, gbp, got)
+	})
+	bad := map[string]string{
+		"not JSON":             `{`,
+		"unknown field":        `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215,"x":1}}`,
+		"bad code":             `{"POUND":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
+		"missing limit":        `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430}}`,
+		"negative limit":       `{"GBP":{"arrearsLargeFrom":-1,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
+		"large over hard":      `{"GBP":{"arrearsLargeFrom":430,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
+		"duplicate after case": `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215},"gbp":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
+	}
+	for name, raw := range bad {
+		t.Run(name, func(t *testing.T) {
+			_, err := domain.ParseCurrencyLimits(raw)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "currency limits")
+		})
+	}
 }
