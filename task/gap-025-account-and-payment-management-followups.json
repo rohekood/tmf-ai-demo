@@ -42,5 +42,11 @@
       "rationale": "The behaviour already existed in the handler; only the contract was silent."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-and-payment-management-followups",
+    "pr_number": 677,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/677",
+    "pushed_at": "2026-12-24T20:22:13Z"
+  }
 }
