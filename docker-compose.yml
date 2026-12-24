@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, order-management, pocv): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, order-management, order-decomposition, pocv): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -501,6 +501,33 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_account_payment_db?sslmode=disable
     depends_on:
       postgres:
+        condition: service_healthy
+
+  order-decomposition:
+    # Order Decomposition (TMF622 to TMF641): consumes evt.order.management.completed
+    # (ex.domain.order -> q.order.decomposition), maps each product order item to its service
+    # specifications by a static rule table (the Fiber 1G bundle: CFS_HSI realised by RFS_GPON)
+    # and publishes the decomposed service order as cmd.service.order.create to ex.domain.service
+    # through its transactional outbox (no queue is bound yet: Service Ordering Management does not
+    # exist). Only the probes are served (/healthz, /readyz). DECOMPOSITION_FIBER_OFFERING_IDS
+    # adds product offering ids (the catalog's generated ones) that decompose like the bundle.
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_order_decomposition_db by hand on an existing one).
+    build:
+      context: .
+      dockerfile: services/order-decomposition/Dockerfile
+    container_name: tmf-order-decomposition
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ORDER_DECOMPOSITION_PORT:-8090}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_order_decomposition_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - DECOMPOSITION_FIBER_OFFERING_IDS=${DECOMPOSITION_FIBER_OFFERING_IDS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   credit-check:

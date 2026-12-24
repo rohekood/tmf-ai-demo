@@ -1,0 +1,37 @@
+{
+  "title": "Order Decomposition: take the decomposition rules from the service catalog",
+  "description": "The first slice of services/order-decomposition maps product offerings to CFS/RFS with a static rule table in code (domain.DefaultRules, plus DECOMPOSITION_FIBER_OFFERING_IDS for the catalog's generated offering ids), because the service catalog holds CFS to RFS relationships but not which product offering needs which CFS. Move the rules out of code: record the offering to CFS link in the catalog (TMF620 offering to TMF633 CFS, or a characteristic of the product specification), read the RFS side from the service catalog's relationships, and carry the matrix characteristics of docs/ANALYSIS_BROADBAND.md s.5.2 (ProfileID, QoS, SiteID) on the service order items.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "Decide where the offering to CFS link lives (record a decisions entry) and implement it",
+      "done": false
+    },
+    {
+      "step": "Order Decomposition reads the RFS services of a CFS from the service catalog (REST or events, as decided) with a failing-first test; an unreachable catalog is retried, not dead-lettered",
+      "done": false
+    },
+    {
+      "step": "Characteristics of the s.5.2 matrix are carried on the service order items; contract docs/interfaces/order-decomposition.json updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; touched modules at 100% coverage; smoke: Fiber 1G order decomposes as before",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog-driven rules deferred to this task.",
+      "rationale": "The first slice needed one rule (Fiber 1G); a runtime HTTP dependency on the service catalog for it would add a failure mode without data the catalog does not hold yet. Rejected: reading only the RFS relationships now (the offering to CFS link would still be in code)."
+    }
+  ]
+}

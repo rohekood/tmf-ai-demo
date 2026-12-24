@@ -301,6 +301,15 @@
       "arguments": {}
     },
     {
+      "name": "q.order.decomposition.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.product.inventory.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -694,6 +703,22 @@
     },
     {
       "name": "q.agreement.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.order.decomposition",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.order.decomposition.dlx"
+      }
+    },
+    {
+      "name": "q.order.decomposition.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1345,6 +1370,22 @@
       "source": "q.agreement.dlx",
       "vhost": "/",
       "destination": "q.agreement.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.decomposition",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.completed",
+      "arguments": {}
+    },
+    {
+      "source": "q.order.decomposition.dlx",
+      "vhost": "/",
+      "destination": "q.order.decomposition.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}
