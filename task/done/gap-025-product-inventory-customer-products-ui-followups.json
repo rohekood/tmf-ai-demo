@@ -44,5 +44,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "TestCheckoutCreditPrecheck_ThroughARealBroker passed 5/5 (-count=5) and the full BFF module passed at 100%: no flake reproduced (worker's single failure not reproducible; likely load/testcontainers timing). COUNT shares the filtered gorm session with the page query (same customer filter; tests cover filter, paging, failure). Sidebar hook reuses the first-page query (staleTime 1m, shared cache with the page), only for authenticated users; 5xx keeps the item (only 404 hides, 404 not retried). QueryClientProvider wraps the app in main.tsx, so the six layout test mocks of features/products/api hide nothing real; Sidebar.myProducts.test uses a real provider. product-inventory and BFF 100% coverage, ui coverage gate 100%, lint, lint:classes, build, go vet/golangci-lint/gofmt clean. Screenshots checked: list and 404 empty state. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:08:28Z",
+    "verdict": "merge",
+    "notes": "Read full diff; viewed all four .smoke screenshots (list, list, page 3 of 3 (45 in total) last page with Next disabled, 404 empty state). Re-ran product-inventory (100%) and full BFF module (100%, incl. TestProducts_ListIsScopedToTheVerifiedCustomer which asserts both X-Total-Count=41 and X-Result-Count relayed), ui coverage-gate 100%, yarn lint, yarn build, gofmt clean. Branch is 0 behind origin/main. No missed findings."
   }
 }
