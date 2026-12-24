@@ -1,0 +1,127 @@
+// Package domain holds the Quote entities and rules, free of any framework.
+package domain
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Quote states (TMF648 Quote.state). A quote is created `approved`: it is priced by Pricing and
+// waits for the customer. Accepting it makes it `accepted`. An unaccepted quote past its validity
+// is reported as `cancelled` (TMF648 has no expired state) without being rewritten.
+const (
+	StateApproved  = "approved"
+	StateAccepted  = "accepted"
+	StateCancelled = "cancelled"
+)
+
+var (
+	// ErrInvalidEvent marks an event that can never be processed, however often it is
+	// redelivered: the caller dead-letters it instead of retrying.
+	ErrInvalidEvent = errors.New("invalid cart event")
+	// ErrInvalidRequest is a quote request the service cannot honour as written.
+	ErrInvalidRequest = errors.New("invalid quote request")
+	// ErrNotFound is returned when no quote has the requested id.
+	ErrNotFound = errors.New("quote not found")
+	// ErrCartNotPriced is returned when Pricing has not priced the cart (no priced cart is known)
+	// or the priced cart has no items.
+	ErrCartNotPriced = errors.New("cart is not priced")
+	// ErrQuoteExpired is returned when an unaccepted quote is past its validity.
+	ErrQuoteExpired = errors.New("quote has expired")
+)
+
+// Item is one priced line of a cart, as Pricing priced it.
+type Item struct {
+	ID         string  `json:"id"`
+	OfferingID string  `json:"offeringId"`
+	Quantity   int     `json:"quantity"`
+	UnitAmount float64 `json:"unitAmount"`
+	Currency   string  `json:"currency"`
+}
+
+// Totals are the priced cart's totals: gross = net + tax (Pricing's tax is exclusive).
+type Totals struct {
+	Net      float64 `json:"net"`
+	Tax      float64 `json:"tax"`
+	Gross    float64 `json:"gross"`
+	TaxRate  float64 `json:"taxRate"`
+	Currency string  `json:"currency"`
+}
+
+// PricedCart is the replica of a cart as Pricing last priced it (evt.cart.session.priced).
+type PricedCart struct {
+	CartID     string
+	CustomerID string
+	// Version is the cart version the prices are for; a replica row is only replaced by the same
+	// or a newer version, so a redelivered older event cannot roll the prices back.
+	Version int
+	Items   []Item
+	Totals  Totals
+}
+
+// ParsePricedCart reads the payload of evt.cart.session.priced (the shopping cart as JSON, see
+// docs/interfaces/quote.json). A payload that is not JSON or has no cart id can never be
+// processed (ErrInvalidEvent).
+func ParsePricedCart(payload []byte) (PricedCart, error) {
+	var c struct {
+		ID         string  `json:"id"`
+		CustomerID string  `json:"customerId"`
+		Version    int     `json:"version"`
+		Items      []Item  `json:"items"`
+		Gross      float64 `json:"totalPriceAmount"`
+		Net        float64 `json:"totalNetAmount"`
+		Tax        float64 `json:"totalTaxAmount"`
+		TaxRate    float64 `json:"taxRate"`
+		Currency   string  `json:"totalPriceCurrency"`
+	}
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return PricedCart{}, fmt.Errorf("%w: %v", ErrInvalidEvent, err)
+	}
+	if c.ID == "" {
+		return PricedCart{}, fmt.Errorf("%w: the cart has no id", ErrInvalidEvent)
+	}
+	return PricedCart{
+		CartID: c.ID, CustomerID: c.CustomerID, Version: c.Version, Items: c.Items,
+		Totals: Totals{Net: c.Net, Tax: c.Tax, Gross: c.Gross, TaxRate: c.TaxRate, Currency: c.Currency},
+	}, nil
+}
+
+// Quote is a TMF648 quote: a snapshot of a priced cart with a validity window.
+type Quote struct {
+	ID          string
+	CartID      string
+	CartVersion int
+	CustomerID  string
+	// State is the stored state (approved or accepted); see EffectiveState.
+	State      string
+	Items      []Item
+	Totals     Totals
+	CreatedAt  time.Time
+	ValidUntil time.Time
+	AcceptedAt *time.Time
+}
+
+// EffectiveState is the state a client sees at now: an unaccepted quote past ValidUntil is
+// cancelled.
+func (q Quote) EffectiveState(now time.Time) string {
+	if q.State != StateAccepted && !now.Before(q.ValidUntil) {
+		return StateCancelled
+	}
+	return q.State
+}
+
+// NewQuote snapshots a priced cart into an approved quote valid for validity from now. A cart
+// with no items cannot be quoted (ErrCartNotPriced).
+func NewQuote(id string, c PricedCart, now time.Time, validity time.Duration) (Quote, error) {
+	if len(c.Items) == 0 {
+		return Quote{}, fmt.Errorf("%w: cart %s has no items", ErrCartNotPriced, c.CartID)
+	}
+	now = now.UTC()
+	return Quote{
+		ID: id, CartID: c.CartID, CartVersion: c.Version, CustomerID: c.CustomerID,
+		State: StateApproved, Items: c.Items, Totals: c.Totals,
+		CreatedAt: now, ValidUntil: now.Add(validity),
+	}, nil
+}

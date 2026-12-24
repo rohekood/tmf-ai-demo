@@ -15,7 +15,8 @@
 > `services/qualification` (`gap-023-tier-discounts-to-pricing`): qualification offers carry the catalog base
 > price for every caller and only Pricing applies tiers, so with `CART_PRICING_SOURCE=inline` (being removed) the
 > cart no longer gets a tier discount.
-> Details: `services/pricing/docs/ARCHITECTURE.md`.
+> Details: `services/pricing/docs/ARCHITECTURE.md`. `evt.cart.session.priced` has a consumer since
+> `gap-025-quote-management`: `services/quote` replicates it and quotes from it (`services/quote/docs/ARCHITECTURE.md`).
 
 ## 1. Overview
 The Shopping Cart is a **Reactive State Machine**. It does not calculate prices itself. Instead, it maintains the list of items and reacts to `cmd.cart.price.update` commands sent by a dedicated Pricing Service (after it consumed `evt.cart.session.updated`). This decoupling allows complex pricing rules (tax, bundles, discounts) to evolve independently of the Cart.

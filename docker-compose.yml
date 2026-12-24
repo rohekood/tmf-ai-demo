@@ -428,6 +428,30 @@ services:
       order-management:
         condition: service_started
 
+  quote:
+    # TMF648 Quote: consumes evt.cart.session.priced (ex.domain.commerce -> q.quote.cart.priced),
+    # the cart as Pricing priced it, into a replica; a quote is created from it over REST and
+    # accepted with a PATCH. The cart publishes that event only with CART_PRICING_SOURCE=pricing
+    # (the default below). API: http://localhost:${QUOTE_PORT:-8086}/tmf-api/quoteManagement/v4/quote
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_quote_db by hand on an existing one).
+    build:
+      context: .
+      dockerfile: services/quote/Dockerfile
+    container_name: tmf-quote
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${QUOTE_PORT:-8086}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_quote_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - QUOTE_VALIDITY=${QUOTE_VALIDITY:-720h}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   credit-check:
     # Stateless: no database. Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc).
     build:
