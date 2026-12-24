@@ -39,8 +39,10 @@ PATCH .../agreement/{id}  {"agreementAuthorization":[{"state":"signed"}]}  -> si
 * **Errors**: a message that can never succeed (not JSON, a `orderId` that is not a UUID, items that
   are not a JSON array) is dead-lettered to `q.agreement.dlq`; any other failure (the database) is
   retried by the consumer. Nothing else can fail transiently: the service calls nobody, so there is
-  no reconciler. The `pending_orders` table of migration 000003 stays, unused, for one release so a
-  rollback to the previous image still works; `gap-025-agreement-drop-pending-orders` drops it.
+  no reconciler. The `pending_orders` table is gone: migration `000004` drops it (task
+  `gap-025-agreement-drop-pending-orders`), one release after the code stopped using it
+  (expand/contract). Its down migration recreates it exactly as `000003` defined it, empty. No
+  deployment existed when it was dropped, so no rows were lost.
 * The writes (creation and signature) are audited (`audit.logged_actions`) as the acting user
   the messaging layer carries (`X-User-ID` of the order-completed event), else `system.agreement`. The REST
   PATCH carries no identity until the API is authenticated, so a signature is audited as
