@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 )
 
 // Customer tiers. The discount rates were ported from services/qualification
-// (usecase/pricing.go getTierDiscount) when Pricing took ownership of them.
+// (usecase/pricing.go getTierDiscount) when Pricing took ownership of them. The rounding was
+// not ported but settled: Pricing rounds to cents and is authoritative; qualification was
+// aligned to the same steps.
 const (
 	TierStandard = "Standard"
 	TierPremium  = "Premium"
@@ -60,6 +63,9 @@ type ListPrice struct {
 	OfferingID string
 	Amount     float64
 	Currency   string
+	// UpdatedAt orders the replica writes: the producer's timestamp of the state the price
+	// comes from. It is set on writes only; GetPrices leaves it zero.
+	UpdatedAt time.Time
 }
 
 // Discount is a named reduction of a unit price (Amount is negative).

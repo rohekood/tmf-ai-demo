@@ -68,15 +68,21 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 	require.NoError(t, err)
 }
 
+var (
+	t1 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	t2 = t1.Add(time.Minute)
+	t3 = t2.Add(time.Minute)
+)
+
 func TestPrices_UpsertReplacesAndGetReturnsOnlyKnownOfferings(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewRepository(db)
 	ctx := context.Background()
 	o1, o2, unknown := uuid.NewString(), uuid.NewString(), uuid.NewString()
 
-	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR"}))
-	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o2, Amount: 20.5, Currency: "USD"}))
-	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 12.34, Currency: "EUR"}))
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR", UpdatedAt: t1}))
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o2, Amount: 20.5, Currency: "USD", UpdatedAt: t1}))
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 12.34, Currency: "EUR", UpdatedAt: t2}))
 
 	got, err := repo.GetPrices(ctx, []string{o1, o2, unknown})
 	require.NoError(t, err)
@@ -93,15 +99,15 @@ func TestPrices_Failures(t *testing.T) {
 	t.Run("upsert: user setting fails", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "raw", "set_config")
-		assert.ErrorIs(t, repository.NewRepository(db).UpsertPrice(ctx, domain.ListPrice{OfferingID: id, Amount: 1, Currency: "EUR"}), errInjected)
+		assert.ErrorIs(t, repository.NewRepository(db).UpsertPrice(ctx, domain.ListPrice{OfferingID: id, Amount: 1, Currency: "EUR", UpdatedAt: t1}), errInjected)
 	})
 	t.Run("upsert: write fails", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "create", "price_lookup")
-		assert.ErrorIs(t, repository.NewRepository(db).UpsertPrice(ctx, domain.ListPrice{OfferingID: id, Amount: 1, Currency: "EUR"}), errInjected)
+		assert.ErrorIs(t, repository.NewRepository(db).UpsertPrice(ctx, domain.ListPrice{OfferingID: id, Amount: 1, Currency: "EUR", UpdatedAt: t1}), errInjected)
 	})
 	t.Run("upsert: not a uuid", func(t *testing.T) {
-		err := repository.NewRepository(setupDB(t)).UpsertPrice(ctx, domain.ListPrice{OfferingID: "nope", Amount: 1, Currency: "EUR"})
+		err := repository.NewRepository(setupDB(t)).UpsertPrice(ctx, domain.ListPrice{OfferingID: "nope", Amount: 1, Currency: "EUR", UpdatedAt: t1})
 		assert.Error(t, err)
 	})
 	t.Run("get: read fails", func(t *testing.T) {
@@ -122,8 +128,8 @@ func TestCustomerTiers_UpsertReplacesAndGetFindsOrNot(t *testing.T) {
 	assert.False(t, found)
 	assert.Empty(t, tier)
 
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium"))
-	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "VIP"))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", t1))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "VIP", t2))
 	tier, found, err = repo.GetCustomerTier(ctx, id)
 	require.NoError(t, err)
 	assert.True(t, found)
@@ -137,7 +143,7 @@ func TestCustomerTiers_Failures(t *testing.T) {
 	t.Run("upsert fails", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "create", "customer_tiers")
-		assert.ErrorIs(t, repository.NewRepository(db).UpsertCustomerTier(ctx, id, "VIP"), errInjected)
+		assert.ErrorIs(t, repository.NewRepository(db).UpsertCustomerTier(ctx, id, "VIP", t1), errInjected)
 	})
 	t.Run("get fails", func(t *testing.T) {
 		db := setupDB(t)
@@ -154,8 +160,8 @@ func TestWrites_AreAuditedToTheActingUserOrTheSystemUser(t *testing.T) {
 	repo := repository.NewRepository(db)
 	system, acting := uuid.NewString(), uuid.NewString()
 
-	require.NoError(t, repo.UpsertCustomerTier(context.Background(), system, "VIP"))
-	require.NoError(t, repo.UpsertCustomerTier(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice"), acting, "VIP"))
+	require.NoError(t, repo.UpsertCustomerTier(context.Background(), system, "VIP", t1))
+	require.NoError(t, repo.UpsertCustomerTier(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice"), acting, "VIP", t1))
 
 	user := func(id string) string {
 		var u string
@@ -221,4 +227,103 @@ func TestOutboxTable_DefaultStatusEqualsThePendingConstant(t *testing.T) {
 	field, ok := reflect.TypeOf(repository.OutboxTable{}).FieldByName("Status")
 	require.True(t, ok)
 	assert.Contains(t, field.Tag.Get("gorm"), "default:'"+domain.OutboxStatusPending+"'")
+}
+
+func priceOf(t *testing.T, repo interface {
+	GetPrices(context.Context, []string) (map[string]domain.ListPrice, error)
+}, id string) (domain.ListPrice, bool) {
+	t.Helper()
+	got, err := repo.GetPrices(context.Background(), []string{id})
+	require.NoError(t, err)
+	p, ok := got[id]
+	return p, ok
+}
+
+// An older event (an out-of-order or late redelivery) must not overwrite newer state, and the
+// same event delivered twice is a no-op.
+func TestPrices_OnlyANewerEventReplacesTheRow(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id := uuid.NewString()
+	price := func(amount float64, at time.Time) domain.ListPrice {
+		return domain.ListPrice{OfferingID: id, Amount: amount, Currency: "EUR", UpdatedAt: at}
+	}
+
+	require.NoError(t, repo.UpsertPrice(ctx, price(20, t2)))
+	require.NoError(t, repo.UpsertPrice(ctx, price(10, t1)), "an older event is ignored without error")
+	got, _ := priceOf(t, repo, id)
+	assert.InDelta(t, 20, got.Amount, 1e-9, "older event overwrote the newer price")
+
+	require.NoError(t, repo.UpsertPrice(ctx, price(99, t2)), "the same timestamp is a redelivery")
+	got, _ = priceOf(t, repo, id)
+	assert.InDelta(t, 20, got.Amount, 1e-9)
+
+	require.NoError(t, repo.UpsertPrice(ctx, price(30, t3)))
+	got, _ = priceOf(t, repo, id)
+	assert.InDelta(t, 30, got.Amount, 1e-9)
+}
+
+func TestPrices_RemoveDeactivatesAndANewerPriceReactivates(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id := uuid.NewString()
+	price := func(amount float64, at time.Time) domain.ListPrice {
+		return domain.ListPrice{OfferingID: id, Amount: amount, Currency: "EUR", UpdatedAt: at}
+	}
+
+	require.NoError(t, repo.UpsertPrice(ctx, price(20, t1)))
+	require.NoError(t, repo.RemovePrice(ctx, id, t2))
+	_, ok := priceOf(t, repo, id)
+	assert.False(t, ok, "a removed offering must not price carts")
+
+	require.NoError(t, repo.UpsertPrice(ctx, price(25, t1.Add(time.Second))), "an older price must not resurrect it")
+	_, ok = priceOf(t, repo, id)
+	assert.False(t, ok)
+
+	require.NoError(t, repo.RemovePrice(ctx, id, t2), "redelivered removal is a no-op")
+	require.NoError(t, repo.UpsertPrice(ctx, price(30, t3)))
+	got, ok := priceOf(t, repo, id)
+	require.True(t, ok)
+	assert.InDelta(t, 30, got.Amount, 1e-9)
+
+	require.NoError(t, repo.RemovePrice(ctx, id, t1), "an older removal is ignored")
+	_, ok = priceOf(t, repo, id)
+	assert.True(t, ok)
+}
+
+func TestPrices_RemoveOfAnUnknownOfferingLeavesATombstone(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id := uuid.NewString()
+
+	require.NoError(t, repo.RemovePrice(ctx, id, t2))
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: id, Amount: 5, Currency: "EUR", UpdatedAt: t1}))
+	_, ok := priceOf(t, repo, id)
+	assert.False(t, ok, "an update older than the delete must not create the price")
+}
+
+func TestPrices_RemoveFailure(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "create", "price_lookup")
+	assert.ErrorIs(t, repository.NewRepository(db).RemovePrice(context.Background(), uuid.NewString(), t1), errInjected)
+}
+
+func TestCustomerTiers_OnlyANewerEventReplacesTheRow(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id := uuid.NewString()
+
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "VIP", t2))
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Standard", t1), "an older event is ignored without error")
+	tier, _, err := repo.GetCustomerTier(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "VIP", tier, "older event overwrote the newer tier")
+
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", t2), "the same timestamp is a redelivery")
+	tier, _, _ = repo.GetCustomerTier(ctx, id)
+	assert.Equal(t, "VIP", tier)
+
+	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", t3))
+	tier, _, _ = repo.GetCustomerTier(ctx, id)
+	assert.Equal(t, "Premium", tier)
 }

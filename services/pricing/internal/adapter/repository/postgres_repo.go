@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"tmf/pkg/audituser"
 	"tmf/pkg/rabbitmq"
@@ -37,16 +38,45 @@ func (r *postgresRepo) withUser(ctx context.Context, fn func(tx *gorm.DB) error)
 	})
 }
 
+// newerThan restricts a conflict update to an incoming row whose source timestamp is strictly
+// newer than the stored one: an older event is ignored and a redelivery (equal timestamp) is a
+// no-op.
+func newerThan(table string) clause.Where {
+	return clause.Where{Exprs: []clause.Expression{
+		clause.Expr{SQL: table + ".source_updated_at < EXCLUDED.source_updated_at"},
+	}}
+}
+
 func (r *postgresRepo) UpsertPrice(ctx context.Context, price domain.ListPrice) error {
-	row := PriceLookupTable{ID: price.OfferingID, Amount: price.Amount, Currency: price.Currency}
+	row := PriceLookupTable{ID: price.OfferingID, Amount: price.Amount, Currency: price.Currency, SourceUpdatedAt: price.UpdatedAt, Active: true}
 	return r.withUser(ctx, func(tx *gorm.DB) error {
-		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"amount", "currency", "updated_at", "source_updated_at", "active"}),
+			Where:     newerThan("price_lookup"),
+		}).Create(&row).Error
+	})
+}
+
+// noCurrency is ISO 4217's "no currency" code, stored on a tombstone that never had a price.
+const noCurrency = "XXX"
+
+func (r *postgresRepo) RemovePrice(ctx context.Context, offeringID string, at time.Time) error {
+	// An offering never replicated gets a tombstone too, so an older update arriving after its
+	// delete cannot create the price.
+	row := PriceLookupTable{ID: offeringID, Currency: noCurrency, SourceUpdatedAt: at, Active: false}
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"updated_at", "source_updated_at", "active"}),
+			Where:     newerThan("price_lookup"),
+		}).Create(&row).Error
 	})
 }
 
 func (r *postgresRepo) GetPrices(ctx context.Context, offeringIDs []string) (map[string]domain.ListPrice, error) {
 	var rows []PriceLookupTable
-	if err := r.db.WithContext(ctx).Where("id IN ?", offeringIDs).Find(&rows).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("id IN ? AND active", offeringIDs).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("db get prices failed: %w", err)
 	}
 	prices := make(map[string]domain.ListPrice, len(rows))
@@ -56,10 +86,14 @@ func (r *postgresRepo) GetPrices(ctx context.Context, offeringIDs []string) (map
 	return prices, nil
 }
 
-func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier string) error {
-	row := CustomerTierTable{ID: customerID, Tier: tier}
+func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error {
+	row := CustomerTierTable{ID: customerID, Tier: tier, SourceUpdatedAt: at}
 	return r.withUser(ctx, func(tx *gorm.DB) error {
-		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"tier", "updated_at", "source_updated_at"}),
+			Where:     newerThan("customer_tiers"),
+		}).Create(&row).Error
 	})
 }
 
