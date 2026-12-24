@@ -86,6 +86,9 @@ A translucent tint of a token is its own token named `--<base>-a<NN>`: `<base>` 
 (`white` and `black` for plain white and black) and `<NN>` is the opacity as a two-digit percentage, so
 `--primary-a10` is `--primary` (`#6366f1`) at 10% and `--white-a05` is white at 5%. The alpha tokens are defined
 together in the `Alpha tints` block of `:root`; add a new one there rather than writing an `rgba()` elsewhere.
+The older `--<status>-soft` tokens (`--primary-soft`, `--info-soft`, `--success-soft`, `--danger-soft`, `--warning-soft`)
+are the one allowed exception to that naming: they are translucent status tints that predate the scheme, and keep
+their names. Do not add new `-soft` rgba tokens.
 
 ## Smoke test
 

@@ -58,8 +58,9 @@ export function scanTree(root, allowlist = ALLOWLIST) {
     return violations;
 }
 
-export function main() {
-    const violations = scanTree(SRC);
+/** Scans `root` (default: the real src/; the tests pass a tmp tree) and exits 1 on any hit. */
+export function main(root = SRC) {
+    const violations = scanTree(root);
     if (violations.length > 0) {
         console.error('✖ Hard-coded colour literals outside src/index.css:\n');
         console.error(violations.join('\n'));
@@ -70,4 +71,4 @@ export function main() {
 }
 
 // Run only when executed directly (not when imported by the unit test).
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv[2] ?? SRC);

@@ -80,29 +80,19 @@ describe('scanTree', () => {
         const script = fileURLToPath(new URL('./check-hardcoded-colours.mjs', import.meta.url));
         expect(execFileSync('node', [script]).toString()).toContain('No hard-coded colour literals');
     });
-    it('exits 1 on an rgba literal planted in the real tree', () => {
+    it('exits 1 on an rgba literal in a tree passed as an argument', () => {
         const script = fileURLToPath(new URL('./check-hardcoded-colours.mjs', import.meta.url));
-        const probe = join(fileURLToPath(new URL('../src', import.meta.url)), 'zz-plant-rgba-probe.css');
-        writeFileSync(probe, 'a{background:rgba(1, 2, 3, 0.4)}');
-        try {
-            const r = spawnSync('node', [script], { encoding: 'utf8' });
-            expect(r.status).toBe(1);
-            expect(r.stderr).toContain('zz-plant-rgba-probe.css:1  hard-coded colour rgba(1, 2, 3, 0.4)');
-        } finally {
-            rmSync(probe, { force: true });
-        }
+        const root = make({ 'zz-plant-rgba-probe.css': 'a{background:rgba(1, 2, 3, 0.4)}' });
+        const r = spawnSync('node', [script, root], { encoding: 'utf8' });
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('zz-plant-rgba-probe.css:1  hard-coded colour rgba(1, 2, 3, 0.4)');
     });
-    it('exits 1 when run against a tree with a violation', () => {
+    it('exits 1 when run against a tree with a hex violation, and 0 on a clean one', () => {
         const script = fileURLToPath(new URL('./check-hardcoded-colours.mjs', import.meta.url));
-        const probe = join(fileURLToPath(new URL('../src', import.meta.url)), 'zz-plant-probe.css');
-        writeFileSync(probe, 'a{color:#123456}');
-        try {
-            const r = spawnSync('node', [script], { encoding: 'utf8' });
-            expect(r.status).toBe(1);
-            expect(r.stderr).toContain('zz-plant-probe.css:1');
-        } finally {
-            rmSync(probe, { force: true });
-        }
+        const r = spawnSync('node', [script, make({ 'zz-plant-probe.css': 'a{color:#123456}' })], { encoding: 'utf8' });
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('zz-plant-probe.css:1');
+        expect(spawnSync('node', [script, make({ 'ok.css': 'a{color:var(--text)}' })], { encoding: 'utf8' }).status).toBe(0);
     });
 });
 

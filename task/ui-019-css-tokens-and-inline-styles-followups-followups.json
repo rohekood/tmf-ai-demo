@@ -15,18 +15,6 @@
     {
       "step": "Make the guard report a multi-line rgba( call in full, not just the 'rgba(' fragment (FUNC regex stops at the line end)",
       "done": false
-    },
-    {
-      "step": "Stop the guard's end-to-end test planting zz-plant-*.css probes in the real src (the contrast and importDirection tests scan src and could race with it): let main() take a root from an argument or env var and run it against a tmp tree",
-      "done": false
-    },
-    {
-      "step": "Guard the inherited heading colour of .dev-login__title in a unit test (the contrast test only fails on revert through its stale-BACKGROUND_OF check, since the title has no colour of its own without the fix)",
-      "done": false
-    },
-    {
-      "step": "Rename the legacy rgba tokens in index.css (--info-soft, --primary-soft and similar) to the --<base>-a<NN> scheme, or note them in the README 'Colour tokens' section as the allowed exception",
-      "done": false
     }
   ]
 }

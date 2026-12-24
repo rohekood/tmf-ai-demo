@@ -436,6 +436,13 @@ describe('no text colour that fails contrast', () => {
         for (const surfaces of Object.values(RAISED_SURFACE_TEXT)) for (const s of surfaces) expect(tokens.has(s), s).toBe(true);
     });
 
+    it('.dev-login__title sets its own dark colour (the dark theme\'s near-white h2 is unreadable on the white card)', () => {
+        const title = scan().find((t) => t.file === 'auth/LocalAuthProvider.css' && t.where === '.dev-login__title');
+        expect(title, 'the .dev-login__title rule has no colour of its own').toBeDefined();
+        expect(title!.under).toEqual(parseColour('#ffffff'));
+        expect(failing([title!])).toEqual([]);
+    });
+
     it('the scan flags low-contrast text, honours an own background, and ignores non-text colours', () => {
         const css = (body: string) => textColours('x.css', '.a', body, false);
         expect(failing(css('color: #64748b;'))).toHaveLength(1);
