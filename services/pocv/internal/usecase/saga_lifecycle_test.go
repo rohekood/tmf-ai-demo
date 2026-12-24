@@ -976,7 +976,7 @@ func TestReplySteps_StampSagaUser(t *testing.T) {
 		want []string // topics
 		stat string
 	}{
-		"inventory reserved": {&domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)},
+		"inventory reserved": {&domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{"totalPriceAmount":10}`)},
 			func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(context.Background(), "s") },
 			[]string{rabbitmq.CmdPaymentTransactionAuthorize, rabbitmq.EvtOrderSagaStatusChanged}, "IN_PROGRESS"},
 		"payment authorized": {&domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepPayment, Payload: []byte(`{}`)},
@@ -1233,7 +1233,7 @@ func TestSagaHandlers_RedeliveryIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range replyHandlers(ctx) {
 		t.Run(tc.name, func(t *testing.T) {
-			stored := &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: tc.step, Payload: []byte(`{}`)}
+			stored := &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: tc.step, Payload: []byte(`{"totalPriceAmount":10}`)}
 			var queued []domain.OutboxEvent
 			repo := &mockSagaRepository{
 				get: func(context.Context, string) (*domain.SagaInstance, error) { c := *stored; return &c, nil },

@@ -244,9 +244,11 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 		slog.WarnContext(ctx, "Cart has no totalPriceCurrency; defaulting the payment currency", "sagaId", saga.ID, "currency", defaultCurrency)
 	}
 	if amt, ok := cart["totalPriceAmount"].(float64); !ok || amt < 0 {
-		// Sent as is: the provider declines a missing or negative amount (InvalidAmount); zero is a
-		// legal free cart.
-		slog.WarnContext(ctx, "Cart has no valid totalPriceAmount; the payment will be declined", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
+		// A cart with no usable total cannot be charged: the provider would only decline the
+		// command (InvalidAmount), so fail the PAYMENT step here and compensate (release the
+		// reserved inventory) without sending it. Zero is a legal free cart and is sent.
+		slog.ErrorContext(ctx, "Cart has no valid totalPriceAmount; failing the payment step and compensating", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
+		return u.compensate(ctx, saga)
 	}
 	cmdPayload := map[string]any{
 		"sagaId":             saga.ID,
@@ -325,6 +327,13 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 		return nil // Idempotency
 	}
 
+	return u.compensate(ctx, saga)
+}
+
+// compensate fails the saga's PAYMENT step (the payment was declined, or could not be attempted)
+// and starts the compensation: the saga becomes COMPENSATING and the reserved inventory is released.
+// HandleInventoryReleased then ends it FAILED. The saga stays at its current step.
+func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance) error {
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
 

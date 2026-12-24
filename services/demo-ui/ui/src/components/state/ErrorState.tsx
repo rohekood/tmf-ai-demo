@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { errorMessage, isNotFound, isUnauthorized, stateClassName, type LoadError, type SignInUnavailableReason, type StateVariant } from './variants';
 import { useAuth } from '../../auth/context';
@@ -65,6 +65,7 @@ function UnauthorizedState(props: ErrorStateProps) {
 }
 
 function ErrorView({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children, canSignIn = false, onSignIn, signInFailed = false, disabledReason }: ErrorStateProps & { canSignIn?: boolean; onSignIn?: () => void; signInFailed?: boolean; disabledReason?: SignInUnavailableReason }) {
+    const signInErrorId = useId();
     // A real failure is announced assertively; "not found" is informational.
     const role = message === undefined && isNotFound(error, mapNotFound) ? 'status' : 'alert';
     return (
@@ -77,11 +78,11 @@ function ErrorView({ subject, error, message, mapNotFound = true, variant = 'pag
                 </Button>
             )}
             {canSignIn && (
-                <Button variant="primary" onClick={onSignIn}>
+                <Button variant="primary" onClick={onSignIn} aria-describedby={signInFailed ? signInErrorId : undefined}>
                     Sign in
                 </Button>
             )}
-            {signInFailed && <div role="alert" className="alert alert-danger">Could not start sign in. Please try again.</div>}
+            {signInFailed && <div id={signInErrorId} role="alert" className="alert alert-danger">Could not start sign in. Please try again.</div>}
             {children}
         </div>
     );

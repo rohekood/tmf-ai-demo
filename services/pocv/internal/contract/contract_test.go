@@ -16,12 +16,22 @@ func TestValidate(t *testing.T) {
 		"r":      "string: a | b",
 		"list":   "array (anything)",
 		"items":  []any{map[string]any{"type": "string"}},
+		"opt?":   "uuid",
+		"cfg":    "object (free form)",
 	}
-	good := `{"sagaId":"x","amount":{"value":1.5,"currency":"EUR"},"n":3,"q":2,"r":"a","list":[1],"items":[{"type":"t"}]}`
+	good := `{"sagaId":"x","amount":{"value":1.5,"currency":"EUR"},"n":3,"q":2,"r":"a","list":[1],"cfg":{},"items":[{"type":"t"}]}`
 	if err := Validate(spec, []byte(good)); err != nil {
 		t.Fatalf("good payload rejected: %v", err)
 	}
+	if err := Validate(spec, []byte(strings.Replace(good, `"n":3`, `"n":3,"opt":"u"`, 1))); err != nil {
+		t.Fatalf("payload with the optional key rejected: %v", err)
+	}
+	if err := Validate(spec, []byte(strings.Replace(good, `"cfg":{}`, `"cfg":null`, 1))); err != nil {
+		t.Fatalf("null object (a nil map) rejected: %v", err)
+	}
 	cases := map[string]struct{ body, want string }{
+		"bad object":     {strings.Replace(good, `"cfg":{}`, `"cfg":"x"`, 1), "$.cfg: want object"},
+		"bad optional":   {strings.Replace(good, `"n":3`, `"n":3,"opt":1`, 1), "$.opt: want string"},
 		"bad json":       {`{`, "unexpected end"},
 		"not an object":  {`[]`, "want an object"},
 		"missing key":    {`{"sagaId":"x"}`, "missing amount"},

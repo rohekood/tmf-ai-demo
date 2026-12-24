@@ -750,19 +750,29 @@ func TestServeInventory_ReplyMatchesCapacityContract(t *testing.T) {
 	logger, _ := testLogger()
 	serveInventory(ch, msgs, logger)
 
-	var resp map[string]int
+	var resp map[string]any
 	if err := json.Unmarshal(ch.pubs[0].msg.Body, &resp); err != nil {
 		t.Fatalf("reply %s: %v", ch.pubs[0].msg.Body, err)
 	}
 	if len(resp) != len(contract) {
 		t.Errorf("reply %v does not have exactly the contract fields %v", resp, contract)
 	}
-	for field := range contract {
-		if _, ok := resp[field]; !ok {
+	for field, typ := range contract {
+		got, ok := resp[field]
+		if !ok {
 			t.Errorf("reply lacks contract field %q", field)
+			continue
+		}
+		// The contract types are "integer" here: a JSON number with no fraction.
+		if typ != "integer" {
+			t.Fatalf("contract field %q has type %q; extend this test", field, typ)
+		}
+		if n, isNum := got.(float64); !isNum || n != float64(int64(n)) {
+			t.Errorf("reply field %q = %v (%T), contract type is %s", field, got, got, typ)
 		}
 	}
-	if resp["total"] != resp["used"]+resp["reserved"]+resp["free"] {
+	num := func(k string) float64 { n, _ := resp[k].(float64); return n }
+	if num("total") != num("used")+num("reserved")+num("free") {
 		t.Errorf("figures do not add up: %v", resp)
 	}
 }
@@ -775,7 +785,7 @@ func TestServeReservations_RepliesMatchEventContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	var doc map[string]struct {
-		Payload map[string]string `json:"payload"`
+		Payload map[string]any `json:"payload"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)

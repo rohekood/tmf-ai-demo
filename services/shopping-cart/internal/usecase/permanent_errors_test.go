@@ -107,7 +107,7 @@ func TestManageItemsUseCase_TransientErrorsStayRetryable(t *testing.T) {
 
 	t.Run("AddItem cart lock failure", func(t *testing.T) {
 		repo := &lockFailingRepo{err: dbErr}
-		repo.On("GetPrice", ctx, "o").Return(nil, nil)
+		repo.On("GetPrice", ctx, "o").Return(&domain.ProductPrice{UnitAmount: 1, Currency: "EUR"}, nil)
 		uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
 
 		err := uc.AddItem(ctx, "c", "o", "", 1)
