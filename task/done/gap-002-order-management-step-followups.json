@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests -race 100% coverage all packages, concurrent test x5 clean, vet/lint/gofmt clean, board validates. First delivery: ON CONFLICT insert makes a concurrent second insert wait for the first commit, then FOR UPDATE reads the committed row and sees the PENDING reply: no double insert, no deadlock (single row lock order). Relay SKIP LOCKED claim: the count is a plain read, so it neither blocks nor double-queues; a claimed-uncommitted row reads PENDING and will still be published. Item 2 honestly split into gap-002-order-management-ci (well-formed). Non-blocking findings tracked in gap-002-order-management-step-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:10:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-management tests -race -count=1 (7 packages 100% coverage), concurrency test -race -count=5, vet/gofmt clean, tests/e2e passed. Read the diff: ON CONFLICT insert + FOR UPDATE read serialises concurrent first deliveries; the pending-reply count is a plain READ COMMITTED read so it never blocks the relay's SKIP LOCKED claim. Narrow window (relay published, not yet committed, redelivery sees PENDING and skips) loses nothing: the broker already accepted that reply, and if the relay commit fails the row stays PENDING and is republished. Branch is 0 behind main."
   }
 }
