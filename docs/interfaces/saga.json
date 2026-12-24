@@ -1,0 +1,12 @@
+{
+  "evt.order.saga.status.changed": {
+    "description": "Published by POCV whenever the checkout saga's state changes (started, every step, compensation, completion, failure, timeout). status is the saga status (PENDING | IN_PROGRESS | COMPENSATING | COMPLETED | FAILED | TIMED_OUT) and currentStep the step it is at (INIT | INVENTORY | PAYMENT | ORDER_CREATION); a failed checkout is status FAILED or TIMED_OUT. orderId is present once Order Management created the order. The event carries the saga's X-User-ID header; the BFF forwards it to that user's /ws/events connection.",
+    "payload": {
+      "sagaId": "uuid",
+      "cartId": "uuid",
+      "status": "string (PENDING | IN_PROGRESS | COMPENSATING | COMPLETED | FAILED | TIMED_OUT)",
+      "currentStep": "string (INIT | INVENTORY | PAYMENT | ORDER_CREATION)",
+      "orderId?": "uuid (only once the order exists)"
+    }
+  }
+}

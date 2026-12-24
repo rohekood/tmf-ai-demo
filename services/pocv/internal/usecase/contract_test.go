@@ -55,7 +55,13 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 			create:      capture,
 		}
 		cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
-			return map[string]any{"items": []any{map[string]any{"offeringId": "o1", "quantity": 1}}}, nil
+			// The shape shopping-cart snapshots: domain.CartItem marshals to exactly these keys.
+			item := map[string]any{
+				"id": "i1", "cartId": "cart-1", "offeringId": "o1", "quantity": 1,
+				"unitPrice": 10.0, "unitAmount": 10.0, "currency": "EUR",
+				"productConfig": map[string]any{}, "price": map[string]any{"amount": 10.0, "currency": "EUR"},
+			}
+			return map[string]any{"items": []any{item}}, nil
 		}}
 		if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
 			t.Fatal(err)
@@ -107,41 +113,133 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 		requireContract(t, "billing.json", voidTimedOutPayment(ctx, &domain.SagaInstance{ID: "saga-1"}), "payload")
 	})
 
-	t.Run("missing amount and currency are logged", func(t *testing.T) {
+	t.Run("missing currency is defaulted and logged", func(t *testing.T) {
 		logs := captureLogs(t)
-		repo := &mockSagaRepository{get: inStep(domain.StepInventory, `{}`), update: capture}
+		repo := &mockSagaRepository{get: inStep(domain.StepInventory, `{"totalPriceAmount":1}`), update: capture}
 		if err := NewSagaUseCase(repo, repo, nil).HandleInventoryReserved(ctx, "saga-1"); err != nil {
 			t.Fatal(err)
 		}
-		var currencyWarn, amountWarn bool
+		var currencyWarn bool
 		for _, rec := range logs() {
 			msg, _ := rec["msg"].(string)
 			currencyWarn = currencyWarn || (rec["level"] == "WARN" && strings.Contains(msg, "totalPriceCurrency") && rec["currency"] == "EUR")
-			amountWarn = amountWarn || (rec["level"] == "WARN" && strings.Contains(msg, "totalPriceAmount"))
 		}
-		if !currencyWarn || !amountWarn {
-			t.Errorf("want WARN for the defaulted currency and the missing amount, got %v", logs())
+		if !currencyWarn {
+			t.Errorf("want WARN for the defaulted currency, got %v", logs())
 		}
 	})
 
-	t.Run("negative amount is logged, a free cart is not", func(t *testing.T) {
-		for payload, wantWarn := range map[string]bool{
-			`{"totalPriceAmount":-1,"totalPriceCurrency":"EUR"}`: true,
-			`{"totalPriceAmount":0,"totalPriceCurrency":"EUR"}`:  false,
-		} {
+	// A cart with no usable total cannot be charged: the PAYMENT step fails and the saga
+	// compensates (releases the inventory) instead of sending a command the provider can only
+	// decline. A free cart (0) is legal and is sent.
+	for payload, wantFail := range map[string]bool{
+		`{"totalPriceCurrency":"EUR"}`:                         true,  // absent
+		`{"totalPriceAmount":null,"totalPriceCurrency":"EUR"}`: true,  // null
+		`{"totalPriceAmount":"12","totalPriceCurrency":"EUR"}`: true,  // not a number
+		`{"totalPriceAmount":-1,"totalPriceCurrency":"EUR"}`:   true,  // negative
+		`{"totalPriceAmount":0,"totalPriceCurrency":"EUR"}`:    false, // free
+	} {
+		t.Run("total "+payload, func(t *testing.T) {
 			logs := captureLogs(t)
-			repo := &mockSagaRepository{get: inStep(domain.StepInventory, payload), update: capture}
+			captured = nil
+			var saved *domain.SagaInstance
+			repo := &mockSagaRepository{get: inStep(domain.StepInventory, payload),
+				update: func(_ context.Context, s *domain.SagaInstance, events []domain.OutboxEvent) error {
+					saved = s
+					captured = events
+					return nil
+				}}
 			if err := NewSagaUseCase(repo, repo, nil).HandleInventoryReserved(ctx, "saga-1"); err != nil {
 				t.Fatal(err)
 			}
-			var amountWarn bool
-			for _, rec := range logs() {
-				msg, _ := rec["msg"].(string)
-				amountWarn = amountWarn || (rec["level"] == "WARN" && strings.Contains(msg, "totalPriceAmount"))
+			var authorized, released bool
+			for _, e := range captured {
+				authorized = authorized || e.Topic == rabbitmq.CmdPaymentTransactionAuthorize
+				released = released || e.Topic == rabbitmq.CmdInventoryResourceRelease
 			}
-			if amountWarn != wantWarn {
-				t.Errorf("payload %s: amount WARN = %v, want %v (%v)", payload, amountWarn, wantWarn, logs())
+			if wantFail {
+				if authorized || !released {
+					t.Errorf("want the release and no authorize, got %v", captured)
+				}
+				if saved.Status != domain.SagaStatusCompensating || saved.CurrentStep != domain.StepPayment {
+					t.Errorf("saga is %s at %s, want COMPENSATING at PAYMENT", saved.Status, saved.CurrentStep)
+				}
+				requireContract(t, "inventory.json", eventFor(t, captured, rabbitmq.CmdInventoryResourceRelease), "payload")
+				requireContract(t, "saga.json", eventFor(t, captured, rabbitmq.EvtOrderSagaStatusChanged), "payload")
+				var logged bool
+				for _, rec := range logs() {
+					msg, _ := rec["msg"].(string)
+					logged = logged || (rec["level"] == "ERROR" && strings.Contains(msg, "totalPriceAmount"))
+				}
+				if !logged {
+					t.Errorf("want an ERROR log for the failed step, got %v", logs())
+				}
+			} else if !authorized || released || saved.Status != domain.SagaStatusInProgress {
+				t.Errorf("free cart: want authorize and no release, got %v (%s)", captured, saved.Status)
 			}
+		})
+	}
+}
+
+// Every evt.order.saga.status.changed pocv emits, through each saga transition, matches
+// docs/interfaces/saga.json: the BFF forwards it to the user's /ws/events connection as is.
+func TestStatusEventsMatchInterfaceContract(t *testing.T) {
+	ctx := context.Background()
+	var captured []domain.OutboxEvent
+	capture := func(_ context.Context, _ *domain.SagaInstance, events []domain.OutboxEvent) error {
+		captured = events
+		return nil
+	}
+	saga := func(status domain.SagaStatus, step domain.SagaStep, cart string) func(context.Context, string) (*domain.SagaInstance, error) {
+		return func(context.Context, string) (*domain.SagaInstance, error) {
+			return &domain.SagaInstance{ID: "saga-1", CartID: "cart-1", Status: status, CurrentStep: step, Payload: []byte(cart)}, nil
 		}
-	})
+	}
+	paid := `{"totalPriceAmount":10,"totalPriceCurrency":"EUR"}`
+
+	for name, run := range map[string]func() error{
+		"started": func() error {
+			repo := &mockSagaRepository{
+				getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return nil, nil },
+				create:      capture,
+			}
+			cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
+			return NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "")
+		},
+		"inventory reserved": func() error {
+			repo := &mockSagaRepository{get: saga(domain.SagaStatusInProgress, domain.StepInventory, paid), update: capture}
+			return NewSagaUseCase(repo, repo, nil).HandleInventoryReserved(ctx, "saga-1")
+		},
+		"inventory failed": func() error {
+			repo := &mockSagaRepository{get: saga(domain.SagaStatusInProgress, domain.StepInventory, paid), update: capture}
+			return NewSagaUseCase(repo, repo, nil).HandleInventoryFailed(ctx, "saga-1")
+		},
+		"payment authorized": func() error {
+			repo := &mockSagaRepository{get: saga(domain.SagaStatusInProgress, domain.StepPayment, paid), update: capture}
+			return NewSagaUseCase(repo, repo, nil).HandlePaymentAuthorized(ctx, "saga-1")
+		},
+		"payment declined": func() error {
+			repo := &mockSagaRepository{get: saga(domain.SagaStatusInProgress, domain.StepPayment, paid), update: capture}
+			return NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(ctx, "saga-1")
+		},
+		"inventory released": func() error {
+			repo := &mockSagaRepository{get: saga(domain.SagaStatusCompensating, domain.StepPayment, paid), update: capture}
+			return NewSagaUseCase(repo, repo, nil).HandleInventoryReleased(ctx, "saga-1")
+		},
+		"order created (carries orderId)": func() error {
+			repo := &mockSagaRepository{get: saga(domain.SagaStatusInProgress, domain.StepOrderCreation, paid), update: capture}
+			return NewSagaUseCase(repo, repo, nil).HandleOrderCreated(ctx, "saga-1", "order-1")
+		},
+	} {
+		captured = nil
+		if err := run(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		ev := eventFor(t, captured, rabbitmq.EvtOrderSagaStatusChanged)
+		requireContract(t, "saga.json", ev, "payload")
+		// The optional orderId is emitted once the order exists, and not before.
+		if has := strings.Contains(string(ev.Payload), `"orderId":"order-1"`); has != strings.HasPrefix(name, "order created") {
+			t.Errorf("%s: status event %s: orderId present = %v", name, ev.Payload, has)
+		}
+	}
 }

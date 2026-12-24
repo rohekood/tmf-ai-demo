@@ -45,10 +45,12 @@ func section4(raw []byte, file, topic, section string) (any, error) {
 	return spec, nil
 }
 
-// Validate checks payload (the JSON a producer emitted) against spec (a contract section): the key
-// sets must be equal at every level and each leaf must have the documented JSON type. A leaf type
-// is the first word of the contract string: uuid and string are JSON strings, decimal and integer
-// are numbers, array is any JSON array; a contract number (an example value) is a number.
+// Validate checks payload (the JSON a producer emitted) against spec (a contract section): the
+// key sets must be equal at every level (a contract key written "name?" may be absent) and each
+// leaf must have the documented JSON type. A leaf type is the first word of the contract string:
+// uuid and string are JSON strings, decimal and integer are numbers, array is any JSON array,
+// object is any JSON object (or null: an empty map); a contract number (an example value) is a
+// number.
 func Validate(spec any, payload []byte) error {
 	var got any
 	if err := json.Unmarshal(payload, &got); err != nil {
@@ -64,14 +66,18 @@ func check(path string, spec, got any) error {
 		if !ok {
 			return fmt.Errorf("%s: want an object, got %T", path, got)
 		}
+		// A key written "name?" is optional: it may be absent, but if present it is checked.
+		names := make(map[string]string, len(s))
 		var diff []string
 		for k := range s {
-			if _, ok := g[k]; !ok {
-				diff = append(diff, "missing "+k)
+			name, optional := strings.CutSuffix(k, "?")
+			names[name] = k
+			if _, ok := g[name]; !ok && !optional {
+				diff = append(diff, "missing "+name)
 			}
 		}
 		for k := range g {
-			if _, ok := s[k]; !ok {
+			if _, ok := names[k]; !ok {
 				diff = append(diff, "undocumented "+k)
 			}
 		}
@@ -79,8 +85,12 @@ func check(path string, spec, got any) error {
 			sort.Strings(diff)
 			return fmt.Errorf("%s: %s", path, strings.Join(diff, ", "))
 		}
-		for k, sv := range s {
-			if err := check(path+"."+k, sv, g[k]); err != nil {
+		for name, sk := range names {
+			gv, ok := g[name]
+			if !ok {
+				continue
+			}
+			if err := check(path+"."+name, s[sk], gv); err != nil {
 				return err
 			}
 		}
@@ -105,6 +115,8 @@ func check(path string, spec, got any) error {
 			return wantKind(path, "number", got)
 		case "array":
 			return wantKind(path, "array", got)
+		case "object":
+			return wantKind(path, "object", got)
 		default:
 			return wantKind(path, "string", got)
 		}
@@ -121,6 +133,11 @@ func wantKind(path, kind string, got any) error {
 		ok = kind == "string"
 	case []any:
 		ok = kind == "array"
+	case map[string]any:
+		ok = kind == "object"
+	case nil:
+		// A nil map marshals to null: an empty free-form object is allowed to be absent as null.
+		ok = kind == "object"
 	}
 	if !ok {
 		return fmt.Errorf("%s: want %s, got %T", path, kind, got)

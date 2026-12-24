@@ -88,7 +88,7 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 			for iter := 0; iter < iterations; iter++ {
 				id := uuid.New().String()
 				now := time.Now()
-				if err := db.Create(&SagaTable{ID: id, CartID: uuid.New().String(), CurrentStep: tc.step, Status: tc.status, Payload: []byte(`{}`), CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+				if err := db.Create(&SagaTable{ID: id, CartID: uuid.New().String(), CurrentStep: tc.step, Status: tc.status, Payload: []byte(`{"totalPriceAmount":10}`), CreatedAt: now, UpdatedAt: now}).Error; err != nil {
 					t.Fatal(err)
 				}
 

@@ -324,40 +324,6 @@ func TestManageItemsUseCase_RemoveItem_ErrorPaths(t *testing.T) {
 	})
 }
 
-func TestManageItemsUseCase_AddItem_PriceLookupFallbacks(t *testing.T) {
-	ctx := context.Background()
-
-	cases := []struct {
-		name  string
-		price *domain.ProductPrice
-		err   error
-	}{
-		{"price lookup error", nil, errors.New("db error")},
-		{"price not found", nil, nil},
-	}
-	for _, tc := range cases {
-		t.Run("Should add a zero-priced EUR item on "+tc.name, func(t *testing.T) {
-			mockRepo := new(MockCartRepository)
-			uc := usecase.NewManageItemsUseCase(mockRepo, new(MockQualificationClient))
-			mockRepo.On("Get", ctx, "cart-1").Return(&domain.Cart{ID: "cart-1"}, nil)
-			if tc.err != nil {
-				mockRepo.On("GetPrice", ctx, "off-1").Return(nil, tc.err)
-			} else {
-				mockRepo.On("GetPrice", ctx, "off-1").Return(nil, nil)
-			}
-			mockRepo.On("Save", ctx, mock.MatchedBy(func(c *domain.Cart) bool {
-				return len(c.Items) == 1 && c.Items[0].UnitAmount == 0 &&
-					c.Items[0].Currency == "EUR" && c.TotalPriceAmount == 0
-			}), mock.Anything).Return(nil)
-
-			err := uc.AddItem(ctx, "cart-1", "off-1", "", 2)
-
-			assert.NoError(t, err)
-			mockRepo.AssertExpectations(t)
-		})
-	}
-}
-
 // statefulRepo keeps the cart between calls so a command can be processed twice.
 type statefulRepo struct {
 	MockCartRepository

@@ -382,7 +382,7 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
 	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
 		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Fiber Internet 1000", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 100}}]}}`, offeringID))
-	time.Sleep(500 * time.Millisecond) // the cart syncs the price asynchronously
+	s.awaitCartPrice(offeringID) // the cart syncs the price asynchronously
 
 	// 1. Qualify
 	qQual, _ := ch.QueueDeclare("", false, true, true, false, nil)
@@ -490,6 +490,20 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 		}
 	}
 	s.True(seen["IN_PROGRESS"], "the saga's start must be published too")
+}
+
+// awaitCartPrice waits, bounded, until the cart service has synced the offering's price row (it
+// does so from evt.catalog.offering.created). A cart item added before that has no price to use
+// and the add is retried or dead-lettered, so a test that adds right after announcing an offering
+// waits for the row instead of sleeping a guessed time.
+func (s *E2ESuite) awaitCartPrice(offeringID string) {
+	conn := s.dbConn("cart")
+	defer func() { _ = conn.Close(s.ctx) }()
+	s.Require().Eventually(func() bool {
+		var n int
+		err := conn.QueryRow(s.ctx, "SELECT count(*) FROM product_prices WHERE id = $1", offeringID).Scan(&n)
+		return err == nil && n == 1
+	}, 30*time.Second, 100*time.Millisecond, "the cart never synced a price row for offering %s", offeringID)
 }
 
 // sagaForCart returns the status and order id of the newest saga of a cart in the pocv database
@@ -1504,6 +1518,11 @@ func (s *E2ESuite) Test17_CartRemoveItem_RepliesToTheBFFRPC() {
 
 	offeringID := uuid.New().String()
 	s.seedProductOffering(offeringID, 100.0)
+	// The cart adds an item at its synced price only: announce the offering as the catalog would.
+	s.Require().NoError(ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil))
+	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
+		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Fiber Internet 1000", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 100}}]}}`, offeringID))
+	s.awaitCartPrice(offeringID)
 
 	updated := s.bindQueue(ch, "ex.domain.commerce", "evt.cart.session.updated")
 	cartID := uuid.New().String()

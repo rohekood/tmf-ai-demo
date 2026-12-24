@@ -13,10 +13,25 @@
     }
   },
   "cmd.inventory.resource.reserve": {
-    "description": "Command to lock a resource for a specific Saga. The demo has no per-port locations on a cart, so the command carries the saga's cart items and the provider decides what to lock (mock-inventory always succeeds). The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
+    "description": "Command to lock a resource for a specific Saga. The demo has no per-port locations on a cart, so the command carries the saga's cart items (each as the shopping-cart service snapshots it, below) and the provider decides what to lock (mock-inventory always succeeds). The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
     "payload": {
       "sagaId": "uuid",
-      "items": "array (the cart items of the saga as the shopping-cart service snapshots them: id, cartId, offeringId, quantity, unitPrice, unitAmount, currency, productConfig, price)"
+      "items": [
+        {
+          "id": "uuid",
+          "cartId": "uuid",
+          "offeringId": "uuid",
+          "quantity": "integer",
+          "unitPrice": "decimal",
+          "unitAmount": "decimal",
+          "currency": "string (EUR)",
+          "productConfig": "object (string keys and values; may be empty)",
+          "price": {
+            "amount": "decimal",
+            "currency": "string (EUR)"
+          }
+        }
+      ]
     }
   },
   "evt.inventory.resource.reserved": {
