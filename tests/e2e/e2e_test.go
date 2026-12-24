@@ -505,7 +505,10 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	deadline := time.After(30 * time.Second)
 	for !seen["COMPLETED"] {
 		select {
-		case d := <-msgsStatus:
+		case d, ok := <-msgsStatus:
+			if !ok {
+				s.FailNow("delivery channel closed while waiting for the COMPLETED saga status event")
+			}
 			var st struct {
 				SagaID  string `json:"sagaId"`
 				Status  string `json:"status"`
@@ -696,7 +699,10 @@ func (s *E2ESuite) bindQueue(ch *amqp.Channel, exchange, routingKey string) <-ch
 // next returns the next delivery of msgs, failing the test after a minute.
 func (s *E2ESuite) next(msgs <-chan amqp.Delivery, what string) amqp.Delivery {
 	select {
-	case d := <-msgs:
+	case d, ok := <-msgs:
+		if !ok {
+			s.FailNow("delivery channel closed while waiting for " + what)
+		}
 		return d
 	case <-time.After(60 * time.Second):
 		s.FailNow("timeout waiting for " + what)
@@ -710,7 +716,10 @@ func (s *E2ESuite) nextForSaga(msgs <-chan amqp.Delivery, sagaID, what string) a
 	deadline := time.After(60 * time.Second)
 	for {
 		select {
-		case d := <-msgs:
+		case d, ok := <-msgs:
+			if !ok {
+				s.FailNow("delivery channel closed while waiting for " + what)
+			}
 			var m struct {
 				SagaID string `json:"sagaId"`
 			}
@@ -1735,7 +1744,10 @@ func (s *E2ESuite) awaitPriceAnswer(ch *amqp.Channel, answers <-chan amqp.Delive
 		*version++
 		s.publishCartUpdated(ch, cartID, customerID, offeringID, *version)
 		select {
-		case d := <-answers:
+		case d, ok := <-answers:
+			if !ok {
+				s.FailNow("delivery channel closed while waiting for Pricing's answer to the cart " + cartID)
+			}
 			var u priceUpdate
 			s.Require().NoError(json.Unmarshal(d.Body, &u))
 			if u.CartID == cartID {
@@ -1758,7 +1770,10 @@ func (s *E2ESuite) assertNoPriceAnswer(ch *amqp.Channel, answers <-chan amqp.Del
 	timeout := time.After(3 * time.Second)
 	for {
 		select {
-		case d := <-answers:
+		case d, ok := <-answers:
+			if !ok {
+				s.FailNow("delivery channel closed while asserting Pricing sent no answer for the cart " + cartID)
+			}
 			var u priceUpdate
 			s.Require().NoError(json.Unmarshal(d.Body, &u))
 			s.False(u.CartID == cartID && u.ForVersion >= probe, "Pricing answered cart version %d: %s", u.ForVersion, string(d.Body))
@@ -1792,7 +1807,10 @@ func (s *E2ESuite) watchCartCommandDeadLetters(ch *amqp.Channel) func(cartID str
 		settle := time.After(3 * time.Second)
 		for {
 			select {
-			case d := <-dead:
+			case d, ok := <-dead:
+				if !ok {
+					s.FailNow("dead-letter delivery channel closed while watching the cart's rejected commands")
+				}
 				seen = append(seen, d)
 			case <-settle:
 				for _, d := range seen {
@@ -1826,7 +1844,10 @@ func (s *E2ESuite) nextForCart(msgs <-chan amqp.Delivery, cartID, what string) a
 	deadline := time.After(60 * time.Second)
 	for {
 		select {
-		case d := <-msgs:
+		case d, ok := <-msgs:
+			if !ok {
+				s.FailNow("delivery channel closed while waiting for " + what)
+			}
 			var m struct {
 				ID     string `json:"id"`
 				CartID string `json:"cartId"`
