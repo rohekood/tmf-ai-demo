@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from revalidate-done-tasks-2026-12-24 review",
+  "description": "Follow-up to task revalidate-done-tasks-2026-12-24 (PR #620). Non-blocking finding from its review.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "task/",
+  "depends_on": [
+    "revalidate-done-tasks-2026-12-24"
+  ],
+  "checklist": [
+    {
+      "step": "Re-verify with concrete file:line evidence the closed tasks that the 2026-12-24 revalidation marked ok only as 'checklist items are reviews/decisions; artifacts spot-checked under parent task' or 'artifacts spot-checked present' (e.g. coverage-100-bff-followups-followups, coverage-100-pkg-followups, ui-015-followups-followups, ui-component-app-shell-followups-followups-followups-followups-followups, ui-component-status-badge-followups-followups; grep the findings-batch files for those phrases); open a follow-up task for any real gap",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:41:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-verified on main 07c21089 (read-only; the findings-batch files themselves are not in the repo, the five tasks named in this task's checklist were taken as the set). 1) coverage-100-bff-followups-followups: services/demo-ui/bff/internal/transport/rabbitmq/debug_consumer.go:213 slog.Error on broker drop with NotifyClose reason (closeReason :319-328, ch.NotifyClose :192, Stop race guarded by isStopped :212); services/demo-ui/bff/cmd/server/main.go:186,270-276 run() selects on eventLost/debugLost and logs at error then exits (brokerLoss :303); DebugSubscriber.Lost() debug_subscriber.go:59. Ran go test -run 'TestDebugConsumer|TestCloseReason' in services/demo-ui/bff: ok. 2) coverage-100-pkg-followups: pkg/rabbitmq/rpc.go:253-254 single select on connClose/chClose, oldConn closed after unlocking at :273-276; test pkg/rabbitmq/rpc_coverage_integration_test.go:337-340 asserts the superseded conn survives then IsClosed; PendingCount in export_test.go:62-63 used with require.Eventually at rpc_integration_test.go:516,579; remaining time.Sleep calls are absence checks (rpc_coverage_integration_test.go:357 and consumer_retry_integration_test.go), as recorded. 3) ui-015-followups-followups: docs/analysis/UI_ANALYSIS.md:134,162,174,195 each carry a 'removed in ui-015' annotation; docs/plans/07_anonymous_access.md:38,158 annotated (the 150-152 mentions now sit at :158-160). 4) ui-component-app-shell-followups x5: services/demo-ui/ui/src/components/layout/breakpoint.test.ts:15 strips /* */ comments and uses the /gi flag; fixture tests at :36-43 (case-insensitive and brace-in-comment). 5) ui-component-status-badge-followups-followups: services/demo-ui/ui/src/components/StatusBadge/tones.ts:66-72 normaliseStatus (lowercase, strip whitespace/underscore/hyphen), no spaced variant keys, inflight/inventoryreserved :35-36, paymentauthorized info :39, paymentfailed danger :40, unqualified warning :55; tests StatusBadge.test.tsx:59-61,66-67,86; .table-count (list/DataTable.css:99) uses var(--text-muted), a token covered by index.contrast.test.ts:156, so it is in the contrast scope without a literal #64748b. Result: all claims hold, 0 gaps, no follow-up task opened. Not run: yarn/vitest suites (node_modules not installed in the worktree; the UI claims were checked by reading source and tests).",
+      "rationale": "Concrete file:line evidence replaces the weak 'spot-checked' verdicts; no claim failed, so no follow-up task was opened and no closed task was touched. Rejected running the full UI suite: the claims are static source facts and the tests were read instead."
+    }
+  ],
+  "git": {
+    "branch": "task/revalidate-done-tasks-2026-12-24-followups",
+    "pr_number": 650,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/650",
+    "pushed_at": "2026-12-24T15:45:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:43:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/650",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only diff. Spot-checked every cited file:line on main (debug_consumer, main.go, rpc.go and its tests, UI_ANALYSIS/07_anonymous_access annotations, breakpoint.test.ts, tones.ts, StatusBadge tests, DataTable.css, contrast test): all support the claims. Re-ran bff TestDebugConsumer/TestCloseReason (ok) and, after yarn install, vitest on breakpoint, StatusBadge and index.contrast tests (174 passed), so the read-only UI verification is confirmed. The PR #620 findings-batch files are not in the repo, git history or its PR comments, so the full weak-evidence list is unrecoverable; the five named tasks are the only ones identifiable. No tasks provably missed. Validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:44:16Z",
+    "verdict": "merge",
+    "notes": "Spot-checked cited file:line refs (debug_consumer.go:213, debug_subscriber.go:59, rpc.go:253-254, breakpoint.test.ts:15, tones.ts:35-40/66-72, DataTable.css .table-count var(--text-muted), UI_ANALYSIS.md ui-015 annotations): all match. Re-ran bff go test TestDebugConsumer|TestCloseReason: ok. Decision states honestly that the findings-batch files are absent and only the five checklist tasks were checked, and that UI suites were not run (read only). Board validator: no violations. Branch contains origin/main 07c21089; diff is task JSON only."
+  }
+}
