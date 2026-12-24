@@ -70,7 +70,7 @@ func (p *PricingCalculator) CalculatePrice(
 	return &domain.Price{
 		Amount:      finalPrice,
 		Currency:    offering.Currency,
-		TaxIncluded: false, // TODO: Add tax calculation
+		TaxIncluded: false, // tax is added by services/pricing (gap-023-tax-calculation); this copy goes with gap-023-tier-discounts-to-pricing
 	}, nil
 }
 

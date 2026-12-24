@@ -60,7 +60,12 @@ env:
   postgres:
     secretName: ""
     secretKey: PRICING_DB_URL
-  extra: []
+  # Extra container env (list of EnvVar).
+  # PRICING_VAT_RATE: the one VAT rate added to every priced cart, a fraction from 0 to 1 (0.24 is
+  # 24 %, 0 or unset is no tax). The demo default is 0.24; set your own rate per environment.
+  extra:
+    - name: PRICING_VAT_RATE
+      value: "0.24"
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
 # maxOpenConns connections from this service, so keep the product below max_connections. The

@@ -336,6 +336,8 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_pricing_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - RABBITMQ_AUTO_DECLARE=true
+      # VAT added to every priced cart, a fraction (0.24 is 24%, 0 is no tax); demo value.
+      - PRICING_VAT_RATE=0.24
     depends_on:
       postgres:
         condition: service_healthy

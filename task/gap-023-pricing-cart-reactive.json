@@ -19,6 +19,10 @@
       "done": false
     },
     {
+      "step": "Tax semantics (from gap-023-tax-calculation): Pricing's totalPrice.amount is now GROSS (net + VAT) with netAmount, taxAmount and taxRate beside it. Decide and record how the cart stores them (migration: net, tax, rate columns next to TotalPriceAmount, which stays the gross the customer pays), and expose net, tax and gross on the cart API and in demo-ui so the cart view and the payment amount agree; a test pins that pocv's payment amount (cart snapshot totalPriceAmount, saga_lifecycle.go) equals the gross",
+      "done": false
+    },
+    {
       "step": "The cart stops taking prices from the qualification session and from product_prices (manage_items.go, sync_catalog.go, the catalog consumer and q.cart.catalog.sync, product_prices table via a migration); nothing left unused",
       "done": false
     },
