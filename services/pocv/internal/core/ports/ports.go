@@ -45,6 +45,8 @@ type CartClient interface {
 
 type SagaUseCase interface {
 	StartSaga(ctx context.Context, cartID, sagaID string) error
+	// StartSagaFromQuote starts the saga of an accepted quote, idempotent on the quote id.
+	StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) error
 	HandleInventoryReserved(ctx context.Context, sagaID string) error
 	HandleInventoryFailed(ctx context.Context, sagaID string) error
 	HandlePaymentAuthorized(ctx context.Context, sagaID string) error

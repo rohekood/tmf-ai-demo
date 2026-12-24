@@ -19,6 +19,14 @@ type mockSagaUseCase struct {
 	handleInventoryReleased func(ctx context.Context, sagaID string) error
 	handleOrderCreated      func(ctx context.Context, sagaID, orderID string) error
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
+	startSagaFromQuote      func(ctx context.Context, q domain.AcceptedQuote) error
+}
+
+func (m *mockSagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) error {
+	if m.startSagaFromQuote != nil {
+		return m.startSagaFromQuote(ctx, q)
+	}
+	return nil
 }
 
 func (m *mockSagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
@@ -412,6 +420,46 @@ func TestSagaHandlersClassifyDatabaseErrors(t *testing.T) {
 				if err == nil || rabbitmq.IsPermanent(err) != tc.permanent {
 					t.Errorf("%s: %s error %v: permanent = %v, want %v", hname, tc.state, err, rabbitmq.IsPermanent(err), tc.permanent)
 				}
+			}
+		})
+	}
+}
+
+func TestHandleQuoteAccepted(t *testing.T) {
+	const quoteID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a33"
+	ok := `{"quoteId":"` + quoteID + `","cartId":"c1","cartVersion":2,"customerId":"u1","items":[{"id":"i1","offeringId":"o1","quantity":1,"unitAmount":10,"currency":"EUR"}],"totals":{"net":10,"tax":2,"gross":12,"taxRate":0.2,"currency":"EUR"}}`
+	tests := []struct {
+		name    string
+		payload string
+		mockErr error
+		wantErr bool
+		started bool
+	}{
+		{"Success", ok, nil, false, true},
+		{"UnmarshalError", `invalid`, nil, true, false},
+		{"MalformedQuoteId", `{"quoteId":"nope","cartId":"c1","items":[{"id":"i"}]}`, nil, true, false},
+		{"MissingCartId", `{"quoteId":"` + quoteID + `","items":[{"id":"i"}]}`, nil, true, false},
+		{"MissingItems", `{"quoteId":"` + quoteID + `","cartId":"c1","items":[]}`, nil, true, false},
+		{"MalformedNegativeTotal", `{"quoteId":"` + quoteID + `","cartId":"c1","items":[{"id":"i"}],"totals":{"gross":-1}}`, nil, true, false},
+		{"UseCaseError", ok, errors.New("db"), true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got *domain.AcceptedQuote
+			uc := &mockSagaUseCase{startSagaFromQuote: func(_ context.Context, q domain.AcceptedQuote) error {
+				got = &q
+				return tt.mockErr
+			}}
+			err := NewRabbitMQHandler(uc, &mockPublisher{}).HandleQuoteAccepted(context.Background(), []byte(tt.payload))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			assertRetryClass(t, tt.name, err)
+			if (got != nil) != tt.started {
+				t.Errorf("use case called = %v, want %v", got != nil, tt.started)
+			}
+			if tt.name == "Success" && (got.QuoteID != quoteID || got.CartID != "c1" || got.CartVersion != 2 || got.Totals.Gross != 12 || len(got.Items) != 1) {
+				t.Errorf("quote = %+v", got)
 			}
 		})
 	}

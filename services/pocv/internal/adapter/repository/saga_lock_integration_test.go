@@ -410,3 +410,38 @@ func TestTimeoutMonitor_TwoReplicas_CompensatingResendOncePerTick(t *testing.T) 
 		}
 	}
 }
+
+// TestStartSagaFromQuote_RedeliveredEventStartsOneSaga: evt.quote.accepted is at-least-once, so
+// the same event arrives again, also after the saga it started has finished; exactly one saga
+// (under the quote id) and one reserve command exist, and the live cart is never fetched.
+func TestStartSagaFromQuote_RedeliveredEventStartsOneSaga(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo := NewSagaRepository(db)
+	uc := usecase.NewSagaUseCase(repo, NewTransactionManager(db), failingCartClient{t})
+	ctx := context.Background()
+	q := domain.AcceptedQuote{
+		QuoteID: uuid.New().String(), CartID: uuid.New().String(), CartVersion: 1,
+		Items:  []domain.QuoteItem{{ID: "i1", OfferingID: "o1", Quantity: 1, UnitAmount: 10, Currency: "EUR"}},
+		Totals: domain.QuoteTotals{Net: 10, Tax: 2, Gross: 12, TaxRate: 0.2, Currency: "EUR"},
+	}
+	if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+		t.Fatalf("first delivery: %v", err)
+	}
+	if err := db.Model(&SagaTable{}).Where("id = ?", q.QuoteID).Update("status", "COMPLETED").Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+			t.Fatalf("redelivery %d: %v", i, err)
+		}
+	}
+	var sagas, reserves int64
+	db.Model(&SagaTable{}).Where("cart_id = ?", q.CartID).Count(&sagas)
+	db.Model(&OutboxTable{}).Where("topic = ? AND payload->>'sagaId' = ?", "cmd.inventory.resource.reserve", q.QuoteID).Count(&reserves)
+	if sagas != 1 || reserves != 1 {
+		t.Errorf("sagas = %d, reserve commands = %d, want 1 and 1", sagas, reserves)
+	}
+}

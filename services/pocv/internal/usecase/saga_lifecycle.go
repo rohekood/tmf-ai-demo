@@ -31,6 +31,30 @@ func NewSagaUseCase(repo ports.SagaRepository, tm ports.TransactionManager, cart
 }
 
 func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
+	return u.start(ctx, cartID, sagaID, func(ctx context.Context) (map[string]any, error) {
+		cart, err := u.cartClient.GetCart(ctx, cartID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch cart: %w", err)
+		}
+		return cart, nil
+	})
+}
+
+// StartSagaFromQuote starts the checkout saga for an accepted quote: the same saga as a cart
+// checkout (inventory, payment, order creation), working from the quote's snapshot instead of the
+// live cart, so the customer pays what was quoted. The quote id is the saga id, which makes the
+// handover idempotent (evt.quote.accepted is at-least-once): a redelivery finds the saga by id,
+// whatever state it is in. If the cart already has a running saga the quote id is recorded as an
+// alias of it, as for a repeated cart checkout.
+func (u *sagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) error {
+	return u.start(ctx, q.CartID, q.QuoteID, func(context.Context) (map[string]any, error) {
+		return q.CartSnapshot(), nil
+	})
+}
+
+// start creates the saga of cartID under sagaID (generated when empty) from the cart that load
+// returns, unless sagaID already names a saga or the cart has a running one.
+func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID string, load func(context.Context) (map[string]any, error)) error {
 	if sagaID != "" {
 		// Redelivery of a command whose saga was already created, under its own
 		// id or as an alias (the saga may have become terminal since).
@@ -47,9 +71,9 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 		return u.aliasToExisting(ctx, existing, sagaID)
 	}
 
-	cart, err := u.cartClient.GetCart(ctx, cartID)
+	cart, err := load(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to fetch cart: %w", err)
+		return err
 	}
 
 	cartJSON, _ := json.Marshal(cart)

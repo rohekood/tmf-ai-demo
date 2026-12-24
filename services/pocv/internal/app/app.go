@@ -38,6 +38,11 @@ const (
 	SagaExchange   = "ex.domain.order"
 	SagaQueue      = "q.pocv.saga"
 	SagaBindingKey = "#"
+
+	// The quote handover consumer: evt.quote.accepted from the quote service starts a saga.
+	QuoteExchange   = "ex.domain.sales"
+	QuoteQueue      = "q.pocv.quote.accepted"
+	QuoteBindingKey = rabbitmq.EvtQuoteAccepted
 )
 
 // Constructors of the RabbitMQ components that can fail after the publisher is
@@ -223,6 +228,18 @@ func Run(ctx context.Context, cfg Config) error {
 		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to bind rpc handlers: %w", err)
+		}
+
+		quoteConsumer, err := newConsumer(conn, QuoteExchange, QuoteQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create quote consumer: %w", err)
+		}
+		consumers = append(consumers, quoteConsumer)
+
+		if err := quoteConsumer.Subscribe(QuoteBindingKey, h.HandleQuoteAccepted); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe to quotes: %w", err)
 		}
 		return stop, nil
 	}

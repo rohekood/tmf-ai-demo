@@ -88,3 +88,36 @@ func TestDefinitionsBindMockBillingToItsCommands(t *testing.T) {
 		t.Errorf("q.mock.billing is bound to %v on ex.domain.order, want %v", got, want)
 	}
 }
+
+// TestDefinitionsBindQuoteAcceptedToPOCV pins that evt.quote.accepted (published by services/quote
+// to ex.domain.sales) reaches the POCV queue that starts an order from the quote, with its
+// dead-letter queue: an unbound event is dropped by the broker (the publish is non-mandatory), so
+// an accepted quote would silently never become an order.
+func TestDefinitionsBindQuoteAcceptedToPOCV(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defs struct {
+		Bindings []struct {
+			Source, Destination string
+			DestinationType     string `json:"destination_type"`
+			Key                 string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	if err := json.Unmarshal(raw, &defs); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, b := range defs.Bindings {
+		if b.DestinationType == "queue" && (b.Destination == "q.pocv.quote.accepted" || b.Destination == "q.pocv.quote.accepted.dlq") {
+			got[b.Destination] = append(got[b.Destination], b.Source+" "+b.Key)
+		}
+	}
+	if want := []string{"ex.domain.sales " + EvtQuoteAccepted}; !slices.Equal(got["q.pocv.quote.accepted"], want) {
+		t.Errorf("q.pocv.quote.accepted bindings = %v, want %v", got["q.pocv.quote.accepted"], want)
+	}
+	if want := []string{"q.pocv.quote.accepted.dlx "}; !slices.Equal(got["q.pocv.quote.accepted.dlq"], want) {
+		t.Errorf("q.pocv.quote.accepted.dlq bindings = %v, want %v", got["q.pocv.quote.accepted.dlq"], want)
+	}
+}

@@ -1448,3 +1448,115 @@ func TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard(t *testing.T) {
 		t.Errorf("records = %v, want one Warn from the handler guard", recs)
 	}
 }
+
+func quoteFixture() domain.AcceptedQuote {
+	return domain.AcceptedQuote{
+		QuoteID: "quote-1", CartID: "cart-1", CartVersion: 2, CustomerID: "u1",
+		Items:  []domain.QuoteItem{{ID: "i1", OfferingID: "o1", Quantity: 2, UnitAmount: 10, Currency: "EUR"}},
+		Totals: domain.QuoteTotals{Net: 20, Tax: 4, Gross: 24, TaxRate: 0.2, Currency: "EUR"},
+	}
+}
+
+func TestStartSagaFromQuote(t *testing.T) {
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "user-7")
+	failCart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
+		t.Error("the live cart must not be fetched for a quote")
+		return nil, nil
+	}}
+
+	t.Run("starts the saga under the quote id from the quote's snapshot", func(t *testing.T) {
+		var saga *domain.SagaInstance
+		var evts []domain.OutboxEvent
+		repo := &mockSagaRepository{create: func(_ context.Context, s *domain.SagaInstance, e []domain.OutboxEvent) error {
+			saga, evts = s, e
+			return nil
+		}}
+		if err := NewSagaUseCase(repo, repo, failCart).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		if saga.ID != "quote-1" || saga.CartID != "cart-1" || saga.UserID != "user-7" || saga.CurrentStep != domain.StepInventory {
+			t.Errorf("saga = %+v", saga)
+		}
+		var cart map[string]any
+		_ = json.Unmarshal(saga.Payload, &cart)
+		if cart["totalPriceAmount"] != 24.0 || cart["quoteId"] != "quote-1" {
+			t.Errorf("payload = %s", saga.Payload)
+		}
+		reserve := eventFor(t, evts, rabbitmq.CmdInventoryResourceReserve)
+		var cmd map[string]any
+		_ = json.Unmarshal(reserve.Payload, &cmd)
+		if cmd["sagaId"] != "quote-1" || len(cmd["items"].([]any)) != 1 {
+			t.Errorf("reserve command = %s", reserve.Payload)
+		}
+		requireContract(t, "inventory.json", reserve, "payload")
+	})
+
+	t.Run("a redelivery of the event starts nothing, whatever the saga's state", func(t *testing.T) {
+		for _, status := range []domain.SagaStatus{domain.SagaStatusInProgress, domain.SagaStatusCompleted, domain.SagaStatusFailed} {
+			repo := &mockSagaRepository{
+				get: func(context.Context, string) (*domain.SagaInstance, error) {
+					return &domain.SagaInstance{ID: "quote-1", Status: status}, nil
+				},
+				create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+					t.Error("must not create a second saga")
+					return nil
+				},
+			}
+			if err := NewSagaUseCase(repo, repo, failCart).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+				t.Errorf("status %s: %v", status, err)
+			}
+		}
+	})
+
+	t.Run("a cart that already has a running saga: the quote id becomes its alias", func(t *testing.T) {
+		var aliasID, aliasTo string
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) {
+				return &domain.SagaInstance{ID: "cart-saga", Status: domain.SagaStatusInProgress}, nil
+			},
+			createAlias: func(_ context.Context, a, s string) error { aliasID, aliasTo = a, s; return nil },
+		}
+		if err := NewSagaUseCase(repo, repo, failCart).StartSagaFromQuote(ctx, quoteFixture()); err != nil {
+			t.Fatal(err)
+		}
+		if aliasID != "quote-1" || aliasTo != "cart-saga" {
+			t.Errorf("alias = %q -> %q", aliasID, aliasTo)
+		}
+	})
+
+	t.Run("a failing lookup or create is returned so the event is redelivered", func(t *testing.T) {
+		repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) { return nil, errors.New("db") }}
+		if err := NewSagaUseCase(repo, repo, failCart).StartSagaFromQuote(ctx, quoteFixture()); err == nil {
+			t.Error("lookup error swallowed")
+		}
+		repo = &mockSagaRepository{create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db") }}
+		if err := NewSagaUseCase(repo, repo, failCart).StartSagaFromQuote(ctx, quoteFixture()); err == nil {
+			t.Error("create error swallowed")
+		}
+	})
+
+	t.Run("the payment step charges the quoted gross total", func(t *testing.T) {
+		var saga *domain.SagaInstance
+		repo := &mockSagaRepository{create: func(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error {
+			saga = s
+			return nil
+		}}
+		_ = NewSagaUseCase(repo, repo, failCart).StartSagaFromQuote(ctx, quoteFixture())
+		var evts []domain.OutboxEvent
+		repo.get = func(context.Context, string) (*domain.SagaInstance, error) { return saga, nil }
+		repo.update = func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error { evts = e; return nil }
+		if err := NewSagaUseCase(repo, repo, failCart).HandleInventoryReserved(ctx, "quote-1"); err != nil {
+			t.Fatal(err)
+		}
+		var pay struct {
+			Amount struct {
+				Value    float64 `json:"value"`
+				Currency string  `json:"currency"`
+			} `json:"amount"`
+		}
+		_ = json.Unmarshal(eventFor(t, evts, rabbitmq.CmdPaymentTransactionAuthorize).Payload, &pay)
+		if pay.Amount.Value != 24 || pay.Amount.Currency != "EUR" {
+			t.Errorf("amount = %+v, want 24 EUR", pay.Amount)
+		}
+	})
+}

@@ -22,7 +22,7 @@
     }
   },
   "evt.quote.accepted": {
-    "description": "Published by services/quote to ex.domain.sales when a quote becomes accepted. It is written to the outbox_events table in the transaction that accepts the quote (transactional outbox, relayed at-least-once, so a consumer must be idempotent on quoteId) and only by the request that performed the transition: a repeated or concurrent accept publishes nothing more. No consumer exists yet and no queue is bound, so the broker drops it (non-mandatory publish); Order Management / POCV starting an order from an accepted quote is a separate task.",
+    "description": "Published by services/quote to ex.domain.sales when a quote becomes accepted. It is written to the outbox_events table in the transaction that accepts the quote (transactional outbox, relayed at-least-once, so a consumer must be idempotent on quoteId) and only by the request that performed the transition: a repeated or concurrent accept publishes nothing more. Consumed by services/pocv from q.pocv.quote.accepted (bound to ex.domain.sales with this routing key; dead-letter queue q.pocv.quote.accepted.dlq), which starts the checkout saga from this snapshot under sagaId = quoteId (so a redelivery, or an event for a quote whose saga already finished, starts nothing) and charges totals.gross. A payload that is not JSON, has a quoteId that is no UUID, no cartId, no items or a negative gross is dead-lettered; a database failure is retried. If the cart already has a running saga the quote id is recorded as an alias of it and no second saga starts.",
     "payload": {
       "quoteId": "uuid",
       "cartId": "string",

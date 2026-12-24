@@ -79,7 +79,6 @@ Errors are `{code, reason}`. The API has no authentication and no gateway route 
 ## 5. Not covered (follow-ups)
 * Helm chart and gitops deployment (`gap-025-quote-chart`), including the `q.quote.cart.updated`
   queue and its binding in the gitops RabbitMQ topology and `QUOTE_CART_REPLICA_TTL` in compose.
-* A consumer of `evt.quote.accepted` and checkout-from-quote (s.6).
 * Authentication of the API (task `gap-025-quote-api-authentication`): no shared backend JWT
   validation exists to reuse (`pkg/` has none; customer-management and party-management only check
   that an Authorization header is present, on RabbitMQ), and the scope names and the validation come
@@ -103,11 +102,12 @@ worker (the pattern of `services/order-management`: `FOR UPDATE SKIP LOCKED` bat
 (contract in `docs/interfaces/quote.json`; consumers must be idempotent on `quoteId`). The payload
 is the snapshot an order is started from: quote id, cart id and version, customer, `acceptedAt`,
 `validUntil`, items and totals.
-* **Decision: no consumer and no checkout-from-quote here.** Starting an order from a quote is a
-  separate piece of work (Order Management / POCV take their input from the cart through the
-  checkout saga today, and the BFF/UI have no quote screen), tracked as its own task. Until a queue
-  is bound the broker drops the event (a non-mandatory publish to a topic exchange). That loses
-  nothing a consumer needs, because it can read the accepted quotes through `GET /quote`.
+* **Decision: the quote service has no consumer and no checkout-from-quote; POCV starts the order.**
+  `services/pocv` consumes the event from `q.pocv.quote.accepted` (bound to `ex.domain.sales` with
+  `evt.quote.accepted`, dead-letter queue `q.pocv.quote.accepted.dlq`) and runs the same checkout
+  saga as a cart checkout, from the quote's snapshot (`services/pocv/docs/ARCHITECTURE.md`
+  s.2.2). Before the consumer existed the broker dropped the event (a non-mandatory publish to a
+  topic exchange).
 * Rejected: publishing to `ex.domain.order` (it is Order Management's command exchange, and the
   quote is a sales-domain artefact); publishing synchronously after the commit (an event lost on a
   crash between commit and publish); outbox headers (REST requests carry no identity into the
