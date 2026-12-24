@@ -72,5 +72,11 @@
       "rationale": "The wiring is small because the service has no database, so one PR stays reviewable. spec-review gap noted: docs/ANALYSIS_BROADBAND.md s.6.1 wants orderId/cartId in log lines; the service only receives customerId, so the pre-check task should pass correlation context."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-check",
+    "pr_number": 613,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/613",
+    "pushed_at": "2026-12-24T03:11:41Z"
+  }
 }
