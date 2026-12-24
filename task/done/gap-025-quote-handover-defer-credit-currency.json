@@ -44,5 +44,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Envelope code unsupported_currency matches credit-check rpc_handler. Typed ErrCreditCurrencyUnsupported maps to the permanent CREDIT_CURRENCY_UNSUPPORTED rejection (FAILED saga, no retry), logged by the existing 'Quote handover rejected' warning with reason. Mutation checks (rpc mapping disabled; use-case mapping disabled) each fail a test. pocv 100% coverage, gofmt/vet/lint clean. Cart checkout in pocv has no credit step (only the quote handler uses the credit client). Currency is trimmed only; Credit Check upper-cases, so case is consistent. No visible surface; no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:37:23Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv go test -count=1 -cover ./... (100% every package), gofmt/vet/golangci-lint clean, board validator clean. Read full diff: Credit Check envelope code unsupported_currency -> typed ErrCreditCurrencyUnsupported -> permanent CREDIT_CURRENCY_UNSUPPORTED refusal (FAILED saga, no retry); docs match. Compose smoke (rabbitmq, postgres, credit-check with GBP limits, pocv, order-management, quote; evt.quote.accepted published directly): GBP quote scored approved by Credit Check and saga started (IN_PROGRESS at INVENTORY; no inventory/payment services in the subset, so no order created); USD quote -> FAILED/INIT with CREDIT_CURRENCY_UNSUPPORTED, one rejection warning, no retry loop. Branch merges cleanly with origin/main."
   }
 }
