@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-late-success-compensation review",
   "description": "Non-blocking findings from the review of PR #489 (gap-005-late-success-compensation, https://github.com/rohekood/tmf-ai-demo/pull/489).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -11,6 +11,15 @@
     {
       "step": "Compensation commands queued before Order Management's queue exists are lost (no queue holds them; pocv's own '#' queue discards them). gap-005-order-management-cancel-handler must decide how: e.g. declare the queue early in definitions.json so cancels accumulate, or reconcile orders for TIMED_OUT sagas; record the decision there",
       "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:33:36Z",
+      "recorded_by": "task-worker",
+      "decision": "The single checklist item is genuinely satisfied on main by gap-005-order-management-cancel-handler (PR #637); no code change here. Chosen approach: cancels accumulate on the broker-provisioned q.order.management; reconciling TIMED_OUT sagas was rejected. Caveat: this holds for docker compose only; in the cluster it holds once the tmf-gitops RabbitMQ topology carries q.order.management and its cmd.order.management.cancel binding, tracked on gap-002-order-management-chart.",
+      "rationale": "Evidence verified on main: (1) task/done/gap-005-order-management-cancel-handler.json decisions record the choice and rejection of reconciliation; (2) scripts/rabbitmq/definitions.json declares q.order.management (with DLX) and binds ex.domain.order -> q.order.management for cmd.order.management.cancel; (3) tests/e2e Test8_LateSuccessAfterTimeout_IsCompensated keeps the service down until the saga TIMED_OUT, then checks the late order is cancelled; (4) docs/design/04_order_capture_saga.md s.4.4 Delivery documents it, qualified by PR #642 as true for docker compose and, in the cluster, dependent on the gitops topology (gap-002-order-management-chart). Rejected: re-implementing or reopening the item, since the cluster gap is already tracked elsewhere."
     }
   ]
 }
