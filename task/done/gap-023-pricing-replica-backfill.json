@@ -1,7 +1,7 @@
 {
   "title": "Backfill Pricing's replicas and re-price carts left in Pricing",
   "description": "Pricing only answers when its customer-tier and price_lookup replicas hold the customer and offerings of the cart. Customers and offerings that existed before Pricing was deployed are not there, so such carts stay in status Pricing.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pricing, services/customer-management, services/product-catalog-management",
   "skill": "service-architecture-review",
@@ -36,11 +36,17 @@
       "rationale": "Pricing is pure EDA, so the only way to re-price on arrival is to keep the unpriceable cart. Rejected: a bulk republish endpoint/command in customer-management and the catalog (two more services and a new contract for a one-off), and an RPC from Pricing (violates EDA). Rejected: remembering carts with no customer or nothing to price (only a new cart version can fix those). Abandoned-cart pruning not built; documented as a known limit."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-pricing-replica-backfill",
     "pr_number": 630,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/630",
     "pushed_at": "2026-12-24T13:37:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T13:38:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/630",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pricing tests 100% coverage, gofmt/vet/golangci-lint clean. Checklist item 1 explicitly allows 'a documented one-off', so the republish decision satisfies it literally; the implemented part (pending_carts) matches item 2. Version ordering (upsert only if newer, delete only if stored <= priced), stale answers guarded by forVersion, and retry (reprice failure fails the replica message, idempotent) reviewed and correct. Architecture review: layering/ports respected, no new deps, new table audited. No smoke run: no contract or visible surface change. Follow-ups tracked in gap-023-pricing-replica-backfill-followups."
   }
 }
