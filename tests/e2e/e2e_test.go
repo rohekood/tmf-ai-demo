@@ -103,7 +103,9 @@ func (s *E2ESuite) SetupSuite() {
 	s.startService("mock-gis", "", "Mock GIS Started")
 	s.startService("mock-billing", "", "Mock Billing Started")
 	s.startService("qualification", "qualification", "Qualification Service Ready")
-	s.startService("pricing", "pricing", "Pricing Service Started")
+	// The VAT rate Pricing adds on top of the net total (the compose stack's value): Test20 reads
+	// the tax of a priced cart.
+	s.startService("pricing", "pricing", "Pricing Service Started", "PRICING_VAT_RATE=0.24")
 	s.startService("shopping-cart", "cart", "Shopping Cart Service Started")
 	// Wait for "Starting" instead of "Started" to avoid buffering issues/hangs blocking the test
 	// The monitor ticks every second so a test can time a saga out without waiting for the 5m
@@ -1677,6 +1679,80 @@ func (s *E2ESuite) awaitPriceRowActive(offeringID string, want bool) {
 	}, 30*time.Second, 100*time.Millisecond, "price_lookup row of %s never became active=%v", offeringID, want)
 }
 
+// watchCartCommandDeadLetters binds a queue to the dead-letter exchange of q.cart.commands, where
+// the cart's rejected commands (cmd.cart.item.add, cmd.cart.price.update, ...) end up. The
+// returned function asserts that none of them concerns the cart: it is the per-cart equivalent of
+// "the DLQ depth did not grow" and is not fooled by other tests' dead letters.
+func (s *E2ESuite) watchCartCommandDeadLetters(ch *amqp.Channel) func(cartID string) {
+	dead := s.bindQueue(ch, "q.cart.commands.dlx", "")
+	var seen []amqp.Delivery
+	return func(cartID string) {
+		// Dead-lettering is immediate for a permanent error and follows the bounded retries
+		// otherwise: wait a moment for the stragglers.
+		settle := time.After(3 * time.Second)
+		for {
+			select {
+			case d := <-dead:
+				seen = append(seen, d)
+			case <-settle:
+				for _, d := range seen {
+					s.NotContains(string(d.Body), cartID, "the cart command %s of the cart was dead-lettered: %s", d.RoutingKey, string(d.Body))
+				}
+				return
+			}
+		}
+	}
+}
+
+// addCartItem sends cmd.cart.item.add for the customer, as the BFF does.
+func (s *E2ESuite) addCartItem(ch *amqp.Channel, cartID, customerID, offeringID string, quantity int) {
+	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add", fmt.Sprintf(
+		`{"cartId": %q, "customerId": %q, "offeringId": %q, "quantity": %d}`, cartID, customerID, offeringID, quantity))
+}
+
+// awaitCustomerTier waits until Pricing's tier replica holds the customer.
+func (s *E2ESuite) awaitCustomerTier(customerID string) {
+	conn := s.dbConn("pricing")
+	defer func() { _ = conn.Close(s.ctx) }()
+	s.Require().Eventually(func() bool {
+		var n int
+		err := conn.QueryRow(s.ctx, "SELECT count(*) FROM customer_tiers WHERE id = $1", customerID).Scan(&n)
+		return err == nil && n == 1
+	}, 30*time.Second, 100*time.Millisecond, "Pricing never stored the tier of customer %s", customerID)
+}
+
+// nextForCart returns the next delivery of msgs that concerns the cart, skipping the other tests'.
+func (s *E2ESuite) nextForCart(msgs <-chan amqp.Delivery, cartID, what string) amqp.Delivery {
+	deadline := time.After(60 * time.Second)
+	for {
+		select {
+		case d := <-msgs:
+			var m struct {
+				ID     string `json:"id"`
+				CartID string `json:"cartId"`
+			}
+			s.Require().NoError(json.Unmarshal(d.Body, &m))
+			if m.ID == cartID || m.CartID == cartID {
+				return d
+			}
+		case <-deadline:
+			s.FailNow("timeout waiting for " + what)
+		}
+	}
+}
+
+// restartCart replaces the suite's cart service by a new process with the extra environment. The
+// cart consumes shared durable queues, so a second instance would compete with the first for its
+// commands; the suite's other tests run on the inline cart, so the caller restores it with
+// restartCart("CART_PRICING_SOURCE=inline").
+func (s *E2ESuite) restartCart(extraEnv ...string) {
+	if cmd := s.processes["shopping-cart"]; cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+	s.startService("shopping-cart", "cart", "Shopping Cart Service Started", extraEnv...)
+}
+
 // Test18: an offering removed from the catalog, by evt.catalog.offering.deleted or by an update
 // that leaves it without a price, stops pricing carts: Pricing answers a cart holding it with no
 // cmd.cart.price.update, and a later priced update brings the price back.
@@ -1704,9 +1780,19 @@ func (s *E2ESuite) Test18_PricingReplicaRemoval_StopsPricingCarts() {
 		_, _ = pricing.Exec(s.ctx, "DELETE FROM customer_tiers WHERE id = $1", customerID)
 	}()
 
+	assertNoDeadLetters := s.watchCartCommandDeadLetters(ch)
+
+	// A real cart: Pricing's answers reach a cart that exists, so none is dead-lettered
+	// (ErrCartNotFound) and the cart's own add and its price update are applied.
 	s.publishCustomerTier(ch, customerID, "Standard")
 	s.publishOffering(ch, offeringID, &price, t0)
-	got := s.awaitPriceAnswer(ch, answers, cartID, customerID, offeringID, &version)
+	s.awaitPriceRowActive(offeringID, true)
+	s.awaitCustomerTier(customerID)
+	s.awaitCartPrice(offeringID)
+	s.addCartItem(ch, cartID, customerID, offeringID, 1)
+	var got priceUpdate
+	s.Require().NoError(json.Unmarshal(s.nextForCart(answers, cartID, "Pricing's answer to the real cart").Body, &got))
+	version = got.ForVersion // the cart's own version of the add; the probes below go on from it
 	s.Require().Len(got.ItemPrices, 1)
 	s.InDelta(100.0, got.ItemPrices[0].UnitPrice, 0.001, "control: a priced offering prices the cart")
 
@@ -1725,6 +1811,8 @@ func (s *E2ESuite) Test18_PricingReplicaRemoval_StopsPricingCarts() {
 	s.publishOffering(ch, offeringID, nil, t0.Add(3*time.Minute))
 	s.awaitPriceRowActive(offeringID, false)
 	s.assertNoPriceAnswer(ch, answers, cartID, customerID, offeringID, &version)
+
+	assertNoDeadLetters(cartID)
 }
 
 // Test19: the cents rule (the discounted unit price is rounded to cents) end to end in both
@@ -1781,14 +1869,118 @@ func (s *E2ESuite) Test19_FractionalPrice_VIPDiscountRoundsToCentsInBothServices
 	}
 	s.InDelta(15.99, qualAmount, 0.0001, "qualification rounds 19.99 at 20%% off to cents")
 
-	// Pricing.
+	// Pricing, on a real cart: the cart's own evt.cart.session.updated is what Pricing answers.
 	answers := s.pricingAnswers(ch)
+	assertNoDeadLetters := s.watchCartCommandDeadLetters(ch)
 	price := 19.99
+	// Leave no replica rows of this test in Pricing's database.
+	defer func() {
+		pricing := s.dbConn("pricing")
+		defer func() { _ = pricing.Close(s.ctx) }()
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM price_lookup WHERE id = $1", offeringID)
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM customer_tiers WHERE id = $1", customerID)
+	}()
 	s.publishCustomerTier(ch, customerID, "VIP")
 	s.publishOffering(ch, offeringID, &price, time.Now().UTC())
-	version := 0
-	got := s.awaitPriceAnswer(ch, answers, uuid.New().String(), customerID, offeringID, &version)
+	s.awaitPriceRowActive(offeringID, true)
+	s.awaitCustomerTier(customerID)
+	s.awaitCartPrice(offeringID)
+	cartID := uuid.New().String()
+	s.addCartItem(ch, cartID, customerID, offeringID, 1)
+	var got priceUpdate
+	s.Require().NoError(json.Unmarshal(s.nextForCart(answers, cartID, "Pricing's answer to the real cart").Body, &got))
 	s.Require().Len(got.ItemPrices, 1)
 	s.InDelta(15.99, got.ItemPrices[0].UnitPrice, 0.0001, "pricing rounds 19.99 at 20%% off to cents")
 	s.InDelta(qualAmount, got.ItemPrices[0].UnitPrice, 0.0001, "both services agree")
+
+	assertNoDeadLetters(cartID)
+}
+
+// Test20: the cart runs with CART_PRICING_SOURCE=pricing, the mode the cutover switches to. An item
+// is added unpriced (price 0, status Pricing, no total), Pricing prices the cart for that version
+// and the cart announces evt.cart.session.priced: Active, the item at the VIP price, and the
+// gross the customer pays equal to net + tax. The cart reads no price of its own: the offering is
+// announced to Pricing alone (the cart's product_prices would not hold it either way).
+func (s *E2ESuite) Test20_CartPricedByPricing_ItemAddedUnpricedThenPriced() {
+	s.restartCart("CART_PRICING_SOURCE=pricing")
+	defer s.restartCart("CART_PRICING_SOURCE=inline")
+
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	for _, ex := range []string{"ex.domain.commerce", "catalog_events", "tmf.events"} {
+		s.Require().NoError(ch.ExchangeDeclare(ex, "topic", true, false, false, false, nil))
+	}
+
+	customerID, offeringID, cartID := uuid.New().String(), uuid.New().String(), uuid.New().String()
+	price := 19.99
+	defer func() {
+		pricing := s.dbConn("pricing")
+		defer func() { _ = pricing.Close(s.ctx) }()
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM price_lookup WHERE id = $1", offeringID)
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM customer_tiers WHERE id = $1", customerID)
+	}()
+	s.publishCustomerTier(ch, customerID, "VIP")
+	s.publishOffering(ch, offeringID, &price, time.Now().UTC())
+	s.awaitPriceRowActive(offeringID, true)
+	s.awaitCustomerTier(customerID)
+
+	updated := s.bindQueue(ch, "ex.domain.commerce", "evt.cart.session.updated")
+	priced := s.bindQueue(ch, "ex.domain.commerce", "evt.cart.session.priced")
+	assertNoDeadLetters := s.watchCartCommandDeadLetters(ch)
+
+	s.addCartItem(ch, cartID, customerID, offeringID, 2)
+
+	type cartView struct {
+		ID         string `json:"id"`
+		CustomerID string `json:"customerId"`
+		Status     string `json:"status"`
+		Version    int    `json:"version"`
+		Items      []struct {
+			UnitAmount float64 `json:"unitAmount"`
+			Quantity   int     `json:"quantity"`
+		} `json:"items"`
+		TotalPriceAmount float64 `json:"totalPriceAmount"`
+		TotalNetAmount   float64 `json:"totalNetAmount"`
+		TotalTaxAmount   float64 `json:"totalTaxAmount"`
+		TaxRate          float64 `json:"taxRate"`
+	}
+
+	// Unpriced first: Pricing's answer is what prices it.
+	var added cartView
+	s.Require().NoError(json.Unmarshal(s.nextForCart(updated, cartID, "the cart after the add").Body, &added))
+	s.Equal(customerID, added.CustomerID, "the cart records the customer Pricing prices by")
+	s.Equal("Pricing", added.Status)
+	s.Require().Len(added.Items, 1)
+	s.Equal(0.0, added.Items[0].UnitAmount, "the item is added unpriced")
+	s.Equal(0.0, added.TotalPriceAmount)
+
+	// Then priced by Pricing, for that version.
+	var done cartView
+	s.Require().NoError(json.Unmarshal(s.nextForCart(priced, cartID, "evt.cart.session.priced").Body, &done))
+	s.Equal(added.Version, done.Version)
+	s.Equal("Active", done.Status)
+	s.Require().Len(done.Items, 1)
+	s.InDelta(15.99, done.Items[0].UnitAmount, 0.0001, "VIP price of 19.99 at 20%% off, rounded to cents")
+	s.InDelta(31.98, done.TotalNetAmount, 0.005, "net is 2 x 15.99")
+	s.Greater(done.TotalTaxAmount, 0.0, "Pricing adds tax")
+	s.Greater(done.TaxRate, 0.0)
+	s.InDelta(done.TotalNetAmount+done.TotalTaxAmount, done.TotalPriceAmount, 0.005, "gross (totalPriceAmount) = net + tax")
+
+	// The cart API serves the same priced cart.
+	rpc, err := rabbitmq.NewRPCClient(s.rabbitURL, rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	s.Require().NoError(err)
+	defer func() { _ = rpc.Close() }()
+	reply, err := rpc.RequestWithHeaders(s.ctx, "ex.domain.commerce", "query.cart.get", map[string]string{"cartId": cartID}, nil)
+	s.Require().NoError(err)
+	var got cartView
+	s.Require().NoError(json.Unmarshal(reply, &got), string(reply))
+	s.Equal("Active", got.Status)
+	s.InDelta(done.TotalPriceAmount, got.TotalPriceAmount, 0.0001)
+	s.InDelta(got.TotalNetAmount+got.TotalTaxAmount, got.TotalPriceAmount, 0.005)
+
+	assertNoDeadLetters(cartID)
 }

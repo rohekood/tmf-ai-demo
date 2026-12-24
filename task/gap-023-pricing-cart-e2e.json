@@ -1,7 +1,7 @@
 {
   "title": "e2e: Pricing on real carts, no dead-lettered price updates",
   "description": "Test18 and Test19 publish evt.cart.session.updated for carts that do not exist in the cart service, so each cmd.cart.price.update is dead-lettered (ErrCartNotFound).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "skill": "service-architecture-review",
@@ -11,11 +11,11 @@
   "checklist": [
     {
       "step": "Make Test18 and Test19 use real carts created with cmd.cart.item.add with the customer and assert no price.update reply is dead-lettered",
-      "done": false
+      "done": true
     },
     {
       "step": "Add an e2e that runs the cart with CART_PRICING_SOURCE=pricing: item added unpriced, priced by Pricing, evt.cart.session.priced, gross = net + tax",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -24,6 +24,13 @@
       "recorded_by": "task-worker",
       "decision": "Split out of gap-023-pricing-cart-reactive.",
       "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    },
+    {
+      "timestamp": "2026-12-24T09:49:04Z",
+      "recorded_by": "task-worker",
+      "decision": "The pricing-mode cart is the suite's single cart service restarted with CART_PRICING_SOURCE=pricing for Test20 (restartCart) and restored to inline afterwards; the suite stays inline. Pricing runs with PRICING_VAT_RATE=0.24 for the whole suite. The no-dead-letter assertion binds a queue to q.cart.commands.dlx and checks that no dead-lettered command mentions the test's cart.",
+      "rationale": "A second cart instance would compete with the first for the same durable queues (q.cart.commands), so half the commands would reach the wrong mode. Switching the whole suite would break tests that rely on inline pricing (Test1 and the saga tests read product_prices, no customer). A per-cart dead-letter watch is not fooled by other tests' dead letters, which a queue-depth delta of q.cart.commands.dlq would be. Tests run sequentially, so the restart is safe."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
