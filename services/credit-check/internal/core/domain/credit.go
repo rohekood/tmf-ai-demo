@@ -79,6 +79,9 @@ type Application struct {
 	DefaultsLast24Months int
 	// ArrearsAmount is the overdue balance the customer owes today, in Currency.
 	ArrearsAmount float64
+	// CartID and OrderID correlate the decision with the checkout it gates (docs/ANALYSIS_BROADBAND.md
+	// s.6.1). They are never scored: only logged, so an audit line is found by either id.
+	CartID, OrderID string
 }
 
 // Assessment is the answer to a credit check.

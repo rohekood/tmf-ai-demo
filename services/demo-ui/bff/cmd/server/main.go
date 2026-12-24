@@ -206,6 +206,8 @@ func run() error {
 
 	// 8. Register API Routes
 	handler := httpTransport.NewHandler(rpcClient, hub)
+	handler.EnableCreditPrecheck(cfg.CreditPrecheckEnabled)
+	slog.Info("checkout credit pre-check", "enabled", cfg.CreditPrecheckEnabled)
 	handler.RegisterRoutes(mux)
 
 	// 9. Construct Middleware Chain

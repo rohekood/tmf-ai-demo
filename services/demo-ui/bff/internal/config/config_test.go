@@ -203,3 +203,24 @@ func TestValidate_EventsQueueMode(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_CreditPrecheckEnabled(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "0": false, "true": true, "1": true, "bogus": false} {
+		t.Setenv("CREDIT_PRECHECK_ENABLED", value)
+		if cfg := Load(); cfg.CreditPrecheckEnabled != want {
+			t.Errorf("CREDIT_PRECHECK_ENABLED=%q: enabled = %v, want %v", value, cfg.CreditPrecheckEnabled, want)
+		}
+	}
+}
+
+func TestValidate_CreditPrecheckEnabled(t *testing.T) {
+	for value, wantErr := range map[string]bool{"": false, "true": false, "false": false, "yes please": true} {
+		t.Setenv("CREDIT_PRECHECK_ENABLED", value)
+		cfg := Load()
+		cfg.AuthIssuerMode = IssuerModeAuth0
+		err := cfg.validate(env(nil))
+		if (err != nil) != wantErr || (err != nil && !strings.Contains(err.Error(), "CREDIT_PRECHECK_ENABLED")) {
+			t.Errorf("value %q: err = %v, wantErr %v", value, err, wantErr)
+		}
+	}
+}

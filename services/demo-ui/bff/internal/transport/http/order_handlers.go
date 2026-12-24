@@ -40,12 +40,19 @@ const (
 // OrderHandler handles ordering workflow API endpoints
 type OrderHandler struct {
 	rpcClient RPCClient
+	now       func() time.Time // the clock the credit pre-check measures tenure against
+	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). Off, the
+	// checkout is what it was before the pre-check: no credit RPC and no customerId requirement.
+	precheckOn bool
 }
 
 // NewOrderHandler creates a new OrderHandler
 func NewOrderHandler(client RPCClient) *OrderHandler {
-	return &OrderHandler{rpcClient: client}
+	return &OrderHandler{rpcClient: client, now: time.Now}
 }
+
+// EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).
+func (h *OrderHandler) EnableCreditPrecheck(on bool) { h.precheckOn = on }
 
 // RegisterRoutes registers all ordering routes
 func (h *OrderHandler) RegisterRoutes(mux *http.ServeMux) {
@@ -333,6 +340,12 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	customerID, _ := payload["customerId"].(string)
+	if h.precheckOn && customerID == "" {
+		http.Error(w, "customerId is required", http.StatusBadRequest)
+		return
+	}
+
 	// Generate sagaId on the BFF side so it can be returned immediately and
 	// included in the command payload; POCV adopts it as the saga identifier.
 	sagaID := uuid.New().String()
@@ -340,6 +353,12 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), sagaRPCTimeout)
 	defer cancel()
+
+	// Credit pre-check: only an approved checkout reaches the saga. It has answered the request
+	// itself when it refuses.
+	if h.precheckOn && !h.creditPrecheck(ctx, w, getHeaders(r), customerID, cartID, sagaID) {
+		return
+	}
 
 	// Fire-and-forget: publish the command without waiting for a reply.
 	if err := h.rpcClient.PublishCommand(ctx, pocvExchange, cmdOrderCheckoutSubmit, payload); err != nil {

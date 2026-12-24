@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "Same tmf-gitops task, ordering: credit-check.enabled=true and its RabbitMQ topology must be live BEFORE the BFF is given CREDIT_PRECHECK_ENABLED=true (bff.env.creditPrecheckEnabled, default false in the chart; gap-025-credit-check-checkout-precheck): with it on, the checkout fails closed (504) without Credit Check. Flipping it on is the last item, after credit-check is deployed and healthy there",
+      "done": false
+    },
+    {
       "step": "Open a PR on the tmf-gitops board adding a task for the credit-check image (ghcr.io/rohekood/credit-check) and the RABBITMQ_URL key the chart reads from tmf-secrets",
       "done": false
     },
@@ -31,6 +35,18 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-pricing-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Rollout ordering added after the checkout pre-check shipped.",
+      "rationale": "The BFF checkout now refuses when Credit Check does not answer, so a cluster with credit-check.enabled=false cannot check out. The umbrella chart comment says the same."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Rollout ordering reworded: the BFF pre-check is now behind CREDIT_PRECHECK_ENABLED (default off), so a new BFF image no longer breaks checkout; the gitops change must enable credit-check first and set bff.env.creditPrecheckEnabled=true afterwards.",
+      "rationale": "Review of the pre-check PR found the auto-bumped BFF image would have failed every live checkout; the switch decouples the image rollout from the credit-check deployment."
     }
   ]
 }

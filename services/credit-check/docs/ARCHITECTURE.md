@@ -4,8 +4,7 @@
 Credit Check scores a customer with **deterministic rules** (no external bureau) and answers a
 command with `approved`, `declined` or `referred`. It is the Sales "Credit Check" component of the
 order-to-cash scope (`docs/ANALYSIS.md` s.2.6, `docs/ANALYSIS_BROADBAND.md` s.1.1 and s.5.1; owner
-answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slice**: the service exists
-and answers; nothing calls it yet (see section 5).
+answer D to Q1 on `gap-025-order-to-cash-scope`). The BFF checkout calls it before it submits an order (section 5).
 
 It is **stateless**: no database, no outbox, no replicas. Every answer is a pure function of the
 request, so a redelivered command is simply answered again and replicas need no coordination.
@@ -24,12 +23,16 @@ reply-to or correlation id is dead-lettered (it can never be answered).
 ## 2. Request (`cmd.credit.check.assess`)
 ```json
 {"customerId": "c-1", "monthlyAmount": 49.90, "currency": "EUR",
- "tenureMonths": 30, "defaultsLast24Months": 0, "arrearsAmount": 0}
+ "tenureMonths": 30, "defaultsLast24Months": 0, "arrearsAmount": 0,
+ "cartId": "cart-1", "orderId": "9f1c..."}
 ```
 The service has no customer data of its own: **the caller supplies the facts the rules score**
-(customer-management's credit profile is the natural source). `customerId` is required; the
+(section 5 says where the BFF reads them). `customerId` is required; the
 numbers must not be negative. `currency` is informational: the thresholds below assume one
-currency (EUR), so a multi-currency caller must convert first (`gap-025-credit-check-checkout-precheck`).
+currency (EUR), so a multi-currency caller must convert first (the BFF checkout refuses a cart in
+another currency rather than convert). `cartId` and `orderId` are optional and never scored: they
+correlate the decision log line with the checkout (`docs/ANALYSIS_BROADBAND.md` s.6.1); the BFF
+sends the saga id as `orderId`, the only identifier the order has before the saga runs.
 
 ## 3. Answer
 ```json
@@ -65,25 +68,61 @@ Score = 550 (base) + adjustments:
 * A new customer with a clean record scores 550 and is approved; one default of a long-standing
   customer is referred; two defaults are declined.
 
-## 5. How the result reaches checkout (decision, not implemented)
-**Recommended: a pre-check, not a saga step.** The checkout caller (the BFF's checkout endpoint,
-which already speaks RPC to customer-management and the cart) assembles the facts, asks Credit
+## 5. How the result reaches checkout (delivered by `gap-025-credit-check-checkout-precheck`)
+**A pre-check, not a saga step.** The BFF's checkout endpoint (`POST /api/orders/checkout`,
+`services/demo-ui/bff/internal/transport/http/credit_precheck.go`) reads the facts, asks Credit
 Check, and only publishes `cmd.order.checkout.submit` when the answer is `approved`:
-`declined` is rejected with the reasons, `referred` is rejected as "under review" (no manual
-review flow exists yet). Why not a saga step: the owner decision on Q1 keeps the saga at three
-steps (reserve resource, authorize payment, create order); a credit step would add a state, a
-timeout and a compensation for an outcome that is a business rule known before any resource is
-reserved, and `referred` has no saga meaning (a human review is asynchronous). The pre-check
-leaves the saga contract (`docs/design/04_order_capture_saga.md`) and `docs/interfaces/`
-untouched. The change itself is `gap-025-credit-check-checkout-precheck`.
+
+| Answer | Checkout response |
+|--------|-------------------|
+| `approved` | proceeds: 202 and the saga command is published |
+| `declined` | 422, `{"error": "Credit check declined (REASONS).", "decision", "reasons", "correlationId"}` |
+| `referred` | 422, `{"error": "Your order is under review and cannot be placed yet (REASONS).", ...}` (no referral workflow exists yet) |
+| no answer in 10 s | 504, nothing published (**fail closed**) |
+| error envelope, unreadable or unknown answer | 502, nothing published |
+| cart not in EUR | 422 before Credit Check is asked (no conversion; the thresholds are in EUR) |
+
+Fail closed because a missing answer must not let an unscored order reach the saga, and the
+customer can simply retry. The cost is that checkout needs Credit Check to be deployed and up.
+
+**Rollout switch: `CREDIT_PRECHECK_ENABLED` (BFF).** The pre-check is off by default in code and in
+the `bff` chart (`env.creditPrecheckEnabled: false`) because every main release auto-deploys the
+BFF image (Flux semver policy) while credit-check is not yet deployed in the cluster; fail closed
+would otherwise turn every live checkout into a 504. Off, the checkout is exactly as before: no
+cart, customer or credit RPC and `customerId` stays optional. On (`true` in `docker-compose.yml`,
+where credit-check runs) it behaves as described above. Enable it in the cluster only after the
+credit-check chart and its RabbitMQ topology are live (`raise-gitops-credit-check-deployment-items`).
+An unparsable value stops the BFF at startup.
+
+The facts: the monthly amount and currency are the cart's total (`query.cart.get`, an unpriced
+cart is 0 EUR); the tenure is the whole months since the customer's `validForStart` (its
+`createdAt` when unset); defaults and arrears are the customer characteristics
+`creditDefaultsLast24Months` and `creditArrearsAmount` of customer-management (`query.customer.get`).
+customer-management's credit profile only holds a risk score, so these two optional
+characteristics are the minimal source: **absent means no record (zero)**, an unreadable value
+refuses the checkout. Persisting real credit history is a later slice.
+
+**Demo flow.** A fresh demo customer (tenure 0, no characteristics) scores 550 and is approved, but
+a cart total above 250 EUR adds the high-commitment penalty (550 - 60 = 490) and is `referred` (422
+"under review"). The seeded catalog (`scripts/seed/seed-catalog.sh`) has one offering, Fiber Internet
+1000 at 49.90 EUR per month, so a typical demo cart (one to five units, up to 249.50 EUR) is approved;
+only six or more units trip the referral. This is therefore documented rather than changed: seeding a
+`validForStart` for demo customers would hide the rules from the demo.
+
+Why not a saga step: the owner decision on Q1 keeps the saga at three steps (reserve resource,
+authorize payment, create order); a credit step would add a state, a timeout and a compensation
+for an outcome that is a business rule known before any resource is reserved, and `referred` has
+no saga meaning (a human review is asynchronous). The pre-check leaves the saga contract
+(`docs/design/04_order_capture_saga.md`) and `docs/interfaces/` untouched.
 
 ## 6. Operations
 * Config: `RABBITMQ_URL`, `HTTP_PORT` (probe server, default 8080), `CREDIT_EXEMPT_CUSTOMER_IDS`
   (comma-separated). No database.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (broker connection).
-* Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer,
+* Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer, cart and order ids,
   decision, score, reasons, rule set); with no database, the log is the audit trail.
-* Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella. Cluster
+* Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella; the BFF
+  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default false). Cluster
   deployment items (the `ex.domain.sales` exchange and `q.credit.rpc` bindings) belong to tmf-gitops
   (`raise-gitops-credit-check-deployment-items`).
 * Known limits of this first slice: rules are fixed in code (a rule-set change is a release),

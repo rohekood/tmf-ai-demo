@@ -65,6 +65,8 @@ spec:
               value: {{ join "," .Values.env.wsAllowedOrigins | quote }}
             - name: EVENTS_QUEUE_MODE
               value: {{ .Values.env.eventsQueueMode | quote }}
+            - name: CREDIT_PRECHECK_ENABLED
+              value: {{ .Values.env.creditPrecheckEnabled | default false | quote }}
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}

@@ -27,7 +27,7 @@ func (u *AssessCredit) Assess(ctx context.Context, app domain.Application) (doma
 		return domain.Assessment{}, err
 	}
 	u.logger.InfoContext(ctx, "credit check assessed",
-		"customerId", out.CustomerID, "decision", out.Decision, "score", out.Score,
+		"customerId", out.CustomerID, "cartId", app.CartID, "orderId", app.OrderID, "decision", out.Decision, "score", out.Score,
 		"reasons", out.Reasons, "ruleSet", out.RuleSet)
 	return out, nil
 }

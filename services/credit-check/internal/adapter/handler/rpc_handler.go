@@ -45,6 +45,8 @@ type request struct {
 	TenureMonths         int     `json:"tenureMonths"`
 	DefaultsLast24Months int     `json:"defaultsLast24Months"`
 	ArrearsAmount        float64 `json:"arrearsAmount"`
+	CartID               string  `json:"cartId"`
+	OrderID              string  `json:"orderId"`
 }
 
 type response struct {
