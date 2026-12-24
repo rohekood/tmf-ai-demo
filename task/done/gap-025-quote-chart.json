@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Chart templates are byte-identical to service-catalog (modulo name). Env vars read by main.go (RABBITMQ_URL, DB_URL, HTTP_PORT, QUOTE_VALIDITY, QUOTE_CART_REPLICA_TTL, QUOTE_OUTBOX_RETENTION, DB_* pool) are all wired; RABBITMQ_PREFETCH has a safe library default. Secret key QUOTE_DB_URL follows the <SVC>_DB_URL convention. Probes /healthz and /readyz on HTTP_PORT match health.go. helm lint (chart and umbrella with quote.enabled=true) pass; helm dependency build leaves Chart.lock unchanged; umbrella default renders no quote resources. raise-gitops task matches definitions.json (queues, dlx/dlq, bindings, ex.domain.sales). No securityContext, as in all sibling charts. No code changed, so Go tests were not affected. No user-visible surface for smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:10:18Z",
+    "verdict": "merge",
+    "notes": "Re-diffed quote chart templates against service-catalog (identical modulo name; values differ only in image, comments, QUOTE_DB_URL key, three QUOTE_* env). All env read by services/quote/cmd/server/main.go set or defaulted. helm lint chart and umbrella (quote.enabled=true) pass; umbrella default renders no quote resources, enabled renders QUOTE_DB_URL secretKeyRef; Chart.lock stable after dependency build. docs/KUBERNETES.md rows consistent with values (25m/64Mi/256Mi, NetworkPolicy). Board validator clean (493 files). Branch up to date with origin/main. Generated charts/ dirs removed. No Go code changed."
   }
 }
