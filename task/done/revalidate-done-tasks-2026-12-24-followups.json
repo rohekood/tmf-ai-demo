@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from revalidate-done-tasks-2026-12-24 review",
   "description": "Follow-up to task revalidate-done-tasks-2026-12-24 (PR #620). Non-blocking finding from its review.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "task/",
   "depends_on": [
@@ -21,11 +21,17 @@
       "rationale": "Concrete file:line evidence replaces the weak 'spot-checked' verdicts; no claim failed, so no follow-up task was opened and no closed task was touched. Rejected running the full UI suite: the claims are static source facts and the tests were read instead."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/revalidate-done-tasks-2026-12-24-followups",
     "pr_number": 650,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/650",
     "pushed_at": "2026-12-24T15:45:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:43:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/650",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only diff. Spot-checked every cited file:line on main (debug_consumer, main.go, rpc.go and its tests, UI_ANALYSIS/07_anonymous_access annotations, breakpoint.test.ts, tones.ts, StatusBadge tests, DataTable.css, contrast test): all support the claims. Re-ran bff TestDebugConsumer/TestCloseReason (ok) and, after yarn install, vitest on breakpoint, StatusBadge and index.contrast tests (174 passed), so the read-only UI verification is confirmed. The PR #620 findings-batch files are not in the repo, git history or its PR comments, so the full weak-evidence list is unrecoverable; the five named tasks are the only ones identifiable. No tasks provably missed. Validator clean."
   }
 }
