@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified: service serves /healthz, /readyz (and /health) on HTTP_PORT (chart sets it from service.port, 8080 = compose/default); only DB_URL, HTTP_PORT and the pkg/dbpool DB_* vars are read and all are set; secret key ACCOUNT_PAYMENT_DB_URL follows QUOTE_DB_URL naming; image ghcr.io/rohekood/account-payment matches the ghcr.io/<owner>/<service> CI convention, but NO CI workflow publishes it (tracked in follow-ups). helm lint and scripts/check-helm-charts.sh pass. helm template with networkPolicy.enabled=true renders policyTypes Ingress+Egress with no ingress rules (deny-all, not allow-all), egress DNS (kube-system) plus 5432 any destination (documented, pinned via gitops item). Probes render at /healthz startup+liveness and /readyz readiness. Umbrella diff is one dependency block plus enabled false. Chart-only change: no Go code touched, no smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:32:02Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint and scripts/check-helm-charts.sh (pass), board validator (clean), helm template with networkPolicy.enabled=true (policyTypes Ingress+Egress, no ingress rules = deny-all; egress DNS kube-system + 5432; probes /healthz startup+liveness, /readyz readiness; env DB_URL from ACCOUNT_PAYMENT_DB_URL, dbPool, HTTP_PORT match services/account-payment main.go and health.go). Skimmed full diff: umbrella dependency enabled:false, KUBERNETES.md rows, gitops item. Branch is 0 behind origin/main, merges cleanly. Follow-up on image publishing checked against the board: no existing task covers publishing service images (gap-028-mock-images-ci is mocks only, ci-quality-gates is test CI), so the new follow-up task stands. Chart-only change: no Go code, coverage and smoke not applicable."
   }
 }
