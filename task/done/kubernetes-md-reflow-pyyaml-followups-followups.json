@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of kubernetes-md-reflow-pyyaml-followups",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): kubernetes-md-reflow-pyyaml-followups (PR #560) reflowed docs/KUBERNETES.md so that only table rows and the unwrappable intro lines exceeded the 100-column wrap (its review notes: remaining over-100 lines are all table rows). Later service tasks added prose lines over 100 columns again: line 102 (114 columns) and line 103 (129 columns), the chart list at the start of section 4, and line 129 (104 columns), the outbox relay list item in 'What makes more than one replica safe'. They came from the Pricing (#605), Credit Check (#613) and Service Catalog (#616) PRs. Docs only, no wording change.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "docs/KUBERNETES.md",
+  "depends_on": [
+    "kubernetes-md-reflow-pyyaml-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/KUBERNETES.md lines 102-103 (section 4 intro, chart list) and line 129 (outbox relay list item, keep its list indentation): reflow to the 100-column wrap with no wording change, no break inside a code span",
+      "done": true
+    },
+    {
+      "step": "awk 'length>100' docs/KUBERNETES.md lists only table rows (and the long intro lines already excepted by kubernetes-md-reflow-pyyaml-followups)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T08:37:47Z",
+      "recorded_by": "task-worker",
+      "decision": "No guard script added; docs-only reflow verified with the awk command from the checklist.",
+      "rationale": "The parent tasks added no checker, and no checklist item asks for one; adding a script was rejected as out of scope. Wrap target is 100 columns, filling lines greedily, table rows untouched."
+    }
+  ],
+  "git": {
+    "branch": "task/kubernetes-md-reflow-pyyaml-followups-followups",
+    "pr_number": 622,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/622",
+    "pushed_at": "2026-12-24T08:38:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T08:40:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/622",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Whitespace-normalized content identical to main; only table rows exceed 100 columns; list indentation kept; docs-only diff; validator exit 0; CI green, no code-scanning alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:42:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently: diff is only docs/KUBERNETES.md plus task file; whitespace-normalized content sha256 identical to origin/main (7ef4dcca...); awk length>100 lists 5 lines, all table rows; validate_tasks.py exit 0 (444 files); branch not behind main; gh pr checks 622 all pass incl. CodeQL; code-scanning alerts for refs/pull/622/merge empty."
+  }
+}
