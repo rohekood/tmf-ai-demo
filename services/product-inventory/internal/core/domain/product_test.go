@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -64,4 +65,11 @@ func TestOrderCompletedEvent_Validate(t *testing.T) {
 	err := domain.OrderCompletedEvent{OrderID: "nope"}.Validate()
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
+}
+
+func TestPermanent(t *testing.T) {
+	assert.True(t, domain.Permanent(domain.ErrInvalidEvent))
+	assert.True(t, domain.Permanent(fmt.Errorf("read order: %w", domain.ErrOrderNotFound)))
+	assert.False(t, domain.Permanent(errors.New("connection refused")))
+	assert.False(t, domain.Permanent(nil))
 }

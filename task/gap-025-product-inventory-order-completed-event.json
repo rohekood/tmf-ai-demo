@@ -1,0 +1,30 @@
+{
+  "title": "Product Inventory: consume an order-completed event instead of reading Order Management over REST",
+  "description": "Product Inventory reads the completed order from Order Management (ORDER_MANAGEMENT_URL) because evt.order.saga.status.changed carries neither customer nor items; gap-025-product-inventory-management-followups kept that and added a reconciliation sweep (pending_orders). Once Order Management completes orders itself, it should publish an order-completed event carrying the customer and the items (docs/design/01_architecture_eda.md), so Product Inventory needs no synchronous dependency on it. Deferred because Order Management does not complete orders yet.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/product-inventory, services/order-management",
+  "depends_on": [
+    "gap-025-product-inventory-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Order Management completes orders and publishes an order-completed event (customer, items, order id, saga id) with a contract in docs/interfaces/order-management.json; decide and record the event name, exchange and payload",
+      "done": false
+    },
+    {
+      "step": "Product Inventory consumes it (queue and binding in scripts/rabbitmq/definitions.json, topology test) and creates the products idempotently on (order_id, order_item_id) from the payload",
+      "done": false
+    },
+    {
+      "step": "Drop services/product-inventory/internal/adapter/ordersource, ORDER_MANAGEMENT_URL and the pending_orders reconciler (or keep only what the new consumer still needs); update the compose, chart and docs",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; services/product-inventory and services/order-management stay at 100% coverage; smoke the order flow end to end",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

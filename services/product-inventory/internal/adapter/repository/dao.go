@@ -19,3 +19,15 @@ type ProductTable struct {
 
 // TableName is the product table.
 func (ProductTable) TableName() string { return "products" }
+
+// PendingOrderTable is a completed order whose products are still to be created.
+type PendingOrderTable struct {
+	OrderID   string `gorm:"primaryKey;type:uuid"`
+	SagaID    string `gorm:"not null"`
+	LastError string `gorm:"not null"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// TableName is the pending order table.
+func (PendingOrderTable) TableName() string { return "pending_orders" }

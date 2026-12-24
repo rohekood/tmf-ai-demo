@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-management review",
+  "description": "Non-blocking findings from the review of gap-025-product-inventory-management (PR #644, https://github.com/rohekood/tmf-ai-demo/pull/644).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/product-inventory",
+  "depends_on": [
+    "gap-025-product-inventory-management"
+  ],
+  "checklist": [
+    {
+      "step": "Order Management outage loses products: the consumer retries 4 times over ~3.5s, then dead-letters, and nothing replays q.product.inventory.dlq, so an order whose COMPLETED event meets a brief OM outage never gets its products. Add a DLQ replay procedure or a reconciliation sweep (list completed orders from Order Management and create the missing products; idempotent on (order_id, order_item_id)), with a test (done: pending_orders table recorded by the consumer, worker.Reconciler sweep, tests)",
+      "done": true
+    },
+    {
+      "step": "Decide whether to replace the synchronous Order Management read (ORDER_MANAGEMENT_URL) with an event that carries customer and items (e.g. an order-completed event from Order Management once it completes orders, per docs/design/01_architecture_eda.md); record the decision and, if yes, migrate and drop the REST dependency (decided: keep REST, defer to gap-025-product-inventory-order-completed-event)",
+      "done": true
+    },
+    {
+      "step": "The TMF637 read API is unauthenticated (compose publishes 127.0.0.1:8085): add authentication/authorisation (a customer may read only their own relatedParty.id) before any cluster exposure, and BFF/UI access to products (decided: not done here, split to gap-025-product-inventory-read-api-auth)",
+      "done": true
+    },
+    {
+      "step": "Fix pending_orders starvation: rows never expire and ListPendingOrders orders by created_at, so any non-404 Order Management answer (400/401/403/410, persistent 5xx) is retried forever and 100 such rows starve every newer pending order. Add a TTL (compare pricing's PendingCartPruner) and/or an attempt cap that logs and drops expired rows, rotate the batch (order by updated_at, which markPending refreshes), and classify permanent 4xx (other than 408/429) as permanent; with tests",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T16:00:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Reconciliation is a self-recorded pending_orders table plus a periodic worker.Reconciler inside product-inventory: the use case records the order before returning a non-permanent failure, the reconciler (RECONCILE_INTERVAL, default 1m, 100 per sweep) retries through the same idempotent createProducts path and deletes the row on success or on a permanent failure.",
+      "rationale": "Mirrors pricing's PendingCartPruner/pending carts (a table plus a ticker worker started in main with a done channel) and survives the event being dead-lettered. Rejected: replaying q.product.inventory.dlq (needs broker get/republish plumbing, cannot separate transient from permanent dead letters) and listing completed orders from Order Management (no completed state or status filter exists there yet; couples the sweep to its paging)."
+    },
+    {
+      "timestamp": "2026-12-24T16:00:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the synchronous Order Management read; defer the order-completed event to new task gap-025-product-inventory-order-completed-event.",
+      "rationale": "Order Management does not complete orders yet, so there is no event to consume; adding one is a cross-service change to Order Management. Enriching the saga event was already rejected (changes POCV's contract for every consumer). The reconciler covers the outage weakness meanwhile."
+    },
+    {
+      "timestamp": "2026-12-24T16:00:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Do not add auth to the read API here; split to new task gap-025-product-inventory-read-api-auth and document that the API must stay cluster-internal.",
+      "rationale": "No backend service validates JWTs: Auth0 validation is in the BFF's internal package (not importable from another module), and sharing it needs a pkg/ change, which this task must not make (shared area). Duplicating JWT validation in the service would fork the auth design ahead of gap-010-jwt-roles-scopes-authorization. Whether the BFF or the service enforces customer scoping is a platform decision for the new task."
+    },
+    {
+      "timestamp": "2026-12-24T16:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Bound pending_orders by a time TTL only (PENDING_ORDER_TTL, default 168h, validated positive in main, measured from created_at); order the sweep by updated_at, which every failed retry refreshes; add domain.ErrOrderRejected for Order Management 4xx other than 404/408/429 (permanent), keep 408/429/5xx/network transient. Migration 000003 is unchanged and no attempts column was added.",
+      "rationale": "An attempt cap needs a new column (migration 000004) and, with updated_at rotation, depends on sweep frequency; a TTL needs no schema change, bounds the work in wall-clock time which is what an operator reasons about, and mirrors pricing PendingCartPruner. updated_at rotation already exists in the upsert (no migration). Rejected: editing 000003 (unnecessary) and an attempts cap (extra column for no extra safety)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-management-followups",
+    "pr_number": 652,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/652",
+    "pushed_at": "2026-12-24T16:01:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:46:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/652",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Starvation fixed: PENDING_ORDER_TTL (default 168h, validated positive) drops rows past created_at+TTL with an error log; ListPendingOrders orders by updated_at,order_id and the upsert assigns updated_at (real-Postgres test shows the refreshed row moves back); ErrOrderRejected makes 4xx except 404/408/429 permanent, so the reconciler deletes the row and the consumer dead-letters without recording a pending row. One sweep per tick, so no spin. Main (726408c6) test-merges cleanly; product-inventory build, vet and tests pass at 100% coverage."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:47:32Z",
+    "verdict": "merge",
+    "notes": "Round 2. Earlier pending_orders starvation finding resolved: PENDING_ORDER_TTL (default 168h, validated) drops rows past created_at+TTL; ListPendingOrders orders by updated_at,order_id and the upsert refreshes updated_at; ErrOrderRejected makes 4xx except 404/408/429 permanent. Skimmed the rework diff. Re-ran product-inventory build, vet, tests with coverage (100% every package, real Postgres testcontainers) and golangci-lint (0 issues). Main 726408c6 is 2 commits ahead but test-merges cleanly."
+  }
+}

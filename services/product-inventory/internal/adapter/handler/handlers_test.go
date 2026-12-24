@@ -42,6 +42,8 @@ func (f *fakeUC) ListProducts(_ context.Context, customer string, offset, limit 
 	return f.products, f.listErr
 }
 
+func (f *fakeUC) ReconcilePending(context.Context, int) (int, error) { return 0, nil }
+
 func TestHandleSagaStatusChanged_PassesTheEventToTheUseCase(t *testing.T) {
 	uc := &fakeUC{}
 

@@ -17,6 +17,7 @@ import (
 	"tmf/services/product-inventory/internal/adapter/health"
 	"tmf/services/product-inventory/internal/adapter/ordersource"
 	"tmf/services/product-inventory/internal/adapter/repository"
+	"tmf/services/product-inventory/internal/adapter/worker"
 	"tmf/services/product-inventory/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -39,6 +40,16 @@ const (
 // defaultOrderManagementURL is where Order Management is reached unless ORDER_MANAGEMENT_URL says
 // otherwise (its compose and cluster service name).
 const defaultOrderManagementURL = "http://order-management:8080"
+
+// Reconciler settings: how often the pending orders are retried unless RECONCILE_INTERVAL says
+// otherwise, and how many are retried per sweep.
+const (
+	defaultReconcileInterval = time.Minute
+	reconcileBatch           = 100
+	// defaultPendingOrderTTL is how long a pending order is retried unless PENDING_ORDER_TTL says
+	// otherwise; after it the order is logged and dropped.
+	defaultPendingOrderTTL = 7 * 24 * time.Hour
+)
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
@@ -80,6 +91,22 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if orderURL == "" {
 		orderURL = defaultOrderManagementURL
 	}
+	reconcileInterval := defaultReconcileInterval
+	if v := getEnv("RECONCILE_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("RECONCILE_INTERVAL %q must be a positive duration such as 30s", v)
+		}
+		reconcileInterval = d
+	}
+	pendingTTL := defaultPendingOrderTTL
+	if v := getEnv("PENDING_ORDER_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("PENDING_ORDER_TTL %q must be a positive duration such as 168h", v)
+		}
+		pendingTTL = d
+	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
@@ -114,7 +141,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 4. Layers
 	repo := repository.NewRepository(db)
-	uc := usecase.NewProductUseCase(repo, ordersource.New(orderURL))
+	uc := usecase.NewProductUseCase(repo, ordersource.New(orderURL), pendingTTL)
 	events := handler.NewEventHandler(uc)
 
 	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
@@ -154,6 +181,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer probes.Close()
+
+	// The reconciler backfills the products of orders whose event failed (Order Management down).
+	reconciler := worker.NewReconciler(uc, reconcileInterval, reconcileBatch)
+	reconcilerDone := make(chan struct{})
+	go func() {
+		defer close(reconcilerDone)
+		reconciler.Start(ctx)
+	}()
+	defer func() { <-reconcilerDone }()
 
 	slog.Info("Product Inventory Service Started")
 	<-ctx.Done()

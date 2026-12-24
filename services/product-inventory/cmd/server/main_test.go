@@ -570,3 +570,93 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 		t.Fatal("run did not stop after the context was cancelled")
 	}
 }
+
+func TestRun_RejectsAnInvalidReconcileInterval(t *testing.T) {
+	for _, v := range []string{"soon", "0s", "-5s"} {
+		env := func(k string) string {
+			if k == "RECONCILE_INTERVAL" {
+				return v
+			}
+			return testEnv(k)
+		}
+		err := run(context.Background(), env)
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "RECONCILE_INTERVAL", v)
+	}
+}
+
+func TestRun_RejectsAnInvalidPendingOrderTTL(t *testing.T) {
+	for _, v := range []string{"later", "0s", "-5h"} {
+		env := func(k string) string {
+			if k == "PENDING_ORDER_TTL" {
+				return v
+			}
+			return testEnv(k)
+		}
+		err := run(context.Background(), env)
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "PENDING_ORDER_TTL", v)
+	}
+}
+
+// The outage the reconciler exists for: the order was recorded as pending (its event failed and
+// was dead-lettered while Order Management was down), no event will ever come again, and the
+// products must appear once Order Management answers.
+func TestRun_ReconcilesPendingOrders(t *testing.T) {
+	dbURL := newDatabase(t, "product_reconcile")
+	orderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
+	var up atomic.Bool
+	orders := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"id":%q,"relatedParty":[{"id":%q,"role":"customer"}],
+			"productOrderItem":[{"id":"i1","offeringId":"off-1"}]}`, orderID, customer)
+	}))
+	defer orders.Close()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		case "ORDER_MANAGEMENT_URL":
+			return orders.URL
+		case "RECONCILE_INTERVAL":
+			return "100ms"
+		case "PENDING_ORDER_TTL":
+			return "1h"
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+	waitProbe(t, port, "/readyz", http.StatusOK)
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	require.NoError(t, db.Exec("INSERT INTO pending_orders (order_id) VALUES (?)", orderID).Error)
+
+	count := func(table string) (n int64) {
+		require.NoError(t, db.Raw("SELECT count(*) FROM "+table+" WHERE order_id = ?", orderID).Scan(&n).Error)
+		return n
+	}
+	time.Sleep(500 * time.Millisecond)
+	assert.Zero(t, count("products"), "nothing is created while Order Management is down")
+	assert.EqualValues(t, 1, count("pending_orders"), "the order stays pending")
+
+	up.Store(true)
+	require.Eventually(t, func() bool { return count("products") == 1 && count("pending_orders") == 0 },
+		30*time.Second, 100*time.Millisecond, "the pending order was not reconciled")
+}
