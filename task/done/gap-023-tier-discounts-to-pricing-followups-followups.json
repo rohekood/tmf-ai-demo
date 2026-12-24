@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-tier-discounts-to-pricing-followups review",
   "description": "Non-blocking findings from the review of PR #638 (https://github.com/rohekood/tmf-ai-demo/pull/638), parent task gap-023-tier-discounts-to-pricing-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T15:23:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 646,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/646",
     "pushed_at": "2026-12-24T15:24:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:24:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/646",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Notes accurate (tier discounts in services/pricing, qualification returns base prices), well placed, baseline snapshots not rewritten. Grep of docs/ and services/*/docs found no remaining stale claim. Board validator clean. No visible surface; no code, so coverage/checks not applicable."
   }
 }
