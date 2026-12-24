@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-management review",
   "description": "Non-blocking findings from the review of gap-025-product-inventory-management (PR #644, https://github.com/rohekood/tmf-ai-demo/pull/644).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/product-inventory",
   "depends_on": [
@@ -9,17 +9,37 @@
   ],
   "checklist": [
     {
-      "step": "Order Management outage loses products: the consumer retries 4 times over ~3.5s, then dead-letters, and nothing replays q.product.inventory.dlq, so an order whose COMPLETED event meets a brief OM outage never gets its products. Add a DLQ replay procedure or a reconciliation sweep (list completed orders from Order Management and create the missing products; idempotent on (order_id, order_item_id)), with a test",
-      "done": false
+      "step": "Order Management outage loses products: the consumer retries 4 times over ~3.5s, then dead-letters, and nothing replays q.product.inventory.dlq, so an order whose COMPLETED event meets a brief OM outage never gets its products. Add a DLQ replay procedure or a reconciliation sweep (list completed orders from Order Management and create the missing products; idempotent on (order_id, order_item_id)), with a test (done: pending_orders table recorded by the consumer, worker.Reconciler sweep, tests)",
+      "done": true
     },
     {
-      "step": "Decide whether to replace the synchronous Order Management read (ORDER_MANAGEMENT_URL) with an event that carries customer and items (e.g. an order-completed event from Order Management once it completes orders, per docs/design/01_architecture_eda.md); record the decision and, if yes, migrate and drop the REST dependency",
-      "done": false
+      "step": "Decide whether to replace the synchronous Order Management read (ORDER_MANAGEMENT_URL) with an event that carries customer and items (e.g. an order-completed event from Order Management once it completes orders, per docs/design/01_architecture_eda.md); record the decision and, if yes, migrate and drop the REST dependency (decided: keep REST, defer to gap-025-product-inventory-order-completed-event)",
+      "done": true
     },
     {
-      "step": "The TMF637 read API is unauthenticated (compose publishes 127.0.0.1:8085): add authentication/authorisation (a customer may read only their own relatedParty.id) before any cluster exposure, and BFF/UI access to products",
-      "done": false
+      "step": "The TMF637 read API is unauthenticated (compose publishes 127.0.0.1:8085): add authentication/authorisation (a customer may read only their own relatedParty.id) before any cluster exposure, and BFF/UI access to products (decided: not done here, split to gap-025-product-inventory-read-api-auth)",
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T16:00:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Reconciliation is a self-recorded pending_orders table plus a periodic worker.Reconciler inside product-inventory: the use case records the order before returning a non-permanent failure, the reconciler (RECONCILE_INTERVAL, default 1m, 100 per sweep) retries through the same idempotent createProducts path and deletes the row on success or on a permanent failure.",
+      "rationale": "Mirrors pricing's PendingCartPruner/pending carts (a table plus a ticker worker started in main with a done channel) and survives the event being dead-lettered. Rejected: replaying q.product.inventory.dlq (needs broker get/republish plumbing, cannot separate transient from permanent dead letters) and listing completed orders from Order Management (no completed state or status filter exists there yet; couples the sweep to its paging)."
+    },
+    {
+      "timestamp": "2026-12-24T16:00:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the synchronous Order Management read; defer the order-completed event to new task gap-025-product-inventory-order-completed-event.",
+      "rationale": "Order Management does not complete orders yet, so there is no event to consume; adding one is a cross-service change to Order Management. Enriching the saga event was already rejected (changes POCV's contract for every consumer). The reconciler covers the outage weakness meanwhile."
+    },
+    {
+      "timestamp": "2026-12-24T16:00:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Do not add auth to the read API here; split to new task gap-025-product-inventory-read-api-auth and document that the API must stay cluster-internal.",
+      "rationale": "No backend service validates JWTs: Auth0 validation is in the BFF's internal package (not importable from another module), and sharing it needs a pkg/ change, which this task must not make (shared area). Duplicating JWT validation in the service would fork the auth design ahead of gap-010-jwt-roles-scopes-authorization. Whether the BFF or the service enforces customer scoping is a platform decision for the new task."
+    }
+  ],
+  "stage": "implementing"
 }

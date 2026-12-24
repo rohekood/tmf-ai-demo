@@ -4,7 +4,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-inventory/internal/core/domain"
@@ -32,7 +31,7 @@ func (h *EventHandler) HandleSagaStatusChanged(ctx context.Context, payload []by
 		return rabbitmq.Permanent(err)
 	}
 	err := h.uc.OrderCompleted(ctx, domain.OrderCompletedEvent{SagaID: evt.SagaID, OrderID: evt.OrderID, Status: evt.Status})
-	if errors.Is(err, domain.ErrInvalidEvent) || errors.Is(err, domain.ErrOrderNotFound) {
+	if domain.Permanent(err) {
 		return rabbitmq.Permanent(err)
 	}
 	return err

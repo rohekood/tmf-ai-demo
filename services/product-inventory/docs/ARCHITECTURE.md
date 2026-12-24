@@ -27,7 +27,11 @@ ex.domain.order  evt.order.saga.status.changed -> q.product.inventory -> status 
   REST API (`ORDER_MANAGEMENT_URL`, default `http://order-management:8080`), forwarding the
   correlation id. Rejected: enriching the saga event (changes POCV and its contract for every
   consumer) and a new order-completed event from Order Management (that service does not complete
-  orders yet; the cancel handler is being added there at the same time).
+  orders yet; the cancel handler is being added there at the same time). Decision (task
+  `gap-025-product-inventory-management-followups`): keep the synchronous read for now; replacing it
+  with an event carrying customer and items is the follow-up task
+  `gap-025-product-inventory-order-completed-event`, which needs Order Management to complete
+  orders first. The reconciler above covers the REST dependency's weakness meanwhile.
 * **Idempotency**: `products (order_id, order_item_id)` is unique (the item's own id, else its
   position). A redelivered event inserts nothing (`ON CONFLICT DO NOTHING`) and keeps the first
   delivery's product ids.
@@ -35,6 +39,18 @@ ex.domain.order  evt.order.saga.status.changed -> q.product.inventory -> status 
   order Order Management does not know, items that are not a JSON array) is dead-lettered
   (`rabbitmq.Permanent`) to `q.product.inventory.dlq`; any other failure, including an unreachable
   Order Management, is retried by the consumer.
+* **Reconciliation (Order Management outage).** The consumer retries a failure 4 times over ~3.5 s and
+  then dead-letters the event, so a longer Order Management outage would lose the order's products.
+  Before it returns a failure that may pass (Order Management unreachable or answering 5xx, a
+  database error) the use case records the order in `pending_orders` (`order_id` primary key, so
+  recording it again only refreshes `last_error`). `worker.Reconciler` (every `RECONCILE_INTERVAL`,
+  default 1m, 100 orders per sweep, oldest first, same shape as pricing's `PendingCartPruner`)
+  retries each pending order through the same idempotent path as the consumer; success deletes the
+  row (a redelivery that succeeds deletes it too). An order that can never succeed (unknown to Order
+  Management, items not a list) is logged and dropped from the table. Rejected: replaying
+  `q.product.inventory.dlq` (needs broker-side get/republish plumbing and cannot tell a transient
+  from a permanent dead letter) and listing completed orders from Order Management (it has no
+  "completed" state or status filter yet, and a full scan would couple the sweep to its paging).
 * The writes are audited (`audit.logged_actions`) as the saga's user (`X-User-ID`), else
   `system.product-inventory`.
 
@@ -50,9 +66,14 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
 customer), `productOrderItem` (`productOrderId`, `orderItemId`), `productCharacteristic`
 (`quantity`). There is no POST: products exist only as the result of an order. The API has no
 authentication and no gateway route yet (published on `127.0.0.1` in the compose stack only).
+Deliberately so for now: no backend service validates a JWT. Auth0 validation lives in the BFF
+(`services/demo-ui/bff/internal/auth`, an `internal` package) and the services behind it trust the
+cluster network, so the read API must not be exposed beyond the cluster; customer-scoped access
+is the follow-up task `gap-025-product-inventory-read-api-auth`.
 
 ## 3. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_URL`, `HTTP_PORT` (default 8080; the REST
+* `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_URL`, `RECONCILE_INTERVAL` (Go duration,
+  default `1m`), `HTTP_PORT` (default 8080; the REST
   API and the probes `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of
   `pkg/dbpool`.
 * Compose database `tmf_product_inventory_db` (`scripts/db-init.sql`, fresh volume only), host port

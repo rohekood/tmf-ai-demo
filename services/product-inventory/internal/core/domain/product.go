@@ -49,6 +49,20 @@ func (e OrderCompletedEvent) Validate() error {
 	return nil
 }
 
+// PendingOrder is a completed order whose products are still to be created: the first attempt
+// failed in a way that may pass (Order Management down, the database unavailable).
+type PendingOrder struct {
+	OrderID   string
+	SagaID    string
+	LastError string
+	CreatedAt time.Time
+}
+
+// Permanent reports whether err can never pass however often the order is retried.
+func Permanent(err error) bool {
+	return errors.Is(err, ErrInvalidEvent) || errors.Is(err, ErrOrderNotFound)
+}
+
 // Order is what Product Inventory needs from a completed ProductOrder: who ordered and what.
 type Order struct {
 	ID         string

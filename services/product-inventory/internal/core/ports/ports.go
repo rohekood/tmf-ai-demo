@@ -18,6 +18,13 @@ type Repository interface {
 	// ListProducts returns products newest first; a non-empty customerID keeps only that
 	// customer's products.
 	ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, error)
+	// AddPendingOrder records a completed order whose products are still missing; recording it
+	// again only refreshes the error.
+	AddPendingOrder(ctx context.Context, orderID, sagaID, cause string) error
+	// ListPendingOrders returns up to limit pending orders, oldest first.
+	ListPendingOrders(ctx context.Context, limit int) ([]domain.PendingOrder, error)
+	// DeletePendingOrder forgets a pending order (its products exist, or it can never succeed).
+	DeletePendingOrder(ctx context.Context, orderID string) error
 }
 
 // OrderSource reads a completed order from Order Management.
@@ -33,4 +40,8 @@ type ProductUseCase interface {
 	OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error
 	GetProduct(ctx context.Context, id string) (domain.Product, error)
 	ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, error)
+	// ReconcilePending retries up to limit orders whose products could not be created when their
+	// event was handled (an Order Management outage longer than the consumer's retries) and
+	// returns how many now have their products.
+	ReconcilePending(ctx context.Context, limit int) (int, error)
 }

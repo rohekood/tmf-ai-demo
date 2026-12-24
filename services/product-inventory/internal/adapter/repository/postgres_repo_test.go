@@ -186,3 +186,55 @@ func TestListProducts_Failure(t *testing.T) {
 	_, err := repository.NewRepository(db).ListProducts(context.Background(), "", 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 }
+
+func TestPendingOrders_RecordListAndForget(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	require.NoError(t, db.Exec("DELETE FROM pending_orders").Error)
+	first, second := uuid.NewString(), uuid.NewString()
+
+	require.NoError(t, repo.AddPendingOrder(ctx, first, "saga-1", "om down"))
+	require.NoError(t, repo.AddPendingOrder(ctx, second, "saga-2", "om down"))
+	require.NoError(t, repo.AddPendingOrder(ctx, first, "saga-1", "still down"), "recording again refreshes the error")
+
+	got, err := repo.ListPendingOrders(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, first, got[0].OrderID, "oldest first")
+	assert.Equal(t, "still down", got[0].LastError)
+	assert.Equal(t, "saga-1", got[0].SagaID)
+	assert.False(t, got[0].CreatedAt.IsZero())
+
+	limited, err := repo.ListPendingOrders(ctx, 1)
+	require.NoError(t, err)
+	assert.Len(t, limited, 1)
+
+	require.NoError(t, repo.DeletePendingOrder(ctx, first))
+	require.NoError(t, repo.DeletePendingOrder(ctx, first), "forgetting an unknown order is a no-op")
+	got, err = repo.ListPendingOrders(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, second, got[0].OrderID)
+}
+
+func TestPendingOrders_Failures(t *testing.T) {
+	ctx := context.Background()
+	t.Run("add", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "pending_orders")
+		assert.ErrorIs(t, repository.NewRepository(db).AddPendingOrder(ctx, uuid.NewString(), "s", "c"), errInjected)
+	})
+	t.Run("list", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "pending_orders")
+		_, err := repository.NewRepository(db).ListPendingOrders(ctx, 1)
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("delete", func(t *testing.T) {
+		db := setupDB(t)
+		fn := func(tx *gorm.DB) { _ = tx.AddError(errInjected) }
+		require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("fail:delete", fn))
+		assert.ErrorIs(t, repository.NewRepository(db).DeletePendingOrder(ctx, uuid.NewString()), errInjected)
+	})
+}

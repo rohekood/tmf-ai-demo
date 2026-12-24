@@ -17,6 +17,7 @@ import (
 	"tmf/services/product-inventory/internal/adapter/health"
 	"tmf/services/product-inventory/internal/adapter/ordersource"
 	"tmf/services/product-inventory/internal/adapter/repository"
+	"tmf/services/product-inventory/internal/adapter/worker"
 	"tmf/services/product-inventory/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -39,6 +40,13 @@ const (
 // defaultOrderManagementURL is where Order Management is reached unless ORDER_MANAGEMENT_URL says
 // otherwise (its compose and cluster service name).
 const defaultOrderManagementURL = "http://order-management:8080"
+
+// Reconciler settings: how often the pending orders are retried unless RECONCILE_INTERVAL says
+// otherwise, and how many are retried per sweep.
+const (
+	defaultReconcileInterval = time.Minute
+	reconcileBatch           = 100
+)
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
@@ -79,6 +87,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	orderURL := getEnv("ORDER_MANAGEMENT_URL")
 	if orderURL == "" {
 		orderURL = defaultOrderManagementURL
+	}
+	reconcileInterval := defaultReconcileInterval
+	if v := getEnv("RECONCILE_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("RECONCILE_INTERVAL %q must be a positive duration such as 30s", v)
+		}
+		reconcileInterval = d
 	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
@@ -154,6 +170,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer probes.Close()
+
+	// The reconciler backfills the products of orders whose event failed (Order Management down).
+	reconciler := worker.NewReconciler(uc, reconcileInterval, reconcileBatch)
+	reconcilerDone := make(chan struct{})
+	go func() {
+		defer close(reconcilerDone)
+		reconciler.Start(ctx)
+	}()
+	defer func() { <-reconcilerDone }()
 
 	slog.Info("Product Inventory Service Started")
 	<-ctx.Done()

@@ -21,6 +21,25 @@ type fakeRepo struct {
 	getErr   error
 	list     []domain.Product
 	listArgs [3]any
+
+	pending    []domain.PendingOrder
+	added      []string // "orderID|sagaID|cause"
+	deleted    []string
+	addErr     error
+	pendingErr error
+	deleteErr  error
+}
+
+func (f *fakeRepo) AddPendingOrder(_ context.Context, orderID, sagaID, cause string) error {
+	f.added = append(f.added, orderID+"|"+sagaID+"|"+cause)
+	return f.addErr
+}
+func (f *fakeRepo) ListPendingOrders(context.Context, int) ([]domain.PendingOrder, error) {
+	return f.pending, f.pendingErr
+}
+func (f *fakeRepo) DeletePendingOrder(_ context.Context, id string) error {
+	f.deleted = append(f.deleted, id)
+	return f.deleteErr
 }
 
 func (f *fakeRepo) CreateProducts(_ context.Context, p []domain.Product) error {
@@ -131,3 +150,88 @@ func TestListProducts_PassesTheFilterAndPaging(t *testing.T) {
 	assert.Len(t, got, 1)
 	assert.Equal(t, [3]any{"c1", 5, 10}, repo.listArgs)
 }
+
+func TestOrderCompleted_RecordsTheOrderWhenItsProductsCannotBeCreatedYet(t *testing.T) {
+	orderID := uuid.NewString()
+	evt := completed(orderID)
+	outage := errors.New("connection refused")
+
+	t.Run("order management down", func(t *testing.T) {
+		repo := &fakeRepo{}
+		err := newUC(repo, &fakeOrders{err: outage}).OrderCompleted(context.Background(), evt)
+		assert.ErrorIs(t, err, outage)
+		require.Len(t, repo.added, 1)
+		assert.Contains(t, repo.added[0], orderID+"|"+evt.SagaID+"|read order")
+	})
+	t.Run("database down", func(t *testing.T) {
+		repo := &fakeRepo{createEr: outage}
+		err := newUC(repo, &fakeOrders{}).OrderCompleted(context.Background(), evt)
+		assert.ErrorIs(t, err, outage)
+		assert.Len(t, repo.added, 1)
+	})
+	t.Run("recording fails too: the original error is returned", func(t *testing.T) {
+		repo := &fakeRepo{addErr: errors.New("db down")}
+		err := newUC(repo, &fakeOrders{err: outage}).OrderCompleted(context.Background(), evt)
+		assert.ErrorIs(t, err, outage)
+	})
+	t.Run("a permanent failure is not recorded", func(t *testing.T) {
+		repo := &fakeRepo{}
+		_ = newUC(repo, &fakeOrders{err: domain.ErrOrderNotFound}).OrderCompleted(context.Background(), evt)
+		assert.Empty(t, repo.added)
+	})
+	t.Run("success forgets the pending record", func(t *testing.T) {
+		repo := &fakeRepo{}
+		require.NoError(t, newUC(repo, &fakeOrders{}).OrderCompleted(context.Background(), evt))
+		assert.Equal(t, []string{orderID}, repo.deleted)
+		assert.Empty(t, repo.added)
+	})
+	t.Run("forgetting the record fails: retried", func(t *testing.T) {
+		repo := &fakeRepo{deleteErr: errors.New("db down")}
+		assert.Error(t, newUC(repo, &fakeOrders{}).OrderCompleted(context.Background(), evt))
+	})
+}
+
+func TestReconcilePending(t *testing.T) {
+	good, perm, flaky := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	pending := []domain.PendingOrder{{OrderID: good, SagaID: "s1"}, {OrderID: perm}, {OrderID: flaky, SagaID: "s3"}}
+	outage := errors.New("connection refused")
+	orders := orderFunc(func(id string) (domain.Order, error) {
+		switch id {
+		case perm:
+			return domain.Order{}, domain.ErrOrderNotFound
+		case flaky:
+			return domain.Order{}, outage
+		}
+		return domain.Order{ID: id, CustomerID: "c1", Items: []byte(`[{"id":"i1","offeringId":"o"}]`)}, nil
+	})
+	repo := &fakeRepo{pending: pending, deleteErr: nil}
+	uc := &productUseCase{repo: repo, orders: orders, now: func() time.Time { return fixed }}
+
+	n, err := uc.ReconcilePending(context.Background(), 10)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "only the order that now succeeds counts")
+	require.Len(t, repo.created, 1)
+	assert.Equal(t, good, repo.created[0].OrderID)
+	assert.Equal(t, []string{good, perm}, repo.deleted, "recovered and permanently failing orders are forgotten")
+	require.Len(t, repo.added, 1, "a still failing order keeps its record, with the fresh error")
+	assert.Contains(t, repo.added[0], flaky+"|s3|read order")
+}
+
+func TestReconcilePending_Failures(t *testing.T) {
+	t.Run("listing", func(t *testing.T) {
+		boom := errors.New("boom")
+		_, err := newUC(&fakeRepo{pendingErr: boom}, &fakeOrders{}).ReconcilePending(context.Background(), 1)
+		assert.Equal(t, boom, err)
+	})
+	t.Run("dropping a permanent failure fails: logged, the sweep goes on", func(t *testing.T) {
+		repo := &fakeRepo{pending: []domain.PendingOrder{{OrderID: uuid.NewString()}}, deleteErr: errors.New("db down")}
+		n, err := newUC(repo, &fakeOrders{err: domain.ErrOrderNotFound}).ReconcilePending(context.Background(), 1)
+		require.NoError(t, err)
+		assert.Zero(t, n)
+	})
+}
+
+type orderFunc func(string) (domain.Order, error)
+
+func (f orderFunc) GetOrder(_ context.Context, id string) (domain.Order, error) { return f(id) }
