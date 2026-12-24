@@ -1,7 +1,7 @@
 {
   "title": "Service Catalog events: publish specification changes through the transactional outbox",
   "description": "Second slice of gap-025-service-catalog-management. services/service-catalog stores ServiceSpecifications and serves them over REST but publishes nothing, so docs/architecture/POSTGRES_STANDARDS.md s.3 (every state change is accompanied by an outbox event in the same transaction) is deliberately not met in the first slice (recorded on that task and in services/service-catalog/docs/ARCHITECTURE.md s.6). Add the outbox_events table, the writer called from the use case inside TransactionManager.Run, the relay (copy the claim/retry/dead-event handling of services/product-catalog-management or pricing) and the events evt.service.specification.created, .updated and .deleted on a new exchange, with the topology in scripts/rabbitmq/definitions.json and the RabbitMQ env in the compose file and chart. Decide whether to also expose the TMF633 /hub subscription (HTTP callback listeners) or leave event delivery to the broker. Order decomposition (gap-025-order-decomposition) can read over REST first, so this is not a prerequisite for it, but any cache of the catalog in another service needs the events.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/service-catalog, scripts/rabbitmq/definitions.json, releases/charts/service-catalog",
   "skill": "service-architecture-review",
@@ -66,11 +66,17 @@
       "rationale": "Board rule: this board must not edit tmf-gitops."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-catalog-events",
     "pr_number": 627,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/627",
     "pushed_at": "2026-12-24T09:33:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T09:57:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/627",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted, no blocking findings. Verified at 752ff2ab: coverage gate 100% (rc=0), gofmt clean, golangci-lint 0 issues on all 12 modules, check-modules-standalone rc=0, helm lint + check-helm-charts rc=0, TestE2ESuite ok (21 subtests pass), CI/CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Mutation checks: GetTx(ctx,nil) in place of WriteTx fails TestPublish_OutsideATransactionIsRefused; moving the Patch event outside tm.Run fails TestCreatePatchDelete_EachWritesOneOutboxRow.... Rollback proven by TestStateAndEvent_RollBackTogether (both directions); refused 409/404/400 writes no row (TestFailedWrites_LeaveNoOutboxRow and compose smoke). Relay matches product-catalog-management (SKIP LOCKED, backoff, DEAD after 8, detached save, shutdown handling). tmf-gitops has no reference to service-catalog, umbrella enabled:false, so the required RABBITMQ_URL changes nothing live. Non-blocking findings in gap-025-service-catalog-events-followups."
   }
 }

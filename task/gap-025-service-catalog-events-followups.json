@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-service-catalog-events review",
+  "description": "Non-blocking findings from the review of PR #627 (https://github.com/rohekood/tmf-ai-demo/pull/627) of gap-025-service-catalog-events.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/service-catalog, scripts/rabbitmq/definitions.json, releases/charts/service-catalog",
+  "depends_on": [
+    "gap-025-service-catalog-events"
+  ],
+  "checklist": [
+    {
+      "step": "The seeded specifications CFS_HSI and RFS_GPON (migration 000002) emit no events, so a consumer caching the catalog from ex.domain.service never learns them; either document it next to the 'read over REST for the initial state' note as a requirement for consumers, or add a one-off replay/seed-event path",
+      "done": false
+    },
+    {
+      "step": "Wrap lines to 100 columns that the PR added beyond it: the docker-compose.yml service-catalog comment ('them). The database comes from scripts/db-init.sql ...'), the usecase Create doc comment in services/service-catalog/internal/usecase/specification.go, and the overview paragraph and section 6 lines of services/service-catalog/docs/ARCHITECTURE.md",
+      "done": false
+    }
+  ]
+}
