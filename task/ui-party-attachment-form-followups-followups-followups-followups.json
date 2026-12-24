@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T01:32:00Z",
@@ -25,5 +25,11 @@
       "decision": "Purge shared test state in setupTestSuite (new suite.cleanData helper), not in individual tests: TRUNCATE parties, outbox_events, audit.logged_actions CASCADE before and again after every integration test; removed the attachment test's hand-rolled DeleteParty cleanup and its uuid id.",
       "rationale": "setupTestSuite already owns the pre-test reset, so one helper covers every integration test (fixed ids int-*, int-roundtrip-*) including the audit and outbox rows that DeleteParty never removed. The after-test cleanup is registered before the worker cancel so it runs once the worker has stopped. Rejected: per-id DELETEs in each test (duplicated, misses audit/outbox rows) and purging only for the attachment party id (audit rows have no party id column, only jsonb). The audit table has no TRUNCATE trigger, so truncating it adds no rows. The old PENDING-only outbox delete is subsumed by the full truncate."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-party-attachment-form-followups-followups-followups-followups",
+    "pr_number": 611,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/611",
+    "pushed_at": "2026-12-24T01:52:29Z"
+  }
 }
