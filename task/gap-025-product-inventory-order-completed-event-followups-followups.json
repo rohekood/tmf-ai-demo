@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:49:00Z",
@@ -61,5 +61,23 @@
     "pr_number": 687,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/687",
     "pushed_at": "2026-12-24T21:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T21:57:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/687",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Signed-in but unprovisioned user can still add to cart on the public QualifyPage; the new 403 CUSTOMER_NOT_PROVISIONED (and 422 CART_OF_OTHER_CUSTOMER) fall into generic toasts ('Failed to add item', 'Not available at your address'). Handle 403 CUSTOMER_NOT_PROVISIONED by navigating to /complete-profile with returnTo /order/qualify, give the other-customer cart its own message; add UI tests at 100%.",
+        "file": "services/demo-ui/ui/src/features/ordering/QualifyPage.tsx",
+        "line": 107
+      },
+      {
+        "summary": "Audit items 'tracked, not fixed' are in no task: GET /api/cart/{id} and DELETE /api/cart/{id}/items/{itemId} have no owner check (IDOR), qualification/check customerId untracked. Prefer adding the owner check here with resolveCallerCustomerID and failing-first tests; otherwise create a task and reference it in the decision and ANALYSIS_ORDERING.md.",
+        "file": "services/demo-ui/bff/internal/transport/http/order_handlers.go",
+        "line": 269
+      }
+    ],
+    "notes": "Coverage 100% BFF, gofmt/vet/lint clean; guard revert made 3 tests fail as expected; anonymous cart takeover on add judged acceptable."
   }
 }
