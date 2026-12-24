@@ -1,7 +1,7 @@
 {
   "title": "Product Inventory Management (TMF637)",
   "description": "New. docs/ANALYSIS.md s.2.3 TMF637: what the customer owns. First slice: create product inventory entries from completed orders and expose the TMF637 read API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory",
   "skill": "harness:spec-review",
@@ -67,11 +67,17 @@
       "rationale": "Mirrors gap-002-order-management-chart. The full-workspace coverage gate was too slow to finish on the shared host, so it was stopped after pkg, credit-check, customer-management and bff passed at 100%; every other module is untouched and product-inventory and pkg were verified at 100% directly (go test -cover)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-inventory-management",
     "pr_number": 644,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/644",
     "pushed_at": "2026-12-24T15:16:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:43:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/644",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full coverage gate passed (100% all modules, run by reviewer); merged-tree test with origin/main: pkg/rabbitmq topology tests and tests/e2e pass; gofmt/vet/golangci-lint/build clean for the new module; compose config valid. Smoke evidence in .smoke inspected: checkout saga COMPLETED -> product created, per-customer filter, other customer empty, 404 on unknown id, redelivery, logs free of errors. Design: COMPLETED-event trigger plus REST read-back from Order Management accepted as a first slice (decision recorded, bounded retry then DLQ, so no infinite retry), with tracked follow-ups in gap-025-product-inventory-management-followups."
   }
 }

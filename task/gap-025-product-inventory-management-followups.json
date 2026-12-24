@@ -1,0 +1,25 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-management review",
+  "description": "Non-blocking findings from the review of gap-025-product-inventory-management (PR #644, https://github.com/rohekood/tmf-ai-demo/pull/644).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/product-inventory",
+  "depends_on": [
+    "gap-025-product-inventory-management"
+  ],
+  "checklist": [
+    {
+      "step": "Order Management outage loses products: the consumer retries 4 times over ~3.5s, then dead-letters, and nothing replays q.product.inventory.dlq, so an order whose COMPLETED event meets a brief OM outage never gets its products. Add a DLQ replay procedure or a reconciliation sweep (list completed orders from Order Management and create the missing products; idempotent on (order_id, order_item_id)), with a test",
+      "done": false
+    },
+    {
+      "step": "Decide whether to replace the synchronous Order Management read (ORDER_MANAGEMENT_URL) with an event that carries customer and items (e.g. an order-completed event from Order Management once it completes orders, per docs/design/01_architecture_eda.md); record the decision and, if yes, migrate and drop the REST dependency",
+      "done": false
+    },
+    {
+      "step": "The TMF637 read API is unauthenticated (compose publishes 127.0.0.1:8085): add authentication/authorisation (a customer may read only their own relatedParty.id) before any cluster exposure, and BFF/UI access to products",
+      "done": false
+    }
+  ],
+  "decisions": []
+}
