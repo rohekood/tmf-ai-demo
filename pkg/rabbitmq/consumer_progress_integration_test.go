@@ -107,3 +107,17 @@ func TestHealthProbes_StoppedConsumerTurnsProbesRed(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, status("/readyz"))
 	assert.False(t, sup.Conn().IsClosed())
 }
+
+// An unsupervised connection lost without closing its consumers must not pin its registry entry.
+func TestConsumerRegistryReleasesEntryWhenConnectionCloses(t *testing.T) {
+	before := rabbitmq.TrackedConsumerConns()
+	conn, err := rabbitmq.DialNamed(amqpURL, "tmf-test-registry")
+	require.NoError(t, err)
+	_, err = rabbitmq.NewConsumerWithConnection(conn, uniq("ex"), uniq("q"))
+	require.NoError(t, err)
+	assert.Equal(t, before+1, rabbitmq.TrackedConsumerConns())
+
+	require.NoError(t, conn.Close()) // the consumer is never closed
+	require.Eventually(t, func() bool { return rabbitmq.TrackedConsumerConns() == before }, waitFor, 20*time.Millisecond,
+		"the registry must drop a closed connection's consumers")
+}

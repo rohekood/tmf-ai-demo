@@ -3,21 +3,13 @@
   "description": "Deferred from gap-020-health-endpoints-probes-followups-followups. Charts default probes.enabled=false; customer-management and party-management charts have unconditional probes. Do this only after the tmf-gitops enable task (tmf-gitops board) has rolled images containing the probe endpoints and enabled them: depends_on cannot reference another repository's board, so check that board before starting, and park or record a question if it is not done.",
   "status": "open",
   "milestone": "M2",
-  "area": "releases/charts, pkg/rabbitmq",
+  "area": "releases/charts",
   "depends_on": [
     "gap-020-health-endpoints-probes-followups-followups"
   ],
   "checklist": [
     {
       "step": "Charts default probes.enabled=false; customer-management and party-management charts have unconditional probes. Once the tmf-gitops enable task (tmf-gitops board) has rolled the images and enabled them, decide whether to flip the default to true (or drop the flag) so all charts are consistent",
-      "done": false
-    },
-    {
-      "step": "pkg/rabbitmq consumerRegistry is a package-level map keyed by *amqp.Connection: entries for a connection whose consumers are never Closed and that no Supervisor forgets (plain NewConsumerWithConnection users) stay forever. Scope the registry to the Supervisor or drop entries when the connection closes (NotifyClose), and test it",
-      "done": false
-    },
-    {
-      "step": "Consider an operator note (service ARCHITECTURE docs or runbook) that a consumer dead on an open connection now fails /healthz and restarts the pod, and that with RABBITMQ_PASSIVE_DECLARE=true a deleted queue shows as CrashLoopBackOff until topology is restored",
       "done": false
     }
   ]
