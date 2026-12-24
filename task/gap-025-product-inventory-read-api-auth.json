@@ -46,5 +46,11 @@
       "rationale": "A page needs a route, navigation entry, hooks and states in services/demo-ui/ui (a shared area with its own 100% coverage gate and a browser smoke); that is not small, and the BFF contract it consumes is complete and smoke-verified here."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-read-api-auth",
+    "pr_number": 665,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/665",
+    "pushed_at": "2026-12-24T18:13:18Z"
+  }
 }
