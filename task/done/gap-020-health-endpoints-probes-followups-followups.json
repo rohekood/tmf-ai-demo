@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 at 97968415. Mutation repeated: splitting releaseConn into two lock scopes with the hook between fails TestReleaseConnIsAtomicAgainstRacingTrackConsumer (trackConsumer ran in the middle of releaseConn); restored passes -race -count=5. The atomic version blocks the racer on the lock regardless of timing, so the 200ms wait cannot false-fail; the mutated version only falsely passes under >200ms scheduler stall (acceptable). releaseConnHook defaults to nil (no-op in production). go test -race -count=1 -cover ok in pkg, pricing, shopping-cart, agreement; gofmt, vet, golangci-lint clean; diff vs origin/main touches only this task file and its followups file."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:03:18Z",
+    "verdict": "merge",
+    "notes": "Head 1a32d4fa. Read whole diff vs origin/main. Re-ran go test -race -count=1 -cover in pkg and all nine service modules: all 100%, no failures. gofmt clean; go vet and golangci-lint clean in all 15 modules; check-modules-standalone passes; pkg/rabbitmq/topologytest passes; board validator clean. Repeated race mutation (releaseConn split into two lock scopes with the hook between): TestReleaseConnIsAtomicAgainstRacingTrackConsumer fails; restored passes -race -count=3. Branch is 1 commit behind origin/main (#687, unrelated files); merge-tree reports a clean merge. order-decomposition and account-payment local health copies are tracked follow-ups, not blockers."
   }
 }
