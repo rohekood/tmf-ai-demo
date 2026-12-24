@@ -71,5 +71,11 @@
       "rationale": "No pkg/ edit (shared area). Chosen over shared payload structs in pkg for that reason; JSON-schema-style fixtures straight from the documented contracts keep docs and code from drifting again. Each new test was shown to fail with its fix reverted: authorize (missing description, missing paymentMethodToken, undocumented token), mock-inventory (reply map[free:100] lacks total/used/reserved), mock-billing (authorized reply missing transactionId)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-026-interface-contract-drift",
+    "pr_number": 607,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/607",
+    "pushed_at": "2026-12-24T00:19:42Z"
+  }
 }
