@@ -13,11 +13,11 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
-	"tmf/services/qualification/internal/adapter/health"
 	"tmf/services/qualification/internal/adapter/rpc"
 	"tmf/services/qualification/internal/infrastructure/postgres"
 	"tmf/services/qualification/internal/usecase"
@@ -251,7 +251,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := listenProbes(":"+port, health.New(db.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+port, health.New(db.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

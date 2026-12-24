@@ -137,6 +137,25 @@ func Supervise(conn *amqp.Connection, redial func() (*amqp.Connection, error), s
 // Conn returns the current connection (a closed one while the Supervisor is reconnecting).
 func (s *Supervisor) Conn() *amqp.Connection { return s.conn.Load() }
 
+// ConsumersHealthy reports whether every consumer created on the current connection is still
+// receiving deliveries. It is false only when the connection is open and a consumer's delivery
+// stream ended without Close (the broker cancelled it, for example because its queue was
+// deleted, or closed its channel on a protocol error): the consumer is dead, nothing
+// resubscribes it, and only a restart brings it back.
+//
+// It deliberately looks at liveness of the consume loop, never at delivery age: an idle queue
+// delivers nothing for hours and must not look stalled. A closed connection reports true here
+// because that state is already reported by Conn and the Supervisor is rebuilding the consumers;
+// failing a liveness probe during a broker outage would restart every pod on a dependency fault.
+// A handler that hangs is bounded by WithMessageTimeout, not by this signal.
+func (s *Supervisor) ConsumersHealthy() bool {
+	conn := s.conn.Load()
+	if conn == nil || conn.IsClosed() {
+		return true
+	}
+	return !consumersStopped(conn)
+}
+
 // Err delivers a failure of the running setup on a healthy connection; the process should exit
 // with it. Connection losses are handled internally and never appear here.
 func (s *Supervisor) Err() <-chan error { return s.errCh }
@@ -210,6 +229,7 @@ func (s *Supervisor) watch(conn *amqp.Connection) {
 		slog.Error("rabbitmq connection lost, rebuilding consumers on a new connection", "error", closeErr)
 		s.stop()
 		s.stop = nil
+		forgetConsumers(conn)
 		if time.Since(upSince) >= s.stableAfter {
 			attempt = 0
 		}

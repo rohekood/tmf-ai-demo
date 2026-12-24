@@ -187,3 +187,10 @@ func HandlerCount(c Consumer) int {
 	defer rc.mu.Unlock()
 	return len(rc.handlers)
 }
+
+// TrackedConsumerConns reports how many connections the consumer registry still holds.
+func TrackedConsumerConns() int {
+	consumerRegistry.mu.Lock()
+	defer consumerRegistry.mu.Unlock()
+	return len(consumerRegistry.byConn)
+}

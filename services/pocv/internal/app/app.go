@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/handler"
-	"tmf/services/pocv/internal/adapter/health"
 	"tmf/services/pocv/internal/adapter/repository"
 	"tmf/services/pocv/internal/adapter/rpc"
 	"tmf/services/pocv/internal/adapter/worker"
@@ -240,7 +240,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := listenProbes(":"+cfg.HealthPort, health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+cfg.HealthPort, health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

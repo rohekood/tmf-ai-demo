@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
-	"tmf/services/shopping-cart/internal/adapter/health"
 	"tmf/services/shopping-cart/internal/adapter/worker"
 
 	"github.com/google/uuid"
