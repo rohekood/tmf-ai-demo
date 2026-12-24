@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from ui-019-css-tokens-and-inline-styles-followups review",
+  "description": "Non-blocking findings from the review of PR 608 (https://github.com/rohekood/tmf-ai-demo/pull/608), parent task ui-019-css-tokens-and-inline-styles-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/**/*.css, services/demo-ui/ui/src/features/**/*.tsx (inline styles), services/demo-ui/ui/src/components/**/*.css",
+  "depends_on": [
+    "ui-019-css-tokens-and-inline-styles-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Extend scripts/check-hardcoded-colours.mjs to flag named colours (e.g. `color: white` remains in src/components/layout/Sidebar.css:39 and src/features/debug/components/DebugFilters.css:95; convert them to tokens) and hwb()/lab()/lch()/oklab()/oklch()/color() calls, or document that they are allowed; add unit tests for each",
+      "done": true
+    },
+    {
+      "step": "Make the guard report a multi-line rgba( call in full, not just the 'rgba(' fragment (FUNC regex stops at the line end)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T01:06:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Named colours are flagged only in colour-bearing declarations (color, background*, border*, outline*, fill, stroke, box-shadow, text-shadow, caret-color, ...) of .css files; .ts/.tsx are checked for hex and colour functions only. white text uses the existing --on-solid (#ffffff) token.",
+      "rationale": "In ts/tsx there is no declaration to anchor on, so ordinary words (white, red, green) would be false positives; inline styles there already go through tokens. Rejected: scanning style-object strings in tsx (fragile regex heuristics). Computed values of the two converted uses are unchanged (white == #ffffff)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-019-css-tokens-and-inline-styles-followups-followups",
+    "pr_number": 610,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/610",
+    "pushed_at": "2026-12-24T01:09:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T01:17:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/610",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: a named colour in a custom-property value (--x: red) outside index.css is not flagged; tracked in ui-019-css-tokens-and-inline-styles-followups-followups-followups",
+        "file": "services/demo-ui/ui/scripts/check-hardcoded-colours.mjs",
+        "line": 59
+      }
+    ],
+    "notes": "Probes, mutations, full UI gates, coverage gate 100%, smoke, board validator and CodeQL all clean. Head c2857535."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T01:25:38Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Folded in final follow-up: guard now flags named colours in custom-property values (--x: red) in .css; unit test added and proven (detection reverted -> test fails, restored via git checkout); real tree passes; follow-up task file removed. On head a0022797: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1738), coverage-gate ui 100%, smoke passed, board validator exit 0, all PR checks incl CodeQL pass, code-scanning alerts empty, mergeStateStatus CLEAN."
+  }
+}
