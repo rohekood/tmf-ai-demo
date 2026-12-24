@@ -18,11 +18,12 @@ type PricingHandler struct {
 	priceUC    ports.PriceCartUseCase
 	catalogUC  ports.SyncCatalogUseCase
 	customerUC ports.SyncCustomerUseCase
+	campaignUC ports.SyncCampaignUseCase
 }
 
 // NewPricingHandler wires the handler to its use cases.
-func NewPricingHandler(priceUC ports.PriceCartUseCase, catalogUC ports.SyncCatalogUseCase, customerUC ports.SyncCustomerUseCase) *PricingHandler {
-	return &PricingHandler{priceUC: priceUC, catalogUC: catalogUC, customerUC: customerUC}
+func NewPricingHandler(priceUC ports.PriceCartUseCase, catalogUC ports.SyncCatalogUseCase, customerUC ports.SyncCustomerUseCase, campaignUC ports.SyncCampaignUseCase) *PricingHandler {
+	return &PricingHandler{priceUC: priceUC, catalogUC: catalogUC, customerUC: customerUC, campaignUC: campaignUC}
 }
 
 // cartUpdatedEvent is the subset of the cart (evt.cart.session.updated carries the whole cart)
@@ -158,4 +159,42 @@ func (h *PricingHandler) HandleCustomerEvent(ctx context.Context, payload []byte
 		}
 	}
 	return h.customerUC.SyncCustomerTier(ctx, event.ID, tier, orderingTime(event.UpdatedAt))
+}
+
+// campaignEvent is the payload of evt.campaign.created|updated (the whole campaign) and
+// evt.campaign.deleted ({"id", "deletedAt"}); see docs/ARCHITECTURE.md of this service.
+type campaignEvent struct {
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	DiscountPercent float64   `json:"discountPercent"`
+	OfferingIDs     []string  `json:"offeringIds"`
+	ValidFrom       time.Time `json:"validFrom"`
+	ValidTo         time.Time `json:"validTo"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+	DeletedAt       time.Time `json:"deletedAt"`
+}
+
+// HandleCampaignEvent handles evt.campaign.* and keeps the campaign replica current. A delete is
+// ordered by the producer's deletedAt and an event that is not a valid campaign is dead-lettered,
+// like the catalog events.
+func (h *PricingHandler) HandleCampaignEvent(ctx context.Context, payload []byte) error {
+	var event campaignEvent
+	if err := json.Unmarshal(payload, &event); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	if rk, _ := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string); strings.HasSuffix(rk, ".deleted") {
+		if event.ID == "" {
+			return rabbitmq.Permanent(errors.New("campaign delete event has no id"))
+		}
+		if event.DeletedAt.IsZero() {
+			return rabbitmq.Permanent(errors.New("campaign delete event has no deletedAt"))
+		}
+		return h.campaignUC.RemoveCampaign(ctx, event.ID, event.DeletedAt.UTC())
+	}
+	c := domain.Campaign{ID: event.ID, Name: event.Name, Percent: event.DiscountPercent, OfferingIDs: event.OfferingIDs,
+		ValidFrom: event.ValidFrom.UTC(), ValidTo: event.ValidTo.UTC(), UpdatedAt: orderingTime(event.UpdatedAt)}
+	if err := c.Validate(); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	return h.campaignUC.SyncCampaign(ctx, c)
 }

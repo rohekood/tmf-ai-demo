@@ -220,6 +220,15 @@
       "arguments": {}
     },
     {
+      "name": "q.pricing.campaign.sync.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.qual.command.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -470,6 +479,15 @@
       }
     },
     {
+      "name": "q.pricing.campaign.sync",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.pricing.campaign.sync.dlx"
+      }
+    },
+    {
       "name": "q.bff.events.dlq",
       "vhost": "/",
       "durable": true,
@@ -555,6 +573,13 @@
     },
     {
       "name": "q.pricing.customer.sync.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pricing.campaign.sync.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -985,6 +1010,30 @@
       "arguments": {}
     },
     {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "q.pricing.campaign.sync",
+      "destination_type": "queue",
+      "routing_key": "evt.campaign.created",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "q.pricing.campaign.sync",
+      "destination_type": "queue",
+      "routing_key": "evt.campaign.updated",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "q.pricing.campaign.sync",
+      "destination_type": "queue",
+      "routing_key": "evt.campaign.deleted",
+      "arguments": {}
+    },
+    {
       "source": "q.bff.events.dlx",
       "vhost": "/",
       "destination": "q.bff.events.dlq",
@@ -1084,6 +1133,14 @@
       "source": "q.pricing.customer.sync.dlx",
       "vhost": "/",
       "destination": "q.pricing.customer.sync.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.pricing.campaign.sync.dlx",
+      "vhost": "/",
+      "destination": "q.pricing.campaign.sync.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

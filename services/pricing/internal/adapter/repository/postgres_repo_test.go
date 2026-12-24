@@ -436,3 +436,85 @@ func TestPendingCarts_Failures(t *testing.T) {
 		assert.ErrorContains(t, err, "unreadable items")
 	})
 }
+
+func TestCampaigns_UpsertStoresAndANewerEventReplaces(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id, other := uuid.NewString(), uuid.NewString()
+	o1, o2 := uuid.NewString(), uuid.NewString()
+
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: id, Name: "Sale", Percent: 12.5, OfferingIDs: []string{o1, o2},
+		ValidFrom: t1, ValidTo: t3, UpdatedAt: t1}))
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: other, Name: "Open", Percent: 5, UpdatedAt: t1}))
+	got := campaignOf(t, repo, id)
+	assert.Equal(t, domain.Campaign{ID: id, Name: "Sale", Percent: 12.5, OfferingIDs: []string{o1, o2}, ValidFrom: t1, ValidTo: t3}, got)
+	assert.Equal(t, domain.Campaign{ID: other, Name: "Open", Percent: 5, OfferingIDs: []string{}}, campaignOf(t, repo, other), "open bounds stay zero, no offerings means all")
+
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: id, Name: "Older", Percent: 1, UpdatedAt: t1}))
+	assert.Equal(t, "Sale", campaignOf(t, repo, id).Name, "a repeated event changes nothing")
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: id, Name: "Newer", Percent: 20, UpdatedAt: t2}))
+	assert.Equal(t, "Newer", campaignOf(t, repo, id).Name)
+}
+
+func campaignOf(t *testing.T, repo interface {
+	GetCampaigns(context.Context) ([]domain.Campaign, error)
+}, id string) domain.Campaign {
+	t.Helper()
+	all, err := repo.GetCampaigns(context.Background())
+	require.NoError(t, err)
+	for _, c := range all {
+		if c.ID == id {
+			return c
+		}
+	}
+	return domain.Campaign{}
+}
+
+func TestCampaigns_RemoveLeavesATombstoneThatANewerEventLifts(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id, never := uuid.NewString(), uuid.NewString()
+
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: id, Name: "Sale", Percent: 10, UpdatedAt: t1}))
+	require.NoError(t, repo.RemoveCampaign(ctx, id, t2))
+	assert.Empty(t, campaignOf(t, repo, id).ID, "a deleted campaign no longer discounts")
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: id, Name: "Sale", Percent: 10, UpdatedAt: t1}))
+	assert.Empty(t, campaignOf(t, repo, id).ID, "an update older than the delete must not bring it back")
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: id, Name: "Back", Percent: 10, UpdatedAt: t3}))
+	assert.Equal(t, "Back", campaignOf(t, repo, id).Name)
+	require.NoError(t, repo.RemoveCampaign(ctx, id, t2))
+	assert.Equal(t, "Back", campaignOf(t, repo, id).Name, "a delete older than the row is ignored")
+
+	require.NoError(t, repo.RemoveCampaign(ctx, never, t2))
+	require.NoError(t, repo.UpsertCampaign(ctx, domain.Campaign{ID: never, Name: "Late", Percent: 10, UpdatedAt: t1}))
+	assert.Empty(t, campaignOf(t, repo, never).ID, "an unknown campaign's delete leaves a tombstone too")
+}
+
+func TestCampaigns_Failures(t *testing.T) {
+	ctx := context.Background()
+	id := uuid.NewString()
+	c := domain.Campaign{ID: id, Name: "Sale", Percent: 10, UpdatedAt: t1}
+
+	t.Run("upsert: write fails", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "campaigns")
+		assert.ErrorIs(t, repository.NewRepository(db).UpsertCampaign(ctx, c), errInjected)
+	})
+	t.Run("remove: write fails", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "campaigns")
+		assert.ErrorIs(t, repository.NewRepository(db).RemoveCampaign(ctx, id, t1), errInjected)
+	})
+	t.Run("get: read fails", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "campaigns")
+		_, err := repository.NewRepository(db).GetCampaigns(ctx)
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("get: unreadable offering ids", func(t *testing.T) {
+		db := setupDB(t)
+		require.NoError(t, db.Exec(`INSERT INTO campaigns (id, name, percent, offering_ids, source_updated_at) VALUES (?, 'x', 5, '{"a":1}', now())`, id).Error)
+		_, err := repository.NewRepository(db).GetCampaigns(ctx)
+		assert.ErrorContains(t, err, "unreadable offering ids")
+	})
+}

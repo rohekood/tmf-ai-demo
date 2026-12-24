@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(4, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.pricing.cart.events", "q.pricing.catalog.sync", "q.pricing.customer.sync")
+	topologytest.AssertConsumes(t, &rec, "q.pricing.cart.events", "q.pricing.catalog.sync", "q.pricing.customer.sync", "q.pricing.campaign.sync")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -59,6 +59,9 @@ func TestDefinitionsBindThePricingFlow(t *testing.T) {
 		"catalog_events -> q.pricing.catalog.sync : evt.catalog.offering.#",
 		"tmf.events -> q.pricing.customer.sync : evt.customer.created",
 		"tmf.events -> q.pricing.customer.sync : evt.customer.updated",
+		"tmf.events -> q.pricing.campaign.sync : evt.campaign.created",
+		"tmf.events -> q.pricing.campaign.sync : evt.campaign.updated",
+		"tmf.events -> q.pricing.campaign.sync : evt.campaign.deleted",
 		// The answer: Pricing publishes it to ex.domain.commerce, the cart consumes q.cart.commands.
 		"ex.domain.commerce -> q.cart.commands : cmd.cart.price.update",
 	} {

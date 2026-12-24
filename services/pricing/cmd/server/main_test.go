@@ -418,6 +418,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		{"cart events consumer", 1, "failed to create consumer q.pricing.cart.events"},
 		{"catalog consumer", 2, "failed to create consumer q.pricing.catalog.sync"},
 		{"customer consumer", 3, "failed to create consumer q.pricing.customer.sync"},
+		{"campaign consumer", 4, "failed to create consumer q.pricing.campaign.sync"},
 	}
 	for _, tc := range creates {
 		t.Run(tc.name, func(t *testing.T) {
@@ -448,6 +449,9 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		{"catalog offerings", 2, "failed to subscribe q.pricing.catalog.sync to evt.catalog.offering.#"},
 		{"customer created", 3, "failed to subscribe q.pricing.customer.sync to evt.customer.created"},
 		{"customer updated", 4, "failed to subscribe q.pricing.customer.sync to evt.customer.updated"},
+		{"campaign created", 5, "failed to subscribe q.pricing.campaign.sync to evt.campaign.created"},
+		{"campaign updated", 6, "failed to subscribe q.pricing.campaign.sync to evt.campaign.updated"},
+		{"campaign deleted", 7, "failed to subscribe q.pricing.campaign.sync to evt.campaign.deleted"},
 	}
 	for _, tc := range subs {
 		t.Run("subscribe "+tc.name, func(t *testing.T) {
@@ -536,7 +540,7 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 		require.NoError(t, pub.DeclareTopicExchange(ex, true, false, false, false))
 	}
 
-	offeringID, customerID, cartID, itemID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	offeringID, customerID, cartID, itemID, campaignID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	// The service binds its queues asynchronously, so replica events are republished until the
 	// replica rows show up (an upsert, so repeating is harmless).
 	require.Eventually(t, func() bool {
@@ -545,9 +549,12 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 			"id": offeringID, "productOfferingPrice": []map[string]any{{"priceType": "recurring", "price": map[string]any{"unit": "EUR", "value": 50}}}}})
 		_ = pub.Publish(bg, "tmf.events", "evt.customer.updated", map[string]any{
 			"id": customerID, "characteristics": []map[string]any{{"name": "tier", "value": "VIP"}}})
-		var prices, tiers int64
+		_ = pub.Publish(bg, "tmf.events", "evt.campaign.created", map[string]any{
+			"id": campaignID, "name": "Winter sale", "discountPercent": 10, "offeringIds": []string{offeringID}})
+		var prices, tiers, campaigns int64
 		return db.Raw("SELECT count(*) FROM price_lookup WHERE id = ?", offeringID).Scan(&prices).Error == nil && prices == 1 &&
-			db.Raw("SELECT count(*) FROM customer_tiers WHERE id = ?", customerID).Scan(&tiers).Error == nil && tiers == 1
+			db.Raw("SELECT count(*) FROM customer_tiers WHERE id = ?", customerID).Scan(&tiers).Error == nil && tiers == 1 &&
+			db.Raw("SELECT count(*) FROM campaigns WHERE id = ?", campaignID).Scan(&campaigns).Error == nil && campaigns == 1
 	}, 30*time.Second, 500*time.Millisecond, "the replicas were not fed")
 
 	// evt.cart.session.updated carries the whole cart. Republished too: its binding may lag.
@@ -569,6 +576,10 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 				ItemPrices []struct {
 					ItemID    string  `json:"itemId"`
 					UnitPrice float64 `json:"unitPrice"`
+					Discounts []struct {
+						Name   string  `json:"name"`
+						Amount float64 `json:"amount"`
+					} `json:"discounts"`
 				} `json:"itemPrices"`
 				TotalPrice struct {
 					Amount    float64 `json:"amount"`
@@ -583,11 +594,15 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 			assert.Equal(t, 3, cmd.ForVersion, "the answer names the cart version it priced")
 			require.Len(t, cmd.ItemPrices, 1)
 			assert.Equal(t, itemID, cmd.ItemPrices[0].ItemID)
-			assert.InDelta(t, 40, cmd.ItemPrices[0].UnitPrice, 1e-9, "50 EUR less the 20% VIP discount")
-			assert.InDelta(t, 80, cmd.TotalPrice.NetAmount, 1e-9)
-			assert.InDelta(t, 20, cmd.TotalPrice.TaxAmount, 1e-9, "25% VAT on the net 80")
+			assert.InDelta(t, 35, cmd.ItemPrices[0].UnitPrice, 1e-9, "50 EUR less the 20% VIP discount and the 10% campaign")
+			require.Len(t, cmd.ItemPrices[0].Discounts, 2)
+			assert.Equal(t, "VIP tier discount", cmd.ItemPrices[0].Discounts[0].Name)
+			assert.Equal(t, "Winter sale", cmd.ItemPrices[0].Discounts[1].Name)
+			assert.InDelta(t, -5, cmd.ItemPrices[0].Discounts[1].Amount, 1e-9)
+			assert.InDelta(t, 70, cmd.TotalPrice.NetAmount, 1e-9)
+			assert.InDelta(t, 17.5, cmd.TotalPrice.TaxAmount, 1e-9, "25% VAT on the net 70")
 			assert.InDelta(t, 0.25, cmd.TotalPrice.TaxRate, 1e-9)
-			assert.InDelta(t, 100, cmd.TotalPrice.Amount, 1e-9, "the total is gross")
+			assert.InDelta(t, 87.5, cmd.TotalPrice.Amount, 1e-9, "the total is gross")
 			assert.Equal(t, "EUR", cmd.TotalPrice.Currency)
 			assert.Equal(t, "corr-pricing", d.Headers[prabbit.HeaderCorrelationID])
 			return
@@ -699,7 +714,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 			}
 			defer func() { _ = conn.Close() }()
 			return consumerCount(conn, "q.pricing.cart.events") == 1 && consumerCount(conn, "q.pricing.catalog.sync") == 1 &&
-				consumerCount(conn, "q.pricing.customer.sync") == 1
+				consumerCount(conn, "q.pricing.customer.sync") == 1 && consumerCount(conn, "q.pricing.campaign.sync") == 1
 		}, 60*time.Second, 200*time.Millisecond, "every pricing queue must have a consumer")
 	}
 

@@ -9,7 +9,7 @@ import (
 	"tmf/services/pricing/internal/core/domain"
 )
 
-// Repository is the secondary port: the price replica, the customer-tier replica and the
+// Repository is the secondary port: the price replica, the customer-tier replica, the campaign replica and the
 // transactional outbox.
 type Repository interface {
 	// UpsertPrice stores the list price of an offering (insert, or replace when price.UpdatedAt
@@ -28,6 +28,16 @@ type Repository interface {
 	// GetCustomerTier returns the replicated tier of a customer; found is false when the
 	// customer has not been replicated.
 	GetCustomerTier(ctx context.Context, customerID string) (tier string, found bool, err error)
+	// UpsertCampaign stores a campaign (insert, or replace when campaign.UpdatedAt is strictly
+	// newer than the stored state: an older or repeated event changes nothing).
+	UpsertCampaign(ctx context.Context, campaign domain.Campaign) error
+	// RemoveCampaign deactivates a campaign as of at (it was deleted). The row is kept as a
+	// tombstone so an older event cannot bring the campaign back; like UpsertCampaign it only
+	// applies when at is strictly newer than the stored state.
+	RemoveCampaign(ctx context.Context, campaignID string, at time.Time) error
+	// GetCampaigns returns the campaigns that have not been deleted, ordered by id; whether one
+	// applies at a given time is up to domain.Campaign.AppliesTo.
+	GetCampaigns(ctx context.Context) ([]domain.Campaign, error)
 	// SavePendingCart remembers a cart that could not be priced because a replica row is missing,
 	// so it can be priced when the row arrives. One record per cart: it replaces an older
 	// version and is ignored when a newer one is stored.
@@ -57,6 +67,14 @@ type SyncCatalogUseCase interface {
 // SyncCustomerUseCase keeps the customer-tier replica current.
 type SyncCustomerUseCase interface {
 	SyncCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error
+}
+
+// SyncCampaignUseCase keeps the campaign replica current.
+type SyncCampaignUseCase interface {
+	// SyncCampaign replicates a campaign as of campaign.UpdatedAt.
+	SyncCampaign(ctx context.Context, campaign domain.Campaign) error
+	// RemoveCampaign stops a deleted campaign from discounting carts, as of at.
+	RemoveCampaign(ctx context.Context, campaignID string, at time.Time) error
 }
 
 // PriceCartUseCase prices a cart and answers with cmd.cart.price.update.

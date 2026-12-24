@@ -47,6 +47,58 @@ func TierDiscount(tier string) float64 {
 	}
 }
 
+// Campaign is a promotion replicated from the campaign events: a percentage off the list price
+// of the offerings it covers, valid in a time window. Pricing keeps it as a replica; it never
+// asks a promotion service.
+type Campaign struct {
+	ID   string
+	Name string
+	// Percent is the reduction of the list price, above 0 and at most 100.
+	Percent float64
+	// OfferingIDs are the offerings the campaign covers; empty means every offering.
+	OfferingIDs []string
+	// ValidFrom and ValidTo bound the campaign: it applies from ValidFrom (inclusive) until
+	// ValidTo (exclusive); a zero bound is open.
+	ValidFrom, ValidTo time.Time
+	// UpdatedAt orders the replica writes (the producer's timestamp); GetCampaigns leaves it zero.
+	UpdatedAt time.Time
+}
+
+// ErrInvalidCampaign: a campaign has no id, no name or a percentage outside (0, 100], or ends
+// before it starts. Such an event can never be applied, so it is not retried.
+var ErrInvalidCampaign = errors.New("invalid campaign")
+
+// Validate reports why a campaign cannot be applied.
+func (c Campaign) Validate() error {
+	switch {
+	case c.ID == "":
+		return fmt.Errorf("%w: no id", ErrInvalidCampaign)
+	case strings.TrimSpace(c.Name) == "":
+		return fmt.Errorf("%w: no name", ErrInvalidCampaign)
+	case math.IsNaN(c.Percent) || c.Percent <= 0 || c.Percent > 100:
+		return fmt.Errorf("%w: percent %v is not in (0, 100]", ErrInvalidCampaign, c.Percent)
+	case !c.ValidTo.IsZero() && !c.ValidFrom.IsZero() && !c.ValidTo.After(c.ValidFrom):
+		return fmt.Errorf("%w: validTo is not after validFrom", ErrInvalidCampaign)
+	}
+	return nil
+}
+
+// AppliesTo reports whether the campaign reduces the price of the offering at the given time.
+func (c Campaign) AppliesTo(offeringID string, at time.Time) bool {
+	if (!c.ValidFrom.IsZero() && at.Before(c.ValidFrom)) || (!c.ValidTo.IsZero() && !at.Before(c.ValidTo)) {
+		return false
+	}
+	if len(c.OfferingIDs) == 0 {
+		return true
+	}
+	for _, id := range c.OfferingIDs {
+		if id == offeringID {
+			return true
+		}
+	}
+	return false
+}
+
 // Reasons a cart cannot be priced. They are outcomes, not faults: the cart keeps the prices it
 // has, and the next cart change (a new evt.cart.session.updated) is priced again.
 var (
@@ -112,6 +164,17 @@ type PriceUpdate struct {
 	Currency    string
 }
 
+// addDiscount takes off (a positive amount, rounded to cents) from the unit price under the
+// given name, at most what is left of it.
+func (p *ItemPrice) addDiscount(name string, off float64) {
+	off = math.Min(round2(off), p.UnitPrice)
+	if off <= 0 {
+		return
+	}
+	p.Discounts = append(p.Discounts, Discount{Name: name, Amount: -off})
+	p.UnitPrice = round2(p.UnitPrice - off)
+}
+
 // round2 rounds to cents, the precision of every amount column, half away from zero. The
 // relative nudge makes a true half cent that binary floating point holds a hair below (0.35 x
 // 10% is 3.4999999999999996 cents) round up like its decimal value says; it is a billion times
@@ -119,11 +182,15 @@ type PriceUpdate struct {
 func round2(v float64) float64 { return math.Round(v*100*(1+1e-12)) / 100 }
 
 // Calculate prices a cart from the replicated list prices (by offering id) for a customer of
-// the given tier, then adds VAT at vatRate (a fraction, see ParseVATRate) once on the net total:
+// the given tier, less the campaigns that apply at now, then adds VAT at vatRate (a fraction, see ParseVATRate) once on the net total:
 // tax = round2(net * vatRate), total = round2(net + tax). The list prices are net of tax (the
 // catalog carries no tax flag). Items with a quantity of zero or less are not priced and do
 // not count.
-func Calculate(s CartSession, prices map[string]ListPrice, tier string, vatRate float64) (PriceUpdate, error) {
+//
+// Every discount is a percentage of the list price (the tier discount first, then the campaigns
+// in the order given), so they add up instead of compounding, and together they never take the
+// unit price below zero.
+func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaigns []Campaign, now time.Time, vatRate float64) (PriceUpdate, error) {
 	rate := TierDiscount(tier)
 	update := PriceUpdate{CartID: s.CartID, ForVersion: s.Version}
 	var total float64
@@ -142,9 +209,12 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string, vatRate 
 		}
 		price := ItemPrice{ItemID: item.ID, UnitPrice: list.Amount, Currency: list.Currency}
 		if rate > 0 {
-			off := -round2(list.Amount * rate)
-			price.Discounts = []Discount{{Name: tier + " tier discount", Amount: off}}
-			price.UnitPrice = round2(list.Amount + off)
+			price.addDiscount(tier+" tier discount", list.Amount*rate)
+		}
+		for _, c := range campaigns {
+			if c.AppliesTo(item.OfferingID, now) {
+				price.addDiscount(c.Name, list.Amount*c.Percent/100)
+			}
 		}
 		update.Items = append(update.Items, price)
 		total += price.UnitPrice * float64(item.Quantity)

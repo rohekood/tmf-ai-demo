@@ -10,7 +10,7 @@
 > cluster) it adds items unpriced (status `Pricing`) and waits for Pricing's answer, then publishes
 > `evt.cart.session.priced`. **Not yet built**: removing the cart's inline pricing and `product_prices`
 > (`gap-023-pricing-cart-inline-removal`, after Pricing is deployed), the replica backfill, and net/tax/gross in
-> demo-ui (follow-up tasks); campaigns are not built. Tax is built
+> demo-ui (follow-up tasks). Campaigns are built (`gap-023-pricing-campaigns`, s.5 step 3). Tax is built
 > (`gap-023-tax-calculation`): one configurable VAT rate, exclusive, see s.5. Customer-tier discounts moved out of
 > `services/qualification` (`gap-023-tier-discounts-to-pricing`): qualification offers carry the catalog base
 > price for every caller and only Pricing applies tiers, so with `CART_PRICING_SOURCE=inline` (being removed) the
@@ -118,6 +118,6 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     `round2(net + tax)`, with `netAmount`, `taxAmount` and `taxRate` alongside. Rates per region or
     product category are not built (no replicated category or region, no rate source); an external
     tax provider is out of scope.
-3.  **Campaign Check**: Query `promotion-service` for active coupons.
+3.  **Campaign Check**: Apply active campaigns from Pricing's own event-fed `campaigns` replica (no RPC): `evt.campaign.created|updated|deleted` on `tmf.events` -> `q.pricing.campaign.sync`. Matching, in-window campaigns become named discounts alongside the tier discount. Until a promotion service publishes these events, Pricing prices without campaigns.
 
 This design ensures the Cart is "fast & dumb" while Pricing is "slow & smart".

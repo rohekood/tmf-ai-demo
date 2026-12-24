@@ -17,16 +17,18 @@ import (
 
 // fakeRepo is an in-memory ports.Repository with switchable failures.
 type fakeRepo struct {
-	prices   map[string]domain.ListPrice
-	tiers    map[string]string
-	removed  map[string]time.Time
-	events   []domain.OutboxEvent
-	pending  map[string]domain.CartSession
-	failures map[string]error
+	prices          map[string]domain.ListPrice
+	tiers           map[string]string
+	removed         map[string]time.Time
+	events          []domain.OutboxEvent
+	pending         map[string]domain.CartSession
+	campaigns       map[string]domain.Campaign
+	removedCampaign map[string]time.Time
+	failures        map[string]error
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{prices: map[string]domain.ListPrice{}, tiers: map[string]string{}, pending: map[string]domain.CartSession{}, failures: map[string]error{}}
+	return &fakeRepo{prices: map[string]domain.ListPrice{}, tiers: map[string]string{}, pending: map[string]domain.CartSession{}, campaigns: map[string]domain.Campaign{}, failures: map[string]error{}}
 }
 
 func (f *fakeRepo) UpsertPrice(_ context.Context, p domain.ListPrice) error {
@@ -72,6 +74,33 @@ func (f *fakeRepo) GetCustomerTier(_ context.Context, id string) (string, bool, 
 	}
 	tier, ok := f.tiers[id]
 	return tier, ok, nil
+}
+
+func (f *fakeRepo) UpsertCampaign(_ context.Context, c domain.Campaign) error {
+	if err := f.failures["UpsertCampaign"]; err != nil {
+		return err
+	}
+	f.campaigns[c.ID] = c
+	return nil
+}
+
+func (f *fakeRepo) RemoveCampaign(_ context.Context, id string, at time.Time) error {
+	if err := f.failures["RemoveCampaign"]; err != nil {
+		return err
+	}
+	f.removedCampaign = map[string]time.Time{id: at}
+	return nil
+}
+
+func (f *fakeRepo) GetCampaigns(context.Context) ([]domain.Campaign, error) {
+	if err := f.failures["GetCampaigns"]; err != nil {
+		return nil, err
+	}
+	var out []domain.Campaign
+	for _, c := range f.campaigns {
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 func (f *fakeRepo) SavePendingCart(_ context.Context, c domain.CartSession) error {
@@ -262,7 +291,7 @@ func TestPriceCart_LeavesTheCartAloneWhenItCannotPriceIt(t *testing.T) {
 }
 
 func TestPriceCart_RepositoryFailuresAreRetried(t *testing.T) {
-	for _, op := range []string{"GetCustomerTier", "GetPrices", "SaveEvents", "DeletePendingCart"} {
+	for _, op := range []string{"GetCustomerTier", "GetPrices", "GetCampaigns", "SaveEvents", "DeletePendingCart"} {
 		t.Run(op, func(t *testing.T) {
 			repo := seeded()
 			repo.failures[op] = errors.New("db down")
@@ -360,4 +389,36 @@ func TestReprice_FailuresAreRetried(t *testing.T) {
 		repo.failures["PendingCartsWithOfferings"] = errors.New("db down")
 		assert.Error(t, usecase.NewSyncCatalogUseCase(repo, usecase.NewRepriceUseCase(repo, 0)).SyncOffering(ctx, "o1", 1, "EUR", at))
 	})
+}
+
+func TestSyncCampaign_StoresAndRemoves(t *testing.T) {
+	repo := newFakeRepo()
+	uc := usecase.NewSyncCampaignUseCase(repo)
+	c := domain.Campaign{ID: "k1", Name: "Sale", Percent: 10, UpdatedAt: at}
+	require.NoError(t, uc.SyncCampaign(context.Background(), c))
+	assert.Equal(t, c, repo.campaigns["k1"])
+	require.NoError(t, uc.RemoveCampaign(context.Background(), "k1", at))
+	assert.Equal(t, map[string]time.Time{"k1": at}, repo.removedCampaign)
+
+	repo.failures["UpsertCampaign"] = errors.New("db down")
+	assert.Error(t, uc.SyncCampaign(context.Background(), c))
+	repo.failures["RemoveCampaign"] = errors.New("db down")
+	assert.Error(t, uc.RemoveCampaign(context.Background(), "k1", at))
+}
+
+func TestPriceCart_AppliesTheActiveCampaigns(t *testing.T) {
+	repo := seeded()
+	repo.tiers["u1"] = domain.TierStandard
+	repo.campaigns["k1"] = domain.Campaign{ID: "k1", Name: "Winter sale", Percent: 10, OfferingIDs: []string{"o1"}}
+	repo.campaigns["k2"] = domain.Campaign{ID: "k2", Name: "Autumn sale", Percent: 50, ValidTo: time.Now().Add(-time.Hour)}
+	repo.campaigns["k3"] = domain.Campaign{ID: "k3", Name: "Other offering", Percent: 50, OfferingIDs: []string{"o9"}}
+	require.NoError(t, usecase.NewPriceCartUseCase(repo, 0).PriceCart(context.Background(), session()))
+
+	require.Len(t, repo.events, 1)
+	assert.JSONEq(t, `{
+		"cartId": "c1", "forVersion": 7,
+		"itemPrices": [{"itemId": "i1", "unitPrice": 45, "currency": "EUR",
+			"discounts": [{"name": "Winter sale", "amount": -5}]}],
+		"totalPrice": {"amount": 90, "netAmount": 90, "taxAmount": 0, "taxRate": 0, "currency": "EUR"}
+	}`, string(repo.events[0].Payload))
 }

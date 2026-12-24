@@ -11,6 +11,7 @@ Design: `docs/design/03_cart_pricing_flow.md`; plan: `docs/plans/FINAL_IMPLEMENT
 ```
 catalog_events      evt.catalog.offering.#            -> q.pricing.catalog.sync   -> price_lookup
 tmf.events          evt.customer.created|updated      -> q.pricing.customer.sync  -> customer_tiers
+tmf.events          evt.campaign.created|updated|deleted -> q.pricing.campaign.sync -> campaigns
 ex.domain.commerce  evt.cart.session.updated          -> q.pricing.cart.events    -> price the cart
                     cmd.cart.price.update  <- outbox  (bound to q.cart.commands, consumed by the cart)
 ```
@@ -24,6 +25,21 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   VIP 20 %, Premium 10 %, Standard/unknown 0 %. The discount rates were ported from
   `services/qualification` (`usecase/pricing.go`); removing them there is
   `gap-023-tier-discounts-to-pricing`. The discount is listed by name on the item price.
+* **Campaigns** (`gap-023-pricing-campaigns`): each campaign of the `campaigns` replica that
+  applies at the time of pricing is a named discount (the campaign's `name`) after the tier
+  discount. A campaign is `discountPercent` (above 0, at most 100) off the list price of the
+  offerings in `offeringIds` (empty: every offering) between `validFrom` (inclusive) and `validTo`
+  (exclusive; a missing bound is open). Every discount is a percentage of the **list** price, so
+  tier and campaigns add up (no compounding), and together they never take a unit price below
+  zero (the last one is cut to what is left). Campaigns are applied at the moment a cart version
+  is priced: a campaign that starts or ends later changes the price at the cart's next change, and
+  a campaign event never reprices pending carts (it only lowers a price, it cannot make a cart
+  priceable). Source of campaigns: no service owns promotions today. Decision: Pricing keeps the
+  replica and consumes `evt.campaign.created|updated` (the whole campaign: `id`, `name`,
+  `discountPercent`, `offeringIds`, `validFrom`, `validTo`, `updatedAt`) and `evt.campaign.deleted`
+  (`id`, `deletedAt`) from `tmf.events`; whichever service later owns promotions
+  (TMF677, `docs/ANALYSIS.md`) publishes them. Until then nothing publishes them and Pricing
+  prices without campaigns. An event that is not a valid campaign is dead-lettered.
 * **Rounding (the intended rule for money)**: every amount is rounded half away from zero to
   cents, step by step: the discount is rounded (`-round2(list x rate)`), the unit price is
   `round2(list + discount)`, and the total is `round2(sum of unit price x quantity)`, so a line's
@@ -111,11 +127,12 @@ already triggered a newer price).
 
 ## 5. Persistence
 Postgres, golang-migrate (`internal/infrastructure/postgres/migrations`), no AutoMigrate:
-`price_lookup`, `customer_tiers`, `pending_carts` (all audited), `outbox_events`.
+`price_lookup`, `customer_tiers`, `campaigns`, `pending_carts` (all audited), `outbox_events`.
 
 **Replicas are order-safe.** Each replica row carries `source_updated_at`, the producer's own
-timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`) and the
-customer's `updatedAt` (`evt.customer.created|updated`); an event without one is ordered by its
+timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`), the
+customer's `updatedAt` (`evt.customer.created|updated`) and the campaign's `updatedAt`/`deletedAt` (a
+delete leaves a tombstone, `active = false`); an event without one is ordered by its
 receipt time (last-write-wins, as before). The upsert is conditional
 (`ON CONFLICT ... DO UPDATE ... WHERE row.source_updated_at < EXCLUDED.source_updated_at`), so an
 older or out-of-order event changes nothing and a redelivery of the same event (equal timestamp)
