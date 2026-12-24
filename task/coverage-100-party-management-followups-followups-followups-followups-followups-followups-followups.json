@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #443 (task coverage-100-party-management-followups-followups-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "TestRPCClient_ConcurrentP95 at 5x still cannot catch partial serialisation of the publish path (only a near-global mutex, ~9x). Consider a deterministic check (e.g. count of in-flight publishes observed concurrently) instead of a timing ratio",
-      "done": false
+      "done": true
     },
     {
       "step": "TestSupervise_AbandonedRedialsDoNotLeakGoroutines uses a fixed +3 slack over NumGoroutine; if other tests in the package ever run with t.Parallel it could be perturbed. Keep it non-parallel or switch to goleak.IgnoreCurrent if goleak becomes a direct dependency",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T10:04:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Added TestRPCClient_RequestsAreNotSerialised, a barrier test, instead of an in-flight publish counter hook. The echo responder holds requests until 10 are outstanding, then answers all; the test asserts all 10 complete and the responder saw 10 in flight.",
+      "rationale": "rpcMu already serialises the publish call itself by design, so a publish-level in-flight counter would be 1 by construction and needs a production hook. Counting outstanding round-trips at the responder needs no production change. Rejected: keeping the 5x timing ratio as the verdict (misses partial serialisation). The p95 test stays as a coarse latency guard. Mutations (global mutex, half the requests under a mutex, semaphore of 5 around RequestWithHeaders) each fail the new test, with rpc.go restored by git checkout."
+    },
+    {
+      "timestamp": "2026-12-24T10:04:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept TestSupervise_AbandonedRedialsDoNotLeakGoroutines non-parallel, documented why in its comment, and added TestPackageHasNoParallelTests (AST scan forbidding Parallel calls in the package's test files) as the guard. No new dependency.",
+      "rationale": "goleak is not a direct dependency of any module, and adding one needs its own decision. Rejected: goleak.IgnoreCurrent (new dependency), widening the fixed slack (hides leaks)."
     }
   ]
 }
