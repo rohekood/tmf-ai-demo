@@ -25,7 +25,7 @@ This document serves as the canonical technical specification for the Fiber Inte
 | :--- | :--- |
 | Catalog, Qualification, Shopping Cart, Checkout/POCV | Exists (first slice) |
 | Recommender rules | `gap-025-recommendation-management` |
-| Credit Check | `gap-025-credit-check` |
+| Credit Check | Exists, first slice (`services/credit-check`); checkout pre-check `gap-025-credit-check-checkout-precheck` |
 | Quote | `gap-025-quote-management` |
 | Order Decomposition | `gap-025-order-decomposition` |
 | Service Order | `gap-025-service-ordering-management` |

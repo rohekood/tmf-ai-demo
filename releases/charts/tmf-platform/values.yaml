@@ -1,6 +1,11 @@
 # Enable/disable subcharts
 bff:
   enabled: true
+# Credit Check is stateless (no database) but needs the ex.domain.sales exchange and the
+# q.credit.rpc queue bindings (tmf-gitops) before it can run, and nothing calls it until the
+# checkout pre-check is built: enable it in the environment that provides them.
+credit-check:
+  enabled: false
 customer-management:
   enabled: true
 demo-ui:
