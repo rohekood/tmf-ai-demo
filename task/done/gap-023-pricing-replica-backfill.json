@@ -1,0 +1,57 @@
+{
+  "title": "Backfill Pricing's replicas and re-price carts left in Pricing",
+  "description": "Pricing only answers when its customer-tier and price_lookup replicas hold the customer and offerings of the cart. Customers and offerings that existed before Pricing was deployed are not there, so such carts stay in status Pricing.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pricing, services/customer-management, services/product-catalog-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-cart-reactive"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record the backfill mechanism (customer-management and the catalog re-publish, or a documented one-off) and implement it with tests",
+      "done": true
+    },
+    {
+      "step": "A cart that could not be priced is re-priced when the missing replica row arrives, with a failing test first",
+      "done": true
+    },
+    {
+      "step": "Docs (services/pricing/docs/ARCHITECTURE.md) updated",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-023-pricing-cart-reactive.",
+      "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    },
+    {
+      "timestamp": "2026-12-24T13:36:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Backfill mechanism: Pricing remembers carts it could not price in an audited pending_carts table (latest version per cart) and reprices them when the customer tier or offering price arrives; the backfill of pre-existing customers/offerings is a documented one-off republish (any customer/offering update event), with no change to customer-management or catalog.",
+      "rationale": "Pricing is pure EDA, so the only way to re-price on arrival is to keep the unpriceable cart. Rejected: a bulk republish endpoint/command in customer-management and the catalog (two more services and a new contract for a one-off), and an RPC from Pricing (violates EDA). Rejected: remembering carts with no customer or nothing to price (only a new cart version can fix those). Abandoned-cart pruning not built; documented as a known limit."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-replica-backfill",
+    "pr_number": 630,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/630",
+    "pushed_at": "2026-12-24T13:37:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T13:38:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/630",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pricing tests 100% coverage, gofmt/vet/golangci-lint clean. Checklist item 1 explicitly allows 'a documented one-off', so the republish decision satisfies it literally; the implemented part (pending_carts) matches item 2. Version ordering (upsert only if newer, delete only if stored <= priced), stale answers guarded by forVersion, and retry (reprice failure fails the replica message, idempotent) reviewed and correct. Architecture review: layering/ports respected, no new deps, new table audited. No smoke run: no contract or visible surface change. Follow-ups tracked in gap-023-pricing-replica-backfill-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T13:39:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/pricing tests: all packages 100% coverage (repository tests apply migrations incl. 000004 on real Postgres; cmd/server tests boot run() against containers, so service starts and migrates cleanly); gofmt, go vet, golangci-lint clean. Read full diff. Ran replica/pending/reprice tests alone (pass). Checklist item 1 allows a documented one-off and the docs record it; gaps (pre-existing Pricing carts, unverified republish emits events, design doc 03 wording, pruning) are tracked in gap-023-pricing-replica-backfill-followups. Smoke not needed: no contract/UI change, startup+migration covered by cmd/server tests."
+  }
+}

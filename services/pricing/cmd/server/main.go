@@ -128,10 +128,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 5. Layers
 	repo := repository.NewRepository(db)
+	repricing := usecase.NewRepriceUseCase(repo, vatRate)
 	h := handler.NewPricingHandler(
 		usecase.NewPriceCartUseCase(repo, vatRate),
-		usecase.NewSyncCatalogUseCase(repo),
-		usecase.NewSyncCustomerUseCase(repo),
+		usecase.NewSyncCatalogUseCase(repo, repricing),
+		usecase.NewSyncCustomerUseCase(repo, repricing),
 	)
 
 	// 6. Workers

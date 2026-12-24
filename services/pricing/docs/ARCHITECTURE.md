@@ -2,7 +2,7 @@
 
 ## Overview
 Pricing answers every cart change with a price. It is pure EDA (no RPC, no shared database): it
-keeps a **local replica** of the data it prices from, fed by events, and keeps **no cart state**.
+keeps a **local replica** of the data it prices from, fed by events, and keeps **no durable cart state** beyond the pending carts of section 3a.
 Design: `docs/design/03_cart_pricing_flow.md`; plan: `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` 3.2
 (owner decision Q2: Pricing is its own service).
 
@@ -50,6 +50,31 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   cart with mixed currencies or an empty cart gets **no answer** (logged): the cart keeps the
   prices it has, and the next cart change is priced again. It never guesses a price.
 
+## 3a. Pending carts and replica backfill
+A cart Pricing cannot price because a replica row is missing (the customer's tier not replicated,
+an offering without a price, or mixed currencies that a price change could fix) is remembered in
+`pending_carts` (latest version per cart: `cart_id`, `customer_id`, `version`, `items`; audited). A
+cart with no customer or nothing to price is not remembered: only a new cart version can change that.
+
+When a replica row is written (`SyncCustomerTier`, `SyncOffering`), the use case then prices the
+pending carts of that customer / holding that offering (`RepriceUseCase`, the same pricing code as
+`PriceCart`). A cart that is priced is deleted from `pending_carts` (only when the stored version is
+not newer than the priced one); one that still misses a row stays. The answer is the usual
+`cmd.cart.price.update` for the pending version, so the stale-price protection of section 3 applies
+unchanged. A failure while repricing fails the replica message, which is retried (the replica
+write is idempotent and a repeated answer for a version is applied once by the cart). Repricing
+also runs for an older or repeated replica event (a no-op write): harmless, the answer is the
+same.
+
+**Backfill of customers and offerings that existed before Pricing was deployed.** Decision: no
+change to customer-management or product-catalog-management, no new command or bulk-export API.
+Their events carry the whole customer / offering, so a one-off republish is an update of the row
+(any `evt.customer.updated`, `evt.catalog.offering.updated`; e.g. re-saving each customer and
+offering through its API) and fills the replica; Pricing then prices the carts waiting for it.
+Pending carts only exist for carts that arrived after this slice is deployed, so a cart left in
+`Pricing` before it is priced at its next change, as before. Not built: pruning of pending carts
+whose cart was abandoned (one small row per cart, removed when the cart is priced).
+
 ## 3. Stale-price protection
 `evt.cart.session.updated` carries the cart (`id`, `customerId`, `version`, `items`).
 `cmd.cart.price.update` carries `forVersion`, the version it priced. The cart applies an answer only
@@ -70,7 +95,7 @@ already triggered a newer price).
 
 ## 5. Persistence
 Postgres, golang-migrate (`internal/infrastructure/postgres/migrations`), no AutoMigrate:
-`price_lookup`, `customer_tiers` (both audited), `outbox_events`.
+`price_lookup`, `customer_tiers`, `pending_carts` (all audited), `outbox_events`.
 
 **Replicas are order-safe.** Each replica row carries `source_updated_at`, the producer's own
 timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`) and the
@@ -102,8 +127,8 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 ## 6. Operations
 * Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
-* Known limits of this first slice: carts priced before their customer's tier, or an offering's
-  price, was replicated are priced at their next change; replica backfill for customers that
-  existed before Pricing was deployed is a follow-up (`gap-023-pricing-replica-backfill`). The cart
-  records `customerId` and stores gross/net/tax/rate (`gap-023-pricing-cart-reactive`), but a cart in
-  `Pricing` that Pricing could not price stays there until its next change or the backfill.
+* Known limits: a cart that Pricing could not price is priced when the missing replica row
+  arrives (section 3a), but only if it became pending after that slice was deployed, and replica
+  rows of customers and offerings that existed before Pricing was deployed need a one-off
+  republish (section 3a). Pending rows of abandoned carts are not pruned. The cart records
+  `customerId` and stores gross/net/tax/rate (`gap-023-pricing-cart-reactive`).

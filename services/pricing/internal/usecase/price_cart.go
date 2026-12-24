@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -17,6 +18,19 @@ type priceCart struct {
 	repo    ports.Repository
 	vatRate float64
 }
+
+// outcome is what pricing one cart session came to.
+type outcome int
+
+const (
+	// outcomeSkipped: nothing a replica write could fix (no customer, nothing to price).
+	outcomeSkipped outcome = iota
+	// outcomeWaiting: a replica row (the customer's tier, an offering's price) is missing or
+	// unusable; a later replica write may make the cart priceable.
+	outcomeWaiting
+	// outcomePriced: the answer was written to the outbox.
+	outcomePriced
+)
 
 // NewPriceCartUseCase returns the use case that prices a cart from the replicas, adding VAT at
 // vatRate (a fraction; 0 means no tax).
@@ -56,22 +70,36 @@ type moneyMessage struct {
 }
 
 // PriceCart answers a cart change with a price for exactly that version of the cart. It only
-// answers when it can price the whole cart: a cart without a customer, a customer or an
-// offering the replicas do not know yet is left with the prices it has (logged, not an error:
-// a redelivery would not change the outcome) and is priced when its next change arrives.
+// answers when it can price the whole cart: a cart without a customer is left with the prices
+// it has (logged, not an error: a redelivery would not change the outcome) until its next
+// change. A cart waiting for a replica row (the customer's tier, an offering's price) is
+// remembered as pending and priced when that row arrives (see NewRepriceUseCase).
 func (u *priceCart) PriceCart(ctx context.Context, session domain.CartSession) error {
+	res, err := u.price(ctx, session)
+	if err != nil {
+		return err
+	}
+	if res == outcomeWaiting {
+		return u.repo.SavePendingCart(ctx, session)
+	}
+	return nil
+}
+
+// price prices one cart session and writes the answer to the outbox; on an answer it also drops
+// the pending record of that version (and older ones).
+func (u *priceCart) price(ctx context.Context, session domain.CartSession) (outcome, error) {
 	if session.CustomerID == "" {
 		slog.InfoContext(ctx, "Cart has no customer, not priced", "cartId", session.CartID, "version", session.Version)
-		return nil
+		return outcomeSkipped, nil
 	}
 	tier, found, err := u.repo.GetCustomerTier(ctx, session.CustomerID)
 	if err != nil {
-		return err
+		return outcomeSkipped, err
 	}
 	if !found {
 		slog.InfoContext(ctx, "Customer tier not replicated, cart not priced",
 			"cartId", session.CartID, "customerId", session.CustomerID)
-		return nil
+		return outcomeWaiting, nil
 	}
 
 	ids := make([]string, 0, len(session.Items))
@@ -80,26 +108,69 @@ func (u *priceCart) PriceCart(ctx context.Context, session domain.CartSession) e
 	}
 	prices, err := u.repo.GetPrices(ctx, ids)
 	if err != nil {
-		return err
+		return outcomeSkipped, err
 	}
 
 	update, err := domain.Calculate(session, prices, tier, u.vatRate)
 	if err != nil {
 		// Calculate fails only with domain.ErrNothingToPrice, ErrNoPrice or ErrMixedCurrency:
-		// facts about this cart and the replicas that a redelivery would not change.
+		// facts about this cart and the replicas that a redelivery would not change. A new
+		// replica row can change the last two, not the first.
 		slog.InfoContext(ctx, "Cart cannot be priced yet", "cartId", session.CartID, "version", session.Version, "reason", err.Error())
-		return nil
+		if errors.Is(err, domain.ErrNothingToPrice) {
+			return outcomeSkipped, nil
+		}
+		return outcomeWaiting, nil
 	}
 
 	// Marshalling plain structs of strings and numbers cannot fail.
 	payload, _ := json.Marshal(toMessage(update))
-	return u.repo.SaveEvents(ctx, []domain.OutboxEvent{{
+	if err := u.repo.SaveEvents(ctx, []domain.OutboxEvent{{
 		ID:        uuid.New().String(),
 		Topic:     rabbitmq.CmdCartPriceUpdate,
 		Payload:   payload,
 		Status:    domain.OutboxStatusPending,
 		CreatedAt: time.Now().UTC(),
-	}})
+	}}); err != nil {
+		return outcomeSkipped, err
+	}
+	return outcomePriced, u.repo.DeletePendingCart(ctx, session.CartID, session.Version)
+}
+
+type repricer struct{ priceCart }
+
+// NewRepriceUseCase returns the use case that prices the carts left pending because a replica
+// row was missing, once that row arrives.
+func NewRepriceUseCase(repo ports.Repository, vatRate float64) ports.RepriceUseCase {
+	return &repricer{priceCart{repo: repo, vatRate: vatRate}}
+}
+
+func (u *repricer) RepriceCustomer(ctx context.Context, customerID string) error {
+	carts, err := u.repo.PendingCartsOfCustomer(ctx, customerID)
+	if err != nil {
+		return err
+	}
+	return u.each(ctx, carts)
+}
+
+func (u *repricer) RepriceOfferings(ctx context.Context, offeringIDs []string) error {
+	carts, err := u.repo.PendingCartsWithOfferings(ctx, offeringIDs)
+	if err != nil {
+		return err
+	}
+	return u.each(ctx, carts)
+}
+
+// each prices every pending cart; one that is still waiting stays pending. The first failure
+// stops the loop and is returned, so the replica event is redelivered and the rest is retried
+// (answers already written are idempotent: the cart applies a version once).
+func (u *repricer) each(ctx context.Context, carts []domain.CartSession) error {
+	for _, c := range carts {
+		if _, err := u.price(ctx, c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func toMessage(u domain.PriceUpdate) priceUpdateMessage {

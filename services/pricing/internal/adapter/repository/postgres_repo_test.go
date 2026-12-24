@@ -60,6 +60,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+needle, fn)
 	case "query":
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
+	case "delete":
+		err = db.Callback().Delete().Before("gorm:delete").Register("fail:delete:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -326,4 +328,83 @@ func TestCustomerTiers_OnlyANewerEventReplacesTheRow(t *testing.T) {
 	require.NoError(t, repo.UpsertCustomerTier(ctx, id, "Premium", t3))
 	tier, _, _ = repo.GetCustomerTier(ctx, id)
 	assert.Equal(t, "Premium", tier)
+}
+
+func pendingCart(customerID string, version int, offeringIDs ...string) domain.CartSession {
+	c := domain.CartSession{CartID: uuid.NewString(), CustomerID: customerID, Version: version}
+	for _, o := range offeringIDs {
+		c.Items = append(c.Items, domain.CartItem{ID: uuid.NewString(), OfferingID: o, Quantity: 2})
+	}
+	return c
+}
+
+func TestPendingCarts_SaveFindDelete(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	customer, other := uuid.NewString(), uuid.NewString()
+	o1, o2, o3 := uuid.NewString(), uuid.NewString(), uuid.NewString()
+
+	a := pendingCart(customer, 3, o1, o2)
+	b := pendingCart(other, 1, o3)
+	require.NoError(t, repo.SavePendingCart(ctx, a))
+	require.NoError(t, repo.SavePendingCart(ctx, b))
+
+	byCustomer, err := repo.PendingCartsOfCustomer(ctx, customer)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.CartSession{a}, byCustomer)
+
+	byOffering, err := repo.PendingCartsWithOfferings(ctx, []string{o2, o3})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []domain.CartSession{a, b}, byOffering)
+	none, err := repo.PendingCartsWithOfferings(ctx, []string{uuid.NewString()})
+	require.NoError(t, err)
+	assert.Empty(t, none)
+
+	// A newer version replaces; an older or repeated one changes nothing.
+	newer := pendingCart(customer, 4, o3)
+	newer.CartID = a.CartID
+	require.NoError(t, repo.SavePendingCart(ctx, newer))
+	require.NoError(t, repo.SavePendingCart(ctx, a))
+	got, err := repo.PendingCartsOfCustomer(ctx, customer)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.CartSession{newer}, got)
+
+	// Pricing version 3 must not forget version 4; pricing version 4 does.
+	require.NoError(t, repo.DeletePendingCart(ctx, a.CartID, 3))
+	got, _ = repo.PendingCartsOfCustomer(ctx, customer)
+	assert.Len(t, got, 1)
+	require.NoError(t, repo.DeletePendingCart(ctx, a.CartID, 4))
+	got, _ = repo.PendingCartsOfCustomer(ctx, customer)
+	assert.Empty(t, got)
+}
+
+func TestPendingCarts_Failures(t *testing.T) {
+	ctx := context.Background()
+	t.Run("save", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "pending_carts")
+		assert.Error(t, repository.NewRepository(db).SavePendingCart(ctx, pendingCart(uuid.NewString(), 1, uuid.NewString())))
+	})
+	t.Run("delete", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "delete", "pending_carts")
+		assert.Error(t, repository.NewRepository(db).DeletePendingCart(ctx, uuid.NewString(), 1))
+	})
+	t.Run("read", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "pending_carts")
+		repo := repository.NewRepository(db)
+		_, err := repo.PendingCartsOfCustomer(ctx, uuid.NewString())
+		assert.Error(t, err)
+		_, err = repo.PendingCartsWithOfferings(ctx, []string{uuid.NewString()})
+		assert.Error(t, err)
+	})
+	t.Run("unreadable items", func(t *testing.T) {
+		db := setupDB(t)
+		customer := uuid.NewString()
+		require.NoError(t, db.Exec(`INSERT INTO pending_carts (cart_id, customer_id, version, items) VALUES (?, ?, 1, '"x"')`, uuid.NewString(), customer).Error)
+		_, err := repository.NewRepository(db).PendingCartsOfCustomer(ctx, customer)
+		assert.ErrorContains(t, err, "unreadable items")
+	})
 }

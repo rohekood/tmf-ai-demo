@@ -31,6 +31,18 @@ type CustomerTierTable struct {
 // TableName is the table of the customer-tier replica.
 func (CustomerTierTable) TableName() string { return "customer_tiers" }
 
+// PendingCartTable is a cart waiting for a replica row to be priced.
+type PendingCartTable struct {
+	CartID     string `gorm:"primaryKey;type:uuid"`
+	CustomerID string `gorm:"type:uuid;not null"`
+	Version    int    `gorm:"not null"`
+	Items      []byte `gorm:"type:jsonb;not null"` // [pendingItem]
+	UpdatedAt  time.Time
+}
+
+// TableName is the table of pending carts.
+func (PendingCartTable) TableName() string { return "pending_carts" }
+
 // OutboxTable is the transactional outbox.
 type OutboxTable struct {
 	ID        string `gorm:"primaryKey;type:uuid"`

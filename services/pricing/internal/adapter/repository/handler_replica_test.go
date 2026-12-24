@@ -24,7 +24,8 @@ func newScenario(t *testing.T) (*handler.PricingHandler, string, func() (amount 
 	t.Helper()
 	db := setupDB(t)
 	repo := repository.NewRepository(db)
-	h := handler.NewPricingHandler(usecase.NewPriceCartUseCase(repo, 0), usecase.NewSyncCatalogUseCase(repo), usecase.NewSyncCustomerUseCase(repo))
+	repricing := usecase.NewRepriceUseCase(repo, 0)
+	h := handler.NewPricingHandler(usecase.NewPriceCartUseCase(repo, 0), usecase.NewSyncCatalogUseCase(repo, repricing), usecase.NewSyncCustomerUseCase(repo, repricing))
 	id := uuid.NewString()
 	current := func() (float64, bool) {
 		prices, err := repo.GetPrices(context.Background(), []string{id})
@@ -91,4 +92,33 @@ func TestHandlerToRepository_DeleteWithoutDeletedAtIsDeadLetteredAndChangesNothi
 	amount, active := current()
 	assert.True(t, active)
 	assert.Equal(t, 10.0, amount)
+}
+
+// A cart that arrives before its customer and its offering is replicated is priced once the
+// last missing row arrives: real handler, use cases and Postgres, answer read from the outbox.
+func TestHandlerToRepository_CartLeftInPricingIsPricedWhenTheReplicaRowsArrive(t *testing.T) {
+	db := setupDB(t)
+	cart, customer, offering := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	repo := repository.NewRepository(db)
+	repricing := usecase.NewRepriceUseCase(repo, 0)
+	h := handler.NewPricingHandler(usecase.NewPriceCartUseCase(repo, 0), usecase.NewSyncCatalogUseCase(repo, repricing), usecase.NewSyncCustomerUseCase(repo, repricing))
+	answers := func() int64 {
+		var n int64
+		require.NoError(t, db.Table("outbox_events").Where("payload->>'cartId' = ?", cart).Count(&n).Error)
+		return n
+	}
+	ctx := context.Background()
+
+	cartEvent := fmt.Sprintf(`{"id":%q,"customerId":%q,"version":3,"items":[{"id":%q,"offeringId":%q,"quantity":1}]}`, cart, customer, uuid.NewString(), offering)
+	require.NoError(t, h.HandleCartUpdated(ctx, []byte(cartEvent)))
+	assert.Zero(t, answers())
+
+	offeringUpdated(t, h, offering, 10, "2026-12-01T10:00:00Z")
+	assert.Zero(t, answers(), "the customer is still missing")
+
+	require.NoError(t, h.HandleCustomerEvent(ctx, []byte(fmt.Sprintf(`{"id":%q,"characteristics":[{"name":"tier","value":"VIP"}]}`, customer))))
+	assert.EqualValues(t, 1, answers())
+	var pending int64
+	require.NoError(t, db.Table("pending_carts").Where("cart_id = ?", cart).Count(&pending).Error)
+	assert.Zero(t, pending, "a priced cart is no longer pending")
 }

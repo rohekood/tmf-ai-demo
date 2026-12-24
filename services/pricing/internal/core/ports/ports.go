@@ -28,6 +28,17 @@ type Repository interface {
 	// GetCustomerTier returns the replicated tier of a customer; found is false when the
 	// customer has not been replicated.
 	GetCustomerTier(ctx context.Context, customerID string) (tier string, found bool, err error)
+	// SavePendingCart remembers a cart that could not be priced because a replica row is missing,
+	// so it can be priced when the row arrives. One record per cart: it replaces an older
+	// version and is ignored when a newer one is stored.
+	SavePendingCart(ctx context.Context, cart domain.CartSession) error
+	// DeletePendingCart forgets the pending cart when its stored version is at most version (it
+	// was priced); a newer pending version is kept.
+	DeletePendingCart(ctx context.Context, cartID string, version int) error
+	// PendingCartsOfCustomer returns the pending carts of a customer.
+	PendingCartsOfCustomer(ctx context.Context, customerID string) ([]domain.CartSession, error)
+	// PendingCartsWithOfferings returns the pending carts holding at least one of the offerings.
+	PendingCartsWithOfferings(ctx context.Context, offeringIDs []string) ([]domain.CartSession, error)
 	// SaveEvents writes outbox events; the outbox worker relays them to the broker.
 	SaveEvents(ctx context.Context, events []domain.OutboxEvent) error
 }
@@ -48,4 +59,12 @@ type SyncCustomerUseCase interface {
 // PriceCartUseCase prices a cart and answers with cmd.cart.price.update.
 type PriceCartUseCase interface {
 	PriceCart(ctx context.Context, session domain.CartSession) error
+}
+
+// RepriceUseCase prices the carts left pending for a missing replica row, once it arrives.
+type RepriceUseCase interface {
+	// RepriceCustomer prices the pending carts of a customer whose tier was just replicated.
+	RepriceCustomer(ctx context.Context, customerID string) error
+	// RepriceOfferings prices the pending carts holding offerings whose price was just replicated.
+	RepriceOfferings(ctx context.Context, offeringIDs []string) error
 }

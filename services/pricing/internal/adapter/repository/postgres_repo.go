@@ -109,6 +109,66 @@ func (r *postgresRepo) GetCustomerTier(ctx context.Context, customerID string) (
 	return row.Tier, true, nil
 }
 
+// pendingItem is the stored form of a cart item.
+type pendingItem struct {
+	ID         string `json:"id"`
+	OfferingID string `json:"offeringId"`
+	Quantity   int    `json:"quantity"`
+}
+
+func (r *postgresRepo) SavePendingCart(ctx context.Context, cart domain.CartSession) error {
+	items := make([]pendingItem, len(cart.Items))
+	for i, it := range cart.Items {
+		items[i] = pendingItem{ID: it.ID, OfferingID: it.OfferingID, Quantity: it.Quantity}
+	}
+	// Marshalling plain structs of strings and numbers cannot fail.
+	raw, _ := json.Marshal(items)
+	row := PendingCartTable{CartID: cart.CartID, CustomerID: cart.CustomerID, Version: cart.Version, Items: raw}
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "cart_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"customer_id", "version", "items", "updated_at"}),
+			// An older or repeated version never replaces a newer one.
+			Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "pending_carts.version < EXCLUDED.version"}}},
+		}).Create(&row).Error
+	})
+}
+
+func (r *postgresRepo) DeletePendingCart(ctx context.Context, cartID string, version int) error {
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Where("cart_id = ? AND version <= ?", cartID, version).Delete(&PendingCartTable{}).Error
+	})
+}
+
+func (r *postgresRepo) PendingCartsOfCustomer(ctx context.Context, customerID string) ([]domain.CartSession, error) {
+	return r.pendingCarts(r.db.WithContext(ctx).Where("customer_id = ?", customerID))
+}
+
+func (r *postgresRepo) PendingCartsWithOfferings(ctx context.Context, offeringIDs []string) ([]domain.CartSession, error) {
+	return r.pendingCarts(r.db.WithContext(ctx).Where(
+		"EXISTS (SELECT 1 FROM jsonb_array_elements(items) e WHERE e->>'offeringId' IN ?)", offeringIDs))
+}
+
+func (r *postgresRepo) pendingCarts(q *gorm.DB) ([]domain.CartSession, error) {
+	var rows []PendingCartTable
+	if err := q.Order("updated_at, cart_id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db get pending carts failed: %w", err)
+	}
+	carts := make([]domain.CartSession, 0, len(rows))
+	for _, row := range rows {
+		var items []pendingItem
+		if err := json.Unmarshal(row.Items, &items); err != nil {
+			return nil, fmt.Errorf("pending cart %s has unreadable items: %w", row.CartID, err)
+		}
+		cart := domain.CartSession{CartID: row.CartID, CustomerID: row.CustomerID, Version: row.Version}
+		for _, it := range items {
+			cart.Items = append(cart.Items, domain.CartItem{ID: it.ID, OfferingID: it.OfferingID, Quantity: it.Quantity})
+		}
+		carts = append(carts, cart)
+	}
+	return carts, nil
+}
+
 func (r *postgresRepo) SaveEvents(ctx context.Context, events []domain.OutboxEvent) error {
 	headers := outboxHeaders(ctx)
 	rows := make([]OutboxTable, len(events))
