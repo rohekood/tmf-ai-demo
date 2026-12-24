@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T08:37:47Z",
@@ -25,5 +25,11 @@
       "decision": "No guard script added; docs-only reflow verified with the awk command from the checklist.",
       "rationale": "The parent tasks added no checker, and no checklist item asks for one; adding a script was rejected as out of scope. Wrap target is 100 columns, filling lines greedily, table rows untouched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/kubernetes-md-reflow-pyyaml-followups-followups",
+    "pr_number": 622,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/622",
+    "pushed_at": "2026-12-24T08:38:03Z"
+  }
 }
