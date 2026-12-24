@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-read-api-auth-followups review",
   "description": "Non-blocking findings from the review of PR #672 (https://github.com/rohekood/tmf-ai-demo/pull/672) of gap-025-product-inventory-read-api-auth-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory, services/demo-ui/bff",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T19:41:52Z",
@@ -27,5 +26,12 @@
     "pr_number": 675,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/675",
     "pushed_at": "2026-12-24T19:42:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T19:45:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/675",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Predicate matches migration 000012 partial index WHERE (medium_type='email' AND value IS NOT NULL AND value<>''). Old-code check: CaseInsensitive test fails on the old query; planner test fails when the value<>'' predicate is dropped. Reviewer extracted the clause into const emailMatchClause shared by SearchParties and the planner test. Coverage 100% all packages, vet and golangci-lint clean."
   }
 }

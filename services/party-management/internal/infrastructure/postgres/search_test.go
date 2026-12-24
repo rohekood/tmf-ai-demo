@@ -261,15 +261,16 @@ func TestSearchParties_ByEmail_CaseInsensitive(t *testing.T) {
 	assert.Equal(t, "ci-lower", results[0].ID)
 }
 
-// The email predicate must be usable through the functional unique index
-// uq_party_contact_mediums_email (LOWER(value), partial); with sequential scans
-// disabled the planner has to pick it, proving predicate and index match.
+// The email predicate (emailMatchClause, shared with SearchParties) must be
+// usable through the functional unique index uq_party_contact_mediums_email
+// (LOWER(value), partial); with sequential scans disabled the planner has to
+// pick it, proving predicate and index match.
 func TestSearchParties_ByEmail_UsesLowerIndex(t *testing.T) {
 	db, _ := setupTestDB(t)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		require.NoError(t, tx.Exec("SET LOCAL enable_seqscan = off").Error)
 		sub := tx.Table("party_contact_mediums").Select("party_id").
-			Where("medium_type = ? AND LOWER(value) = LOWER(?) AND value IS NOT NULL AND value <> ''", "email", "A@B.com")
+			Where(emailMatchClause, "email", "A@B.com")
 		var plan []string
 		require.NoError(t, tx.Raw("EXPLAIN ?", sub).Scan(&plan).Error)
 		assert.Contains(t, strings.Join(plan, "\n"), "uq_party_contact_mediums_email")
