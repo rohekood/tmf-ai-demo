@@ -84,5 +84,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Gate 100% on all modules, golangci-lint clean on 11 modules, standalone modules, TestE2ESuite, helm lint and check-helm-charts, board validator, CodeQL green with no open alerts, mutation (>= to > on approveFrom) killed by TestAssess. Non-blocking findings tracked in gap-025-credit-check-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T03:56:42Z",
+    "verdict": "merge",
+    "notes": "Folded in the follow-ups (3 and 4 defaults boundary tests, mutation maxDefaults 3->2 failed them; step-of-30 doc; correlation item moved to checkout-precheck; follow-ups file removed). Skimmed full diff; ran credit-check tests; gofmt clean; golangci-lint 0 issues on 11 modules; coverage-gate 100% on all modules; check-modules-standalone, helm lint, check-helm-charts, TestE2ESuite pass; board validator exit 0; CodeQL green, no open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
