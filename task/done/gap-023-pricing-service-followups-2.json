@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs only, head fc2b7b15. Verified against main 644d8613: cart CART_PRICING_SOURCE unset/'' means inline (services/shopping-cart/cmd/server/main.go), chart env.pricingSource: inline and template default inline, docker-compose sets ${CART_PRICING_SOURCE:-pricing}; pricing consumes evt.cart.session.updated (q.pricing.cart.events) and answers cmd.cart.price.update (q.cart.commands); PRICING_VAT_RATE=0.24 in compose; tiers VIP 0.20, Premium 0.10; design 03 lines 4-12 match; gap-023-pricing-cart-inline-removal exists on the board; checklist done. Validator rc=0, CI and CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. One non-blocking finding tracked in gap-023-pricing-service-followups-2-followups (plan 3.2 still says tax-calculation 'adds' tax although it is closed)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:57:37Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Verified design 01 line 23 and plan 3.2 against code: CART_PRICING_SOURCE defaults to inline in shopping-cart main.go and chart (values.yaml, deployment.yaml), compose sets pricing; pricing routing keys evt.cart.session.updated -> q.pricing.cart.events and cmd.cart.price.update -> q.cart.commands match topology tests; PRICING_VAT_RATE in compose, pricing chart and main.go. Folded in the reviewer follow-up (plan 3.2 now states VAT is built, consistent with designs 01 and 03) and removed the follow-up file. Board validator exit 0 (448 files). gh pr checks all pass incl. CodeQL, code-scanning alerts empty, mergeStateStatus CLEAN."
   }
 }
