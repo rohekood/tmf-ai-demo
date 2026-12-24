@@ -1,7 +1,7 @@
 {
   "title": "Deploy Quote: Helm chart, umbrella wiring and gitops items",
   "description": "services/quote exists (gap-025-quote-management) and runs in docker-compose.yml, but there is no releases/charts/quote and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, QUOTE_VALIDITY value, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_quote_db database and role, QUOTE_DB_URL in tmf-secrets, RabbitMQ topology q.quote.cart.priced with q.quote.cart.priced.dlx and q.quote.cart.priced.dlq, binding ex.domain.commerce evt.cart.session.priced, plus q.quote.cart.updated with q.quote.cart.updated.dlx and q.quote.cart.updated.dlq bound to ex.domain.commerce evt.cart.session.updated, and the ex.domain.sales exchange the service now publishes evt.quote.accepted to, all as in scripts/rabbitmq/definitions.json). The chart also carries QUOTE_CART_REPLICA_TTL (default 720h) next to QUOTE_VALIDITY. Note the cart publishes evt.cart.session.priced only with CART_PRICING_SOURCE=pricing, which is off in the chart until Pricing is deployed. BFF/UI access and authentication of the API are separate follow-ups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -23,7 +23,7 @@
     },
     {
       "step": "harness:run-checks passes (helm lint); the tmf-gitops PR is tracked by raise-gitops-quote-deployment-items",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -41,11 +41,17 @@
       "rationale": "Quote serves its REST API and probes on HTTP_PORT like service-catalog, whereas pricing has no Service. Service is ClusterIP, no ingress template exists, NetworkPolicy is off by default with ingress denied until callers are listed (API unauthenticated). Probes default on as in service-catalog since the quote image ships the endpoints; rejected pricing's opt-in off default."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-quote-chart",
     "pr_number": 671,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/671",
     "pushed_at": "2026-12-24T19:08:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T19:09:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/671",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Chart templates are byte-identical to service-catalog (modulo name). Env vars read by main.go (RABBITMQ_URL, DB_URL, HTTP_PORT, QUOTE_VALIDITY, QUOTE_CART_REPLICA_TTL, QUOTE_OUTBOX_RETENTION, DB_* pool) are all wired; RABBITMQ_PREFETCH has a safe library default. Secret key QUOTE_DB_URL follows the <SVC>_DB_URL convention. Probes /healthz and /readyz on HTTP_PORT match health.go. helm lint (chart and umbrella with quote.enabled=true) pass; helm dependency build leaves Chart.lock unchanged; umbrella default renders no quote resources. raise-gitops task matches definitions.json (queues, dlx/dlq, bindings, ex.domain.sales). No securityContext, as in all sibling charts. No code changed, so Go tests were not affected. No user-visible surface for smoke."
   }
 }
