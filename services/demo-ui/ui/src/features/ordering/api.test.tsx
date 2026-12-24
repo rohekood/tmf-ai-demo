@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import { createQueryWrapper } from '../../test/queryWrapper'
 
@@ -108,7 +108,7 @@ describe('normalizeCart', () => {
         totalTaxAmount: 15.98,
         taxRate: 0.2,
         totalPriceCurrency: 'EUR',
-        items: [{ id: 'i1', offeringId: 'o1', quantity: 2, unitAmount: 49.95, currency: 'EUR', price: { amount: 49.95, currency: 'EUR' } }],
+        items: [{ id: 'i1', offeringId: 'o1', quantity: 2, price: { amount: 49.95, currency: 'EUR' } }],
     }
 
     it('takes the gross total from totalPriceAmount, never the unset totalPrice', () => {
@@ -126,25 +126,23 @@ describe('normalizeCart', () => {
         expect(cart.taxRate).toBeUndefined()
     })
 
-    it('tolerates the older flat shape (numeric item price, totalPrice and currency)', () => {
+    it('ignores the unset totalPrice and any flat item shape: only the real reply shape counts', () => {
         const cart = api.normalizeCart({
             id: 'c3', totalPrice: 79.9, currency: 'EUR',
-            items: [{ id: 'i', offeringId: 'o', quantity: 1, price: 29.95, currency: 'USD' }],
-        })
-        expect(cart).toMatchObject({ totalPrice: 79.9, currency: 'EUR' })
-        expect(cart.items[0]).toMatchObject({ price: 29.95, currency: 'USD' })
+            items: [{ id: 'i', offeringId: 'o', quantity: 1, price: 29.95, unitAmount: 5, currency: 'USD' }],
+        } as never)
+        expect(cart.totalPrice).toBe(0)
+        expect(cart.currency).toBe('')
+        expect(cart.items[0]).toMatchObject({ price: 0, currency: '' })
     })
 
-    it('falls back to unitAmount and the cart currency, then to 0, for an item without a price', () => {
+    it('defaults an item without a price to 0 in the cart currency', () => {
         const cart = api.normalizeCart({
             id: 'c4', totalPriceCurrency: 'EUR',
-            items: [
-                { id: 'a', offeringId: 'o', quantity: 1, unitAmount: 5 },
-                { id: 'b', offeringId: 'o', quantity: 1 },
-            ],
+            items: [{ id: 'b', offeringId: 'o', quantity: 1 }],
         })
         expect(cart.totalPrice).toBe(0)
-        expect(cart.items.map((i) => [i.price, i.currency])).toEqual([[5, 'EUR'], [0, 'EUR']])
+        expect(cart.items.map((i) => [i.price, i.currency])).toEqual([[0, 'EUR']])
         expect(api.normalizeCart({ id: 'c5' }).currency).toBe('')
     })
 
@@ -174,5 +172,56 @@ describe('useCart polling', () => {
         } finally {
             vi.useRealTimers()
         }
+    })
+})
+
+describe('useCart Pricing poll', () => {
+    const pricing = { id: 'c1', status: 'Pricing', totalPriceCurrency: 'EUR', items: [] }
+
+    afterEach(() => vi.useRealTimers())
+
+    it('bounds the poll: after the limit it stops refetching, reports a timeout and Retry polls again', async () => {
+        vi.useFakeTimers()
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockResolvedValue({ data: pricing })
+        const { wrapper } = createQueryWrapper()
+        const { result } = renderHook(() => api.useCart('c1'), { wrapper })
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_POLL_INTERVAL_MS * 3) })
+        expect(result.current.pricingTimedOut).toBe(false)
+        expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(2)
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_TIMEOUT_MS) })
+        expect(result.current.pricingTimedOut).toBe(true)
+        const settled = vi.mocked(apiClient.get).mock.calls.length
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_TIMEOUT_MS) })
+        expect(vi.mocked(apiClient.get).mock.calls.length).toBe(settled)
+        await act(async () => { result.current.retryPricing() })
+        expect(result.current.pricingTimedOut).toBe(false)
+        expect(vi.mocked(apiClient.get).mock.calls.length).toBe(settled + 1)
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_POLL_INTERVAL_MS * 2) })
+        expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(settled + 1)
+    })
+
+    it('stops polling when a refetch fails, and does not time out once priced', async () => {
+        vi.useFakeTimers()
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockResolvedValueOnce({ data: pricing }).mockRejectedValue(new Error('down'))
+        const { wrapper } = createQueryWrapper()
+        const { result } = renderHook(() => api.useCart('c1'), { wrapper })
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_POLL_INTERVAL_MS * 2) })
+        expect(result.current.error).toBeTruthy()
+        const calls = vi.mocked(apiClient.get).mock.calls.length
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_POLL_INTERVAL_MS * 5) })
+        expect(vi.mocked(apiClient.get).mock.calls.length).toBe(calls)
+    })
+
+    it('a priced cart never reports a timeout', async () => {
+        vi.useFakeTimers()
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockResolvedValue({ data: { ...pricing, status: 'Active' } })
+        const { wrapper } = createQueryWrapper()
+        const { result } = renderHook(() => api.useCart('c1'), { wrapper })
+        await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_TIMEOUT_MS * 2) })
+        expect(result.current.pricingTimedOut).toBe(false)
+        expect(vi.mocked(apiClient.get).mock.calls.length).toBe(1)
     })
 })

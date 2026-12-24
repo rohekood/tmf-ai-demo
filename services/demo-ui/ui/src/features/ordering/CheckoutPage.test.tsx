@@ -338,11 +338,25 @@ describe('CheckoutPage payment note and qualified details', () => {
             expect(screen.queryByTestId('cart-tax')).not.toBeInTheDocument();
         });
 
+        it('shows the timeout message and Retry when Pricing takes too long', () => {
+            const retryPricing = vi.fn();
+            vi.mocked(api.useCheckout).mockReturnValue({ mutate: vi.fn(), isPending: false } as unknown as ReturnType<typeof api.useCheckout>);
+            vi.mocked(api.useCart).mockReturnValue({
+                data: { status: 'Pricing', items: [item], totalPrice: 0, currency: 'EUR' }, isLoading: false, pricingTimedOut: true, retryPricing,
+            } as unknown as ReturnType<typeof api.useCart>);
+            render(<MemoryRouter><NotificationProvider><CheckoutPage /></NotificationProvider></MemoryRouter>);
+            expect(screen.getByRole('status')).toHaveTextContent('taking longer than expected');
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            expect(retryPricing).toHaveBeenCalledTimes(1);
+            expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+        });
+
         it('disables Place Order and does not submit while the cart is Pricing', async () => {
             const user = userEvent.setup();
             const mutate = mountWith({ status: 'Pricing', items: [{ ...item, price: 0 }], totalPrice: 0, currency: 'EUR' });
             expect(screen.getByRole('status')).toHaveTextContent('Pricing your cart');
             expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+            expect(screen.getByRole('button', { name: /Place Order/i })).toHaveAccessibleDescription(/Pricing your cart/);
             expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
             // A submit that bypasses the disabled button (the form event itself) is refused while pricing.
             await user.click(screen.getByRole('radio', { name: /PayPal/i }));

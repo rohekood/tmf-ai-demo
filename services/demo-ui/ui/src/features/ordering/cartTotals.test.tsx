@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { PricingNotice, TaxBreakdown } from './cartTotals';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { hasTax, isPricing } from './cartState';
 import type { Cart } from './types';
 
@@ -49,8 +49,19 @@ describe('cartTotals', () => {
         expect(container).toBeEmptyDOMElement();
     });
 
-    it('PricingNotice is a status region', () => {
+    it('PricingNotice is a status region with a stable id for aria-describedby', () => {
         render(<PricingNotice />);
         expect(screen.getByRole('status')).toHaveTextContent('Pricing your cart');
+        expect(screen.getByRole('status')).toHaveAttribute('id', PRICING_NOTICE_ID);
+        expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+
+    it('PricingNotice says it is taking longer than expected and offers Retry once timed out', () => {
+        const onRetry = vi.fn();
+        render(<PricingNotice timedOut onRetry={onRetry} />);
+        expect(screen.getByRole('status')).toHaveTextContent('taking longer than expected');
+        expect(screen.getByRole('status')).toHaveAttribute('id', PRICING_NOTICE_ID);
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(onRetry).toHaveBeenCalledTimes(1);
     });
 });

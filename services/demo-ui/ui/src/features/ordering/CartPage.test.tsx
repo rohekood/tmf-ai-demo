@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CartPage from './CartPage';
@@ -263,5 +263,28 @@ describe('CartPage', () => {
         expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeDisabled();
         expect(screen.queryByText('Total')).not.toBeInTheDocument();
         expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
+    });
+
+    it('explains the disabled Proceed to Checkout button through aria-describedby while Pricing', () => {
+        renderCart({ ...taxedCart, status: 'Pricing', totalPrice: 0, items: [{ ...taxedCart.items[0], price: 0 }] });
+        const button = screen.getByRole('button', { name: /Proceed to Checkout/i });
+        expect(button).toHaveAccessibleDescription(/Pricing your cart/);
+    });
+
+    it('does not describe the button once the cart is priced', () => {
+        renderCart(taxedCart);
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('shows the timeout message and a Retry that polls again when Pricing takes too long', () => {
+        const retryPricing = vi.fn();
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { ...taxedCart, status: 'Pricing', totalPrice: 0 }, isLoading: false, pricingTimedOut: true, retryPricing,
+        } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
+        expect(screen.getByRole('status')).toHaveTextContent('taking longer than expected');
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(retryPricing).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeDisabled();
     });
 });
