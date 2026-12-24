@@ -56,5 +56,11 @@
       "rationale": "The task forbids editing services/order-management; no existing open order-management task covers service code (gap-002-order-management-chart is the chart, -ci the workflow), so a new task depending on gap-002-order-management-step is the right place."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-quote-management-followups-followups",
+    "pr_number": 662,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/662",
+    "pushed_at": "2026-12-24T17:53:27Z"
+  }
 }
