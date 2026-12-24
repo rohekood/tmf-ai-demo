@@ -123,5 +123,10 @@
       }
     ],
     "notes": "Round 2. Reran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -count=1 -cover ./... in the module, 100% every package (log .smoke/gap-025-rework2-test.log), go vet, golangci-lint, gofmt clean. Lock-disabled mutation: TestConcurrentSameKeyCapturesAskTheGatewayOnce fails with 9 gateway calls, the burst test with 2. Money: json.Number built by integer division/modulo, emitted as a JSON number (not a string), covers 0.01, 999999999.99, negatives and MinInt64. No compose smoke this round: the change is repository-internal and the real-Postgres tests plus the cmd/server testcontainers test exercise it; round-1 smoke covered the HTTP surface. Followups task now holds the currency decision and the commit-failure item."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:15:13Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check. Module go test -race -count=1 -cover ./... 100% every package (.smoke/gap-025-decision2-test.log), go vet, golangci-lint, gofmt clean, board validator clean. Reviewer edit 65de508f read as a fresh change: every repository method used under WithPaymentLock (GetPaymentByKey, SavePayment incl. its audit transaction as a savepoint, GetAccount) goes through conn(ctx); methods outside the lock get a ctx without the tx key so use the pool; the tx value is only attached to the ctx handed to fn. Mutations: conn ignoring the ctx tx makes TestSameKeyBurstLargerThanThePoolDoesNotDeadlock fail (old hang reproduced); lock disabled fails TestConcurrentSameKeyCapturesAskTheGatewayOnce and the burst test (earlier double-gateway finding stays fixed). Compose smoke (postgres + account-payment, separate project, torn down with -v): account create, 12 concurrent captures with one key gave one 201 and eleven 200 replays, one stored payment, Idempotent-Replayed true on a later replay. Commit-failure-after-capture is acceptable as a follow-up for a mock gateway. Gap: the 503 unavailable response is not in docs/interfaces/account-payment.json; added to the followups task as a checklist item (minor, not blocking). Branch merges cleanly with origin/main (#676) by git merge-tree."
   }
 }
