@@ -95,5 +95,11 @@
       "rationale": "Keeps this PR one reviewable slice. The backfill needs a mechanism decision across customer-management, the catalog and Pricing; the UI and e2e rewrites are each substantial and are not needed for the rollout-safe switch. The compose smoke here was run against the broker and databases (no UI screenshot): a VIP customer and a 19.99 offering replicated into Pricing, cmd.cart.item.add with the customer, then the cart row showed unit 15.99, net 31.98, tax 7.68, gross 39.66, status Active and evt.cart.session.priced published."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-pricing-cart-reactive",
+    "pr_number": 619,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/619",
+    "pushed_at": "2026-12-24T07:54:10Z"
+  }
 }
