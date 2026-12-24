@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from go-format-lint-baseline-followups-followups review",
   "description": "Non-blocking findings from the review of go-format-lint-baseline-followups-followups (PR #663, https://github.com/rohekood/tmf-ai-demo/pull/663).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M0",
   "area": "scripts/, .claude/",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T18:08:02Z",
@@ -47,5 +46,12 @@
     "pr_number": 664,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/664",
     "pushed_at": "2026-12-24T18:08:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T18:09:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/664",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fixture test passes (14 cases), shellcheck clean. Against tmf-gitops: 13 forward + 39 reverse lines reproduced; 39 = 12 dlx + 12 dlq + 12 dlq bindings + cart cmd.cart.price.update + 2 bff bindings. Each class traced to a task (gap-006-dlq-operability-and-topology / tmf-gitops gap-006-dlq-queue-topology-gitops, raise-gitops-pricing-deployment-items, raise-gitops-customer-patch-binding-removal, bff-events-exclusive-queue-gitops). The q.bff.events finding is correct: shared mode is the default and the gitops queue lacks the order-saga and qualification bindings, so it is a real gap until exclusive mode removes the queue; the new checklist item covers both outcomes. New task and question well-formed. Known limit (documented in decisions): a deployed service's definitions.json queue with no gitops queue is not reported. No visible surface, no smoke run."
   }
 }
