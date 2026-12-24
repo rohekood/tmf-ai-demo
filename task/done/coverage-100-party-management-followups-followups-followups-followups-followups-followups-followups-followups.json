@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from review of PR #628 (task coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestPackageHasNoParallelTests failure message prints the file name twice (fset position already includes it); drop the redundant %s f argument. Also TestRPCClient_RequestsAreNotSerialised responder goroutine keeps using ch after deferred Close on failure paths; wait for it to exit before closing",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:49:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The responder-goroutine fix (2) is a plausible but unproven cause of the single catalog-repos full-package flake. The fix: the responder goroutine now closes a done channel and the test's deferred cleanup closes ch, then conn, then waits for the goroutine.",
+      "rationale": "Before, the deferred conn.Close ran while the goroutine could still be publishing on ch after a failure path; that is a use-after-close of a shared channel, but amqp091 publish on a closed channel returns an error rather than panicking, and the goroutine only logs nothing, so it can at most leak a goroutine past the test. A leaked goroutine could perturb TestSupervise_AbandonedRedialsDoNotLeakGoroutines (compares process-wide goroutine counts) only if the responder test had failed first or its msgs channel was slow to close, so it is a candidate only for a failure that cascades from a prior failure. After the fix, go test -race -count=5 ./... in pkg/rabbitmq passed three times concurrently (GOMAXPROCS=1, 2, 4, i.e. under load, about 485s each) and a count=1 run passed with 100.0% coverage; the flake did not reproduce before the fix either in this sample, so the evidence neither confirms nor excludes it. Rejected: claiming it as the root cause, since no failing run was observed to compare."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 661,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/661",
+    "pushed_at": "2026-12-24T17:49:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T17:54:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/661",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Responder goroutine cannot hang the wait: ch.Close/conn.Close close msgs so the range ends; PublishWithContext is non-confirm and returns an error on a closed channel. Forced Parallel probe printed 'file:line:col calls Parallel; ...' once (no duplicate filename). go test -race -count=2 ./... in pkg/rabbitmq passed. Flake link is unproven, as the worker stated."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:56:21Z",
+    "verdict": "merge",
+    "notes": "Read full diff (test-only, pkg/rabbitmq). Re-ran in pkg/rabbitmq: go test -race -count=1 ./... pass, 100.0% coverage in all 3 packages; gofmt clean, go vet clean, golangci-lint 0 issues; board validator clean. Branch is up to date with origin/main. Responder wait cannot hang: channel/conn close ends msgs range."
+  }
+}
