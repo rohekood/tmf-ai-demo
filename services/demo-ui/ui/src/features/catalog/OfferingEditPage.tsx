@@ -34,7 +34,7 @@ export default function OfferingEditPage() {
 
     return (
         <div className="offering-edit-page">
-            <Link to={isNew ? "/catalog/offerings" : `/catalog/offerings/${id}`} className="back-link" style={{ marginBottom: '1rem', display: 'inline-flex' }}>
+            <Link to={isNew ? "/catalog/offerings" : `/catalog/offerings/${id}`} className="back-link back-link--spaced">
                 <ArrowLeft size={18} />
                 <span>Back to {isNew ? 'Offerings' : 'Details'}</span>
             </Link>

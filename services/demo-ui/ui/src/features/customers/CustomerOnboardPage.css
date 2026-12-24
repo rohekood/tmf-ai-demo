@@ -1,5 +1,5 @@
 .section-description {
-    color: #94a3b8;
+    color: var(--text-muted);
     font-size: 0.875rem;
     margin: 0 0 1rem 0;
 }
@@ -10,7 +10,7 @@
     align-items: center;
     gap: 0.75rem;
     padding: 0.75rem 1rem;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--black-a30);
     border: 1px solid var(--color-border);
     border-radius: 8px;
     margin-bottom: 1rem;
@@ -20,7 +20,7 @@
     flex: 1;
     background: transparent;
     border: none;
-    color: #f8fafc;
+    color: var(--text-strong);
     font-size: 0.9375rem;
 }
 
@@ -34,8 +34,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 1rem;
-    background: rgba(99, 102, 241, 0.1);
-    border: 1px solid rgba(99, 102, 241, 0.2);
+    background: var(--primary-a10);
+    border: 1px solid var(--primary-a20);
     border-radius: 8px;
 }
 
@@ -47,7 +47,7 @@
 
 .selected-party-name {
     font-weight: 500;
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 /* Party Results */
@@ -70,7 +70,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 0.75rem 1rem;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--black-a20);
     border: 1px solid transparent;
     border-radius: 8px;
     cursor: pointer;
@@ -78,12 +78,12 @@
 }
 
 .party-item:hover {
-    background: rgba(99, 102, 241, 0.05);
+    background: var(--primary-a05);
     border-color: var(--color-border);
 }
 
 .party-item.selected {
-    background: rgba(99, 102, 241, 0.1);
+    background: var(--primary-a10);
     border-color: var(--color-primary);
 }
 
@@ -94,7 +94,7 @@
 }
 
 .party-item-name {
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 .check-icon {

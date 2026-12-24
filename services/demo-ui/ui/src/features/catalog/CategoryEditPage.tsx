@@ -47,7 +47,7 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
 
     return (
         <form id="category-form" className="form-container" onSubmit={handleSubmit}>
-            <fieldset disabled={isPending} style={{ border: 'none', padding: 0, margin: 0, display: 'contents' }}>
+            <fieldset disabled={isPending} className="fieldset-reset">
                 <div className="card form-section">
                     <h2>Basic Information</h2>
                     <div className="form-grid">
@@ -185,7 +185,7 @@ export default function CategoryEditPage() {
     return (
         <div className="container-fluid py-4 form-page">
             <div className="mb-4">
-                <Button variant="link" className="mb-2" style={{ display: 'inline-flex', alignItems: 'center' }} onClick={() => navigate('/catalog/categories')}>
+                <Button variant="link" className="mb-2 btn--inline-center" onClick={() => navigate('/catalog/categories')}>
                     <ArrowLeft size={16} className="me-1" />
                     Back to Categories
                 </Button>
@@ -208,7 +208,7 @@ export default function CategoryEditPage() {
             />
 
             {formError && (
-                <div className="alert alert-danger" role="alert" style={{ marginBottom: '1rem' }}>
+                <div className="alert alert-danger mb-3" role="alert">
                     {formError}
                 </div>
             )}

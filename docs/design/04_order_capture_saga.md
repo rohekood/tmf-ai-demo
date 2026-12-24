@@ -69,7 +69,7 @@ The **BFF owns the saga id**. `POST /api/orders/checkout` generates a UUID, retu
 ```json
 {
   "sagaId": "SAGA_1",
-  "resources": [{"type": "OLT_PORT", "location": "BERLIN"}]
+  "items": [{"offeringId": "OFF_1", "quantity": 1}]
 }
 ```
 
@@ -78,8 +78,9 @@ The **BFF owns the saga id**. `POST /api/orders/checkout` generates a UUID, retu
 ```json
 {
   "sagaId": "SAGA_1",
-  "amount": 100.00,
-  "token": "tok_visa_123"
+  "amount": {"value": 100.00, "currency": "EUR"},
+  "paymentMethodToken": "tok_visa_mock",
+  "description": "Checkout of cart CART_1"
 }
 ```
 

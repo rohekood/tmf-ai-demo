@@ -1,0 +1,41 @@
+{
+  "title": "Follow-ups from demo-ui-dependency-security-updates review",
+  "description": "Non-blocking findings from the review of PR 586 (task demo-ui-dependency-security-updates).",
+  "status": "closed",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
+  "depends_on": [
+    "demo-ui-dependency-security-updates"
+  ],
+  "checklist": [
+    {
+      "step": "node-gyp is resolved through the floating 'node-gyp@npm:latest' range declared by fsevents, so a future lockfile re-resolve can move it (and tar 8) unpredictably: decide whether to pin a node-gyp range (yarn resolution or documented 'yarn up -R node-gyp' routine) and record the decision",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T22:43:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin node-gyp with a yarn resolution \"node-gyp\": \"^13.2.0\" in services/demo-ui/ui/package.json instead of a documented 'yarn up -R node-gyp' routine; README notes the pin.",
+      "rationale": "A resolution keeps `yarn install --immutable` reproducible and removes the floating npm:latest range declared by fsevents, so node-gyp stays 13.x and tar stays 8.1.12. The lockfile diff is a single line (descriptor npm:latest -> npm:^13.2.0; resolved version 13.2.0 and tar 8.1.12 unchanged). Caveat: Dependabot does not bump resolutions entries, so the range is raised by hand (documented in README); the routine-only alternative was rejected because it relies on someone remembering it and leaves the floating range in place. Audit (yarn npm audit --all --recursive) output is identical before and after (4 pre-existing advisories, none on node-gyp or tar)."
+    }
+  ],
+  "git": {
+    "branch": "task/demo-ui-dependency-security-updates-followups",
+    "pr_number": 601,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/601",
+    "pushed_at": "2026-12-23T22:48:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T22:56:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/601",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lockfile diff is the single descriptor line; install --immutable, all UI gates, coverage 100%, smoke, CodeQL pass. Non-blocking findings tracked in demo-ui-dependency-security-updates-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T23:02:51Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff; lockfile diff vs main is one descriptor line (node-gyp@npm:latest -> ^13.2.0); yarn why tar = tar 8.1.12 via node-gyp 13.2.0. Fixed README (Dependabot note scoped to tracked deps; node-gyp 14 caveat and re-check steps) and removed followup items 1-2, kept the audit item. Re-ran on ae6646c9: install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (1702 pass), coverage-gate ui 100%, yarn smoke passed, board validator exit 0. gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}

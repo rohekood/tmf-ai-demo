@@ -724,3 +724,98 @@ func TestDefaultDial_NamesTheBrokerConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The capacity reply carries every field of the response in docs/interfaces/inventory.json (total,
+// used, reserved, free) and nothing else, and the figures add up.
+func TestServeInventory_ReplyMatchesCapacityContract(t *testing.T) {
+	raw, err := os.ReadFile("../../../../docs/interfaces/inventory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]struct {
+		Response map[string]string `json:"response"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	contract := doc["query.inventory.resource.capacity"].Response
+	if len(contract) == 0 {
+		t.Fatal("contract has no capacity response")
+	}
+
+	ch := newFakeChannel("")
+	msgs := make(chan amqp.Delivery, 1)
+	msgs <- amqp.Delivery{Acknowledger: &fakeAck{}, ReplyTo: "reply-q"}
+	close(msgs)
+	logger, _ := testLogger()
+	serveInventory(ch, msgs, logger)
+
+	var resp map[string]any
+	if err := json.Unmarshal(ch.pubs[0].msg.Body, &resp); err != nil {
+		t.Fatalf("reply %s: %v", ch.pubs[0].msg.Body, err)
+	}
+	if len(resp) != len(contract) {
+		t.Errorf("reply %v does not have exactly the contract fields %v", resp, contract)
+	}
+	for field, typ := range contract {
+		got, ok := resp[field]
+		if !ok {
+			t.Errorf("reply lacks contract field %q", field)
+			continue
+		}
+		// The contract types are "integer" here: a JSON number with no fraction.
+		if typ != "integer" {
+			t.Fatalf("contract field %q has type %q; extend this test", field, typ)
+		}
+		if n, isNum := got.(float64); !isNum || n != float64(int64(n)) {
+			t.Errorf("reply field %q = %v (%T), contract type is %s", field, got, got, typ)
+		}
+	}
+	num := func(k string) float64 { n, _ := resp[k].(float64); return n }
+	if num("total") != num("used")+num("reserved")+num("free") {
+		t.Errorf("figures do not add up: %v", resp)
+	}
+}
+
+// The reserved and released replies carry exactly the payload fields docs/interfaces/inventory.json
+// lists for them (reserved: orderId, which holds the sagaId; released: sagaId).
+func TestServeReservations_RepliesMatchEventContracts(t *testing.T) {
+	raw, err := os.ReadFile("../../../../docs/interfaces/inventory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]struct {
+		Payload map[string]any `json:"payload"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, evt := range map[string]string{
+		rabbitmq.CmdInventoryResourceReserve: rabbitmq.EvtInventoryResourceReserved,
+		rabbitmq.CmdInventoryResourceRelease: rabbitmq.EvtInventoryResourceReleased,
+	} {
+		contract := doc[evt].Payload
+		if len(contract) == 0 {
+			t.Fatalf("docs/interfaces/inventory.json has no payload for %s", evt)
+		}
+		ch := newFakeChannel("")
+		msgs := make(chan amqp.Delivery, 1)
+		msgs <- amqp.Delivery{Acknowledger: &errAck{}, RoutingKey: cmd, Body: []byte(`{"sagaId":"saga-c"}`)}
+		close(msgs)
+		logger, _ := testLogger()
+		serveReservations(ch, "ex.domain.order", msgs, logger)
+
+		var resp map[string]string
+		if err := json.Unmarshal(ch.pubs[0].msg.Body, &resp); err != nil {
+			t.Fatal(err)
+		}
+		if len(resp) != len(contract) {
+			t.Errorf("%s reply %v does not have exactly the contract fields %v", evt, resp, contract)
+		}
+		for field := range contract {
+			if resp[field] != "saga-c" {
+				t.Errorf("%s reply %v: contract field %q should carry the sagaId", evt, resp, field)
+			}
+		}
+	}
+}

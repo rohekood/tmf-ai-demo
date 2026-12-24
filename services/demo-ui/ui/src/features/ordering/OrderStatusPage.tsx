@@ -14,10 +14,10 @@ import { ButtonLink } from '../../components/button/Button';
 // assistive tech announces a terminal failure the moment it appears.
 function TerminalAlert({ title, children }: { title: string; children?: ReactNode }) {
     return (
-        <div className="alert alert-danger" role="alert" style={{ marginTop: '1.5rem', display: 'block' }}>
-            <p style={{ fontWeight: 700 }}>{title}</p>
+        <div className="alert alert-danger alert--stacked" role="alert">
+            <p className="fw-700">{title}</p>
             {children}
-            <ButtonLink variant="link" to="/order/cart" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
+            <ButtonLink variant="link" to="/order/cart" className="btn--link-inherit">
                 Modify Cart
             </ButtonLink>
         </div>
@@ -87,7 +87,7 @@ export default function OrderStatusPage() {
 
     return (
         <div className="page page--narrow">
-            <div style={{ textAlign: 'center' }}>
+            <div className="text-center">
                 <h1 className="page-title">Processing Order</h1>
                 <p className="page-subtitle mono">Saga ID: {sagaId}</p>
                 {statusData?.status && <StatusBadge status={statusData.status} />}
@@ -97,7 +97,7 @@ export default function OrderStatusPage() {
                 <OrderStepTracker sagaStatus={statusData?.status} currentStep={statusData?.currentStep} />
 
                 {statusData?.status === 'COMPENSATING' && (
-                    <div className="alert alert-warning" role="status" style={{ marginTop: '1.5rem', display: 'block' }}>
+                    <div className="alert alert-warning alert--stacked" role="status">
                         Order processing failed; rolling back the reservation.
                     </div>
                 )}

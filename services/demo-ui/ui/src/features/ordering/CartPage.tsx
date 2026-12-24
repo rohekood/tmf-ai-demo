@@ -93,7 +93,7 @@ export default function CartPage() {
                                     </h3>
                                     <p className="cart-item__qty">Quantity: {item.quantity}</p>
                                 </div>
-                                <div className="row" style={{ gap: '1.5rem' }}>
+                                <div className="row row--gap-lg">
                                     <p className="cart-item__price">
                                         {formatMoney(item.price, item.currency)}
                                     </p>
@@ -101,7 +101,7 @@ export default function CartPage() {
                                         variant="link"
                                         onClick={() => handleRemove(cartId, item.id)}
                                         disabled={isRemoving}
-                                        style={{ color: 'var(--danger-text)' }}
+                                        className="btn--danger-text"
                                     >
                                         Remove
                                     </Button>

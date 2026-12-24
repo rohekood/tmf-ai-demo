@@ -38,7 +38,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | :--- | :--- | :--- | :--- |
 | `cmd.inventory.resource.reserve` | `ReserveStockCmd` | Inventory | Request to lock stock. |
 | `cmd.inventory.resource.release` | `ReleaseStockCmd` | Inventory | **Compensation**: Undo lock. |
-| `cmd.payment.transaction.authorize` | `AuthPaymentCmd` | Billing | Request to charge card. |
+| `cmd.payment.transaction.authorize` | `AuthPaymentCmd` | Billing | Request to charge card. Not sent for a cart snapshot whose `totalPriceAmount` is absent, null, not a number or negative: the PAYMENT step fails in pocv and the saga compensates at once (`COMPENSATING`, `cmd.inventory.resource.release` with reason `PaymentDeclined`, then `FAILED`). A total of 0 is a legal free cart and is sent. |
 | `cmd.order.management.create` | cart payload plus `sagaId` | ProductOrdering | Request to store final order; the reply must echo `sagaId`. |
 | `cmd.order.management.cancel` | `{"sagaId", "orderId", "reason"}` | ProductOrdering | **Compensation** for a late `evt.order.management.created` on a `TIMED_OUT` saga: cancel that order. Answered `evt.order.management.cancelled`, which pocv has no handler for (see section 6.2). |
 | `cmd.payment.void` | `{"sagaId", "reason"}` | Billing | **Compensation** for a payment of a `TIMED_OUT` saga: queued with the timeout's release when it happened in `PAYMENT` or `ORDER_CREATION`, and again for a late `evt.payment.transaction.authorized`; voids the authorisation. Answered `evt.payment.voided`, which pocv has no handler for (see section 6.2). |

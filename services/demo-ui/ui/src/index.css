@@ -17,6 +17,8 @@
   --surface-2: #1e293b;       /* raised surface, table headers */
   --surface-3: #243049;       /* hover / active rows */
   --surface-input: #0f1626;   /* form fields */
+  --surface-4: #334155;       /* picker borders and hovered picker items */
+  --neutral-solid: #475569;   /* neutral fills and emphasised borders */
 
   /* ---- Borders ---- */
   --border: #2a3650;
@@ -26,6 +28,9 @@
   /* ---- Text ---- */
   --text: #f1f5f9;            /* primary */
   --text-muted: #94a3b8;      /* secondary */
+  --text-strong: #f8fafc;     /* headings and emphasis, a step brighter than --text */
+  --text-soft: #e2e8f0;       /* code / payload text */
+  --text-secondary: #cbd5e1;  /* icon-button hover glyph */
   --text-faint: #74829a;      /* tertiary / placeholders — 4.84:1 on --bg-app, 4.59:1 on --bg-app-2 (WCAG AA) */
 
   /* ---- Brand / accents ---- */
@@ -36,23 +41,64 @@
   --primary-text-hover: #a5b4fc; /* link hover: 8.24:1 on --surface */
   --primary-soft: rgba(99, 102, 241, 0.14);
   --primary-border: rgba(99, 102, 241, 0.3);
+  --primary-text-soft: #c7d2fe; /* brand colour as text on a brand tint (party icon circle, .badge-primary) */
+  --accent-blue: #3b82f6;
+  --accent-purple: #a855f7;
+  --accent-pink: #ec4899;
   --accent-grad: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
+  --accent-grad-2: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
 
   /* ---- Semantic ---- */
   --success: #10b981;
+  --success-text: #6ee7b7;    /* success as text on a dark tint */
+  --on-success: #04130d;      /* text on a --success fill */
   --success-soft: rgba(16, 185, 129, 0.12);
   --danger: #f43f5e;
   --danger-solid: #e11d48;    /* filled-button background: white text is 4.70:1 (--danger is 3.67:1) */
   --danger-text: #fb7185;     /* danger as TEXT on dark surfaces: 6.11:1 on --surface, 4.89:1 on --surface-3 (--danger itself is 4.48:1 on --surface, 3.7:1 under white text) */
   --danger-text-strong: #fecdd3; /* text ON a danger tint (.alert-danger, the error toast message and its hovered close button): 12.06:1 on the alert over --bg-app, 9.3:1 on --danger-surface, 8.25:1 on its hover */
+  --danger-icon: #ef4444;     /* danger glyph on hover (icon button) */
   --danger-soft: rgba(244, 63, 94, 0.12);
   --danger-border: rgba(244, 63, 94, 0.3);
   --danger-surface: #382c3f;  /* opaque error tint for a floating surface (toast): --danger-soft over --surface-2; --text is 11.98:1 on it (index.contrast.test.ts keeps it in step) */
   --danger-surface-hover: #4f2e43; /* the same tint hovered: --danger-soft over --danger-surface, for the error toast's close button (index.contrast.test.ts keeps it in step) */
   --warning: #f59e0b;
+  --caution: #eab308;         /* pending / caution text */
+  --on-solid: #ffffff;        /* text and glyphs on a filled colour */
+  --ink: #111111;             /* text on a white card (dev login dialog) */
+  --error-on-light: #b00020;  /* error text on a white card (dev login dialog) */
   --warning-soft: rgba(245, 158, 11, 0.12);
   --info: #38bdf8;
+  --info-text: #7dd3fc;       /* info as text on a dark tint */
+  --info-text-soft: #bae6fd;  /* info text on an info tint (party icon circle, .alert-info) */
   --info-soft: rgba(56, 189, 248, 0.12);
+
+  /* ---- Alpha tints: --<base>-a<NN> is the colour of token <base> at NN% opacity (rgba literals live only here) ---- */
+  --bg-app-2-a80: rgba(15, 23, 42, 0.8);
+  --black-a06: rgba(0, 0, 0, 0.06);
+  --black-a10: rgba(0, 0, 0, 0.1);
+  --black-a20: rgba(0, 0, 0, 0.2);
+  --black-a30: rgba(0, 0, 0, 0.3);
+  --black-a50: rgba(0, 0, 0, 0.5);
+  --black-a60: rgba(0, 0, 0, 0.6);
+  --caution-a10: rgba(234, 179, 8, 0.1);
+  --danger-icon-a10: rgba(239, 68, 68, 0.1);
+  --danger-icon-a20: rgba(239, 68, 68, 0.2);
+  --info-a40: rgba(56, 189, 248, 0.4);
+  --primary-a05: rgba(99, 102, 241, 0.05);
+  --primary-a10: rgba(99, 102, 241, 0.1);
+  --primary-a20: rgba(99, 102, 241, 0.2);
+  --primary-a40: rgba(99, 102, 241, 0.4);
+  --primary-text-a10: rgba(129, 140, 248, 0.1);
+  --primary-text-a20: rgba(129, 140, 248, 0.2);
+  --success-a10: rgba(16, 185, 129, 0.1);
+  --success-a40: rgba(16, 185, 129, 0.4);
+  --success-a50: rgba(16, 185, 129, 0.5);
+  --white-a02: rgba(255, 255, 255, 0.02);
+  --white-a03: rgba(255, 255, 255, 0.03);
+  --white-a05: rgba(255, 255, 255, 0.05);
+  --white-a06: rgba(255, 255, 255, 0.06);
+  --white-a10: rgba(255, 255, 255, 0.1);
 
   /* ---- Radius ---- */
   --r-sm: 6px;
@@ -279,13 +325,13 @@ button {
 
 .btn-primary {
   background: var(--primary-solid);
-  color: #fff;
+  color: var(--on-solid);
   box-shadow: var(--shadow-glow);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--primary-hover);
-  color: #fff;
+  color: var(--on-solid);
 }
 
 .btn-secondary {
@@ -310,17 +356,17 @@ button {
 
 .btn-success {
   background: var(--success);
-  color: #04130d;
+  color: var(--on-success);
 }
 
 .btn-success:hover:not(:disabled) {
   background: #0ea271;
-  color: #04130d;
+  color: var(--on-success);
 }
 
 .btn-danger {
   background: var(--danger-solid);
-  color: #fff;
+  color: var(--on-solid);
 }
 
 .btn-danger:hover:not(:disabled) {
@@ -540,7 +586,7 @@ select option { background: var(--surface-2); color: var(--text); }
   font-size: 0.9375rem;
 }
 
-.alert-info { background: var(--info-soft); border-color: rgba(56, 189, 248, 0.35); color: #bae6fd; }
+.alert-info { background: var(--info-soft); border-color: rgba(56, 189, 248, 0.35); color: var(--info-text-soft); }
 .alert-success { background: var(--success-soft); border-color: rgba(16, 185, 129, 0.35); color: #a7f3d0; }
 .alert-warning { background: var(--warning-soft); border-color: rgba(245, 158, 11, 0.35); color: #fde68a; }
 .alert-danger { background: var(--danger-soft); border-color: rgba(244, 63, 94, 0.35); color: var(--danger-text-strong); }
@@ -560,9 +606,9 @@ select option { background: var(--surface-2); color: var(--text); }
 }
 
 .badge-neutral { background: var(--surface-3); color: var(--text-muted); border-color: var(--border); }
-.badge-info { background: var(--info-soft); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.4); }
-.badge-primary { background: var(--primary-soft); color: #c7d2fe; border-color: rgba(99, 102, 241, 0.4); }
-.badge-success { background: var(--success-soft); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); }
+.badge-info { background: var(--info-soft); color: var(--info-text); border-color: rgba(56, 189, 248, 0.4); }
+.badge-primary { background: var(--primary-soft); color: var(--primary-text-soft); border-color: rgba(99, 102, 241, 0.4); }
+.badge-success { background: var(--success-soft); color: var(--success-text); border-color: rgba(16, 185, 129, 0.4); }
 .badge-warning { background: var(--warning-soft); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
 .badge-danger { background: var(--danger-soft); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
 
@@ -671,3 +717,42 @@ select option { background: var(--surface-2); color: var(--text); }
 .py-4 { padding-top: 1.5rem; padding-bottom: 1.5rem; }
 
 .container-fluid { width: 100%; }
+
+/* ---- Replaced inline styles (UI-019): shared one-off layout tweaks ---- */
+.pt-4 { padding-top: 1.5rem; }
+.fw-600 { font-weight: 600; }
+.fw-700 { font-weight: 700; }
+.fst-italic { font-style: italic; }
+.fs-xs { font-size: 0.75rem; }
+.min-w-0 { min-width: 0; }
+.row.row--gap-lg { gap: 1.5rem; }
+
+/* A <fieldset disabled> that only groups controls: no frame, no box of its own. */
+.fieldset-reset { border: none; padding: 0; margin: 0; display: contents; }
+
+/* Checkbox cells inside a .form-field grid; compound selectors so a later .form-field rule cannot undo them. */
+.form-field.form-field--check-center { align-items: center; margin-top: 1.5rem; }
+.form-field.form-field--checks { gap: 1.5rem; margin-top: 1.5rem; }
+.form-field.form-field--center { justify-content: center; }
+
+/* Repeatable-row grids with fixed column tracks (the element selector outranks the responsive .form-grid rules). */
+div.form-grid.form-grid--price { grid-template-columns: 150px 1fr 120px auto; gap: 1rem; }
+div.form-grid.form-grid--characteristic { grid-template-columns: 1fr 1fr 120px auto; gap: 1rem; }
+div.form-grid.form-grid--account { grid-template-columns: repeat(3, 1fr) auto; gap: 1rem; }
+div.form-grid.form-grid--consent { grid-template-columns: repeat(2, 1fr) auto; gap: 1rem; }
+
+/* Button / alert tweaks. Doubled-class selectors and the :hover variants keep them above .btn-link and its hover. */
+.btn.btn--self-start { align-self: flex-start; }
+.btn.btn--inline-center { display: inline-flex; align-items: center; }
+.btn.btn--danger-text,
+.btn.btn--danger-text:hover:not(:disabled) { color: var(--danger-text); }
+.btn.btn--link-inherit,
+.btn.btn--link-inherit:hover:not(:disabled) {
+  display: inline-block;
+  margin-top: 0.75rem;
+  color: inherit;
+  text-decoration: underline;
+}
+.alert.alert--stacked { margin-top: 1.5rem; display: block; }
+.attachment-meta { gap: 0.15rem; min-width: 0; }
+.row.attachment-url { gap: 0.35rem; font-size: 0.8125rem; }

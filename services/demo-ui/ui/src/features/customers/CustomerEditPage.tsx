@@ -33,7 +33,7 @@ export default function CustomerEditPage() {
 
     return (
         <div className="customer-edit-page">
-            <Link to={`/customers/${id}`} className="back-link" style={{ marginBottom: '1rem', display: 'inline-flex' }}>
+            <Link to={`/customers/${id}`} className="back-link back-link--spaced">
                 <ArrowLeft size={18} />
                 <span>Back to Details</span>
             </Link>

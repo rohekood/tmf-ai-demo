@@ -6,6 +6,7 @@ import { Button } from '../components/button/Button';
 import { clearAllQualifiedServices } from '../features/ordering/storage';
 import { safeSessionItem } from '../lib/safeStorage';
 import { useSessionCleanup } from './useSessionCleanup';
+import './LocalAuthProvider.css';
 
 // DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
 // The issuer's /token endpoint is unauthenticated by design: it is only ever called from here.
@@ -103,12 +104,12 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={authClient}>
       {children}
       {pickerOpen && (
-        <div role="dialog" aria-label="Dev login" style={{ position: 'fixed', inset: 0, zIndex: 10000, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.6)' }}>
-          <div style={{ background: '#fff', color: '#111', padding: 24, borderRadius: 8, minWidth: 320 }}>
-            <h2 style={{ marginTop: 0 }}>Dev login</h2>
+        <div role="dialog" aria-label="Dev login" className="dev-login">
+          <div className="dev-login__card">
+            <h2 className="dev-login__title">Dev login</h2>
             <p>DEV ONLY: pick a role. A token is minted by the local token issuer.</p>
-            {error && <p role="alert" style={{ color: '#b00020' }}>{error}</p>}
-            <div style={{ display: 'grid', gap: 8 }}>
+            {error && <p role="alert" className="dev-login__error">{error}</p>}
+            <div className="dev-login__roles">
               {DEV_ROLES.map((r) => (
                 <Button variant="primary" key={r} onClick={() => void pick(r)}>
                   Log in as {r}

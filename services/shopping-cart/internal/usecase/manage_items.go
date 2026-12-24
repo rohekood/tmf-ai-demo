@@ -131,16 +131,22 @@ func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, offeringID, qu
 		unitAmount = price
 		currency = curr
 	} else {
-		// Fallback: Fetch Price from internal lookup
+		// Fallback: the price synced from the catalog. A synced price of 0 is a legal free
+		// offering and is added as such; a missing row means the sync has not happened (yet), and
+		// pricing the item at 0 would silently yield a free cart, so the add fails instead.
 		price, err := u.repo.GetPrice(ctx, offeringID)
 		if err != nil {
-			slog.WarnContext(ctx, "Failed to look up price", "error", err)
-		} else if price != nil {
-			unitAmount = price.UnitAmount
-			currency = price.Currency
-		} else {
-			slog.WarnContext(ctx, "Price not found for offering", "offeringId", offeringID)
+			return fmt.Errorf("failed to look up price for offering %s: %w", offeringID, err)
 		}
+		if price == nil {
+			// Retryable (not rabbitmq.Permanent): the evt.catalog.offering.created that syncs the
+			// price may still be in flight, so the consumer's bounded retry gives it time; after
+			// the retries the command is dead-lettered.
+			slog.WarnContext(ctx, "Item not added: no price synced for offering yet", "cartId", cartID, "offeringId", offeringID)
+			return fmt.Errorf("%w: %s", ports.ErrPriceNotSynced, offeringID)
+		}
+		unitAmount = price.UnitAmount
+		currency = price.Currency
 	}
 
 	return u.repo.WithCartLock(ctx, cartID, func(ctx context.Context) error {

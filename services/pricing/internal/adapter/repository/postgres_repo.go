@@ -1,0 +1,145 @@
+// Package repository is the PostgreSQL adapter of ports.Repository.
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"tmf/pkg/audituser"
+	"tmf/pkg/rabbitmq"
+	"tmf/services/pricing/internal/core/domain"
+	"tmf/services/pricing/internal/core/ports"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// systemUser is the audit identity of a write that carries no user (every replica write: a
+// catalog or customer event has none).
+var systemUser = audituser.SystemUser("pricing")
+
+type postgresRepo struct{ db *gorm.DB }
+
+// NewRepository returns the PostgreSQL repository.
+func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+
+// withUser runs fn in a transaction whose first statement sets app.current_user, so the audit
+// trigger attributes the writes to the acting user (docs/architecture/POSTGRES_STANDARDS.md s.5).
+func (r *postgresRepo) withUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	user := audituser.FromContext(ctx, systemUser)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+// newerThan restricts a conflict update to an incoming row whose source timestamp is strictly
+// newer than the stored one: an older event is ignored and a redelivery (equal timestamp) is a
+// no-op.
+func newerThan(table string) clause.Where {
+	return clause.Where{Exprs: []clause.Expression{
+		clause.Expr{SQL: table + ".source_updated_at < EXCLUDED.source_updated_at"},
+	}}
+}
+
+func (r *postgresRepo) UpsertPrice(ctx context.Context, price domain.ListPrice) error {
+	row := PriceLookupTable{ID: price.OfferingID, Amount: price.Amount, Currency: price.Currency, SourceUpdatedAt: price.UpdatedAt, Active: true}
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"amount", "currency", "updated_at", "source_updated_at", "active"}),
+			Where:     newerThan("price_lookup"),
+		}).Create(&row).Error
+	})
+}
+
+// noCurrency is ISO 4217's "no currency" code, stored on a tombstone that never had a price.
+const noCurrency = "XXX"
+
+func (r *postgresRepo) RemovePrice(ctx context.Context, offeringID string, at time.Time) error {
+	// An offering never replicated gets a tombstone too, so an older update arriving after its
+	// delete cannot create the price.
+	row := PriceLookupTable{ID: offeringID, Currency: noCurrency, SourceUpdatedAt: at, Active: false}
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"updated_at", "source_updated_at", "active"}),
+			Where:     newerThan("price_lookup"),
+		}).Create(&row).Error
+	})
+}
+
+func (r *postgresRepo) GetPrices(ctx context.Context, offeringIDs []string) (map[string]domain.ListPrice, error) {
+	var rows []PriceLookupTable
+	if err := r.db.WithContext(ctx).Where("id IN ? AND active", offeringIDs).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db get prices failed: %w", err)
+	}
+	prices := make(map[string]domain.ListPrice, len(rows))
+	for _, row := range rows {
+		prices[row.ID] = domain.ListPrice{OfferingID: row.ID, Amount: row.Amount, Currency: row.Currency}
+	}
+	return prices, nil
+}
+
+func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error {
+	row := CustomerTierTable{ID: customerID, Tier: tier, SourceUpdatedAt: at}
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"tier", "updated_at", "source_updated_at"}),
+			Where:     newerThan("customer_tiers"),
+		}).Create(&row).Error
+	})
+}
+
+func (r *postgresRepo) GetCustomerTier(ctx context.Context, customerID string) (string, bool, error) {
+	var row CustomerTierTable
+	err := r.db.WithContext(ctx).First(&row, "id = ?", customerID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("db get customer tier failed: %w", err)
+	}
+	return row.Tier, true, nil
+}
+
+func (r *postgresRepo) SaveEvents(ctx context.Context, events []domain.OutboxEvent) error {
+	headers := outboxHeaders(ctx)
+	rows := make([]OutboxTable, len(events))
+	for i, e := range events {
+		rows[i] = OutboxTable{ID: e.ID, Topic: e.Topic, Payload: e.Payload, Status: e.Status, CreatedAt: e.CreatedAt, Headers: headers}
+	}
+	return r.withUser(ctx, func(tx *gorm.DB) error { return tx.Create(&rows).Error })
+}
+
+// outboxHeaders returns the headers stored on the outbox rows SaveEvents writes, per the GAP-012
+// contract (docs/design/01_architecture_eda.md s.4.2): a JSON object with the keys user,
+// X-User-ID (the acting user) and X-Correlation-ID (of the message being handled). The
+// Authorization bearer token is never stored, because the row sits at rest in the database; the
+// relay re-attaches only these keys. nil when ctx holds none.
+func outboxHeaders(ctx context.Context) []byte {
+	headers := map[string]string{}
+	user, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
+	if user == "" {
+		user, _ = ctx.Value(rabbitmq.ContextKeyUser).(string)
+	}
+	if user != "" {
+		headers[rabbitmq.HeaderUser] = user
+		headers[rabbitmq.HeaderUserID] = user
+	}
+	if corr, _ := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); corr != "" {
+		headers[rabbitmq.HeaderCorrelationID] = corr
+	}
+	if len(headers) == 0 {
+		return nil
+	}
+	// Marshalling a map[string]string cannot fail.
+	b, _ := json.Marshal(headers)
+	return b
+}

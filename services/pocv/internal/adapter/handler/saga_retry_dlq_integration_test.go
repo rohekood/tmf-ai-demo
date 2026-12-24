@@ -499,7 +499,7 @@ const sagaID = "11111111-2222-4333-8444-555555555555"
 func expectedPaymentStepOutbox(cartID string) []outboxRow {
 	rows := []outboxRow{
 		{Topic: rabbitmq.CmdPaymentTransactionAuthorize, Status: "PENDING", Headers: "",
-			Payload: fmt.Sprintf(`{"sagaId":%q,"amount":10,"token":"tok_visa_mock"}`, sagaID)},
+			Payload: fmt.Sprintf(`{"sagaId":%q,"amount":{"value":10,"currency":"EUR"},"paymentMethodToken":"tok_visa_mock","description":"Checkout of cart %s"}`, sagaID, cartID)},
 		{Topic: rabbitmq.EvtOrderSagaStatusChanged, Status: "PENDING", Headers: "",
 			Payload: fmt.Sprintf(`{"sagaId":%q,"cartId":%q,"status":"IN_PROGRESS","currentStep":"PAYMENT"}`, sagaID, cartID)},
 	}

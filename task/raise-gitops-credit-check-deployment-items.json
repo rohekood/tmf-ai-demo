@@ -1,0 +1,52 @@
+{
+  "title": "Raise the Credit Check deployment items on the tmf-gitops board",
+  "description": "services/credit-check and releases/charts/credit-check exist (gap-025-credit-check) and the umbrella has credit-check.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Credit Check has no database, so there is no database or DB secret item.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-credit-check"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task, ordering: credit-check.enabled=true and its RabbitMQ topology must be live BEFORE the BFF is given CREDIT_PRECHECK_ENABLED=true (bff.env.creditPrecheckEnabled, default false in the chart; gap-025-credit-check-checkout-precheck): with it on, the checkout fails closed (504) without Credit Check. Flipping it on is the last item, after credit-check is deployed and healthy there",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for the credit-check image (ghcr.io/rohekood/credit-check) and the RABBITMQ_URL key the chart reads from tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): exchange ex.domain.sales (topic, durable), queue q.credit.rpc with its q.credit.rpc.dlx exchange and q.credit.rpc.dlq queue, binding ex.domain.sales -> q.credit.rpc with cmd.credit.check.assess, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set credit-check.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist (and CREDIT_EXEMPT_CUSTOMER_IDS via exemptCustomerIds if wanted), and the networkPolicy egress for the credit-check pods if network policies are on",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T02:50:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-pricing-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Rollout ordering added after the checkout pre-check shipped.",
+      "rationale": "The BFF checkout now refuses when Credit Check does not answer, so a cluster with credit-check.enabled=false cannot check out. The umbrella chart comment says the same."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Rollout ordering reworded: the BFF pre-check is now behind CREDIT_PRECHECK_ENABLED (default off), so a new BFF image no longer breaks checkout; the gitops change must enable credit-check first and set bff.env.creditPrecheckEnabled=true afterwards.",
+      "rationale": "Review of the pre-check PR found the auto-bumped BFF image would have failed every live checkout; the switch decouples the image rollout from the credit-check deployment."
+    }
+  ]
+}

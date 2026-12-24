@@ -18,18 +18,18 @@
     align-items: center;
     gap: 0.5rem;
     font-weight: 600;
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 .filter-counts {
     display: flex;
     gap: 0.5rem;
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: var(--text-muted);
 }
 
 .count-value {
-    color: #f8fafc;
+    color: var(--text-strong);
     font-family: monospace;
 }
 
@@ -42,7 +42,7 @@
 .filter-group label {
     font-size: 0.75rem;
     text-transform: uppercase;
-    color: #94a3b8;
+    color: var(--text-muted);
     font-weight: 500;
     letter-spacing: 0.05em;
 }
@@ -52,7 +52,7 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--black-a30);
     border: 1px solid var(--color-border);
     border-radius: 6px;
 }
@@ -62,7 +62,7 @@
     background: transparent;
     border: none;
     font-size: 0.875rem;
-    color: #f8fafc;
+    color: var(--text-strong);
     padding: 0;
 }
 
@@ -78,19 +78,19 @@
     /* Pill shape */
     border: 1px solid var(--color-border);
     background: transparent;
-    color: #94a3b8;
+    color: var(--text-muted);
     font-size: 0.75rem;
     cursor: pointer;
     transition: all 0.15s;
 }
 
 .chip:hover {
-    background: rgba(255, 255, 255, 0.05);
-    color: #f8fafc;
+    background: var(--white-a05);
+    color: var(--text-strong);
 }
 
 .chip.active {
     background: var(--primary-solid); /* white text is 4.96:1; --color-primary (--primary) is 4.47:1 */
     border-color: var(--primary-solid);
-    color: white;
+    color: var(--on-solid);
 }

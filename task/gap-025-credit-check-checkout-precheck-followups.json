@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups of the credit check checkout pre-check",
+  "description": "Non-blocking items split out of gap-025-credit-check-checkout-precheck: the pre-check reads defaults and arrears from two optional customer characteristics and has no referral workflow, currency conversion or friendly UI copy.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/customer-management, services/demo-ui, services/credit-check",
+  "depends_on": [
+    "gap-025-credit-check-checkout-precheck"
+  ],
+  "checklist": [
+    {
+      "step": "A real credit-history source in customer-management (defaults in the last 24 months, arrears, tenure) replacing the creditDefaultsLast24Months and creditArrearsAmount characteristics the BFF reads today; failing tests first",
+      "done": false
+    },
+    {
+      "step": "Referral workflow: a 'referred' checkout opens a manual review instead of only being refused as 'under review'",
+      "done": false
+    },
+    {
+      "step": "Currency: convert a non-EUR cart (or give Credit Check per-currency thresholds) instead of refusing it",
+      "done": false
+    },
+    {
+      "step": "UI: friendly copy per credit reason code and an under-review state on the checkout page (today it shows the BFF's error text in a toast)",
+      "done": false
+    },
+    {
+      "step": "Automated compose-level test of BFF checkout through credit-check (approved, referred, declined, no credit-check); tests/e2e publishes the checkout command directly and bypasses the pre-check",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Created from the checkout pre-check task.",
+      "rationale": "Every non-blocking limit of the slice is a tracked item (board rule), none blocks the pre-check."
+    }
+  ]
+}

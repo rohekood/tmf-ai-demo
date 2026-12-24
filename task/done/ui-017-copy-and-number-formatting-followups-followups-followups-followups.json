@@ -1,0 +1,64 @@
+{
+  "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups-followups (PR #573, https://github.com/rohekood/tmf-ai-demo/pull/573).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/design-system/components/common/DateInput.tsx",
+  "depends_on": [
+    "ui-017-copy-and-number-formatting-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "DateInput is the first design-system component importing from lib/ (lib/format APP_LOCALE); no architecture doc or ESLint rule states whether design-system may depend on lib. Document the allowed direction in the UI docs (or add a no-restricted-imports rule) so the choice is explicit",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T21:15:03Z",
+      "recorded_by": "task-worker",
+      "decision": "design-system may import from design-system, lib/ and components/ only; never api/, auth/, features/, pages/, hooks/, config/ or the router. Documented in services/demo-ui/ui/README.md (Source layout and import direction) and enforced by an ESLint no-restricted-imports rule scoped to src/design-system/**.",
+      "rationale": "Survey: design-system imports lib/format (DateInput) and components/dialogs/Modal, components/form/FormField, components/state/LoadingState (all free of app imports); no violations of the rule, so no allow-list. Rejected lib-only: it would flag three existing legitimate imports and force churn. Rejected import/no-restricted-paths: plugin not installed and no new dependencies allowed. Proven: a temporary api/ and auth/ import in DateInput.tsx made yarn lint fail (exit 1), restored with git checkout."
+    },
+    {
+      "timestamp": "2026-12-23T21:34:46Z",
+      "recorded_by": "pr-decision",
+      "decision": "Anchor the design-system no-restricted-imports rule by file depth (one eslint block per depth 0-4, regex ^(\\.\\./){D+1}(api|auth|features|hooks|config|router|components/auth)) and forbid components/auth; drop pages/; reword README as a shared lower layer (design-system plus Modal, FormField, LoadingState) with one-way dependencies otherwise.",
+      "rationale": "no-restricted-imports matches the import string, not the resolved path, so unanchored globs cannot tell src/hooks from a design-system-local hooks/. Counting ../ per file depth is exact for relative imports (the project has no path aliases). Limitation documented in the README: only relative imports and files up to 4 folders deep are checked. components/auth imports the design system, so allowing it back would create a cycle."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting-followups-followups-followups-followups",
+    "pr_number": 598,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/598",
+    "pushed_at": "2026-12-23T21:20:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T21:42:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/598",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Depth-5+ gap is silent: a design-system file nested more than 4 folders deep is unchecked (probed: src/design-system/a/b/c/d/e/Deep.ts importing ../../../../../../auth/x passes lint). Tree max today is 2 folders, so non-blocking; add a vitest/node guard that fails if any design-system file is deeper than the generated depths, or derive depths from the tree.",
+        "file": "services/demo-ui/ui/eslint.config.js",
+        "line": 58
+      },
+      {
+        "summary": "Regex does not stop path re-entry, e.g. ../../../../ui/src/auth/x or .././../../auth/x from components/common (probed, not flagged). Contrived, but a resolving test (walk design-system imports, resolve against file path, assert target layer) would close it and the depth gap together.",
+        "file": "services/demo-ui/ui/eslint.config.js",
+        "line": 62
+      },
+      {
+        "summary": "README says other components/ files must not be imported by design-system, but only components/auth is forbidden; ../../../components/layout/Shell from design-system is not flagged. Either forbid components/ except the three leaves (allow-list) or reword README.",
+        "file": "services/demo-ui/ui/README.md",
+        "line": 34
+      }
+    ],
+    "notes": "Round 2 (rule rewritten by pr-decision, head b51c77ac). Per-depth regex verified: depth 0,2 relative imports of api/auth/features/hooks/config/router/components/auth (with /index, .tsx, bare) flagged; authx not flagged; design-system-local ../../hooks not flagged. All design-system ../ imports in tree are the allowed leaves. Probe files deleted. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories 116, vitest 1665, coverage-gate ui 100%, yarn smoke passed, CI incl CodeQL green, 0 open code-scanning alerts. Judged gap non-blocking: documented, none exist, tracked as follow-up. Stale pr_decision (21:34:54Z) removed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T21:48:28Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Reworded README so design-system/components wording matches the lint rule exactly (convention for other components/ files); removed follow-up item 3 (rule unchanged). Probed: depth-1 design-system file importing ../../features/x fails yarn lint; probe deleted. On head 7937a0e1: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1665, coverage-gate ui 100%, yarn smoke passed, validate_tasks exit 0. CI incl CodeQL 5/5 pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}

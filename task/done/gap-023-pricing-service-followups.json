@@ -1,0 +1,74 @@
+{
+  "title": "Follow-ups from gap-023-pricing-service review",
+  "description": "Non-blocking findings from the review of PR #605 (slice 1 of the Pricing service, task gap-023-pricing-service). Parent task: gap-023-pricing-service.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pricing, docs/design",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "Make the price and customer-tier replicas order-safe: services/pricing repository UpsertPrice and UpsertCustomerTier are last-write-wins (OnConflict UpdateAll), so a redelivered or out-of-order older evt.catalog.offering.updated or evt.customer.updated overwrites a newer row. Carry an event timestamp or version (or only update when the incoming one is newer) with a failing repository test first. The cart's product_prices replica has the same pattern, so decide it for both or record it as a decision",
+      "done": true
+    },
+    {
+      "step": "Rounding difference from qualification: Pricing rounds the discounted unit price to cents (19.99 at VIP gives 15.99; documented as the intended money rule in services/pricing/docs/ARCHITECTURE.md and design 03 s.5), qualification's CalculatePrice returns the unrounded amount*(1-rate) (15.992). Before cutover (gap-023-tier-discounts-to-pricing removes qualification's copy) align qualification to cent rounding, or settle which service is authoritative and record it as a decision; also fix the domain comment 'ported' to say the rounding differs",
+      "done": true
+    },
+    {
+      "step": "Offering price removal is not replicated: an evt.catalog.offering.updated with no recurring or one_time price is dead-lettered and a .deleted event is ignored, so the old price_lookup row stays and keeps pricing carts. Decide (delete the row, or keep and document) and add a test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T00:49:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Ordering signal: the offering's lastUpdate (evt.catalog.offering.*) and the customer's updatedAt (evt.customer.created|updated), both already in the producers' payloads; stored in a new source_updated_at column (migration 000003) and written by a conditional upsert that only replaces a row when the incoming timestamp is strictly newer. An event without the field is ordered by its receipt time.",
+      "rationale": "Both producers already send a usable timestamp, so no payload in pkg/ or the producers changes. Strictly newer makes a redelivery of the same event a no-op and an older event harmless. Rejected: a version counter (neither producer sends one) and >= (a redelivery would rewrite the row and the audit log). Receipt-time fallback keeps the old last-write-wins for a producer that omits the field instead of dead-lettering it. The cart's product_prices replica has the same pattern but belongs to another service; recorded in the pricing architecture doc, not changed here."
+    },
+    {
+      "timestamp": "2026-12-24T00:49:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Rounding: Pricing is authoritative; qualification's CalculatePrice was aligned to the same two rounding steps (round the discount, then the unit price) in services/qualification/internal/usecase/pricing.go, with tests; the domain comment now says the rounding was settled rather than 'ported'.",
+      "rationale": "Pricing's rule is documented as the money rule and its columns are decimal(10,2); qualification's copy is being removed at cutover, and until then both give the same cents (VIP 19.99 is 15.99). Rejected: leaving qualification unrounded with only a decision (the two would show different amounts during the transition). No mock-inventory or pocv file touched (PR #607)."
+    },
+    {
+      "timestamp": "2026-12-24T00:49:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Offering price removal deactivates the price_lookup row (new active column) instead of deleting it or keeping it: a .deleted event or an updated event with no recurring/one_time price calls RemovePrice, ordered like an upsert; a newer priced update reactivates it; GetPrices returns active rows only. A removal of a never-replicated offering stores a tombstone with currency XXX.",
+      "rationale": "A removed offering must stop pricing carts (Pricing then sends no answer for a cart containing it, per all-or-nothing, and carts already priced keep their price). A hard delete would lose the timestamp, so an older redelivered update could resurrect the price. A delete event has only {id}, so it is ordered by receipt. Supersedes the parent task decision that delete events do not remove replica rows. Rejected: keeping the row (stale price keeps pricing carts) and dead-lettering the price-less update (it can never succeed)."
+    },
+    {
+      "timestamp": "2026-12-24T00:49:39Z",
+      "recorded_by": "task-worker",
+      "decision": "The delete routing key needs no new binding.",
+      "rationale": "q.pricing.catalog.sync is already bound to catalog_events with evt.catalog.offering.# in scripts/rabbitmq/definitions.json, which covers evt.catalog.offering.deleted; the service subscribes with the same pattern (cmd/server/main.go) and topology_test.go pins it."
+    },
+    {
+      "timestamp": "2026-12-24T01:34:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The offering-deleted event carries deletedAt, set by product-catalog-management (time.Now().UTC() in the delete use case); Pricing orders the tombstone by it and falls back to receipt time only when it is absent.",
+      "rationale": "Fixes the mixed-clock finding: every replica write is now on the catalog clock, so a delayed or replayed delete cannot beat a newer re-create or re-price and a catalog clock ahead of Pricing's cannot lose a delete. The event is defined in the catalog service (domain/events.go), not pkg/, so PR #597 is not touched; the field is additive and an old {id}-only event still parses (zero value). The receipt fallback is kept for events queued or in the DLQ from before deploy and its risk is documented in the handler and ARCHITECTURE section 5. Rejected: a version/sequence column (needs a catalog migration) and dropping the fallback (would dead-letter in-flight deletes). The cart ignores delete events and is unaffected by the extra field; no docs/interfaces contract lists this event."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-service-followups",
+    "pr_number": 609,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/609",
+    "pushed_at": "2026-12-24T00:56:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T02:16:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/609",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Mixed-clock finding resolved: delete carries deletedAt (catalog time.Now().UTC() inside the same tx as repo.Delete and the outbox write, same clock source/UTC/precision as offering lastUpdate set by time.Now().UTC() on create and update; a create sets lastUpdate fresh so a re-create is later than deletedAt). Pricing orders tombstone by deletedAt, receipt fallback only for old events and documented. Old {id} event parses, cart ignores deletes. Replica fake mirrors strictly-newer; the real-Postgres repository tests (TestPrices_RemoveDeactivatesAndANewerPriceReactivates) already cover delete then newer price and an older/redelivered delete being ignored. Verified: gofmt clean; golangci-lint 0 issues on 10 modules; coverage gate 100% (one run); check-modules-standalone rc 0; TestE2ESuite pass; board validator rc 0; gh pr checks green incl. CodeQL; 0 open code-scanning alerts for refs/pull/609/merge. Revert spot-check: using receipt time on delete fails 4 handler tests. Not smoke-tested: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T02:36:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 592e7ff9 (not behind main): gofmt clean; golangci-lint 0 issues on all 10 modules; coverage-gate 100% (one run); check-modules-standalone rc 0; TestE2ESuite pass; pricing adapter handler/repository tests pass; board validator rc 0; gh pr checks all pass incl. CodeQL; 0 open code-scanning alerts; mergeStateStatus CLEAN. Skimmed full diff: conditional strictly-newer upserts, tombstone via active=false, deletedAt from catalog clock with documented receipt fallback, qualification two-step cents rounding matching pricing. No behaviour changes."
+  }
+}

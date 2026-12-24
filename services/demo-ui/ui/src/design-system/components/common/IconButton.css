@@ -5,7 +5,7 @@
     border-radius: 6px;
     border: none;
     background: transparent;
-    color: #94a3b8;
+    color: var(--text-muted);
     /* slate-400 */
     cursor: pointer;
     transition: all 0.2s ease;
@@ -35,32 +35,32 @@
 
 /* Variants */
 .icon-btn--default:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #f8fafc;
+    background: var(--white-a10);
+    color: var(--text-strong);
     /* slate-50 */
 }
 
 .icon-btn--ghost:hover {
-    background: rgba(255, 255, 255, 0.05);
-    color: #cbd5e1;
+    background: var(--white-a05);
+    color: var(--text-secondary);
     /* slate-300 */
 }
 
 .icon-btn--danger:hover {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
+    background: var(--danger-icon-a10);
+    color: var(--danger-icon);
     /* red-500 */
 }
 
 .icon-btn--primary {
-    background: rgba(99, 102, 241, 0.1);
-    color: #818cf8;
+    background: var(--primary-a10);
+    color: var(--primary-text);
     /* indigo-400 */
 }
 
 .icon-btn--primary:hover {
-    background: rgba(99, 102, 241, 0.2);
-    color: #a5b4fc;
+    background: var(--primary-a20);
+    color: var(--primary-text-hover);
     /* indigo-300 */
 }
 

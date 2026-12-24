@@ -46,7 +46,7 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                 <div className="repeatable-list">
                     {prices.map((p, index) => (
                         <div key={index} className="repeatable-item">
-                            <div className="form-grid" style={{ gridTemplateColumns: '150px 1fr 120px auto', gap: '1rem' }}>
+                            <div className="form-grid form-grid--price">
                                 <FormField label="Type" htmlFor={`price-type-${index}`}>
                                     <select
                                         id={`price-type-${index}`}

@@ -12,7 +12,7 @@
     border: 1px solid var(--color-border);
     border-radius: 12px;
     overflow: hidden;
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    box-shadow: 0 4px 6px -1px var(--black-a10), 0 2px 4px -1px var(--black-a06);
 }
 
 .category-list {
@@ -36,7 +36,7 @@
 }
 
 .category-item:hover {
-    background-color: rgba(255, 255, 255, 0.02);
+    background-color: var(--white-a02);
 }
 
 .category-info {
@@ -53,7 +53,7 @@
 
 .category-name span {
     font-weight: 500;
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 .category-desc {
@@ -84,7 +84,7 @@
 }
 
 .btn-icon-toggle:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--white-a10);
     color: var(--text);
 }
 
@@ -95,12 +95,12 @@
     font-size: 0.75em;
     font-weight: 600;
     line-height: 1;
-    color: #f8fafc;
+    color: var(--text-strong);
     text-align: center;
     white-space: nowrap;
     vertical-align: baseline;
     border-radius: 0.375rem;
-    background-color: #475569;
+    background-color: var(--neutral-solid);
 }
 
 .empty-state {
@@ -111,4 +111,12 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
+}
+
+.category-toggle-spacer {
+    width: 24px;
+}
+
+.category-icon-dim {
+    opacity: 0.7;
 }

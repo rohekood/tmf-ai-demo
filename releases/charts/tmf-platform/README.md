@@ -5,6 +5,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 ## Included subcharts
 
 - bff
+- credit-check (disabled by default)
 - customer-management
 - demo-ui
 - mock-billing (disabled by default)
@@ -12,8 +13,10 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - mock-inventory (disabled by default)
 - party-management
 - pocv
+- pricing (disabled by default)
 - product-catalog-management
 - qualification
+- service-catalog (disabled by default)
 - shopping-cart
 
 ## Usage
@@ -31,6 +34,7 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 Each child chart is configured under its alias key in `values.yaml`:
 
 - `bff`
+- `credit-check`
 - `customer-management`
 - `demo-ui`
 - `mock-billing`
@@ -38,8 +42,10 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `mock-inventory`
 - `party-management`
 - `pocv`
+- `pricing`
 - `product-catalog-management`
 - `qualification`
+- `service-catalog`
 - `shopping-cart`
 
 Example:

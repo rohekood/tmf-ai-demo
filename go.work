@@ -2,12 +2,15 @@ go 1.26.2
 
 use (
 	./pkg
+	./services/credit-check
 	./services/customer-management
 	./services/demo-ui/bff
 	./services/party-management
 	./services/pocv
+	./services/pricing
 	./services/product-catalog-management
 	./services/qualification
+	./services/service-catalog
 	./services/shopping-cart
 	./tests/e2e
 )

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/pocv/internal/contract"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/testcontainers/testcontainers-go"
@@ -144,12 +145,12 @@ func swapConstructors(t *testing.T, c *fakeConsumer, cErr error, p *fakePublishe
 }
 
 func TestPaymentHandler_AuthorizesAtOrBelowThreshold(t *testing.T) {
-	for _, amount := range []string{`0`, `999.99`, `1000`} {
+	for _, amount := range []string{`0`, `0.01`, `999.99`, `1000`} {
 		pub := &fakePublisher{}
 		logger, _ := newLogger()
 		h := paymentHandler(pub, logger, newLedger())
 
-		if err := h(context.Background(), []byte(`{"sagaId":"s-1","amount":`+amount+`}`)); err != nil {
+		if err := h(context.Background(), []byte(`{"sagaId":"s-1","amount":{"value":`+amount+`,"currency":"EUR"},"paymentMethodToken":"tok","description":"d"}`)); err != nil {
 			t.Fatalf("amount %s: unexpected error %v", amount, err)
 		}
 		if len(pub.published) != 1 {
@@ -169,7 +170,7 @@ func TestPaymentHandler_DeclinesAboveThreshold(t *testing.T) {
 	pub := &fakePublisher{}
 	logger, logs := newLogger()
 
-	if err := paymentHandler(pub, logger, newLedger())(context.Background(), []byte(`{"sagaId":"s-2","amount":1000.01}`)); err != nil {
+	if err := paymentHandler(pub, logger, newLedger())(context.Background(), []byte(`{"sagaId":"s-2","amount":{"value":1000.01,"currency":"EUR"}}`)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(pub.published) != 1 || pub.published[0].key != rabbitmq.EvtPaymentTransactionDeclined {
@@ -629,5 +630,95 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
+	}
+}
+
+// A bare number is the amount shape pocv sent before it honoured docs/interfaces/billing.json; a
+// command still queued in that shape must keep being decided by value.
+func TestPaymentHandler_AcceptsLegacyBareAmount(t *testing.T) {
+	for amount, want := range map[string]string{`10`: rabbitmq.EvtPaymentTransactionAuthorized, `1000.01`: rabbitmq.EvtPaymentTransactionDeclined} {
+		pub := &fakePublisher{}
+		logger, _ := newLogger()
+		if err := paymentHandler(pub, logger, newLedger())(context.Background(), []byte(`{"sagaId":"s","amount":`+amount+`}`)); err != nil {
+			t.Fatalf("amount %s: %v", amount, err)
+		}
+		if got := pub.published[0].key; got != want {
+			t.Errorf("amount %s: published %s, want %s", amount, got, want)
+		}
+	}
+}
+
+func TestPaymentHandler_RejectsMalformedAmount(t *testing.T) {
+	pub := &fakePublisher{}
+	logger, _ := newLogger()
+	for _, amount := range []string{`"ten"`, `{"value":"ten"}`} {
+		if err := paymentHandler(pub, logger, newLedger())(context.Background(), []byte(`{"sagaId":"s","amount":`+amount+`}`)); err == nil {
+			t.Errorf("amount %s accepted", amount)
+		}
+	}
+	if len(pub.published) != 0 {
+		t.Errorf("a malformed command must not be answered: %+v", pub.published)
+	}
+}
+
+// The replies mock-billing publishes match docs/interfaces/billing.json, and it decodes the
+// contract's own command example.
+func TestRepliesMatchBillingContract(t *testing.T) {
+	cmdSpec, err := contract.Load("billing.json", rabbitmq.CmdPaymentTransactionAuthorize, "payload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := []byte(`{"sagaId":"s-1","amount":{"value":10.5,"currency":"EUR"},"paymentMethodToken":"tok_visa_mock","description":"Checkout of cart c-1"}`)
+	if err := contract.Validate(cmdSpec, cmd); err != nil {
+		t.Fatalf("test command is not a contract command: %v", err)
+	}
+
+	pub := &fakePublisher{}
+	logger, _ := newLogger()
+	l := newLedger()
+	ctx := context.Background()
+	if err := paymentHandler(pub, logger, l)(ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	if err := paymentHandler(pub, logger, l)(ctx, []byte(`{"sagaId":"s-2","amount":{"value":5000,"currency":"EUR"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := voidHandler(pub, logger, l)(ctx, []byte(`{"sagaId":"s-1","reason":"SagaTimedOut"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(pub.published) != 3 {
+		t.Fatalf("want authorized, declined and voided replies, got %+v", pub.published)
+	}
+	for _, p := range pub.published {
+		spec, err := contract.Load("billing.json", p.key, "payload")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(p.body)
+		if err := contract.Validate(spec, body); err != nil {
+			t.Errorf("%s reply %s violates the contract: %v", p.key, body, err)
+		}
+	}
+}
+
+// A missing, null or negative amount must be declined with a reason, never authorised (zero is a
+// legal free cart and is authorised, see TestPaymentHandler_AuthorizesAtOrBelowThreshold).
+func TestPaymentHandler_DeclinesMissingOrNegativeAmount(t *testing.T) {
+	for _, amount := range []string{`{"value":null,"currency":"EUR"}`, `{"currency":"EUR"}`, `{"value":-5,"currency":"EUR"}`, `-5`, `null`} {
+		pub := &fakePublisher{}
+		logger, _ := newLogger()
+		l := newLedger()
+		if err := paymentHandler(pub, logger, l)(context.Background(), []byte(`{"sagaId":"s-9","amount":`+amount+`}`)); err != nil {
+			t.Fatalf("amount %s: %v", amount, err)
+		}
+		if len(pub.published) != 1 || pub.published[0].key != rabbitmq.EvtPaymentTransactionDeclined {
+			t.Fatalf("amount %s: want one declined reply, got %+v", amount, pub.published)
+		}
+		if body := pub.published[0].body.(map[string]string); body["reason"] != "InvalidAmount" || body["transactionId"] != "" {
+			t.Errorf("amount %s: unexpected reply %v", amount, body)
+		}
+		if got := l.void("s-9"); got != voidResultNotAuthorized {
+			t.Errorf("amount %s: a declined payment was recorded as authorised (void: %s)", amount, got)
+		}
 	}
 }

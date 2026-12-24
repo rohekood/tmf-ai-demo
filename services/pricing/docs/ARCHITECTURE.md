@@ -1,0 +1,107 @@
+# Architecture: Pricing Service
+
+## Overview
+Pricing answers every cart change with a price. It is pure EDA (no RPC, no shared database): it
+keeps a **local replica** of the data it prices from, fed by events, and keeps **no cart state**.
+Design: `docs/design/03_cart_pricing_flow.md`; plan: `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` 3.2
+(owner decision Q2: Pricing is its own service).
+
+## 1. Flow
+
+```
+catalog_events      evt.catalog.offering.#            -> q.pricing.catalog.sync   -> price_lookup
+tmf.events          evt.customer.created|updated      -> q.pricing.customer.sync  -> customer_tiers
+ex.domain.commerce  evt.cart.session.updated          -> q.pricing.cart.events    -> price the cart
+                    cmd.cart.price.update  <- outbox  (bound to q.cart.commands, consumed by the cart)
+```
+
+Queues, dead-letter exchanges/queues and bindings are provisioned by
+`scripts/rabbitmq/definitions.json` (pinned by `cmd/server/topology_test.go`).
+
+## 2. Pricing rules (`internal/core/domain/pricing.go`)
+* Unit price = the offering's list price from `price_lookup` (the recurring price, else the
+  one-time price; usage prices are never a unit price) less the **customer-tier discount**:
+  VIP 20 %, Premium 10 %, Standard/unknown 0 %. The discount rates were ported from
+  `services/qualification` (`usecase/pricing.go`); removing them there is
+  `gap-023-tier-discounts-to-pricing`. The discount is listed by name on the item price.
+* **Rounding (the intended rule for money)**: every amount is rounded half away from zero to
+  cents, step by step: the discount is rounded (`-round2(list x rate)`), the unit price is
+  `round2(list + discount)`, and the total is `round2(sum of unit price x quantity)`, so a line's
+  unit price is always a whole number of cents. A VIP unit price of 19.99 is therefore 15.99.
+  Pricing is authoritative for this rule; `services/qualification` (`usecase/pricing.go`
+  CalculatePrice) was aligned to the same two rounding steps (it used to return 15.992), so both
+  give the same amount until the cutover (`gap-023-tier-discounts-to-pricing`) removes
+  qualification's copy.
+* The net total is the sum of `unit price x quantity`.
+* **Tax (VAT)**: one rate for the whole service, `PRICING_VAT_RATE`, a fraction from 0 to 1
+  (`0.2` is 20 %; unset or empty is 0, i.e. no tax; anything else is a startup error). Tax is
+  **exclusive**: the catalog's list prices are net (it carries no tax flag), item unit prices stay
+  net, and the tax is added once on the net total after the tier discount:
+  `tax = round2(net x rate)`, `total = round2(net + tax)`; `round2` rounds half up to the cent, also
+  for a half cent that binary floats hold a hair low (0.35 x 10 % is 0.035, tax 0.04). The answer's `totalPrice` is
+  `{amount (gross, the design's "taxIncluded" value), netAmount, taxAmount, taxRate, currency}`;
+  the cart stores `amount` and ignores the other three. Not built: rates per region or per product
+  category. The replica holds no category or customer region, and no source of those rates
+  exists; add a per-category override when the catalog replicates `categoryIds` and a rate table
+  is owned (a follow-up, not part of `gap-023-tax-calculation`).
+* Items with a quantity of zero or less are not priced.
+* **All or nothing**: Pricing answers only when it can price the whole cart. A cart without a
+  customer, a customer whose tier is not replicated, an offering without a replicated price, a
+  cart with mixed currencies or an empty cart gets **no answer** (logged): the cart keeps the
+  prices it has, and the next cart change is priced again. It never guesses a price.
+
+## 3. Stale-price protection
+`evt.cart.session.updated` carries the cart (`id`, `customerId`, `version`, `items`).
+`cmd.cart.price.update` carries `forVersion`, the version it priced. The cart applies an answer only
+when `forVersion` is its current version and drops it otherwise (the newer version's own event
+already triggered a newer price).
+
+## 4. `cmd.cart.price.update` payload
+```json
+{
+  "cartId": "...", "forVersion": 4,
+  "itemPrices": [{"itemId": "...", "unitPrice": 40.00, "currency": "EUR",
+                  "discounts": [{"name": "VIP tier discount", "amount": -10.00}]}],
+  "totalPrice": {"amount": 80.00, "currency": "EUR"}
+}
+```
+`totalPrice.amount` is the total before tax; tax is `gap-023-tax-calculation` (it adds the design's
+`taxIncluded`). The cart ignores `discounts`.
+
+## 5. Persistence
+Postgres, golang-migrate (`internal/infrastructure/postgres/migrations`), no AutoMigrate:
+`price_lookup`, `customer_tiers` (both audited), `outbox_events`.
+
+**Replicas are order-safe.** Each replica row carries `source_updated_at`, the producer's own
+timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`) and the
+customer's `updatedAt` (`evt.customer.created|updated`); an event without one is ordered by its
+receipt time (last-write-wins, as before). The upsert is conditional
+(`ON CONFLICT ... DO UPDATE ... WHERE row.source_updated_at < EXCLUDED.source_updated_at`), so an
+older or out-of-order event changes nothing and a redelivery of the same event (equal timestamp)
+is a no-op. The cart's `product_prices` replica has the same last-write-wins pattern; it is a
+different service and is not changed here.
+
+**Offering price removal.** An `evt.catalog.offering.deleted`, or an `updated` with no
+recurring or one_time price, *deactivates* the `price_lookup` row (`active = false`) instead of
+deleting it. The row stays as a tombstone with its `source_updated_at`, so an older event
+arriving later cannot bring the price back (a plain delete could not give that). Pricing then
+treats the offering as having no price: a cart containing it gets no answer (all or nothing,
+section 2), and carts that already hold a price keep it. A delete carries the catalog's own
+`deletedAt`, so it is ordered like every other write, on the catalog's clock. A delete event
+without `deletedAt` (one published before the field existed) has no safe order, so it is
+dead-lettered (`rabbitmq.Permanent`) instead of being ordered by its receipt time, which let a
+delayed or replayed delete deactivate an offering re-created since. A newer `updated` with a price reactivates the row. The
+delete key is covered by the existing `evt.catalog.offering.#` binding of
+`q.pricing.catalog.sync` in `scripts/rabbitmq/definitions.json` (pinned by
+`cmd/server/topology_test.go`).
+
+The answer is written to the
+transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, with the
+`X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
+
+## 6. Operations
+* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
+* Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
+* Known limits of this first slice: carts priced before their customer's tier, or an offering's
+  price, was replicated are priced at their next change; replica backfill for customers that
+  existed before Pricing was deployed is a follow-up (see `gap-023-pricing-cart-reactive`).

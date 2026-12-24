@@ -151,7 +151,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 func serveInventory(ch amqpconn.Channel, msgs <-chan amqp.Delivery, logger *slog.Logger) {
 	for d := range msgs {
 		response := map[string]any{
-			"free": 100, // Return 100 ports available
+			// The shape of docs/interfaces/inventory.json: 100 ports, all free.
+			"total":    100,
+			"used":     0,
+			"reserved": 0,
+			"free":     100,
 		}
 		body, _ := json.Marshal(response)
 

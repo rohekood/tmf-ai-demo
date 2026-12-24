@@ -325,8 +325,9 @@ describe('no text colour that fails contrast', () => {
         // --surface-2 (success, info) or --danger-surface (error).
         'design-system/components/common/Toast.css|.toast--success .toast-icon': 'var(--surface-2)',
         'design-system/components/common/Toast.css|.toast--info .toast-icon': 'var(--surface-2)',
-        // The dev-login dialog card is `background: '#fff'`; the error line is a child.
-        'auth/LocalAuthProvider.tsx|#b00020': '#ffffff',
+        // The dev-login dialog card is white (--on-solid); the error line is a child.
+        'auth/LocalAuthProvider.css|.dev-login__error': '#ffffff',
+        'auth/LocalAuthProvider.css|.dev-login__title': '#ffffff',
     };
     // Rules without a background of their own whose text ALSO sits on --surface-2 / --surface-3 (a hovered or
     // selected row, a raised panel, a table header over a card), on top of the base surfaces. Listed one by one so
@@ -351,7 +352,12 @@ describe('no text colour that fails contrast', () => {
     const read = (what: string, f: () => Rgba | null): Rgba | null => {
         try { return f(); } catch (e) { throw new Error(`${what}: ${(e as Error).message}`); }
     };
-    const isGradientOrImage = (v: string) => /gradient\(|url\(|image-set\(|^none$/i.test(v.trim());
+    // A lone `var(--token)` is looked through to the token's value (--accent-grad is a gradient, not a flat colour).
+    const isGradientOrImage = (v: string): boolean => {
+        const ref = /^var\(\s*(--[\w-]+)\s*\)$/i.exec(v.trim());
+        if (ref && tokens.has(ref[1])) return isGradientOrImage(tokens.get(ref[1])!);
+        return /gradient\(|url\(|image-set\(|^none$/i.test(v.trim());
+    };
 
     interface TextColour { file: string; where: string; raw: string; colour: Rgba; background: Rgba | null; under: Rgba | null; icon: boolean }
     // `body` is a declaration list (`a: b; c: d`).
@@ -418,7 +424,7 @@ describe('no text colour that fails contrast', () => {
         const all = scan();
         expect(Object.keys(sheets).length).toBeGreaterThan(10);
         expect(all.length).toBeGreaterThan(50);
-        expect(all.some((t) => t.file.endsWith('.tsx'))).toBe(true);
+        // (No .tsx inline style carries a colour any more: UI-019 moved them all to classes, and check-hardcoded-colours.mjs keeps hex out.)
         expect(failing(all)).toEqual([]);
     });
 
@@ -430,12 +436,20 @@ describe('no text colour that fails contrast', () => {
         for (const surfaces of Object.values(RAISED_SURFACE_TEXT)) for (const s of surfaces) expect(tokens.has(s), s).toBe(true);
     });
 
+    it('.dev-login__title sets its own dark colour (the dark theme\'s near-white h2 is unreadable on the white card)', () => {
+        const title = scan().find((t) => t.file === 'auth/LocalAuthProvider.css' && t.where === '.dev-login__title');
+        expect(title, 'the .dev-login__title rule has no colour of its own').toBeDefined();
+        expect(title!.under).toEqual(parseColour('#ffffff'));
+        expect(failing([title!])).toEqual([]);
+    });
+
     it('the scan flags low-contrast text, honours an own background, and ignores non-text colours', () => {
         const css = (body: string) => textColours('x.css', '.a', body, false);
         expect(failing(css('color: #64748b;'))).toHaveLength(1);
         expect(failing(css('color: #777; font-size: 1px'))).toHaveLength(1);
         expect(failing(css('color: #64748b;background: #ffffff'))).toEqual([]);
         expect(failing(css('color: #fff; background: var(--text)'))).toHaveLength(1);
+        expect(failing(css('color: #64748b; background: var(--accent-grad)'))).toHaveLength(1); // a gradient token is no flat background: measured on the surfaces
         expect(failing(css('color: white;'))).toEqual([]);
         expect(failing(css('border-color: #64748b; background-color: #64748b; outline-color: #64748b; fill: #64748b;'))).toEqual([]);
         expect(failing(css('color: var(--text-faint);'))).toEqual([]);

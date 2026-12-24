@@ -1,0 +1,160 @@
+// Package domain holds the pricing rules: they are pure functions of a cart's items, the
+// replicated list prices and the customer's tier, with no I/O.
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ParseVATRate reads the configured VAT rate: a fraction from 0 to 1 (0.2 is 20%). An empty
+// value means no tax (0), so a deployment that does not configure one prices as before.
+func ParseVATRate(s string) (float64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	rate, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(rate) || rate < 0 || rate > 1 {
+		return 0, fmt.Errorf("VAT rate %q must be a fraction from 0 to 1 (0.2 is 20%%)", s)
+	}
+	return rate, nil
+}
+
+// Customer tiers. The discount rates were ported from services/qualification
+// (usecase/pricing.go getTierDiscount) when Pricing took ownership of them. The rounding was
+// not ported but settled: Pricing rounds to cents and is authoritative; qualification was
+// aligned to the same steps.
+const (
+	TierStandard = "Standard"
+	TierPremium  = "Premium"
+	TierVIP      = "VIP"
+)
+
+// TierDiscount returns the discount rate of a customer tier; an unknown tier gets none.
+func TierDiscount(tier string) float64 {
+	switch tier {
+	case TierVIP:
+		return 0.20
+	case TierPremium:
+		return 0.10
+	default:
+		return 0
+	}
+}
+
+// Reasons a cart cannot be priced. They are outcomes, not faults: the cart keeps the prices it
+// has, and the next cart change (a new evt.cart.session.updated) is priced again.
+var (
+	// ErrNothingToPrice: the cart has no item with a positive quantity.
+	ErrNothingToPrice = errors.New("cart has nothing to price")
+	// ErrNoPrice: an offering of the cart is not in the price replica (yet).
+	ErrNoPrice = errors.New("offering has no price in the replica")
+	// ErrMixedCurrency: the items are priced in more than one currency, so no single total exists.
+	ErrMixedCurrency = errors.New("cart items are priced in different currencies")
+)
+
+// CartItem is one line of the cart as carried by evt.cart.session.updated.
+type CartItem struct {
+	ID         string
+	OfferingID string
+	Quantity   int
+}
+
+// CartSession is the state of a cart that Pricing prices. Version is the cart's optimistic-lock
+// version; the answer carries it back as ForVersion so the cart can drop a stale answer.
+type CartSession struct {
+	CartID     string
+	CustomerID string
+	Version    int
+	Items      []CartItem
+}
+
+// ListPrice is a row of the price replica: the unit price of an offering before any discount.
+type ListPrice struct {
+	OfferingID string
+	Amount     float64
+	Currency   string
+	// UpdatedAt orders the replica writes: the producer's timestamp of the state the price
+	// comes from. It is set on writes only; GetPrices leaves it zero.
+	UpdatedAt time.Time
+}
+
+// Discount is a named reduction of a unit price (Amount is negative).
+type Discount struct {
+	Name   string
+	Amount float64
+}
+
+// ItemPrice is the price of one cart item: UnitPrice is after the discounts.
+type ItemPrice struct {
+	ItemID    string
+	UnitPrice float64
+	Currency  string
+	Discounts []Discount
+}
+
+// PriceUpdate is the priced cart: what cmd.cart.price.update carries. Tax is exclusive: the
+// item prices and NetAmount are before tax, TotalAmount is NetAmount + TaxAmount, the gross
+// amount the customer pays.
+type PriceUpdate struct {
+	CartID      string
+	ForVersion  int
+	Items       []ItemPrice
+	NetAmount   float64
+	TaxAmount   float64
+	TaxRate     float64
+	TotalAmount float64
+	Currency    string
+}
+
+// round2 rounds to cents, the precision of every amount column, half away from zero. The
+// relative nudge makes a true half cent that binary floating point holds a hair below (0.35 x
+// 10% is 3.4999999999999996 cents) round up like its decimal value says; it is a billion times
+// smaller than a cent, so it moves no other value.
+func round2(v float64) float64 { return math.Round(v*100*(1+1e-12)) / 100 }
+
+// Calculate prices a cart from the replicated list prices (by offering id) for a customer of
+// the given tier, then adds VAT at vatRate (a fraction, see ParseVATRate) once on the net total:
+// tax = round2(net * vatRate), total = round2(net + tax). The list prices are net of tax (the
+// catalog carries no tax flag). Items with a quantity of zero or less are not priced and do
+// not count.
+func Calculate(s CartSession, prices map[string]ListPrice, tier string, vatRate float64) (PriceUpdate, error) {
+	rate := TierDiscount(tier)
+	update := PriceUpdate{CartID: s.CartID, ForVersion: s.Version}
+	var total float64
+	for _, item := range s.Items {
+		if item.Quantity <= 0 {
+			continue
+		}
+		list, ok := prices[item.OfferingID]
+		if !ok {
+			return PriceUpdate{}, fmt.Errorf("%w: %s", ErrNoPrice, item.OfferingID)
+		}
+		if update.Currency == "" {
+			update.Currency = list.Currency
+		} else if update.Currency != list.Currency {
+			return PriceUpdate{}, ErrMixedCurrency
+		}
+		price := ItemPrice{ItemID: item.ID, UnitPrice: list.Amount, Currency: list.Currency}
+		if rate > 0 {
+			off := -round2(list.Amount * rate)
+			price.Discounts = []Discount{{Name: tier + " tier discount", Amount: off}}
+			price.UnitPrice = round2(list.Amount + off)
+		}
+		update.Items = append(update.Items, price)
+		total += price.UnitPrice * float64(item.Quantity)
+	}
+	if len(update.Items) == 0 {
+		return PriceUpdate{}, ErrNothingToPrice
+	}
+	update.NetAmount = round2(total)
+	update.TaxRate = vatRate
+	update.TaxAmount = round2(update.NetAmount * vatRate)
+	update.TotalAmount = round2(update.NetAmount + update.TaxAmount)
+	return update, nil
+}

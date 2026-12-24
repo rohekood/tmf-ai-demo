@@ -6,7 +6,7 @@
 
 .spec-name {
     font-weight: 500;
-    color: #f8fafc;
+    color: var(--text-strong);
 }
 
 .spec-number {
@@ -22,8 +22,8 @@
     border-radius: 9999px;
     font-size: 0.75rem;
     font-weight: 500;
-    background: rgba(129, 140, 248, 0.1);
-    color: #818cf8;
-    border: 1px solid rgba(129, 140, 248, 0.2);
+    background: var(--primary-text-a10);
+    color: var(--primary-text);
+    border: 1px solid var(--primary-text-a20);
 }
 

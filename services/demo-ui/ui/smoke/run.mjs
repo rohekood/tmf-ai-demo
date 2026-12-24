@@ -671,6 +671,15 @@ const scenarios = [
     { name: 'catalog-form-new', path: '/catalog/catalogs/new', expect: 'Lifecycle Status',
         async check(page, problems, requests, shot) {
             await checkFormFields(page, problems);
+            // Direct visit: .back-link--spaced (PageHeader.css) must apply (1rem bottom margin, inline-flex).
+            const back = await page.locator('a.back-link--spaced').evaluate((el) => {
+                const cs = globalThis.getComputedStyle(el);
+                return { margin: cs.marginBottom, display: cs.display, root: parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize) };
+            });
+            if (back.display !== 'inline-flex' || parseFloat(back.margin) !== back.root) {
+                problems.push(`back-link--spaced not applied on direct visit: margin-bottom ${back.margin}, display ${back.display}`);
+            }
+            console.log(`  back-link--spaced computed: margin-bottom ${back.margin}, display ${back.display}`);
             await checkInputFocus(page, problems, shot, 'catalog-form-new');
         } },
     { name: 'catalog-form-new-narrow', path: '/catalog/catalogs/new', expect: 'Lifecycle Status', viewport: { width: 390, height: 800 },
@@ -865,6 +874,72 @@ const scenarios = [
             if (!plainSpaces((await page.locator('main').textContent()) ?? '').includes('€49.95 / month')) problems.push('offering price is not formatted money');
         } },
     { name: 'offering-detail-narrow', path: '/catalog/offerings/off-1', expect: 'Fibre to the home', viewport: { width: 390, height: 800 } },
+    {
+        // Populated detail pages (DetailSection): every section holds data, so the count badges, the credit profile,
+        // consents, segments and the interaction timeline are on screen, and Log Interaction opens its dialog.
+        name: 'customer-detail-populated', path: '/customers/c-1', expect: 'Main account', alsoExpect: 'Customer called about billing',
+        routes: {
+            '/api/customers/c-1': {
+                ...customers[0],
+                accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }],
+                creditProfiles: [{ id: 'cr-1', creditScore: 742, creditRiskScore: 12 }],
+                privacyConsents: [
+                    { id: 'pc-1', consentType: 'Marketing emails', status: 'given' },
+                    { id: 'pc-2', consentType: 'Profiling', status: 'revoked' },
+                ],
+                marketSegments: [{ id: 'ms-1', name: 'Enterprise', category: 'Business' }],
+                customerInteractions: [
+                    { id: 'in-1', customerId: 'c-1', interactionDate: '2026-02-03T09:30:00Z', channel: 'Phone', type: 'Inquiry', description: 'Customer called about billing', agentId: 'agent-7' },
+                ],
+            },
+        },
+        async check(page, problems, requests, shot) {
+            await checkDetailOutline(page, problems, ['Basic Information', 'Credit Profile', 'Customer Accounts', 'Privacy Consents', 'Market Segments', 'Interactions']);
+            const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+            for (const want of ['742', 'Marketing emails', 'Enterprise (Business)', 'by agent-7']) if (!text.includes(want)) problems.push(`populated customer page does not show "${want}"`);
+            for (const empty of ['No credit profile', 'No privacy consents', 'No market segments', 'No interactions logged']) if (text.includes(empty)) problems.push(`populated customer page still shows "${empty}"`);
+            await page.getByRole('button', { name: /Log Interaction/ }).click();
+            await page.getByRole('dialog', { name: 'Log Interaction' }).waitFor({ timeout: 5_000 });
+            await shot('customer-detail-populated-log-interaction');
+            await page.keyboard.press('Escape');
+        },
+    },
+    {
+        name: 'category-detail', path: '/catalog/categories/cg-2', expect: 'FTTH plans', alsoExpect: 'Parent Category',
+        routes: { '/api/categories': categoryTree, '/api/categories/cg-2': categoryTree[1] },
+        check: (page, problems) => checkDetailOutline(page, problems, ['Overview', 'Quick Stats', 'Parent Category']),
+    },
+    {
+        name: 'specification-detail', path: '/catalog/specifications/spec-1', expect: 'Fibre Access Spec', alsoExpect: 'Download speed',
+        routes: {
+            '/api/specifications/spec-1': {
+                id: 'spec-1', name: 'Fibre Access Spec', description: 'FTTH access', productNumber: 'SPEC-1', lifecycleStatus: 'Active', isBundle: false,
+                validFor: { startDateTime: '2026-01-01T00:00:00Z' }, lastUpdate: '2026-01-15T10:00:00Z',
+                characteristics: { speed: { name: 'Download speed', description: 'Mbit/s', valueType: 'number', configurable: true, validValues: ['100', '500', '1000'] } },
+            },
+        },
+        async check(page, problems) {
+            await checkDetailOutline(page, problems, ['Overview', 'Characteristics']);
+            const badge = plainSpaces((await page.locator('section', { has: page.getByRole('heading', { name: 'Characteristics' }) }).locator('.detail-section__header .badge').textContent()) ?? '');
+            if (badge !== '1 items') problems.push(`characteristics count badge reads "${badge}"`);
+        },
+    },
+    {
+        // One category and one attachment: the count badges must not read "1 Items".
+        name: 'offering-detail-populated', path: '/catalog/offerings/off-1', expect: 'Fibre to the home', alsoExpect: 'Attachments',
+        routes: {
+            '/api/offerings/off-1': {
+                ...apiRoutes['/api/offerings/off-1'],
+                categories: [{ id: 'cg-1', name: 'Broadband', lifecycleStatus: 'Active', isRoot: true, validFor: {}, lastUpdate: '' }],
+                attachments: [{ id: 'att-1', name: 'Datasheet', url: 'https://example.com/sheet.pdf', type: 'Document' }],
+            },
+        },
+        async check(page, problems) {
+            await checkDetailOutline(page, problems, ['Overview', 'Pricing', 'Categories', 'Attachments']);
+            const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+            if (/1 (Items|Prices)/.test(text)) problems.push('a count badge still reads "1 Items" or "1 Prices"');
+        },
+    },
     { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
     { name: 'cart-narrow', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
         viewport: { width: 390, height: 800 }, check: checkCart },
@@ -1321,6 +1396,8 @@ const scenarios = [
             const alert = page.locator('.alert-danger');
             await expectAlertDanger(alert, problems, 'sign-in failure alert-danger', shot, 'alert-danger-sign-in-failure');
             if (!(await alert.textContent())?.includes('Could not start sign in')) problems.push(`sign-in failure alert text: ${await alert.textContent()}`);
+            const describedBy = await page.getByRole('button', { name: 'Sign in' }).getAttribute('aria-describedby');
+            if (!describedBy || (await alert.getAttribute('id')) !== describedBy) problems.push(`Sign in button is not aria-describedby the failure alert (aria-describedby=${describedBy})`);
             if (login.authorize.length) problems.push('a failed sign-in still navigated to /authorize');
         },
     },

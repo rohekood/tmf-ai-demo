@@ -189,12 +189,12 @@
 /* Extra badge variants used by the detail markup */
 .badge-info-outline {
     background: var(--info-soft);
-    color: #7dd3fc;
-    border-color: rgba(56, 189, 248, 0.4);
+    color: var(--info-text);
+    border-color: var(--info-a40);
 }
 
 .badge-success-outline {
     background: var(--success-soft);
-    color: #6ee7b7;
-    border-color: rgba(16, 185, 129, 0.4);
+    color: var(--success-text);
+    border-color: var(--success-a40);
 }

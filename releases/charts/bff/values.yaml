@@ -36,6 +36,11 @@ env:
   #     without bound. The queue disappears with the replica's connection: events published while
   #     a replica is disconnected are lost for its clients (they reconnect and refetch).
   eventsQueueMode: shared
+  # Credit pre-check of the checkout (CREDIT_PRECHECK_ENABLED). false (default): the checkout is
+  # unchanged and makes no credit RPC. true: the checkout asks Credit Check over RPC first and
+  # refuses (fail closed, 504) when it does not answer. Set true only in an environment where the
+  # credit-check chart is enabled and its RabbitMQ topology (ex.domain.sales, q.credit.rpc) exists.
+  creditPrecheckEnabled: false
   # Exact browser origins (scheme://host[:port]) allowed to open the /ws/events and
   # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only. The demo-ui
   # nginx /ws/ location passes Host and Origin through, so the UI's own origin needs no entry

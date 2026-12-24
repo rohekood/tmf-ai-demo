@@ -138,9 +138,14 @@ describe('ErrorState', () => {
             expect(screen.getAllByRole('alert')).toHaveLength(1);
             await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
             expect(await screen.findByText('Could not start sign in. Please try again.')).toHaveAttribute('role', 'alert');
-            expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+            const failure = screen.getByText('Could not start sign in. Please try again.');
+            // The Sign in button keeps focus, so the failure is linked to it (aria-describedby) rather than stealing focus.
+            expect(screen.getByRole('button', { name: 'Sign in' })).toHaveAttribute('aria-describedby', failure.id);
+            expect(screen.getByRole('button', { name: 'Sign in' })).toHaveAccessibleDescription('Could not start sign in. Please try again.');
+            expect(screen.getByRole('button', { name: 'Sign in' })).toHaveFocus();
             await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
             expect(screen.queryByText('Could not start sign in. Please try again.')).toBeNull();
+            expect(screen.getByRole('button', { name: 'Sign in' })).not.toHaveAttribute('aria-describedby');
             spy.mockRestore();
         });
 

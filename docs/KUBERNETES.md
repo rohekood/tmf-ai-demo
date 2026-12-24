@@ -99,15 +99,15 @@ spec:
 
 ## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
 
-Every chart under `releases/charts/` (`bff`, `customer-management`, `demo-ui`, `party-management`,
-`pocv`, `product-catalog-management`, `qualification`, `shopping-cart`, and the `mock-*` stand-ins)
+Every chart under `releases/charts/` (`bff`, `credit-check`, `customer-management`, `demo-ui`, `party-management`,
+`pocv`, `pricing`, `product-catalog-management`, `qualification`, `service-catalog`, `shopping-cart`, and the `mock-*` stand-ins)
 sets these in `values.yaml`; the umbrella `tmf-platform` passes them through under each alias key.
 
 ### Requests and limits
 
 | Chart | cpu request | memory request | memory limit |
 |-------|-------------|----------------|--------------|
-| bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pocv | 25m | 64Mi | 256Mi |
+| bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog | 25m | 64Mi | 256Mi |
 | demo-ui (nginx) | 10m | 32Mi | 128Mi |
 | mock-* | 10m | 32Mi | 128Mi (unchanged) |
 
@@ -125,8 +125,8 @@ conservative starting points chosen from the services' footprint (one process, a
   on per service deliberately. It is not available for the `mock-*` charts (a mock must stay a
   single consumer). The `bff` has an HPA and PDB like the others (see the bff fan-out below).
 - What makes more than one replica safe, and what does not:
-  - The `FOR UPDATE SKIP LOCKED` claim covers only the six outbox relays (customer-management,
-    party-management, shopping-cart, product-catalog-management, pocv, qualification): replicas
+  - The `FOR UPDATE SKIP LOCKED` claim covers only the seven outbox relays (customer-management,
+    party-management, shopping-cart, pricing, product-catalog-management, pocv, qualification): replicas
     never publish the same outbox row twice.
   - The pocv timeout monitor is a separate loop: it lists stale sagas without a lock, then
     re-reads each saga under `SELECT ... FOR UPDATE` and only transitions it while it is still
@@ -233,7 +233,9 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | bff | demo-ui pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS) |
 | demo-ui | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
-| pocv, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
+| pocv, pricing, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
+| credit-check | none (answers commands over the broker) | RabbitMQ 5672/5671 (no database) |
+| service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432 (no broker) |
 | qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
 | mock-* | none | RabbitMQ 5672/5671 |
 

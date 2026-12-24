@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-026-interface-contract-drift-followups review",
+  "description": "Non-blocking findings from the review of PR #614 (task gap-026-interface-contract-drift-followups).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "docs/interfaces, services/pocv, docs/design",
+  "depends_on": [
+    "gap-026-interface-contract-drift-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether a user-visible signal is needed when shopping-cart AddItem fails (ErrPriceNotSynced after retries, expired qualification session): the BFF answers 202 and the item silently never appears, and no evt.cart.* failure event exists (only session.updated and session.priced). Options: a cart item-add-failed event relayed by the BFF and shown in the UI, or accept and document",
+      "done": false
+    }
+  ]
+}

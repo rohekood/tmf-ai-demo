@@ -3,10 +3,8 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 
-	"github.com/google/uuid"
 	amqp091 "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,26 +14,13 @@ import (
 
 // The url-attachment edit rules against real Postgres: a stored attachment is resent as the API
 // returned it (unchanged or renamed) and succeeds, a url on its id is rejected, and a new
-// attachment with no source is rejected. The party id is unique per run so -count>1 never
-// collides with rows an earlier run left behind.
+// attachment with no source is rejected. setupTestSuite clears the data
+// before and after, so -count>1 never collides with rows an earlier run left behind.
 func TestIntegration_UpdateParty_UrlAttachmentStoredRules(t *testing.T) {
 	suite := setupTestSuite(t)
 	ctx := context.Background()
-	id := "int-url-stored-" + uuid.NewString()
+	id := "int-url-stored"
 	const link = "https://example.com/files/contract.pdf"
-
-	// Registered before the create so a failed create still cleans up: a missing party is fine,
-	// any other error or a row left behind is reported.
-	t.Cleanup(func() {
-		if err := suite.Repo.DeleteParty(context.Background(), id); err != nil && !errors.Is(err, domain.ErrNotFound) {
-			t.Errorf("cleanup: delete party %s: %v", id, err)
-			return
-		}
-		var n int64
-		if err := suite.DB.Table("parties").Where("id = ?", id).Count(&n).Error; err != nil || n != 0 {
-			t.Errorf("cleanup: party %s still present (count=%d, err=%v)", id, n, err)
-		}
-	})
 
 	create, _ := json.Marshal(map[string]any{
 		"@type": "Individual", "id": id, "givenName": "Url", "familyName": "Stored",

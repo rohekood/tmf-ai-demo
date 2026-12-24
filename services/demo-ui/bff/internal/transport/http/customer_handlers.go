@@ -47,6 +47,9 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 	}
 }
 
+// EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).
+func (h *Handler) EnableCreditPrecheck(on bool) { h.orderHandler.EnableCreditPrecheck(on) }
+
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Customer routes

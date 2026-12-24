@@ -174,6 +174,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			return nil, fmt.Errorf("failed to subscribe remove cmd: %w", err)
 		}
 
+		if err := consumer.Subscribe(rabbitmq.CmdCartPriceUpdate, h.HandleUpdatePrice); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe price update cmd: %w", err)
+		}
+
 		catalogConsumer, err := newConsumerFunc(conn, "catalog_events", "q.cart.catalog.sync", rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {
 			stop()

@@ -11,7 +11,7 @@
     justify-content: center;
     padding: 2rem;
     text-align: center;
-    color: #94a3b8;
+    color: var(--text-muted);
 }
 
 .feed-item {
@@ -24,30 +24,30 @@
 }
 
 .feed-item:hover {
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--white-a02);
 }
 
 .feed-item.selected {
-    background: rgba(99, 102, 241, 0.1);
+    background: var(--primary-a10);
     border-left: 3px solid var(--color-primary);
 }
 
 .feed-item-icon {
     margin-top: 0.125rem;
-    color: #94a3b8;
+    color: var(--text-muted);
 }
 
 /* Type Colors for Icon */
 .feed-item.command .feed-item-icon {
-    color: #3b82f6; /* Blue */
+    color: var(--accent-blue); /* Blue */
 }
 
 .feed-item.event .feed-item-icon {
-    color: #a855f7; /* Purple */
+    color: var(--accent-purple); /* Purple */
 }
 
 .feed-item.query .feed-item-icon {
-    color: #10b981; /* Green */
+    color: var(--success); /* Green */
 }
 
 .feed-item-content {
@@ -67,7 +67,7 @@
 .feed-topic {
     font-weight: 500;
     font-size: 0.875rem;
-    color: #f8fafc;
+    color: var(--text-strong);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -76,7 +76,7 @@
 .feed-time {
     font-family: monospace;
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: var(--text-muted);
     flex-shrink: 0;
     margin-left: 0.5rem;
 }
@@ -88,10 +88,10 @@
 }
 
 .feed-service {
-    color: #94a3b8;
+    color: var(--text-muted);
     text-transform: uppercase;
 }
 
 .feed-correl {
-    color: #94a3b8;
+    color: var(--text-muted);
 }

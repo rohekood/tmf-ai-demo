@@ -1,6 +1,14 @@
 # Enable/disable subcharts
 bff:
   enabled: true
+# Credit Check is stateless (no database) but needs the ex.domain.sales exchange and the
+# q.credit.rpc queue bindings (tmf-gitops) before it can run. The BFF's checkout credit pre-check
+# is OFF by default (bff.env.creditPrecheckEnabled=false: checkout unchanged, no credit RPC). When
+# it is on, checkout asks Credit Check and refuses when there is no answer (fail closed), so set
+# bff.env.creditPrecheckEnabled=true only in an environment where credit-check is enabled and its
+# topology exists.
+credit-check:
+  enabled: false
 customer-management:
   enabled: true
 demo-ui:
@@ -17,10 +25,19 @@ party-management:
   enabled: true
 pocv:
   enabled: true
+# Pricing needs its own database, the PRICING_DB_URL secret key and the q.pricing.* queue
+# bindings (tmf-gitops) before it can run: enable it in the environment that provides them.
+pricing:
+  enabled: false
 product-catalog-management:
   enabled: true
 qualification:
   enabled: true
+# Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
+# (tmf-gitops) before it can run, and nothing calls its REST API yet (order decomposition is the
+# first consumer): enable it in the environment that provides them.
+service-catalog:
+  enabled: false
 shopping-cart:
   enabled: true
 

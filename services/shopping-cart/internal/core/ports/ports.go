@@ -11,6 +11,11 @@ import (
 // Such a command can never succeed, so it is also marked rabbitmq.Permanent.
 var ErrCartNotFound = errors.New("cart not found")
 
+// ErrPriceNotSynced is returned (wrapped) by AddItem for an offering whose price the cart has not
+// synced from the catalog yet. It is deliberately not rabbitmq.Permanent: the sync event may still
+// be in flight, so the command is retried. A synced price of 0 is a free offering, not this error.
+var ErrPriceNotSynced = errors.New("no price synced for offering")
+
 // Primary Port (Use Cases)
 type ManageItemsUseCase interface {
 	AddItem(ctx context.Context, cartID, offeringID, qualificationSessionID string, qty int) error

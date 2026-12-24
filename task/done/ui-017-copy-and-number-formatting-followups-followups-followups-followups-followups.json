@@ -1,0 +1,80 @@
+{
+  "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the round-2 review of ui-017-copy-and-number-formatting-followups-followups-followups-followups (PR #598, https://github.com/rohekood/tmf-ai-demo/pull/598).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/eslint.config.js",
+  "depends_on": [
+    "ui-017-copy-and-number-formatting-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Make the design-system import guard fail loudly past depth 4: add a vitest/node test (like src/nginxConf.test.ts style guards) that fails if any src/design-system file is nested deeper than the depths eslint.config.js generates, or derive the depths from the tree",
+      "done": true
+    },
+    {
+      "step": "Close the path re-entry bypass (../../../../ui/src/auth/x, .././../../auth/x pass lint): a test that walks design-system imports, resolves them against the file path and asserts the target is design-system, lib or the three allowed leaf components would cover this and the depth gap",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T21:52:03Z",
+      "recorded_by": "task-worker",
+      "decision": "The guard test enforces an allow-list: resolved relative targets must be in design-system/, lib/, or components/dialogs/Modal, components/form/FormField, components/state/LoadingState. README updated to say other components/ files are off limits and enforced.",
+      "rationale": "Rejected enforcing only the README's forbidden list: it would need a deny-list that misses new app folders and path re-entry, and the convention against other components/ files would stay unenforced. An allow-list is simpler and stricter; the three leaf components are the only ones design-system uses today."
+    },
+    {
+      "timestamp": "2026-12-23T21:52:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the eslint no-restricted-imports regex as editor feedback; the vitest test is documented as the authoritative guard in eslint.config.js and the README.",
+      "rationale": "Rejected removing it: it gives instant in-editor and yarn lint feedback within depth 4. Rejected simplifying it: its depth anchoring avoids false positives on local hooks/ or config/ folders, and the test now covers its gaps."
+    },
+    {
+      "timestamp": "2026-12-23T21:52:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Non-relative specifiers (packages) are allowed. Confirmed there are no path aliases (no paths/alias in tsconfig*.json, vite.config.ts or vitest.config.ts). Specifiers are extracted with ts.preProcessFile from the typescript dependency (static, export-from and dynamic import).",
+      "rationale": "Without aliases every app-code import must be relative; a regex was rejected since the TypeScript API is already a devDependency and handles comments and strings correctly."
+    },
+    {
+      "timestamp": "2026-12-23T22:09:30Z",
+      "recorded_by": "pr-decision",
+      "decision": "Walk test files too and keep Modal in ALLOWED and the README. Added a temp-directory fixture test proving the walker catches a real violating file (and a violating test file).",
+      "rationale": "Mutation: removing the test-file exclusion keeps the guard green (Toast.test.tsx imports Modal, which is allowed), so tests obeying the same direction costs nothing and exercises the Modal entry. Rejected dropping Modal: Toast.test would then fail the guard or need a workaround, and test files in the design system should not reach app code either."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups",
+    "pr_number": 599,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/599",
+    "pushed_at": "2026-12-23T22:00:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T22:08:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/599",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "The Modal entry in ALLOWED is dead weight: the only importer of components/dialogs/Modal from design-system is Toast.test.tsx, and test files are excluded from the walk, so the guard never exercises that entry and non-test code could not be told apart from it. Either walk test files too (and keep Modal), or drop Modal from ALLOWED and the README list (and make Toast.test import it in a way the guard permits).",
+        "file": "services/demo-ui/ui/src/design-system/importDirection.test.ts",
+        "line": 15
+      },
+      {
+        "summary": "Only .ts/.tsx files are scanned. A CSS @import, .js/.mdx/.jsx file under design-system would bypass the guard silently (none exist today: 5 css files, no @import). Either widen the file filter / scan css @import, or add a test asserting the tree contains only scanned extensions.",
+        "file": "services/demo-ui/ui/src/design-system/importDirection.test.ts",
+        "line": 26
+      },
+      {
+        "summary": "Non-vacuity is only files.length > 0; there is no end-to-end case where a real violating file is detected through sourceFiles+specifiers+violation (only violation() and specifiers() unit cases). Consider a fixture-based test over a temp dir.",
+        "file": "services/demo-ui/ui/src/design-system/importDirection.test.ts",
+        "line": 46
+      }
+    ],
+    "notes": "Head ece45056, mergeStateStatus CLEAN. Probed with temp files (deleted): 7-deep file importing ../auth/x flagged; components/form/FormFieldX and components/state/LoadingStateHelpers flagged; FormField/index, FormField.tsx, Modal.css allowed. ts.preProcessFile verified to catch import type, side-effect css, export * from, require(), import=require, dynamic import, export type from, and ignores comments. typescript ~6.0.3 is a declared devDependency. README and test agree. Mutations: resolving against SRC fails 15 tests; unanchored Modal regex fails the ModalExtra case; empty file walk fails the non-empty case. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 165 files/1681 tests, coverage-gate ui 100%, yarn smoke passed (no visible surface: test/README/eslint comment only), CI incl CodeQL green, 0 open code-scanning alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T22:16:30Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Ran the reviewer's missing mutation (walk includes test files): guard stays green because Toast.test.tsx imports allowed Modal, so chose to walk tests too and keep Modal (decision recorded); added temp-dir fixture test. Gates on head 433562f4: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 165 files/1684 tests, coverage-gate ui 100%, yarn smoke passed, board validator exit 0, PR checks incl CodeQL pass, 0 open code-scanning alerts, mergeStateStatus CLEAN. Removed 2 fixed follow-ups; CSS/.js scan item remains."
+  }
+}

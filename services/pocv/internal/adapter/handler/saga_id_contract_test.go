@@ -74,7 +74,7 @@ func (r *memSagaRepo) Update(_ context.Context, s *domain.SagaInstance, _ []doma
 type stubCartClient struct{}
 
 func (stubCartClient) GetCart(context.Context, string) (map[string]any, error) {
-	return map[string]any{"items": []any{}}, nil
+	return map[string]any{"items": []any{}, "totalPriceAmount": float64(10)}, nil
 }
 
 // TestSagaIDRoundTrip_BFFPayloads guards GAP-001: the saga id the BFF puts in
@@ -236,8 +236,11 @@ func TestSagaStatusContract_CompletedSagaReturnsOrderID(t *testing.T) {
 			t.Fatalf("%s: %v", st.name, err)
 		}
 	}
-	// Timestamps are the only values the flow cannot fix.
+	// Timestamps are the only values the flow cannot fix, and the cart snapshot carries the
+	// total the payment step needs, which the shared fixture (also asserted by the BFF and the UI)
+	// leaves out.
 	saga := repo.byID[sagaID]
+	saga.Payload = []byte(`{"items":[]}`)
 	saga.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	saga.UpdatedAt = time.Date(2026, 1, 1, 0, 5, 0, 0, time.UTC)
 

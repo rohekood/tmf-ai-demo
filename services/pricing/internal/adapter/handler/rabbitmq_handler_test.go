@@ -1,0 +1,286 @@
+package handler_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/pricing/internal/adapter/handler"
+	"tmf/services/pricing/internal/core/domain"
+)
+
+type fakeUC struct {
+	session  domain.CartSession
+	offering struct {
+		id       string
+		amount   float64
+		currency string
+		at       time.Time
+	}
+	removedID        string
+	removedAt        time.Time
+	customerAt       time.Time
+	customerID, tier string
+	err              error
+	calls            int
+}
+
+func (f *fakeUC) PriceCart(_ context.Context, s domain.CartSession) error {
+	f.calls++
+	f.session = s
+	return f.err
+}
+
+func (f *fakeUC) SyncOffering(_ context.Context, id string, amount float64, currency string, at time.Time) error {
+	f.calls++
+	f.offering.id, f.offering.amount, f.offering.currency, f.offering.at = id, amount, currency, at
+	return f.err
+}
+
+func (f *fakeUC) RemoveOffering(_ context.Context, id string, at time.Time) error {
+	f.calls++
+	f.removedID, f.removedAt = id, at
+	return f.err
+}
+
+func (f *fakeUC) SyncCustomerTier(_ context.Context, id, tier string, at time.Time) error {
+	f.calls++
+	f.customerID, f.tier, f.customerAt = id, tier, at
+	return f.err
+}
+
+func newHandler(uc *fakeUC) *handler.PricingHandler { return handler.NewPricingHandler(uc, uc, uc) }
+
+func TestHandleCartUpdated(t *testing.T) {
+	uc := &fakeUC{}
+	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{
+		"id": "c1", "customerId": "u1", "version": 3, "status": "Active",
+		"items": [{"id": "i1", "offeringId": "o1", "quantity": 2, "unitAmount": 9}]}`))
+	require.NoError(t, err)
+	assert.Equal(t, domain.CartSession{CartID: "c1", CustomerID: "u1", Version: 3,
+		Items: []domain.CartItem{{ID: "i1", OfferingID: "o1", Quantity: 2}}}, uc.session)
+}
+
+func TestHandleCartUpdated_UseCaseErrorIsReturned(t *testing.T) {
+	uc := &fakeUC{err: errors.New("db down")}
+	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "c1"}`))
+	require.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err))
+}
+
+func TestHandlers_RejectPayloadsThatCanNeverBeProcessed(t *testing.T) {
+	cases := map[string]struct {
+		call    func(h *handler.PricingHandler, payload []byte) error
+		payload string
+	}{
+		"cart malformed":        {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{`},
+		"cart without id":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{}`},
+		"catalog malformed":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{`},
+		"catalog without id":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {}}`},
+		"catalog without offer": {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{}`},
+		"customer malformed":    {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{`},
+		"customer without id":   {func(h *handler.PricingHandler, p []byte) error { return h.HandleCustomerEvent(context.Background(), p) }, `{}`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			uc := &fakeUC{}
+			err := tc.call(newHandler(uc), []byte(tc.payload))
+			require.Error(t, err)
+			assert.True(t, rabbitmq.IsPermanent(err), "must be dead-lettered, not retried")
+			assert.Zero(t, uc.calls)
+		})
+	}
+}
+
+const offeringEvent = `{"productOffering": {"id": "o1", "productOfferingPrice": [
+	{"priceType": "usage", "price": {"unit": "EUR", "value": 1}},
+	{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}},
+	{"priceType": "recurring", "price": {"unit": "USD", "value": 49.9}}]}}`
+
+func TestHandleCatalogEvent_PrefersTheRecurringPrice(t *testing.T) {
+	uc := &fakeUC{}
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(offeringEvent)))
+	assert.Equal(t, "o1", uc.offering.id)
+	assert.InDelta(t, 49.9, uc.offering.amount, 1e-9)
+	assert.Equal(t, "USD", uc.offering.currency)
+}
+
+func TestHandleCatalogEvent_FallsBackToTheOneTimePrice(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"productOffering": {"id": "o2", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.InDelta(t, 99, uc.offering.amount, 1e-9)
+}
+
+func TestHandleCatalogEvent_OrdersByTheOfferingsLastUpdate(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"productOffering": {"id": "o1", "lastUpdate": "2026-12-01T10:00:00+01:00", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 5}}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.offering.at), "got %s", uc.offering.at)
+}
+
+func TestHandleCatalogEvent_WithoutLastUpdateIsOrderedByReceipt(t *testing.T) {
+	uc := &fakeUC{}
+	before := time.Now()
+	payload := `{"productOffering": {"id": "o1", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 5}}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.False(t, uc.offering.at.Before(before))
+}
+
+// An offering updated to have no recurring or one_time price stops pricing carts.
+func TestHandleCatalogEvent_UpdateWithoutUnitPriceRemovesTheOffering(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"productOffering": {"id": "o1", "lastUpdate": "2026-12-01T10:00:00Z", "productOfferingPrice": [{"priceType": "usage"}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.Equal(t, "o1", uc.removedID)
+	assert.True(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).Equal(uc.removedAt))
+	assert.Empty(t, uc.offering.id)
+}
+
+// A deleted offering stops pricing carts, ordered by the catalog's own deletedAt.
+func TestHandleCatalogEvent_DeleteIsOrderedByDeletedAt(t *testing.T) {
+	uc := &fakeUC{}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1", "deletedAt": "2026-12-01T10:00:00+01:00"}`)))
+	assert.Equal(t, "o1", uc.removedID)
+	assert.True(t, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Equal(uc.removedAt), "got %s", uc.removedAt)
+}
+
+// An event from before deletedAt existed has no safe order: it is dead-lettered, and the replica
+// is not touched.
+func TestHandleCatalogEvent_DeleteWithoutDeletedAtIsDeadLettered(t *testing.T) {
+	uc := &fakeUC{}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+	err := newHandler(uc).HandleCatalogEvent(ctx, []byte(`{"id": "o1"}`))
+	require.Error(t, err)
+	assert.True(t, rabbitmq.IsPermanent(err))
+	assert.Zero(t, uc.calls)
+}
+
+// replica mimics the repository's rule: a write applies only when strictly newer than the row.
+type replica struct {
+	at     time.Time
+	active bool
+	known  bool
+}
+
+func (r *replica) apply(at time.Time, active bool) {
+	if r.known && !at.After(r.at) {
+		return
+	}
+	r.known, r.at, r.active = true, at, active
+}
+
+type replicaUC struct {
+	fakeUC
+	r *replica
+}
+
+func (u *replicaUC) SyncOffering(_ context.Context, _ string, _ float64, _ string, at time.Time) error {
+	u.r.apply(at, true)
+	return nil
+}
+
+func (u *replicaUC) RemoveOffering(_ context.Context, _ string, at time.Time) error {
+	u.r.apply(at, false)
+	return nil
+}
+
+func replicaHandler(r *replica) *handler.PricingHandler {
+	uc := &replicaUC{r: r}
+	return handler.NewPricingHandler(uc, uc, uc)
+}
+
+func deleteEvent(t *testing.T, h *handler.PricingHandler, deletedAt string) {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+	require.NoError(t, h.HandleCatalogEvent(ctx, []byte(`{"id":"o1","deletedAt":"`+deletedAt+`"}`)))
+}
+
+func updateEvent(t *testing.T, h *handler.PricingHandler, lastUpdate string) {
+	t.Helper()
+	p := `{"productOffering":{"id":"o1","lastUpdate":"` + lastUpdate + `","productOfferingPrice":[{"priceType":"one_time","price":{"unit":"EUR","value":5}}]}}`
+	require.NoError(t, h.HandleCatalogEvent(context.Background(), []byte(p)))
+}
+
+// A delete followed by a newer update (the offering was re-created or re-priced): the update wins,
+// even though the delete is received after it.
+func TestCatalogReplica_DeleteThenNewerUpdateTheUpdateWins(t *testing.T) {
+	r := &replica{}
+	h := replicaHandler(r)
+	updateEvent(t, h, "2026-12-01T10:00:00Z")
+	updateEvent(t, h, "2026-12-01T12:00:00Z") // the re-create, processed first
+	deleteEvent(t, h, "2026-12-01T11:00:00Z") // delayed delete from before it
+	assert.True(t, r.active, "a delete older than the re-create must not deactivate it")
+}
+
+// A redelivered or replayed old delete after the offering was re-created does not win.
+func TestCatalogReplica_RedeliveredDeleteAfterRecreateDoesNotWin(t *testing.T) {
+	r := &replica{}
+	h := replicaHandler(r)
+	updateEvent(t, h, "2026-12-01T10:00:00Z")
+	deleteEvent(t, h, "2026-12-01T11:00:00Z")
+	assert.False(t, r.active)
+	updateEvent(t, h, "2026-12-01T12:00:00Z") // re-created
+	assert.True(t, r.active)
+	deleteEvent(t, h, "2026-12-01T11:00:00Z") // the same delete, redelivered (receipt time is now)
+	assert.True(t, r.active, "a replayed delete must not kill the re-created offering")
+}
+
+// A delete newer than the stored row deactivates it, whatever Pricing's own clock says.
+func TestCatalogReplica_NewerDeleteDeactivates(t *testing.T) {
+	r := &replica{}
+	h := replicaHandler(r)
+	updateEvent(t, h, "2999-01-01T10:00:00Z") // catalog clock far ahead of Pricing's
+	deleteEvent(t, h, "2999-01-01T11:00:00Z")
+	assert.False(t, r.active, "a delete newer than the row must deactivate it")
+}
+
+func TestHandleCatalogEvent_DeleteWithoutIDIsRejected(t *testing.T) {
+	uc := &fakeUC{}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+	err := newHandler(uc).HandleCatalogEvent(ctx, []byte(`{}`))
+	require.Error(t, err)
+	assert.True(t, rabbitmq.IsPermanent(err))
+	assert.Zero(t, uc.calls)
+}
+
+func TestHandleCatalogEvent_UseCaseErrorIsReturned(t *testing.T) {
+	uc := &fakeUC{err: errors.New("db down")}
+	require.Error(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(offeringEvent)))
+}
+
+func TestHandleCustomerEvent_ReadsTheTierCharacteristic(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"id": "u1", "name": "Ann", "characteristics": [{"name": "segment", "value": "x"}, {"name": "tier", "value": "VIP"}]}`
+	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(payload)))
+	assert.Equal(t, "u1", uc.customerID)
+	assert.Equal(t, "VIP", uc.tier)
+}
+
+func TestHandleCustomerEvent_OrdersByUpdatedAt(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"id": "u1", "updatedAt": "2026-12-01T10:00:00Z"}`
+	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(payload)))
+	assert.True(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).Equal(uc.customerAt))
+
+	before := time.Now()
+	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "u1"}`)))
+	assert.False(t, uc.customerAt.Before(before), "without updatedAt the receipt orders it")
+}
+
+func TestHandleCustomerEvent_DefaultsToStandard(t *testing.T) {
+	uc := &fakeUC{}
+	require.NoError(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "u2"}`)))
+	assert.Equal(t, domain.TierStandard, uc.tier)
+}
+
+func TestHandleCustomerEvent_UseCaseErrorIsReturned(t *testing.T) {
+	uc := &fakeUC{err: errors.New("db down")}
+	require.Error(t, newHandler(uc).HandleCustomerEvent(context.Background(), []byte(`{"id": "u2"}`)))
+}

@@ -76,7 +76,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Resource Inventory (TMF639) | Mock `mock-inventory` exists; real service is a later split of `gap-025-resource-allocation` |
 | Product Configurator (C027), Policy Management (TMF644) | New: `gap-025-configurator-and-policy` |
 | Quote Management (TMF648), Quote (Sales) | New: `gap-025-quote-management` |
-| Credit Check (Sales) | New: `gap-025-credit-check` |
+| Credit Check (Sales) | Exists, first slice: `services/credit-check` (deterministic rules, `cmd.credit.check.assess` request-reply, called by the BFF checkout as a fail-closed pre-check before `cmd.order.checkout.submit`; chart disabled by default). Cluster deployment: `raise-gitops-credit-check-deployment-items` |
 | Recommendation Management (TMF680) | New: `gap-025-recommendation-management` |
 | Appointment Management (TMF646), Work Force Management (TMF697) | New: `gap-025-appointment-and-workforce` |
 | Agreement Management (TMF651) | New: `gap-025-agreement-management` |
@@ -86,7 +86,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Communication Management (TMF681), Loyalty Management (TMF658) | New: `gap-025-customer-engagement` |
 | Trouble Ticket Management (TMF621), SLA Management (TMF623), fallout | New: `gap-025-assurance-sla-and-fallout` |
 | Product Inventory Management (TMF637) | New: `gap-025-product-inventory-management` |
-| Service Catalog Management (TMF633) | New: `gap-025-service-catalog-management` |
+| Service Catalog Management (TMF633) | Exists, first slice: `services/service-catalog` (ServiceSpecification CRUD over REST, CFS to RFS relationships in PostgreSQL, seeded `CFS_HSI`/`RFS_GPON`; chart disabled by default; no events yet: `gap-025-service-catalog-events`; cluster deployment: `raise-gitops-service-catalog-deployment-items`) |
 | Order Decomposition (ANALYSIS s.5) | New: `gap-025-order-decomposition` |
 | Service Ordering Management (TMF641), Service Order | New: `gap-025-service-ordering-management` |
 | Service Inventory Management (TMF638) | New: `gap-025-service-inventory-management` |

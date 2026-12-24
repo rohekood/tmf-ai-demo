@@ -47,6 +47,33 @@ export default defineConfig([
       'jsx-a11y/anchor-has-content': 'error',
     },
   },
+  // Layering: the design system must not import app code. See README "Source
+  // layout and import direction". The authoritative guard is the vitest test
+  // src/design-system/importDirection.test.ts, which resolves every import and
+  // checks where it lands at any depth. This rule is fast editor feedback only:
+  // no-restricted-imports matches the import string, not the resolved path, so a
+  // relative import is anchored by file depth: a file D folders below
+  // src/design-system reaches src/ with exactly D + 1 leading "../". One block per
+  // depth keeps a design-system-local folder named hooks/ or config/ (reached with
+  // fewer "../") from being flagged. Files nested more than 4 folders deep and path
+  // re-entry (../../../../ui/src/auth/x) are not caught here, only by the test.
+  ...Array.from({ length: 5 }, (_, depth) => ({
+    files: [`src/design-system/${'*/'.repeat(depth)}*.{ts,tsx}`],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: `^(\\.\\./){${depth + 1}}(api|auth|features|hooks|config|router|components/auth)(/|\\.|$)`,
+              message:
+                'design-system must not import app code (api/, auth/, features/, hooks/, config/, router, components/auth); pass data in as props (see README "Source layout and import direction").',
+            },
+          ],
+        },
+      ],
+    },
+  })),
   {
     files: ['**/*.mjs'],
     extends: [js.configs.recommended],

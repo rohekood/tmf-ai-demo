@@ -25,7 +25,7 @@ This document serves as the canonical technical specification for the Fiber Inte
 | :--- | :--- |
 | Catalog, Qualification, Shopping Cart, Checkout/POCV | Exists (first slice) |
 | Recommender rules | `gap-025-recommendation-management` |
-| Credit Check | `gap-025-credit-check` |
+| Credit Check | Exists (`services/credit-check`); the BFF checkout asks it before submitting the order |
 | Quote | `gap-025-quote-management` |
 | Order Decomposition | `gap-025-order-decomposition` |
 | Service Order | `gap-025-service-ordering-management` |
@@ -169,6 +169,8 @@ The logical derivation of the product.
   ]
 }
 ```
+
+Both specifications are seeded by `services/service-catalog` (first slice of `gap-025-service-catalog-management`), where `CFS_HSI` depends on `RFS_GPON` through a `serviceSpecRelationship`; they are served at `/tmf-api/serviceCatalogManagement/v4/serviceSpecification` (see `services/service-catalog/docs/ARCHITECTURE.md`).
 
 ---
 

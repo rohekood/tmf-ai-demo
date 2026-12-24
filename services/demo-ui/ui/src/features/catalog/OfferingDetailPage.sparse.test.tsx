@@ -20,7 +20,7 @@ describe('OfferingDetailPage with sparse data', () => {
         renderPage()
         expect(screen.getByText('No description provided.')).toBeInTheDocument()
         expect(screen.getByText('No prices defined for this offering.')).toBeInTheDocument()
-        expect(screen.getByText('0 Prices')).toBeInTheDocument()
+        expect(screen.getByRole('region', { name: 'Pricing' }).querySelector('.badge')).toHaveTextContent(/^0\s*items$/)
     })
 
     it('formats a price with no currency unit as a bare number (no guessed currency) and keys by index when ids are missing', () => {
@@ -37,6 +37,6 @@ describe('OfferingDetailPage with sparse data', () => {
         expect(screen.getByText('10.00')).toBeInTheDocument()
         expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
         expect(screen.getByText(/€5\.00.*\/ month/)).toBeInTheDocument()
-        expect(screen.getByText('2 Prices')).toBeInTheDocument()
+        expect(screen.getByRole('region', { name: 'Pricing' }).querySelector('.badge')).toHaveTextContent(/^2\s*items$/)
     })
 })

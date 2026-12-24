@@ -1,0 +1,117 @@
+{
+  "title": "Call Credit Check as a pre-check before checkout submit",
+  "description": "Second slice of gap-025-credit-check. services/credit-check answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc) but nothing calls it. Decision recorded on gap-025-credit-check and in services/credit-check/docs/ARCHITECTURE.md s.5: a pre-check in the checkout caller (the BFF checkout endpoint), not a saga step, because the saga keeps three steps (owner answer D to Q1). The BFF assembles the facts (tenure, defaults in the last 24 months, arrears from customer-management's credit profile, the monthly amount from the cart), asks Credit Check over RPC and publishes cmd.order.checkout.submit only on approved; declined is rejected with the reasons, referred is rejected as under review (no referral workflow yet). Also decide the currency handling (the thresholds assume one currency) and the behaviour when Credit Check does not answer (fail closed or open, record it). Must not change the saga contract (docs/design/04_order_capture_saga.md) or docs/interfaces/ without its own decision.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/demo-ui/bff, services/credit-check, docker-compose.yml",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-credit-check"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: approved lets the checkout proceed; declined and referred stop it with the reasons; a timeout follows the recorded fail-closed/open decision",
+      "done": true
+    },
+    {
+      "step": "The BFF assembles the credit facts from customer-management and the cart and calls cmd.credit.check.assess through an RPC seam",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "Compose smoke: checkout with an approved, a referred and a declined customer; responses and logs saved and inspected",
+      "done": true
+    },
+    {
+      "step": "Pass orderId/cartId correlation context to Credit Check so its decision log line satisfies docs/ANALYSIS_BROADBAND.md s.6.1",
+      "done": true
+    },
+    {
+      "step": "Rollout switch CREDIT_PRECHECK_ENABLED (default off in code and the bff chart, on in compose) with tests for both states; compose smoke: on approved/referred/declined, off with credit-check stopped gives 202",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T02:50:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-025-credit-check as its own task.",
+      "rationale": "The task said not to implement the saga change; the pre-check is a BFF change in a different service and PR, which keeps the first slice reviewable."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The pre-check lives in the BFF Checkout handler (credit_precheck.go): it reads the cart (query.cart.get) and the customer (query.customer.get), calls cmd.credit.check.assess on ex.domain.sales through the existing RPCClient seam, and publishes cmd.order.checkout.submit only on approved. customerId is now required in the checkout body (400 without it); the UI already sends it.",
+      "rationale": "Matches the decision on gap-025-credit-check (pre-check, not a saga step) and reuses the RPC pattern of the other BFF endpoints, so no pkg/ change and no saga or interface contract change. The cart's own customerId is not used because carts can be created without one and the UI's checkout request already carries the provisioned customer id. Rejected: a saga step (changes the saga contract) and a new BFF-side facts service (more surface than the slice needs)."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Timeout and failure behaviour is fail closed: the Credit Check wait is bounded at 10 s (504 'did not respond in time'), a transport error is 500, an error envelope, unreadable reply or unknown decision is 502, and in every case nothing is published to the saga.",
+      "rationale": "An order must not commit the customer without a credit decision, and a refused checkout can be retried; fail open would let an outage (or a chart left disabled) approve everyone silently. Cost: checkout needs Credit Check deployed and up; compose now makes the BFF depend on credit-check, and the umbrella chart comment and raise-gitops-credit-check-deployment-items say to enable it before a BFF with the pre-check rolls out. Rejected: fail open, and a kill switch env var (extra config surface and tests for a demo stack; can be added by a follow-up if operations ask)."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management has no tenure, defaults or arrears: its credit profile holds only creditScore/creditRiskScore. Minimal source: tenure is the whole months since the customer's validForStart (createdAt when unset, 0 when neither is usable); defaults and arrears are the optional customer characteristics creditDefaultsLast24Months and creditArrearsAmount, absent meaning a clean record (zero). An unreadable value refuses the checkout (500) instead of counting as clean.",
+      "rationale": "Characteristics already exist, are written by cmd.customer.onboard and come back on query.customer.get, so no schema, migration or customer-management change is needed and the slice stays small. Defaults-to-zero is recorded here and in the Credit Check docs. Rejected: mapping creditRiskScore onto the rules (different scale, would change rules-v1), a new credit-history table in customer-management (big; split into gap-025-credit-check-checkout-precheck-followups)."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Currency: the BFF sends the cart total as monthlyAmount in EUR, Credit Check's one threshold currency, and refuses a cart in another currency with 422 before asking (no conversion); a cart with no total/currency is scored as 0 EUR.",
+      "rationale": "Scoring a USD amount against EUR thresholds would silently misjudge; conversion needs a rate source the repo does not have. A cart without a total has nothing to score, and the saga rejects an empty cart anyway. The cart total is treated as the monthly amount (the broadband offers are recurring); recorded as a limit. Rejected: passing the currency through unchecked (the field is informational in Credit Check) and refusing a missing currency (would refuse carts whose pricing has not landed, for no safety gain)."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Correlation: Credit Check's request gains optional cartId and orderId, never scored, and its 'credit check assessed' log line carries customerId, cartId and orderId. The BFF sends the saga id (generated before the checkout, returned as sagaId and published to the saga) as orderId.",
+      "rationale": "docs/ANALYSIS_BROADBAND.md s.6.1 wants orderId, customerId and cartId on every log line; no order exists before the saga, and the saga id is the identifier the order-to-be has and the one the UI and POCV already use, so one grep finds the decision and the saga. The compose smoke shows the logged orderId equal to the sagaId of the 202. Rejected: waiting for POCV's order id (the check has to run before the saga starts)."
+    },
+    {
+      "timestamp": "2026-12-24T05:32:20Z",
+      "recorded_by": "task-worker",
+      "decision": "A refused checkout is 422 with {error, correlationId, decision, reasons}: declined reads 'Credit check declined (REASON_CODES).', referred reads 'Your order is under review and cannot be placed yet (REASON_CODES).' No UI change.",
+      "rationale": "CheckoutPage already shows saveErrorMessage(err) as a toast and that reads the body's error field, so the text reaches the customer today; reason codes are stable codes, not prose. Friendlier per-reason copy and a review-status screen are UI work with no workflow behind them yet, recorded in gap-025-credit-check-checkout-precheck-followups. Rejected: 403/409 for referred (the response is the same refusal; decision distinguishes them) and a new UI banner (not needed to ship the gate)."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the pre-check is behind a BFF setting CREDIT_PRECHECK_ENABLED, default OFF in code (config.Load) and in the bff chart (env.creditPrecheckEnabled: false, rendered as the env var; the umbrella passes bff.env.* through), ON in docker-compose.yml for the bff service (overridable with CREDIT_PRECHECK_ENABLED=false). This supersedes the kill-switch rejection in the fail-closed decision above.",
+      "rationale": "The reviewer found that every main release auto-deploys the BFF image (Flux semver imagepolicy) while credit-check is not deployed in the cluster, so fail closed would turn every live checkout into a 504. A default-off switch removes the rollout ordering hazard; the cluster flips it on only after credit-check and its topology are live (raise-gitops-credit-check-deployment-items). Rejected: default on with ops disabling it (the first release breaks live checkout), and fail open (loses the guarantee when on). An unparsable value makes Validate fail at startup rather than silently meaning off."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "With the switch off, checkout behaves exactly as on main before this task: no cart, customer or credit RPC, and customerId is NOT required (the 400 for a missing customerId applies only when the pre-check is on). Fail closed is unchanged when on.",
+      "rationale": "customerId was never required before this task, so requiring it with the feature off would break callers for no benefit. Tests: TestCheckoutCreditPrecheck_OffBehavesAsBefore (only the publish happens, with and without customerId, even though credit RPCs would fail), TestHandler_EnableCreditPrecheckReachesTheCheckout, config tests for parsing and validation."
+    },
+    {
+      "timestamp": "2026-12-24T06:15:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Demo happy path documented, not changed (credit-check ARCHITECTURE s.5): the only seeded offering is 49.90 EUR per month, so a cart up to five units (249.50) is approved for a fresh customer; the referral (550-60=490) starts above 250, i.e. six or more units.",
+      "rationale": "Typical demo carts do not exceed 250, so the compose demo passes; seeding validForStart for demo customers would hide the rules from the demo. The follow-up item on this is closed."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-check-checkout-precheck",
+    "pr_number": 618,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/618",
+    "pushed_at": "2026-12-24T05:50:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T06:55:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/618",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified at 0caed87a: off path unchanged (only a harmless customerId read), defaults false in code, bff chart (helm template shows \"false\"), umbrella; tmf-gitops sets no bff env; empty env skips validation so unset live BFF cannot crash; unparsable value fails startup. Gates: gofmt, golangci-lint 12 modules 0 issues, coverage gate 100%, standalone modules, helm lint + check-helm-charts, TestE2ESuite, validator exit 0, CI/CodeQL green, no open alerts, mergeState CLEAN. Mutation (precheck always on) fails 2 tests. No new non-blocking findings; earlier ones tracked in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T07:14:42Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (a62915d5, pricing-only, no overlap). Skimmed full diff. helm template bff renders CREDIT_PRECHECK_ENABLED=false; flag off skips all credit RPC and customerId requirement so Checkout equals main; tmf-gitops sets nothing for it. Re-ran bff credit/checkout/config tests, gofmt, golangci-lint on 12 modules (0 issues), coverage-gate.sh go at 100%, check-modules-standalone, TestE2ESuite PASS, helm lint + check-helm-charts, validate_tasks.py exit 0."
+  }
+}

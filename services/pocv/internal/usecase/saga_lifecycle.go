@@ -210,6 +210,14 @@ func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyK
 	slog.WarnContext(ctx, "Ignoring reply that does not fit the saga's state", args...)
 }
 
+const (
+	// defaultCurrency applies when the cart snapshot carries no totalPriceCurrency.
+	defaultCurrency = "EUR"
+	// mockPaymentMethodToken is the only token the demo has: there is no payment-method
+	// capture flow, and the provider (mock-billing) ignores it.
+	mockPaymentMethodToken = "tok_visa_mock"
+)
+
 func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string) error {
 	return u.inLockedTx(ctx, sagaID, replyInventoryReserved, nil, u.handleInventoryReserved, nil)
 }
@@ -229,10 +237,24 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 	var cart map[string]any
 	_ = json.Unmarshal(saga.Payload, &cart)
 
+	// The shape is the one in docs/interfaces/billing.json: amount is {value,currency}.
+	currency, _ := cart["totalPriceCurrency"].(string)
+	if currency == "" {
+		currency = defaultCurrency
+		slog.WarnContext(ctx, "Cart has no totalPriceCurrency; defaulting the payment currency", "sagaId", saga.ID, "currency", defaultCurrency)
+	}
+	if amt, ok := cart["totalPriceAmount"].(float64); !ok || amt < 0 {
+		// A cart with no usable total cannot be charged: the provider would only decline the
+		// command (InvalidAmount), so fail the PAYMENT step here and compensate (release the
+		// reserved inventory) without sending it. Zero is a legal free cart and is sent.
+		slog.ErrorContext(ctx, "Cart has no valid totalPriceAmount; failing the payment step and compensating", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
+		return u.compensate(ctx, saga)
+	}
 	cmdPayload := map[string]any{
-		"sagaId": saga.ID,
-		"amount": cart["totalPriceAmount"],
-		"token":  "tok_visa_mock", // Mock token
+		"sagaId":             saga.ID,
+		"amount":             map[string]any{"value": cart["totalPriceAmount"], "currency": currency},
+		"paymentMethodToken": mockPaymentMethodToken,
+		"description":        "Checkout of cart " + saga.CartID,
 	}
 	cmdJSON, _ := json.Marshal(cmdPayload)
 
@@ -305,6 +327,13 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 		return nil // Idempotency
 	}
 
+	return u.compensate(ctx, saga)
+}
+
+// compensate fails the saga's PAYMENT step (the payment was declined, or could not be attempted)
+// and starts the compensation: the saga becomes COMPENSATING and the reserved inventory is released.
+// HandleInventoryReleased then ends it FAILED. The saga stays at its current step.
+func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance) error {
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
 

@@ -46,17 +46,17 @@ export default function AttachmentManager({ attachments, onChange }: AttachmentM
                     {attachments.map((a, index) => (
                         <div key={index} className="repeatable-item">
                             <div className="row-between">
-                                <div className="row" style={{ minWidth: 0 }}>
+                                <div className="row min-w-0">
                                     <Paperclip size={16} className="muted" />
-                                    <div className="stack-sm" style={{ gap: '0.15rem', minWidth: 0 }}>
-                                        <span style={{ fontWeight: 600 }}>{a.name}</span>
+                                    <div className="stack-sm attachment-meta">
+                                        <span className="fw-600">{a.name}</span>
                                         {safeHref(a.url) ? (
-                                            <a href={safeHref(a.url)} target="_blank" rel="noopener noreferrer" className="row attachment-link" style={{ gap: '0.35rem', fontSize: '0.8125rem' }}>
+                                            <a href={safeHref(a.url)} target="_blank" rel="noopener noreferrer" className="row attachment-link attachment-url">
                                                 <LinkIcon size={12} />
                                                 {a.url}
                                             </a>
                                         ) : (
-                                            <span className="row muted" style={{ gap: '0.35rem', fontSize: '0.8125rem' }}>
+                                            <span className="row muted attachment-url">
                                                 <LinkIcon size={12} />
                                                 {a.url}
                                             </span>
