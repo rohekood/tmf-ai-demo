@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Make same-key captures reach the gateway once even when concurrent (and across replicas): serialise per (account, key), e.g. a pg_advisory_xact_lock held around lookup, gateway and save, or a pending row inserted first; add a test with a counting gateway and parallel requests that asserts one gateway call (today only the row insert is deduplicated; needed before a real gateway replaces the mock)",
-      "done": false
-    },
-    {
-      "step": "Payment responses render amount.value through float64 (paymentOf: float64(AmountMinor)/100) although money is otherwise integer minor units; render the decimal text exactly (e.g. json.Number from the minor units) and test it",
-      "done": false
-    },
-    {
       "step": "Decide and document whether a lower-case currency such as eur is rejected (today 400) or normalised to upper case before hashing",
       "done": false
     }

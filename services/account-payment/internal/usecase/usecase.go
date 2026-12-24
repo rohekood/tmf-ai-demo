@@ -60,11 +60,12 @@ func (u *useCase) ListPayments(ctx context.Context, accountID string, offset, li
 	return u.repo.ListPayments(ctx, accountID, offset, limit)
 }
 
-// CapturePayment looks the key up first, so a retry never reaches the gateway; the gateway is
-// asked only for a key not seen before, and the answer is stored whatever it is (a declined
-// payment is a result too). If a concurrent request with the same key stored its payment first,
-// the save returns that payment and the request is judged against it like any later retry. A
-// gateway error stores nothing, so the client's retry with the same key asks the gateway again.
+// CapturePayment serialises requests per (account, key) with the repository's lock, held around
+// lookup, gateway call and save, so two concurrent first requests (on any replica) ask the gateway
+// once: the second waits, then finds the stored payment and replays it. Under the lock the key is
+// looked up first, so a retry never reaches the gateway; the gateway is asked only for a key not
+// seen before, and the answer is stored whatever it is (a declined payment is a result too). A
+// gateway error stores nothing, so the next request with the same key asks the gateway again.
 func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
 	if err := req.Validate(); err != nil {
 		return domain.Payment{}, false, err
@@ -76,6 +77,23 @@ func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest)
 		return domain.Payment{}, false, err
 	}
 
+	var (
+		p        domain.Payment
+		replayed bool
+	)
+	err := u.repo.WithPaymentLock(ctx, req.AccountID, req.IdempotencyKey, func(ctx context.Context) error {
+		var err error
+		p, replayed, err = u.capture(ctx, req)
+		return err
+	})
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	return p, replayed, nil
+}
+
+// capture is CapturePayment under the key's lock.
+func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
 	existing, err := u.repo.GetPaymentByKey(ctx, req.AccountID, req.IdempotencyKey)
 	if err == nil {
 		return replay(existing, req)

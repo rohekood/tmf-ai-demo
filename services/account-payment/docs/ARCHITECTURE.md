@@ -46,7 +46,7 @@ supervisor, no outbox and no queue in `scripts/rabbitmq/definitions.json`.
 
 * **Money**: `amount.value` is a plain positive decimal with at most two fraction digits (no exponent,
   at most 999,999,999.99), parsed from the JSON number's text, never through a float, and stored as
-  integer minor units (`amount_minor BIGINT`). A value that would need rounding is 400, not rounded.
+  integer minor units (`amount_minor BIGINT`) and rendered back exactly from them with integer arithmetic (`12.50`, `0.01`; never a float). A value that would need rounding is 400, not rounded.
   `unit` is an ISO 4217 code (three upper-case letters; not checked against the list).
 * **Status**: `done` (captured) or `declined`; a decline is a stored result (201, `statusReason`), not
   an HTTP error. `authorizationCode` is the gateway's reference.
@@ -57,8 +57,7 @@ supervisor, no outbox and no queue in `scripts/rabbitmq/definitions.json`.
   new mock container (the task says none), and calling `mock-billing`: it is a RabbitMQ-only stand-in
   for the saga (commands in, events out, keyed by saga id) with no HTTP endpoint, so reusing it would
   need a new request-reply contract on the saga's exchange. A real provider replaces the adapter behind
-  the same port; with one, the gateway call needs an in-progress record before the call (the mock is
-  pure, so asking twice in a race is harmless).
+  the same port; the per-key lock below already makes the call happen once under concurrency.
 * **Idempotency (decision).** The key is scoped to the billing account: `(account_id,
   idempotency_key)` is unique in `payments`. Every stored payment carries `request_hash`, a SHA-256 of
   the account, name, description, payment method, currency and amount in minor units (not the key).
@@ -68,8 +67,15 @@ supervisor, no outbox and no queue in `scripts/rabbitmq/definitions.json`.
   * Same key, another request: **422** `idempotencyKeyReused`. 422 (not 409) follows the IETF
     Idempotency-Key draft; 409 is left for a request that is still in flight, which cannot happen here
     because the mock answers synchronously.
-  * Concurrent requests with one key: the insert is `ON CONFLICT (account_id, idempotency_key) DO
-    NOTHING`; the loser reads the winner's payment back and is judged against it like a later retry.
+  * Concurrent requests with one key (also across replicas) are serialised by a Postgres
+    `pg_advisory_xact_lock` on a hash of `(account_id, key)`, held around lookup, gateway call and
+    save, so the gateway is asked once: the others wait, then find the stored payment and are judged
+    against it like a later retry (replay 200, or 422 for another body). The lock is released when
+    the transaction ends or the connection dies, so a crashed request never blocks the key; a waiter
+    stops waiting when its request context ends. Rejected: a pending claim row (needs a crashed-claim
+    timeout and a 409 "in progress" response for waiters, a new contract state) and a plain
+    `ON CONFLICT DO NOTHING` (kept as the last-line guard, but it lets every racer reach the gateway).
+    The lock holds one pooled connection per waiting request, bounded by the server's concurrency.
   * A gateway error stores nothing (500), so the retry with the same key asks the gateway again.
   * The header is required: missing or malformed (1-255 visible ASCII characters) is 400. An unknown or
     non-UUID account is 422 `unknownAccount`.

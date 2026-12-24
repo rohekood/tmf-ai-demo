@@ -82,6 +82,12 @@
       "recorded_by": "task-worker",
       "decision": "scripts/check-modules-standalone.sh passes for services/account-payment; it still fails for services/quote and services/product-inventory (go.mod/go.sum not tidy), which this task does not touch.",
       "rationale": "Those failures exist on origin/main and are tracked by fix-quote-product-inventory-go-mod-tidy; editing services/quote is out of scope."
+    },
+    {
+      "timestamp": "2026-12-24T20:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrent same-key captures are serialised with a Postgres pg_advisory_xact_lock on hashtextextended(account_id/key), taken by a new Repository.WithPaymentLock port method and held around lookup, gateway call and save. A concurrent caller waits and then replays the stored payment (200) or gets 422 for another body; there is no new 'in progress' response.",
+      "rationale": "Works across replicas, needs no schema change, and a crashed holder's lock vanishes with its connection, so there is no stuck-claim state to time out. Rejected: a pending claim row (needs a crashed-claim timeout/takeover and a 409 in-progress contract state callers must poll) and ON CONFLICT alone (every racer reaches the gateway). Cost: a waiter holds a pooled connection until the winner finishes or its request context ends. Money is now rendered via json.Number built from minor units with integer division/modulo (two fraction digits, sign handled), so it never passes a float."
     }
   ],
   "git": {
@@ -113,5 +119,5 @@
     ],
     "notes": "Coverage 100% for the new module (go test -race, run by reviewer), go vet, golangci-lint, gofmt clean. Smoke on an isolated compose project: capture 201, replay 200 Idempotent-Replayed (value 10, 10.00 and \"10.0\" are the same body), different amount 422, amounts -5/0/10.001/1e2/1000000000/null/overflow all 400, 999999999.99 accepted (declined by gateway limit), 8 concurrent same-key requests gave one 201 and seven 200 with one stored row. Port 8089 is unused (8083-8088 taken); go.work, compose and db-init edits are additive in the agreement pattern. Follow-ups well-formed, no duplicates. pr-decision override: re-ran go test -race -cover (100% all packages), vet clean, merge-tree with origin/main conflict-free; but the same-key concurrent gateway double call and float64 money rendering are defects of this PR, not follow-ups. Lower-case currency decision stays in gap-025-account-and-payment-management-followups; followups task should drop items 1 and 2 once fixed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

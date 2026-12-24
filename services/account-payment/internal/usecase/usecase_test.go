@@ -90,6 +90,13 @@ func (r *fakeRepo) SavePayment(_ context.Context, p domain.Payment) (domain.Paym
 	return p, true, nil
 }
 
+func (r *fakeRepo) WithPaymentLock(ctx context.Context, _, _ string, fn func(context.Context) error) error {
+	if err := r.fail["WithPaymentLock"]; err != nil {
+		return err
+	}
+	return fn(ctx)
+}
+
 func (r *fakeRepo) GetPayment(_ context.Context, id string) (domain.Payment, error) {
 	if err := r.fail["GetPayment"]; err != nil {
 		return domain.Payment{}, err
@@ -366,4 +373,14 @@ func TestReadsPassRepositoryErrorsThrough(t *testing.T) {
 	repo.fail["GetPayment"] = errBoom
 	_, err = uc.GetPayment(ctx, uuid.NewString())
 	assert.ErrorIs(t, err, errBoom)
+}
+
+func TestCaptureReportsALockFailureWithoutAskingTheGateway(t *testing.T) {
+	repo, gw, uc := setup()
+	ctx := context.Background()
+	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
+	repo.fail["WithPaymentLock"] = errBoom
+	_, _, err := uc.CapturePayment(ctx, request(acc.ID))
+	assert.ErrorIs(t, err, errBoom)
+	assert.Zero(t, gw.calls)
 }

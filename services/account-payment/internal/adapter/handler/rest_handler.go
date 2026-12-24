@@ -4,6 +4,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -87,8 +88,21 @@ func accountOf(a domain.Account) billingAccount {
 
 // money is a TMF Money: the value is the decimal amount in the unit's major unit.
 type money struct {
-	Unit  string  `json:"unit"`
-	Value float64 `json:"value"`
+	Unit  string      `json:"unit"`
+	Value json.Number `json:"value"`
+}
+
+// decimalOf renders minor units (cents) as an exact decimal with two fraction digits, e.g.
+// 1 -> 0.01 and -250 -> -2.50, with integer arithmetic only.
+func decimalOf(minor int64) json.Number {
+	sign := ""
+	// Work on the unsigned magnitude so math.MinInt64 does not overflow.
+	mag := uint64(minor)
+	if minor < 0 {
+		sign = "-"
+		mag = -mag
+	}
+	return json.Number(fmt.Sprintf("%s%d.%02d", sign, mag/100, mag%100))
 }
 
 type ref struct {
@@ -122,7 +136,7 @@ type payment struct {
 }
 
 func paymentOf(p domain.Payment) payment {
-	amount := money{Unit: p.Currency, Value: float64(p.AmountMinor) / 100}
+	amount := money{Unit: p.Currency, Value: decimalOf(p.AmountMinor)}
 	return payment{
 		ID: p.ID, Href: PaymentPath + "/" + p.ID, CorrelatorID: p.IdempotencyKey, Name: p.Name,
 		Description: p.Description, Status: p.Status, StatusReason: p.DeclineReason, PaymentDate: p.PaymentDate,

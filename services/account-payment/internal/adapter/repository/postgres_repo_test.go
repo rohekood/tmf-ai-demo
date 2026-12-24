@@ -5,12 +5,14 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/adapter/repository"
 	"tmf/services/account-payment/internal/core/domain"
+	"tmf/services/account-payment/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -337,6 +339,14 @@ func TestDatabaseFailuresAreReported(t *testing.T) {
 		_, _, err := repository.NewRepository(db).SavePayment(ctx, newPayment(uuid.NewString(), "k", 100, t0))
 		assert.ErrorIs(t, err, errInjected)
 	})
+	t.Run("payment lock", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "pg_advisory_xact_lock")
+		ran := false
+		err := repository.NewRepository(db).WithPaymentLock(ctx, "a", "k", func(context.Context) error { ran = true; return nil })
+		assert.ErrorIs(t, err, errInjected)
+		assert.False(t, ran)
+	})
 	t.Run("get payment", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "query", "payments")
@@ -366,4 +376,106 @@ func TestDatabaseFailuresAreReported(t *testing.T) {
 		err := repository.NewRepository(db).CreateAccount(ctx, newAccount(t, t0))
 		assert.ErrorIs(t, err, errInjected)
 	})
+}
+
+// countingGateway counts Capture calls and takes long enough that concurrent requests overlap.
+type countingGateway struct{ calls atomic.Int32 }
+
+func (g *countingGateway) Capture(context.Context, domain.CaptureRequest) (domain.GatewayResult, error) {
+	g.calls.Add(1)
+	time.Sleep(150 * time.Millisecond)
+	return domain.GatewayResult{Approved: true, Reference: "ref"}, nil
+}
+
+// Each use case below has its own repository on its own pool, as two replicas would.
+func TestConcurrentSameKeyCapturesAskTheGatewayOnce(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	gw := &countingGateway{}
+	acc := newAccount(t, t0)
+	require.NoError(t, repository.NewRepository(db).CreateAccount(ctx, acc))
+	req := domain.CaptureRequest{
+		AccountID: acc.ID, IdempotencyKey: "same-key", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 500,
+	}
+	other := req
+	other.AmountMinor = 600
+
+	type result struct {
+		p        domain.Payment
+		replayed bool
+		err      error
+	}
+	const n = 8
+	results := make(chan result, n+1)
+	var wg sync.WaitGroup
+	for i := range n + 1 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			uc := usecase.New(repository.NewRepository(setupDB(t)), gw)
+			r := req
+			if i == n {
+				r = other // same key, another request: judged against the winner
+			}
+			p, replayed, err := uc.CapturePayment(ctx, r)
+			results <- result{p, replayed, err}
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	assert.EqualValues(t, 1, gw.calls.Load(), "exactly one gateway capture")
+	created, replays, reused, ids := 0, 0, 0, map[string]bool{}
+	for r := range results {
+		switch {
+		case errors.Is(r.err, domain.ErrKeyReused):
+			reused++
+		case r.err != nil:
+			t.Fatalf("unexpected error: %v", r.err)
+		case r.replayed:
+			replays++
+			ids[r.p.ID] = true
+		default:
+			created++
+			ids[r.p.ID] = true
+		}
+	}
+	// The different request may have won the lock; then the other eight are the refused ones.
+	assert.Equal(t, n+1, created+replays+reused)
+	assert.Equal(t, 1, created)
+	assert.Len(t, ids, 1)
+}
+
+func TestPaymentLockWaitsForTheHolderAndReleasesOnError(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	acc := uuid.NewString()
+
+	inside := make(chan struct{})
+	release := make(chan struct{})
+	holder := make(chan error, 1)
+	go func() {
+		holder <- repo.WithPaymentLock(ctx, acc, "k", func(context.Context) error {
+			close(inside)
+			<-release
+			return errInjected
+		})
+	}()
+	<-inside
+
+	// Another key is not blocked.
+	require.NoError(t, repo.WithPaymentLock(ctx, acc, "other", func(context.Context) error { return nil }))
+
+	// The same key waits until its context ends.
+	waitCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	ran := false
+	err := repo.WithPaymentLock(waitCtx, acc, "k", func(context.Context) error { ran = true; return nil })
+	require.Error(t, err)
+	assert.False(t, ran)
+
+	close(release)
+	assert.ErrorIs(t, <-holder, errInjected, "the holder's error is returned unchanged")
+	require.NoError(t, repo.WithPaymentLock(ctx, acc, "k", func(context.Context) error { ran = true; return nil }))
+	assert.True(t, ran, "the lock was released")
 }

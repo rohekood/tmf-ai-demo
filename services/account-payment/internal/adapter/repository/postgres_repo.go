@@ -138,6 +138,25 @@ func (r *postgresRepo) SavePayment(ctx context.Context, p domain.Payment) (domai
 	return existing, false, err
 }
 
+// WithPaymentLock holds a transaction-level advisory lock on a 64-bit hash of (account, key)
+// while fn runs; the transaction does nothing else, so it commits (or is rolled back by a dead
+// connection) and releases the lock whatever fn does. fn gets the caller's ctx and uses the pool
+// for its own statements.
+func (r *postgresRepo) WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error {
+	var fnErr error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", accountID+"/"+key).Error; err != nil {
+			return fmt.Errorf("db payment lock failed: %w", err)
+		}
+		fnErr = fn(ctx)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return fnErr
+}
+
 func (r *postgresRepo) GetPayment(ctx context.Context, id string) (domain.Payment, error) {
 	return r.findPayment(ctx, "id = ?", id)
 }

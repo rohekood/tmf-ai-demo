@@ -23,6 +23,12 @@ type Repository interface {
 	// one) and whether this call created it, so two concurrent captures with one key store one
 	// payment.
 	SavePayment(ctx context.Context, p domain.Payment) (stored domain.Payment, created bool, err error)
+	// WithPaymentLock runs fn while holding a lock on (accountID, key) that is shared by every
+	// replica using the database: a concurrent call with the same pair waits until fn returns
+	// (or its ctx ends, which returns the context error) and then runs fn itself. The lock is
+	// released when fn returns or the process or its database connection dies, so a crashed
+	// holder never blocks the key. An error of fn is returned unchanged.
+	WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error
 	// GetPayment returns the payment with the id, or domain.ErrNotFound.
 	GetPayment(ctx context.Context, id string) (domain.Payment, error)
 	// GetPaymentByKey returns the account's payment for the idempotency key, or
@@ -50,7 +56,8 @@ type UseCase interface {
 	// CapturePayment captures a payment against a billing account. It is idempotent on
 	// (account, IdempotencyKey): the same key with the same request returns the stored payment
 	// (replayed true) and asks the gateway nothing; the same key with a different request is
-	// domain.ErrKeyReused. An unknown account is domain.ErrUnknownAccount.
+	// domain.ErrKeyReused. Concurrent calls with one pair are serialised, so the gateway is asked
+	// once and the others wait, then replay the stored payment. An unknown account is domain.ErrUnknownAccount.
 	CapturePayment(ctx context.Context, req domain.CaptureRequest) (p domain.Payment, replayed bool, err error)
 	GetPayment(ctx context.Context, id string) (domain.Payment, error)
 	ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error)

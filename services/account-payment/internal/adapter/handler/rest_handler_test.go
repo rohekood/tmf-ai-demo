@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -316,4 +317,23 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken p
 
 func TestWriteJSONLogsAnEncodeFailure(t *testing.T) {
 	writeJSON(failingWriter{httptest.NewRecorder()}, http.StatusOK, map[string]string{"a": "b"})
+}
+
+func TestMoneyIsRenderedExactlyFromMinorUnits(t *testing.T) {
+	for minor, want := range map[int64]string{
+		0: "0.00", 1: "0.01", 10: "0.10", 99: "0.99", 100: "1.00", 1250: "12.50",
+		99999999999: "999999999.99", -250: "-2.50", -1: "-0.01", math.MinInt64: "-92233720368547758.08",
+	} {
+		assert.Equal(t, want, string(decimalOf(minor)), "%d", minor)
+	}
+
+	for minor, want := range map[int64]string{1: `"value":0.01`, 99999999999: `"value":999999999.99`, 1250: `"value":12.50`} {
+		s := newStub()
+		s.payment.AmountMinor = minor
+		for _, target := range []string{PaymentPath + "/p1", PaymentPath} {
+			rec := do(t, s, http.MethodGet, target, "")
+			require.Equal(t, http.StatusOK, rec.Code)
+			assert.Contains(t, rec.Body.String(), `{"unit":"EUR",`+want+`}`, target)
+		}
+	}
 }
