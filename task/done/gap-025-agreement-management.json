@@ -1,7 +1,7 @@
 {
   "title": "Agreement Management (TMF651)",
   "description": "New. docs/ANALYSIS.md s.2.2 TMF651. First slice: persist a customer agreement (terms, validity, signature state) created on order acceptance and expose the TMF651 API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/agreement",
   "skill": "harness:spec-review",
@@ -86,21 +86,14 @@
     "pushed_at": "2026-12-24T18:53:56Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T18:56:31Z",
+    "reviewed_at": "2026-12-24T19:02:32Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/669",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Pending-order machinery duplicated from product-inventory (carries the #652 fixes: created_at kept for the TTL, updated_at ordering, permanent-4xx handling); extraction tracked in follow-ups"
-      },
-      {
-        "summary": "Term id minimum-term does not match its description; tracked in follow-ups"
-      },
-      {
-        "summary": "pr-decision: rename term id 'minimum-term' (services/agreement/internal/core/domain/agreement.go:128) in this PR to e.g. 'validity'; it is a one-constant change now but needs a data migration once agreements are stored. Remove the matching item from gap-025-agreement-management-followups.json."
+        "summary": "Pending-order machinery duplicated from product-inventory; extraction tracked in gap-025-agreement-management-followups"
       }
     ],
-    "notes": "Tests: services/agreement all packages 100% coverage; pkg topologytest ok; vet, golangci-lint, gofmt clean; check-modules-standalone passes for agreement (quote and product-inventory tidy failures pre-exist, tracked by fix-quote-product-inventory-go-mod-tidy). Smoke (compose): create from saga event, list filters, PATCH sign 200, repeat 200, opposite 409, 400s, 404; logs free of errors. PATCH is unauthenticated: exposure limited to compose 127.0.0.1 and docs say internal-only; gap-025-agreement-read-api-auth covers list, read and sign/decline. pr-decision override: the minimum-term id was filed as a follow-up, but fixing it after merge costs a migration and now costs one constant, so it is blocking. All else re-verified (tests 100%, topologytest, vet, smoke logs)."
-  },
-  "stage": "in_review"
+    "notes": "Re-review after rework round 1. Term id renamed minimum-term -> validity in StandardTerms; no other place lists term ids (grep clean; follow-up item already removed). Shared files read in full and merged cleanly with main: docker-compose.yml agreement service (port 127.0.0.1:8087, env DB_URL/RABBITMQ_URL/ORDER_MANAGEMENT_URL/AGREEMENT_VALIDITY, depends_on postgres/rabbitmq healthy + order-management started; no per-service healthcheck, same as sibling services), db-init.sql, go.work, seams_test.go, definitions.json (q.agreement with dlx, dlq, binding ex.domain.order evt.order.saga.status.changed, matches topology_test.go). docker compose config valid. services/agreement all packages 100% coverage; pkg topologytest ok; vet, golangci-lint, gofmt clean; check-modules-standalone passes for agreement (quote and product-inventory tidy failures pre-exist). check-rabbitmq-gitops-sync reports gitops gaps (incl. agreement) tracked by raise-gitops-agreement-deployment-items. Smoke from first pass unchanged by the one-constant rename."
+  }
 }
