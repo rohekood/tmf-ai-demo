@@ -43,7 +43,10 @@ type Repository interface {
 type Gateway interface {
 	// Capture asks the gateway to capture the amount. A refusal is a result (Approved false),
 	// not an error; an error means the gateway could not be asked or did not answer, and nothing
-	// was captured.
+	// was captured. The gateway must honour the idempotency key: req.AccountID with
+	// req.IdempotencyKey identify the capture, so asking again with them (after the payment row
+	// was lost to a failed commit) returns the first answer and captures nothing more; an
+	// implementation over a real provider passes that pair as the provider's idempotency key.
 	Capture(ctx context.Context, req domain.CaptureRequest) (domain.GatewayResult, error)
 }
 
