@@ -67,8 +67,11 @@
       "rationale": "An unknown cart or quote is an expected answer; First makes gorm log 'record not found' as a red error line on every 409/404, which fails the 'logs free of errors' smoke inspection (seen in the first smoke run)."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
-    "branch": "task/gap-025-quote-management"
+    "branch": "task/gap-025-quote-management",
+    "pr_number": 653,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/653",
+    "pushed_at": "2026-12-24T16:35:04Z"
   }
 }
