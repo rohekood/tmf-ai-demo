@@ -248,3 +248,71 @@ func hasCall(s []string, v string) bool {
 	}
 	return false
 }
+
+// ambiguousIdentityCases are the two ways the email->party->customer chain can
+// match more than one record. Party-management's unique email index should make
+// the first impossible; the BFF still fails closed on both with a 409 and never
+// picks one.
+func ambiguousIdentityCases() map[string]*callRecorder {
+	return map[string]*callRecorder{
+		"two parties for one email": {replies: map[string][]byte{
+			queryPartySearch:    []byte(`[{"id":"party-1"},{"id":"party-2"}]`),
+			queryCustomerSearch: []byte(`[{"id":"cust-1"}]`),
+		}},
+		"two customers for one party": {replies: map[string][]byte{
+			queryPartySearch:    []byte(`[{"id":"party-1"}]`),
+			queryCustomerSearch: []byte(`[{"id":"cust-1"},{"id":"cust-2"}]`),
+		}},
+	}
+}
+
+func TestResolveCustomer_AmbiguousMatchFailsClosed(t *testing.T) {
+	for name, rec := range ambiguousIdentityCases() {
+		t.Run(name, func(t *testing.T) {
+			h := newMeHandler(rec)
+			req := withEmail(httptest.NewRequest("GET", "/api/me/customer", nil), "dup@example.com")
+			rr := httptest.NewRecorder()
+			h.ResolveCustomer(rr, req)
+			if rr.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409; body %s", rr.Code, rr.Body)
+			}
+			if strings.Contains(rr.Body.String(), "cust-") || strings.Contains(rr.Body.String(), "party-") {
+				t.Errorf("response leaks ids: %s", rr.Body)
+			}
+		})
+	}
+}
+
+func TestProvision_AmbiguousMatchFailsClosed(t *testing.T) {
+	for name, rec := range ambiguousIdentityCases() {
+		t.Run(name, func(t *testing.T) {
+			h := newMeHandler(rec)
+			req := withEmail(httptest.NewRequest("POST", "/api/me/provision", strings.NewReader(`{"givenName":"A","familyName":"B"}`)), "dup@example.com")
+			rr := httptest.NewRecorder()
+			h.Provision(rr, req)
+			if rr.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409; body %s", rr.Code, rr.Body)
+			}
+			for _, c := range rec.calls {
+				if c == cmdPartyCreate || c == cmdCustomerOnboard {
+					t.Errorf("must not create anything on an ambiguous match, called %s", c)
+				}
+			}
+		})
+	}
+}
+
+func TestProducts_AmbiguousMatchFailsClosed(t *testing.T) {
+	for name, rec := range ambiguousIdentityCases() {
+		t.Run(name, func(t *testing.T) {
+			stub := newInventoryStub(t, http.StatusOK, `[]`)
+			rr := callProducts(productMux(t, rec, stub.srv.URL), "/api/me/products", "dup@example.com")
+			if rr.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409; body %s", rr.Code, rr.Body)
+			}
+			if len(stub.got) != 0 {
+				t.Errorf("Product Inventory must not be called, got %v", stub.got)
+			}
+		})
+	}
+}
