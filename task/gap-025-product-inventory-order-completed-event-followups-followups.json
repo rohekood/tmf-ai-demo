@@ -21,11 +21,15 @@
       "done": true
     },
     {
-      "step": "Review fix: owner check on GET /api/cart/{id} and DELETE /api/cart/{id}/items/{itemId} (failing-first BFF tests, 100%); qualification/check customerId tracked in gap-010-backend-scope-enforcement and ANALYSIS_ORDERING.md",
+      "step": "Review fix: owner check on GET /api/cart/{id} and DELETE /api/cart/{id}/items/{itemId} (failing-first BFF tests, 100%); qualification/check customerId tracked in gap-025-product-inventory-order-completed-event-followups-followups-followups and ANALYSIS_ORDERING.md",
       "done": true
+    },
+    {
+      "step": "Review fix (round 2): in services/demo-ui/docs/ANALYSIS_ORDERING.md (about line 716) replace the reference to a checklist item of gap-010-backend-scope-enforcement for POST /api/qualification/check with a reference to gap-025-product-inventory-order-completed-event-followups-followups-followups (gap-010 stays named only for the staff CRM routes, its own scope)",
+      "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:49:00Z",
@@ -72,7 +76,7 @@
     {
       "timestamp": "2026-12-24T22:11:38Z",
       "recorded_by": "task-worker",
-      "decision": "POST /api/qualification/check body customerId is not fixed here; added as a checklist item of gap-010-backend-scope-enforcement and referenced in ANALYSIS_ORDERING.md.",
+      "decision": "POST /api/qualification/check body customerId is not fixed here; tracked in the follow-up task gap-025-product-inventory-order-completed-event-followups-followups-followups (gap-010-backend-scope-enforcement is not edited: a worker never changes another task's checklist) and referenced in ANALYSIS_ORDERING.md.",
       "rationale": "The route is public with optional auth, so deriving the customer means a conditional lookup on an anonymous-capable hot path and a contract change with Qualification; not small. It only stores the id on the session, no order is derived from it."
     },
     {
@@ -89,21 +93,16 @@
     "pushed_at": "2026-12-24T21:52:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T21:57:01Z",
+    "reviewed_at": "2026-12-24T22:18:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/687",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Signed-in but unprovisioned user can still add to cart on the public QualifyPage; the new 403 CUSTOMER_NOT_PROVISIONED (and 422 CART_OF_OTHER_CUSTOMER) fall into generic toasts ('Failed to add item', 'Not available at your address'). Handle 403 CUSTOMER_NOT_PROVISIONED by navigating to /complete-profile with returnTo /order/qualify, give the other-customer cart its own message; add UI tests at 100%.",
-        "file": "services/demo-ui/ui/src/features/ordering/QualifyPage.tsx",
-        "line": 107
-      },
-      {
-        "summary": "Audit items 'tracked, not fixed' are in no task: GET /api/cart/{id} and DELETE /api/cart/{id}/items/{itemId} have no owner check (IDOR), qualification/check customerId untracked. Prefer adding the owner check here with resolveCallerCustomerID and failing-first tests; otherwise create a task and reference it in the decision and ANALYSIS_ORDERING.md.",
-        "file": "services/demo-ui/bff/internal/transport/http/order_handlers.go",
-        "line": 269
+        "summary": "ANALYSIS_ORDERING.md still says the qualification/check customerId is 'tracked as a checklist item of gap-010-backend-scope-enforcement'. Under the 2026-12-24 owner rule (harness-rules-cross-task-checklist-edits) the item lives in follow-up task gap-025-product-inventory-order-completed-event-followups-followups-followups (created by the reviewer; the worker's edit to gap-010 was reverted to origin/main). Point the doc at the follow-up task (gap-010 stays named only for the staff CRM routes).",
+        "file": "services/demo-ui/docs/ANALYSIS_ORDERING.md",
+        "line": 716
       }
     ],
-    "notes": "Coverage 100% BFF, gofmt/vet/lint clean; guard revert made 3 tests fail as expected; anonymous cart takeover on add judged acceptable."
+    "notes": "Round 2: both round-1 findings fixed. BFF go test 100% statements in every package, gofmt/vet/golangci-lint clean; UI vitest 171 files/1817 tests pass, tsc clean; eslint on src/features/ordering clean (run with the a11y plugin stripped, it is missing from the shared node_modules; the change adds no JSX). Mutation: removing the cartAccessible check in GetCart, and the cartAddable check in RemoveCartItem, each fails TestCartReadAndRemove_AreTheOwners; restored. 422 CART_OF_OTHER_CUSTOMER for another's cart (not 404) judged acceptable: cart ids are random UUIDs, the reply carries no cart data, only someone who already holds the id learns it exists, and the UI needs the distinct code to reset a stale stored cart id; cart add already answers the same. GET of an unknown cart answers 200 null: pre-existing behaviour, unchanged. Only blocker is the cross-task checklist edit: gap-010 reverted and the follow-up task created by the reviewer; the doc reference remains for the worker. No UI lint or UI tests run in CI on PRs (see follow-up item)."
   }
 }

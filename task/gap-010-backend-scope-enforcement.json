@@ -36,10 +36,6 @@
     {
       "step": "Smoke run (docker compose up -d --build) shows a customer and a party operation succeed with a permitted role and fail with a forbidden one; logs inspected, free of errors/panics; docker compose down afterwards",
       "done": false
-    },
-    {
-      "step": "POST /api/qualification/check (public, optional auth) forwards a client-chosen body customerId to Qualification: derive it from the verified token when one is present (resolveCallerCustomerID) and drop the body value (anonymous callers send none); failing-first BFF tests, 100% coverage. Raised by PR #687 (gap-025 follow-ups review)",
-      "done": false
     }
   ],
   "decisions": [
