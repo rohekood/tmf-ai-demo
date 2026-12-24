@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T08:16:36Z",
@@ -41,5 +41,11 @@
       "decision": "Dot-import case (item 3) done: a bare AssertConsumes call counts only when the Ident's Obj is nil (unresolved by parser).",
       "rationale": "Cheap: the parser's default object resolution binds local closures/variables, so shadowing ones are excluded; added a test case."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/consumer-topology-registry-replace-source-scan-followups-followups",
+    "pr_number": 621,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/621",
+    "pushed_at": "2026-12-24T08:37:26Z"
+  }
 }
