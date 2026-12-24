@@ -9,9 +9,3 @@ export interface Product {
     /** `quantity` is the only characteristic Product Inventory records today. */
     productCharacteristic?: { name: string; value: number | string }[];
 }
-
-/** One page of the caller's products; `total` is X-Result-Count when the BFF relays it. */
-export interface ProductPage {
-    products: Product[];
-    total?: number;
-}

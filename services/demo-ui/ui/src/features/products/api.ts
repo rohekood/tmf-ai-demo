@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { Product, ProductPage } from './types';
+import type { Product } from './types';
 
 export const MY_PRODUCTS_KEY = 'my-products';
 export const PRODUCTS_PAGE_SIZE = 20;
@@ -10,13 +10,11 @@ export interface ProductPaging {
     limit: number;
 }
 
-async function fetchMyProducts({ offset, limit }: ProductPaging): Promise<ProductPage> {
+// Product Inventory's X-Result-Count is the size of the returned page, not the total number of
+// products, so it cannot drive paging: the page infers "more" from a full page instead.
+async function fetchMyProducts({ offset, limit }: ProductPaging): Promise<Product[]> {
     const response = await apiClient.get<Product[]>('/api/me/products', { params: { offset, limit } });
-    const count = Number(response.headers?.['x-result-count']);
-    return {
-        products: response.data,
-        total: response.headers?.['x-result-count'] !== undefined && Number.isFinite(count) ? count : undefined,
-    };
+    return response.data;
 }
 
 /** The signed-in customer's products, one page at a time. */

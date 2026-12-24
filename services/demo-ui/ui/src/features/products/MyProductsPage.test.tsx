@@ -15,7 +15,7 @@ const rows = [
     { id: 'p3', status: 'created' },
 ]
 
-function setup(page: { products: unknown[]; total?: number } | undefined, opts: { isLoading?: boolean; error?: Error | null; offerings?: unknown[] } = {}) {
+function setup(page: unknown[] | undefined, opts: { isLoading?: boolean; error?: Error | null; offerings?: unknown[] } = {}) {
     vi.mocked(api.useMyProducts).mockReturnValue({ data: page, isLoading: opts.isLoading ?? false, error: opts.error ?? null, refetch } as never)
     vi.mocked(catalog.useOfferings).mockReturnValue({ data: opts.offerings } as never)
 }
@@ -39,8 +39,16 @@ describe('MyProductsPage', () => {
         expect(refetch).toHaveBeenCalledTimes(1)
     })
 
+    it('treats a 404 (product inventory not deployed) as not available, without Retry', () => {
+        setup(undefined, { error: Object.assign(new Error('nf'), { response: { status: 404 } }) })
+        renderPage()
+        expect(screen.getByText('My products is not available yet.')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+
     it('shows the empty state for a customer without products', () => {
-        setup({ products: [], total: 0 })
+        setup([])
         renderPage()
         expect(screen.getByText("You don't have any products yet.")).toBeInTheDocument()
         expect(screen.getByRole('link', { name: 'Check availability' })).toHaveAttribute('href', '/order/qualify')
@@ -48,7 +56,7 @@ describe('MyProductsPage', () => {
     })
 
     it('lists offering name (with id), quantity, status and created date, falling back to the id', () => {
-        setup({ products: rows, total: 3 }, { offerings: [{ id: 'o1', name: 'Fibre 100' }] })
+        setup(rows, { offerings: [{ id: 'o1', name: 'Fibre 100' }] })
         renderPage()
         expect(screen.getByText('Fibre 100')).toBeInTheDocument()
         expect(screen.getByText('o1')).toBeInTheDocument()
@@ -58,53 +66,37 @@ describe('MyProductsPage', () => {
         expect(screen.getByText('14 Jun 2026')).toBeInTheDocument()
         expect(screen.getAllByText('-')).toHaveLength(2)
         expect(screen.getAllByText('created')).toHaveLength(3)
-        expect(screen.getByText('3 products')).toBeInTheDocument()
+        expect(screen.getByText("3 products")).toBeInTheDocument()
     })
 
     it('uses ids while the catalog query has no data', () => {
-        setup({ products: rows.slice(0, 1) })
+        setup(rows.slice(0, 1))
         renderPage()
         expect(screen.getByText('o1')).toBeInTheDocument()
     })
 
-    it('pages with Previous and Next using the total', () => {
-        setup({ products: rows.slice(0, 2), total: 5 })
-        renderPage()
+    it('a full page offers Next, a short page does not; Previous returns', () => {
+        setup(rows.slice(0, 2))
+        const { rerender } = renderPage()
         expect(api.useMyProducts).toHaveBeenLastCalledWith({ offset: 0, limit: 2 })
         expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
-        expect(screen.getByText('5 products in total')).toBeInTheDocument()
+        expect(screen.getByText('Page 1')).toBeInTheDocument()
+        expect(screen.queryByText(/in total/)).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Next' }))
         expect(api.useMyProducts).toHaveBeenLastCalledWith({ offset: 2, limit: 2 })
+        setup(rows.slice(2))
+        rerender(<MemoryRouter><MyProductsPage /></MemoryRouter>)
+        expect(screen.getByText('Page 2')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
         fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
         expect(api.useMyProducts).toHaveBeenLastCalledWith({ offset: 0, limit: 2 })
     })
 
-    it('without a total, a full page offers Next and a short page does not', () => {
-        setup({ products: rows.slice(0, 2) })
-        const { rerender } = renderPage()
-        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
-        expect(screen.queryByText(/in total/)).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-        setup({ products: rows.slice(2) })
-        rerender(<MemoryRouter><MyProductsPage /></MemoryRouter>)
-        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
-        expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled()
-    })
-
-    it('the last page of a known total disables Next', () => {
-        setup({ products: rows.slice(0, 2), total: 3 })
-        const { rerender } = renderPage()
-        fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-        setup({ products: rows.slice(2), total: 3 })
-        rerender(<MemoryRouter><MyProductsPage /></MemoryRouter>)
-        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
-    })
-
     it('past the end shows a way back to the first page', () => {
-        setup({ products: rows.slice(0, 2), total: 5 })
+        setup(rows.slice(0, 2))
         const { rerender } = renderPage()
         fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-        setup({ products: [], total: 5 })
+        setup([])
         rerender(<MemoryRouter><MyProductsPage /></MemoryRouter>)
         expect(screen.getByText('No more products.')).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Back to the first page' }))

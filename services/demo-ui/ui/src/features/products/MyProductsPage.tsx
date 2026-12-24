@@ -28,9 +28,11 @@ export default function MyProductsPage() {
     const { data: offerings } = useOfferings();
 
     const names = useMemo(() => new Map((offerings ?? []).map((o) => [o.id, o.name])), [offerings]);
-    const products = data?.products ?? [];
-    const total = data?.total;
-    const hasNext = total !== undefined ? offset + products.length < total : products.length === PRODUCTS_PAGE_SIZE;
+    const products = data ?? [];
+    // The BFF's X-Result-Count is the page size, not a total, so a full page is the only "more" signal.
+    const hasNext = products.length === PRODUCTS_PAGE_SIZE;
+    // The BFF answers 404 for the route itself while Product Inventory is not deployed (off by default).
+    const unavailable = (error as { response?: { status?: number } } | null)?.response?.status === 404;
 
     const columns = useMemo(
         () => [
@@ -64,11 +66,17 @@ export default function MyProductsPage() {
             <DataTable
                 table={table}
                 isLoading={isLoading}
-                error={error}
+                error={unavailable ? null : error}
                 onRetry={() => void refetch()}
                 subject="products"
                 empty={
-                    offset > 0 ? (
+                    unavailable ? (
+                        <EmptyState
+                            icon={<Package size={48} />}
+                            title="My products is not available yet."
+                            description="Your products cannot be shown until product inventory is switched on for this environment."
+                        />
+                    ) : offset > 0 ? (
                         <EmptyState
                             icon={<Package size={48} />}
                             title="No more products."
@@ -89,7 +97,7 @@ export default function MyProductsPage() {
                     <Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PRODUCTS_PAGE_SIZE))}>
                         Previous
                     </Button>
-                    {total !== undefined && <span className="my-products-muted">{total} products in total</span>}
+                    <span className="my-products-muted">Page {offset / PRODUCTS_PAGE_SIZE + 1}</span>
                     <Button variant="secondary" disabled={!hasNext} onClick={() => setOffset(offset + PRODUCTS_PAGE_SIZE)}>
                         Next
                     </Button>
