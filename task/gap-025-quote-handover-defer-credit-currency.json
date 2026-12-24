@@ -1,7 +1,7 @@
 {
   "title": "Quote handover: defer the currency check to Credit Check",
   "description": "PR #666 (gap-025-quote-accepted-order-handover) makes pocv refuse a non-EUR quote with CREDIT_CURRENCY_UNSUPPORTED before asking Credit Check. gap-025-credit-currency-policy made Credit Check score each currency on its own configured thresholds and refuse an unconfigured one (envelope code unsupported_currency), so that local EUR check is now a second, divergent currency policy. Once #666 is merged, pocv should send the quote's currency to Credit Check and map unsupported_currency to its existing CREDIT_CURRENCY_UNSUPPORTED refusal (the same mapping the BFF uses in credit_precheck.go). Created as a follow-up so this does not edit #666's task.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv",
   "depends_on": [
@@ -11,11 +11,11 @@
   "checklist": [
     {
       "step": "pocv's handover sends the quote's currency to Credit Check and no longer refuses non-EUR itself; failing tests first",
-      "done": false
+      "done": true
     },
     {
       "step": "Credit Check's unsupported_currency answer is mapped to the existing CREDIT_CURRENCY_UNSUPPORTED refusal; a configured non-EUR currency is scored; docs updated; coverage stays 100%",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -24,6 +24,13 @@
       "recorded_by": "task-worker",
       "decision": "Created as a follow-up of gap-025-credit-currency-policy.",
       "rationale": "Owner rule 2026-12-24: a worker never edits another task's checklist; it creates a follow-up task."
+    },
+    {
+      "timestamp": "2026-12-24T23:29:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Credit Check's unsupported_currency envelope becomes a domain error (ErrCreditCurrencyUnsupported) returned by the rpc client; the use case maps it to the CREDIT_CURRENCY_UNSUPPORTED rejection (FAILED saga, status event), not an error, so it is never retried. An unset currency still defaults to EUR before sending.",
+      "rationale": "Rejected: a string match on the error text (brittle) and treating it like any no-decision error (it would retry a refusal that can never change until config does). Cart checkout in pocv has no credit step (only the BFF pre-check, already fixed by gap-025-credit-currency-policy), so the quote handover was the only local EUR assumption."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

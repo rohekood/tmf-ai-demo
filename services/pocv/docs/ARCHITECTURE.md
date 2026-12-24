@@ -73,7 +73,7 @@ the payment, or duplicate them. Order Management stays the provider of `cmd.orde
     built. Until then the check never declines a quote on defaults or arrears and only refers a gross
     above the referral limit. It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
     client configured) is an error, nothing is started and the event is retried. A quote without a
-    `customerId` is dead-lettered, a currency other than EUR is refused unscored (as the BFF does).
+    `customerId` is dead-lettered. The quote's currency is sent to Credit Check as is (unset counts as EUR) and pocv has no currency policy of its own: Credit Check scores a currency it has thresholds for (`CREDIT_CURRENCY_LIMITS`) and answers `unsupported_currency` for any other, which pocv maps to the permanent `CREDIT_CURRENCY_UNSUPPORTED` refusal (a FAILED saga, no retry), as the BFF does.
 *   **Refusals are visible**: a declined or referred customer, a currency Credit Check cannot score, a
     cart that was already checked out and a cart whose running saga is not the quote's end the handover
     in a saga under the quote id with status `FAILED`, step `INIT`, the reason in its `history`
