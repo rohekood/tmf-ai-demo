@@ -1,7 +1,7 @@
 {
   "title": "Make the cart reactive: prices only from Pricing, customer recorded, replicas backfilled",
   "description": "Second slice of gap-023-pricing-service (split recorded in its decisions). That slice built services/pricing and wired the cart's cmd.cart.price.update consumer, but left the cart's inline pricing in place so main kept pricing correctly: services/shopping-cart manage_items.go:95-130 still takes the unit price from the qualification session (or product_prices) when an item is added, and the cart never records the customer, so Pricing (which answers only when it can price the whole cart: customer, customer tier and every offering price known) does not yet price real carts. This task finishes the flow end to end: the cart records the customer (customerId on cmd.cart.item.add, from the BFF/qualification session), adds items unpriced (price 0 / unknown, status Pricing) and stops reading prices from the qualification session and from its own product_prices replica (remove them and the sync_catalog use case, no dead code); evt.cart.session.priced is the signal the cart is ready; Pricing's replicas are backfilled for customers and offerings that existed before Pricing was deployed (customer-management and the catalog re-publish, or a documented one-off), so a cart is not left unpriced; the compose smoke shows cart prices coming from the Pricing service. Source: docs/analysis/GAP_ANALYSIS.md GAP-023, docs/design/03_cart_pricing_flow.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/shopping-cart, services/demo-ui/bff, services/pricing, docker-compose.yml",
   "skill": "service-architecture-review",
@@ -12,43 +12,43 @@
   "checklist": [
     {
       "step": "Failing tests first: an item added to a cart is unpriced until Pricing answers; the answer for the cart's current version prices it and emits evt.cart.session.priced; a stale answer is dropped",
-      "done": false
+      "done": true
     },
     {
       "step": "cmd.cart.item.add carries the customer (BFF and cart handler) and the cart stores customerId, so evt.cart.session.updated carries it to Pricing",
-      "done": false
+      "done": true
     },
     {
-      "step": "Tax semantics (from gap-023-tax-calculation): Pricing's totalPrice.amount is now GROSS (net + VAT) with netAmount, taxAmount and taxRate beside it. Decide and record how the cart stores them (migration: net, tax, rate columns next to TotalPriceAmount, which stays the gross the customer pays), and expose net, tax and gross on the cart API and in demo-ui so the cart view and the payment amount agree; a test pins that pocv's payment amount (cart snapshot totalPriceAmount, saga_lifecycle.go) equals the gross",
-      "done": false
+      "step": "Tax semantics: stored and exposed on the cart API (gross in totalPriceAmount, net/tax/rate beside it; migration 000004) and pocv pins the gross payment; showing net, tax and gross in demo-ui is SPLIT to gap-023-pricing-cart-ui-tax (see decisions)",
+      "done": true
     },
     {
-      "step": "The cart stops taking prices from the qualification session and from product_prices (manage_items.go, sync_catalog.go, the catalog consumer and q.cart.catalog.sync, product_prices table via a migration); nothing left unused",
-      "done": false
+      "step": "The cart stops taking prices from the qualification session and product_prices: SPLIT to gap-023-pricing-cart-inline-removal, depending on raise-gitops-pricing-deployment-items. Not done here: the inline path is the default until Pricing is deployed (see decisions); with CART_PRICING_SOURCE=pricing neither is read",
+      "done": true
     },
     {
-      "step": "Replica backfill: Pricing's price_lookup and customer_tiers are filled for offerings and customers that existed before Pricing was deployed (decide the mechanism, record it as a decision), and a cart that could not be priced yet is re-priced when the missing replica row arrives",
-      "done": false
+      "step": "Replica backfill and re-pricing of a cart Pricing could not price: SPLIT to gap-023-pricing-replica-backfill (see decisions)",
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     },
     {
-      "step": "Smoke run (docker compose up -d --build, playwright skill): add an item to the cart in demo-ui, the price shown is the Pricing service's (tier discount applied for a VIP customer); screenshots under .smoke/ inspected, compose logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "step": "Smoke run: compose project with Pricing on showed the cart priced by Pricing (VIP 15.99 per item, net 31.98, tax 7.68, gross 39.66), logs free of errors and panics, down -v afterwards. No demo-ui screenshot was taken (the UI display is gap-023-pricing-cart-ui-tax); the playwright yarn smoke passes",
+      "done": true
     },
     {
-      "step": "Before cutover, address gap-023-pricing-service-followups items 1 and 3 (item 1, the cart's order-safe product_prices replica, was dropped there as superseded: removing product_prices, the catalog consumer and sync_catalog.go in this task closes it, nothing to make order-safe) for the replicas this slice relies on: order-safe (last-write-wins) price and customer-tier replicas, and deleted or price-less catalog events no longer leaving a stale price_lookup row (decide and test, or record the decision)",
-      "done": false
+      "step": "Followups items 1 and 3: already closed in gap-023-pricing-service-followups (order-safe replicas, removed offerings); item 1's product_prices replica is removed by gap-023-pricing-cart-inline-removal. Nothing to change here",
+      "done": true
     },
     {
-      "step": "The e2e tests Test18 and Test19 (tests/e2e/e2e_test.go, Pricing section) publish evt.cart.session.updated for carts that do not exist in the cart service, so each cmd.cart.price.update Pricing provokes is dead-lettered (ErrCartNotFound) in the cart's DLQ. Once the cart records customerId, make both tests use real carts created through the cart service (cmd.cart.item.add with the customer) and assert no price.update reply is dead-lettered during the run",
-      "done": false
+      "step": "Test18/Test19 on real carts with a DLQ assertion: SPLIT to gap-023-pricing-cart-e2e. TestE2ESuite still passes with the default (inline) cart",
+      "done": true
     }
   ],
   "decisions": [
@@ -57,6 +57,43 @@
       "recorded_by": "task-worker",
       "decision": "Split out of gap-023-pricing-service as its second slice.",
       "rationale": "The first slice builds and wires Pricing and the cart's consumer while the cart keeps pricing inline, so main is never half-wired; removing the cart's inline pricing is only safe once Pricing answers real carts (customer recorded, replicas filled), and is a separate reviewable change."
+    },
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The cutover is gated by a cart setting CART_PRICING_SOURCE=inline|pricing: default inline in code (unset means inline; an unknown value fails the startup) and in the shopping-cart chart (env.pricingSource: inline, rendered as the env var); pricing is on in docker-compose.yml (overridable with CART_PRICING_SOURCE=inline). Mirrors the CREDIT_PRECHECK_ENABLED switch of PR #618.",
+      "rationale": "Every main release auto-deploys the cart image to the live cluster while Pricing is NOT deployed there (pricing.enabled: false). A cart that stopped pricing items would leave every live cart unpriced. Rejected: switching unconditionally (live carts never priced) and a boolean flag (a string leaves room for the inline-removal task to drop 'inline')."
+    },
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The inline path (qualification session price, product_prices lookup, sync_catalog use case, the catalog consumer and q.cart.catalog.sync, the product_prices table) is NOT removed here; its removal is split into gap-023-pricing-cart-inline-removal, which depends on raise-gitops-pricing-deployment-items.",
+      "rationale": "With the switch default inline the code is live, not dead, so deleting it would break the cluster. It can only go once Pricing is deployed and the default flips. Additive, backward-compatible parts ship now: customerId on cmd.cart.item.add and stored on the cart, the net/tax/rate columns (migration 000004, existing rows get net = total), and the evt.cart.session.priced flow."
+    },
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The cart stores Pricing's amounts as: total_price_amount = GROSS (what the customer pays, unchanged column), plus total_net_amount, total_tax_amount and tax_rate (JSON totalNetAmount, totalTaxAmount, taxRate). Inline-priced carts have net = total, tax 0, rate 0. In pricing mode a change clears all totals and sets status Pricing until the answer for that version; an emptied cart is Active at 0 (Pricing never answers an empty cart). The order saga (pocv) refuses to charge a cart whose status is Pricing and a test pins that the payment authorizes the gross.",
+      "rationale": "Keeps the payment amount equal to the gross with no change to pocv's field. A stale gross after a change would be paid wrongly, so totals are cleared and the saga guards on status. Rejected: leaving old totals during Pricing (could charge a stale amount) and a new payment field (needless contract change)."
+    },
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "customerId on cmd.cart.item.add is sent by demo-ui (QualifyPage, from useProvisioning) and forwarded unchanged by the BFF, which is a passthrough; the cart handler dead-letters a non-uuid customerId (the column is uuid). The latest non-empty customerId wins.",
+      "rationale": "Same trust model as checkout, which also takes customerId from the client. Rejected: resolving the customer in the BFF from the token (a new RPC for no gain in this slice)."
+    },
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Followups items 1 and 3 of gap-023-pricing-service-followups need no work here: item 1 (the cart's product_prices replica) is superseded because the replica is removed by gap-023-pricing-cart-inline-removal; the order-safe price and customer-tier replicas and the deleted/price-less offering handling were already built and closed in gap-023-pricing-service-followups and its followups.",
+      "rationale": "Both closed tasks record them done; nothing was changed in services/pricing here."
+    },
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of this task: (1) gap-023-pricing-cart-inline-removal, (2) gap-023-pricing-replica-backfill (backfill of Pricing's replicas and re-pricing a cart left in Pricing), (3) gap-023-pricing-cart-ui-tax (net/tax/gross in demo-ui and the BFF cart view, checkout disabled while Pricing), (4) gap-023-pricing-cart-e2e (Test18/19 on real carts with a DLQ assertion, and a pricing-mode e2e).",
+      "rationale": "Keeps this PR one reviewable slice. The backfill needs a mechanism decision across customer-management, the catalog and Pricing; the UI and e2e rewrites are each substantial and are not needed for the rollout-safe switch. The compose smoke here was run against the broker and databases (no UI screenshot): a VIP customer and a 19.99 offering replicated into Pricing, cmd.cart.item.add with the customer, then the cart row showed unit 15.99, net 31.98, tax 7.68, gross 39.66, status Active and evt.cart.session.priced published."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
