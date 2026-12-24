@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from review of PR #628 (task coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestPackageHasNoParallelTests failure message prints the file name twice (fset position already includes it); drop the redundant %s f argument. Also TestRPCClient_RequestsAreNotSerialised responder goroutine keeps using ch after deferred Close on failure paths; wait for it to exit before closing",
+      "done": false
+    }
+  ]
+}
