@@ -56,7 +56,7 @@ trap cleanup EXIT
 
 new_uuid() { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; }
 
-bind() { # exchange routingKey
+bind() { # exchange routingKey: binds the throwaway queue to the exchange
   api -X POST "$mgmt/api/bindings/%2F/e/$1/q/$queue" -d "$(jq -nc --arg k "$2" '{routing_key:$k}')" >/dev/null
 }
 
@@ -96,7 +96,7 @@ bind ex.domain.order evt.order.saga.status.changed
 bind ex.domain.order 'evt.payment.transaction.#'
 bind ex.domain.order 'evt.inventory.resource.#'
 bind ex.domain.order 'evt.order.management.#'
-api -X POST "$mgmt/api/bindings/%2F/e/ex.domain.commerce/q/$queue" -d '{"routing_key":"evt.cart.session.priced"}' >/dev/null
+bind ex.domain.commerce evt.cart.session.priced
 
 # checkout <name> <list price>: prices a one-item cart through shopping-cart and pricing, submits
 # the checkout and sets saga_id and cart_id. The unit price gets the pricing service's VAT on top

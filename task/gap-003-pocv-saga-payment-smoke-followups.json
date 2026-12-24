@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-pocv-saga-payment-smoke review",
   "description": "Non-blocking findings from the review of PR #639 (task gap-003-pocv-saga-payment-smoke).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "docker-compose.yml, services/pocv, scripts/",
   "depends_on": [
@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "smoke-pocv-saga-payment.sh: bind the evt.cart.session.priced binding on ex.domain.commerce via a helper (bind currently hardcodes the queue only through its own call and the commerce binding uses a raw api call)",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review"
 }
