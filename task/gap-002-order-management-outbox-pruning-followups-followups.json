@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups review",
+  "description": "Non-blocking findings from the review of PR #673 (https://github.com/rohekood/tmf-ai-demo/pull/673), task gap-002-order-management-outbox-pruning-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-outbox-pruning-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/order-management/docs/ARCHITECTURE.md:29 and services/quote/docs/ARCHITECTURE.md:115 still describe an service-local `OutboxPruner`; update them to say it is the shared tmf/pkg/outbox.Pruner",
+      "done": false
+    },
+    {
+      "step": "The migration round-trip tests (order-management and quote migrations_test.go) create the database migration_roundtrip but never drop it; add a t.Cleanup that drops it so the helper stays safe if another test reuses the shared container database or name",
+      "done": false
+    },
+    {
+      "step": "Other services (agreement, product-inventory, pocv, pricing) still parse duration env vars by hand; decide whether to move them to pkg/envconfig (note PositiveDuration rejects non-positive values, which may differ from their current behaviour)",
+      "done": false
+    }
+  ]
+}

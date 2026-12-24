@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-002-order-management-outbox-pruning review",
   "description": "Non-blocking findings from the review of PR #670 (https://github.com/rohekood/tmf-ai-demo/pull/670), task gap-002-order-management-outbox-pruning.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T19:10:00Z",
@@ -37,5 +36,12 @@
     "pr_number": 673,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/673",
     "pushed_at": "2026-12-24T19:34:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T19:42:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/673",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Own coverage run: pkg, services/quote, services/order-management all 100% in every package (go test -cover, log .smoke/review-cov.log). gofmt, go vet, golangci-lint clean for the three modules. check-modules-standalone: pkg and order-management pass; quote untidy (pre-existing) and product-inventory untidy (untouched by this PR). No go.mod/go.sum/go.work change. Behaviour unchanged: env var names, defaults, error messages (168h for order-management, 720h for quote) and log lines identical to the removed copies; pruner wiring and shutdown unchanged. No existing envconfig-like helper in pkg; other services' own duration parsers are out of scope (noted). The two migrations_test.go files are identical, use a separate database and close connections. No visible surface, no smoke run. Non-blocking findings tracked in gap-002-order-management-outbox-pruning-followups-followups."
   }
 }
