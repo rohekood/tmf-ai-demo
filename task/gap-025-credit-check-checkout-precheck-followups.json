@@ -61,5 +61,11 @@
       "rationale": "The compose smoke showed an unpriced cart answers totalPriceCurrency as a blank-padded CHAR(3) ('   '), which the pre-check refused as 'this cart is in    '. A test for the padded value was added; the cart service's schema is left alone (out of this task's area)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-check-checkout-precheck-followups",
+    "pr_number": 660,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/660",
+    "pushed_at": "2026-12-24T17:25:59Z"
+  }
 }
