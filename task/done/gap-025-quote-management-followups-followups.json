@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "go test -cover ./... in services/quote: 100% in every package; vet and golangci-lint clean. Transitions are guarded in SQL (UPDATE ... WHERE state='approved' in MarkAccepted and MarkClosed) and the use case reloads and compares, so concurrent PATCHes with different targets give one winner and a 409 invalidTransition for the loser. Outbox pruning by created_at is acceptable: only PUBLISHED rows are deleted, so an outage backlog is safe; the worst case is a late-published old row losing its replay window, documented in ARCHITECTURE.md s.6. quote.json matches the handlers. New tasks well formed. Merges cleanly with main."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:57:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -cover -count=1 ./... in services/quote (100% every package), go vet, golangci-lint (0 issues), board validator (clean). Read full diff: MarkClosed is a conditional UPDATE (state=approved) with reload; idempotent repeats and 409 invalidTransition/quoteExpired match quote.json. Migration 000004 up/down pair; partial index predicate status=PUBLISHED on created_at matches PruneOutbox DELETE. QUOTE_OUTBOX_RETENTION is not wired in compose/charts, same as QUOTE_CART_REPLICA_TTL (default 168h), so no change needed. New follow-up tasks well formed. Merges cleanly with origin/main (merge-tree no conflicts)."
   }
 }
