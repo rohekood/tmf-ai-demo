@@ -66,6 +66,11 @@ dependencies:
     repository: file://../qualification
     alias: qualification
     condition: qualification.enabled
+  - name: quote
+    version: ">=0.0.0-0"
+    repository: file://../quote
+    alias: quote
+    condition: quote.enabled
   - name: service-catalog
     version: ">=0.0.0-0"
     repository: file://../service-catalog

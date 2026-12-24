@@ -1,0 +1,41 @@
+{
+  "title": "Raise the Quote Management deployment items on the tmf-gitops board",
+  "description": "services/quote and releases/charts/quote exist (gap-025-quote-management, gap-025-quote-chart) and the umbrella has quote.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Related: raise-gitops-quote-accepted-handover-items (added on branch task/gap-025-quote-accepted-order-handover) covers the q.pocv.quote.accepted queue that consumes the evt.quote.accepted this service publishes; the two gitops tasks can be one tmf-gitops PR. The quote API is unauthenticated (gap-025-quote-api-authentication): keep it ClusterIP with no ingress or gateway mapping.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-quote-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for the quote image (ghcr.io/rohekood/quote), the tmf_quote_db database and role, and a QUOTE_DB_URL key in the tmf-secrets secret (RABBITMQ_URL is already there)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.quote.cart.priced with q.quote.cart.priced.dlx exchange and q.quote.cart.priced.dlq queue, binding ex.domain.commerce -> q.quote.cart.priced with evt.cart.session.priced; queue q.quote.cart.updated with q.quote.cart.updated.dlx and q.quote.cart.updated.dlq, binding ex.domain.commerce -> q.quote.cart.updated with evt.cart.session.updated; and the ex.domain.sales exchange (topic, durable; shared with q.credit.rpc and the evt.quote.accepted binding of raise-gitops-quote-accepted-handover-items), all as in scripts/rabbitmq/definitions.json",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set quote.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, and the networkPolicy egress for the quote pods if network policies are on; expose no ingress or gateway mapping for it",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, ordering note: the cart publishes evt.cart.session.priced only with the shopping-cart release value env.pricingSource=pricing, which depends on Pricing being deployed (raise-gitops-pricing-deployment-items); until then Quote receives no priced carts",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:08:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task, depending on gap-025-quote-chart.",
+      "rationale": "Same pattern as raise-gitops-pricing-deployment-items and raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them. Rejected: a checklist item on the chart task, since that task closes when its PR merges and the gitops work stays open; and a depends_on on raise-gitops-quote-accepted-handover-items, which only exists on an unmerged branch and would not resolve."
+    }
+  ]
+}

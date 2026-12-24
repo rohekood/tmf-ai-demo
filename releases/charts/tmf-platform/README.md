@@ -16,6 +16,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - pricing (disabled by default)
 - product-catalog-management
 - qualification
+- quote (disabled by default)
 - service-catalog (disabled by default)
 - shopping-cart
 
@@ -45,6 +46,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `pricing`
 - `product-catalog-management`
 - `qualification`
+- `quote`
 - `service-catalog`
 - `shopping-cart`
 

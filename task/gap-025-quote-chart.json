@@ -1,7 +1,7 @@
 {
   "title": "Deploy Quote: Helm chart, umbrella wiring and gitops items",
   "description": "services/quote exists (gap-025-quote-management) and runs in docker-compose.yml, but there is no releases/charts/quote and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, QUOTE_VALIDITY value, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_quote_db database and role, QUOTE_DB_URL in tmf-secrets, RabbitMQ topology q.quote.cart.priced with q.quote.cart.priced.dlx and q.quote.cart.priced.dlq, binding ex.domain.commerce evt.cart.session.priced, plus q.quote.cart.updated with q.quote.cart.updated.dlx and q.quote.cart.updated.dlq bound to ex.domain.commerce evt.cart.session.updated, and the ex.domain.sales exchange the service now publishes evt.quote.accepted to, all as in scripts/rabbitmq/definitions.json). The chart also carries QUOTE_CART_REPLICA_TTL (default 720h) next to QUOTE_VALIDITY. Note the cart publishes evt.cart.session.priced only with CART_PRICING_SOURCE=pricing, which is off in the chart until Pricing is deployed. BFF/UI access and authentication of the API are separate follow-ups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -11,21 +11,35 @@
   "checklist": [
     {
       "step": "releases/charts/quote (Deployment, Service, probes, dbPool values, QUOTE_VALIDITY, secret refs) modelled on releases/charts/pricing; helm lint passes",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-platform umbrella: quote dependency, default enabled false until the gitops items exist",
-      "done": false
+      "done": true
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_quote_db database and role, QUOTE_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, quote.enabled=true",
-      "done": false
+      "step": "Moved to task raise-gitops-quote-deployment-items (tmf-gitops PRs are not opened from this run): tmf_quote_db database and role, QUOTE_DB_URL in tmf-secrets, the RabbitMQ topology and binding, quote.enabled=true",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "step": "harness:run-checks passes (helm lint); the tmf-gitops PR is tracked by raise-gitops-quote-deployment-items",
       "done": false
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:08:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'open a PR on the tmf-gitops board' item moved to the new task raise-gitops-quote-deployment-items; this task closes with the chart.",
+      "rationale": "Opening tmf-gitops PRs is pending an owner answer, and the existing pattern (raise-gitops-pricing/agreement-deployment-items) keeps the gitops work in its own task. Rejected: keeping the item here, which would hold this task open on work outside this repository. raise-gitops-quote-accepted-handover-items (on task/gap-025-quote-accepted-order-handover) is cross-referenced in the new task."
+    },
+    {
+      "timestamp": "2026-12-24T19:08:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart modelled on service-catalog (Service plus probes on one port), not pricing; env wires QUOTE_VALIDITY, QUOTE_CART_REPLICA_TTL (720h) and QUOTE_OUTBOX_RETENTION (168h), the three env vars main.go reads besides DB_URL, RABBITMQ_URL, HTTP_PORT and DB_*; probes enabled by default.",
+      "rationale": "Quote serves its REST API and probes on HTTP_PORT like service-catalog, whereas pricing has no Service. Service is ClusterIP, no ingress template exists, NetworkPolicy is off by default with ingress denied until callers are listed (API unauthenticated). Probes default on as in service-catalog since the quote image ships the endpoints; rejected pricing's opt-in off default."
+    }
+  ],
+  "stage": "implementing"
 }
