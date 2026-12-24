@@ -26,6 +26,7 @@ type fakeUC struct {
 	offset   int
 	limit    int
 	listErr  error
+	total    int
 }
 
 func (f *fakeUC) OrderCompleted(_ context.Context, e domain.OrderCompletedEvent) error {
@@ -37,9 +38,9 @@ func (f *fakeUC) GetProduct(context.Context, string) (domain.Product, error) {
 	return f.product, f.err
 }
 
-func (f *fakeUC) ListProducts(_ context.Context, customer string, offset, limit int) ([]domain.Product, error) {
+func (f *fakeUC) ListProducts(_ context.Context, customer string, offset, limit int) ([]domain.Product, int, error) {
 	f.customer, f.offset, f.limit = customer, offset, limit
-	return f.products, f.listErr
+	return f.products, f.total, f.listErr
 }
 
 func (f *fakeUC) ReconcilePending(context.Context, int) (int, error) { return 0, nil }
@@ -124,12 +125,13 @@ func TestRest_GetProductFailures(t *testing.T) {
 }
 
 func TestRest_ListProductsPagesFiltersAndCounts(t *testing.T) {
-	uc := &fakeUC{products: []domain.Product{{ID: "a"}, {ID: "b"}}}
+	uc := &fakeUC{products: []domain.Product{{ID: "a"}, {ID: "b"}}, total: 7}
 	h := handler.NewRestHandler(uc).Handler()
 
 	resp, body := get(t, h, handler.BasePath)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, "2", resp.Header.Get("X-Result-Count"))
+	assert.Equal(t, "2", resp.Header.Get("X-Result-Count"), "the size of this page")
+	assert.Equal(t, "7", resp.Header.Get("X-Total-Count"), "every match")
 	assert.Contains(t, body, `"id":"a"`)
 	assert.Equal(t, "", uc.customer)
 	assert.Equal(t, 0, uc.offset)

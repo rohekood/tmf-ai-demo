@@ -67,7 +67,7 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
 
 ## 2. REST API (read only)
 `GET /tmf-api/productInventory/v4/product` (`offset`, `limit` <= 500, newest first,
-`X-Result-Count`, `relatedParty.id=<customerId>` for one customer's products) and
+`X-Total-Count` = every match for the filter, `X-Result-Count` = this page's size, `relatedParty.id=<customerId>` for one customer's products) and
 `GET .../product/{id}`; an unknown or non-UUID id is 404. Fields: `id`, `href`, `status`
 (`created`), `creationDate`, `productOffering` (the cart item's `offeringId`), `relatedParty` (the
 customer), `productOrderItem` (`productOrderId`, `orderItemId`), `productCharacteristic`

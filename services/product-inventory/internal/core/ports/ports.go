@@ -16,8 +16,8 @@ type Repository interface {
 	// GetProduct returns the product with the id, or domain.ErrNotFound.
 	GetProduct(ctx context.Context, id string) (domain.Product, error)
 	// ListProducts returns products newest first; a non-empty customerID keeps only that
-	// customer's products.
-	ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, error)
+	// customer's products. total is the number of products matching the filter, ignoring paging.
+	ListProducts(ctx context.Context, customerID string, offset, limit int) (products []domain.Product, total int, err error)
 	// AddPendingOrder records a completed order whose products are still missing; recording it
 	// again only refreshes the error.
 	AddPendingOrder(ctx context.Context, orderID, sagaID, cause string) error
@@ -40,7 +40,8 @@ type ProductUseCase interface {
 	// order's products; any other status is ignored.
 	OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error
 	GetProduct(ctx context.Context, id string) (domain.Product, error)
-	ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, error)
+	// ListProducts returns one page of products and the total matching the filter.
+	ListProducts(ctx context.Context, customerID string, offset, limit int) (products []domain.Product, total int, err error)
 	// ReconcilePending retries up to limit orders whose products could not be created when their
 	// event was handled (an Order Management outage longer than the consumer's retries) and
 	// returns how many now have their products.

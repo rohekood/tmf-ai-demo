@@ -110,6 +110,6 @@ func (u *productUseCase) GetProduct(ctx context.Context, id string) (domain.Prod
 	return u.repo.GetProduct(ctx, id)
 }
 
-func (u *productUseCase) ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, error) {
+func (u *productUseCase) ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, int, error) {
 	return u.repo.ListProducts(ctx, customerID, offset, limit)
 }

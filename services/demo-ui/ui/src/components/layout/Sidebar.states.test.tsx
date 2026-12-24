@@ -10,6 +10,7 @@ vi.mock('../../auth/context', () => ({
     useAuth: () => ({ ...auth, enabled: true, loginWithRedirect: vi.fn(), logout: vi.fn() }),
 }))
 vi.mock('../../hooks/useApiHealth', () => ({ useApiHealth: () => 'online' }))
+vi.mock('../../features/products/api', () => ({ useMyProductsAvailable: () => true }))
 vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 const renderSidebar = (props: { collapsed?: boolean; mobileOpen?: boolean; at?: string } = {}) =>

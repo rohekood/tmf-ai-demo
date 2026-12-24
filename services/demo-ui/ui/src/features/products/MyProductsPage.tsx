@@ -9,7 +9,7 @@ import { Button, ButtonLink } from '../../components/button/Button';
 import { useReactTable } from '../../hooks/useReactTable';
 import { formatDate } from '../../lib/format';
 import { useOfferings } from '../catalog/api';
-import { useMyProducts, PRODUCTS_PAGE_SIZE } from './api';
+import { useMyProducts, isRouteOff, PRODUCTS_PAGE_SIZE } from './api';
 import type { Product } from './types';
 import './MyProductsPage.css';
 
@@ -28,11 +28,11 @@ export default function MyProductsPage() {
     const { data: offerings } = useOfferings();
 
     const names = useMemo(() => new Map((offerings ?? []).map((o) => [o.id, o.name])), [offerings]);
-    const products = data ?? [];
-    // The BFF's X-Result-Count is the page size, not a total, so a full page is the only "more" signal.
-    const hasNext = products.length === PRODUCTS_PAGE_SIZE;
-    // The BFF answers 404 for the route itself while Product Inventory is not deployed (off by default).
-    const unavailable = (error as { response?: { status?: number } } | null)?.response?.status === 404;
+    const products = useMemo(() => data?.items ?? [], [data]);
+    const total = data?.total;
+    // Exact when the service reports the total; otherwise a full page is the only "more" signal.
+    const hasNext = total === undefined ? products.length === PRODUCTS_PAGE_SIZE : offset + products.length < total;
+    const unavailable = isRouteOff(error);
 
     const columns = useMemo(
         () => [
@@ -97,7 +97,10 @@ export default function MyProductsPage() {
                     <Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PRODUCTS_PAGE_SIZE))}>
                         Previous
                     </Button>
-                    <span className="my-products-muted">Page {offset / PRODUCTS_PAGE_SIZE + 1}</span>
+                    <span className="my-products-muted">
+                        Page {offset / PRODUCTS_PAGE_SIZE + 1}
+                        {total !== undefined && ` of ${Math.max(1, Math.ceil(total / PRODUCTS_PAGE_SIZE))} (${total} in total)`}
+                    </span>
                     <Button variant="secondary" disabled={!hasNext} onClick={() => setOffset(offset + PRODUCTS_PAGE_SIZE)}>
                         Next
                     </Button>

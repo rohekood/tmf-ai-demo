@@ -73,20 +73,26 @@ func (r *postgresRepo) GetProduct(ctx context.Context, id string) (domain.Produc
 	return toDomain(row), nil
 }
 
-func (r *postgresRepo) ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, error) {
-	q := r.db.WithContext(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
+func (r *postgresRepo) ListProducts(ctx context.Context, customerID string, offset, limit int) ([]domain.Product, int, error) {
+	filtered := r.db.WithContext(ctx).Model(&ProductTable{})
 	if customerID != "" {
-		q = q.Where("customer_id = ?", customerID)
+		filtered = filtered.Where("customer_id = ?", customerID)
+	}
+	// Session makes filtered safe to run twice: Count must not leak its SELECT into the page query.
+	filtered = filtered.Session(&gorm.Session{})
+	var total int64
+	if err := filtered.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("db count products failed: %w", err)
 	}
 	var rows []ProductTable
-	if err := q.Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("db list products failed: %w", err)
+	if err := filtered.Order("created_at DESC, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("db list products failed: %w", err)
 	}
 	products := make([]domain.Product, len(rows))
 	for i, row := range rows {
 		products[i] = toDomain(row)
 	}
-	return products, nil
+	return products, int(total), nil
 }
 
 // AddPendingOrder upserts the pending order: a repeated failure refreshes the error and

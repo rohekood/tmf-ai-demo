@@ -14,13 +14,14 @@ import (
 )
 
 type fakeRepo struct {
-	created  []domain.Product
-	calls    int
-	createEr error
-	product  domain.Product
-	getErr   error
-	list     []domain.Product
-	listArgs [3]any
+	created   []domain.Product
+	calls     int
+	createEr  error
+	product   domain.Product
+	getErr    error
+	list      []domain.Product
+	listArgs  [3]any
+	listTotal int
 
 	pending    []domain.PendingOrder
 	added      []string // "orderID|sagaID|cause"
@@ -50,9 +51,9 @@ func (f *fakeRepo) CreateProducts(_ context.Context, p []domain.Product) error {
 func (f *fakeRepo) GetProduct(context.Context, string) (domain.Product, error) {
 	return f.product, f.getErr
 }
-func (f *fakeRepo) ListProducts(_ context.Context, c string, o, l int) ([]domain.Product, error) {
+func (f *fakeRepo) ListProducts(_ context.Context, c string, o, l int) ([]domain.Product, int, error) {
 	f.listArgs = [3]any{c, o, l}
-	return f.list, f.getErr
+	return f.list, f.listTotal, f.getErr
 }
 
 type fakeOrders struct {
@@ -142,12 +143,13 @@ func TestGetProduct(t *testing.T) {
 }
 
 func TestListProducts_PassesTheFilterAndPaging(t *testing.T) {
-	repo := &fakeRepo{list: []domain.Product{{ID: "p"}}}
+	repo := &fakeRepo{list: []domain.Product{{ID: "p"}}, listTotal: 9}
 
-	got, err := NewProductUseCase(repo, &fakeOrders{}, 0).ListProducts(context.Background(), "c1", 5, 10)
+	got, total, err := NewProductUseCase(repo, &fakeOrders{}, 0).ListProducts(context.Background(), "c1", 5, 10)
 
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
+	assert.Equal(t, 9, total)
 	assert.Equal(t, [3]any{"c1", 5, 10}, repo.listArgs)
 }
 

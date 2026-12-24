@@ -63,6 +63,7 @@ func callProducts(mux *http.ServeMux, path, email string) *httptest.ResponseReco
 func TestProducts_ListIsScopedToTheVerifiedCustomer(t *testing.T) {
 	inv := newInventoryStub(t, 200, `[{"id":"p1"}]`)
 	inv.headers["X-Result-Count"] = "1"
+	inv.headers["X-Total-Count"] = "41"
 	mux := productMux(t, readyCustomer(), inv.srv.URL)
 
 	// A client-supplied relatedParty.id must never reach the service.
@@ -71,7 +72,7 @@ func TestProducts_ListIsScopedToTheVerifiedCustomer(t *testing.T) {
 	if rr.Code != 200 || rr.Body.String() != `[{"id":"p1"}]` {
 		t.Fatalf("got %d %q", rr.Code, rr.Body.String())
 	}
-	if rr.Header().Get("X-Result-Count") != "1" || rr.Header().Get("Content-Type") != "application/json" {
+	if rr.Header().Get("X-Result-Count") != "1" || rr.Header().Get("X-Total-Count") != "41" || rr.Header().Get("Content-Type") != "application/json" {
 		t.Errorf("headers = %v", rr.Header())
 	}
 	want := "/tmf-api/productInventory/v4/product?limit=5&offset=2&relatedParty.id=cust-1"
@@ -148,8 +149,8 @@ func TestProducts_ResolutionFailures(t *testing.T) {
 		rpc  func(key string) ([]byte, error)
 		want int
 	}{
-		"party rpc fails":    {func(string) ([]byte, error) { return nil, boom }, 500},
-		"timeout":            {func(string) ([]byte, error) { return nil, context.DeadlineExceeded }, 504},
+		"party rpc fails": {func(string) ([]byte, error) { return nil, boom }, 500},
+		"timeout":         {func(string) ([]byte, error) { return nil, context.DeadlineExceeded }, 504},
 		"customer rpc fails": {func(k string) ([]byte, error) {
 			if k == queryPartySearch {
 				return []byte(`[{"id":"party-1"}]`), nil

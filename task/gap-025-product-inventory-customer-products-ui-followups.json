@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-customer-products-ui review",
   "description": "Non-blocking findings from the review of gap-025-product-inventory-customer-products-ui (PR #667, https://github.com/rohekood/tmf-ai-demo/pull/667).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -10,13 +10,27 @@
   "checklist": [
     {
       "step": "Hide the 'My products' sidebar item (or probe once) when the BFF route is off (404), so users in clusters without product-inventory are not offered a dead page; services/demo-ui/ui/src/components/ is a shared area",
-      "done": false
+      "done": true
     },
     {
       "step": "product-inventory list answers X-Result-Count with the page size (rest_handler.go list), not the total; decide whether to return the real total (then the UI can show 'N in total' and an exact last page) or rename/document the header",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:47:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Return the real total: product-inventory list adds X-Total-Count (COUNT with the same customer filter) and keeps X-Result-Count as the page size; the BFF relays both; the UI shows 'Page N of M (T in total)' with an exact last page (falls back to the full-page heuristic if the header is absent).",
+      "rationale": "Matches service-catalog and the TMF convention. Rejected renaming/documenting only: it would leave the UI without an exact last page."
+    },
+    {
+      "timestamp": "2026-12-24T18:47:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Hide the sidebar 'My products' item via a hook (useMyProductsAvailable) that reuses the first-page products query (same react-query cache entry as the page, 404 not retried); shown until a 404 proves the route off, and no request for anonymous visitors.",
+      "rationale": "No extra probe request; Sidebar change is one hook call and one conditional. Rejected a separate probe endpoint/query and hiding while loading (would flicker the item in on every load)."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -151,8 +151,10 @@ func (h *ProductHandler) forward(w http.ResponseWriter, r *http.Request, pathAnd
 	}
 	switch resp.StatusCode {
 	case http.StatusOK:
-		if n := resp.Header.Get("X-Result-Count"); n != "" {
-			w.Header().Set("X-Result-Count", n)
+		for _, name := range []string{"X-Total-Count", "X-Result-Count"} {
+			if n := resp.Header.Get(name); n != "" {
+				w.Header().Set(name, n)
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

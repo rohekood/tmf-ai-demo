@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/context';
 import { claimImageUrl, claimInitial, claimString } from '../../lib/claims';
 import { CartBadge } from '../../features/ordering/CartBadge';
 import { useApiHealth } from '../../hooks/useApiHealth';
+import { useMyProductsAvailable } from '../../features/products/api';
 import { ApiStatus } from './ApiStatus';
 import './Sidebar.css';
 
@@ -53,6 +54,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
     const userEmail = claimString(user?.email);
     const userPicture = claimImageUrl(user?.picture);
     const apiHealth = useApiHealth();
+    // Hidden once the BFF answers 404 for the route (product inventory not deployed).
+    const hasMyProducts = useMyProductsAvailable(isAuthenticated);
     const closeRef = useRef<HTMLButtonElement>(null);
 
     // Move focus into the drawer when it opens so keyboard users land in it.
@@ -157,13 +160,15 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
                             title={collapsed ? "Shopping Cart" : undefined}
                             badge={!collapsed && <CartBadge />}
                         />
-                        <NavItem
-                            onNavigate={onClose}
-                            to="/my-products"
-                            icon={<PackageCheck size={20} />}
-                            label={collapsed ? "" : "My products"}
-                            title={collapsed ? "My products" : undefined}
-                        />
+                        {hasMyProducts && (
+                            <NavItem
+                                onNavigate={onClose}
+                                to="/my-products"
+                                icon={<PackageCheck size={20} />}
+                                label={collapsed ? "" : "My products"}
+                                title={collapsed ? "My products" : undefined}
+                            />
+                        )}
                         </>
                     )}
                 </div>
