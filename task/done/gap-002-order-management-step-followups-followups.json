@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Index predicate matches query; EXPLAIN test uses SET LOCAL enable_seqscan=off (deterministic, 5 runs green); all CancelOrder callers updated; window comment accurate vs outbox_worker.go; 100% coverage, vet/lint/gofmt clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:20:19Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Re-ran order-management tests with -race and coverage: all packages 100%; index EXPLAIN test -count=3 green; vet, gofmt, golangci-lint clean; tests/e2e green; migration 000003 applied on 000001-2, rolled back (index gone) and reapplied on a fresh postgres:16; branch 0 behind main, merge-tree clean. Window comment matches relay behaviour; all CancelOrder callers updated."
   }
 }
