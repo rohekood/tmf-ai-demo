@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "000004.down matches 000003.up column for column; round-trip test uses its own DB (agreement_migration_roundtrip, distinct from backstage and the cmd/server test DBs) with FORCE cleanup; no releases/charts/agreement and no agreement manifests in tmf-gitops, so never-deployed holds; go test -race -count=2 100% everywhere; vet, golangci-lint, gofmt, tidy clean. No user-visible surface, no smoke run. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T21:17:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=2 -cover ./... in services/agreement (100% in every package, testcontainers), go vet, golangci-lint (0 issues), gofmt clean, board validator clean. Diffed 000004.down against 000003.up: identical DDL. Read full diff incl. round-trip test (up/down/up, own DB) and ARCHITECTURE.md. No agreement chart in releases/charts or manifests in tmf-gitops, so never-deployed holds. Branch contains origin/main (no merge conflicts). No user-visible surface, no smoke."
   }
 }
