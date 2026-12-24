@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T13:39:30Z",
@@ -31,5 +31,11 @@
       "decision": "Item 2 is pinned in Pricing, not the cart: first recurring price wins regardless of currency, one_time and later recurring prices are ignored, no summing or conversion. Test-only change in services/pricing/internal/adapter/handler/rabbitmq_handler_test.go.",
       "rationale": "Pricing owns the rule; the cart copy is being deleted. Rejected: rejecting mixed-currency offerings (a product call, and the catalog does not produce them today); pinning in the cart (dead code soon). The dropped one_time install fee is known and stays until a Pricing task models multiple charges. PR #630 does not touch this file."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload-followups",
+    "pr_number": 631,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/631",
+    "pushed_at": "2026-12-24T13:39:49Z"
+  }
 }
