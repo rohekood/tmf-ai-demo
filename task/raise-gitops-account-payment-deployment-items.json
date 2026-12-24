@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Open a PR on the tmf-gitops board adding a task for the account-payment image (ghcr.io/rohekood/account-payment), the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL in tmf-secrets (the service needs no RabbitMQ topology and no RABBITMQ_URL)",
+      "step": "Open a PR on the tmf-gitops board adding a task for the account-payment image (ghcr.io/rohekood/account-payment), the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL in tmf-secrets (the key the chart's env.postgres.secretKey reads; the service needs no RabbitMQ topology and no RABBITMQ_URL). The database must accept up to dbPool.maxOpenConns (default 10) connections per replica: a payment capture holds one connection for its whole duration. If networkPolicy is enabled in the cluster, pin networkPolicy.egress.postgres.to to the database (it is open to any destination on 5432 by default)",
       "done": false
     },
     {

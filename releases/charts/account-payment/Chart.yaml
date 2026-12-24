@@ -1,0 +1,6 @@
+apiVersion: v2
+name: account-payment
+description: TMF Account Management and Payment Management Service (TMF666, TMF676 REST APIs)
+type: application
+version: 0.1.0
+appVersion: "latest"

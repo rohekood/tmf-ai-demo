@@ -1,4 +1,9 @@
 # Enable/disable subcharts
+# Account Payment needs its own database and the ACCOUNT_PAYMENT_DB_URL secret key (tmf-gitops)
+# before it can run (no RabbitMQ), and its APIs have no authentication yet
+# (gap-025-account-payment-api-auth): enable it in the environment that provides them.
+account-payment:
+  enabled: false
 bff:
   enabled: true
 # Credit Check is stateless (no database) but needs the ex.domain.sales exchange and the

@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-account-payment-chart review",
+  "description": "Non-blocking findings from the review of gap-025-account-payment-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/678).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-account-payment-chart"
+  ],
+  "checklist": [
+    {
+      "step": "No CI workflow builds and publishes ghcr.io/rohekood/account-payment (.github/workflows has per-service CI only for some services; quote, pricing and others are likewise missing), so the chart cannot be enabled with a real image. Add an account-payment-ci.yml using _service-ci-template.yml (.github/workflows/ is a human-merge path) or a shared publish job",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
