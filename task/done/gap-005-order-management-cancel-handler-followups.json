@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full tests/e2e suite passed 3 of 3 runs, Test8 alone -count=3 passed, gofmt/vet/golangci-lint clean on tests/e2e, order-management.json valid JSON, merge with main clean. Skipped messages sit on Test8's own auto-ack exclusive queues, so there is no requeue or redelivery. Cross-task edit to gap-002-order-management-chart is accurate and additive; whether such edits are allowed is still the open owner question (harness-rules-cross-task-checklist-edits). One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:18:28Z",
+    "verdict": "merge",
+    "notes": "Test-merged origin/main (clean, aborted) and ran full tests/e2e twice: both ok (79s, 83s). gofmt, go vet, golangci-lint clean on tests/e2e; order-management.json valid. Read nextForSaga and Test8: every wait is filtered by sagaId, purge removed deliberately. Closed-channel busy-spin only affects a failing run (it still fails, with a misleading message), so non-blocking; follow-up task filed. Docs qualification (cluster queue needs tmf-gitops topology) matches the gap-002-order-management-chart checklist. The additive text edit to task/gap-002-order-management-chart.json is accurate and recorded in its decisions; same practice as earlier PRs, owner policy still open in harness-rules-cross-task-checklist-edits, acceptable to merge."
   }
 }
