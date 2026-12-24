@@ -1,7 +1,7 @@
 {
   "title": "Order Management: handle cmd.order.management.cancel idempotently",
   "description": "Split from gap-005-late-success-compensation (no order-management service existed when it was implemented). pocv already queues cmd.order.management.cancel {sagaId, orderId, reason} for a late evt.order.management.created on a TIMED_OUT saga, and the contract with its idempotency outcomes is in docs/interfaces/order-management.json. The real Order Management service (gap-002-order-management-step) must consume it from its own queue (declared in scripts/rabbitmq/definitions.json with the DLX arguments, bound to ex.domain.order with cmd.order.management.cancel; tmf-gitops topology is a follow-up on that board) and answer evt.order.management.cancelled {sagaId, orderId, result}: cancelled (existing order cancelled), already_cancelled (redelivery, no change), not_found (unknown orderId, no-op, no tombstone). Update the 'Not covered' note in services/pocv/docs/ARCHITECTURE.md section 6.2 and the e2e Test8 stand-in to use the real service. Also decide the open question from task/gap-005-late-success-compensation-followups.json: cancels queued before this queue exists are lost today (pocv's own '#' queue q.pocv.saga receives and discards them, no queue holds them), so either declare the queue early in definitions.json so cancels accumulate, or reconcile orders of TIMED_OUT sagas; record the decision here.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/order-management, scripts/rabbitmq",
   "depends_on": [
@@ -11,23 +11,56 @@
   "checklist": [
     {
       "step": "Handler consumes cmd.order.management.cancel from a provisioned queue (definitions.json, topology test) and cancels the order idempotently with the documented results",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests at 100% coverage: cancel, redelivered cancel, unknown order, malformed payload; the answer evt.order.management.cancelled is published in every case",
-      "done": false
+      "done": true
     },
     {
       "step": "tests/e2e Test8 uses the real Order Management and ends with the late order cancelled",
-      "done": false
+      "done": true
     },
     {
       "step": "Drop the 'Not covered' note about the missing cancel consumer in services/pocv/docs/ARCHITECTURE.md section 6.2 and design/04 s.4.4",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide and implement handling of cancels queued before this queue exists (declare the queue early so they accumulate, or reconcile orders for TIMED_OUT sagas); record it in decisions and close the item in gap-005-late-success-compensation-followups.json",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T14:32:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancels queued before the service runs are held by q.order.management itself: the queue (and its DLX) is already declared in scripts/rabbitmq/definitions.json from gap-002, so this task only adds the cmd.order.management.cancel binding there. No reconciliation of TIMED_OUT sagas is built.",
+      "rationale": "A cancel only exists after evt.order.management.created, i.e. after Order Management created the order, so the cancel cannot precede its queue in a running system; the loss window the follow-up describes was only the period before the queue/binding existed. With the binding provisioned at broker start, any cancel published while the service is down accumulates in the queue and is processed on start. Rejected: reconciling orders of TIMED_OUT sagas (needs a pocv-to-order-management read path or shared DB, a polling job and a second source of truth for a case the broker already covers; orders already created before this binding shipped are not lost because the create reply is what triggers the cancel, and pocv still queues it on redelivery). Test8 now exercises this: the service is down until the saga has timed out, and the create it later consumes yields the late order and its cancel. Note: the Subscribe call also QueueBinds at runtime, so the broker binding is doubly guaranteed, but the definitions.json binding is the one that matters while the service is down; topology_test pins it."
+    },
+    {
+      "timestamp": "2026-12-24T14:32:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel is one transaction: conditional UPDATE ... WHERE id=? AND state<>'cancelled' (RowsAffected 1 -> cancelled), else an existence count decides already_cancelled vs not_found; the answer outbox row is written in the same transaction in every case. State 'cancelled' is added to ProductOrder states; no new column or migration (updated_at is bumped).",
+      "rationale": "A single conditional UPDATE is atomic, so concurrent redeliveries cannot both answer cancelled (a read-then-write would). Rejected: SELECT FOR UPDATE then update (two statements, no gain), a cancelled_at column/tombstone for unknown ids (contract says no tombstone)."
+    },
+    {
+      "timestamp": "2026-12-24T14:32:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Malformed payloads: not JSON, or sagaId not a UUID -> rabbitmq.Permanent (dead-lettered to q.order.management.dlq, no answer, same as create). An orderId that is not a UUID is answered not_found (the use case looks up the nil UUID so the uuid column cast cannot fail, and echoes the original orderId).",
+      "rationale": "The answer is matched to a saga by sagaId, and POCV's own UUID check means an answer without a valid sagaId could not be used; retrying can never fix it, so DLQ is the consistent choice. A bad orderId is merely an unknown order, which the contract says is answered. Rejected: answering every malformed payload (cannot echo ids that are absent) and passing the raw orderId to Postgres (cast error would retry forever)."
+    },
+    {
+      "timestamp": "2026-12-24T14:32:15Z",
+      "recorded_by": "task-worker",
+      "decision": "One consumer on q.order.management with a handler per routing key (create, cancel), instead of a second consumer on the same queue.",
+      "rationale": "Keeps one consumer per queue (the reconnect test and topology test count consumers per queue = 1) and keeps create/cancel in arrival order for a given saga; rabbitmq.Consumer.Subscribe supports one handler per topic."
+    },
+    {
+      "timestamp": "2026-12-24T14:32:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Test8 purges q.order.management at its start and starts the real service only after the saga TIMED_OUT, instead of keeping a stand-in or running the service for the whole test.",
+      "rationale": "The test needs an order that arrives late; the queue holds the create while the service is down, so the real service produces the late order itself. Earlier tests leave creates in the queue (service is stopped after Test1), which would otherwise be processed and create unrelated late orders; the purge is localized to Test8."
     }
   ]
 }

@@ -67,3 +67,33 @@ func TestReplyMatchesTheDocumentedContract(t *testing.T) {
 	_, err = uuid.Parse(reply["orderId"])
 	assert.NoError(t, err)
 }
+
+// TestCancelAnswerMatchesTheDocumentedContract pins evt.order.management.cancelled: the keys of
+// docs/interfaces/order-management.json are exactly the keys the service publishes, and every
+// result it can answer is named in the contract.
+func TestCancelAnswerMatchesTheDocumentedContract(t *testing.T) {
+	var iface map[string]struct {
+		Description string            `json:"description"`
+		Payload     map[string]string `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "order-management.json"), &iface))
+	var documented []string
+	for k := range iface[rabbitmq.EvtOrderManagementCancelled].Payload {
+		documented = append(documented, k)
+	}
+	assert.ElementsMatch(t, []string{"sagaId", "orderId", "result"}, documented)
+	for _, result := range []string{domain.CancelResultCancelled, domain.CancelResultAlreadyCancelled, domain.CancelResultNotFound} {
+		assert.Contains(t, iface[rabbitmq.EvtOrderManagementCancelled].Payload["result"], result)
+	}
+	assert.Contains(t, iface[rabbitmq.CmdOrderManagementCancel].Description, "q.order.management")
+
+	repo := &fakeRepo{result: domain.CancelResultCancelled}
+	require.NoError(t, NewOrderUseCase(repo).CancelOrder(context.Background(), domain.CancelCommand{SagaID: uuid.NewString(), OrderID: uuid.NewString()}))
+	var answer map[string]string
+	require.NoError(t, json.Unmarshal(repo.answers[0].Payload, &answer))
+	keys := make([]string, 0, len(answer))
+	for k := range answer {
+		keys = append(keys, k)
+	}
+	assert.ElementsMatch(t, documented, keys)
+}

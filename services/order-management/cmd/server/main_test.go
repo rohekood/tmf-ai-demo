@@ -626,3 +626,113 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 		t.Fatal("run did not stop after the context was cancelled")
 	}
 }
+
+// TestRun_CancelsAnOrderEndToEnd drives cmd.order.management.cancel through the real wiring: the
+// order a create made is cancelled (result cancelled, the REST API shows it), a redelivered cancel
+// is answered already_cancelled, and a cancel for an unknown order is answered not_found, each as
+// evt.order.management.cancelled {sagaId, orderId, result} with the correlation id kept.
+func TestRun_CancelsAnOrderEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "order_cancel_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	for _, key := range []string{prabbit.EvtOrderManagementCreated, prabbit.EvtOrderManagementCancelled} {
+		require.NoError(t, ch.QueueBind(q.Name, key, "ex.domain.order", false, nil))
+	}
+	replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderCorrelationID), "corr-cancel")
+
+	// Until the queue is bound a command is dropped: republish the (idempotent) create until answered.
+	sagaID := uuid.NewString()
+	create := map[string]any{"sagaId": sagaID, "cartId": uuid.NewString(), "items": []map[string]any{{"offeringId": "o"}}}
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+	var orderID string
+	for orderID == "" {
+		select {
+		case <-tick.C:
+			_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+		case d := <-replies:
+			var evt struct {
+				OrderID string `json:"orderId"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			orderID = evt.OrderID
+		case <-timeout:
+			t.Fatal("the service did not answer with evt.order.management.created")
+		}
+	}
+
+	unknownID := uuid.NewString()
+	cancelCmd := func(order string) map[string]string {
+		return map[string]string{"sagaId": sagaID, "orderId": order, "reason": "SagaTimedOut"}
+	}
+	// A malformed command is dead-lettered and answers nothing; the three that follow are answered in order.
+	require.NoError(t, pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCancel, map[string]string{"sagaId": "SAGA_1", "orderId": orderID}))
+	for _, id := range []string{orderID, orderID, unknownID} {
+		require.NoError(t, pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCancel, cancelCmd(id)))
+	}
+	want := []struct{ orderID, result string }{{orderID, "cancelled"}, {orderID, "already_cancelled"}, {unknownID, "not_found"}}
+	for i := 0; i < len(want); {
+		select {
+		case d := <-replies:
+			if d.RoutingKey != prabbit.EvtOrderManagementCancelled {
+				continue // a late answer to a republished create
+			}
+			var evt struct {
+				SagaID  string `json:"sagaId"`
+				OrderID string `json:"orderId"`
+				Result  string `json:"result"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			assert.Equal(t, sagaID, evt.SagaID)
+			assert.Equal(t, want[i].orderID, evt.OrderID)
+			assert.Equal(t, want[i].result, evt.Result)
+			assert.Equal(t, "corr-cancel", d.Headers[prabbit.HeaderCorrelationID])
+			i++
+		case <-time.After(30 * time.Second):
+			t.Fatalf("answer %d (%v) did not arrive", i, want[i])
+		}
+	}
+
+	resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var order struct {
+		State string `json:"state"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&order))
+	assert.Equal(t, "cancelled", order.State)
+}

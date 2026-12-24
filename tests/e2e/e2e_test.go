@@ -378,8 +378,9 @@ func (s *E2ESuite) seedProductOffering(offeringID string, basePrice float64) {
 // ---------------- TESTS ----------------
 
 func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
-	// The real Order Management serves the saga's order step for this test only: Test8 plays that
-	// service itself (it needs a late, unanswered order) and must not race a real consumer.
+	// The real Order Management serves the saga's order step for this test only: Test8 starts it
+	// itself, late (it needs an order that arrives after the saga timed out), and must not race
+	// a running consumer.
 	s.startService("order-management", "ordermgmt", "Order Management Service Started")
 	defer s.stopService("order-management")
 
@@ -707,9 +708,10 @@ func (s *E2ESuite) next(msgs <-chan amqp.Delivery, what string) amqp.Delivery {
 // timeout itself releases the inventory and voids the payment mock billing authorised (no reply
 // exists to trigger it). Then the order and a payment authorisation arrive late; each late
 // success is compensated (the order is cancelled, the payment voided again, idempotently:
-// already_voided) while the saga stays TIMED_OUT. Order Management is played by the test (the real
-// service has no cancel handler yet, gap-005-order-management-cancel-handler): it keeps the order
-// and cancels it on cmd.order.management.cancel.
+// already_voided) while the saga stays TIMED_OUT. The real Order Management is slow, not dead: it
+// is down while the saga times out (its queue q.order.management, provisioned by the broker
+// definitions, holds the create command meanwhile) and starts afterwards, so it creates the order
+// late and then handles the cancel the saga queues for it.
 func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	conn, _ := amqp.Dial(s.rabbitURL)
 	defer func() { _ = conn.Close() }()
@@ -727,9 +729,15 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 		fmt.Sprintf(`{"cartId": "%s", "offeringId": "%s", "quantity": 1}`, cartID, offeringID))
 	time.Sleep(1 * time.Second)
 
+	// Order Management is not running in this test until the saga has timed out; the creates the
+	// earlier tests left in its queue are dropped so that only this saga's order is made late.
+	_, err := ch.QueuePurge("q.order.management", false)
+	s.Require().NoError(err)
+
 	createCmds := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdOrderManagementCreate)
 	releases := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdInventoryResourceRelease)
 	cancels := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdOrderManagementCancel)
+	cancelled := s.bindQueue(ch, "ex.domain.order", rabbitmq.EvtOrderManagementCancelled)
 	voids := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdPaymentVoid)
 	voided := s.bindQueue(ch, "ex.domain.order", rabbitmq.EvtPaymentVoided)
 
@@ -754,15 +762,10 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	// answers, so no late reply would ever trigger the void.
 	s.assertVoid(voids, voided, create.SagaID, "voided")
 
-	// 2. The order is created after all (Order Management is slow, not dead).
-	orders := map[string]string{} // Order Management's orders: id -> state
-	orderID := uuid.New().String()
-	orders[orderID] = "created"
-	s.publish(ch, "ex.domain.order", rabbitmq.EvtOrderManagementCreated,
-		fmt.Sprintf(`{"sagaId": "%s", "orderId": "%s"}`, create.SagaID, orderID))
-
-	// 3. The saga asks Order Management to cancel exactly that order; Order Management cancels it
-	// and confirms.
+	// 2. Order Management comes up and creates the order after all: it consumes the create the
+	// queue held, and the saga, TIMED_OUT, asks it to cancel exactly that order.
+	s.startService("order-management", "ordermgmt", "Order Management Service Started")
+	defer s.stopService("order-management")
 	cancelDelivery := s.next(cancels, "cmd.order.management.cancel")
 	var cancel struct {
 		SagaID  string `json:"sagaId"`
@@ -771,13 +774,25 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	}
 	s.Require().NoError(json.Unmarshal(cancelDelivery.Body, &cancel))
 	s.Equal(create.SagaID, cancel.SagaID)
-	s.Equal(orderID, cancel.OrderID)
+	s.NotEmpty(cancel.OrderID)
 	s.Equal("SagaTimedOut", cancel.Reason)
 	s.Equal("auth0|e2e-user", cancelDelivery.Headers[rabbitmq.HeaderUserID], "the compensation carries the saga's user")
-	orders[cancel.OrderID] = "cancelled"
-	s.publish(ch, "ex.domain.order", rabbitmq.EvtOrderManagementCancelled,
-		fmt.Sprintf(`{"sagaId": "%s", "orderId": "%s", "result": "cancelled"}`, cancel.SagaID, cancel.OrderID))
-	s.Equal("cancelled", orders[orderID], "the late order must end cancelled")
+
+	// 3. Order Management cancels it and confirms; the late order ends cancelled.
+	var answer struct {
+		SagaID  string `json:"sagaId"`
+		OrderID string `json:"orderId"`
+		Result  string `json:"result"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(cancelled, "evt.order.management.cancelled").Body, &answer))
+	s.Equal(create.SagaID, answer.SagaID)
+	s.Equal(cancel.OrderID, answer.OrderID)
+	s.Equal("cancelled", answer.Result)
+	orderDB := s.dbConn("ordermgmt")
+	defer func() { _ = orderDB.Close(s.ctx) }()
+	var storedState string
+	s.Require().NoError(orderDB.QueryRow(s.ctx, "SELECT state FROM product_orders WHERE id = $1", cancel.OrderID).Scan(&storedState))
+	s.Equal("cancelled", storedState, "the late order must end cancelled")
 
 	// 4. A late payment authorisation is voided again: the authorisation is already void, so
 	// (the real) mock billing answers already_voided and changes nothing.

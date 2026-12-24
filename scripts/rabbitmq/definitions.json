@@ -1153,6 +1153,14 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.management",
+      "destination_type": "queue",
+      "routing_key": "cmd.order.management.cancel",
+      "arguments": {}
+    },
+    {
       "source": "q.order.management.dlx",
       "vhost": "/",
       "destination": "q.order.management.dlq",

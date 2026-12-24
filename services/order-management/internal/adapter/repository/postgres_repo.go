@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"tmf/pkg/audituser"
 	"tmf/pkg/rabbitmq"
@@ -68,6 +69,38 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 		return domain.ProductOrder{}, fmt.Errorf("db create order failed: %w", err)
 	}
 	return toDomain(stored), nil
+}
+
+func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, answer func(result string) domain.OutboxEvent) error {
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// One conditional UPDATE decides the outcome atomically, so two concurrent cancels of one
+		// order cannot both answer "cancelled".
+		upd := tx.Model(&OrderTable{}).Where("id = ? AND state <> ?", orderID, domain.StateCancelled).
+			Updates(map[string]any{"state": domain.StateCancelled, "updated_at": time.Now().UTC()})
+		if upd.Error != nil {
+			return upd.Error
+		}
+		result := domain.CancelResultCancelled
+		if upd.RowsAffected == 0 {
+			var found int64
+			if err := tx.Model(&OrderTable{}).Where("id = ?", orderID).Count(&found).Error; err != nil {
+				return err
+			}
+			result = domain.CancelResultNotFound
+			if found > 0 {
+				result = domain.CancelResultAlreadyCancelled
+			}
+		}
+		evt := answer(result)
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if err != nil {
+		return fmt.Errorf("db cancel order failed: %w", err)
+	}
+	return nil
 }
 
 func (r *postgresRepo) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {

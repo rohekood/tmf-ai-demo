@@ -42,6 +42,31 @@ func createdEvent(order domain.ProductOrder) domain.OutboxEvent {
 	}
 }
 
+func (u *orderUseCase) CancelOrder(ctx context.Context, cmd domain.CancelCommand) error {
+	if err := cmd.Validate(); err != nil {
+		return err
+	}
+	// An orderId that is no UUID cannot name an order and would fail the uuid column's cast: look
+	// up the nil UUID instead, which no order has, so it is answered not_found like any unknown id.
+	lookup := cmd.OrderID
+	if _, err := uuid.Parse(lookup); err != nil {
+		lookup = uuid.Nil.String()
+	}
+	return u.repo.CancelOrder(ctx, lookup, func(result string) domain.OutboxEvent {
+		return cancelledEvent(cmd, result)
+	})
+}
+
+// cancelledEvent is the answer to cmd: its ids echoed and the result.
+func cancelledEvent(cmd domain.CancelCommand, result string) domain.OutboxEvent {
+	// Marshalling a map of strings cannot fail.
+	payload, _ := json.Marshal(map[string]string{"sagaId": cmd.SagaID, "orderId": cmd.OrderID, "result": result})
+	return domain.OutboxEvent{
+		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCancelled, Payload: payload,
+		Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC(),
+	}
+}
+
 func (u *orderUseCase) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.ProductOrder{}, domain.ErrNotFound

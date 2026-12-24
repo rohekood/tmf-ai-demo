@@ -44,3 +44,22 @@ func (h *OrderHandler) HandleCreate(ctx context.Context, payload []byte) error {
 	}
 	return err
 }
+
+// HandleCancel handles cmd.order.management.cancel {sagaId, orderId, reason}. A payload that can
+// never be processed (not JSON, sagaId not a UUID) is dead-lettered like a create; any other
+// failure is returned so the message is redelivered (the cancel is idempotent).
+func (h *OrderHandler) HandleCancel(ctx context.Context, payload []byte) error {
+	var cmd struct {
+		SagaID  string `json:"sagaId"`
+		OrderID string `json:"orderId"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.Unmarshal(payload, &cmd); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := h.uc.CancelOrder(ctx, domain.CancelCommand{SagaID: cmd.SagaID, OrderID: cmd.OrderID, Reason: cmd.Reason})
+	if errors.Is(err, domain.ErrInvalidCommand) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
