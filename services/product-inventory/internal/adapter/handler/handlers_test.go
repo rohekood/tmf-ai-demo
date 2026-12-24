@@ -1,9 +1,11 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -55,6 +57,52 @@ func TestHandleOrderCompleted_PassesTheEventToTheUseCase(t *testing.T) {
 	assert.Equal(t, "o1", evt.OrderID)
 	assert.Equal(t, "cust-1", evt.CustomerID)
 	assert.JSONEq(t, `[{"id":"i1","offeringId":"off"}]`, string(evt.Items))
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+func TestHandleOrderCompleted_AnEmptyCustomerIsAcceptedAndWarned(t *testing.T) {
+	buf := captureLog(t)
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleOrderCompleted(context.Background(),
+		[]byte(`{"sagaId":"s1","orderId":"o1","items":[]}`)))
+
+	require.Len(t, uc.events, 1)
+	assert.Equal(t, "", uc.events[0].CustomerID)
+	assert.Contains(t, buf.String(), `"level":"WARN"`)
+	assert.Contains(t, buf.String(), `"orderId":"o1"`)
+	assert.Contains(t, buf.String(), `"sagaId":"s1"`)
+}
+
+func TestHandleOrderCompleted_ACustomerIsNotWarned(t *testing.T) {
+	buf := captureLog(t)
+
+	require.NoError(t, handler.NewEventHandler(&fakeUC{}).HandleOrderCompleted(context.Background(),
+		[]byte(`{"orderId":"o1","customerId":"c"}`)))
+
+	assert.Empty(t, buf.String())
+}
+
+func TestHandleOrderCompleted_ARejectedEventWithoutCustomerIsNotWarned(t *testing.T) {
+	for name, ucErr := range map[string]error{"invalid": domain.ErrInvalidEvent, "transient": errors.New("db down")} {
+		t.Run(name, func(t *testing.T) {
+			buf := captureLog(t)
+
+			err := handler.NewEventHandler(&fakeUC{err: ucErr}).HandleOrderCompleted(context.Background(),
+				[]byte(`{"orderId":"o1"}`))
+
+			require.Error(t, err)
+			assert.Empty(t, buf.String())
+		})
+	}
 }
 
 func TestHandleOrderCompleted_ErrorClassification(t *testing.T) {

@@ -4,7 +4,7 @@
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid (required)",
-      "customerId": "string (the product owner; non-empty for orders placed through the BFF, which refuses a checkout without a customer; older ones may be empty)",
+      "customerId": "string (the product owner; non-empty for orders placed through the BFF, which refuses a checkout without a customer; older ones may be empty; an order event without one is still accepted, logged at WARN)",
       "items": "[{id?, offeringId, quantity?}] (one product each; [] creates none)"
     }
   },

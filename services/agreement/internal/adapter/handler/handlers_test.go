@@ -1,9 +1,9 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"bytes"
 	"io"
 	"log/slog"
 	"net/http"
@@ -90,6 +90,23 @@ func TestHandleOrderCompleted_ACustomerIsNotWarned(t *testing.T) {
 		[]byte(`{"orderId":"o1","customerId":"c"}`)))
 
 	assert.Empty(t, buf.String())
+}
+
+func TestHandleOrderCompleted_ARejectedEventWithoutCustomerIsNotWarned(t *testing.T) {
+	for name, ucErr := range map[string]error{"invalid": domain.ErrInvalidEvent, "transient": errors.New("db down")} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			err := handler.NewEventHandler(&fakeUC{err: ucErr}).HandleOrderCompleted(context.Background(),
+				[]byte(`{"orderId":"o1"}`))
+
+			require.Error(t, err)
+			assert.Empty(t, buf.String())
+		})
+	}
 }
 
 func TestHandleOrderCompleted_ErrorClassification(t *testing.T) {

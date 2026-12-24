@@ -40,7 +40,7 @@ PATCH .../agreement/{id}  {"agreementAuthorization":[{"state":"signed"}]}  -> si
   a customer (`CART_HAS_NO_CUSTOMER`, PR #684), so Order Management no longer emits one in normal
   flows; the consumer still accepts it as defence in depth and for legacy events, as Product
   Inventory does (dead-lettering would lose the agreement for good), and logs a WARN with the
-  orderId and sagaId. Such an agreement has no `engagedParty`, so it is reachable by
+  orderId and sagaId once the event has been accepted (not for one that is dead-lettered or retried). Such an agreement has no `engagedParty`, so it is reachable by
   `productOrder.id` only.
 * **Migration `000001` comment**: its comment still names the first slice's trigger
   (`evt.order.saga.status.changed`). Applied migrations are left unchanged; the current trigger is

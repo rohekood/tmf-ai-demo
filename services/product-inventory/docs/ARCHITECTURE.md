@@ -23,7 +23,8 @@ ex.domain.order  evt.order.management.completed {sagaId, orderId, cartId, custom
   (`services/order-management/docs/ARCHITECTURE.md` s.1.2, `docs/interfaces/order-management.json`).
   Product Inventory does not read the saga's status event any more.
 * **The event carries what the products need**: the customer (`customerId`) and the order's items
-  exactly as the cart carried them, so the service has no synchronous dependency on Order
+  exactly as the cart carried them (an empty `customerId` is still accepted, with a WARN carrying the
+  orderId and sagaId), so the service has no synchronous dependency on Order
   Management. History: the service first read the order over REST (`ORDER_MANAGEMENT_URL`) because
   the saga event carries neither customer nor items, with a `pending_orders` reconciler for an Order
   Management outage; task `gap-025-product-inventory-order-completed-event` replaced both with the

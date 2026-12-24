@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:42:15Z",
@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Merge order with PR #680 (also edits services/agreement/cmd/server/main.go): this task does not touch main.go; whichever merges second rebases and re-runs the agreement tests. PR #680 is rebasing onto main itself.",
       "rationale": "Recorded as asked; no conflict possible from this branch because it edits only the handler, its test, docs and the board."
+    },
+    {
+      "timestamp": "2026-12-24T21:50:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: the empty-customerId WARN (agreement and product-inventory) is logged only when the use case accepted the event (nil error), after the ErrInvalidEvent check; product-inventory's cmd/server/main.go untouched.",
+      "rationale": "Validation lives in the use case/domain, so the handler cannot warn before it without duplicating it; warning on success only avoids WARNs for dead-lettered events and for transient failures that are redelivered (one WARN per accepted event). Rejected duplicating validation in the handler."
     }
   ],
   "git": {
