@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Task-JSON-only PR. Facts verified at origin/main: catalog ProductOffering.CategoryIDs (json categoryIds) is published; Pricing's catalogOfferingEvent and price_lookup do not decode/store them. gap-023-vat-rate-overrides is well formed (M3, depends_on the parent, open, 4 checklist items, one question with three options and a recommendation). One wording fix made in its description (migration 000003 adds source_updated_at and active). No code, no visible surface; coverage/checks not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:56:44Z",
+    "verdict": "merge",
+    "notes": "Task-JSON-only PR, no code. Verified at origin/main ebbfbdab (branch up to date): catalog events.go CategoryIDs json categoryIds omitempty; Pricing catalogOfferingEvent decodes only id, deletedAt, productOffering id/lastUpdate/productOfferingPrice; price_lookup has id, amount, currency, updated_at plus source_updated_at and active from migration 000003. New task gap-023-vat-rate-overrides is well formed with a three-option owner question and recommendation; build items gated on the answer. Board validator: 473 files, no violations."
   }
 }
