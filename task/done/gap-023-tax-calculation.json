@@ -104,5 +104,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Gates run: gofmt, lint 10 modules, coverage gate 100%, standalone, E2E, validator, CodeQL green, mutation tests fail as expected. Non-blocking: cart-reactive checklist item added for net/tax/gross storage; gap-023-tax-calculation-followups tracks PRICING_VAT_RATE config, half-cent rounding tests, per-category rates."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T03:49:03Z",
+    "verdict": "merge",
+    "notes": "Skimmed the full diff; cart-reactive net/tax/gross checklist item present. Folded in PRICING_VAT_RATE=0.24 (compose + pricing chart, decision recorded) and the half-cent rounding fix: round2 now rounds half up, TestCalculate_TaxRoundsHalfCentsUp fails on the old round2 and passes on the new. Re-ran on df90d74a: gofmt, golangci-lint 10 modules, coverage gate 100% all modules, check-modules-standalone, TestE2ESuite, helm lint all charts + check-helm-charts.sh, board validator rc 0; gh pr checks all pass incl. CodeQL, code-scanning alerts empty, mergeStateStatus CLEAN."
   }
 }
