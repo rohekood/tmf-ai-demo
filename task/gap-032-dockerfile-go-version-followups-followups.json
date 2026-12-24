@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of gap-032-dockerfile-go-version-followups",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-032-dockerfile-go-version-followups replaced Dependabot's blanket 'ignore: golang' with ignoring only semver-minor/semver-major, so Go patch releases are proposed for the Go Dockerfiles (its decision names the 7 Go docker entries of that time). Services added later (credit-check, pricing, service-catalog) got Dockerfiles with ARG GO_VERSION=1.26.7 but no Dependabot entry: .github/dependabot.yml lists docker directories only for customer-management (line 70), demo-ui/bff (84), demo-ui/ui (98), party-management (103), pocv (117), product-catalog-management (131), qualification (145) and shopping-cart (159), and gomod directories only for the same Go modules plus pkg and tests/e2e (lines 10-50). So nothing proposes Go patch or dependency updates for services/credit-check, services/pricing and services/service-catalog. gap-023-pricing-service recorded the missing pricing entry as a human-merge item but no open task tracks it. .github/ is a humanMergePaths path: the PR needs a human merge.",
+  "status": "open",
+  "milestone": "M3",
+  "area": ".github/dependabot.yml",
+  "depends_on": [
+    "gap-032-dockerfile-go-version-followups"
+  ],
+  "checklist": [
+    {
+      "step": ".github/dependabot.yml: add package-ecosystem docker entries for /services/credit-check, /services/pricing and /services/service-catalog with the same weekly schedule and the same golang ignore block (ignore version-update:semver-minor and version-update:semver-major, with the explanatory comment) as the existing Go service entries, e.g. lines 69-82",
+      "done": false
+    },
+    {
+      "step": ".github/dependabot.yml: add package-ecosystem gomod entries for /services/credit-check, /services/pricing and /services/service-catalog matching the existing per-module gomod entries (lines 9-50)",
+      "done": false
+    },
+    {
+      "step": "Check that every directory holding a Dockerfile with ARG GO_VERSION (scripts/check-dockerfile-go-version.sh lists them) and every module in go.work has a Dependabot entry; record any deliberate exclusion as a decision",
+      "done": false
+    }
+  ]
+}
