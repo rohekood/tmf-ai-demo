@@ -9,7 +9,8 @@
  *   - an `rgb()` / `rgba()` / `hsl()` / `hsla()` / `hwb()` / `lab()` / `lch()` / `oklab()` / `oklch()` / `color()` call, on
  *     one line or several (alpha tints included: name them `--<base>-a<NN>`, see the README);
  *   - a named colour (`white`, `red`, ...) in a colour-bearing declaration (`color`, `background`, `border*`, `outline*`,
- *     `fill`, `stroke`, `box-shadow`, `text-shadow`, `caret-color`, ...) of a .css file. .ts/.tsx are not checked for
+ *     `fill`, `stroke`, `box-shadow`, `text-shadow`, `caret-color`, ...) or in a custom-property value (`--x: red`) of a
+ *     .css file. .ts/.tsx are not checked for
  *     names: there is no declaration to anchor on, and ordinary words would be false positives.
  * `transparent`, `currentColor`, `inherit`, `initial`, `unset` and `none` are keywords, not colours, and pass.
  * Add a token to index.css (named by role) instead.
@@ -56,7 +57,7 @@ const NAMED_WORD = new RegExp(`(?<![\\w#.$@-])(?:${NAMED.join('|')})(?![\\w(-])`
 
 // A declaration whose property can carry a colour. Named colours are only looked for in these values, so a word such as
 // `white` in `white-space: nowrap`, a selector or a font name is never a hit.
-const COLOUR_DECL = /(?<![\w-])((?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|column-rule(?:-color)?|text-decoration(?:-color)?|text-emphasis(?:-color)?|scrollbar-color|stop-color|flood-color|lighting-color)\s*:)([^;{}]*)/gi;
+const COLOUR_DECL = /(?<![\w-])((?:--[\w-]+|color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|column-rule(?:-color)?|text-decoration(?:-color)?|text-emphasis(?:-color)?|scrollbar-color|stop-color|flood-color|lighting-color)\s*:)([^;{}]*)/gi;
 
 /** Offset-to-line lookup for `text`: the 1-based line holding offset `i`. */
 function lineAt(text, i) {

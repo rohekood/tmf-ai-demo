@@ -89,6 +89,9 @@ describe('findColours: named colours (css only)', () => {
     it('ignores names outside colour declarations, in url(), strings, tokens, selectors and comments', () => {
         expect(named('.white{white-space:nowrap;font-family:"red";content:"white";background:url(red.png) no-repeat;color:var(--white-a05);width:calc(1px*2)}\n.red-text{border-style:solid} /* color: red */')).toEqual([]);
     });
+    it('flags a named colour in a custom-property value, but not a token reference or a non-colour word', () => {
+        expect(named('a{--x: red;--Brand-bg:White;--y:linear-gradient(blue,var(--z));--ok:var(--red);--w:1px;--font:"red";--c:transparent}')).toEqual(['red', 'White', 'blue']);
+    });
     it('does not check names unless asked (ts and tsx)', () => {
         expect(found('a{color:white;background:red}')).toEqual([]);
     });
