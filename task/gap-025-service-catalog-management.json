@@ -1,7 +1,7 @@
 {
   "title": "Service Catalog Management (TMF633): CFS/RFS specifications",
   "description": "New. docs/ANALYSIS.md s.2.4 (TMF633) and docs/ANALYSIS_BROADBAND.md s.3.2 (CFS_HSI, RFS_GPON). First slice: read/write TMF633 ServiceSpecification with CFS/RFS relationships, seeded with the broadband specs, so order decomposition can map offerings to services. Resource catalog (TMF634) is part of gap-025-resource-allocation. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/service-catalog",
   "skill": "harness:spec-review",
@@ -11,28 +11,78 @@
   "checklist": [
     {
       "step": "TMF633 ServiceSpecification CRUD with CFS to RFS relationships persisted in PostgreSQL",
-      "done": false
+      "done": true
     },
     {
       "step": "Seed CFS_HSI and RFS_GPON from docs/ANALYSIS_BROADBAND.md s.3.2",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The service is a REST API on its own HTTP port (TMF633 v4 paths under /tmf-api/serviceCatalogManagement/v4), not a RabbitMQ command/RPC consumer behind the BFF like product-catalog-management.",
+      "rationale": "Owner answer D to Q1 makes the order-to-cash services real TMF Open API services (Order Management is named as a REST API), and the task asks for an HTTP smoke with curl. Rejected: copying the catalog's RabbitMQ RPC surface (nothing could curl it, and the BFF would have to grow a TMF633 proxy nobody needs yet). Inter-service traffic stays asynchronous (GENERAL_STANDARDS s.3): the REST API is the northbound edge, events are split out (next decision)."
+    },
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No outbox events in this slice; split into gap-025-service-catalog-events.",
+      "rationale": "POSTGRES_STANDARDS s.3 says every state change carries an outbox event, which this slice deliberately does not meet (recorded in services/service-catalog/docs/ARCHITECTURE.md s.6). The task allowed events as optional; the relay, the exchange, the topology, the broker wiring in compose/chart and 100% tests for the claim/retry/dead paths would roughly double the PR, and the first consumer (order decomposition) can read over REST. Rejected: writing outbox rows without a relay (an unbounded table nobody drains) and half a relay. Consequence: no RabbitMQ at all in the service, so no definitions.json change and no recordedSeams line in pkg/rabbitmq/topologytest/seams_test.go (the guard only lists main.go files that construct consumers): pkg is untouched, PR #597 on pkg/rabbitmq is not touched."
+    },
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF and demo UI do not expose the service catalog in this slice.",
+      "rationale": "No page or checkout step needs CFS/RFS specifications: its consumer is the backend order decomposition. A UI would be an admin page over a few seeded rows and services/demo-ui is under other tasks. Exposing it is for the task that needs an operator view. Rejected: a BFF proxy route (an unauthenticated-by-design service behind a JWT-checking BFF would need an authorisation decision nobody has asked for)."
+    },
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Specification type is the TMF @type (CustomerFacingServiceSpecification or ResourceFacingServiceSpecification), required on create and immutable; ids are server-assigned UUIDs (a client id is ignored) except the seeds CFS_HSI and RFS_GPON, which the migration inserts with their fixed ids.",
+      "rationale": "TMF633 has no CFS/RFS flag on the base resource; its subclasses are the type. Immutable because relationship rules depend on it. Server-assigned because TMF treats id as read-only. Rejected: a custom 'role' field (not TMF), defaulting a missing @type to CFS (silently wrong for an RFS)."
+    },
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Relationship rules: target must exist, no self or repeated (id, type), an RFS cannot relate to a CFS, dependency relationships cannot form a cycle, a referenced specification cannot be deleted (409, enforced by a foreign key too); exclusivity/substitution/migration may be mutual.",
+      "rationale": "A CFS depends on the RFSs that realise it, never the reverse, and a dependency cycle would make decomposition loop. Checked in the same transaction as the write. Known limit recorded in the docs: two concurrent patches that each add half a cycle can both pass; the foreign key keeps the graph well-formed. Rejected: a graph lock (overkill for a handful of rows) and rejecting all cycles (exclusivity is symmetric)."
+    },
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Storage: scalar columns plus jsonb for characteristics, a relationships table with source/target foreign keys, (name, version) unique, SQL migrations embedded in the binary (iofs) and applied by repository.Migrate; the broadband seed is a migration with ON CONFLICT DO NOTHING; the audit trigger is added after the seed.",
+      "rationale": "A characteristic has no identity and is never queried alone, so a table would add a join per read; relationships are rows so the database enforces that the target exists and blocks deleting it. Embedding means the distroless image needs no extra files and tests apply what production applies (other services copy a migrations dir and run it relative to the working directory). Rejected: seeding from Go code at startup (a second path to test and to drift) and auditing the seed as the database login."
+    },
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "hrefs are relative; no fields projection, PUT or /hub in this slice; GORM's own logger is off.",
+      "rationale": "The service does not know the public host a BFF or gateway serves it under; a relative href resolves against the client's host. The compose smoke showed GORM printing the expected 409/404 outcomes as unstructured 'ERROR' lines, so its logger is discarded and the HTTP adapter logs unexpected failures once as JSON. Rejected: configuring an external base URL for a service nothing calls yet."
+    },
+    {
+      "timestamp": "2026-12-24T04:34:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Wiring done in this PR rather than split: go.work, Dockerfile, docker-compose.yml (host port 8083, SERVICE_CATALOG_PORT), scripts/db-init.sql, chart (Service, disabled by default in the umbrella, version 0.9.0), service docs, ANALYSIS.md, ANALYSIS_BROADBAND.md and KUBERNETES.md. Split out: raise-gitops-service-catalog-deployment-items and gap-025-service-catalog-events.",
+      "rationale": "The wiring is mechanical from the pricing and credit-check templates and keeps the task's 'wired per the template' item true. scripts/db-init.sql, docker-compose.yml, go.work and releases/charts/tmf-platform are shared areas: each edit is one added block or line. The tmf-gitops repository is not edited."
+    }
+  ],
+  "stage": "implementing"
 }
