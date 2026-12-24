@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Mixed-clock finding resolved: delete carries deletedAt (catalog time.Now().UTC() inside the same tx as repo.Delete and the outbox write, same clock source/UTC/precision as offering lastUpdate set by time.Now().UTC() on create and update; a create sets lastUpdate fresh so a re-create is later than deletedAt). Pricing orders tombstone by deletedAt, receipt fallback only for old events and documented. Old {id} event parses, cart ignores deletes. Replica fake mirrors strictly-newer; the real-Postgres repository tests (TestPrices_RemoveDeactivatesAndANewerPriceReactivates) already cover delete then newer price and an older/redelivered delete being ignored. Verified: gofmt clean; golangci-lint 0 issues on 10 modules; coverage gate 100% (one run); check-modules-standalone rc 0; TestE2ESuite pass; board validator rc 0; gh pr checks green incl. CodeQL; 0 open code-scanning alerts for refs/pull/609/merge. Revert spot-check: using receipt time on delete fails 4 handler tests. Not smoke-tested: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T02:36:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 592e7ff9 (not behind main): gofmt clean; golangci-lint 0 issues on all 10 modules; coverage-gate 100% (one run); check-modules-standalone rc 0; TestE2ESuite pass; pricing adapter handler/repository tests pass; board validator rc 0; gh pr checks all pass incl. CodeQL; 0 open code-scanning alerts; mergeStateStatus CLEAN. Skimmed full diff: conditional strictly-newer upserts, tombstone via active=false, deletedAt from catalog clock with documented receipt fallback, qualification two-step cents rounding matching pricing. No behaviour changes."
   }
 }
