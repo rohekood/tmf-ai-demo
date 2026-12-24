@@ -39,3 +39,4 @@ The Gateway for the Frontend. ALREADY EXISTS.
     - Endpoint `WS /ws/events`.
     - Map `ConnectionID` -> `CorrelationID` / `UserID`.
     - Consumer that listens to `evt.*` (wildcard) and routes to correct WS Connection based on correlation ID.
+    - _Note (2026-12-24): historical plan. Routing is now by user id only (the validated token `sub`); the correlation ID is deliberately not a routing id, because clients control it. See [docs/ARCHITECTURE.md](../ARCHITECTURE.md) (WebSocket authentication)._
