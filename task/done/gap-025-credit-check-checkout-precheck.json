@@ -108,5 +108,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified at 0caed87a: off path unchanged (only a harmless customerId read), defaults false in code, bff chart (helm template shows \"false\"), umbrella; tmf-gitops sets no bff env; empty env skips validation so unset live BFF cannot crash; unparsable value fails startup. Gates: gofmt, golangci-lint 12 modules 0 issues, coverage gate 100%, standalone modules, helm lint + check-helm-charts, TestE2ESuite, validator exit 0, CI/CodeQL green, no open alerts, mergeState CLEAN. Mutation (precheck always on) fails 2 tests. No new non-blocking findings; earlier ones tracked in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T07:14:42Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (a62915d5, pricing-only, no overlap). Skimmed full diff. helm template bff renders CREDIT_PRECHECK_ENABLED=false; flag off skips all credit RPC and customerId requirement so Checkout equals main; tmf-gitops sets nothing for it. Re-ran bff credit/checkout/config tests, gofmt, golangci-lint on 12 modules (0 issues), coverage-gate.sh go at 100%, check-modules-standalone, TestE2ESuite PASS, helm lint + check-helm-charts, validate_tasks.py exit 0."
   }
 }
