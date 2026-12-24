@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/453).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -42,17 +42,10 @@
     "pushed_at": "2026-12-23T21:11:26Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T22:30:30Z",
+    "reviewed_at": "2026-12-24T07:47:33Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/597",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "TestPublisher_DefaultWaiterDoesNotSerialisePublishes: assert.Less(elapsed, 15s) sits on the ~15s point where the stalled connection dies (heartbeats dropped by the proxy) and A's confirm resolves as a nack. The send()-waits-for-previous-confirm mutation returned B at 15.0006s in 5 of 6 runs (test failed by under a millisecond) and passed once; global-mutex mutation failed by 63us (15.000063s). Lower the bound well below 15s (e.g. 8s; correct impl returns at ~2s) or keep heartbeats flowing so A is not released early, and correct the comment/decision that say mutations push B to A's 30s bound.",
-        "file": "pkg/rabbitmq/publisher_pipeline_integration_test.go",
-        "line": 459
-      }
-    ],
-    "notes": "Correct impl: -count=10 -race passes. p.mu-held mutation fails at 25s. gofmt clean, PR checks and CodeQL green, 0 code-scanning alerts, CLEAN. Coverage gate, lint, standalone, e2e not re-run because of the blocker."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Round 2 blocker fixed (bound now 6s vs ~2s correct and >=15s serialised). Verified: gofmt, golangci-lint 9 modules (the 9 in this branch's go.work) 0 issues, coverage gate 100% rc=0, check-modules-standalone rc=0, TestE2ESuite pass, -count=3 -race of the test pass (B ~2.001s), p.mu-across-waitConfirm mutation fails (B 25.0s), validator exit 0, PR checks and CodeQL green, 0 code-scanning alerts. mergeStateStatus CLEAN though 21 commits behind main, so no merge was made."
+  }
 }
