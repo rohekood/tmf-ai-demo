@@ -197,6 +197,8 @@ func TestParseCurrencyLimits(t *testing.T) {
 		"unknown field":        `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215,"x":1}}`,
 		"bad code":             `{"POUND":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
 		"missing limit":        `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430}}`,
+		"zero large limit":     `{"GBP":{"arrearsLargeFrom":0,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
+		"zero high limit":      `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":0}}`,
 		"negative limit":       `{"GBP":{"arrearsLargeFrom":-1,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
 		"large over hard":      `{"GBP":{"arrearsLargeFrom":430,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,
 		"duplicate after case": `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215},"gbp":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}`,

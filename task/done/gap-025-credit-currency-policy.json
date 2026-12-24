@@ -1,7 +1,7 @@
 {
   "title": "Currency policy of the credit check (non-EUR carts)",
   "description": "Credit Check's thresholds are in EUR and the BFF pre-check refuses a cart in any other currency (creditCurrency in credit_precheck.go) instead of scoring it on a wrong scale. Split from gap-025-credit-check-checkout-precheck-followups: converting versus per-currency thresholds is a business-policy choice.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/credit-check, services/demo-ui/bff",
   "depends_on": [
@@ -69,11 +69,17 @@
       "rationale": "Owner rule 2026-12-24: never edit another task's checklist, create a follow-up instead."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-currency-policy",
     "pr_number": 691,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/691",
     "pushed_at": "2026-12-24T23:12:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T23:13:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/691",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, coverage (100% credit-check and BFF), gofmt/vet/lint/build, helm lint+template, check-modules-standalone pass. Boundary mutants (>= vs > on large/hard arrears, > vs >= on high commitment, large>=hard) all fail a test; two zero-limit validation mutants survived, so the reviewer added two test cases (zero large limit, zero high limit) to credit_test.go. Only the BFF calls Credit Check on main and it now sends the cart currency; blank still maps to EUR. No compose smoke: no UI change, the broker round trip is covered by the testcontainers end-to-end test in credit-check main_test.go. Non-blocking findings in gap-025-credit-currency-policy-followups."
   }
 }
