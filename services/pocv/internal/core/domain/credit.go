@@ -36,3 +36,18 @@ const (
 	QuoteRejectedCartMismatch       = "CART_SAGA_MISMATCH"
 	QuoteRejectedCartAlreadyOrdered = "CART_ALREADY_ORDERED"
 )
+
+// Outcomes of a quote handover (see QuoteHandover).
+const (
+	QuoteHandoverStarted   = "started"         // a new saga was started for the quote
+	QuoteHandoverFolded    = "folded"          // the quote became an alias of the cart's running saga
+	QuoteHandoverRejected  = "rejected"        // no order: a FAILED saga records Reason
+	QuoteHandoverDuplicate = "already_handled" // a redelivery: the quote's saga already exists
+)
+
+// QuoteHandover is what StartSagaFromQuote did with an accepted quote.
+type QuoteHandover struct {
+	Outcome string
+	// Reason is the QuoteRejected* code, set only for QuoteHandoverRejected.
+	Reason string
+}

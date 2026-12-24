@@ -113,6 +113,12 @@
       "recorded_by": "task-worker",
       "decision": "The handover keeps today's zero-facts credit check (tenure, defaults and arrears sent as zero) until gap-025-credit-history-source lands; the handover passes only the customerId, and Credit Check will look the history up itself. pocv ARCHITECTURE s.2.2 says so and names that task.",
       "rationale": "Owner answer (2026-12-24, recorded on the question): Credit Check owns the credit history. Rejected: option A (customer-management adds facts to its service-to-service reply) and option B (user token/identity on the quote event) as interim plumbing that the owner's decision makes redundant."
+    },
+    {
+      "timestamp": "2026-12-24T22:54:01Z",
+      "recorded_by": "task-worker",
+      "decision": "StartSagaFromQuote returns a domain.QuoteHandover (started / folded / rejected with reason / already_handled) and the handler logs the real outcome: INFO for started, folded and already handled, WARN with the reason for a refusal.",
+      "rationale": "Rejected a neutral 'quote handover processed' message: the outcome is cheap to return and the old 'saga started' line was wrong for refusals, folds and redeliveries. Rejected exposing it through a side channel: a return value keeps the port explicit."
     }
   ],
   "git": {
@@ -144,5 +150,5 @@
     ],
     "notes": "Full review of the whole diff vs origin/main after merging main. Checks: gofmt, go vet, go build over all 19 modules, golangci-lint over all modules, helm lint, check-modules-standalone pass; shellcheck is not installed in the devcontainer (PR touches no shell). Tests and coverage: pkg and services/pocv all packages pass at 100.0% statements (integration tests incl. the 16-worker PK race). Handover reviewed: idempotent on quoteId (lookup by id or alias before anything, PK race loser retried), running saga folded only on matching cart version/gross/currency, COMPLETED cart refused, fails closed without a credit answer; refusals are visible FAILED sagas with reasons. Zero-facts credit check is explicit: sent as zero in the request, documented in pocv ARCHITECTURE s.2.2 and recorded as a decision; follow-up item tracks verifying real history when gap-025-credit-history-source lands. customerId comes from the quote's event; the quote API has no authentication and no gateway route (documented in the quote docs and pocv s.2.2, tracked by gap-025-quote-api-authentication), so the handover trusts the quote service as an internal producer; the quote screens task now depends on that auth task. Topology: definitions.json plus TestDefinitionsBindQuoteAcceptedToPOCV and the pocv topology test pass; gitops items are tracked in raise-gitops-quote-accepted-handover-items. Board: the PR only modifies its own task file and adds four new task files; no other existing task file is edited vs origin/main. Smoke (compose project qhrev1224, torn down): EUR quote created and accepted became a completed order via POCV with the quote's customer; a GBP quote was refused CREDIT_CURRENCY_UNSUPPORTED with no order; no panics. No UI surface in this PR. PR decision override (2026-12-24): the misleading log is a defect this PR introduces and the fix is a one-line change plus a test assertion, so it is folded into this PR instead of a follow-up."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -83,27 +83,30 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 // A refusal is recorded as a saga with id = quote id, status FAILED, step INIT and the reason in
 // its history, plus an evt.order.saga.status.changed event, so it is visible (query.pocv.saga.get)
 // and a redelivery is a no-op. No inventory is reserved and no payment is made.
-func (u *sagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) error {
+func (u *sagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) (domain.QuoteHandover, error) {
 	if dup, err := u.GetSaga(ctx, q.QuoteID); err != nil || dup != nil {
-		return err
+		if err != nil {
+			return domain.QuoteHandover{}, err
+		}
+		return domain.QuoteHandover{Outcome: domain.QuoteHandoverDuplicate}, nil
 	}
 	active, err := u.repo.GetActiveByCartID(ctx, q.CartID)
 	if err != nil {
-		return err
+		return domain.QuoteHandover{}, err
 	}
 	if active != nil {
 		return u.foldQuoteIntoActive(ctx, q, active)
 	}
 	done, err := u.repo.GetCompletedByCartID(ctx, q.CartID)
 	if err != nil {
-		return err
+		return domain.QuoteHandover{}, err
 	}
 	if done != nil {
 		return u.rejectQuote(ctx, q, domain.QuoteRejectedCartAlreadyOrdered, map[string]any{"completedSagaId": done.ID})
 	}
 	if reason, detail, err := u.creditGate(ctx, q); err != nil || reason != "" {
 		if err != nil {
-			return err
+			return domain.QuoteHandover{}, err
 		}
 		return u.rejectQuote(ctx, q, reason, detail)
 	}
@@ -115,18 +118,21 @@ func (u *sagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQ
 				return u.foldQuoteIntoActive(ctx, q, active)
 			}
 		}
-		return err
+		return domain.QuoteHandover{}, err
 	}
-	return nil
+	return domain.QuoteHandover{Outcome: domain.QuoteHandoverStarted}, nil
 }
 
 // foldQuoteIntoActive records the quote as an alias of the cart's running saga when that saga is
 // the quote's order; otherwise the quote is rejected.
-func (u *sagaUseCase) foldQuoteIntoActive(ctx context.Context, q domain.AcceptedQuote, active *domain.SagaInstance) error {
+func (u *sagaUseCase) foldQuoteIntoActive(ctx context.Context, q domain.AcceptedQuote, active *domain.SagaInstance) (domain.QuoteHandover, error) {
 	if !sagaMatchesQuote(active, q) {
 		return u.rejectQuote(ctx, q, domain.QuoteRejectedCartMismatch, map[string]any{"activeSagaId": active.ID})
 	}
-	return u.aliasToExisting(ctx, active, q.QuoteID)
+	if err := u.aliasToExisting(ctx, active, q.QuoteID); err != nil {
+		return domain.QuoteHandover{}, err
+	}
+	return domain.QuoteHandover{Outcome: domain.QuoteHandoverFolded}, nil
 }
 
 // sagaMatchesQuote reports whether the saga's cart snapshot is the quote's: same cart version,
@@ -186,7 +192,7 @@ func (u *sagaUseCase) creditGate(ctx context.Context, q domain.AcceptedQuote) (s
 
 // rejectQuote ends the handover of q without an order: a FAILED saga under the quote id whose
 // history records why, and a status event carrying the reason. Nothing is reserved or charged.
-func (u *sagaUseCase) rejectQuote(ctx context.Context, q domain.AcceptedQuote, reason string, detail map[string]any) error {
+func (u *sagaUseCase) rejectQuote(ctx context.Context, q domain.AcceptedQuote, reason string, detail map[string]any) (domain.QuoteHandover, error) {
 	slog.WarnContext(ctx, "Quote handover rejected; no order started", "quoteId", q.QuoteID, "cartId", q.CartID, "reason", reason, "detail", detail)
 	now := time.Now().UTC()
 	history, _ := json.Marshal([]map[string]any{{"at": now, "event": "quote-handover-rejected", "reason": reason, "detail": detail}})
@@ -197,7 +203,10 @@ func (u *sagaUseCase) rejectQuote(ctx context.Context, q domain.AcceptedQuote, r
 		Payload: payload, History: history, CreatedAt: now, UpdatedAt: now,
 	}
 	evt := statusEvent(ctx, saga, withReason(reason, detail))
-	return u.createSaga(ctx, saga, []domain.OutboxEvent{evt})
+	if err := u.createSaga(ctx, saga, []domain.OutboxEvent{evt}); err != nil {
+		return domain.QuoteHandover{}, err
+	}
+	return domain.QuoteHandover{Outcome: domain.QuoteHandoverRejected, Reason: reason}, nil
 }
 
 func (u *sagaUseCase) createSaga(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {

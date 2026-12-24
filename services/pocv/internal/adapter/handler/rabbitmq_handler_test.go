@@ -20,13 +20,16 @@ type mockSagaUseCase struct {
 	handleOrderCreated      func(ctx context.Context, sagaID, orderID string) error
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
 	startSagaFromQuote      func(ctx context.Context, q domain.AcceptedQuote) error
+	quoteHandover           domain.QuoteHandover // reported when startSagaFromQuote succeeds
 }
 
-func (m *mockSagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) error {
+func (m *mockSagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) (domain.QuoteHandover, error) {
 	if m.startSagaFromQuote != nil {
-		return m.startSagaFromQuote(ctx, q)
+		if err := m.startSagaFromQuote(ctx, q); err != nil {
+			return domain.QuoteHandover{}, err
+		}
 	}
-	return nil
+	return m.quoteHandover, nil
 }
 
 func (m *mockSagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {

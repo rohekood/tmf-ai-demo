@@ -205,10 +205,20 @@ func (h *RabbitMQHandler) HandleQuoteAccepted(ctx context.Context, payload []byt
 		return rabbitmq.Permanent(errors.New("quote accepted event needs a cartId, a customerId (the credit check scores it), items and a non-negative gross total"))
 	}
 
-	if err := h.useCase.StartSagaFromQuote(ctx, q); err != nil {
+	res, err := h.useCase.StartSagaFromQuote(ctx, q)
+	if err != nil {
 		slog.Error("POCV: error starting saga from quote", "quote_id", q.QuoteID, "error", err)
 		return err // Retry
 	}
-	slog.Info("POCV: saga started from quote", "quote_id", q.QuoteID, "cart_id", q.CartID)
+	switch res.Outcome {
+	case domain.QuoteHandoverStarted:
+		slog.Info("POCV: saga started from quote", "quote_id", q.QuoteID, "cart_id", q.CartID)
+	case domain.QuoteHandoverFolded:
+		slog.Info("POCV: quote folded into the cart's running saga", "quote_id", q.QuoteID, "cart_id", q.CartID)
+	case domain.QuoteHandoverRejected:
+		slog.Warn("POCV: quote handover refused; no order started", "quote_id", q.QuoteID, "cart_id", q.CartID, "reason", res.Reason)
+	default:
+		slog.Info("POCV: quote handover already handled", "quote_id", q.QuoteID, "cart_id", q.CartID)
+	}
 	return nil
 }

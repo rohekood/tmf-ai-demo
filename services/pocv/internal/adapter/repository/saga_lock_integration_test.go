@@ -424,14 +424,14 @@ func TestStartSagaFromQuote_RedeliveredEventStartsOneSaga(t *testing.T) {
 	uc := quoteUseCase(t, db, domain.CreditApproved)
 	ctx := context.Background()
 	q := newQuote()
-	if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+	if _, err := uc.StartSagaFromQuote(ctx, q); err != nil {
 		t.Fatalf("first delivery: %v", err)
 	}
 	if err := db.Model(&SagaTable{}).Where("id = ?", q.QuoteID).Update("status", "COMPLETED").Error; err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+		if _, err := uc.StartSagaFromQuote(ctx, q); err != nil {
 			t.Fatalf("redelivery %d: %v", i, err)
 		}
 	}
@@ -493,7 +493,7 @@ func TestStartSagaFromQuote_ConcurrentDeliveriesRaceOnThePrimaryKey(t *testing.T
 				defer wg.Done()
 				ready.Done()
 				<-start
-				errs[w] = uc.StartSagaFromQuote(ctx, q)
+				_, errs[w] = uc.StartSagaFromQuote(ctx, q)
 			}()
 		}
 		ready.Wait()
@@ -504,7 +504,7 @@ func TestStartSagaFromQuote_ConcurrentDeliveriesRaceOnThePrimaryKey(t *testing.T
 			if err == nil {
 				continue
 			}
-			if retry := uc.StartSagaFromQuote(ctx, q); retry != nil {
+			if _, retry := uc.StartSagaFromQuote(ctx, q); retry != nil {
 				t.Fatalf("iteration %d worker %d: retry of the loser (first error %v) = %v, want a no-op", i, w, err, retry)
 			}
 		}
@@ -527,7 +527,7 @@ func TestStartSagaFromQuote_DeclinedCreditEndsFailedWithoutSideEffects(t *testin
 	q := newQuote()
 	uc := quoteUseCase(t, db, domain.CreditDeclined)
 	for i := 0; i < 2; i++ {
-		if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+		if _, err := uc.StartSagaFromQuote(ctx, q); err != nil {
 			t.Fatalf("delivery %d: %v", i, err)
 		}
 	}
@@ -546,7 +546,7 @@ func TestStartSagaFromQuote_DeclinedCreditEndsFailedWithoutSideEffects(t *testin
 	// The cart is not held by the refusal: an approved quote for it can still start.
 	q2 := q
 	q2.QuoteID = uuid.New().String()
-	if err := quoteUseCase(t, db, domain.CreditApproved).StartSagaFromQuote(ctx, q2); err != nil {
+	if _, err := quoteUseCase(t, db, domain.CreditApproved).StartSagaFromQuote(ctx, q2); err != nil {
 		t.Fatal(err)
 	}
 	if countReserves(db, q2.QuoteID) != 1 {
@@ -567,13 +567,13 @@ func TestStartSagaFromQuote_CartConflicts(t *testing.T) {
 
 	t.Run("cart already checked out", func(t *testing.T) {
 		first := newQuote()
-		if err := uc.StartSagaFromQuote(ctx, first); err != nil {
+		if _, err := uc.StartSagaFromQuote(ctx, first); err != nil {
 			t.Fatal(err)
 		}
 		db.Model(&SagaTable{}).Where("id = ?", first.QuoteID).Update("status", "COMPLETED")
 		second := first
 		second.QuoteID = uuid.New().String()
-		if err := uc.StartSagaFromQuote(ctx, second); err != nil {
+		if _, err := uc.StartSagaFromQuote(ctx, second); err != nil {
 			t.Fatal(err)
 		}
 		var saga SagaTable
@@ -587,7 +587,7 @@ func TestStartSagaFromQuote_CartConflicts(t *testing.T) {
 
 	t.Run("running saga: alias only on a match", func(t *testing.T) {
 		running := newQuote()
-		if err := uc.StartSagaFromQuote(ctx, running); err != nil {
+		if _, err := uc.StartSagaFromQuote(ctx, running); err != nil {
 			t.Fatal(err)
 		}
 		same := running
@@ -596,7 +596,7 @@ func TestStartSagaFromQuote_CartConflicts(t *testing.T) {
 		other.QuoteID = uuid.New().String()
 		other.CartVersion = 2
 		for _, q := range []domain.AcceptedQuote{same, other} {
-			if err := uc.StartSagaFromQuote(ctx, q); err != nil {
+			if _, err := uc.StartSagaFromQuote(ctx, q); err != nil {
 				t.Fatal(err)
 			}
 		}
