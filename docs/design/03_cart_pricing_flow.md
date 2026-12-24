@@ -107,6 +107,11 @@ beyond `pending_carts`: the latest version of a cart it could not price because 
 missing, priced when the row arrives and pruned when abandoned (`services/pricing/docs/ARCHITECTURE.md` 3a).
 1.  **Catalog Lookup**: query the local `price_lookup` replica, fed by `evt.catalog.offering.*`
     (order-safe by the offering's `lastUpdate`; a delete or a price-less update deactivates the row).
+    One unit price per offering: the first `recurring` price, else the first `one_time` price (several
+    recurring prices are not summed or converted; the winner keeps its currency). A one-time fee next to a
+    recurring price (an install fee) is out of scope and not charged: `cmd.cart.price.update` carries one
+    `unitPrice` per item, and nothing downstream (cart, order, payment) models a second charge. Adding
+    one needs a product decision first (see `services/pricing/docs/ARCHITECTURE.md` section 2).
     Customer-tier discounts are applied here (moved out of qualification, which now returns the
     catalog base price only).
     Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99;
