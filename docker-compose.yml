@@ -360,8 +360,9 @@ services:
     #   GET/POST http://localhost:${SERVICE_CATALOG_PORT:-8083}/tmf-api/serviceCatalogManagement/v4/serviceSpecification
     # Seeds CFS_HSI and RFS_GPON. Publishes evt.service.specification.created|updated|deleted to
     # ex.domain.service through its transactional outbox (no queue is bound yet: nothing consumes
-    # them). The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume (docker compose down -v,
-    # or CREATE DATABASE tmf_service_catalog_db by hand on an existing one).
+    # them). The database comes from scripts/db-init.sql, which only runs on a fresh postgres
+    # volume (docker compose down -v, or CREATE DATABASE tmf_service_catalog_db by hand on an
+    # existing one).
     build:
       context: .
       dockerfile: services/service-catalog/Dockerfile

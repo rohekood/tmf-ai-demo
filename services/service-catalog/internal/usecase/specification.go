@@ -44,8 +44,8 @@ func NewSpecificationUseCase(repo ports.SpecificationRepository, tm ports.Transa
 	return u
 }
 
-// Create stores a new specification and records evt.service.specification.created. The id is always assigned here (TMF treats it as read-only),
-// so a client-supplied one is ignored.
+// Create stores a new specification and records evt.service.specification.created. The id is
+// always assigned here (TMF treats it as read-only), so a client-supplied one is ignored.
 func (u *SpecificationUseCase) Create(ctx context.Context, spec domain.ServiceSpecification) (*domain.ServiceSpecification, error) {
 	spec.ApplyDefaults()
 	spec.ID = u.newID()
