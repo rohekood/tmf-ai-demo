@@ -1,18 +1,18 @@
 {
   "title": "Tidy go.mod/go.sum of services/quote and services/product-inventory",
   "description": "scripts/check-modules-standalone.sh reports 'go.mod/go.sum not tidy' for services/quote and services/product-inventory on origin/main (confirmed by running GOWORK=off go mod tidy on a snapshot of origin/main: go.mod changes, the test-only requires such as testify and testcontainers are missing from the require blocks). Found while adding services/agreement, which was tidied from the start. Fix: run GOWORK=off go mod tidy in both modules and commit the result.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/quote, services/product-inventory",
   "depends_on": [],
   "checklist": [
     {
       "step": "GOWORK=off go mod tidy in services/quote and services/product-inventory; scripts/check-modules-standalone.sh passes for both",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; both modules still build and keep 100% coverage",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -22,6 +22,13 @@
       "recorded_by": "task-worker",
       "decision": "Raised as its own task instead of fixing it inside gap-025-agreement-management.",
       "rationale": "The two modules belong to other tasks' areas (quote, product-inventory are off limits for the agreement PR) and the fix is unrelated to the new service."
+    },
+    {
+      "timestamp": "2026-12-24T19:59:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Accepted go mod tidy output as is; no dependency version changed.",
+      "rationale": "Tidy only added missing requires (testify, testcontainers, postgres/rabbitmq modules, objx and indirects) and go.sum lines, all at versions already used by other workspace modules (testcontainers v0.45.0, testify v1.12.1). Nothing to bump or pin."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
