@@ -79,6 +79,14 @@ func TestHandleCartUpdated(t *testing.T) {
 		Items: []domain.CartItem{{ID: "i1", OfferingID: "o1", Quantity: 2}}}, uc.session)
 }
 
+func TestHandleCartUpdated_WithoutCustomerReachesTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000d1", "version": 1}`))
+	require.NoError(t, err)
+	assert.Equal(t, 1, uc.calls)
+	assert.Equal(t, domain.CartSession{CartID: "00000000-0000-4000-8000-0000000000d1", Version: 1}, uc.session)
+}
+
 func TestHandleCartUpdated_UseCaseErrorIsReturned(t *testing.T) {
 	uc := &fakeUC{err: errors.New("db down")}
 	err := newHandler(uc).HandleCartUpdated(context.Background(), []byte(`{"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "00000000-0000-4000-8000-0000000000b1"}`))
@@ -94,7 +102,6 @@ func TestHandlers_RejectPayloadsThatCanNeverBeProcessed(t *testing.T) {
 		"cart malformed":         {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{`},
 		"cart non-uuid id":       {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "c1", "customerId": "00000000-0000-4000-8000-0000000000b1"}`},
 		"cart non-uuid customer": {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "00000000-0000-4000-8000-0000000000d1", "customerId": "u1"}`},
-		"cart without customer":  {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{"id": "00000000-0000-4000-8000-0000000000d1"}`},
 		"cart without id":        {func(h *handler.PricingHandler, p []byte) error { return h.HandleCartUpdated(context.Background(), p) }, `{}`},
 		"catalog malformed":      {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{`},
 		"catalog without id":     {func(h *handler.PricingHandler, p []byte) error { return h.HandleCatalogEvent(context.Background(), p) }, `{"productOffering": {}}`},

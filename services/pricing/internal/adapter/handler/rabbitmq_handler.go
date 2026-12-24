@@ -49,8 +49,12 @@ func (h *PricingHandler) HandleCartUpdated(ctx context.Context, payload []byte) 
 	if err := domain.ValidateID("cart", event.ID); err != nil {
 		return rabbitmq.Permanent(err)
 	}
-	if err := domain.ValidateID("cart customer", event.CustomerID); err != nil {
-		return rabbitmq.Permanent(err)
+	// A cart without a customer is valid (the use case skips it); a customer id that is present
+	// but not a UUID can never be priced.
+	if event.CustomerID != "" {
+		if err := domain.ValidateID("cart customer", event.CustomerID); err != nil {
+			return rabbitmq.Permanent(err)
+		}
 	}
 	session := domain.CartSession{CartID: event.ID, CustomerID: event.CustomerID, Version: event.Version}
 	for _, item := range event.Items {
