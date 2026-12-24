@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only PR (services/pricing handler test). Pricing tests 100% coverage, vet/gofmt clean; no visible surface so no smoke. Item 1 by delegation accepted: gap-023-pricing-cart-inline-removal covers deleting sync_catalog.go, the catalog consumer, q.cart.catalog.sync and the product_prices table (which removes the cart selection rule); Pricing already owns the rule so 'mark interim' is moot. Item 2 pinning matches services/pricing/docs/ARCHITECTURE.md (recurring else one_time). The dropped one_time install fee was not tracked anywhere real; tracked now in gap-008-catalog-cart-offering-payload-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T13:43:09Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/pricing tests (all packages 100%, cmd/server with TESTCONTAINERS_HOST_OVERRIDE), vet, gofmt; ran the pinned test alone. Skimmed diff: one test-only addition plus task files. Confirmed gap-023-pricing-cart-inline-removal (open) checklist covers removing sync_catalog.go, catalog consumer, q.cart.catalog.sync and product_prices; follow-up task for the dropped one_time fee exists. No smoke needed (no visible surface)."
   }
 }
