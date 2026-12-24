@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,11 +25,60 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/porttest"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/service-catalog/internal/adapter/httpserver"
 )
 
 // adminURL is the test Postgres (database admin_db), set by TestMain.
 var adminURL string
+
+// brokerURL is the RABBITMQ_URL the tests pass; newPublisher is replaced by a recording fake, so
+// nothing dials it.
+const brokerURL = "amqp://guest:guest@broker.invalid:5672/"
+
+// sent is one event the fake publisher received.
+type sent struct {
+	Exchange, Key, Body string
+	User, Correlation   any
+}
+
+// fakePublisher records what the relay publishes; it stands in for the broker.
+type fakePublisher struct {
+	mu     sync.Mutex
+	events []sent
+	closed atomic.Bool
+}
+
+func (f *fakePublisher) Publish(ctx context.Context, exchange, key string, body any) error {
+	raw, _ := json.Marshal(body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, sent{Exchange: exchange, Key: key, Body: string(raw),
+		User: ctx.Value(rabbitmq.Key(rabbitmq.HeaderUserID)), Correlation: ctx.Value(rabbitmq.Key(rabbitmq.HeaderCorrelationID))})
+	return nil
+}
+func (f *fakePublisher) PublishToQueue(context.Context, string, string, any) error { return nil }
+func (f *fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) error { return nil }
+func (f *fakePublisher) Close() error                                              { f.closed.Store(true); return nil }
+
+func (f *fakePublisher) snapshot() []sent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sent(nil), f.events...)
+}
+
+// useFakePublisher swaps newPublisher for the duration of the test and returns the fake.
+func useFakePublisher(t *testing.T) *fakePublisher {
+	t.Helper()
+	fake := &fakePublisher{}
+	orig := newPublisher
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		assert.Equal(t, brokerURL, url)
+		return fake, nil
+	}
+	t.Cleanup(func() { newPublisher = orig })
+	return fake
+}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -94,8 +144,9 @@ func envOf(vars map[string]string) func(string) string {
 
 // startRun runs the service in the background on a fresh database and returns the address it
 // bound, a cancel func and the channel run's result arrives on.
-func startRun(t *testing.T) (addr string, stopRun func(), done chan error) {
+func startRun(t *testing.T) (addr string, stopRun func(), done chan error, fake *fakePublisher) {
 	t.Helper()
+	fake = useFakePublisher(t)
 	bound := porttest.NewBound()
 	orig := listen
 	listen = func(a string, h http.Handler) (*httpserver.Server, error) {
@@ -111,14 +162,22 @@ func startRun(t *testing.T) (addr string, stopRun func(), done chan error) {
 	t.Cleanup(cancel)
 	done = make(chan error, 1)
 	url := newDatabase(t)
-	go func() { done <- run(ctx, envOf(map[string]string{"DB_URL": url})) }()
-	return "127.0.0.1:" + bound.Wait(t, "http server"), cancel, done
+	go func() { done <- run(ctx, envOf(map[string]string{"DB_URL": url, "RABBITMQ_URL": brokerURL})) }()
+	return "127.0.0.1:" + bound.Wait(t, "http server"), cancel, done, fake
 }
 
 func call(t *testing.T, method, url, body string) (int, string) {
 	t.Helper()
+	return callAs(t, method, url, body, nil)
+}
+
+func callAs(t *testing.T, method, url, body string, headers map[string]string) (int, string) {
+	t.Helper()
 	req, err := http.NewRequest(method, url, strings.NewReader(body))
 	require.NoError(t, err)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
@@ -130,7 +189,7 @@ func call(t *testing.T, method, url, body string) (int, string) {
 const api = "/tmf-api/serviceCatalogManagement/v4/serviceSpecification"
 
 func TestRun_ServesTheAPIAndTheProbesOverTheMigratedDatabase(t *testing.T) {
-	addr, stop, done := startRun(t)
+	addr, stop, done, fake := startRun(t)
 	base := "http://" + addr
 
 	code, _ := call(t, http.MethodGet, base+"/healthz", "")
@@ -159,6 +218,44 @@ func TestRun_ServesTheAPIAndTheProbesOverTheMigratedDatabase(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not return after its context was cancelled")
 	}
+	assert.True(t, fake.closed.Load(), "the publisher is closed on shutdown")
+}
+
+// A change over REST reaches the broker: the relay publishes the outbox row to ex.domain.service
+// with the caller's user and correlation id.
+func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
+	addr, stop, done, fake := startRun(t)
+	defer func() {
+		stop()
+		assert.NoError(t, <-done)
+	}()
+	base := "http://" + addr
+	hdr := map[string]string{"X-User-ID": "alice", "X-Correlation-ID": "corr-42"}
+
+	code, body := callAs(t, http.MethodPost, base+api, `{"name":"Voice CFS","@type":"CustomerFacingServiceSpecification"}`, hdr)
+	require.Equal(t, http.StatusCreated, code, body)
+	var created struct{ ID string }
+	require.NoError(t, json.Unmarshal([]byte(body), &created))
+	code, body = callAs(t, http.MethodPatch, base+api+"/"+created.ID, `{"description":"d"}`,
+		map[string]string{"X-User-ID": "alice", "X-Correlation-ID": "corr-42", "Content-Type": "application/merge-patch+json"})
+	require.Equal(t, http.StatusOK, code, body)
+	code, body = callAs(t, http.MethodDelete, base+api+"/"+created.ID, "", hdr)
+	require.Equal(t, http.StatusNoContent, code, body)
+
+	require.Eventually(t, func() bool { return len(fake.snapshot()) == 3 }, 30*time.Second, 50*time.Millisecond)
+	got := fake.snapshot()
+	for i, key := range []string{"evt.service.specification.created", "evt.service.specification.updated", "evt.service.specification.deleted"} {
+		assert.Equal(t, "ex.domain.service", got[i].Exchange)
+		assert.Equal(t, key, got[i].Key)
+		assert.Equal(t, "alice", got[i].User)
+		assert.Equal(t, "corr-42", got[i].Correlation)
+		assert.Contains(t, got[i].Body, created.ID)
+	}
+}
+
+func TestNewPublisher_FailsWhenTheBrokerIsUnreachable(t *testing.T) {
+	_, err := newPublisher("amqp://guest:guest@127.0.0.1:1/")
+	assert.Error(t, err)
 }
 
 func TestRun_RejectsMissingOrInvalidConfigurationBeforeConnecting(t *testing.T) {
@@ -166,13 +263,17 @@ func TestRun_RejectsMissingOrInvalidConfigurationBeforeConnecting(t *testing.T) 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "DB_URL")
 
-	err = run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://unreachable.invalid/db", "HTTP_PORT": "0"}))
+	err = run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://unreachable.invalid/db"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "RABBITMQ_URL")
+
+	err = run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://unreachable.invalid/db", "RABBITMQ_URL": brokerURL, "HTTP_PORT": "0"}))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
 }
 
 func TestRun_FailsWhenTheDatabaseIsUnreachable(t *testing.T) {
-	err := run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable"}))
+	err := run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable", "RABBITMQ_URL": brokerURL}))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to connect to database")
 }
@@ -182,10 +283,22 @@ func TestRun_FailsWhenMigrationsFail(t *testing.T) {
 	migrate = func(string) error { return errors.New("migration refused") }
 	defer func() { migrate = orig }()
 
-	err := run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t)}))
+	err := run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL}))
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "migration refused")
+}
+
+func TestRun_FailsWhenThePublisherCannotBeCreated(t *testing.T) {
+	orig := newPublisher
+	newPublisher = func(string) (rabbitmq.Publisher, error) { return nil, errors.New("broker refused") }
+	defer func() { newPublisher = orig }()
+
+	err := run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to create publisher")
+	assert.Contains(t, err.Error(), "broker refused")
 }
 
 func TestRun_FailsWhenThePortIsTaken(t *testing.T) {
@@ -195,14 +308,17 @@ func TestRun_FailsWhenThePortIsTaken(t *testing.T) {
 	_, port, err := net.SplitHostPort(ln.Addr().String())
 	require.NoError(t, err)
 
-	err = run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t), "HTTP_PORT": port}))
+	useFakePublisher(t)
+	err = run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL, "HTTP_PORT": port}))
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to start http server")
 }
 
 func TestMain_StopsOnSIGINT(t *testing.T) {
+	useFakePublisher(t)
 	t.Setenv("DB_URL", newDatabase(t))
+	t.Setenv("RABBITMQ_URL", brokerURL)
 	// Interrupt once the server is listening: main has installed its signal handler by then, so
 	// the signal cancels its context instead of killing the test process.
 	orig := listen
@@ -222,6 +338,7 @@ func TestMain_StopsOnSIGINT(t *testing.T) {
 
 func TestMain_ExitsWithOneWhenRunFails(t *testing.T) {
 	t.Setenv("DB_URL", "")
+	t.Setenv("RABBITMQ_URL", brokerURL)
 	code := -1
 	orig := exit
 	exit = func(c int) { code = c }

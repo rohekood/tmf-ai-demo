@@ -5,15 +5,16 @@ Service Catalog Management (TMF633) defines the **services a product is delivere
 Customer Facing Service (CFS) the customer buys and the Resource Facing Services (RFS) that realise
 it. It is the Service Domain "Service Catalog" component of the order-to-cash scope
 (`docs/ANALYSIS.md` s.2.4 and s.2.6, `docs/ANALYSIS_BROADBAND.md` s.3.2; owner answer D to Q1 on
-`gap-025-order-to-cash-scope`). This is the **first slice**: the specifications can be created, read,
+`gap-025-order-to-cash-scope`). This is the **first two slices** (REST and the events): the specifications can be created, read,
 patched, listed and deleted over REST, and the broadband specifications are seeded. Nothing calls it
 yet: order decomposition (`gap-025-order-decomposition`) is the first consumer, and it maps a product
-offering to the CFS/RFS it needs.
+offering to the CFS/RFS it needs. Every change of a specification is also published as an event
+through the transactional outbox (section 6).
 
 It is the first service in the repository whose northbound interface is a **REST API** rather than
 RabbitMQ commands (owner answer D: the order-to-cash services expose TMF Open APIs). Inter-service
 traffic stays asynchronous (`docs/architecture/GENERAL_STANDARDS.md` s.3); the events that make the
-catalog consumable without calling it are a follow-up (`gap-025-service-catalog-events`, section 6).
+catalog consumable without calling it are described in section 6.
 
 ## 1. Model (`internal/core/domain`)
 A `ServiceSpecification` has an id, `name`, `description`, `version`, a type, a `lifecycleStatus`,
@@ -59,8 +60,8 @@ Base path `/tmf-api/serviceCatalogManagement/v4` (the TMF633 v4 path), resource 
 * `href` is **relative** (`/tmf-api/.../serviceSpecification/{id}`): the service does not know the
   public host it is reached under (a BFF or gateway may sit in front), and a relative href resolves
   against whatever host the client used.
-* Not supported in this slice: the TMF `fields` projection, `PUT`, the `/hub` event subscription
-  (see section 6) and the other TMF633 resources (`serviceCategory`, `serviceCandidate`,
+* Not supported: the TMF `fields` projection, `PUT`, the `/hub` event subscription (a deliberate
+  decision, see section 6) and the other TMF633 resources (`serviceCategory`, `serviceCandidate`,
   `serviceCatalog`, `importJob`, `exportJob`).
 * **No authentication in the service**: like every service behind the BFF it trusts its caller, so
   the chart keeps the Service `ClusterIP` and the network policy lists the allowed callers. The
@@ -81,6 +82,7 @@ PostgreSQL through GORM; the schema is owned by SQL migrations, embedded in the 
   restored. It runs before the audit triggers exist, so the seed is not in the audit log.
 * `000003_audit`: the `audit.logged_actions` table and trigger on both tables
   (`docs/architecture/POSTGRES_STANDARDS.md` s.5).
+* `000004_outbox_events`: the transactional outbox (section 6). It has no audit trigger, on purpose.
 
 The domain model carries no `gorm` tags; the repository maps it to DAOs. Writes run inside
 `TransactionManager.Run`, which sets the transaction-local `app.current_user` first (the `X-User-ID`
@@ -91,20 +93,23 @@ connection pool is bounded from the `DB_*` variables (`pkg/dbpool`).
 
 ## 4. Operations
 * Config (environment only): `DB_URL` (required), `HTTP_PORT` (default 8080; the API and the probes
-  share it), `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME`, `DB_CONN_MAX_IDLE_TIME`.
-  There is no broker connection.
-* Probes: `/healthz` (liveness, no dependency), `/readyz` and `/health` (database ping).
+  share it), `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME`, `DB_CONN_MAX_IDLE_TIME`, and `RABBITMQ_URL` (required, no default: the relay
+  publishes to it; the process exits at startup when the broker cannot be dialled, and restarts).
+* Probes: `/healthz` (liveness, no dependency), `/readyz` and `/health` (database ping). Readiness
+  deliberately ignores the broker: during a broker outage the API keeps serving and the events wait
+  in `outbox_events`, so taking the pods out of rotation would only turn a delay into an outage.
 * Logging: structured JSON (`log/slog`), one line per request (method, path, status, duration,
   correlation id, user), none for the probes.
-* Local: `docker compose up -d --build service-catalog postgres`; the API is on
+* Local: `docker compose up -d --build service-catalog postgres rabbitmq`; the API is on
   `http://localhost:${SERVICE_CATALOG_PORT:-8083}/tmf-api/serviceCatalogManagement/v4/serviceSpecification`.
   `scripts/db-init.sql` creates `tmf_service_catalog_db` on a fresh Postgres volume only.
 * Chart: `releases/charts/service-catalog` (a `Service` plus the deployment, HPA, PDB and network
   policy that are off by default), disabled by default in the `tmf-platform` umbrella. Cluster
-  deployment items (the database, the `SERVICE_CATALOG_DB_URL` secret key, the image) belong to
+  deployment items (the database, the `SERVICE_CATALOG_DB_URL` secret key, the image, and for the
+  events the `RABBITMQ_URL` secret the chart reads and the `ex.domain.service` exchange) belong to
   tmf-gitops (`raise-gitops-service-catalog-deployment-items`).
 
-## 5. Decisions of the first slice
+## 5. Decisions of the first slice (REST)
 * **REST over its own port, not a RabbitMQ RPC behind the BFF.** The owner's answer D makes the
   order-to-cash services real TMF Open API services; a REST API can be exercised with curl and is
   what an outside system would call.
@@ -127,13 +132,67 @@ connection pool is bounded from the `DB_*` variables (`pkg/dbpool`).
 * **PATCH media types.** `Content-Type` must be `application/merge-patch+json` or `application/json`
   (parameters such as `charset` are ignored); anything else, or none, is a 415 with the TMF error body.
 
-## 6. Not in this slice
-* **Events** (`evt.service.specification.created|updated|deleted` through the transactional outbox,
-  `docs/architecture/POSTGRES_STANDARDS.md` s.3, and the `/hub` subscription): the first consumer
-  (order decomposition) can read over REST, and publishing needs the relay, the exchange and queue
-  bindings and the tmf-gitops topology. Tracked as `gap-025-service-catalog-events`; until it lands
-  the standard's "every state change has an outbox event" is deliberately not met (the exception is
-  recorded in `docs/architecture/POSTGRES_STANDARDS.md` s.3).
+## 6. Events (transactional outbox)
+Every create, patch and delete of a ServiceSpecification publishes one event, so a service that
+caches the catalog (order decomposition, later) needs no call back. This is the outbox of
+`docs/architecture/POSTGRES_STANDARDS.md` s.3, built like product-catalog-management's:
+
+* **Writer** (`adapter/publisher.OutboxPublisher`, behind `ports.EventPublisher`): the use case calls
+  it inside `TransactionManager.Run`, after the repository write, and it inserts an `outbox_events` row
+  through `WriteTx`. The state change and the event therefore commit or roll back together (tests:
+  `adapter/publisher`, over a real PostgreSQL: one row per create, patch and delete, none for a
+  failed write, and a failure on either side rolls back the other). A delete that fails (not found, still
+  referenced) writes no event.
+* **Events** on the topic exchange `ex.domain.service`: `evt.service.specification.created` and
+  `.updated` carry `{"serviceSpecification": {...}}`, the specification in its TMF633 representation
+  (the REST body, without `href`s: the service does not know the host a consumer reaches it under),
+  and `.deleted` carries `{"id", "deletedAt"}` (the service's own time of the delete, so a consumer can
+  order it against the `lastUpdate` of earlier updates). Consumers must be idempotent (delivery is
+  at-least-once) and can order by `lastUpdate`.
+* **Headers**: the row stores the acting user and the correlation id only (`X-User-ID`,
+  `X-Correlation-ID`, from the request context the HTTP middleware fills); the relay re-attaches them
+  to the message. The caller's credentials are never stored (GAP-012).
+* **Relay** (`adapter/worker.OutboxWorker`, one per process, started by `run`): every second it claims up
+  to 10 due rows (`PENDING`, or `FAILED` whose `next_attempt_at` has passed) with `FOR UPDATE SKIP
+  LOCKED` in one transaction, so replicas take disjoint rows, publishes them oldest first and saves each
+  outcome in that transaction. A failed publish becomes `FAILED` with exponential backoff (5 s doubling
+  to 5 min); after 8 failures the row is `DEAD` (terminal, not polled) and the relay logs
+  `outbox has DEAD events` with `dead_count` every minute. A shutdown never counts as a failed
+  attempt, and a final save after a successful publish is detached from the cancelled context so it is
+  not published twice on restart. To replay a DEAD row, set its `status` back to `PENDING` and
+  `attempts` to 0.
+* **Topology**: the exchange is declared in `scripts/rabbitmq/definitions.json` (pinned by
+  `cmd/server/topology_test.go`). No queue is bound to it: nothing consumes the events yet, and the
+  relay publishes non-mandatory, so the broker drops them silently and the rows go `PUBLISHED`. The
+  consumer that needs them adds its queue and binding there, and in tmf-gitops, and a consumer that
+  starts after events were published does not see them (read over REST for the initial state).
+  The service itself consumes nothing, so it has no entry in the consumer seam guard
+  (`pkg/rabbitmq/topologytest`).
+
+### Decisions
+* **No TMF633 `/hub` subscription; delivery is left to the broker.** `/hub` is HTTP callback
+  registration: the service would store listeners and POST every event to each, which needs
+  persistent subscriptions, retries, back-off and dead listeners per subscriber, and an outbound HTTP
+  client: a second delivery mechanism next to the outbox relay. Inter-service traffic in this system is
+  asynchronous over RabbitMQ (`docs/architecture/GENERAL_STANDARDS.md` s.3) and a subscriber binds its
+  own queue to `ex.domain.service`, which gives it durable, retried delivery without the service
+  knowing it. Rejected: a `/hub` endpoint that only stores listeners (it would accept subscriptions
+  nothing delivers to). An outside system that must be called back over HTTP is a later task with its
+  own consumer (a small bridge from the broker to webhooks), not part of this service.
+* **`outbox_events` is not audited.** Same exception POSTGRES_STANDARDS.md s.5 allows ("except
+  `outbox_events` usually") and the other services take: the rows are transient (the relay rewrites
+  each at least once, so an audit row per status change would roughly double the audit volume with
+  noise) and the state change an event reports is already audited, with its acting user, on
+  `service_specifications` and its relationships. Rejected: auditing it for completeness, because the
+  audit log would then record the relay's bookkeeping instead of anything a person did.
+* **The event payload is its own struct in the publisher adapter**, not the REST DTO of the handler:
+  an adapter must not import another, and the event is a published contract that should not change
+  because the REST body does. The two are the same fields today.
+* **The publisher is created at startup and the process exits if the broker is down.** The outbox
+  makes a broker outage between requests harmless (rows wait), but the shared publisher can only be
+  constructed against a reachable broker, as in every service; a restart is the retry.
+
+## 7. Not in this slice
 * The Resource catalog (TMF634) is part of `gap-025-resource-allocation`; the `serviceCategory`,
   `serviceCandidate` and `serviceCatalog` resources are added when a consumer needs them.
 * Specification versioning workflow (cloning a version, retiring the previous one on launch) and

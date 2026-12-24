@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/service-catalog/internal/adapter/publisher"
 	"tmf/services/service-catalog/internal/adapter/repository"
 	"tmf/services/service-catalog/internal/core/domain"
 	"tmf/services/service-catalog/internal/core/ports"
@@ -50,7 +51,7 @@ func TestConcurrentPatches_EachAddingHalfACycleAdmitExactlyOne(t *testing.T) {
 	base := repository.NewSpecificationRepo(db)
 	mustCreate(t, db, base, spec("a", "A", domain.TypeCFS), spec("b", "B", domain.TypeCFS))
 	repo := &meetingRepo{SpecificationRepository: base, met: make(chan struct{}), window: 750 * time.Millisecond}
-	uc := usecase.NewSpecificationUseCase(repo, repository.NewTransactionManager(db))
+	uc := usecase.NewSpecificationUseCase(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
 
 	patch := func(id, target string) error {
 		rels := []domain.Relationship{dep(target)}
@@ -85,7 +86,7 @@ func TestConcurrentPatches_OfTheSameRowDoNotLoseAnUpdate(t *testing.T) {
 	base := repository.NewSpecificationRepo(db)
 	mustCreate(t, db, base, spec("a", "A", domain.TypeCFS), spec("r", "R", domain.TypeRFS))
 	repo := &meetingRepo{SpecificationRepository: base, met: make(chan struct{}), window: 750 * time.Millisecond}
-	uc := usecase.NewSpecificationUseCase(repo, repository.NewTransactionManager(db))
+	uc := usecase.NewSpecificationUseCase(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
 
 	desc, status := "new description", domain.StatusRetired
 	rels := []domain.Relationship{dep("r")}

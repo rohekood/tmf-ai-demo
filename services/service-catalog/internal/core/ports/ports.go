@@ -4,6 +4,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"tmf/services/service-catalog/internal/core/domain"
 )
@@ -39,6 +40,16 @@ type SpecificationRepository interface {
 // TransactionManager runs fn in one database transaction, attributed to the user in ctx.
 type TransactionManager interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// EventPublisher records the events of the specification changes. It is called inside the
+// transaction of the change and must write them there (the transactional outbox): an event is
+// never lost when the change commits, nor published when it rolls back.
+type EventPublisher interface {
+	PublishSpecificationCreated(ctx context.Context, spec domain.ServiceSpecification) error
+	PublishSpecificationUpdated(ctx context.Context, spec domain.ServiceSpecification) error
+	// PublishSpecificationDeleted carries the id and the service's own time of the delete.
+	PublishSpecificationDeleted(ctx context.Context, id string, deletedAt time.Time) error
 }
 
 // SpecificationService is the use case the HTTP adapter calls.

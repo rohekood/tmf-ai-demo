@@ -236,7 +236,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
 | pocv, pricing, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
 | credit-check | none (answers commands over the broker) | RabbitMQ 5672/5671 (no database) |
-| service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432 (no broker) |
+| service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432, RabbitMQ 5672/5671 (publishes only) |
 | qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
 | mock-* | none | RabbitMQ 5672/5671 |
 

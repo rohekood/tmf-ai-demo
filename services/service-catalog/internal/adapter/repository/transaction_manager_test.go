@@ -54,8 +54,13 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"service_specifications", "service_specification_relationships"}, tables)
+	// outbox_events is the one table that is not audited, on purpose (migration 000004,
+	// POSTGRES_STANDARDS.md s.5 "except outbox_events usually"): it is transient relay bookkeeping.
+	require.ElementsMatch(t, []string{"service_specifications", "service_specification_relationships", "outbox_events"}, tables)
 	for _, table := range tables {
+		if table == "outbox_events" {
+			continue
+		}
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
 			WHERE event_object_table = ? AND trigger_name = 'audit_trigger'`, table).Scan(&n).Error)

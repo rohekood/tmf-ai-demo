@@ -16,10 +16,11 @@ import (
 // SpecificationUseCase creates, reads, patches, lists and deletes ServiceSpecifications. Every
 // write runs in one transaction together with the checks that read other specifications.
 type SpecificationUseCase struct {
-	repo  ports.SpecificationRepository
-	tm    ports.TransactionManager
-	now   func() time.Time
-	newID func() string
+	repo   ports.SpecificationRepository
+	tm     ports.TransactionManager
+	events ports.EventPublisher
+	now    func() time.Time
+	newID  func() string
 }
 
 // Option adjusts a SpecificationUseCase; tests use them to fix the clock and the ids.
@@ -33,16 +34,17 @@ func WithIDGenerator(f func() string) Option { return func(u *SpecificationUseCa
 
 var _ ports.SpecificationService = (*SpecificationUseCase)(nil)
 
-// NewSpecificationUseCase returns the use case over repo, writing through tm.
-func NewSpecificationUseCase(repo ports.SpecificationRepository, tm ports.TransactionManager, opts ...Option) *SpecificationUseCase {
-	u := &SpecificationUseCase{repo: repo, tm: tm, now: time.Now, newID: uuid.NewString}
+// NewSpecificationUseCase returns the use case over repo, writing through tm. Every successful
+// write records its event through events in the same transaction.
+func NewSpecificationUseCase(repo ports.SpecificationRepository, tm ports.TransactionManager, events ports.EventPublisher, opts ...Option) *SpecificationUseCase {
+	u := &SpecificationUseCase{repo: repo, tm: tm, events: events, now: time.Now, newID: uuid.NewString}
 	for _, o := range opts {
 		o(u)
 	}
 	return u
 }
 
-// Create stores a new specification. The id is always assigned here (TMF treats it as read-only),
+// Create stores a new specification and records evt.service.specification.created. The id is always assigned here (TMF treats it as read-only),
 // so a client-supplied one is ignored.
 func (u *SpecificationUseCase) Create(ctx context.Context, spec domain.ServiceSpecification) (*domain.ServiceSpecification, error) {
 	spec.ApplyDefaults()
@@ -60,7 +62,10 @@ func (u *SpecificationUseCase) Create(ctx context.Context, spec domain.ServiceSp
 		if err := u.checkRelationships(ctx, &spec); err != nil {
 			return err
 		}
-		return u.repo.Create(ctx, &spec)
+		if err := u.repo.Create(ctx, &spec); err != nil {
+			return err
+		}
+		return u.events.PublishSpecificationCreated(ctx, spec)
 	})
 	if err != nil {
 		return nil, err
@@ -103,7 +108,10 @@ func (u *SpecificationUseCase) Patch(ctx context.Context, id string, patch domai
 		if err := u.checkRelationships(ctx, &updated); err != nil {
 			return err
 		}
-		return u.repo.Update(ctx, &updated)
+		if err := u.repo.Update(ctx, &updated); err != nil {
+			return err
+		}
+		return u.events.PublishSpecificationUpdated(ctx, updated)
 	})
 	if err != nil {
 		return nil, err
@@ -114,7 +122,12 @@ func (u *SpecificationUseCase) Patch(ctx context.Context, id string, patch domai
 // Delete removes a specification and its relationships; one that other specifications still
 // relate to is refused (domain.ErrInUse).
 func (u *SpecificationUseCase) Delete(ctx context.Context, id string) error {
-	return u.tm.Run(ctx, func(ctx context.Context) error { return u.repo.Delete(ctx, id) })
+	return u.tm.Run(ctx, func(ctx context.Context) error {
+		if err := u.repo.Delete(ctx, id); err != nil {
+			return err
+		}
+		return u.events.PublishSpecificationDeleted(ctx, id, u.now().UTC())
+	})
 }
 
 // checkRelationships requires every relationship target to exist, applies the type rule between
