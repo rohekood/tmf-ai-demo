@@ -1,0 +1,40 @@
+{
+  "title": "Raise the Pricing service deployment items on the tmf-gitops board",
+  "description": "services/pricing and releases/charts/pricing exist (gap-023-pricing-service) and the umbrella has pricing.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: a tmf_pricing_db database and role, a PRICING_DB_URL key in the tmf-secrets secret (and the pricing image) so the pricing chart can run",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queues q.pricing.cart.events, q.pricing.catalog.sync, q.pricing.customer.sync with their .dlx exchange and .dlq queue, bindings ex.domain.commerce evt.cart.session.updated, catalog_events evt.catalog.offering.#, tmf.events evt.customer.created and evt.customer.updated, as in scripts/rabbitmq/definitions.json",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: the binding of cmd.cart.price.update from ex.domain.commerce to q.cart.commands in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml, without which the cart never receives Pricing's answers",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set pricing.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, and the networkPolicy egress for the pricing pods if network policies are on",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:40:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-netpol-enablement-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    }
+  ]
+}
