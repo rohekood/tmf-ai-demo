@@ -58,6 +58,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
 	case "update":
 		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
+	case "delete":
+		err = db.Callback().Delete().Before("gorm:delete").Register("fail:delete:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -176,14 +178,19 @@ func TestQuote_StoresAndReadsBack(t *testing.T) {
 	assert.Nil(t, got.AcceptedAt)
 }
 
+// acceptedEvent builds the outbox event the use case passes to MarkAccepted.
+func acceptedEvent(q domain.Quote) domain.OutboxEvent {
+	return domain.AcceptedEvent(uuid.NewString(), q, t0)
+}
+
 func TestMarkAccepted_IsIdempotentAndKeepsTheFirstAcceptance(t *testing.T) {
 	repo := repository.NewRepository(setupDB(t))
 	ctx := context.Background()
 	q := newQuote("c", t0)
 	require.NoError(t, repo.CreateQuote(ctx, q))
 
-	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0.Add(time.Hour)))
-	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0.Add(2*time.Hour)))
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0.Add(time.Hour), acceptedEvent))
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0.Add(2*time.Hour), acceptedEvent))
 
 	got, err := repo.GetQuote(ctx, q.ID)
 	require.NoError(t, err)
@@ -191,7 +198,99 @@ func TestMarkAccepted_IsIdempotentAndKeepsTheFirstAcceptance(t *testing.T) {
 	require.NotNil(t, got.AcceptedAt)
 	assert.WithinDuration(t, t0.Add(time.Hour), *got.AcceptedAt, time.Second)
 
-	assert.NoError(t, repo.MarkAccepted(ctx, uuid.NewString(), t0), "an unknown quote is not an error")
+	assert.NoError(t, repo.MarkAccepted(ctx, uuid.NewString(), t0, acceptedEvent), "an unknown quote is not an error")
+}
+
+// The accept and its evt.quote.accepted row commit together, and only the accept that performed
+// the transition queues the event.
+func TestMarkAccepted_QueuesExactlyOneOutboxEventWithTheAcceptedSnapshot(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	q := newQuote("cust-outbox", t0)
+	require.NoError(t, repo.CreateQuote(ctx, q))
+	at := t0.Add(time.Hour)
+
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, at, acceptedEvent))
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, at.Add(time.Hour), acceptedEvent))
+
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("payload->>'quoteId' = ?", q.ID).Find(&rows).Error)
+	require.Len(t, rows, 1, "a repeated accept queues nothing")
+	assert.Equal(t, domain.TopicQuoteAccepted, rows[0].Topic)
+	assert.Equal(t, domain.OutboxStatusPending, rows[0].Status)
+	assert.JSONEq(t, `{"quoteId":"`+q.ID+`","cartId":"`+q.CartID+`","cartVersion":3,"customerId":"cust-outbox",
+		"acceptedAt":"2026-12-01T11:00:00Z","validUntil":"2026-12-02T10:00:00Z",
+		"items":[{"id":"i1","offeringId":"off-1","quantity":2,"unitAmount":15.99,"currency":"EUR"}],
+		"totals":{"net":31.98,"tax":7.68,"gross":39.66,"taxRate":0.24,"currency":"EUR"}}`, string(rows[0].Payload))
+
+}
+
+func TestCartVersions_KeepTheHighestVersion(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	id := "cart-" + uuid.NewString()
+
+	v, err := repo.LatestCartVersion(ctx, id)
+	require.NoError(t, err)
+	assert.Zero(t, v, "an unknown cart has no version")
+
+	require.NoError(t, repo.UpsertCartVersion(ctx, id, 2))
+	require.NoError(t, repo.UpsertCartVersion(ctx, id, 4))
+	require.NoError(t, repo.UpsertCartVersion(ctx, id, 3))
+	v, err = repo.LatestCartVersion(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 4, v, "a redelivered older event cannot lower the version")
+}
+
+func TestCartVersions_Failures(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "create", "cart_versions")
+	assert.ErrorIs(t, repository.NewRepository(db).UpsertCartVersion(context.Background(), "c", 1), errInjected)
+
+	db = setupDB(t)
+	failWhen(t, db, "query", "cart_versions")
+	_, err := repository.NewRepository(db).LatestCartVersion(context.Background(), "c")
+	assert.ErrorIs(t, err, errInjected)
+}
+
+func TestPruneCartReplicas_RemovesOnlyRowsOlderThanTheCutoff(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	old, fresh := "old-"+uuid.NewString(), "fresh-"+uuid.NewString()
+	for _, id := range []string{old, fresh} {
+		require.NoError(t, repo.UpsertPricedCart(ctx, newCart(id, 1, 39.66)))
+		require.NoError(t, repo.UpsertCartVersion(ctx, id, 1))
+	}
+	ancient := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Exec("UPDATE priced_carts SET updated_at = ? WHERE cart_id = ?", ancient, old).Error)
+	require.NoError(t, db.Exec("UPDATE cart_versions SET updated_at = ? WHERE cart_id = ?", ancient, old).Error)
+
+	removed, err := repo.PruneCartReplicas(ctx, ancient.AddDate(1, 0, 0))
+
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, removed, "the old cart's priced row and version row")
+	_, err = repo.GetPricedCart(ctx, old)
+	assert.ErrorIs(t, err, domain.ErrCartNotPriced)
+	v, _ := repo.LatestCartVersion(ctx, old)
+	assert.Zero(t, v)
+	_, err = repo.GetPricedCart(ctx, fresh)
+	assert.NoError(t, err)
+	v, _ = repo.LatestCartVersion(ctx, fresh)
+	assert.Equal(t, 1, v)
+}
+
+func TestPruneCartReplicas_Failures(t *testing.T) {
+	for _, table := range []string{"priced_carts", "cart_versions"} {
+		t.Run(table, func(t *testing.T) {
+			db := setupDB(t)
+			failWhen(t, db, "delete", table)
+			removed, err := repository.NewRepository(db).PruneCartReplicas(context.Background(), t0)
+			assert.ErrorIs(t, err, errInjected)
+			assert.Zero(t, removed)
+		})
+	}
 }
 
 func TestQuote_WritesAuditTheActingUser(t *testing.T) {
@@ -200,7 +299,7 @@ func TestQuote_WritesAuditTheActingUser(t *testing.T) {
 	q := newQuote("c", t0)
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
 	require.NoError(t, repo.CreateQuote(ctx, q))
-	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0))
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0, acceptedEvent))
 	q2 := newQuote("c", t0)
 	require.NoError(t, repo.CreateQuote(context.Background(), q2))
 
@@ -226,8 +325,27 @@ func TestQuote_WriteFailures(t *testing.T) {
 	t.Run("accept", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "update", "quotes")
-		assert.ErrorIs(t, repository.NewRepository(db).MarkAccepted(ctx, uuid.NewString(), t0), errInjected)
+		assert.ErrorIs(t, repository.NewRepository(db).MarkAccepted(ctx, uuid.NewString(), t0, acceptedEvent), errInjected)
 	})
+	// The event write and the accepted-quote re-read are part of the same transaction: a failure
+	// of either fails the accept, and the quote stays approved.
+	for name, kind := range map[string]string{"outbox insert": "create", "re-read": "query"} {
+		t.Run(name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db)
+			q := newQuote("c", t0)
+			require.NoError(t, repo.CreateQuote(ctx, q))
+			needle := "outbox_events"
+			if kind == "query" {
+				needle = "quotes"
+			}
+			failWhen(t, db, kind, needle)
+			assert.ErrorIs(t, repo.MarkAccepted(ctx, q.ID, t0, acceptedEvent), errInjected)
+			var state string
+			require.NoError(t, setupDB(t).Raw("SELECT state FROM quotes WHERE id = ?", q.ID).Scan(&state).Error)
+			assert.Equal(t, domain.StateApproved, state, "the accept rolled back with the failed event write")
+		})
+	}
 }
 
 func TestGetQuote(t *testing.T) {
@@ -287,4 +405,19 @@ func TestListQuotes_Failures(t *testing.T) {
 	t.Cleanup(func() { _ = db.Exec("DELETE FROM quotes WHERE id = ?", id).Error })
 	_, err = repository.NewRepository(db).ListQuotes(context.Background(), "bad-"+id, 0, 10)
 	assert.ErrorContains(t, err, "decode stored items")
+}
+
+func TestMarkAccepted_ACorruptStoredQuoteFailsTheAcceptAndRollsBack(t *testing.T) {
+	db := setupDB(t)
+	id := uuid.NewString()
+	require.NoError(t, db.Exec(`INSERT INTO quotes (id, cart_id, cart_version, state, items, net_amount, tax_amount, gross_amount, tax_rate, valid_until)
+		VALUES (?, 'c', 1, 'approved', '{}', 0, 0, 0, 0, now())`, id).Error)
+	t.Cleanup(func() { _ = db.Exec("DELETE FROM quotes WHERE id = ?", id).Error })
+
+	err := repository.NewRepository(db).MarkAccepted(context.Background(), id, t0, acceptedEvent)
+
+	assert.ErrorContains(t, err, "decode stored items")
+	var state string
+	require.NoError(t, db.Raw("SELECT state FROM quotes WHERE id = ?", id).Scan(&state).Error)
+	assert.Equal(t, domain.StateApproved, state)
 }

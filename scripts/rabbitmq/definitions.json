@@ -308,6 +308,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.quote.cart.updated.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -692,6 +701,22 @@
     },
     {
       "name": "q.quote.cart.priced.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.quote.cart.updated",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.quote.cart.updated.dlx"
+      }
+    },
+    {
+      "name": "q.quote.cart.updated.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1303,6 +1328,22 @@
       "source": "q.quote.cart.priced.dlx",
       "vhost": "/",
       "destination": "q.quote.cart.priced.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.quote.cart.updated",
+      "destination_type": "queue",
+      "routing_key": "evt.cart.session.updated",
+      "arguments": {}
+    },
+    {
+      "source": "q.quote.cart.updated.dlx",
+      "vhost": "/",
+      "destination": "q.quote.cart.updated.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

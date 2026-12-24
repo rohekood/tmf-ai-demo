@@ -27,3 +27,15 @@ func (h *EventHandler) HandleCartPriced(ctx context.Context, payload []byte) err
 	}
 	return h.uc.CartPriced(ctx, cart)
 }
+
+// HandleCartUpdated handles evt.cart.session.updated (docs/interfaces/quote.json): it records the
+// version the cart reached, so a quote is refused while Pricing has not yet priced it. A payload
+// that can never be processed is dead-lettered; a database failure is retried (the upsert is
+// idempotent and keeps the highest version).
+func (h *EventHandler) HandleCartUpdated(ctx context.Context, payload []byte) error {
+	cartID, version, err := domain.ParseCartUpdated(payload)
+	if err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	return h.uc.CartUpdated(ctx, cartID, version)
+}

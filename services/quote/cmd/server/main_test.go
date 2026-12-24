@@ -357,6 +357,38 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.quote.cart.priced")
 	})
 
+	t.Run("create the second consumer", func(t *testing.T) {
+		created := 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			created++
+			if created == 2 {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.quote.cart.updated")
+	})
+
+	t.Run("subscribe the second consumer", func(t *testing.T) {
+		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.quote.cart.updated to evt.cart.session.updated")
+	})
+
 	t.Run("subscribe", func(t *testing.T) {
 		calls, failOn := 0, 1
 		orig := newConsumerFunc
@@ -444,6 +476,16 @@ func TestRun_QuotesAPricedCartEndToEnd(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
+	// evt.quote.accepted is published to ex.domain.sales (provisioned by definitions.json in the
+	// real broker): collect it in a queue of the test.
+	rch := newChannel(t)
+	require.NoError(t, rch.ExchangeDeclare("ex.domain.sales", "topic", true, false, false, false, nil))
+	acceptedQ, err := rch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, rch.QueueBind(acceptedQ.Name, prabbit.EvtQuoteAccepted, "ex.domain.sales", false, nil))
+	acceptedMsgs, err := rch.Consume(acceptedQ.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
 	status, body := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
 	require.Equal(t, http.StatusConflict, status, "a cart Pricing has not priced cannot be quoted: %v", body)
 
@@ -459,6 +501,7 @@ func TestRun_QuotesAPricedCartEndToEnd(t *testing.T) {
 	assert.Equal(t, "approved", quote["state"])
 	assert.Equal(t, "Quote", quote["@type"])
 	assert.Equal(t, cartID, quote["cartId"])
+	assert.EqualValues(t, 3, quote["cartVersion"], "the cart version the prices are for is exposed")
 	assert.Equal(t, []any{map[string]any{"id": customer, "role": "customer"}}, quote["relatedParty"])
 	total := quote["quoteTotalPrice"].([]any)[0].(map[string]any)["price"].(map[string]any)
 	assert.Equal(t, map[string]any{"unit": "EUR", "value": 39.66}, total["taxIncludedAmount"])
@@ -475,6 +518,39 @@ func TestRun_QuotesAPricedCartEndToEnd(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, accepted["effectiveQuoteCompletionDate"], again["effectiveQuoteCompletionDate"], "accepting twice keeps the first acceptance")
 
+	// Exactly one evt.quote.accepted, from the first accept (the second one was a no-op).
+	select {
+	case m := <-acceptedMsgs:
+		var evt map[string]any
+		require.NoError(t, json.Unmarshal(m.Body, &evt))
+		assert.Equal(t, quote["id"], evt["quoteId"])
+		assert.Equal(t, cartID, evt["cartId"])
+		assert.EqualValues(t, 3, evt["cartVersion"])
+		assert.Equal(t, customer, evt["customerId"])
+		assert.Equal(t, accepted["effectiveQuoteCompletionDate"], evt["acceptedAt"])
+	case <-time.After(30 * time.Second):
+		t.Fatal("evt.quote.accepted was never published")
+	}
+	select {
+	case m := <-acceptedMsgs:
+		t.Fatalf("a repeated accept published a second event: %s", m.Body)
+	case <-time.After(1500 * time.Millisecond):
+	}
+
+	// Staleness: the cart changed to version 4 (evt.cart.session.updated) and Pricing has not
+	// answered yet, so a quote would take the version 3 prices: refused until the priced event for
+	// version 4 arrives.
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(pubCtx, "ex.domain.commerce", prabbit.EvtCartSessionUpdated, map[string]any{"id": cartID, "version": 4})
+		s, b := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
+		return s == http.StatusConflict && b["code"] == "cartPricingPending"
+	}, 30*time.Second, 300*time.Millisecond, "a quote was possible although the cart is newer than its prices")
+	require.Eventually(t, func() bool {
+		priced(4, 41)
+		s, b := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
+		return s == http.StatusCreated && b["cartVersion"] == float64(4)
+	}, 30*time.Second, 300*time.Millisecond, "the priced version 4 never made the cart quotable again")
+
 	// A second quote that is left unaccepted past its validity is cancelled and cannot be accepted.
 	_, second := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
 	secondHref := href[:strings.LastIndex(href, "/")+1] + second["id"].(string)
@@ -488,6 +564,17 @@ func TestRun_QuotesAPricedCartEndToEnd(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 }
 
+// newChannel opens a channel on the test broker, closed with the test.
+func newChannel(t *testing.T) *amqp.Channel {
+	t.Helper()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	return ch
+}
+
 func TestRun_RejectsAnInvalidQuoteValidity(t *testing.T) {
 	for _, v := range []string{"soon", "0s", "-1h"} {
 		err := run(context.Background(), func(k string) string {
@@ -499,6 +586,96 @@ func TestRun_RejectsAnInvalidQuoteValidity(t *testing.T) {
 		require.Error(t, err, v)
 		assert.Contains(t, err.Error(), "invalid QUOTE_VALIDITY")
 	}
+}
+
+func TestRun_RejectsAnInvalidCartReplicaTTL(t *testing.T) {
+	for _, v := range []string{"soon", "0s", "-1h"} {
+		err := run(context.Background(), func(k string) string {
+			if k == "QUOTE_CART_REPLICA_TTL" {
+				return v
+			}
+			return testEnv(k)
+		})
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "invalid QUOTE_CART_REPLICA_TTL")
+	}
+}
+
+func TestParsePositiveDuration(t *testing.T) {
+	d, err := parsePositiveDuration("X", "", 5*time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, 5*time.Hour, d, "unset is the default")
+
+	d, err = parsePositiveDuration("X", "90m", 5*time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, 90*time.Minute, d)
+
+	for _, v := range []string{"x", "0", "-1s"} {
+		_, err = parsePositiveDuration("X", v, time.Hour)
+		assert.ErrorContains(t, err, "invalid X", v)
+	}
+}
+
+func TestRun_PublisherFails(t *testing.T) {
+	orig := newPublisher
+	newPublisher = func(string) (prabbit.Publisher, error) { return nil, errors.New("broker down") }
+	defer func() { newPublisher = orig }()
+
+	err := run(context.Background(), testEnv)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to create publisher")
+}
+
+// The pruner is wired with the configured ttl and interval: a priced cart is quotable, and once
+// its replica row is older than QUOTE_CART_REPLICA_TTL it is pruned and no longer is.
+func TestRun_PrunesTheReplicaOfAnAbandonedCart(t *testing.T) {
+	oldInterval := cartReplicaPruneInterval
+	cartReplicaPruneInterval = 100 * time.Millisecond
+	defer func() { cartReplicaPruneInterval = oldInterval }()
+	probePort := boundProbePort(t)
+	dbURL := newDatabase(t, "quote_ttl")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, func(k string) string {
+			switch k {
+			case "DB_URL":
+				return dbURL
+			case "HTTP_PORT":
+				return testProbePort
+			case "QUOTE_CART_REPLICA_TTL":
+				return "3s"
+			}
+			return testEnv(k)
+		})
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+	waitProbe(t, port, "/healthz", http.StatusOK)
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	cartID := "cart-" + uuid.NewString()
+	quote := func() int {
+		resp, err := http.Post("http://127.0.0.1:"+port+"/tmf-api/quoteManagement/v4/quote", "application/json", strings.NewReader(`{"cartId":"`+cartID+`"}`))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(context.Background(), "ex.domain.commerce", prabbit.EvtCartSessionPriced, map[string]any{
+			"id": cartID, "version": 1, "items": []map[string]any{{"id": "i", "offeringId": "o", "quantity": 1, "unitAmount": 1, "currency": "EUR"}},
+		})
+		return quote() == http.StatusCreated
+	}, 30*time.Second, 300*time.Millisecond, "the priced cart never reached the replica")
+
+	require.Eventually(t, func() bool { return quote() == http.StatusConflict }, 30*time.Second, 300*time.Millisecond,
+		"the replica row of the abandoned cart was never pruned")
 }
 
 // The production failure: the broker drops the service's connections while it runs. The service

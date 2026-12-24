@@ -22,6 +22,7 @@ var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 type fakeUC struct {
 	carts    []domain.PricedCart
+	updated  map[string]int
 	err      error
 	quote    domain.Quote
 	quotes   []domain.Quote
@@ -35,6 +36,14 @@ type fakeUC struct {
 
 func (f *fakeUC) CartPriced(_ context.Context, c domain.PricedCart) error {
 	f.carts = append(f.carts, c)
+	return f.err
+}
+
+func (f *fakeUC) CartUpdated(_ context.Context, cartID string, version int) error {
+	if f.updated == nil {
+		f.updated = map[string]int{}
+	}
+	f.updated[cartID] = version
 	return f.err
 }
 
@@ -72,6 +81,25 @@ func TestHandleCartPriced_ErrorClassification(t *testing.T) {
 	assert.NotErrorIs(t, err, rabbitmq.ErrPermanent, "a transient failure is retried")
 }
 
+func TestHandleCartUpdated_PassesTheVersionToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleCartUpdated(context.Background(),
+		[]byte(`{"id":"c1","version":4,"items":[]}`)))
+
+	assert.Equal(t, map[string]int{"c1": 4}, uc.updated)
+}
+
+func TestHandleCartUpdated_ErrorClassification(t *testing.T) {
+	err := handler.NewEventHandler(&fakeUC{}).HandleCartUpdated(context.Background(), []byte(`{"version":1}`))
+	require.Error(t, err)
+	assert.ErrorIs(t, err, rabbitmq.ErrPermanent, "a payload without a cart id is dead-lettered")
+
+	err = handler.NewEventHandler(&fakeUC{err: errors.New("db down")}).HandleCartUpdated(context.Background(), []byte(`{"id":"c"}`))
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, rabbitmq.ErrPermanent, "a transient failure is retried")
+}
+
 func do(t *testing.T, h http.Handler, method, path, body string) (*http.Response, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -93,7 +121,7 @@ func sampleQuote() domain.Quote {
 
 const sampleJSON = `{"id":"q1","href":"/tmf-api/quoteManagement/v4/quote/q1","state":"accepted","quoteDate":"2026-12-01T10:00:00Z",
 	"validFor":{"startDateTime":"2026-12-01T10:00:00Z","endDateTime":"2026-12-02T10:00:00Z"},
-	"effectiveQuoteCompletionDate":"2026-12-01T11:00:00Z","cartId":"c1",
+	"effectiveQuoteCompletionDate":"2026-12-01T11:00:00Z","cartId":"c1","cartVersion":3,
 	"relatedParty":[{"id":"u1","role":"customer"}],
 	"quoteItem":[{"id":"i1","action":"add","quantity":2,"productOffering":{"id":"off"},
 		"quoteItemPrice":[{"priceType":"unitPrice","price":{"dutyFreeAmount":{"unit":"EUR","value":15.99}}}]}],
@@ -146,6 +174,10 @@ func TestRest_CreateQuoteFailures(t *testing.T) {
 	resp, body = do(t, h(domain.ErrCartNotPriced), http.MethodPost, handler.BasePath, `{"cartId":"c"}`)
 	assert.Equal(t, http.StatusConflict, resp.StatusCode)
 	assert.Contains(t, body, "cartNotPriced")
+
+	resp, body = do(t, h(domain.ErrCartPricingPending), http.MethodPost, handler.BasePath, `{"cartId":"c"}`)
+	assert.Equal(t, http.StatusConflict, resp.StatusCode)
+	assert.Contains(t, body, "cartPricingPending")
 
 	resp, body = do(t, h(errors.New("db password leaked")), http.MethodPost, handler.BasePath, `{"cartId":"c"}`)
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)

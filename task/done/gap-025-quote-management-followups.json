@@ -1,0 +1,79 @@
+{
+  "title": "Quote Management follow-ups: accepted-quote event, staleness, replica pruning",
+  "description": "Left out of the first slice of services/quote (gap-025-quote-management, services/quote/docs/ARCHITECTURE.md s.5). (1) Publish evt.quote.accepted through a transactional outbox so Order Management / POCV can start an order from an accepted quote (and decide checkout-from-quote). (2) Staleness: the priced_carts replica holds the last priced cart version; a quote taken while the cart changed and Pricing has not yet answered uses older prices. evt.cart.session.updated carries no version today (services/shopping-cart CartUpdatedEvent), so invalidating on it needs a cart change; alternatively the cart could publish a not-priced event. (3) Prune priced_carts rows of closed or abandoned carts (no cart-closed event exists; Pricing has a pending_carts pruner as a model). (4) Other TMF648 states (rejected, customer cancel, pending approval) and authentication of the API.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/quote, services/shopping-cart",
+  "depends_on": [
+    "gap-025-quote-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and implement the accepted-quote handover (evt.quote.accepted via outbox, contract in docs/interfaces/quote.json, consumer or checkout-from-quote recorded)",
+      "done": true
+    },
+    {
+      "step": "Close the staleness window between a cart change and Pricing's answer, or record why it is accepted",
+      "done": true
+    },
+    {
+      "step": "Prune replica rows of closed or abandoned carts",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T16:54:54Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.quote.accepted is published to ex.domain.sales through a quote-owned transactional outbox (outbox_events table, SKIP LOCKED relay copied from order-management, no stored headers); the event row is written only by the request whose UPDATE ... WHERE state='approved' changed a row.",
+      "rationale": "Gives exactly-once queueing under repeated or concurrent accepts. Rejected: ex.domain.order (Order Management's command exchange, quote is sales-domain); publish-after-commit (loses the event on a crash); outbox headers (REST requests carry no identity into the service, the column would always be empty)."
+    },
+    {
+      "timestamp": "2026-12-24T16:54:54Z",
+      "recorded_by": "task-worker",
+      "decision": "No consumer and no checkout-from-quote are built here; follow-up task gap-025-quote-accepted-order-handover added. Until a queue is bound the broker drops the event (non-mandatory publish).",
+      "rationale": "Starting an order from a quote touches Order Management or POCV, the BFF/UI and the checkout saga: a separate piece of work with its own decisions. A consumer can read accepted quotes via GET, so nothing is lost meanwhile."
+    },
+    {
+      "timestamp": "2026-12-24T16:54:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Staleness is closed fully with no change to services/shopping-cart: evt.cart.session.updated already carries the whole cart including version (the cart marshals its aggregate; CartUpdatedEvent is an unused type). Quote binds a second queue q.quote.cart.updated, keeps the highest version per cart (cart_versions) and refuses POST with 409 cartPricingPending while it is newer than the priced replica. cartVersion is also exposed in the REST response and docs/interfaces/quote.json.",
+      "rationale": "The task assumed the event had no version. Checked every consumer (Pricing, BFF debug consumer, pocv cart client, tests/e2e, cart tests): the payload is unchanged, so none is affected. Rejected: a cart-side not-priced event (needless cart change); only exposing cartVersion (leaves the window to clients). The remaining window is event latency only."
+    },
+    {
+      "timestamp": "2026-12-24T16:54:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Replica pruning is TTL-only: CartReplicaPruner deletes priced_carts and cart_versions rows not written for QUOTE_CART_REPLICA_TTL (default 720h, validated positive, hourly), modelled on Pricing's PendingCartPruner.",
+      "rationale": "No cart-closed or checked-out event exists (CartStatusClosed is never set), so there is nothing to react to; an active cart is rewritten on every change and re-created by its next one. Quotes are snapshots and are never pruned. Compose was not edited (another task owns it): the default applies, and the env var is recorded in gap-025-quote-chart."
+    },
+    {
+      "timestamp": "2026-12-24T16:54:54Z",
+      "recorded_by": "task-worker",
+      "decision": "The topology for q.quote.cart.updated and the ex.domain.sales exchange is added to scripts/rabbitmq/definitions.json and pinned by the quote topology test; the tmf-gitops topology and the chart env are recorded in task gap-025-quote-chart.",
+      "rationale": "The cluster topology lives in tmf-gitops and the chart does not exist yet, so it belongs to the chart task that already raises the gitops items. Without ex.domain.sales in a cluster the relay logs publish errors and retries; accepting still works."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-quote-management-followups",
+    "pr_number": 658,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/658",
+    "pushed_at": "2026-12-24T17:14:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T17:20:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/658",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran pkg/rabbitmq tests and tests/e2e on a test-merge with main 7e8e526b (pass), quote module 100% coverage, gofmt/vet/golangci-lint clean, reviewed .smoke evidence (accept queues one evt.quote.accepted on ex.domain.sales). Outbox: state update and outbox insert share one transaction, row only when RowsAffected>0; relay is non-mandatory so an unbound exchange drops the event and marks it PUBLISHED (documented, handover task exists); ex.domain.sales already exists in definitions.json. Cart evt.cart.session.updated payload is json.Marshal(cart) incl. version, bumped on add and remove; both upserts keep the highest version so any order/redelivery is safe. Pruned replica makes POST answer 409 cartNotPriced (loud, never a silent stale quote). Description item (4) (other TMF648 states, API authentication) had no checklist entry or task: tracked in gap-025-quote-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:24:21Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/quote tests with coverage (100.0%), golangci-lint (0 issues), pkg/rabbitmq tests incl. topologytest (pass), board validator clean; branch is 5 commits behind main but merges cleanly (merge-tree). Skimmed diff: accept UPDATE and outbox insert share one tx, row only when RowsAffected>0; relay SKIP LOCKED claim with mark in same tx; cart_versions and priced_carts upserts keep the highest version; pruner TTL-only; migration 000003 up/down symmetric. Non-mandatory publish drops the event when no queue is bound: explicitly documented in docs/interfaces/quote.json (evt.quote.accepted) and tracked by gap-025-quote-accepted-order-handover; acceptable since nothing consumes it yet and GET still exposes accepted quotes."
+  }
+}

@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.quote.cart.priced")
+	topologytest.AssertConsumes(t, &rec, "q.quote.cart.priced", "q.quote.cart.updated")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -61,6 +61,8 @@ func TestDefinitionsBindTheQuoteFlow(t *testing.T) {
 	for _, want := range []string{
 		"ex.domain.commerce -> q.quote.cart.priced : evt.cart.session.priced",
 		"q.quote.cart.priced.dlx -> q.quote.cart.priced.dlq : ",
+		"ex.domain.commerce -> q.quote.cart.updated : evt.cart.session.updated",
+		"q.quote.cart.updated.dlx -> q.quote.cart.updated.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
@@ -71,4 +73,7 @@ func TestDefinitionsBindTheQuoteFlow(t *testing.T) {
 	require.Contains(t, queues, "q.quote.cart.priced")
 	assert.Equal(t, "q.quote.cart.priced.dlx", queues["q.quote.cart.priced"]["x-dead-letter-exchange"])
 	assert.Contains(t, queues, "q.quote.cart.priced.dlq")
+	require.Contains(t, queues, "q.quote.cart.updated")
+	assert.Equal(t, "q.quote.cart.updated.dlx", queues["q.quote.cart.updated"]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, "q.quote.cart.updated.dlq")
 }

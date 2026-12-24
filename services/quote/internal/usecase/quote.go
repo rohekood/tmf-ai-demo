@@ -3,6 +3,7 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ func (u *quoteUseCase) CartPriced(ctx context.Context, c domain.PricedCart) erro
 	return u.repo.UpsertPricedCart(ctx, c)
 }
 
+func (u *quoteUseCase) CartUpdated(ctx context.Context, cartID string, version int) error {
+	return u.repo.UpsertCartVersion(ctx, cartID, version)
+}
+
 func (u *quoteUseCase) CreateQuote(ctx context.Context, cartID string) (domain.Quote, error) {
 	if strings.TrimSpace(cartID) == "" {
 		return domain.Quote{}, domain.ErrInvalidRequest
@@ -36,6 +41,14 @@ func (u *quoteUseCase) CreateQuote(ctx context.Context, cartID string) (domain.Q
 	cart, err := u.repo.GetPricedCart(ctx, cartID)
 	if err != nil {
 		return domain.Quote{}, err
+	}
+	// The cart changed since Pricing priced it: its prices are stale until Pricing answers.
+	latest, err := u.repo.LatestCartVersion(ctx, cartID)
+	if err != nil {
+		return domain.Quote{}, err
+	}
+	if latest > cart.Version {
+		return domain.Quote{}, fmt.Errorf("%w: cart %s is at version %d, priced for %d", domain.ErrCartPricingPending, cartID, latest, cart.Version)
 	}
 	q, err := domain.NewQuote(uuid.NewString(), cart, u.now(), u.validity)
 	if err != nil {
@@ -70,7 +83,10 @@ func (u *quoteUseCase) AcceptQuote(ctx context.Context, id string) (domain.Quote
 	if q.EffectiveState(now) == domain.StateCancelled {
 		return domain.Quote{}, domain.ErrQuoteExpired
 	}
-	if err := u.repo.MarkAccepted(ctx, id, now); err != nil {
+	accepted := func(aq domain.Quote) domain.OutboxEvent {
+		return domain.AcceptedEvent(uuid.NewString(), aq, now)
+	}
+	if err := u.repo.MarkAccepted(ctx, id, now, accepted); err != nil {
 		return domain.Quote{}, err
 	}
 	// Reload: a concurrent accept may have won, and its acceptance time is the one kept.

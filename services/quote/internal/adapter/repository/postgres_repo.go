@@ -158,13 +158,75 @@ func (r *postgresRepo) ListQuotes(ctx context.Context, customerID string, offset
 	return quotes, nil
 }
 
-func (r *postgresRepo) MarkAccepted(ctx context.Context, id string, at time.Time) error {
+func (r *postgresRepo) MarkAccepted(ctx context.Context, id string, at time.Time, accepted func(domain.Quote) domain.OutboxEvent) error {
 	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error {
-		return tx.Model(&QuoteTable{}).Where("id = ? AND state = ?", id, domain.StateApproved).
-			Updates(map[string]any{"state": domain.StateAccepted, "accepted_at": at, "updated_at": at}).Error
+		res := tx.Model(&QuoteTable{}).Where("id = ? AND state = ?", id, domain.StateApproved).
+			Updates(map[string]any{"state": domain.StateAccepted, "accepted_at": at, "updated_at": at})
+		if res.Error != nil {
+			return res.Error
+		}
+		// A concurrent or repeated accept changed nothing and queues nothing: only the winner
+		// publishes evt.quote.accepted.
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		var row QuoteTable
+		if err := tx.First(&row, "id = ?", id).Error; err != nil {
+			return err
+		}
+		q, err := toDomain(row)
+		if err != nil {
+			return err
+		}
+		evt := accepted(q)
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+		}).Error
 	})
 	if err != nil {
 		return fmt.Errorf("db accept quote failed: %w", err)
 	}
 	return nil
+}
+
+func (r *postgresRepo) UpsertCartVersion(ctx context.Context, cartID string, version int) error {
+	row := CartVersionTable{CartID: cartID, Version: version}
+	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "cart_id"}},
+		Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "cart_versions.version <= excluded.version"}}},
+		DoUpdates: clause.AssignmentColumns([]string{"version", "updated_at"}),
+	}).Create(&row).Error
+	if err != nil {
+		return fmt.Errorf("db upsert cart version failed: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepo) LatestCartVersion(ctx context.Context, cartID string) (int, error) {
+	var rows []CartVersionTable
+	if err := r.db.WithContext(ctx).Limit(1).Find(&rows, "cart_id = ?", cartID).Error; err != nil {
+		return 0, fmt.Errorf("db get cart version failed: %w", err)
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	return rows[0].Version, nil
+}
+
+func (r *postgresRepo) PruneCartReplicas(ctx context.Context, before time.Time) (int64, error) {
+	var removed int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, model := range []any{&PricedCartTable{}, &CartVersionTable{}} {
+			res := tx.Where("updated_at < ?", before).Delete(model)
+			if res.Error != nil {
+				return res.Error
+			}
+			removed += res.RowsAffected
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("db prune cart replicas failed: %w", err)
+	}
+	return removed, nil
 }
