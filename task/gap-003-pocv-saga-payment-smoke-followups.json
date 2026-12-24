@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-003-pocv-saga-payment-smoke-followups",
+    "pr_number": 647,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/647",
+    "pushed_at": "2026-12-24T15:29:50Z"
+  }
 }
