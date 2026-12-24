@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T20:56:00Z",
@@ -47,5 +47,11 @@
       "decision": "Comment and doc wording changed to 'per order'.",
       "rationale": "agreements.order_id is unique (one agreement per order, items are inside it), so 'per order item' was wrong."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-agreement-management-followups",
+    "pr_number": 682,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/682",
+    "pushed_at": "2026-12-24T21:01:28Z"
+  }
 }
