@@ -6,8 +6,8 @@
 > `cmd.cart.price.update`), and the cart consuming `cmd.cart.price.update` with stale-version
 > protection. **Not yet built** (task `gap-023-pricing-cart-reactive`): the cart still takes its
 > prices from the qualification session when an item is added (`manage_items.go`) and does not yet
-> record the customer, so Pricing only answers carts that carry a `customerId`; campaigns and tax
-> (`gap-023-tax-calculation`) are not built. Customer-tier discounts still also live in
+> record the customer, so Pricing only answers carts that carry a `customerId`; campaigns are not built. Tax is built
+> (`gap-023-tax-calculation`): one configurable VAT rate, exclusive, see s.5. Customer-tier discounts still also live in
 > `services/qualification` until `gap-023-tier-discounts-to-pricing`.
 > Details: `services/pricing/docs/ARCHITECTURE.md`.
 
@@ -80,7 +80,10 @@ Sent by Pricing Service back to Cart Service.
     }
   ],
   "totalPrice": {
-    "taxIncluded": 40.00,
+    "amount": 48.00,
+    "netAmount": 40.00,
+    "taxAmount": 8.00,
+    "taxRate": 0.20,
     "currency": "EUR"
   }
 }
@@ -100,7 +103,13 @@ The Pricing Service keeps no cart state; it owns a local price replica (pure EDA
     Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99.
     Pricing is authoritative; qualification's CalculatePrice was aligned to the same rounding
     (it used to return 15.992); see `services/pricing/docs/ARCHITECTURE.md` 2.
-2.  **Tax Calculation**: External Tax Provider or Internal Rule.
+2.  **Tax Calculation** (internal rule, built): one VAT rate from `PRICING_VAT_RATE` (a fraction,
+    default 0 = no tax), **exclusive**: list prices and item unit prices are net, and
+    `tax = round2(net x rate)` is added once on the net total after the tier discount, so
+    `totalPrice.amount` (the "taxIncluded" value of the original sketch) is the gross
+    `round2(net + tax)`, with `netAmount`, `taxAmount` and `taxRate` alongside. Rates per region or
+    product category are not built (no replicated category or region, no rate source); an external
+    tax provider is out of scope.
 3.  **Campaign Check**: Query `promotion-service` for active coupons.
 
 This design ensures the Cart is "fast & dumb" while Pricing is "slow & smart".

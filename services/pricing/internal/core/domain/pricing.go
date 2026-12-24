@@ -6,8 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 )
+
+// ParseVATRate reads the configured VAT rate: a fraction from 0 to 1 (0.2 is 20%). An empty
+// value means no tax (0), so a deployment that does not configure one prices as before.
+func ParseVATRate(s string) (float64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	rate, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(rate) || rate < 0 || rate > 1 {
+		return 0, fmt.Errorf("VAT rate %q must be a fraction from 0 to 1 (0.2 is 20%%)", s)
+	}
+	return rate, nil
+}
 
 // Customer tiers. The discount rates were ported from services/qualification
 // (usecase/pricing.go getTierDiscount) when Pricing took ownership of them. The rounding was
@@ -82,11 +98,16 @@ type ItemPrice struct {
 	Discounts []Discount
 }
 
-// PriceUpdate is the priced cart: what cmd.cart.price.update carries.
+// PriceUpdate is the priced cart: what cmd.cart.price.update carries. Tax is exclusive: the
+// item prices and NetAmount are before tax, TotalAmount is NetAmount + TaxAmount, the gross
+// amount the customer pays.
 type PriceUpdate struct {
 	CartID      string
 	ForVersion  int
 	Items       []ItemPrice
+	NetAmount   float64
+	TaxAmount   float64
+	TaxRate     float64
 	TotalAmount float64
 	Currency    string
 }
@@ -95,8 +116,11 @@ type PriceUpdate struct {
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
 // Calculate prices a cart from the replicated list prices (by offering id) for a customer of
-// the given tier. Items with a quantity of zero or less are not priced and do not count.
-func Calculate(s CartSession, prices map[string]ListPrice, tier string) (PriceUpdate, error) {
+// the given tier, then adds VAT at vatRate (a fraction, see ParseVATRate) once on the net total:
+// tax = round2(net * vatRate), total = round2(net + tax). The list prices are net of tax (the
+// catalog carries no tax flag). Items with a quantity of zero or less are not priced and do
+// not count.
+func Calculate(s CartSession, prices map[string]ListPrice, tier string, vatRate float64) (PriceUpdate, error) {
 	rate := TierDiscount(tier)
 	update := PriceUpdate{CartID: s.CartID, ForVersion: s.Version}
 	var total float64
@@ -125,6 +149,9 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string) (PriceUp
 	if len(update.Items) == 0 {
 		return PriceUpdate{}, ErrNothingToPrice
 	}
-	update.TotalAmount = round2(total)
+	update.NetAmount = round2(total)
+	update.TaxRate = vatRate
+	update.TaxAmount = round2(update.NetAmount * vatRate)
+	update.TotalAmount = round2(update.NetAmount + update.TaxAmount)
 	return update, nil
 }

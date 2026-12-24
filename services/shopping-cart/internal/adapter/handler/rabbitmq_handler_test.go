@@ -247,13 +247,15 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 
 	t.Run("maps the Pricing service payload to the command, keeping the priced version", func(t *testing.T) {
 		mockPriceUC := new(MockUpdatePriceUseCase)
-		// Discounts are explanatory and ignored; unitPrice is the price after them.
+		// Discounts are explanatory and ignored; unitPrice is the price after them. The total is
+		// the gross amount (net 76.25 + tax 9.25 = 85.5); netAmount, taxAmount and taxRate only
+		// explain it and the cart ignores them.
 		payload := `{
 			"cartId": "cart-1", "forVersion": 4,
 			"itemPrices": [
 				{"itemId": "item-1", "unitPrice": 40, "currency": "EUR", "discounts": [{"name": "VIP tier discount", "amount": -10}]},
 				{"itemId": "item-2", "unitPrice": 5.5, "currency": "EUR"}],
-			"totalPrice": {"amount": 85.5, "currency": "EUR"}}`
+			"totalPrice": {"amount": 85.5, "netAmount": 76.25, "taxAmount": 9.25, "taxRate": 0.1213, "currency": "EUR"}}`
 		mockPriceUC.On("UpdatePrice", ctx, ports.UpdateCartPriceCommand{
 			CartID:     "cart-1",
 			ForVersion: 4,
