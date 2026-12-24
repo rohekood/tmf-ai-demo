@@ -40,6 +40,7 @@ const (
 // OrderHandler handles ordering workflow API endpoints
 type OrderHandler struct {
 	rpcClient RPCClient
+	me        *MeHandler       // resolves the caller's customer from the verified token
 	now       func() time.Time // the clock the credit pre-check measures tenure against
 	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). Off, the
 	// checkout is what it was before the pre-check: no credit RPC.
@@ -48,7 +49,7 @@ type OrderHandler struct {
 
 // NewOrderHandler creates a new OrderHandler
 func NewOrderHandler(client RPCClient) *OrderHandler {
-	return &OrderHandler{rpcClient: client, now: time.Now}
+	return &OrderHandler{rpcClient: client, me: NewMeHandler(client), now: time.Now}
 }
 
 // EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).
@@ -224,13 +225,30 @@ func (h *OrderHandler) AddCartItem(w http.ResponseWriter, r *http.Request) {
 	// creating a collision shared across all sessions. A missing or non-string
 	// cartId value is treated as absent and a new UUID is generated.
 	cartID, ok := payload["cartId"].(string)
-	if !ok || cartID == "" {
+	existing := ok && cartID != ""
+	if !existing {
 		cartID = uuid.New().String()
 		payload["cartId"] = cartID
+	} else if !requireUUID(w, "cartId", cartID) {
+		return
 	}
+
+	// The cart's customer is the caller's, taken from the verified token: a customerId in the body
+	// is ignored when it is absent or the caller's own and refused when it names someone else.
+	customerID, ok := h.callerCustomer(w, r)
+	if !ok || !bodyCustomerMatches(w, payload, customerID) {
+		return
+	}
+	payload["customerId"] = customerID
 
 	ctx, cancel := context.WithTimeout(r.Context(), cartRPCTimeout)
 	defer cancel()
+
+	// An existing cart is the caller's to add to only when it is theirs (or still anonymous): the
+	// cart service lets the latest customer win, so this is the only guard against re-owning a cart.
+	if existing && !h.cartAddable(ctx, w, getHeaders(r), cartID, customerID) {
+		return
+	}
 
 	// cmd.cart.item.add is a fire-and-forget command; the cart service processes
 	// it asynchronously and does not publish an RPC reply.
@@ -249,6 +267,9 @@ func (h *OrderHandler) GetCart(w http.ResponseWriter, r *http.Request) {
 	cartId := r.PathValue("cartId")
 	if cartId == "" {
 		http.Error(w, "Cart ID is required", http.StatusBadRequest)
+		return
+	}
+	if !requireUUID(w, "cartId", cartId) {
 		return
 	}
 
@@ -282,6 +303,9 @@ func (h *OrderHandler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 
 	if cartId == "" || itemId == "" {
 		http.Error(w, "Cart ID and Item ID are required", http.StatusBadRequest)
+		return
+	}
+	if !requireUUID(w, "cartId", cartId) || !requireUUID(w, "itemId", itemId) {
 		return
 	}
 
@@ -340,14 +364,19 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// An order always has an owner: Order Management's evt.order.management.completed carries the
-	// cart's customer to Product Inventory (and Agreement), and a product without one is invisible
-	// to /api/me/products. A checkout without a customer is refused here, before any saga exists.
-	customerID, _ := payload["customerId"].(string)
-	if customerID == "" {
-		http.Error(w, "customerId is required", http.StatusBadRequest)
+	if !requireUUID(w, "cartId", cartID) {
 		return
 	}
+
+	// An order always has an owner: Order Management's evt.order.management.completed carries the
+	// cart's customer to Product Inventory (and Agreement), and a product without one is invisible
+	// to /api/me/products. The owner is the caller's customer, resolved from the verified token and
+	// never from the body: a body customerId is optional and refused when it names someone else.
+	customerID, ok := h.callerCustomer(w, r)
+	if !ok || !bodyCustomerMatches(w, payload, customerID) {
+		return
+	}
+	payload["customerId"] = customerID
 
 	// Generate sagaId on the BFF side so it can be returned immediately and
 	// included in the command payload; POCV adopts it as the saga identifier.
