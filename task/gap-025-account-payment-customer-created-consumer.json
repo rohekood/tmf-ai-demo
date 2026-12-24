@@ -70,5 +70,11 @@
       "rationale": "tmf-gitops is read-only for this task; the raise item is the existing hand-off. Chart changes are needed because the service now fails to start without a broker."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-payment-customer-created-consumer",
+    "pr_number": 688,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/688",
+    "pushed_at": "2026-12-24T22:09:13Z"
+  }
 }
