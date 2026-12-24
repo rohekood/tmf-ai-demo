@@ -77,5 +77,11 @@
       "rationale": "Closed tasks cover it; the repo-wide gate would fail otherwise."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/go-format-lint-baseline-followups-followups",
+    "pr_number": 663,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/663",
+    "pushed_at": "2026-12-24T18:05:00Z"
+  }
 }
