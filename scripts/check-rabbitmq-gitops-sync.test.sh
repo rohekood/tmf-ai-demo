@@ -67,6 +67,53 @@ printf '%s\n' '---' 'kind: Queue' 'spec: {name: b.q, durable: true, autoDelete: 
 "$script" "$tmp/missing-queue" "$defs" >"$tmp/missing-queue.out" 2>&1
 if [ $? -eq 1 ] && grep -q 'queue b.q missing' "$tmp/missing-queue.out"; then echo "ok: queue-missing-from-definitions"; else echo "FAIL: queue-missing-from-definitions"; sed 's/^/  /' "$tmp/missing-queue.out"; failures=$((failures + 1)); fi
 
+# Reverse pass: definitions.json objects gitops should have for a deployed service (a gitops
+# rabbitmq/<service>/ folder). r.q dead-letters to r.q.dlx -> r.q.dlq; u.q has no gitops folder.
+rdefs="$tmp/rdefs.json"
+cat >"$rdefs" <<'JSON'
+{"queues":[{"name":"r.q","durable":true,"auto_delete":false,"arguments":{"x-dead-letter-exchange":"r.q.dlx"}},
+           {"name":"r.q.dlq","durable":true,"auto_delete":false,"arguments":{}},
+           {"name":"u.q","durable":true,"auto_delete":false,"arguments":{"x-dead-letter-exchange":"u.q.dlx"}},
+           {"name":"u.q.dlq","durable":true,"auto_delete":false,"arguments":{}}],
+ "exchanges":[{"name":"ex","type":"topic","durable":true,"auto_delete":false},
+              {"name":"r.q.dlx","type":"fanout","durable":true,"auto_delete":false},
+              {"name":"u.q.dlx","type":"fanout","durable":true,"auto_delete":false}],
+ "bindings":[{"source":"ex","destination":"r.q","destination_type":"queue","routing_key":"k"},
+             {"source":"r.q.dlx","destination":"r.q.dlq","destination_type":"queue","routing_key":""},
+             {"source":"u.q.dlx","destination":"u.q.dlq","destination_type":"queue","routing_key":""}]}
+JSON
+
+# reverse_case <name> <expected exit> <expected output pattern (or -)> <objects to leave out of gitops, space separated:
+#   dlx dlq dlqbinding binding>
+reverse_case() {
+  local name="$1" want="$2" pat="$3" omit=" $4 " d="$tmp/$1/clusters/dev/release/rabbitmq/svc"
+  mkdir -p "$d"
+  {
+    printf '%s\n' '---' 'kind: Queue' 'spec: {name: r.q, durable: true, autoDelete: false, arguments: {x-dead-letter-exchange: r.q.dlx}}'
+    printf '%s\n' '---' 'kind: Exchange' 'spec: {name: ex, type: topic, durable: true, autoDelete: false}'
+    case "$omit" in *" binding "*) ;; *) printf '%s\n' '---' 'kind: Binding' 'spec: {source: ex, destination: r.q, destinationType: queue, routingKey: k}' ;; esac
+    case "$omit" in *" dlx "*) ;; *) printf '%s\n' '---' 'kind: Exchange' 'spec: {name: r.q.dlx, type: fanout, durable: true, autoDelete: false}' ;; esac
+    case "$omit" in *" dlq "*) ;; *) printf '%s\n' '---' 'kind: Queue' 'spec: {name: r.q.dlq, durable: true, autoDelete: false}' ;; esac
+    case "$omit" in *" dlqbinding "*) ;; *) printf '%s\n' '---' 'kind: Binding' 'spec: {source: r.q.dlx, destination: r.q.dlq, destinationType: queue}' ;; esac
+  } >"$d/all.yaml"
+  "$script" "$tmp/$name" "$rdefs" >"$tmp/$name.out" 2>&1
+  local got=$?
+  if [ "$got" -eq "$want" ] && { [ "$pat" = - ] || grep -q -- "$pat" "$tmp/$name.out"; }; then
+    echo "ok: $name"
+  else
+    echo "FAIL: $name: exit $got, want $want, pattern $pat"; sed 's/^/  /' "$tmp/$name.out"
+    failures=$((failures + 1))
+  fi
+}
+
+reverse_case reverse-in-sync 0 - ""
+reverse_case reverse-dlx-missing 1 'reverse: svc: dead-letter exchange r.q.dlx (of queue r.q)' "dlx"
+reverse_case reverse-dlq-missing 1 'reverse: svc: dead-letter queue r.q.dlq (of queue r.q)' "dlq"
+reverse_case reverse-dlq-binding-missing 1 'reverse: svc: binding r.q.dlx -> r.q.dlq' "dlqbinding"
+reverse_case reverse-queue-binding-missing 1 'reverse: svc: binding ex -> r.q (.k.)' "binding"
+reverse_case reverse-all-missing 1 '3 definitions.json object(s) missing' "dlx dlq dlqbinding"
+if grep -q 'u\.q' "$tmp/reverse-all-missing.out"; then echo "FAIL: reverse-undeployed-service-not-reported"; failures=$((failures + 1)); else echo "ok: reverse-undeployed-service-not-reported"; fi
+
 "$script" "$tmp/nonexistent" "$defs" >/dev/null 2>&1
 if [ $? -eq 2 ]; then echo "ok: missing-dir"; else echo "FAIL: missing-dir"; failures=$((failures + 1)); fi
 

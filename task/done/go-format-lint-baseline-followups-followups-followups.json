@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from go-format-lint-baseline-followups-followups review",
+  "description": "Non-blocking findings from the review of go-format-lint-baseline-followups-followups (PR #663, https://github.com/rohekood/tmf-ai-demo/pull/663).",
+  "status": "closed",
+  "milestone": "M0",
+  "area": "scripts/, .claude/",
+  "depends_on": [
+    "go-format-lint-baseline-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Reverse pass in scripts/check-rabbitmq-gitops-sync.sh: report definitions.json objects (dead-letter exchange, <queue>.dlq queues, their bindings, bindings targeting the service's queues) missing from gitops for services gitops deploys; exit codes stay 0/1/2; fixture test cases for the reverse direction; scripts/rabbitmq/README.md updated; shellcheck clean",
+      "done": true
+    },
+    {
+      "step": "Run against tmf-gitops and confirm every reported difference is tracked (gap-006 DLQ items, raise-gitops-* tasks, bff-events-exclusive-queue-gitops)",
+      "done": true
+    },
+    {
+      "step": "Wiring item moved to task rabbitmq-gitops-sync-check-wiring (humanMergePaths)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:08:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (harness/CI wiring) moved to the new task rabbitmq-gitops-sync-check-wiring; this PR only does item 2.",
+      "rationale": "Wiring touches .claude/ and .github/workflows/ (humanMergePaths); doing it here would make the whole PR human-merge. Rejected: keeping both items in one PR."
+    },
+    {
+      "timestamp": "2026-12-24T18:08:02Z",
+      "recorded_by": "task-worker",
+      "decision": "A service is 'deployed by gitops' when clusters/dev/release/rabbitmq/<service>/ exists (the folder name is the owner of each Queue in it). The reverse pass starts from every gitops queue that definitions.json also has, and requires in gitops: its x-dead-letter-exchange exchange (if definitions.json has it), every queue bound to that exchange and the bindings from it, plus every other definitions.json binding that targets the queue. Output lines start with 'reverse: <service>:'.",
+      "rationale": "definitions.json has no service attribution, so ownership has to be derived from gitops. Rejected: a hardcoded queue-to-service map (rots), name-prefix guessing (queue names do not follow service names, e.g. catalog_commands), and HelmRelease lookup (apps/ HelmReleases name charts, not rabbitmq services, and a rabbitmq/<service>/ folder is exactly what the topology operator reconciles). Consequence: a definitions.json queue of a deployed service that has no gitops queue at all is not reported, since it cannot be attributed; the forward pass cannot see it either."
+    },
+    {
+      "timestamp": "2026-12-24T18:08:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Reverse differences against tmf-gitops (39 objects) are all tracked: the <queue>.dlx/.dlq/binding objects for the 12 queues by tmf-gitops task gap-006-dlq-queue-topology-gitops and tmf-ai-demo gap-006-dlq-operability-and-topology; binding ex.domain.commerce -> q.cart.commands (cmd.cart.price.update) by raise-gitops-pricing-deployment-items. The two q.bff.events bindings (ex.domain.market evt.qual.#, ex.domain.order evt.order.saga.#) were untracked, so a checklist item was added to bff-events-exclusive-queue-gitops.",
+      "rationale": "That task already owns the bff queue in gitops and either removes q.bff.events (exclusive mode) or must bind it; rejected: a new task for two bindings."
+    }
+  ],
+  "git": {
+    "branch": "task/go-format-lint-baseline-followups-followups-followups",
+    "pr_number": 664,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/664",
+    "pushed_at": "2026-12-24T18:08:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T18:09:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/664",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fixture test passes (14 cases), shellcheck clean. Against tmf-gitops: 13 forward + 39 reverse lines reproduced; 39 = 12 dlx + 12 dlq + 12 dlq bindings + cart cmd.cart.price.update + 2 bff bindings. Each class traced to a task (gap-006-dlq-operability-and-topology / tmf-gitops gap-006-dlq-queue-topology-gitops, raise-gitops-pricing-deployment-items, raise-gitops-customer-patch-binding-removal, bff-events-exclusive-queue-gitops). The q.bff.events finding is correct: shared mode is the default and the gitops queue lacks the order-saga and qualification bindings, so it is a real gap until exclusive mode removes the queue; the new checklist item covers both outcomes. New task and question well-formed. Known limit (documented in decisions): a deployed service's definitions.json queue with no gitops queue is not reported. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T18:09:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran fixture test (14 cases ok), shellcheck clean, script against tmf-gitops (13 forward + 39 reverse), board validator clean, branch up to date with origin/main. Read full diff of reverse pass (gitops-folder attribution, DLX derivation, binding comparison). Ad-hoc fixture: headers-exchange bindings with differing arguments collapse to one key (pre-existing key ignores arguments) and a queue in two service folders is attributed to the last folder alphabetically; both sensible, non-blocking edge limits."
+  }
+}
