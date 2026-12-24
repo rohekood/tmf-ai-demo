@@ -84,5 +84,11 @@
       "rationale": "Those failures exist on origin/main and are tracked by fix-quote-product-inventory-go-mod-tidy; editing services/quote is out of scope."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-and-payment-management",
+    "pr_number": 674,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/674",
+    "pushed_at": "2026-12-24T19:34:49Z"
+  }
 }
