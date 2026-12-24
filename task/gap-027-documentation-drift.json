@@ -70,7 +70,7 @@
       "rationale": "Honest wording over adding an e2e assertion, since this is a docs task. Rejected editing tmf-gitops (read-only here) and rejected keeping tmf-secrets in the Flux path (wrong for per-service secrets). Re-checked other ticked boxes: outbox, price version, saga, decline release, mocks all have tests."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-027-documentation-drift",
     "pr_number": 656,
