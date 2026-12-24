@@ -124,7 +124,7 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     Tax is `round2(net of a rate x rate)` per rate on the net after the tier discount, summed;
     `totalPrice.amount` (the "taxIncluded" value of the original sketch) is the gross
     `round2(net + tax)`, with `netAmount`, `taxAmount` and `taxRate` alongside (the effective rate when
-    the rates are mixed) and a `taxRate` on each item price. An external tax provider is out of scope.
+    the rates are mixed) and a `taxRate` on each item price. With mixed rates `totalPrice.taxRate` is informational: readers use `taxAmount`/`netAmount` and never recompute tax from it (119.98 x 0.1234 = 14.81 vs the real 14.80). An external tax provider is out of scope.
 3.  **Campaign Check**: Apply active campaigns from Pricing's own event-fed `campaigns` replica (no RPC): `evt.campaign.created|updated|deleted` on `tmf.events` -> `q.pricing.campaign.sync`. Matching, in-window campaigns become named discounts alongside the tier discount. Until a promotion service publishes these events, Pricing prices without campaigns.
 
 This design ensures the Cart is "fast & dumb" while Pricing is "slow & smart".

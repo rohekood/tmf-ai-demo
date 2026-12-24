@@ -30,11 +30,11 @@
     },
     {
       "step": "Catalog docs (services/product-catalog-management/docs/ANALYSIS.md, tax category paragraph) state the two TMF620 deviations explicitly: the catalog ignores TaxItem.taxRate/taxAmount (Pricing owns rates; revisit if the catalog should carry the rate) and categories are rate classes ('reduced', 'zero'), not a tax type like 'VAT'",
-      "done": false
+      "done": true
     },
     {
       "step": "Pricing contract note (services/pricing/docs/ARCHITECTURE.md, mixed-rates bullet): totalPrice.taxRate is informational when rates are mixed and taxAmount/netAmount are authoritative; readers must never recompute tax from it (119.98 x 0.1234 = 14.81 vs the real 14.80)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [
@@ -109,5 +109,5 @@
     ],
     "notes": "Coverage 100% for pricing and product-catalog-management; gofmt, vet, golangci-lint, check-modules-standalone, helm lint/template pass. No consumer recomputes tax from taxRate (grepped shopping-cart, quote, order-management, pocv, demo-ui). Mixed cart smoke (3 x 33.33 at 10% + 19.99 at 24%): net 119.98, tax 14.80 (10.00 + 4.80), gross 134.78, effective rate 0.1234 as designed. Worker's compose smoke was accepted (messaging contract only). Non-blocking findings tracked in gap-023-vat-rate-overrides-followups. pr-decision override: accept holds technically (100% coverage in pricing and product-catalog-management re-run, gofmt/vet/golangci-lint clean, helm lint/template and check-modules-standalone pass, compose smoke catalog->pricing gave items 0.24/0.10, net 200, tax 34, gross 234, effective 0.17, catalog ignored taxRate 0.99), but two small doc gaps belong in this PR, not the follow-up."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

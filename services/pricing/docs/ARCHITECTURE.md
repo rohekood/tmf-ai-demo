@@ -89,6 +89,8 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
     (0.35 x 10 % is 0.035, tax 0.04). With a single rate this is `round2(net x rate)` as before.
     `totalPrice.taxRate` is that rate when all items share it, else the effective rate
     `taxAmount / netAmount` to 4 decimals (0 for a zero net); `taxAmount` is authoritative.
+    `totalPrice.taxRate` is informational when rates are mixed: readers must use `taxAmount`/`netAmount`
+    and never recompute tax as `totalPrice.taxRate` x net (119.98 x 0.1234 = 14.81, the real tax is 14.80).
   * **Region.** The table supports `category@REGION`, but neither the cart nor the customer
     carries a region yet, so `CartSession.Region` is empty and only region-less entries apply.
     Wiring a region in is a follow-up.
