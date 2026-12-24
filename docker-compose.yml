@@ -278,7 +278,6 @@ services:
     restart: unless-stopped
     environment:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - RABBITMQ_AUTO_DECLARE=true
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -294,7 +293,6 @@ services:
     restart: unless-stopped
     environment:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - RABBITMQ_AUTO_DECLARE=true
     depends_on:
       rabbitmq:
         condition: service_healthy

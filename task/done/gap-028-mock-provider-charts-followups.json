@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-028-mock-provider-charts review",
+  "description": "Non-blocking findings from the review of gap-028-mock-provider-charts (PR https://github.com/rohekood/tmf-ai-demo/pull/447). The tmf-gitops enablement of the mocks lives on the tmf-gitops board (gap-028-mock-provider-gitops).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-028-mock-provider-charts"
+  ],
+  "checklist": [
+    {
+      "step": "Publish ghcr.io/rohekood/mock-gis, mock-inventory and mock-billing from CI: add jobs reusing .github/workflows/_service-ci-template.yml (image_name, dockerfile_path services/qualification/Dockerfile or services/pocv/Dockerfile, docker_context_path ., with the CMD_PATH build arg for each mock; the template may need a build-args input). Touches .github/workflows/, a human-merge path: open the PR for a human to merge. The charts cannot be enabled until these images exist. MOVED to task gap-028-mock-images-ci.",
+      "done": true
+    },
+    {
+      "step": "Charts default image.tag to appVersion \"latest\" with pullPolicy IfNotPresent, so a node can keep a stale mock image. Same as the other charts, but decide (record a decision) whether the mocks should use pullPolicy Always or a pinned tag once CI publishes them.",
+      "done": true
+    },
+    {
+      "step": "docker-compose.yml sets RABBITMQ_AUTO_DECLARE=true on mock-gis and mock-inventory, but the mocks never read it (they declare their own topology); remove it or note it as unused so compose and chart env agree.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T16:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (CI image publishing) moved to new task gap-028-mock-images-ci (area .github/workflows); no workflow edited here.",
+      "rationale": "Workflows are a human-merge path and must not ride in this PR. Rejected: editing the workflows here, which would block the whole PR on a human merge."
+    },
+    {
+      "timestamp": "2026-12-24T16:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep image.pullPolicy IfNotPresent and appVersion latest in the mock charts (no chart change).",
+      "rationale": "All other charts in releases/charts use IfNotPresent with latest; GitOps overrides image.tag per release, so pinning belongs in tmf-gitops once CI publishes (noted in gap-028-mock-images-ci). Rejected: pullPolicy Always only on the mocks (inconsistent, extra registry pulls on every restart of a crash-looping consumer) and a pinned tag now (no published image to pin). helm lint and helm template of the three mock charts pass."
+    },
+    {
+      "timestamp": "2026-12-24T16:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed RABBITMQ_AUTO_DECLARE=true from mock-gis and mock-inventory in docker-compose.yml.",
+      "rationale": "grep shows no mock reads it (mocks only read RABBITMQ_URL via run(getEnv); pkg/rabbitmq reads only PREFETCH and RABBITMQ_PASSIVE_DECLARE); the charts set only RABBITMQ_URL, so compose and chart env now agree. docker compose config -q passes."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-provider-charts-followups",
+    "pr_number": 655,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/655",
+    "pushed_at": "2026-12-24T16:53:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:51:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/655",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "RABBITMQ_AUTO_DECLARE is read only by party-management config; mocks read only RABBITMQ_URL (run(os.Getenv)); pkg/rabbitmq reads only PREFETCH and RABBITMQ_PASSIVE_DECLARE, so removal changes no behaviour (compose smoke skipped, justified from code). docker compose config -q and helm lint of mock charts pass. New task gap-028-mock-images-ci is well formed; IfNotPresent/latest decision is sound and consistent with other charts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:52:21Z",
+    "verdict": "merge",
+    "notes": "Re-grepped RABBITMQ_AUTO_DECLARE: only party-management config reads it; mock-gis/inventory/billing read only RABBITMQ_URL. docker compose config -q passes; helm lint of 3 mock charts passes; new task gap-028-mock-images-ci is well formed; board validator clean (472 files); branch up to date with main 6b5296dd; diff is compose env removal plus task files only. Go tests/smoke not re-run (no code change)."
+  }
+}
