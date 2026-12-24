@@ -1,7 +1,7 @@
 {
   "title": "Order Decomposition: product order items to service order items",
   "description": "New. docs/ANALYSIS.md s.5 and docs/ANALYSIS_BROADBAND.md s.5.2 (TMF622 to TMF641). First slice: consume the order-created event from Order Management (gap-002), map each product order item to CFS/RFS via the service catalog and emit the decomposed service order commands; the mapping rules start with the Fiber 1G bundle. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/order-decomposition",
   "skill": "harness:spec-review",
@@ -13,28 +13,66 @@
   "checklist": [
     {
       "step": "Decide the decomposition input/output events and record a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "Fiber 1G bundle decomposes into CFS_HSI and RFS_GPON with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Decompose on evt.order.management.completed, not evt.order.management.created.",
+      "rationale": "Created carries only {sagaId, orderId}: decomposing needs the items, which only completed carries (customer and items, docs/interfaces/order-management.json). Completed is also the point where the checkout saga has reserved inventory and authorised payment, i.e. the order is accepted for fulfilment; created is published before that, so a service order could be commanded for an order the saga then compensates. Same trigger as Product Inventory and Agreement. Rejected: created plus a REST read of Order Management (HTTP source, reconciler: the design Agreement removed)."
+    },
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Output is one command per product order, cmd.service.order.create on ex.domain.service, payload a TMF641 ServiceOrder (externalId, serviceOrderItem[] with action add, service.serviceSpecification, orderItemRelationship reliesOn from the CFS item to its RFS item), published through a transactional outbox.",
+      "rationale": "Service Ordering Management (gap-025-service-ordering-management) will own the ServiceOrder, so this service commands it; a command, not an event, names that ownership. ex.domain.service is the service domain's exchange. The outbox plus a unique order_id make the command exactly-once per order. Rejected: publishing evt.order.decomposed (nothing would say who acts on it) and one command per item (a service order is one unit, TMF641)."
+    },
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The catalog mapping is a static rule table in code (domain.DefaultRules: PO_FIBER_1G_BUNDLE and PO_FIBER_SERVICE to CFS_HSI realised by RFS_GPON, plus DECOMPOSITION_FIBER_OFFERING_IDS), not a call to the service catalog API.",
+      "rationale": "The catalog holds CFS to RFS relationships, not which product offering needs which CFS, so the API could not answer the mapping; one rule does not justify a runtime HTTP dependency and its failure handling. The service catalog's seeded specs are the vocabulary (CFS_HSI, RFS_GPON). Follow-up gap-025-order-decomposition-catalog-rules. Rejected: reading RFS relationships from the catalog now (offering to CFS would still be code)."
+    },
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Items with no rule yield no service item and are recorded (log plus decompositions.unmapped_items); an order with nothing to decompose is stored but queues no command.",
+      "rationale": "The Wifi 6 router of the bundle has no RFS_CPE rule in the first slice, and an order must not be dead-lettered for containing a product that is not a service. Storing the row keeps redeliveries recognisable. Rejected: failing the order (it would loop in the DLQ for orders that are valid)."
+    },
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The service has no REST API, so no API-auth follow-up task was created; chart, gitops and catalog-rules follow-ups were.",
+      "rationale": "Auth tasks of the other new services protect an HTTP API; this one serves only probes. Broker-level authorisation is covered by the platform's gitops topology."
+    },
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Own copies of the outbox relay and health adapter in the service (not pkg), the pkg change limited to the topologytest recordedSeams entry.",
+      "rationale": "Instructed not to edit pkg/ (PR #680 reworks pkg/rabbitmq and pkg/health); the existing health adapter pattern of the other services is used and #680 will migrate it. pkg/outbox's Pruner is reused as is."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -1,0 +1,21 @@
+{
+  "evt.order.management.completed": {
+    "description": "Consumed by services/order-decomposition from q.order.decomposition (bound to ex.domain.order with this routing key); the event itself is published by Order Management (docs/interfaces/order-management.json). Order Decomposition decomposes each product order item by a static rule table keyed by the item's offeringId (docs/ANALYSIS_BROADBAND.md s.5.2): the Fiber 1G bundle PO_FIBER_1G_BUNDLE and its connectivity part PO_FIBER_SERVICE (plus the ids of DECOMPOSITION_FIBER_OFFERING_IDS) become a customer facing service item for CFS_HSI that relies on a resource facing service item for RFS_GPON. An item without a rule (the Wifi 6 router, an offering with no rule yet) yields no service item; it is logged and recorded in decompositions.unmapped_items. The decomposition is stored once per orderId (unique): a redelivery stores and publishes nothing, so the command is queued exactly once per order however often the event is delivered. An order none of whose items has a rule is stored but queues no command. An orderId that is not a UUID, an items value that is not a JSON array, or a payload that is not JSON is dead-lettered (q.order.decomposition.dlq); a database failure is retried.",
+    "payload": {
+      "sagaId": "uuid",
+      "orderId": "uuid",
+      "customerId": "string (may be empty)",
+      "items": "[order items: each {id?, offeringId, ...}; the item id is its position when absent]"
+    }
+  },
+  "cmd.service.order.create": {
+    "description": "Command published through Order Decomposition's transactional outbox to ex.domain.service (routing key cmd.service.order.create), carrying the decomposed TMF641 ServiceOrder of one product order: at most once per orderId (published at-least-once on the wire, so a consumer must be idempotent on orderId). Carries the X-User-ID / X-Correlation-ID of the order-completed event. No queue is bound to the key yet: the consumer is Service Ordering Management (task gap-025-service-ordering-management), which will bind its own queue; until then the broker drops the message (the publish is not mandatory, like the service catalog's events). Items are ordered by product order item, the CFS item first and then the RFS items it relies on.",
+    "payload": {
+      "externalId": "uuid (the product order id)",
+      "orderId": "uuid (the product order id)",
+      "sagaId": "uuid",
+      "customerId": "string (may be empty)",
+      "serviceOrderItem": "[{id: '<product order item id>.<n>' (n=1 the CFS, then the RFS items), action: add, productOrderItemId, offeringId, service: {serviceSpecification: {id: CFS_HSI | RFS_GPON, @referredType: CustomerFacingServiceSpecification | ResourceFacingServiceSpecification}}, orderItemRelationship?: [{relationshipType: reliesOn, orderItem: {id}}] (on the CFS item: the RFS items that realise it)}]"
+    }
+  }
+}
