@@ -19,6 +19,18 @@
     {
       "step": "The qualification rounding is only asserted with unit tests and round-number e2e prices (Test4-7 use base 100). Add a fractional-price case (e.g. 19.99 for a VIP gives 15.99) to the qualification e2e so both services' cents rules are pinned end to end until the cutover removes qualification's copy",
       "done": false
+    },
+    {
+      "step": "Add a Postgres-backed handler-to-repository scenario for the pricing replica (real PricingHandler + real repository): delete then newer update, and redelivered delete after re-create. Today the handler scenarios use an in-memory replica fake and the repository tests use hand-built timestamps, so the two halves are only tested separately",
+      "done": false
+    },
+    {
+      "step": "Catalog: Update/Create compute lastUpdate (time.Now) before their transaction commits while Delete stamps deletedAt inside it, so an update in flight across a delete could carry an older lastUpdate than deletedAt; harmless today (update on a deleted offering fails its Get) but record it, or stamp inside the tx consistently",
+      "done": false
+    },
+    {
+      "step": "Remove the receipt-time fallback for offering deletes (orderingTime with zero deletedAt) once the pre-deletedAt events are drained from the queue and DLQ, and dead-letter an event without deletedAt instead",
+      "done": false
     }
   ]
 }
