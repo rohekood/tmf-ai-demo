@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T15:23:00Z",
@@ -25,5 +25,11 @@
       "decision": "Plan 07 lines marked inline as historical; CURRENT_STATE.md and GAP_ANALYSIS.md get a short 'since moved' italic note after the stale statement (also CURRENT_STATE flow line 399).",
       "rationale": "Both analysis files are baseline snapshots pinned to a commit; rewriting them would falsify the baseline, so a pointer note was added instead. Rejected: rewriting text (loses history) and leaving them untouched (misleads readers). Grep of docs/ found no other stale qualification-applies-tier-discount text."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-tier-discounts-to-pricing-followups-followups",
+    "pr_number": 646,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/646",
+    "pushed_at": "2026-12-24T15:24:00Z"
+  }
 }
