@@ -32,6 +32,8 @@ func TestAssess(t *testing.T) {
 		{"11 months earns no tenure credit", func(a *domain.Application) { a.TenureMonths = 11 }, "", domain.Approved, 550, []domain.Reason{}},
 		{"one default of a long customer is referred", func(a *domain.Application) { a.TenureMonths = 24; a.DefaultsLast24Months = 1 }, "", domain.Referred, 490, []domain.Reason{domain.ReasonTenure24, domain.ReasonPriorDefaults}},
 		{"two defaults of a new customer are declined", func(a *domain.Application) { a.DefaultsLast24Months = 2 }, "", domain.Declined, 310, []domain.Reason{domain.ReasonPriorDefaults}},
+		{"three defaults take the full capped penalty", func(a *domain.Application) { a.DefaultsLast24Months = 3 }, "", domain.Declined, 190, []domain.Reason{domain.ReasonPriorDefaults}},
+		{"a fourth default adds no further penalty", func(a *domain.Application) { a.DefaultsLast24Months = 4 }, "", domain.Declined, 190, []domain.Reason{domain.ReasonPriorDefaults}},
 		{"defaults count at most three", func(a *domain.Application) { a.DefaultsLast24Months = 9 }, "", domain.Declined, 190, []domain.Reason{domain.ReasonPriorDefaults}},
 		{"small arrears are referred", func(a *domain.Application) { a.ArrearsAmount = 40 }, "", domain.Referred, 490, []domain.Reason{domain.ReasonArrears}},
 		{"arrears of 100 are referred at the decline boundary", func(a *domain.Application) { a.ArrearsAmount = 100 }, "", domain.Referred, 400, []domain.Reason{domain.ReasonArrears}},
