@@ -51,6 +51,12 @@
       "recorded_by": "pr-reviewer",
       "decision": "Accepted the liveness restart for a stopped consumer even though a queue deleted cluster-wide makes every replica restart. Restart is still the right remedy: newConsumer redeclares exchange, queue, DLX and bindings on startup unless RABBITMQ_PASSIVE_DECLARE=true; in passive mode (topology from definitions) the restarted pod fails startup until the operator restores the queue, which is the same behaviour as any fresh deploy.",
       "rationale": "Staying unready only would never recover: nothing resubscribes a dead consumer, so even after the queue is restored the pods would stay unready until someone restarts them. A crash-loop is loud (CrashLoopBackOff alerts), backs off, and self-heals the moment the topology returns; pods that never restart do not. Dependency outages (broker down) stay green because ConsumersHealthy is true while the connection is closed."
+    },
+    {
+      "timestamp": "2026-12-24T22:37:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Made the releaseConn atomicity test mutation-sensitive with a releaseConnHook seam called inside releaseConn's critical section (between deleting byConn and watched). The test's hook starts trackConsumer in a goroutine and waits up to 200ms for it to finish; atomic code keeps it blocked on the lock (then it re-arms a watcher and nothing leaks), split code lets it through.",
+      "rationale": "Rejected the previous synchronous test (no interleaving possible) and a sleep-based race. Mutation result: splitting releaseConn into forgetConsumers(conn) + a second lock scope (hook between) made TestReleaseConnIsAtomicAgainstRacingTrackConsumer fail with 'trackConsumer ran in the middle of releaseConn' (log .smoke/mutation-split-release.log); restored, test passes under -race -count=3 x3. Final run .smoke/final-r3.log: pkg and 9 service modules -race 100%, gofmt, vet, golangci-lint clean; check-modules-standalone passes."
     }
   ],
   "git": {
@@ -73,5 +79,5 @@
     ],
     "notes": "Rework round 2 reviewed at 00ed1dc1. Verified: releaseConn deletes byConn and watched under one lock (progress.go:59-65); amqp091-go Connection.NotifyClose closes the receiver immediately when noNotify is set (connection already shut down), so a late re-armed watcher fires at once and forgets the entry; the seams notifyConnClose and watcherDone default to the real NotifyClose and nil, so production behaviour is unchanged; rebase kept the pkg/health migration in agreement/product-inventory and the diff touches no handler logging. go test -race -count=1 -cover in pkg: all 100%; gofmt and check-modules-standalone pass. Not rerun after the verdict because it is blocking: services tests, vet, lint, topologytest was part of pkg run (ok), board validator. Only blocking item: the race test is not mutation-sensitive. No new non-blocking findings."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
