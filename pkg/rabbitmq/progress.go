@@ -30,6 +30,10 @@ var notifyConnClose = func(conn *amqp.Connection) chan *amqp.Error {
 // watcherDone, when set, is called as a connection's watcher goroutine exits (test seam).
 var watcherDone func(conn *amqp.Connection)
 
+// releaseConnHook, when set, runs inside releaseConn between dropping the consumers and
+// dropping the watched mark (test seam: lets a test interleave a trackConsumer there).
+var releaseConnHook func()
+
 func trackConsumer(c *rabbitConsumer) {
 	consumerRegistry.mu.Lock()
 	defer consumerRegistry.mu.Unlock()
@@ -60,6 +64,9 @@ func releaseConn(conn *amqp.Connection) {
 	consumerRegistry.mu.Lock()
 	defer consumerRegistry.mu.Unlock()
 	delete(consumerRegistry.byConn, conn)
+	if releaseConnHook != nil {
+		releaseConnHook()
+	}
 	delete(consumerRegistry.watched, conn)
 }
 
