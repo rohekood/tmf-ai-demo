@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests, coverage (100% credit-check and BFF), gofmt/vet/lint/build, helm lint+template, check-modules-standalone pass. Boundary mutants (>= vs > on large/hard arrears, > vs >= on high commitment, large>=hard) all fail a test; two zero-limit validation mutants survived, so the reviewer added two test cases (zero large limit, zero high limit) to credit_test.go. Only the BFF calls Credit Check on main and it now sends the cart currency; blank still maps to EUR. No compose smoke: no UI change, the broker round trip is covered by the testcontainers end-to-end test in credit-check main_test.go. Non-blocking findings in gap-025-credit-currency-policy-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:20:13Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -count=1 -cover in services/credit-check and services/demo-ui/bff (all 100%), gofmt, go vet, golangci-lint (0 issues), helm lint and template (CREDIT_CURRENCY_LIMITS only when currencyLimits is set). Read the full diff; the two reviewer-added zero-limit rows in credit_test.go are valid invalid-input cases. Branch is one commit behind main with no conflicts. The CheckoutPage 422 follow-up item is covered by the existing generic non-decision toast test (saveErrorMessage ignores the status). Fixed the follow-up file: the exempt-customer item is a questions entry for the owner, not a checklist item."
   }
 }

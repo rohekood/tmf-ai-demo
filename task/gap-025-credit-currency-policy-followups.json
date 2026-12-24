@@ -13,12 +13,16 @@
       "done": false
     },
     {
-      "step": "Decide and document (or change) that an exempt customer in a currency without limits is refused, and confirm it with the owner; today it is only a worker decision",
-      "done": false
-    },
-    {
       "step": "NewPolicy trusts its limits argument; validate or document that only ParseCurrencyLimits output is valid (a direct caller can pass zero or inverted limits)",
       "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T23:30:00Z",
+      "raised_by": "pr-decision",
+      "question": "Credit Check refuses an exempt customer (CREDIT_EXEMPT_CUSTOMER_IDS) whose cart is in a currency without configured limits: the currency is checked before the exemption, so no market without a credit policy is waved through. Is that the intended rule, or should exempt customers be approved in any currency?",
+      "context": "Today it is only a worker decision recorded on gap-025-credit-currency-policy (services/credit-check/internal/core/domain/credit.go, Policy.Assess). Recommendation: keep it refused, one rule for every customer; then document it in services/credit-check/docs/ARCHITECTURE.md."
     }
   ]
 }
