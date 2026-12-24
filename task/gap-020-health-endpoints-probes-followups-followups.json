@@ -60,18 +60,18 @@
     "pushed_at": "2026-12-24T21:30:22Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T21:52:08Z",
+    "reviewed_at": "2026-12-24T22:18:19Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
     "verdict": "needs_work",
     "comments": [
       {
         "severity": "blocking",
-        "file": "pkg/rabbitmq/progress.go",
-        "line": 32,
-        "summary": "pkg/rabbitmq/progress.go:29-36 vs 26-43: after the watcher runs forgetConsumers (line 32) and before delete(watched) (line 34), trackConsumer on the same closed connection sees watched[conn] set (line 26), skips the watcher and adds an entry (line 43) that nothing ever removes. This is a leak in code introduced by this PR; the fix is small, so it belongs in this PR: do forgetConsumers and delete(watched) under one lock acquisition (a later trackConsumer then re-arms a watcher, since amqp091 NotifyClose on a closed connection returns a closed channel, and the entry is forgotten again), add a deterministic test, and remove the corresponding checklist item from the gap-020-...-followups-followups-followups task (leave only the charts item). Also rebase onto main (#683, #684, #685, possibly #686); order-decomposition (#685) has its own copied health adapter tracked by its own follow-up, no action here."
+        "file": "pkg/rabbitmq/progress_test.go",
+        "line": 10,
+        "summary": "TestTrackConsumerAfterConnReleaseRearmsWatcher does not guard the fix. Mutation: split releaseConn (progress.go:59-65) back into forgetConsumers(conn) plus a separate lock for delete(watched), and the test still passes (go test -race -run TrackConsumerAfter ok). The test calls releaseConn synchronously, so no trackConsumer can land between the two steps, and one-lock vs two-lock is indistinguishable. It only covers the re-arm-after-release path, which also worked before the fix. Add a test that fails when the two deletes are not atomic, for example an unexported hook or a lock-held interleave that runs trackConsumer between the byConn delete and the watched delete (and so cannot be reached when they share one critical section), or a concurrent hammer of trackConsumer vs a closing receiver under -race that fails on the old split code. Verify by repeating the mutation."
       }
     ],
-    "notes": "Rework round 1 verified. One NotifyClose watcher per connection (guarded by the watched set, buffered channel drained by the loop, closed by amqp091 on any close including Close() and when already closed). Leak mutation (drop forgetConsumers in the watcher) fails TestConsumerRegistryReleasesEntryWhenConnectionCloses. go test -race -cover pkg and all services 100%, gofmt, vet, golangci-lint, check-modules-standalone pass. product-inventory/agreement keep evt.order.management.completed and use pkg/health. Non-blocking: narrow registration race tracked in the followups task. Branch is behind main by #683; merge-tree is conflict free. PR-decision override (rework round 2): reviewer left the registration race as a follow-up; the orchestrator and pr-decision judge it belongs in this PR."
+    "notes": "Rework round 2 reviewed at 00ed1dc1. Verified: releaseConn deletes byConn and watched under one lock (progress.go:59-65); amqp091-go Connection.NotifyClose closes the receiver immediately when noNotify is set (connection already shut down), so a late re-armed watcher fires at once and forgets the entry; the seams notifyConnClose and watcherDone default to the real NotifyClose and nil, so production behaviour is unchanged; rebase kept the pkg/health migration in agreement/product-inventory and the diff touches no handler logging. go test -race -count=1 -cover in pkg: all 100%; gofmt and check-modules-standalone pass. Not rerun after the verdict because it is blocking: services tests, vet, lint, topologytest was part of pkg run (ok), board validator. Only blocking item: the race test is not mutation-sensitive. No new non-blocking findings."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
