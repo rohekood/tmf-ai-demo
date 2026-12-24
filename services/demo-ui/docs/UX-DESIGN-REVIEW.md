@@ -4,7 +4,7 @@
 **Method:** Live walkthrough of the running dev app (`http://localhost:5173`) driven with Playwright, logged in as the `demo` user, plus source/CSS inspection.
 **Scope requested:** Visual design & consistency · Usability & flows · Accessibility · Responsiveness.
 
-> ⚠️ **Caveat — moving target.** The frontend was being actively refactored *during* this review (a Tailwind → semantic-CSS migration). Several findings about "dead Tailwind classes" that were true at the start were fixed mid-review. This document reflects the state observed on the date above; verify each item against current `main` before acting. Screenshots are in [`ux-review-assets/`](./ux-review-assets/).
+> ⚠️ **Caveat — moving target.** The frontend was being actively refactored *during* this review (a Tailwind → semantic-CSS migration). Several findings about "dead Tailwind classes" that were true at the start were fixed mid-review. This document reflects the state observed on the date above; verify each item against current `main` before acting. The screenshots referenced below (`ux-review-assets/`) were never committed to the repository, so the image links are dead; the findings stand on the text.
 
 ---
 

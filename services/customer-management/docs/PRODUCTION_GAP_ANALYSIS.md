@@ -30,7 +30,7 @@ This document evaluates the current implementation against TM Forum Open API **d
 - **Resilience**: **Partial**. DLQ configured, but Circuit Breakers/Rate Limiting are future work.
 
 ### Security & Compliance
-- **AuthN/AuthZ**: 🟢 Implemented. JWT Middleware added for RabbitMQ consumers.
+- **AuthN/AuthZ**: 🟡 Partial. `JWTMiddleware` (`internal/transport/rabbitmq/middleware.go`) only requires a non-empty `Authorization` header on the RabbitMQ consumers; it does not verify the token's signature, expiry or claims, and nothing authorises by role or scope. The BFF validates the JWT on its HTTP and WebSocket routes. Roles, scopes and service-side enforcement: `gap-010-jwt-roles-scopes-authorization`, `gap-010-backend-scope-enforcement`.
 - **PII Protection**: 🟡 Partial. PII is isolated in specific tables but not encrypted at rest.
 - **API Versioning**: **Not Applicable**. Versioning is handled via message types/routing keys.
 

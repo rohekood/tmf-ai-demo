@@ -1,5 +1,7 @@
 # Plan 04: POCV Saga & Order Capture
 
+> **Superseded (historical).** `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` supersedes this plan (its header says so) and the saga is implemented in `services/pocv`. The boxes below were never maintained and use first-draft topic names (`evt.inv.*`, `cmd.payment.auth`); the real topics are in `pkg/rabbitmq/topics.go` and `docs/design/04_order_capture_saga.md`. The ordering service named below as `services/product-ordering` was built as `services/order-management`.
+
 **Reference**: `docs/design/04_order_capture_saga.md`
 
 ## 1. POCV Service (`services/pocv`)
@@ -31,7 +33,7 @@ The Saga Orchestrator. **Must use Transactional Outbox**.
 - [ ] **Logic**: Convert `CartItem` (Redis/Cache) -> `ProductOrderItem` (TMF622).
 - [ ] **Logic**: Inject `InstallationAddress` from the Qualification Session (passed via context/metadata).
 
-## 3. Ordering Service (`services/product-ordering`)
+## 3. Ordering Service (`services/product-ordering`, built as `services/order-management`)
 The System of Record.
 
 - [ ] **Scaffold Service**: Postgres DB (TMF622 Schema).

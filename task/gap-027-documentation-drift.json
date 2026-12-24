@@ -1,7 +1,7 @@
 {
   "title": "Fix documentation drift (CS-F10) after the scope decisions",
   "description": "Minor. Plan docs/plans/FINAL_IMPLEMENTATION_PLAN.md is APPROVED with every box unchecked and lists services/pricing; releases/README.md references a missing releases/flux/; docs/design/04 shows an Order Mgmt participant that is now a target, not drift (Q1 answer D; the service is built by gap-002-order-management-step), so update its status/note once gap-002 lands and do not remove it; POSTGRES_STANDARDS.md s.1 names V1__init_schema.up.sql while all services use 000001_*.up.sql (golang-migrate numeric convention); services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 overstates JWT (GAP-010); docs/ARCHITECTURE.md (UI) lists Radix/Virtual/useReducer that are not used (UI-F9). docs/ARCHITECTURE.md and docs/ANALYSIS.md are shared areas and Q1 is answered (D: order-to-cash landscape is a target, docs/ANALYSIS.md already carries the scope note and status table from gap-025; do not re-add or remove them, only keep them accurate) and Q2 is answered (A). Source: docs/analysis/GAP_ANALYSIS.md GAP-027 (CS-F10). Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "docs/, releases/README.md, services/*/docs",
   "skill": "harness:spec-review",
@@ -13,23 +13,23 @@
   "checklist": [
     {
       "step": "Each drift item fixed or recorded as intentionally kept, with the doc and line changed",
-      "done": false
+      "done": true
     },
     {
       "step": "Plan checkboxes reflect reality; migration naming convention updated in POSTGRES_STANDARDS.md",
-      "done": false
+      "done": true
     },
     {
       "step": "No remaining reference to non-existent files/services (link check by grep)",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/design/04 Order Mgmt participant kept as a target and aligned with the delivered Order Management service; docs/ARCHITECTURE.md describes the order-to-cash target and links the component table in docs/ANALYSIS.md s.2.6",
-      "done": false
+      "done": true
     },
     {
       "step": "Doc drift left by ui-016 / PR #574, which removed @radix-ui/react-dropdown-menu, @radix-ui/react-slot and @tanstack/react-virtual from services/demo-ui/ui/package.json: update docs/analysis/UI_ANALYSIS.md lines ~62-63 (F9 table rows), ~191 (the grep evidence) and ~206 (bundle note) and the UI-016 entry in docs/analysis/UI_ISSUES.md (line ~205), which still describe the three packages as present; mark them removed/resolved by ui-016 (PR #574). Note @radix-ui/react-dialog stays and is now used by Modal",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -50,6 +50,19 @@
       "recorded_by": "task-worker",
       "decision": "Aligned with Q1 answer D: the Order Mgmt participant and the ANALYSIS landscape are targets, not drift.",
       "rationale": "docs/ARCHITECTURE.md remains owned by this task; gap-025 did not touch it."
+    },
+    {
+      "timestamp": "2026-12-24T16:51:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Drift items, each fixed: (1) docs/plans/FINAL_IMPLEMENTATION_PLAN.md: all boxes checked after verifying each against code (topics in pkg/rabbitmq/topics.go, definitions.json, services/qualification|shopping-cart|pricing|pocv|order-management, tests/e2e Test1_HappyPath_FiberOrder); status line s.3.2 now 'built'; the ex.market/ex.order/ex.inventory exchange names were corrected to the real ex.domain.* ones. (2) releases/README.md: directory tree, Quick Start steps 1-3 and the Customising paragraph no longer describe releases/flux/ (it is in tmf-gitops); pricing, credit-check, service-catalog charts added to the tree. (3) docs/architecture/POSTGRES_STANDARDS.md line 10: naming now 000001_init_schema.up.sql (golang-migrate). (4) services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md line 33: AuthN/AuthZ downgraded to Partial (JWTMiddleware only checks a non-empty Authorization header). (5) services/demo-ui/docs/ARCHITECTURE.md lines 14-17, 67, s.3.1 and s.6: Radix Dialog only, no Virtual/useReducer/Playwright, Auth0 in the SPA, next steps done. (6) docs/analysis/UI_ANALYSIS.md F9 rows and ~191/~206, UI_ISSUES.md UI-016 and UI-024: marked resolved by ui-016 (PR #574), react-dialog stays via Modal. (7) docs/design/04 s.2: Order Mgmt participant kept and labelled as the delivered services/order-management. (8) docs/ANALYSIS.md s.2.6: Order Management, Pricing and the mock rows changed from Board to Exists/charts; the scope note and table are kept. (9) docs/ARCHITECTURE.md new s.4 states the order-to-cash target and links ANALYSIS s.2.6; README.md services intro points to the same table. (10) docs/plans/04_pocv_saga_impl.md marked superseded (services/product-ordering was built as order-management); services/demo-ui/ui/README.md BFF_RUNBOOK path; UX-DESIGN-REVIEW screenshot note.",
+      "rationale": "Each drift item named in the task description, plus stale rows found by the link check, so contributors and agents are not misled. Rejected: deleting the Order Mgmt participant (Q1 answer D makes it a target) and removing the ANALYSIS scope note or status table (task scope notes)."
+    },
+    {
+      "timestamp": "2026-12-24T16:51:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Intentionally kept: the dated snapshots docs/analysis/CURRENT_STATE.md (lines 83, 462, 558 name releases/flux; line 383 lists Radix/Virtual), docs/analysis/GAP_ANALYSIS.md (the GAP-027 Actual text at line 335, plus task/*.json references to tasks that moved to done/), docs/analysis/REUSABLE_COMPONENTS.md:129, services/demo-ui/docs/IMPLEMENTATION_PLAN.md:24 and docs/plans/06_party_catalog_fixes.md and services/party-management/docs/IMPLEMENTATION_PLAN.md (broken relative or file:// links).",
+      "rationale": "These are dated analysis or historical plan documents that describe the state at the time they were written; rewriting them would falsify the record. Only GAP_ANALYSIS GAP-027 got a resolution note. The link check (grep of backticked repo paths and markdown links across all tracked .md) otherwise finds only paths that are relative to the document's own folder, not missing files."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

@@ -59,8 +59,8 @@ No `errorElement`, `ErrorBoundary` or `path: '*'` exists under `src/` (grep, tes
 **F9. Documented stack items that are not used.**
 | Documented (`services/demo-ui/docs/ARCHITECTURE.md` s.2/4.1) | Code reality (grep over `src/`) |
 |---|---|
-| Radix UI primitives | `@radix-ui/react-dialog`, `-dropdown-menu`, `-slot` are in `package.json` but **no file imports `@radix-ui`** (modals are hand-made: `LogInteractionModal.tsx` uses `div.modal-overlay` with no `role="dialog"`/focus handling) |
-| TanStack Virtual | `@tanstack/react-virtual` in `package.json`, **no import** |
+| Radix UI primitives | *(Resolved by ui-016, PR #574.)* At analysis time `@radix-ui/react-dialog`, `-dropdown-menu`, `-slot` were in `package.json` but no file imported `@radix-ui` (modals were hand-made: `LogInteractionModal.tsx` used `div.modal-overlay` with no `role="dialog"`/focus handling). `-dropdown-menu` and `-slot` are now removed; `@radix-ui/react-dialog` stays and is used by `Modal` (`src/components/dialogs/Modal.tsx`). `services/demo-ui/docs/ARCHITECTURE.md` now names only Radix Dialog |
+| TanStack Virtual | *(Resolved by ui-016, PR #574.)* `@tanstack/react-virtual` was in `package.json` with no import; it is removed, and the architecture doc no longer lists it |
 | Context + `useReducer` for global UI state (theme, sidebar, toasts) | Only two contexts: `AuthContext` (`src/auth/context.ts:57`) and `NotificationContext` (`Toast.tsx:15`); **no `useReducer`**; sidebar collapse is `useState` in `Layout.tsx`; no theme switching |
 | Playwright E2E | `playwright` and `@vitest/browser-playwright` are devDependencies; no E2E suite exists (open follow-up: `task/coverage-100-demo-ui-followups.json`, repo-level Playwright smoke harness) |
 | BFF handles OAuth2/OIDC, "UI redirects to BFF for login" (s.3.1) | The SPA uses Auth0 directly (`@auth0/auth0-react`, `src/auth/client.tsx:60-75`); the BFF only validates JWTs (s.4.2 of the same doc says this, so the doc contradicts itself) |
@@ -188,7 +188,7 @@ cd services/demo-ui/ui
 yarn install --immutable && yarn build && yarn lint && yarn lint:classes
 yarn vitest --run --coverage
 yarn build-storybook            # fails, see F2
-grep -rn "@radix-ui\|react-virtual" src            # empty
+grep -rn "@radix-ui\|react-virtual" src            # empty at analysis time; since ui-016 (PR #574) only Modal.tsx imports @radix-ui/react-dialog and react-virtual is gone
 grep -rn "confirm(\|alert(" src --include=*.tsx | grep -v test
 for c in ButtonArea TopBar Footer; do grep -rlw $c src | grep -v 'test\.\|stories\|design-system'; done
 ```
@@ -203,4 +203,4 @@ Reused screenshots only; backend, BFF and Auth0 were mocked in them. Docker comp
 - Totals: 1915 modules transformed, 61 JS chunks, `dist/` 1.1 MB on disk (`du -sh dist`).
 - Entry chunk `dist/assets/index-Cd6SkgSJ.js`: **478.82 kB (147.35 kB gzip)**, the largest. Next: `client-Drq_zCO7.js` 58.89 kB (21.87 kB gzip), `lib-Dc1Upj00.js` 49.49 kB (12.95 kB), `useMutation-Dr9PM7GY.js` 28.98 kB (8.91 kB). Largest page chunks: `PartyFormPage` 17.79 kB (3.35 kB gzip), `PartyDetailPage` 11.59 kB, `CustomerDetailPage` 11.34 kB, `DebugConsolePage` 10.89 kB. Global CSS `index-Ct0LjcU3.css` 20.63 kB (5.06 kB gzip) plus per-page CSS chunks.
 - Vite emitted no chunk-size warning (the only non-asset lines were `index.html 1.04 kB` and `built in 760ms`/`4.62s`).
-- Reading: code splitting by page works. The 479 kB entry is not analysed by contents (no bundle visualizer was run; unverified which libraries dominate; plausible candidates are React, React Router, Auth0 SDK, TanStack Query/Table, Axios and lucide icon runtime). `@radix-ui` and `react-virtual` do not enter the bundle since they are unused (F9), so removing them affects install size only.
+- Reading: code splitting by page works. The 479 kB entry is not analysed by contents (no bundle visualizer was run; unverified which libraries dominate; plausible candidates are React, React Router, Auth0 SDK, TanStack Query/Table, Axios and lucide icon runtime). `@radix-ui` and `react-virtual` did not enter the bundle at analysis time since they were unused (F9), so removing them (ui-016, PR #574) affected install size only; `@radix-ui/react-dialog` now enters the bundle through `Modal`.
