@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-005-order-management-cancel-handler review",
+  "description": "Non-blocking findings from the review of gap-005-order-management-cancel-handler (PR #637, https://github.com/rohekood/tmf-ai-demo/pull/637).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/order-management, scripts/rabbitmq",
+  "depends_on": [
+    "gap-005-order-management-cancel-handler"
+  ],
+  "checklist": [
+    {
+      "step": "The cluster topology (tmf-gitops) has no q.order.management at all, so the decision 'cancels queued before the service runs are held by the broker-provisioned queue' only holds for docker compose. gap-002-order-management-chart's gitops item lists only the cmd.order.management.create binding: add the cmd.order.management.cancel binding (ex.domain.order -> q.order.management) to that item and to the gitops RabbitMQ topology, otherwise in the cluster the cancel is again discarded by pocv's '#' queue",
+      "done": false
+    },
+    {
+      "step": "docs/design/04_order_capture_saga.md s.4.4 Delivery, services/pocv/docs/ARCHITECTURE.md s.6.2 and docs/interfaces/order-management.json say the queue is provisioned 'with the broker' without qualification; qualify them as true for docker compose (scripts/rabbitmq/definitions.json) until the gitops topology carries the binding",
+      "done": false
+    },
+    {
+      "step": "e2e Test8 purges q.order.management at its start to drop creates left by earlier tests; that would also hide a create wrongly left queued by a test that should have consumed it. Prefer isolating by sagaId (ignore other sagas' orders) or have the earlier tests assert/drain their own create, instead of a blanket purge",
+      "done": false
+    }
+  ]
+}

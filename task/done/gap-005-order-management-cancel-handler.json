@@ -1,7 +1,7 @@
 {
   "title": "Order Management: handle cmd.order.management.cancel idempotently",
   "description": "Split from gap-005-late-success-compensation (no order-management service existed when it was implemented). pocv already queues cmd.order.management.cancel {sagaId, orderId, reason} for a late evt.order.management.created on a TIMED_OUT saga, and the contract with its idempotency outcomes is in docs/interfaces/order-management.json. The real Order Management service (gap-002-order-management-step) must consume it from its own queue (declared in scripts/rabbitmq/definitions.json with the DLX arguments, bound to ex.domain.order with cmd.order.management.cancel; tmf-gitops topology is a follow-up on that board) and answer evt.order.management.cancelled {sagaId, orderId, result}: cancelled (existing order cancelled), already_cancelled (redelivery, no change), not_found (unknown orderId, no-op, no tombstone). Update the 'Not covered' note in services/pocv/docs/ARCHITECTURE.md section 6.2 and the e2e Test8 stand-in to use the real service. Also decide the open question from task/gap-005-late-success-compensation-followups.json: cancels queued before this queue exists are lost today (pocv's own '#' queue q.pocv.saga receives and discards them, no queue holds them), so either declare the queue early in definitions.json so cancels accumulate, or reconcile orders of TIMED_OUT sagas; record the decision here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/order-management, scripts/rabbitmq",
   "depends_on": [
@@ -30,7 +30,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:32:15Z",
@@ -68,5 +67,12 @@
     "pr_number": 637,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/637",
     "pushed_at": "2026-12-24T14:34:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:56:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/637",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100% all modules; go fmt/vet/golangci-lint clean for order-management and tests/e2e; full tests/e2e suite passes (Test8 4s). Contract matches pocv: routing key evt.order.management.cancelled, payload {sagaId, orderId, result}; pocv has no non-test handler (not_found/already_cancelled are never acted on, discarded via '#' queue). Single conditional UPDATE + outbox in one tx is atomic; malformed sagaId/JSON -> DLQ, bad orderId -> not_found. Merge with main is clean (git merge-tree). No UI surface; e2e against real broker/Postgres served as the smoke run. Non-blocking findings tracked in gap-005-order-management-cancel-handler-followups, notably the cluster topology has no q.order.management so the 'queued before service exists' decision holds for compose only. Board hygiene: the worker set done=true on the single item in task/gap-005-late-success-compensation-followups.json (another task's file); the item is the one this task was told to decide, and the decision is recorded here, but it is only fully true for compose (see followup). Cross-task edit policy is still the open owner question (harness-rules-cross-task-checklist-edits); not accepted as settled."
   }
 }
