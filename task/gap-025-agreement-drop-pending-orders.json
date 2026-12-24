@@ -36,5 +36,11 @@
       "rationale": "agreement has never been deployed: there is no releases/charts/agreement chart and tmf-gitops has no agreement manifests. The only databases are local docker-compose volumes and test containers, which are disposable. Rejected: a back-fill script, since there is nothing to back-fill. Migration number 000004 verified as the next free one (000001-000003 exist)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-agreement-drop-pending-orders",
+    "pr_number": 683,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/683",
+    "pushed_at": "2026-12-24T21:13:52Z"
+  }
 }
