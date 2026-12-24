@@ -1,0 +1,6 @@
+apiVersion: v2
+name: service-catalog
+description: TMF Service Catalog Management Service (TMF633 REST API)
+type: application
+version: 0.1.0
+appVersion: "latest"

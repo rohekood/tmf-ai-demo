@@ -30,6 +30,11 @@ product-catalog-management:
   enabled: true
 qualification:
   enabled: true
+# Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
+# (tmf-gitops) before it can run, and nothing calls its REST API yet (order decomposition is the
+# first consumer): enable it in the environment that provides them.
+service-catalog:
+  enabled: false
 shopping-cart:
   enabled: true
 

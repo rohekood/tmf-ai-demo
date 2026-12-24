@@ -24,6 +24,7 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
 *   **Transactional Outbox**:
     *   All state changes MUST be accompanied by an Outbox Event in the **same transaction**.
     *   Use a standard `outbox_events` table.
+    *   **Exception (until `gap-025-service-catalog-events` lands):** service-catalog has no `outbox_events` table and publishes nothing; its writes are not yet accompanied by an event.
 *   **Audit Fields**: `created_at`, `updated_at` (managed by DB or DAO).
 
 ## 4. Connection Management

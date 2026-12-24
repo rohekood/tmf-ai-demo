@@ -170,6 +170,8 @@ The logical derivation of the product.
 }
 ```
 
+Both specifications are seeded by `services/service-catalog` (first slice of `gap-025-service-catalog-management`), where `CFS_HSI` depends on `RFS_GPON` through a `serviceSpecRelationship`; they are served at `/tmf-api/serviceCatalogManagement/v4/serviceSpecification` (see `services/service-catalog/docs/ARCHITECTURE.md`).
+
 ---
 
 # 4. Interface Specifications (API Contracts)
