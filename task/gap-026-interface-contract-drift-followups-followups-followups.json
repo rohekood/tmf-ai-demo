@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "pkg/rabbitmq runDeadLetterHook: recover a panicking DeadLetterHook (log it) so a hook bug cannot crash the consumer goroutine before the Nack; test it",
-      "done": false
-    },
-    {
       "step": "Lost evt.cart.item.add_failed when the outbox write fails in the dead-letter hook (only logged, the command is still dead-lettered): decide whether to retry the write briefly or count it in a metric, and document the best-effort guarantee in services/shopping-cart/docs/ARCHITECTURE.md",
       "done": false
     },

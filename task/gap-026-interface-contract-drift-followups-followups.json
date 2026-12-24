@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-026-interface-contract-drift-followups review",
   "description": "Non-blocking findings from the review of PR #614 (task gap-026-interface-contract-drift-followups).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "depends_on": [
@@ -74,8 +74,12 @@
   "review": {
     "reviewed_at": "2026-12-24T23:44:54Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/694",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "go test -race pkg, shopping-cart, bff all 100% coverage; UI tests 100% on changed files, tsc clean; gofmt, vet, golangci-lint, check-modules-standalone pass; trust: X-User-ID set by BFF from verified JWT sub, hub routes only on it; hook runs once per dead-lettered delivery, before Nack, no change for consumers without it. Non-blocking findings tracked in the -followups task. Smoke covered by broker chain tests (real RabbitMQ) and worker's compose smoke."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "pkg/rabbitmq/consumer.go:386-394 (runDeadLetterHook): a panicking DeadLetterHook is not recovered (no recover() in pkg/rabbitmq). The hook runs on the consumer goroutine in shared pkg code this PR adds, so a hook bug takes down the whole service instead of only losing a best-effort event, and the message is not even Nacked. Add a deferred recover in runDeadLetterHook that logs the panic (slog.Error with routing key and panic value) and lets the Nack proceed; add a test in pkg/rabbitmq (hook panics, message is still Nacked/dead-lettered, consumer keeps processing the next message); keep 100% coverage. Also state in the DeadLetterHook doc comment that a panic is recovered and logged.",
+      "Best-effort guarantee: already documented (DeadLetterHook doc comment and shopping-cart ARCHITECTURE.md 'Add failure event' say a failed outbox write is logged and the message is dead-lettered anyway), so no extra doc needed; keep the retry/metric decision in the follow-up task. Item 4 (second /ws/events socket on OrderStatusPage) stays in the follow-up: sharing needs an events provider/context that changes OrderStatusPage and both hooks' tests, not a small fix, and the cost is one extra authenticated socket for one page. Item 3 (lint) stays in the follow-up."
+    ],
+    "notes": "go test -race pkg, shopping-cart, bff all 100% coverage; UI tests 100% on changed files, tsc clean; gofmt, vet, golangci-lint, check-modules-standalone pass; trust: X-User-ID set by BFF from verified JWT sub, hub routes only on it; hook runs once per dead-lettered delivery, before Nack, no change for consumers without it. Non-blocking findings tracked in the -followups task. Smoke covered by broker chain tests (real RabbitMQ) and worker's compose smoke. PR-decision override: the reviewer filed the unrecovered hook panic as non-blocking, but it is a defect this PR introduces in shared pkg code and the fix is small, so it must be fixed in this PR, not deferred."
+  },
+  "stage": "needs_work"
 }
