@@ -24,7 +24,7 @@ func TestAddItem_NoSyncedPrice(t *testing.T) {
 		uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
 		repo.On("GetPrice", ctx, "o").Return(nil, nil)
 
-		err := uc.AddItem(ctx, "c", "o", "", 1)
+		err := uc.AddItem(ctx, "c", "", "o", "", 1)
 
 		assert.ErrorIs(t, err, ports.ErrPriceNotSynced)
 		assert.False(t, rabbitmq.IsPermanent(err), "the sync may still be in flight: retry")
@@ -37,7 +37,7 @@ func TestAddItem_NoSyncedPrice(t *testing.T) {
 		dbErr := errors.New("db down")
 		repo.On("GetPrice", ctx, "o").Return(nil, dbErr)
 
-		err := uc.AddItem(ctx, "c", "o", "", 1)
+		err := uc.AddItem(ctx, "c", "", "o", "", 1)
 
 		assert.ErrorIs(t, err, dbErr)
 		assert.False(t, rabbitmq.IsPermanent(err))
@@ -53,7 +53,7 @@ func TestAddItem_NoSyncedPrice(t *testing.T) {
 			return len(c.Items) == 1 && c.Items[0].UnitAmount == 0 && c.TotalPriceAmount == 0
 		}), mock.Anything).Return(nil)
 
-		assert.NoError(t, uc.AddItem(ctx, "c", "o", "", 1))
+		assert.NoError(t, uc.AddItem(ctx, "c", "", "o", "", 1))
 		repo.AssertExpectations(t)
 	})
 }
@@ -67,5 +67,5 @@ func TestAddItem_CartLoadFailure(t *testing.T) {
 	repo.On("GetPrice", ctx, "o").Return(&domain.ProductPrice{UnitAmount: 1, Currency: "EUR"}, nil)
 	repo.On("Get", ctx, "c").Return((*domain.Cart)(nil), dbErr)
 
-	assert.ErrorIs(t, uc.AddItem(ctx, "c", "o", "", 1), dbErr)
+	assert.ErrorIs(t, uc.AddItem(ctx, "c", "", "o", "", 1), dbErr)
 }

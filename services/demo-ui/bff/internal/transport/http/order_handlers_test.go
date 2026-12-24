@@ -312,6 +312,25 @@ func TestOrderHandler_AddCartItem(t *testing.T) {
 		}
 	})
 
+	// The customer rides on cmd.cart.item.add unchanged: the cart records it and Pricing prices by it.
+	t.Run("ForwardsTheCustomer", func(t *testing.T) {
+		var got map[string]any
+		mockClient.PublishCommandFunc = func(ctx context.Context, exchange, routingKey string, payload any) error {
+			got, _ = payload.(map[string]any)
+			return nil
+		}
+		req := httptest.NewRequest("POST", "/api/cart/items", strings.NewReader(`{"cartId":"cart1","offeringId":"o1","quantity":1,"customerId":"cust-1"}`))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected status OK, got %v", w.Code)
+		}
+		if got["customerId"] != "cust-1" {
+			t.Errorf("Expected customerId cust-1 on the command, got %v", got["customerId"])
+		}
+	})
+
 	t.Run("InvalidBody", func(t *testing.T) {
 		req := httptest.NewRequest("POST", "/api/cart/items", strings.NewReader(`invalid json`))
 		w := httptest.NewRecorder()

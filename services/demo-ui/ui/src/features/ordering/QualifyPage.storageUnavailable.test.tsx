@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { breakSessionStorage } from '../../test/brokenSessionStorage'
 
 vi.mock('./api', () => ({ useCheckQualification: vi.fn(), useAddCartItem: vi.fn() }))
+vi.mock('../provisioning/useProvisioning', () => ({ useProvisioning: () => ({ customerId: 'cust-1' }) }))
 const auth = vi.hoisted(() => ({ isAuthenticated: true, login: vi.fn() }))
 vi.mock('../../auth/context', () => ({
     useAuth: () => ({ isAuthenticated: auth.isAuthenticated, loginWithRedirect: auth.login }),

@@ -43,7 +43,7 @@ func TestAddItem_WithQualificationSession(t *testing.T) {
 		}), mock.Anything).Return(nil)
 
 		// Act
-		err := uc.AddItem(ctx, cartID, offeringID, sessionID, qty)
+		err := uc.AddItem(ctx, cartID, "", offeringID, sessionID, qty)
 
 		// Assert
 		assert.NoError(t, err)
@@ -70,7 +70,7 @@ func TestAddItem_WithQualificationSession(t *testing.T) {
 		mockRepo.On("Get", ctx, cartID).Return(nil, nil)
 
 		// Act
-		err := uc.AddItem(ctx, cartID, offeringID, sessionID, qty)
+		err := uc.AddItem(ctx, cartID, "", offeringID, sessionID, qty)
 
 		// Assert
 		assert.Error(t, err)
@@ -97,7 +97,7 @@ func TestAddItem_WithQualificationSession(t *testing.T) {
 		mockRepo.On("Get", ctx, cartID).Return(nil, nil)
 
 		// Act
-		err := uc.AddItem(ctx, cartID, offeringID, sessionID, qty)
+		err := uc.AddItem(ctx, cartID, "", offeringID, sessionID, qty)
 
 		// Assert
 		assert.Error(t, err)
@@ -127,7 +127,7 @@ func TestAddItem_WithQualificationSession(t *testing.T) {
 		}), mock.Anything).Return(nil)
 
 		// Act
-		err := uc.AddItem(ctx, cartID, offeringID, "", qty) // Empty sessionId
+		err := uc.AddItem(ctx, cartID, "", offeringID, "", qty) // Empty sessionId
 
 		// Assert
 		assert.NoError(t, err)

@@ -18,7 +18,9 @@ var ErrPriceNotSynced = errors.New("no price synced for offering")
 
 // Primary Port (Use Cases)
 type ManageItemsUseCase interface {
-	AddItem(ctx context.Context, cartID, offeringID, qualificationSessionID string, qty int) error
+	// AddItem adds an item and records customerID on the cart (when not empty). With external
+	// pricing the item is added unpriced and Pricing answers with cmd.cart.price.update.
+	AddItem(ctx context.Context, cartID, customerID, offeringID, qualificationSessionID string, qty int) error
 	RemoveItem(ctx context.Context, cartID, itemID string) error
 }
 
@@ -34,7 +36,10 @@ type UpdateCartPriceCommand struct {
 	CartID     string
 	ForVersion int
 	Items      []ItemPriceDTO
-	Total      float64
+	Total      float64 // gross: what the customer pays
+	Net        float64
+	Tax        float64
+	TaxRate    float64
 	Currency   string
 }
 

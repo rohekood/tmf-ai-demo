@@ -6,6 +6,7 @@ import * as api from './api'
 import { QUALIFY_RESUME_KEY } from './storage'
 
 vi.mock('./api', () => ({ useCheckQualification: vi.fn(), useAddCartItem: vi.fn() }))
+vi.mock('../provisioning/useProvisioning', () => ({ useProvisioning: () => ({ customerId: 'cust-1' }) }))
 const auth = vi.hoisted(() => ({ isAuthenticated: true }))
 vi.mock('../../auth/context', () => ({
     useAuth: () => ({ isAuthenticated: auth.isAuthenticated, loginWithRedirect: vi.fn() }),
