@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-023-tax-calculation review",
+  "description": "Non-blocking findings from the review of PR #612 (task gap-023-tax-calculation). Parent task: gap-023-tax-calculation. The cart net/tax/gross storage finding is on gap-023-pricing-cart-reactive. The PRICING_VAT_RATE deploy config and the half-cent rounding test were done in PR #612 itself; what remains is the per-region or per-category rate.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pricing, releases, docs",
+  "depends_on": [
+    "gap-023-tax-calculation"
+  ],
+  "checklist": [
+    {
+      "step": "Per-region or per-category VAT rates are documented as not built: when the catalog replicates categoryIds and a rate table has an owner, add the override (new task needs a decision on the rate source)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T16:55:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not build per-region/per-category VAT rates; filed gap-023-vat-rate-overrides, which carries the build items and an owner question about the rate source (recommendation: a config map in Pricing behind a RateResolver port).",
+      "rationale": "The item itself is conditional on an owner decision on who owns the rate table. Facts recorded: the catalog already publishes categoryIds in its offering events (ProductOffering.CategoryIDs, json categoryIds); Pricing's catalogOfferingEvent does not decode them and price_lookup does not store them, so only Pricing needs to change to replicate them. Rejected: building option (a) speculatively, since it would pre-empt the owner's choice between a Pricing config, a catalog tax category and an external tax service."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-tax-calculation-followups",
+    "pr_number": 657,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/657",
+    "pushed_at": "2026-12-24T16:55:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:59:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/657",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only PR. Facts verified at origin/main: catalog ProductOffering.CategoryIDs (json categoryIds) is published; Pricing's catalogOfferingEvent and price_lookup do not decode/store them. gap-023-vat-rate-overrides is well formed (M3, depends_on the parent, open, 4 checklist items, one question with three options and a recommendation). One wording fix made in its description (migration 000003 adds source_updated_at and active). No code, no visible surface; coverage/checks not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:59:43Z",
+    "verdict": "merge",
+    "notes": "Re-validated after review re-recorded at 2026-12-24T16:59:10Z. Diff vs merge-base is task JSON only (done/ move plus new gap-023-vat-rate-overrides follow-up, which depends_on this task); substance unchanged from earlier check. Re-confirmed price_lookup table in pricing dao.go and catalog categoryId references. Board JSON/location consistency check passed (closed <=> done/). Branch is 1 commit behind main 32b36885 (docs-only #656); git merge-tree shows a clean merge, no conflicts."
+  }
+}

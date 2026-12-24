@@ -1,0 +1,37 @@
+{
+  "title": "Per-region and per-category VAT rate overrides in Pricing",
+  "description": "Pricing applies one flat VAT rate (PRICING_VAT_RATE). Per-region or per-category rates are not built: they need an owner decision on where the rate table lives (see questions) and that Pricing's price_lookup replica store each offering's categoryIds. Split from gap-023-tax-calculation-followups. Facts (checked at origin/main ebbfbdab): product-catalog-management already publishes categoryIds in its offering events (ProductOffering.CategoryIDs, json categoryIds, omitempty, inside the productOffering of evt.catalog.offering.created|updated); Pricing does not consume them: its catalogOfferingEvent decodes only id, lastUpdate and productOfferingPrice, and price_lookup has only id, amount, currency, updated_at (plus source_updated_at and active from migration 000003), so no replicate-categoryIds work is needed in the catalog, only in Pricing. Do not start the build items until the question is answered.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pricing, releases, docs",
+  "depends_on": [
+    "gap-023-tax-calculation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answers the rate-source question and the answer is recorded as a decision; the checklist below is adjusted to the chosen option",
+      "done": false
+    },
+    {
+      "step": "Pricing's offering consumer decodes categoryIds from evt.catalog.offering.created|updated and price_lookup stores them (migration up/down, DAO, repository, tests including an event without categoryIds)",
+      "done": false
+    },
+    {
+      "step": "Rate resolution: the rate for a cart line is the per-category (and per-region, if the customer/cart carries one) override, else PRICING_VAT_RATE; the cart totals' tax and gross use it, with half-cent rounding tests and a test for lines of mixed rates",
+      "done": false
+    },
+    {
+      "step": "The rate table is configured through the chosen source (chart values and compose env for a config map, or the catalog or tax-service integration) and documented; coverage stays at 100% and checks pass",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T16:55:30Z",
+      "raised_by": "task-worker",
+      "question": "Who owns the per-region/per-category VAT rate table: (a) a config map keyed by category and region in Pricing, (b) a tax category carried on the TMF ProductOffering and owned by the catalog, or (c) an external tax service Pricing calls?",
+      "context": "Pricing has only the flat PRICING_VAT_RATE. The catalog already publishes categoryIds in offering events but Pricing does not store them. (a) is simplest and keeps Pricing's pure-EDA replica model but makes Pricing own tax policy and needs a redeploy per rate change; (b) puts the data with the product owner and flows through the existing events, but needs a catalog model, API and event change and still needs a region dimension elsewhere; (c) is the only option that stays correct as tax rules change, but adds a synchronous dependency that Pricing's no-calls-out design avoids. Recommendation: (a) now, keyed by category id with an optional region, falling back to PRICING_VAT_RATE, behind a small RateResolver port so (b) or (c) can replace it without touching the cart totals."
+    }
+  ],
+  "decisions": []
+}
