@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All 5 gaps verified on main 340dba7f; 9 superseded and 14 ok spot-checked; board-only diff (6 added task files); validator exit 0; CI green; 0 code-scanning alerts; CLEAN. Compose smoke skipped (stated in task). One non-blocking finding tracked in revalidate-done-tasks-2026-12-24-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:34:59Z",
+    "verdict": "merge",
+    "notes": "Diff is 7 added files under task/ only, no closed task modified, no code. Re-verified gaps gap-011 (ARCHITECTURE.md:81 vs hub.go:151) and gap-032 (dependabot.yml has no credit-check/pricing/service-catalog entries), also gap-023 and KUBERNETES.md:102 at 114 columns. Re-verified 5 ok verdicts: service-catalog seed migration 000002, ErrPriceNotSynced manage_items.go:146, TestWithCartLock_Reentrant, TestContractIsImportedOnlyFromTests, tmf-platform Chart.yaml mock-billing condition. validate_tasks.py rc=0 (444 files). gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN. Follow-up revalidate-done-tasks-2026-12-24-followups left open."
   }
 }
