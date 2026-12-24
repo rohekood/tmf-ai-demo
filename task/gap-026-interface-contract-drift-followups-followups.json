@@ -20,5 +20,11 @@
       "question": "When shopping-cart AddItem fails after the BFF has answered 202 (ErrPriceNotSynced after retries, expired qualification session), should the user get a signal? (a) add an evt.cart.item.add_failed event from shopping-cart, relay it through the BFF /ws/events and show a toast in the UI; or (b) accept the silent failure and document it as intended UX. Recommendation: (a), but only if the owner wants cart add to feel reliable.",
       "context": "Docs checked: services/shopping-cart/docs/ARCHITECTURE.md (cmd.cart.item.add row) only describes the behaviour (\"the user sees the item missing from the cart, never a free one\") and does not rule on whether a signal is wanted; docs/design/01_architecture_eda.md, 03_cart_pricing_flow.md and services/demo-ui/docs/ANALYSIS_ORDERING.md define no cart failure event or toast for async add failures (only evt.cart.session.updated/priced; the only failure convention is the checkout saga status FAILED/TIMED_OUT, and ANALYSIS_ORDERING toasts cover only synchronous 422/5xx). So it is a product/UX call. Option (a) costs: new event in shopping-cart (publish on dead-letter/permanent failure, plus a way to carry cartId/offeringId/reason), a BFF /ws/events relay and filtering by cart, a UI toast and handling, docs updates in docs/design/01 and docs/interfaces, tests at 100% coverage and a smoke run; roughly a medium multi-service PR; also the failure is only known after ~3.5s of retries, and the cart queue is serial, so the event is late. Option (b) costs: nothing to build, one doc paragraph; the user sees an item missing with no explanation and may re-add repeatedly (each retry stalls the serial queue ~3.5s while the price is unsynced). Either way the 202 stays."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-026-interface-contract-drift-followups-followups",
+    "pr_number": 651,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/651",
+    "pushed_at": "2026-12-24T15:50:28Z"
+  }
 }
