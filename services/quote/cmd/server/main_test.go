@@ -646,21 +646,6 @@ func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
 	}
 }
 
-func TestParsePositiveDuration(t *testing.T) {
-	d, err := parsePositiveDuration("X", "", 5*time.Hour)
-	require.NoError(t, err)
-	assert.Equal(t, 5*time.Hour, d, "unset is the default")
-
-	d, err = parsePositiveDuration("X", "90m", 5*time.Hour)
-	require.NoError(t, err)
-	assert.Equal(t, 90*time.Minute, d)
-
-	for _, v := range []string{"x", "0", "-1s"} {
-		_, err = parsePositiveDuration("X", v, time.Hour)
-		assert.ErrorContains(t, err, "invalid X", v)
-	}
-}
-
 func TestRun_PublisherFails(t *testing.T) {
 	orig := newPublisher
 	newPublisher = func(string) (prabbit.Publisher, error) { return nil, errors.New("broker down") }

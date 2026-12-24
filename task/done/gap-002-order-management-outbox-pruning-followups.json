@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from gap-002-order-management-outbox-pruning review",
+  "description": "Non-blocking findings from the review of PR #670 (https://github.com/rohekood/tmf-ai-demo/pull/670), task gap-002-order-management-outbox-pruning.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-outbox-pruning"
+  ],
+  "checklist": [
+    {
+      "step": "parsePositiveDuration and the OutboxPruner are copied verbatim between services/quote and services/order-management: decide whether to share them in pkg/ (shared area) or accept the duplication, and record it in a decisions entry",
+      "done": true
+    },
+    {
+      "step": "No test applies migration 000004 down then up (only the index definition is asserted): add a migration round-trip check for the new pair",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:10:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared the pruner and the duration parser in pkg/: new tmf/pkg/outbox (Pruner, with a one-method Store interface PruneOutbox) and tmf/pkg/envconfig (PositiveDuration(name, value, def, example)). Both services now use them and their copies (outbox_pruner.go, tests, parsePositiveDuration) are deleted; the tests moved to pkg.",
+      "rationale": "The two OutboxPruners differed only in the doc comment and the ports import, and depend on the single method PruneOutbox, so a small interface fits. No config package existed; pkg/ holds small single-purpose packages (httpport, writeguard), so a tiny envconfig package follows that layout. The only difference between the two parsers was the example in the error message, kept as the example parameter so the messages stay as they were. Rejected: accepting the duplication (verbatim copies would drift, and a third outbox service would copy them again); a PruneFunc instead of an interface (a one-method interface is just as small and keeps the call site the same). The services' reconcilers in agreement and product-inventory are left to gap-025-agreement-management-followups; other services' own duration parsers were not touched."
+    },
+    {
+      "timestamp": "2026-12-24T19:10:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The migration round-trip test (000004 down then up) creates its own database in the shared testcontainer instead of using setupDB's, and is added to both order-management and quote (migrations_test.go).",
+      "rationale": "Stepping the shared database down would break the other tests of the package that rely on the full schema; a fresh database isolates it. The helper was trivial to repeat for quote. gorm (already a direct dependency) is used for the queries so go.mod is not changed; services/quote/go.mod is untouched, so its untidiness stays with fix-quote-product-inventory-go-mod-tidy."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-outbox-pruning-followups",
+    "pr_number": 673,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/673",
+    "pushed_at": "2026-12-24T19:58:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T20:04:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/673",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of head 6e667f37 after rework round 1. Both findings fixed: ARCHITECTURE.md in quote and order-management now describe the shared tmf/pkg/outbox.Pruner and pkg/envconfig (accurate); migrations_test.go registers t.Cleanup DROP DATABASE IF EXISTS migration_roundtrip WITH (FORCE) first so it runs last (LIFO, after migrate and connections close). The name is a fixed literal constant (no injection); each package's TestMain starts its own container, so no cross-package collision. go test -count=2 -run TestMigration000004 passes in quote and order-management. go test -count=1 -cover: pkg, services/quote, services/order-management 100% in every package (.smoke/cover.log). gofmt, go vet, golangci-lint clean. No visible surface, no smoke run. Remaining follow-up (other services' duration parsing to pkg/envconfig) is tracked in gap-002-order-management-outbox-pruning-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:11:15Z",
+    "verdict": "merge",
+    "notes": "Re-checked head b9a5cd7b after rework round 1. Read full PR diff and the delta since my override (docs now name pkg/outbox.Pruner and pkg/envconfig; migration test registers DROP DATABASE IF EXISTS ... WITH (FORCE) cleanup before caller cleanups, LIFO). Re-ran go test -count=2 -run TestMigration000004 in quote and order-management (pass); go test -count=1 -cover in pkg, services/quote, services/order-management: every package 100% (.smoke/cover-decision2.log); gofmt, go vet, golangci-lint clean on the three modules; go build of all workspace modules ok; no leftover references to worker.OutboxPruner or parsePositiveDuration; board validator clean (495 files). git merge-tree against origin/main is clean; PR does not touch go.mod, so PR #676 (quote/go.mod) cannot conflict. No UI surface, no smoke."
+  }
+}

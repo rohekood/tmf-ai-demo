@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/adapter/handler"
 	"tmf/services/order-management/internal/adapter/health"
@@ -50,7 +52,7 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
-	runOutboxPruner = func(ctx context.Context, p *worker.OutboxPruner) { p.Start(ctx) }
+	runOutboxPruner = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
@@ -65,19 +67,6 @@ const defaultOutboxRetention = 7 * 24 * time.Hour
 // outboxPruneInterval is how often published outbox rows are looked for; a variable so a test
 // can shorten it.
 var outboxPruneInterval = time.Hour
-
-// parsePositiveDuration reads the Go duration of the environment variable name; unset or empty is
-// def, anything that is not a positive duration is an error.
-func parsePositiveDuration(name, value string, def time.Duration) (time.Duration, error) {
-	if value == "" {
-		return def, nil
-	}
-	d, err := time.ParseDuration(value)
-	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("invalid %s %q: want a positive duration such as 168h", name, value)
-	}
-	return d, nil
-}
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
 // tests can point it at their sentinel port.
@@ -102,7 +91,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
 	}
-	outboxRetention, err := parsePositiveDuration("ORDER_MANAGEMENT_OUTBOX_RETENTION", getEnv("ORDER_MANAGEMENT_OUTBOX_RETENTION"), defaultOutboxRetention)
+	outboxRetention, err := envconfig.PositiveDuration("ORDER_MANAGEMENT_OUTBOX_RETENTION", getEnv("ORDER_MANAGEMENT_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
 	if err != nil {
 		return err
 	}
@@ -152,7 +141,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 6. Workers
 	outboxWorker := worker.NewOutboxWorker(db, pub, orderExchange)
-	outboxPruner := worker.NewOutboxPruner(repo, outboxRetention, outboxPruneInterval)
+	outboxPruner := outbox.NewPruner(repo, outboxRetention, outboxPruneInterval)
 
 	// 7. Listeners. They run on the broker connection and die with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds them on the

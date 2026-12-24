@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/adapter/health"
@@ -750,20 +751,11 @@ func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
 	}
 }
 
-func TestParsePositiveDuration(t *testing.T) {
-	d, err := parsePositiveDuration("X", "", 5*time.Hour)
-	require.NoError(t, err)
-	assert.Equal(t, 5*time.Hour, d)
-	d, err = parsePositiveDuration("X", "90m", 5*time.Hour)
-	require.NoError(t, err)
-	assert.Equal(t, 90*time.Minute, d)
-}
-
 // TestRun_WaitsForTheOutboxPruner: like the relay, the pruner is waited for before run returns.
 func TestRun_WaitsForTheOutboxPruner(t *testing.T) {
 	started, ctxEnded, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	old := runOutboxPruner
-	runOutboxPruner = func(ctx context.Context, _ *worker.OutboxPruner) {
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
 		close(started)
 		<-ctx.Done()
 		close(ctxEnded)
