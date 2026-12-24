@@ -1,7 +1,7 @@
 {
   "title": "Quote handover: defer the currency check to Credit Check",
   "description": "PR #666 (gap-025-quote-accepted-order-handover) makes pocv refuse a non-EUR quote with CREDIT_CURRENCY_UNSUPPORTED before asking Credit Check. gap-025-credit-currency-policy made Credit Check score each currency on its own configured thresholds and refuse an unconfigured one (envelope code unsupported_currency), so that local EUR check is now a second, divergent currency policy. Once #666 is merged, pocv should send the quote's currency to Credit Check and map unsupported_currency to its existing CREDIT_CURRENCY_UNSUPPORTED refusal (the same mapping the BFF uses in credit_precheck.go). Created as a follow-up so this does not edit #666's task.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv",
   "depends_on": [
@@ -32,11 +32,17 @@
       "rationale": "Rejected: a string match on the error text (brittle) and treating it like any no-decision error (it would retry a refusal that can never change until config does). Cart checkout in pocv has no credit step (only the BFF pre-check, already fixed by gap-025-credit-currency-policy), so the quote handover was the only local EUR assumption."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-quote-handover-defer-credit-currency",
     "pr_number": 693,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/693",
     "pushed_at": "2026-12-24T23:30:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T23:30:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/693",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Envelope code unsupported_currency matches credit-check rpc_handler. Typed ErrCreditCurrencyUnsupported maps to the permanent CREDIT_CURRENCY_UNSUPPORTED rejection (FAILED saga, no retry), logged by the existing 'Quote handover rejected' warning with reason. Mutation checks (rpc mapping disabled; use-case mapping disabled) each fail a test. pocv 100% coverage, gofmt/vet/lint clean. Cart checkout in pocv has no credit step (only the quote handler uses the credit client). Currency is trimmed only; Credit Check upper-cases, so case is consistent. No visible surface; no smoke run."
   }
 }
