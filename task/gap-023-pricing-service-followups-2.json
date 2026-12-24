@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-pricing-service-followups-2",
+    "pr_number": 625,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/625",
+    "pushed_at": "2026-12-24T08:52:59Z"
+  }
 }
