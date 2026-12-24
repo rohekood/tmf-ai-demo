@@ -174,3 +174,11 @@ func outboxHeaders(ctx context.Context) []byte {
 	b, _ := json.Marshal(headers)
 	return b
 }
+
+func (r *postgresRepo) PruneOutbox(ctx context.Context, before time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Where("status = ? AND created_at < ?", domain.OutboxStatusPublished, before).Delete(&OutboxTable{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("db prune outbox failed: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}

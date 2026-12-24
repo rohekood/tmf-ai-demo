@@ -58,6 +58,8 @@ func (f *fakeRepo) GetOrder(_ context.Context, id string) (domain.ProductOrder, 
 	return domain.ProductOrder{ID: id}, nil
 }
 
+func (f *fakeRepo) PruneOutbox(context.Context, time.Time) (int64, error) { return 0, nil }
+
 func (f *fakeRepo) ListOrders(context.Context, int, int) ([]domain.ProductOrder, error) {
 	return f.orders, f.listErr
 }

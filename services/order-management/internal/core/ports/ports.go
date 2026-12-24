@@ -24,6 +24,9 @@ type Repository interface {
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	// ListOrders returns orders newest first.
 	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
+	// PruneOutbox deletes the PUBLISHED outbox rows created before the cutoff and returns how many
+	// it removed; PENDING rows are never deleted.
+	PruneOutbox(ctx context.Context, before time.Time) (int64, error)
 }
 
 // OrderUseCase is the primary port.

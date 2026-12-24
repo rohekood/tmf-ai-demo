@@ -26,6 +26,14 @@ ex.domain.order  cmd.order.management.create  -> q.order.management  -> store Pr
 * The order and its outbox row are written in **one transaction**; the outbox worker relays
   the row to `ex.domain.order` (at-least-once), re-attaching only the stored `user`, `X-User-ID` and
   `X-Correlation-ID` headers (never an Authorization).
+* **Published rows are pruned.** The relay never deletes what it published, so an `OutboxPruner`
+  deletes, once an hour, the PUBLISHED rows created more than `ORDER_MANAGEMENT_OUTBOX_RETENTION`
+  ago (default 7 days). PENDING rows are never deleted, however old. The age is the row's
+  `created_at` (there is no published-at column; a row is relayed within a second of creation),
+  served by the partial index `idx_outbox_published` (migration 4). No reader needs a PUBLISHED row:
+  the redelivery lookup (`idx_outbox_pending_saga`) reads PENDING rows only, and idempotency rests
+  on `product_orders.saga_id`, so a redelivery after the prune still reads back the first order and
+  repeats the reply. The retention is therefore operational (diagnosis, replay), not a correctness bound.
 * **Idempotency**: `product_orders.saga_id` is unique. A redelivered command inserts nothing
   (`ON CONFLICT DO NOTHING`), reads back the order of that saga and queues the reply again with the
   *first* order's id, so POCV always hears about one order per saga.
@@ -64,7 +72,9 @@ saga. The API has no authentication and no gateway route yet (published on `127.
 compose stack only); the BFF/UI integration is a follow-up.
 
 ## 3. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST API and the probes
+* `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_OUTBOX_RETENTION` (Go duration, default
+  `168h`, must be positive; an invalid value stops the service at start: how long a PUBLISHED outbox
+  row is kept, s.1), `HTTP_PORT` (default 8080; the REST API and the probes
   `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_order_management_db` (`scripts/db-init.sql`, fresh volume only).
 * Not covered here: the Helm chart

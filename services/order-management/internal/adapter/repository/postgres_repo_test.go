@@ -61,6 +61,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
 	case "update":
 		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
+	case "delete":
+		err = db.Callback().Delete().Before("gorm:delete").Register("fail:delete:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -391,4 +393,45 @@ func TestPendingReplyLookup_UsesThePartialIndex(t *testing.T) {
 		return tx.Raw(`EXPLAIN SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&plan).Error
 	}))
 	assert.Contains(t, strings.Join(plan, "\n"), "idx_outbox_pending_saga")
+}
+
+func TestPruneOutbox_RemovesOnlyPublishedRowsOlderThanTheCutoff(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	ancient := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	mk := func(status string, at time.Time) string {
+		id := uuid.NewString()
+		require.NoError(t, db.Create(&repository.OutboxTable{
+			ID: id, Topic: rabbitmq.EvtOrderManagementCreated, Payload: []byte(`{}`), Status: status, CreatedAt: at,
+		}).Error)
+		return id
+	}
+	oldPublished := mk(domain.OutboxStatusPublished, ancient)
+	oldPending := mk(domain.OutboxStatusPending, ancient)
+	freshPublished := mk(domain.OutboxStatusPublished, time.Now())
+
+	removed, err := repo.PruneOutbox(ctx, ancient.AddDate(1, 0, 0))
+
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, removed, int64(1), "other tests' ancient published rows may go too")
+	var left []string
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("id IN ?", []string{oldPublished, oldPending, freshPublished}).Pluck("id", &left).Error)
+	assert.ElementsMatch(t, []string{oldPending, freshPublished}, left, "a PENDING row is never pruned, nor a recent published one")
+}
+
+func TestPruneOutbox_Failure(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "delete", "outbox_events")
+	removed, err := repository.NewRepository(db).PruneOutbox(context.Background(), time.Now())
+	assert.ErrorIs(t, err, errInjected)
+	assert.Zero(t, removed)
+}
+
+func TestPublishedOutboxPruning_HasAPartialIndexOnCreatedAt(t *testing.T) {
+	db := setupDB(t)
+	var def string
+	require.NoError(t, db.Raw(`SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_outbox_published'`).Scan(&def).Error)
+	assert.Contains(t, def, "(created_at)")
+	assert.Contains(t, def, "WHERE ((status)::text = 'PUBLISHED'::text)")
 }

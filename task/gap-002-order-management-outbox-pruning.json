@@ -1,7 +1,7 @@
 {
   "title": "Prune PUBLISHED outbox rows in services/order-management",
   "description": "Found in the pr-decision of PR #658 (quote): an outbox relay that marks rows PUBLISHED never deletes them, so outbox_events grows without bound. services/order-management has the same gap (its relay only marks PUBLISHED). Add an env-configurable, validated retention (Go duration, positive, default a few days) and a periodic pruner that deletes PUBLISHED rows created before now-retention and never PENDING ones, as services/quote does (services/quote/internal/adapter/worker/outbox_pruner.go, QUOTE_OUTBOX_RETENTION, partial index on created_at WHERE status='PUBLISHED'). Mind the existing partial index idx_outbox_pending_saga and the saga lookups that read the outbox by payload sagaId: check whether any reader needs PUBLISHED rows beyond the retention before choosing the default.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "Verify against main which readers use PUBLISHED outbox rows (sagaId lookups) and record the safe default retention in a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first: the pruner deletes only PUBLISHED rows older than the retention, leaves PENDING and recent ones, logs failures; an invalid retention stops the service at start",
-      "done": false
+      "done": true
     },
     {
       "step": "Migration with the partial index; docs (service architecture doc, env table) updated",
-      "done": false
+      "done": true
     },
     {
       "step": "services/order-management at 100% statement coverage (scripts/coverage-gate.sh go) and harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -33,6 +33,19 @@
       "recorded_by": "task-worker",
       "decision": "Created from gap-025-quote-management-followups-followups.",
       "rationale": "See that task's decisions; depends_on keeps it after the quote implementation it copies from and, for authentication, after the unfinished gap-010 tasks."
+    },
+    {
+      "timestamp": "2026-12-24T18:58:10Z",
+      "recorded_by": "task-worker",
+      "decision": "No reader depends on PUBLISHED outbox rows, so the retention is operational: default 168h (7 days) in ORDER_MANAGEMENT_OUTBOX_RETENTION, hourly pass, deletes status=PUBLISHED AND created_at < now-retention.",
+      "rationale": "Verified on main: the only readers of outbox_events are the relay (status PENDING) and CreateOrder's redelivery lookup (topic, payload->>'sagaId', status=PENDING via idx_outbox_pending_saga); the cancel path only inserts. Idempotency rests on product_orders.saga_id, so a redelivery after a prune still reads back the first order and repeats the reply (already the behaviour after a PUBLISHED reply). Rejected a shorter default (no benefit, loses diagnosis/replay window) and keying on a published-at column (none exists; relay lag is under a second, as in quote)."
+    },
+    {
+      "timestamp": "2026-12-24T18:58:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Env name ORDER_MANAGEMENT_OUTBOX_RETENTION; PruneOutbox added to ports.Repository; the new partial index test checks pg_indexes instead of EXPLAIN.",
+      "rationale": "Follows the service-prefixed QUOTE_OUTBOX_RETENTION naming and the quote port shape. An EXPLAIN on the empty test table prefers idx_outbox_status, so the plan test would be flaky; the index definition is asserted instead."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
