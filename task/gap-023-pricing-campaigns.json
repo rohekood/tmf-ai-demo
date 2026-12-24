@@ -58,5 +58,11 @@
       "rationale": "Mirrors the established catalog replica handling so behaviour is uniform. The tmf-gitops RabbitMQ topology (clusters/dev/release/rabbitmq) needs the same queue/bindings: left to the existing gitops task, noted in the report."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-pricing-campaigns",
+    "pr_number": 636,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/636",
+    "pushed_at": "2026-12-24T14:24:22Z"
+  }
 }
