@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T16:45:02Z",
@@ -25,5 +25,11 @@
       "decision": "Set PRICING_PENDING_CART_TTL explicitly to 720h in compose and chart values.extra (flows via the existing extra env).",
       "rationale": "An explicit value makes the knob discoverable; a commented example was rejected as less visible. No template change needed, helm template confirms."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-replica-backfill-followups-followups",
+    "pr_number": 654,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/654",
+    "pushed_at": "2026-12-24T16:47:00Z"
+  }
 }
