@@ -74,5 +74,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100% all modules; go fmt/vet/golangci-lint clean for order-management and tests/e2e; full tests/e2e suite passes (Test8 4s). Contract matches pocv: routing key evt.order.management.cancelled, payload {sagaId, orderId, result}; pocv has no non-test handler (not_found/already_cancelled are never acted on, discarded via '#' queue). Single conditional UPDATE + outbox in one tx is atomic; malformed sagaId/JSON -> DLQ, bad orderId -> not_found. Merge with main is clean (git merge-tree). No UI surface; e2e against real broker/Postgres served as the smoke run. Non-blocking findings tracked in gap-005-order-management-cancel-handler-followups, notably the cluster topology has no q.order.management so the 'queued before service exists' decision holds for compose only. Board hygiene: the worker set done=true on the single item in task/gap-005-late-success-compensation-followups.json (another task's file); the item is the one this task was told to decide, and the decision is recorded here, but it is only fully true for compose (see followup). Cross-task edit policy is still the open owner question (harness-rules-cross-task-checklist-edits); not accepted as settled."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:58:21Z",
+    "verdict": "merge",
+    "notes": "Test-merged origin/main (ce46a443) cleanly, then aborted. Re-ran order-management tests with coverage (100% all packages) and the full tests/e2e suite (pass, incl. Test8) on the merged tree; gofmt, go vet, golangci-lint clean for order-management and tests/e2e. Review comment confirmed on PR #637. Cluster-binding gap is non-blocking: order-management is not deployed in the cluster yet (gap-002-order-management-chart open) and it is tracked in gap-005-order-management-cancel-handler-followups. The cross-task checklist flip in gap-005-late-success-compensation-followups is a single item this task was told to decide, with the decision recorded here; acceptable to merge, policy remains the open owner question."
   }
 }
