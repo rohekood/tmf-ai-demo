@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-party-attachment-form-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #577 (https://github.com/rohekood/tmf-ai-demo/pull/577), parent task ui-party-attachment-form-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T01:32:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 611,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/611",
     "pushed_at": "2026-12-24T01:52:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T02:16:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/611",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Each party-management test package starts its own Postgres container, so TRUNCATE cannot hit another package; no test relies on outbox/audit rows surviving across tests. Gates: gofmt, golangci-lint (all modules), coverage gate 100%, party-management -count=3, check-modules-standalone, board validator, PR checks and CodeQL all green. One non-blocking follow-up filed."
   }
 }
