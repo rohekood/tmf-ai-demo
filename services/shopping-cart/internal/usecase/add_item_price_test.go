@@ -57,3 +57,15 @@ func TestAddItem_NoSyncedPrice(t *testing.T) {
 		repo.AssertExpectations(t)
 	})
 }
+
+// A cart read failure after the price resolved is returned, not swallowed.
+func TestAddItem_CartLoadFailure(t *testing.T) {
+	ctx := context.Background()
+	repo := new(MockCartRepository)
+	uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
+	dbErr := errors.New("db down")
+	repo.On("GetPrice", ctx, "o").Return(&domain.ProductPrice{UnitAmount: 1, Currency: "EUR"}, nil)
+	repo.On("Get", ctx, "c").Return((*domain.Cart)(nil), dbErr)
+
+	assert.ErrorIs(t, uc.AddItem(ctx, "c", "o", "", 1), dbErr)
+}
