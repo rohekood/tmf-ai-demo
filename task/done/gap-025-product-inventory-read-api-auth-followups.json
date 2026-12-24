@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-inventory-read-api-auth review",
   "description": "Non-blocking findings from the review of PR #665 (https://github.com/rohekood/tmf-ai-demo/pull/665) of gap-025-product-inventory-read-api-auth.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory, services/demo-ui/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T19:16:35Z",
@@ -59,5 +58,12 @@
     "pr_number": 672,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/672",
     "pushed_at": "2026-12-24T19:28:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T19:30:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/672",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "BFF tests 100% coverage, vet, golangci-lint, gofmt clean. Party search is an exact value= match on the BFF-normalised (lower-cased) email, consistent with the LOWER(value) unique index; the IN subquery cannot return a party twice. firstResult is used only by findPartyByEmail. Ambiguous match gives 409 before any create on /api/me/provision (test asserts no create/onboard call). UI: resolve error redirects to /complete-profile, provision 409 shows a toast with the message; acceptable since uniqueness is enforced. Task moves follow board conventions. No visible surface changed; smoke not applicable. Non-blocking finding tracked in gap-025-product-inventory-read-api-auth-followups-followups."
   }
 }
