@@ -1,7 +1,7 @@
 {
   "title": "Agreement Management (TMF651)",
   "description": "New. docs/ANALYSIS.md s.2.2 TMF651. First slice: persist a customer agreement (terms, validity, signature state) created on order acceptance and expose the TMF651 API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/agreement",
   "skill": "harness:spec-review",
@@ -78,12 +78,25 @@
       "rationale": "The orchestrator allowed the edit: the constraint against editing pkg/ was its own, not an owner decision, and in-flight PR #666 touches a different pkg file (definitions_guard_test.go). Without the line the Go coverage gate fails in module pkg."
     }
   ],
-  "stage": "in_review",
   "questions": [],
   "git": {
     "branch": "task/gap-025-agreement-management",
     "pr_number": 669,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/669",
     "pushed_at": "2026-12-24T18:53:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T18:56:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/669",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Pending-order machinery duplicated from product-inventory (carries the #652 fixes: created_at kept for the TTL, updated_at ordering, permanent-4xx handling); extraction tracked in follow-ups"
+      },
+      {
+        "summary": "Term id minimum-term does not match its description; tracked in follow-ups"
+      }
+    ],
+    "notes": "Tests: services/agreement all packages 100% coverage; pkg topologytest ok; vet, golangci-lint, gofmt clean; check-modules-standalone passes for agreement (quote and product-inventory tidy failures pre-exist, tracked by fix-quote-product-inventory-go-mod-tidy). Smoke (compose): create from saga event, list filters, PATCH sign 200, repeat 200, opposite 409, 400s, 404; logs free of errors. PATCH is unauthenticated: exposure limited to compose 127.0.0.1 and docs say internal-only; gap-025-agreement-read-api-auth covers list, read and sign/decline."
   }
 }

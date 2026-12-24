@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-agreement-management review",
+  "description": "Non-blocking findings from the review of PR #669 (https://github.com/rohekood/tmf-ai-demo/pull/669), task gap-025-agreement-management.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "gap-025-agreement-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record whether to extract the pending-order machinery duplicated between services/product-inventory and services/agreement (consumer handler, HTTP order source with permanent-4xx handling, pending_orders repository upsert/list ordered by updated_at, TTL reconciler) into a shared pkg/ package; if yes implement it and switch both services, else record the rejection. Do it before a third service copies it.",
+      "done": false
+    },
+    {
+      "step": "StandardTerms() has a term with id 'minimum-term' whose description describes the validity period, not a minimum term: rename the id (e.g. 'validity') or change the description; update docs and the smoke expectations; existing stored agreements keep their copied terms.",
+      "done": false
+    }
+  ]
+}
