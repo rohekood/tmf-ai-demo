@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -84,7 +85,7 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	}
 	peer := &brokerPeer{ch: ch}
 	peer.serve(t, cartExchange, queryCartGet, func(req map[string]any) any {
-		return map[string]any{"id": req["cartId"], "totalPriceAmount": 49.9, "totalPriceCurrency": "EUR"}
+		return map[string]any{"id": req["cartId"], "customerId": strings.TrimPrefix(fmt.Sprint(req["cartId"]), "cart-"), "totalPriceAmount": 49.9, "totalPriceCurrency": "EUR"}
 	})
 	facts := map[string][2]string{ // customer id -> defaults, arrears
 		"c-ok": {"0", "0"}, "c-referred": {"0", "75.5"}, "c-declined": {"2", "0"},
@@ -119,7 +120,7 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	checkout := func(customer string) (int, map[string]any) {
-		req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"cart1","customerId":"`+customer+`"}`))
+		req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"cart-`+customer+`","customerId":"`+customer+`"}`))
 		req.Header.Set("Authorization", "Bearer t")
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
