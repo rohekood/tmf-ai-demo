@@ -1,0 +1,40 @@
+{
+  "title": "Authenticate the quote API (JWT, scopes, gateway route)",
+  "description": "Split from gap-025-quote-management-followups-followups (item 2). The TMF648 quote API (services/quote, /tmf-api/quoteManagement/v4/quote) has no authentication and no gateway route (services/quote/docs/ARCHITECTURE.md s.5). Authenticate it with JWT through the gateway using the scope names and claim defined by gap-010-jwt-roles-scopes-authorization and the validation gap-010-backend-scope-enforcement introduces (signature, issuer, expiry; reject tokens without the scope). Reuse that validation rather than writing a second one. Add the gateway route in coordination with gap-025-quote-chart. Quote-specific: which scopes read quotes, create them and make the customer transitions (accepted/rejected/cancelled), and that a customer only sees and changes their own quotes (relatedParty.id).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/quote",
+  "depends_on": [
+    "gap-010-jwt-roles-scopes-authorization",
+    "gap-010-backend-scope-enforcement",
+    "gap-025-quote-chart",
+    "gap-025-quote-management-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Verify against main where the shared JWT validation lives after gap-010-backend-scope-enforcement and reuse it; record scope names per quote operation in a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: the quote REST handler rejects a missing, expired or badly signed token and a token without the scope; accepts a local-issuer token with it; a customer cannot read or transition another customer's quote",
+      "done": false
+    },
+    {
+      "step": "Gateway route for /tmf-api/quoteManagement coordinated with gap-025-quote-chart; docs/interfaces/quote.json and services/quote/docs/ARCHITECTURE.md updated",
+      "done": false
+    },
+    {
+      "step": "services/quote at 100% statement coverage (scripts/coverage-gate.sh go) and harness:run-checks passes; smoke run shows a permitted and a forbidden call",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:31:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Created from gap-025-quote-management-followups-followups.",
+      "rationale": "See that task's decisions; depends_on keeps it after the quote implementation it copies from and, for authentication, after the unfinished gap-010 tasks."
+    }
+  ]
+}

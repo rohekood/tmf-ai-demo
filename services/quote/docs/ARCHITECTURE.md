@@ -32,9 +32,19 @@ or the cart synchronously.
 ## 2. Quote lifecycle
 ```
 POST {cartId}  -> quote (approved), snapshot of the priced cart, validFor = now .. now+QUOTE_VALIDITY
-PATCH {state: accepted} -> accepted (idempotent)
-unaccepted and now >= validFor.endDateTime -> reads as cancelled, accept is 409 quoteExpired
+PATCH {state: accepted}  -> accepted  (from approved; idempotent)
+PATCH {state: rejected}  -> rejected  (from approved; idempotent)
+PATCH {state: cancelled} -> cancelled (from approved; idempotent)
+approved and now >= validFor.endDateTime -> reads as cancelled, accept/reject is 409 quoteExpired
 ```
+accepted, rejected and cancelled are final. Any transition out of a final state into another is
+409 `invalidTransition` (accepting a rejected quote, rejecting an accepted one, cancelling a
+rejected one, ...); repeating the transition a quote is already in returns it unchanged (200,
+nothing written). The write is `UPDATE ... WHERE state = 'approved'` for every transition, so
+concurrent requests cannot overwrite each other: the loser re-reads the quote and answers 200 if the
+winner made the same transition, else 409 `invalidTransition`. An approved quote past its validity
+already reads as `cancelled`, so cancelling it is a 200 no-op (nothing written; the stored state
+stays `approved`), while rejecting it is 409 `quoteExpired` like accepting it.
 * **Snapshot.** Items, totals (net, tax, gross, rate, currency), customer and cart version are
   copied into the quote; later cart changes do not alter it. A cart without items cannot be quoted.
 * **Validity.** `QUOTE_VALIDITY` (Go duration, default `720h`, must be positive; an invalid value
@@ -50,16 +60,18 @@ unaccepted and now >= validFor.endDateTime -> reads as cancelled, accept is 409 
 ## 3. REST API (`/tmf-api/quoteManagement/v4/quote`)
 `POST` (body `{cartId}`, 201 + Location; 400 bad body; 409 `cartNotPriced`, 409 `cartPricingPending`), `GET` (`offset`,
 `limit` <= 500, newest first, `X-Result-Count`, `relatedParty.id=<customerId>`), `GET /{id}`
-(unknown or non-UUID id is 404), `PATCH /{id}` (`{"state":"accepted"}` only; 409 `quoteExpired`).
+(unknown or non-UUID id is 404), `PATCH /{id}` (`{"state":"accepted" | "rejected" | "cancelled"}`,
+any other state is 400; 409 `quoteExpired`, 409 `invalidTransition`).
 Fields: `id`, `href`, `state`, `quoteDate`, `validFor`, `effectiveQuoteCompletionDate`, `cartId` and
 `cartVersion` (vendor extensions: the cart and the cart version the prices are for), `relatedParty`, `quoteItem` (`productOffering`, `quantity`, unit net price as
 `dutyFreeAmount`), `quoteTotalPrice` (`dutyFreeAmount` net, `taxIncludedAmount` gross, `taxRate`).
 Errors are `{code, reason}`. The API has no authentication and no gateway route yet (published on
-`127.0.0.1` in the compose stack only).
+`127.0.0.1` in the compose stack only); see s.5.
 
 ## 4. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `QUOTE_VALIDITY`, `QUOTE_CART_REPLICA_TTL` (Go duration,
-  default `720h`, must be positive; an invalid value stops the service at start), `HTTP_PORT` (default 8080; the REST API and
+  default `720h`, must be positive; an invalid value stops the service at start),
+  `QUOTE_OUTBOX_RETENTION` (same rules, default `168h`: how long a PUBLISHED outbox row is kept, s.6), `HTTP_PORT` (default 8080; the REST API and
   the probes `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_quote_db` (`scripts/db-init.sql`, fresh volume only), host port `QUOTE_PORT`
   (default 8086).
@@ -68,8 +80,19 @@ Errors are `{code, reason}`. The API has no authentication and no gateway route 
 * Helm chart and gitops deployment (`gap-025-quote-chart`), including the `q.quote.cart.updated`
   queue and its binding in the gitops RabbitMQ topology and `QUOTE_CART_REPLICA_TTL` in compose.
 * A consumer of `evt.quote.accepted` and checkout-from-quote (s.6).
-* Other TMF648 states and transitions (rejected, cancelled by the customer, pending approval),
-  negotiation, authentication of the API, BFF/UI access.
+* Authentication of the API (task `gap-025-quote-api-authentication`): no shared backend JWT
+  validation exists to reuse (`pkg/` has none; customer-management and party-management only check
+  that an Authorization header is present, on RabbitMQ), and the scope names and the validation come
+  from `gap-010-jwt-roles-scopes-authorization` and `gap-010-backend-scope-enforcement`, which are
+  open and do not cover this service. It is therefore not invented here.
+* BFF/UI access, negotiation.
+* **Decision: other TMF648 states.** Built: `rejected` and `cancelled` (the customer's answers to
+  an approved quote, s.2). Both are transitions only out of `approved`, produce no event (no consumer
+  needs them: `GET /quote` shows them, and `evt.quote.accepted` is the only handover), and keep
+  `effectiveQuoteCompletionDate` unset (it is the acceptance time). Out: `pendingApproval`, `inProgress`,
+  `pendingCancellation` and the other TMF648 states, because a quote is created already priced and
+  `approved` by Pricing: nothing in the flow needs an internal approval step, and a state nothing can
+  enter or leave is dead surface. They return 400 until a flow needs them.
 
 ## 6. Accepted-quote handover: `evt.quote.accepted`
 `PATCH {state: accepted}` writes the event to `outbox_events` in the same transaction as the state
@@ -89,8 +112,12 @@ is the snapshot an order is started from: quote id, cart id and version, custome
   quote is a sales-domain artefact); publishing synchronously after the commit (an event lost on a
   crash between commit and publish); outbox headers (REST requests carry no identity into the
   service today, so the column would always be empty).
-* Published rows stay in `outbox_events` (as in order-management); the volume is one row per
-  accepted quote.
+* **Published rows are pruned.** The relay never deletes what it published, so an `OutboxPruner`
+  (the pattern of the `CartReplicaPruner`, s.7) deletes, once an hour, the PUBLISHED rows created more
+  than `QUOTE_OUTBOX_RETENTION` ago (default 7 days; Go duration, must be positive, an invalid value
+  stops the service at start). PENDING rows are never deleted, however old. The age is the row's
+  `created_at` (there is no published-at column; a row is relayed within a second of creation, so
+  the difference is negligible), served by the partial index `idx_outbox_published` (migration 4).
 
 ## 7. Staleness window and replica pruning
 * **Staleness is closed, without changing the cart.** `evt.cart.session.updated` already carries the

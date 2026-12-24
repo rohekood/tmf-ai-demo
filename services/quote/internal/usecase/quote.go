@@ -80,6 +80,9 @@ func (u *quoteUseCase) AcceptQuote(ctx context.Context, id string) (domain.Quote
 	if q.State == domain.StateAccepted {
 		return q, nil
 	}
+	if q.State != domain.StateApproved {
+		return domain.Quote{}, fmt.Errorf("%w: a %s quote cannot be accepted", domain.ErrInvalidTransition, q.State)
+	}
 	if q.EffectiveState(now) == domain.StateCancelled {
 		return domain.Quote{}, domain.ErrQuoteExpired
 	}
@@ -91,4 +94,48 @@ func (u *quoteUseCase) AcceptQuote(ctx context.Context, id string) (domain.Quote
 	}
 	// Reload: a concurrent accept may have won, and its acceptance time is the one kept.
 	return u.repo.GetQuote(ctx, id)
+}
+
+func (u *quoteUseCase) RejectQuote(ctx context.Context, id string) (domain.Quote, error) {
+	return u.close(ctx, id, domain.StateRejected)
+}
+
+func (u *quoteUseCase) CancelQuote(ctx context.Context, id string) (domain.Quote, error) {
+	return u.close(ctx, id, domain.StateCancelled)
+}
+
+// close moves an approved quote to target (rejected or cancelled). Repeating the transition
+// returns the quote unchanged; a quote that is in another final state is an invalid transition.
+// The write is conditional on the quote still being approved, so when a concurrent request won,
+// the reloaded state tells whether it was the same transition.
+func (u *quoteUseCase) close(ctx context.Context, id, target string) (domain.Quote, error) {
+	q, err := u.GetQuote(ctx, id)
+	if err != nil {
+		return domain.Quote{}, err
+	}
+	if q.State == target {
+		return q, nil
+	}
+	if q.State != domain.StateApproved {
+		return domain.Quote{}, fmt.Errorf("%w: a %s quote cannot be %s", domain.ErrInvalidTransition, q.State, target)
+	}
+	if q.EffectiveState(u.now()) == domain.StateCancelled {
+		// Past its validity the quote already reads as cancelled: cancelling it again changes
+		// nothing, while a rejection came too late.
+		if target == domain.StateCancelled {
+			return q, nil
+		}
+		return domain.Quote{}, domain.ErrQuoteExpired
+	}
+	if err := u.repo.MarkClosed(ctx, id, target, u.now()); err != nil {
+		return domain.Quote{}, err
+	}
+	closed, err := u.repo.GetQuote(ctx, id)
+	if err != nil {
+		return domain.Quote{}, err
+	}
+	if closed.State != target {
+		return domain.Quote{}, fmt.Errorf("%w: the quote is %s", domain.ErrInvalidTransition, closed.State)
+	}
+	return closed, nil
 }

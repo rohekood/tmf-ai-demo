@@ -551,6 +551,32 @@ func TestRun_QuotesAPricedCartEndToEnd(t *testing.T) {
 		return s == http.StatusCreated && b["cartVersion"] == float64(4)
 	}, 30*time.Second, 300*time.Millisecond, "the priced version 4 never made the cart quotable again")
 
+	// Reject and cancel: each is idempotent, final, and 409 invalidTransition from another final state.
+	for _, tc := range []struct{ state, other string }{{"rejected", "cancelled"}, {"cancelled", "rejected"}} {
+		s, created := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
+		require.Equal(t, http.StatusCreated, s)
+		h := origin + created["href"].(string)
+		s, got := call(http.MethodPatch, h, `{"state":"`+tc.state+`"}`)
+		require.Equal(t, http.StatusOK, s, tc.state)
+		assert.Equal(t, tc.state, got["state"])
+		s, got = call(http.MethodPatch, h, `{"state":"`+tc.state+`"}`)
+		assert.Equal(t, http.StatusOK, s, "repeating %s is idempotent", tc.state)
+		assert.Equal(t, tc.state, got["state"])
+		for _, next := range []string{tc.other, "accepted"} {
+			s, got = call(http.MethodPatch, h, `{"state":"`+next+`"}`)
+			assert.Equal(t, http.StatusConflict, s, "%s after %s", next, tc.state)
+			assert.Equal(t, "invalidTransition", got["code"])
+		}
+		s, got = call(http.MethodGet, h, "")
+		assert.Equal(t, http.StatusOK, s)
+		assert.Equal(t, tc.state, got["state"])
+	}
+	status, body = call(http.MethodPatch, href, `{"state":"rejected"}`)
+	assert.Equal(t, http.StatusConflict, status, "an accepted quote cannot be rejected")
+	assert.Equal(t, "invalidTransition", body["code"])
+	status, _ = call(http.MethodPatch, href, `{"state":"pendingApproval"}`)
+	assert.Equal(t, http.StatusBadRequest, status)
+
 	// A second quote that is left unaccepted past its validity is cancelled and cannot be accepted.
 	_, second := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
 	secondHref := href[:strings.LastIndex(href, "/")+1] + second["id"].(string)
@@ -559,6 +585,12 @@ func TestRun_QuotesAPricedCartEndToEnd(t *testing.T) {
 	assert.Equal(t, "cancelled", expired["state"])
 	status, _ = call(http.MethodPatch, secondHref, `{"state":"accepted"}`)
 	assert.Equal(t, http.StatusConflict, status)
+	status, body = call(http.MethodPatch, secondHref, `{"state":"rejected"}`)
+	assert.Equal(t, http.StatusConflict, status, "too late to reject")
+	assert.Equal(t, "quoteExpired", body["code"])
+	status, body = call(http.MethodPatch, secondHref, `{"state":"cancelled"}`)
+	assert.Equal(t, http.StatusOK, status, "an expired quote already reads as cancelled")
+	assert.Equal(t, "cancelled", body["state"])
 
 	status, _ = call(http.MethodGet, base+"?relatedParty.id="+customer, "")
 	assert.Equal(t, http.StatusOK, status)
@@ -598,6 +630,19 @@ func TestRun_RejectsAnInvalidCartReplicaTTL(t *testing.T) {
 		})
 		require.Error(t, err, v)
 		assert.Contains(t, err.Error(), "invalid QUOTE_CART_REPLICA_TTL")
+	}
+}
+
+func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
+	for _, v := range []string{"soon", "0s", "-1h"} {
+		err := run(context.Background(), func(k string) string {
+			if k == "QUOTE_OUTBOX_RETENTION" {
+				return v
+			}
+			return testEnv(k)
+		})
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "invalid QUOTE_OUTBOX_RETENTION")
 	}
 }
 
@@ -676,6 +721,74 @@ func TestRun_PrunesTheReplicaOfAnAbandonedCart(t *testing.T) {
 
 	require.Eventually(t, func() bool { return quote() == http.StatusConflict }, 30*time.Second, 300*time.Millisecond,
 		"the replica row of the abandoned cart was never pruned")
+}
+
+// The outbox pruner is wired with the configured retention and interval: an accepted quote's
+// event is relayed (PUBLISHED) and, once older than QUOTE_OUTBOX_RETENTION, deleted.
+func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
+	oldInterval := outboxPruneInterval
+	outboxPruneInterval = 100 * time.Millisecond
+	defer func() { outboxPruneInterval = oldInterval }()
+	probePort := boundProbePort(t)
+	dbURL := newDatabase(t, "quote_outbox")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, func(k string) string {
+			switch k {
+			case "DB_URL":
+				return dbURL
+			case "HTTP_PORT":
+				return testProbePort
+			case "QUOTE_OUTBOX_RETENTION":
+				return "3s"
+			}
+			return testEnv(k)
+		})
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+	waitProbe(t, port, "/healthz", http.StatusOK)
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	cartID := "cart-" + uuid.NewString()
+	base := "http://127.0.0.1:" + port + "/tmf-api/quoteManagement/v4/quote"
+	var href string
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(context.Background(), "ex.domain.commerce", prabbit.EvtCartSessionPriced, map[string]any{
+			"id": cartID, "version": 1, "items": []map[string]any{{"id": "i", "offeringId": "o", "quantity": 1, "unitAmount": 1, "currency": "EUR"}},
+		})
+		resp, err := http.Post(base, "application/json", strings.NewReader(`{"cartId":"`+cartID+`"}`))
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var q struct{ Href string }
+		_ = json.NewDecoder(resp.Body).Decode(&q)
+		href = q.Href
+		return resp.StatusCode == http.StatusCreated
+	}, 30*time.Second, 300*time.Millisecond, "the priced cart never reached the replica")
+	req, err := http.NewRequest(http.MethodPatch, "http://127.0.0.1:"+port+href, strings.NewReader(`{"state":"accepted"}`))
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	count := func(where string) int64 {
+		var n int64
+		require.NoError(t, db.Table("outbox_events").Where(where).Count(&n).Error)
+		return n
+	}
+	require.Eventually(t, func() bool { return count("status = 'PUBLISHED'") == 1 }, 30*time.Second, 100*time.Millisecond, "the event was never relayed")
+	require.Eventually(t, func() bool { return count("true") == 0 }, 30*time.Second, 200*time.Millisecond, "the published row was never pruned")
 }
 
 // The production failure: the broker drops the service's connections while it runs. The service
