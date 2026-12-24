@@ -1,7 +1,7 @@
 {
   "title": "Per-category VAT rate overrides in Pricing (TMF620 tax category)",
   "description": "Pricing applies one flat VAT rate (PRICING_VAT_RATE). Per-region or per-category rates are not built: they need an owner decision on where the rate table lives (see questions) and that Pricing's price_lookup replica store each offering's categoryIds. Split from gap-023-tax-calculation-followups. Facts (checked at origin/main ebbfbdab): product-catalog-management already publishes categoryIds in its offering events (ProductOffering.CategoryIDs, json categoryIds, omitempty, inside the productOffering of evt.catalog.offering.created|updated); Pricing does not consume them: its catalogOfferingEvent decodes only id, lastUpdate and productOfferingPrice, and price_lookup has only id, amount, currency, updated_at (plus source_updated_at and active from migration 000003), so no replicate-categoryIds work is needed in the catalog, only in Pricing. Built per the owner answer: the catalog carries a TMF620 tax category on offering prices, Pricing maps (category, region) to a rate from its own table (PRICING_TAX_RATES).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pricing, releases, docs",
   "depends_on": [
@@ -75,13 +75,25 @@
       "recorded_by": "task-worker",
       "decision": "Smoke scope: compose project with rabbitmq, postgres, product-catalog-management, pricing (and the seed). Offerings were created through the catalog RPC (one with tax category 'reduced', one without), a customer and a cart event were published, and Pricing's cmd.cart.price.update was read from a temp queue: items at 0.24 and 0.10, net 200, tax 34, gross 234, rate 0.17. The shopping-cart and the UI were not started.",
       "rationale": "The cart ignores per-line rates today and the change is a messaging contract between catalog and Pricing; starting the full stack adds nothing to prove it."
+    },
+    {
+      "timestamp": "2026-12-24T23:19:24Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "TMF620 conformance, verified by the coordinator against tmforum-apis OpenAPI files (replaces the worker's 'from memory' note): v5.0.0 ProductOfferingPrice has price (Money) and tax[] of TaxItem {taxAmount, taxCategory, taxRate}; the spec example uses taxCategory 'VAT' with taxRate 20 (a percentage). v4.1.0 also has tax[] of TaxItem {taxCategory, taxRate, taxAmount}. So the field name and placement (offering price tax[].taxCategory) match TMF620. Deviations, owner-approved: the catalog ignores taxRate/taxAmount (Pricing's table is the only rate source, TMF would let the catalog carry the rate), and the category values are rate classes ('reduced', 'zero') rather than a tax type like 'VAT' (acceptable for the demo). The docs say the field is 'reduced to taxCategory', not that the catalog is fully TMF620 conformant. TMF663 CartPrice.price (Price) has taxRate, so per-item taxRate and a cart total taxRate are TMF-valid; an effective total rate when mixed is a single-number approximation with taxAmount authoritative.",
+      "rationale": "Reviewer judgement: effective rate in totalPrice.taxRate is acceptable because no consumer recomputes tax or gross from it (shopping-cart stores it, quote stores and re-emits totals/taxRate as given, UI only prints it as a percentage and shows taxAmount/netAmount, order-management and pocv do not read it)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-vat-rate-overrides",
     "pr_number": 692,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/692",
     "pushed_at": "2026-12-24T23:15:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T23:19:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/692",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% for pricing and product-catalog-management; gofmt, vet, golangci-lint, check-modules-standalone, helm lint/template pass. No consumer recomputes tax from taxRate (grepped shopping-cart, quote, order-management, pocv, demo-ui). Mixed cart smoke (3 x 33.33 at 10% + 19.99 at 24%): net 119.98, tax 14.80 (10.00 + 4.80), gross 134.78, effective rate 0.1234 as designed. Worker's compose smoke was accepted (messaging contract only). Non-blocking findings tracked in gap-023-vat-rate-overrides-followups."
   }
 }

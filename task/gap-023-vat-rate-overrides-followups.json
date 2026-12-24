@@ -23,6 +23,14 @@
     {
       "step": "The demo UI offering editor and the catalog seed can set a tax category",
       "done": false
+    },
+    {
+      "step": "Record the TMF620 deviations in the catalog docs: catalog ignores TaxItem.taxRate/taxAmount (Pricing owns rates) and categories are rate classes, not tax types like 'VAT'; revisit if the catalog should carry the rate",
+      "done": false
+    },
+    {
+      "step": "Guard the effective-rate approximation: totalPrice.taxRate (4 dp) when rates are mixed does not reproduce taxAmount (119.98 x 0.1234 = 14.81 vs 14.80); a rule or test that readers never recompute tax from it, or carry the exact rate list/per-line tax in cart and quote",
+      "done": false
     }
   ],
   "questions": [],
