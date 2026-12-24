@@ -109,5 +109,6 @@
       }
     ],
     "notes": "Gates run: gofmt, lint x12, coverage gate 100%, standalone, TestE2ESuite, helm lint and check-helm-charts, board validator, CodeQL green, mutation killed. Decision 2 (no outbox) accepted as a recorded, tracked first-slice exception."
-  }
+  },
+  "pr_decision": {"confirmed_at": "2026-12-24T05:20:16Z", "verdict": "merge", "notes": "Merged origin/main, folded in the four follow-ups (advisory lock on writes that read the graph and every patch, with a deterministic two-concurrent-patch test that fails without it; 127.0.0.1 compose bind; 415 on a PATCH Content-Type other than merge-patch+json or json; POSTGRES_STANDARDS s.3 exception) and removed the follow-up file. New tests fail on revert. On head 76065413: gofmt, golangci-lint x12, coverage gate 100%, check-modules-standalone, TestE2ESuite, helm lint and check-helm-charts, board validator exit 0, gh pr checks all pass incl. CodeQL, open code-scanning alerts empty, mergeStateStatus CLEAN."}
 }
