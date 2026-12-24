@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from consumer-topology-registry-replace-source-scan-followups review",
+  "description": "Non-blocking findings from the review of PR #515 (https://github.com/rohekood/tmf-ai-demo/pull/515) for task consumer-topology-registry-replace-source-scan-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "consumer-topology-registry-replace-source-scan-followups"
+  ],
+  "checklist": [
+    {
+      "step": "No CI workflow runs go test for pkg or the services (the *-ci.yml workflows only build and push images), so none of the topology/definitions guards run in CI. Add a test job (workflows are humanMergePaths, needs a human merge) or record the gap in docs; until then the guards only run locally/in the harness",
+      "done": true
+    },
+    {
+      "step": "topologyTestCallsAssertConsumes counts an AssertConsumes call anywhere in the file, including a never-invoked func literal or a helper that no Test func calls. Require the call to sit inside a func Test* (or a closure inside one), and add test cases",
+      "done": true
+    },
+    {
+      "step": "topologyTestCallsAssertConsumes with a dot import matches any bare AssertConsumes( call, including a local closure/variable of that name (a package-level func of that name cannot coexist with the dot import, it fails to compile). Negligible; optionally require the Ident to resolve to the dot-import (no f.Scope entry) or note the limit in the doc comment",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T08:16:36Z",
+      "recorded_by": "task-worker",
+      "decision": "CI gap (item 1) is covered by task ci-quality-gates; no workflow edited here; added a note to pkg/rabbitmq/README.md pointing there.",
+      "rationale": "Workflows are human-merge paths and ci-quality-gates already holds the Go CI item; a duplicate task or .github edit was rejected."
+    },
+    {
+      "timestamp": "2026-12-24T08:16:36Z",
+      "recorded_by": "task-worker",
+      "decision": "topologyTestCallsAssertConsumes now only inspects bodies of top-level func Test* declarations (methods excluded); closures inside count.",
+      "rationale": "File-level literals and helpers never invoked by a Test do not run the assertion. Rejected call-graph analysis as overkill: a helper called from a Test but defined outside it is not counted, which is stricter but acceptable."
+    },
+    {
+      "timestamp": "2026-12-24T08:16:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Dot-import case (item 3) done: a bare AssertConsumes call counts only when the Ident's Obj is nil (unresolved by parser).",
+      "rationale": "Cheap: the parser's default object resolution binds local closures/variables, so shadowing ones are excluded; added a test case."
+    }
+  ],
+  "git": {
+    "branch": "task/consumer-topology-registry-replace-source-scan-followups-followups",
+    "pr_number": 621,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/621",
+    "pushed_at": "2026-12-24T08:37:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T09:00:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/621",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reverting the function body to origin/main makes all four new negative cases fail (file-level func literal, helper no Test calls, method named Test, dot-import shadowed by closure). ParseFile mode 0 keeps Ident.Obj populated, so the Obj==nil check is live. All 6 service topology_test.go call AssertConsumes directly in Test funcs. Gate 100%, lint 12/12, standalone, E2E, validator, CodeQL green. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T09:36:15Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into branch (e06a1489). Skimmed diff; reverted the Test-prefix filter and confirmed the 'helper no Test calls' negative case fails. All 6 services/*/cmd/server topology tests pass (incl. pricing, credit-check). gofmt clean, golangci-lint 12/12 clean, coverage-gate 100%, check-modules-standalone ok, TestE2ESuite pass, board validator rc=0, gh pr checks all pass incl. CodeQL, code-scanning alerts empty, mergeStateStatus CLEAN."
+  }
+}
