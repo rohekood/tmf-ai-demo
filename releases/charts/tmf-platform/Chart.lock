@@ -35,11 +35,14 @@ dependencies:
 - name: qualification
   repository: file://../qualification
   version: 0.2.0
+- name: quote
+  repository: file://../quote
+  version: 0.1.0
 - name: service-catalog
   repository: file://../service-catalog
   version: 0.1.0
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.2.0
-digest: sha256:d108eb7184985af50dcf3f854af1405238c66a2711ee5c696fd185d5b3384440
-generated: "2026-12-24T04:10:28.584017188Z"
+digest: sha256:59c4645e8b11def58a6ab6598184ea86f4207f34dd7275f97fae8f01dd802dfd
+generated: "2026-12-24T19:08:09.461339282Z"

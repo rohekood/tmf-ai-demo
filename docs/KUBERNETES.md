@@ -101,14 +101,14 @@ spec:
 
 Every chart under `releases/charts/` (`bff`, `credit-check`, `customer-management`, `demo-ui`,
 `party-management`, `pocv`, `pricing`, `product-catalog-management`, `qualification`,
-`service-catalog`, `shopping-cart`, and the `mock-*` stand-ins) sets these in `values.yaml`; the
+`quote`, `service-catalog`, `shopping-cart`, and the `mock-*` stand-ins) sets these in `values.yaml`; the
 umbrella `tmf-platform` passes them through under each alias key.
 
 ### Requests and limits
 
 | Chart | cpu request | memory request | memory limit |
 |-------|-------------|----------------|--------------|
-| bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog | 25m | 64Mi | 256Mi |
+| bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog, quote | 25m | 64Mi | 256Mi |
 | demo-ui (nginx) | 10m | 32Mi | 128Mi |
 | mock-* | 10m | 32Mi | 128Mi (unchanged) |
 
@@ -293,6 +293,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | pocv, pricing, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
 | credit-check | none (answers commands over the broker) | RabbitMQ 5672/5671 (no database) |
 | service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432, RabbitMQ 5672/5671 (publishes only) |
+| quote | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 |
 | qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
 | mock-* | none | RabbitMQ 5672/5671 |
 
