@@ -376,6 +376,14 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	offeringID := uuid.New().String() // Use UUID for Postgres compatibility
 	s.seedProductOffering(offeringID, 100.0)
 
+	// The cart prices items from the price rows it syncs from catalog events (the SQL seed emits
+	// none). Without a price the cart total is 0 and mock billing declines the payment
+	// (InvalidAmount), so announce the offering as the catalog service would.
+	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
+	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
+		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Fiber Internet 1000", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 100}}]}}`, offeringID))
+	time.Sleep(500 * time.Millisecond) // the cart syncs the price asynchronously
+
 	// 1. Qualify
 	qQual, _ := ch.QueueDeclare("", false, true, true, false, nil)
 	_ = ch.QueueBind(qQual.Name, "evt.qual.checked", "ex.domain.market", false, nil)
