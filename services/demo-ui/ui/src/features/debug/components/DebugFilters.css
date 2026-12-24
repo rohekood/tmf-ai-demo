@@ -52,7 +52,7 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--black-a30);
     border: 1px solid var(--color-border);
     border-radius: 6px;
 }
@@ -85,7 +85,7 @@
 }
 
 .chip:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--white-a05);
     color: var(--text-strong);
 }
 

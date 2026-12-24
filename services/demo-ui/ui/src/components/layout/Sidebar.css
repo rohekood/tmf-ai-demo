@@ -37,7 +37,7 @@
     font-weight: 700;
     font-size: 0.875rem;
     color: white;
-    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+    box-shadow: 0 4px 12px var(--primary-a40);
 }
 
 .sidebar-logo-text {
@@ -86,12 +86,12 @@
 }
 
 .sidebar-nav-item:hover {
-    background: rgba(99, 102, 241, 0.1);
+    background: var(--primary-a10);
     color: var(--text-strong);
 }
 
 .sidebar-nav-item--active {
-    background: linear-gradient(90deg, rgba(99, 102, 241, 0.2) 0%, transparent 100%);
+    background: linear-gradient(90deg, var(--primary-a20) 0%, transparent 100%);
     color: var(--text-strong);
     border-left: 3px solid var(--color-primary);
     margin-left: -3px;
@@ -149,14 +149,14 @@
     gap: 0.75rem;
     padding: 0.75rem;
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: var(--white-a03);
+    border: 1px solid var(--white-a06);
     transition: all 0.2s ease;
 }
 
 .sidebar-user-card:hover {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.1);
+    background: var(--white-a06);
+    border-color: var(--white-a10);
 }
 
 .sidebar-user-avatar-wrapper {
@@ -265,7 +265,7 @@
 
 .sidebar-status-dot--online {
     background: var(--success);
-    box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+    box-shadow: 0 0 8px var(--success-a50);
     animation: pulse 2s infinite;
 }
 
@@ -319,14 +319,14 @@
     justify-content: center;
     border-radius: 6px;
     color: var(--text-muted);
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--white-a05);
     border: none;
     cursor: pointer;
     transition: all 0.2s;
 }
 
 .sidebar-collapse-toggle:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--white-a10);
     color: var(--text-strong);
 }
 
@@ -357,7 +357,7 @@
 }
 
 .sidebar--collapsed .sidebar-user-card:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--white-a05);
 }
 
 .sidebar--collapsed .sidebar-nav-item--active {

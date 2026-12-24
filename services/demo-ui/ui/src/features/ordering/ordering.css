@@ -200,7 +200,7 @@
   height: 88px;
   border-radius: 50%;
   background: var(--success-soft);
-  border: 1px solid rgba(16, 185, 129, 0.4);
+  border: 1px solid var(--success-a40);
   color: var(--success);
   font-size: 2.5rem;
   display: inline-flex;
