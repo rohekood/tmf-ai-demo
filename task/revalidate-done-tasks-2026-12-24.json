@@ -1,0 +1,38 @@
+{
+  "title": "Revalidate all closed tasks (2026-12-24)",
+  "description": "The owner asked to check that every task in task/done/ is really done, with no gaps, and to create follow-up tasks for any gap found. Method: the harness:revalidate-done-tasks spot-check (grep/ls of every file, function, flag, route, smoke scenario and decision each closed task's checklist names, against current main), adapted to turn each gap into a new open follow-up task (depends_on the closed task) instead of reopening it; closed task files were not edited or moved; a deliberate later supersession is recorded as superseded, not a gap. The 377 closed tasks were checked in 4 batches: batch 1 (107 tasks, main 998641be), batch 2 (98), batch 3 (78), batch 4 (93 plus one task closed after the batches were cut, main 340dba7f). Shared gates ran once in batch 1 on 998641be: gofmt -l clean and golangci-lint rc=0 on all 12 Go modules; scripts/coverage-gate.sh go rc=0 with every module at 100.0%; yarn install --immutable then scripts/coverage-gate.sh ui rc=0 at 100%; scripts/check-modules-standalone.sh rc=0; validate_tasks.py no violations. Later batches did not re-run them (340dba7f adds only pkg/rabbitmq test files, tests/e2e and task files). The compose smoke run was skipped because other agents were using containers on the shared Podman host.",
+  "status": "inprogress",
+  "stage": "in_review",
+  "milestone": "M3",
+  "area": "task/",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Batch 1 (107 closed tasks): spot-check and run the shared gates; result ok 106, superseded 1, gap 0",
+      "done": true
+    },
+    {
+      "step": "Batch 2 (98 closed tasks): spot-check; result ok 94, superseded 1, gap 3, follow-ups created",
+      "done": true
+    },
+    {
+      "step": "Batch 3 (78 closed tasks): spot-check; result ok 74, superseded 2, gap 2, follow-ups created",
+      "done": true
+    },
+    {
+      "step": "Batch 4 (93 closed tasks plus 1 closed after the batches were cut): spot-check; result ok 89, superseded 5, gap 0",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T08:29:44Z",
+      "recorded_by": "revalidate-done-tasks",
+      "decision": "Totals over 377 closed tasks: ok 363, superseded 9, gap 5. Follow-up tasks created (status open, depends_on the closed task): task/gap-001-saga-id-mismatch-followups-followups-followups-2.json, task/gap-011-ws-events-auth-origin-followups-followups-followups-2.json, task/gap-023-pricing-service-followups-2.json, task/gap-032-dockerfile-go-version-followups-followups.json, task/kubernetes-md-reflow-pyyaml-followups-followups.json. gap-001-saga-id-mismatch-followups-followups: ANALYSIS_ORDERING.md still shows sagaId/failureReason and no TIMED_OUT. gap-011-ws-events-auth-origin-followups-followups: docs/ARCHITECTURE.md:81 still documents X-Correlation-ID routing removed from hub.go. gap-023-pricing-service: docs/design/01_architecture_eda.md:23 still says services/pricing is not built. gap-032-dockerfile-go-version-followups: .github/dependabot.yml has no docker/gomod entries for credit-check, pricing, service-catalog. kubernetes-md-reflow-pyyaml-followups: docs/KUBERNETES.md:102,103,129 are prose lines over 100 columns again.",
+      "rationale": "Gaps become follow-up tasks so closed task history stays intact and the fixes go through the normal pipeline; supersessions by later deliberate tasks are not gaps."
+    }
+  ],
+  "git": {
+    "branch": "chore/revalidate-done-tasks-2026-12-24"
+  }
+}
