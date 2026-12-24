@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework verified. Built the demo-ui image: nginx -T shows worker_processes 2, worker_rlimit_nofile 20000, worker_connections 8192. The RUN line greps each pinned value after sed; a negative build with the worker_connections line removed fails (exit 1). analyze.py on the saved p128 and p128-4k logs reproduces the docs table (nginx 43/47 at 1000, 83/72 at 2000, 101 at 3000, 128 at 4000; all sockets connected, 0 errors). 4000 sockets at exactly the limit is acceptable: the design point is 1000 (2.7-3.0x headroom), and the docs state 4000 is the ceiling and recommend replicas beyond ~2000. The unpinned OOM claim is now attributed to the earlier stock-image run, with the kernel log line present in dmesg (Memory cgroup out of memory: Killed process (nginx)); only OOMKilled=false is not saved in a log file (minor, untracked .smoke). helm lint and template for demo-ui are clean (128Mi limit). No Go code changed, so coverage is not applicable. No follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T17:35:05Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Dockerfile RUN: sed patterns anchored, greps exact; ran the sed on nginx:stable and diffed: only worker_processes/rlimit/worker_connections lines changed, nginx -t ok. analyze.py on p128 and p128-4k logs matches the docs table (all sockets connected, 0 errors). 4000 sockets = 8000 connections <= 8192 worker_connections, nofile 20000 >= 8192 per worker: consistent. helm lint clean, demo-ui template shows 128Mi limit. Board validator clean. Branch is 1 commit behind main (cf08b200) but git merge-tree shows no conflict. No Go code changed, coverage n/a."
   }
 }
