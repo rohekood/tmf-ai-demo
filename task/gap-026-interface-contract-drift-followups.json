@@ -15,6 +15,18 @@
     {
       "step": "Add an import guard (like pkg/rabbitmq/import_guard_test.go for pkg/porttest) so no non-test file imports services/pocv/internal/contract; once PR #597 (pkg/ work) lands, consider moving Validate to pkg so qualification's mock-inventory test can share it instead of its ad hoc check",
       "done": false
+    },
+    {
+      "step": "shopping-cart AddItem (manage_items.go) adds an item at unit price 0 when no price has been synced for the offering (only a WARN). An unpriced or not-yet-synced offering therefore yields a silent 0 cart, which the e2e happy path hit. Reject or defer the add (retryable error) instead of pricing it at 0, distinguishing it from a genuinely free (price 0) offering",
+      "done": false
+    },
+    {
+      "step": "pocv: for a cart snapshot with no totalPriceAmount (absent/null) fail the PAYMENT step itself (compensate) instead of sending a command it knows is invalid and only logging a WARN",
+      "done": false
+    },
+    {
+      "step": "tests/e2e Test1: replace the fixed 500ms sleep after publishing evt.catalog.offering.created with a wait for the cart price row (or retry), to avoid a flaky happy path",
+      "done": false
     }
   ]
 }
