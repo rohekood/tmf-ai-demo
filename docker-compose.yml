@@ -344,6 +344,21 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  credit-check:
+    # Stateless: no database. Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc).
+    build:
+      context: .
+      dockerfile: services/credit-check/Dockerfile
+    container_name: tmf-credit-check
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # Customers approved without scoring (comma-separated ids); empty = nobody is exempt.
+      - CREDIT_EXEMPT_CUSTOMER_IDS=${CREDIT_EXEMPT_CUSTOMER_IDS:-}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
   valkey:
     image: valkey/valkey:8-alpine
     container_name: tmf-valkey

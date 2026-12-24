@@ -1,0 +1,41 @@
+{
+  "title": "Call Credit Check as a pre-check before checkout submit",
+  "description": "Second slice of gap-025-credit-check. services/credit-check answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc) but nothing calls it. Decision recorded on gap-025-credit-check and in services/credit-check/docs/ARCHITECTURE.md s.5: a pre-check in the checkout caller (the BFF checkout endpoint), not a saga step, because the saga keeps three steps (owner answer D to Q1). The BFF assembles the facts (tenure, defaults in the last 24 months, arrears from customer-management's credit profile, the monthly amount from the cart), asks Credit Check over RPC and publishes cmd.order.checkout.submit only on approved; declined is rejected with the reasons, referred is rejected as under review (no referral workflow yet). Also decide the currency handling (the thresholds assume one currency) and the behaviour when Credit Check does not answer (fail closed or open, record it). Must not change the saga contract (docs/design/04_order_capture_saga.md) or docs/interfaces/ without its own decision.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/demo-ui/bff, services/credit-check, docker-compose.yml",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-credit-check"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: approved lets the checkout proceed; declined and referred stop it with the reasons; a timeout follows the recorded fail-closed/open decision",
+      "done": false
+    },
+    {
+      "step": "The BFF assembles the credit facts from customer-management and the cart and calls cmd.credit.check.assess through an RPC seam",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: checkout with an approved, a referred and a declined customer; responses and logs saved and inspected",
+      "done": false
+    },
+    {
+      "step": "Pass orderId/cartId correlation context to Credit Check so its decision log line satisfies docs/ANALYSIS_BROADBAND.md s.6.1",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T02:50:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-025-credit-check as its own task.",
+      "rationale": "The task said not to implement the saga change; the pre-check is a BFF change in a different service and PR, which keeps the first slice reviewable."
+    }
+  ]
+}
