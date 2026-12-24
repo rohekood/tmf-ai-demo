@@ -57,7 +57,7 @@
     "branch": "task/gap-020-health-endpoints-probes-followups-followups",
     "pr_number": 680,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/680",
-    "pushed_at": "2026-12-24T20:35:16Z"
+    "pushed_at": "2026-12-24T21:30:22Z"
   },
   "review": {
     "reviewed_at": "2026-12-24T20:49:42Z",
@@ -79,5 +79,5 @@
     ],
     "notes": "pkg and nine services pass go test -race -cover at 100%; gofmt, vet, golangci-lint, check-modules-standalone clean. Shared pkg/health is byte-identical in behaviour to the nine deleted copies (all nine had the same md5) plus the optional WithConsumers; all nine mains wire it (pricing, quote, agreement all Supervise consumers). Liveness decision judged sound and recorded (reviewer decision added): restart redeclares topology, passive mode behaves like a fresh deploy, and without restart a dead consumer never recovers. Race review: amqp091 marks the connection closed before closing channels, Close closes done before the channel, reconnect drops the old connection's registry entry. Merge order: PR #679 edits order-management and product-inventory main.go and main_test.go; a one-line health.New(...) change conflicts mechanically, whichever merges second rebases. Not run: scripts/coverage-gate.sh go. No visible surface, so no smoke run. pr-decision override: tests/vet re-run green (pkg, order-management, pocv at 100%), but the registry leak and the missing operator note both belong in this PR, not the follow-up. Rework: fix both, remove those two items from task/gap-020-health-endpoints-probes-followups-followups-followups.json (leave only the charts probes.enabled item), and rebase on origin/main (PR #679 merged, edits order-management and product-inventory main.go/main_test.go; expect a mechanical health.New(...) conflict)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
