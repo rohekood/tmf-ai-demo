@@ -67,5 +67,11 @@
       "rationale": "Mirrors gap-002-order-management-chart. The full-workspace coverage gate was too slow to finish on the shared host, so it was stopped after pkg, credit-check, customer-management and bff passed at 100%; every other module is untouched and product-inventory and pkg were verified at 100% directly (go test -cover)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-management",
+    "pr_number": 644,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/644",
+    "pushed_at": "2026-12-24T15:16:32Z"
+  }
 }
