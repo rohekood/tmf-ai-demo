@@ -1,0 +1,51 @@
+{
+  "title": "Follow-ups from gap-005-order-management-cancel-handler review",
+  "description": "Non-blocking findings from the review of gap-005-order-management-cancel-handler (PR #637, https://github.com/rohekood/tmf-ai-demo/pull/637).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/order-management, scripts/rabbitmq",
+  "depends_on": [
+    "gap-005-order-management-cancel-handler"
+  ],
+  "checklist": [
+    {
+      "step": "The cluster topology (tmf-gitops) has no q.order.management at all, so the decision 'cancels queued before the service runs are held by the broker-provisioned queue' only holds for docker compose. gap-002-order-management-chart's gitops item lists only the cmd.order.management.create binding: add the cmd.order.management.cancel binding (ex.domain.order -> q.order.management) to that item and to the gitops RabbitMQ topology, otherwise in the cluster the cancel is again discarded by pocv's '#' queue",
+      "done": true
+    },
+    {
+      "step": "docs/design/04_order_capture_saga.md s.4.4 Delivery, services/pocv/docs/ARCHITECTURE.md s.6.2 and docs/interfaces/order-management.json say the queue is provisioned 'with the broker' without qualification; qualify them as true for docker compose (scripts/rabbitmq/definitions.json) until the gitops topology carries the binding",
+      "done": true
+    },
+    {
+      "step": "e2e Test8 purges q.order.management at its start to drop creates left by earlier tests; that would also hide a create wrongly left queued by a test that should have consumed it. Prefer isolating by sagaId (ignore other sagas' orders) or have the earlier tests assert/drain their own create, instead of a blanket purge",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 done by amending the tmf-gitops item of gap-002-order-management-chart (cancel binding, queue, dlx, dlq); tmf-gitops itself not edited. Test8 isolates by sagaId through a new nextForSaga helper applied to every wait in the test.",
+      "rationale": "Additive edit to another open task's checklist follows earlier practice (owner policy open in harness-rules-cross-task-checklist-edits). Rejected for Test8: keeping the purge (hides a wrongly queued create) and making earlier tests drain their own create (touches many tests; the filter is enough, and stale creates are simply processed by Order Management when it starts)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-order-management-cancel-handler-followups",
+    "pr_number": 642,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/642",
+    "pushed_at": "2026-12-24T15:10:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:15:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/642",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full tests/e2e suite passed 3 of 3 runs, Test8 alone -count=3 passed, gofmt/vet/golangci-lint clean on tests/e2e, order-management.json valid JSON, merge with main clean. Skipped messages sit on Test8's own auto-ack exclusive queues, so there is no requeue or redelivery. Cross-task edit to gap-002-order-management-chart is accurate and additive; whether such edits are allowed is still the open owner question (harness-rules-cross-task-checklist-edits). One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:18:28Z",
+    "verdict": "merge",
+    "notes": "Test-merged origin/main (clean, aborted) and ran full tests/e2e twice: both ok (79s, 83s). gofmt, go vet, golangci-lint clean on tests/e2e; order-management.json valid. Read nextForSaga and Test8: every wait is filtered by sagaId, purge removed deliberately. Closed-channel busy-spin only affects a failing run (it still fails, with a misleading message), so non-blocking; follow-up task filed. Docs qualification (cluster queue needs tmf-gitops topology) matches the gap-002-order-management-chart checklist. The additive text edit to task/gap-002-order-management-chart.json is accurate and recorded in its decisions; same practice as earlier PRs, owner policy still open in harness-rules-cross-task-checklist-edits, acceptable to merge."
+  }
+}
