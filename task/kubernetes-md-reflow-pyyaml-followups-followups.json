@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of kubernetes-md-reflow-pyyaml-followups",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): kubernetes-md-reflow-pyyaml-followups (PR #560) reflowed docs/KUBERNETES.md so that only table rows and the unwrappable intro lines exceeded the 100-column wrap (its review notes: remaining over-100 lines are all table rows). Later service tasks added prose lines over 100 columns again: line 102 (114 columns) and line 103 (129 columns), the chart list at the start of section 4, and line 129 (104 columns), the outbox relay list item in 'What makes more than one replica safe'. They came from the Pricing (#605), Credit Check (#613) and Service Catalog (#616) PRs. Docs only, no wording change.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "docs/KUBERNETES.md",
+  "depends_on": [
+    "kubernetes-md-reflow-pyyaml-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/KUBERNETES.md lines 102-103 (section 4 intro, chart list) and line 129 (outbox relay list item, keep its list indentation): reflow to the 100-column wrap with no wording change, no break inside a code span",
+      "done": false
+    },
+    {
+      "step": "awk 'length>100' docs/KUBERNETES.md lists only table rows (and the long intro lines already excepted by kubernetes-md-reflow-pyyaml-followups)",
+      "done": false
+    }
+  ]
+}
