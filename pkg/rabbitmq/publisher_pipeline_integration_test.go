@@ -447,20 +447,27 @@ func TestPublisher_DefaultWaiterDoesNotSerialisePublishes(t *testing.T) {
 		t.Fatal("publish A never reached its confirm wait")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// The stall proxy drops every server-to-client byte, heartbeats included, so the client
+	// connection dies once heartbeats stop arriving, which cannot happen sooner than one
+	// negotiated heartbeat interval after the stall begins (in practice ~1.5x, about 15s for the
+	// 10s default). The margin below is therefore derived from the live connection rather than
+	// from a measured number: if the heartbeat shrinks, this fails loudly instead of the
+	// timing bound silently losing its margin.
+	const bDeadline, bBound = 2 * time.Second, 6 * time.Second
+	hb := rabbitmq.PublisherConn(pub).Config.Heartbeat
+	require.Greater(t, hb, bBound+2*time.Second, "the negotiated heartbeat must leave a margin between B's bound and connection death")
+
+	ctx, cancel := context.WithTimeout(context.Background(), bDeadline)
 	defer cancel()
 	start := time.Now()
 	bErr := pub.Publish(ctx, "", "k", "b")
 	elapsed := time.Since(start)
-	// The timing assertion carries the mutation power. B's own deadline is 2s. The stall proxy
-	// drops every server-to-client byte, heartbeats included, so the client connection dies
-	// about 15s after the stall begins (measured by the reviewer); only then is A
-	// nacked and a publish serialised behind A released, at about 15s. A correct B therefore
-	// returns at ~2s, while a serialised B (p.mu or a global mutex held across the wait, or
-	// send() waiting on the previous confirm) cannot return before ~15s. The 6s bound sits
-	// between the two with a margin of ~4s on each side.
+	// The timing assertion carries the mutation power. A correct B returns at ~2s, while a
+	// serialised B (p.mu or a global mutex held across the wait, or send() waiting on the
+	// previous confirm) cannot return before connection death (>= hb, about 15s), when A is
+	// nacked. The 6s bound sits between the two.
 	t.Logf("publish B returned after %v", elapsed)
-	assert.Less(t, elapsed, 6*time.Second, "B must give up on its own 2s deadline, not wait behind A (released only at ~15s by connection death)")
+	assert.Less(t, elapsed, bBound, "B must give up on its own 2s deadline, not wait behind A (released only by connection death, >= one heartbeat)")
 	require.ErrorIs(t, bErr, context.DeadlineExceeded)
 	// A is still inside its wait when B returns (B returned inside 6s, before connection death at
 	// ~15s and A's 30s bound), so a returned A means the publishes were coupled.

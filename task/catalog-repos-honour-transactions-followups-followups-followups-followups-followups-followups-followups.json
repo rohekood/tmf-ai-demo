@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/597).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq TestPublisher_DefaultWaiterDoesNotSerialisePublishes: the 6s bound relies on an empirically measured ~15s connection-death point of the stall proxy (heartbeats dropped) that nothing asserts; if the heartbeat interval or proxy changes the margin shrinks silently. Assert or derive that point (e.g. a test of the stall proxy's connection-death time or a named constant shared with the proxy)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T14:02:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Derive the margin from the live connection's negotiated heartbeat (require heartbeat > 6s bound + 2s) instead of a shared constant with the proxy or a separate connection-death-time test.",
+      "rationale": "Connection death cannot precede one heartbeat interval, so asserting the heartbeat leaves the margin is deterministic and fast. Rejected: a dedicated test measuring death time (~15s extra runtime, itself timing-dependent) and a constant shared with the proxy (the proxy does not know the heartbeat; the client negotiates it)."
     }
   ]
 }
