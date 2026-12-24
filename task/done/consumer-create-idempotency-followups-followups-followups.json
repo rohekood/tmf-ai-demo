@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from consumer-create-idempotency-followups-followups review",
+  "description": "Non-blocking findings from the review of task consumer-create-idempotency-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/554).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/",
+  "depends_on": [
+    "consumer-create-idempotency-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PR #554 shows only CodeQL checks in gh pr checks; confirm the Go test/lint CI jobs actually run on PRs touching only services/ Go and docs, so the gates reviewed locally are also enforced in CI.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:28:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Go test and lint CI jobs do NOT run on PRs. Added a precise checklist item to the existing open task ci-quality-gates instead of creating a new task.",
+      "rationale": "Evidence: .github/workflows/ holds _service-ci-template.yml (workflow_call only; steps are checkout, buildx, GHCR login, semantic-release, docker build/push; no go test, vet or lint) and 7 service workflows (Customer Management, Demo UI, Party Management, POCV, Product Catalog Management, Qualification, Shopping Cart CI/CD) whose only trigger is push on branches main, feature/**, feat/**, fix/** with paths filters services/<svc>/** and pkg/**. grep finds no pull_request trigger in any workflow, and task/** branches match no push filter. gh pr checks on #597, #592, #587 and #554 each list only CodeQL checks: Analyze (actions), Analyze (go), Analyze (javascript-typescript), CodeQL; gh run list shows only CodeQL and CodeQL - Code Quality runs for PR #602. ci-quality-gates already covers the goal generically ('per module on PRs'), so a precise item (workflow, trigger, jobs) was appended there; ci-modules-standalone-guard and gap-032-drift-check-ci-wiring cover narrower scripts. .github/ was not edited (human merge path)."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2026-12-23T23:31:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/603",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the ci-quality-gates item lists go.mod/go.sum at the repo root, but only go.work exists at root (modules carry their own go.mod); the new item also partly overlaps the generic existing item 'Go: gofmt, vet, golangci-lint, build, tests with coverage per module on PRs'.",
+        "file": "task/ci-quality-gates.json",
+        "line": 46
+      }
+    ],
+    "notes": "Board-only PR. Verified: no pull_request trigger in any of the 8 workflows; 7 service workflows push-only on main/feature/**/feat/**/fix/** with services/<svc>/** and pkg/** paths; _service-ci-template.yml is workflow_call only with no go test/lint; gh pr checks on #597, #592, #603 show only CodeQL; decision entry accurate; validator exit 0; no open code-scanning alerts for refs/pull/603/merge. No code, so no coverage or smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T23:33:39Z",
+    "verdict": "merge",
+    "notes": "Board-only diff skimmed in full. No pull_request trigger in .github/workflows (grep empty). Fixed the PR-introduced inaccuracy: ci-quality-gates Go item now merged with the generic item, with real paths (go.work, go.work.sum, **/go.mod, **/go.sum, the 9 go.work modules); deleted resolved follow-up task. Board validator exit 0 (420 files). gh pr checks 603 --watch all pass on head 7de92173; code-scanning alerts for refs/pull/603/merge empty; mergeStateStatus CLEAN. gh pr checks on #602 (services/ change) lists only CodeQL checks, confirming no Go CI on PRs. No code, so no coverage or smoke run."
+  }
+}
