@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "BFF tests 100% coverage, vet, golangci-lint, gofmt clean. Party search is an exact value= match on the BFF-normalised (lower-cased) email, consistent with the LOWER(value) unique index; the IN subquery cannot return a party twice. firstResult is used only by findPartyByEmail. Ambiguous match gives 409 before any create on /api/me/provision (test asserts no create/onboard call). UI: resolve error redirects to /complete-profile, provision 409 shows a toast with the message; acceptable since uniqueness is enforced. Task moves follow board conventions. No visible surface changed; smoke not applicable. Non-blocking finding tracked in gap-025-product-inventory-read-api-auth-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T19:36:17Z",
+    "verdict": "merge",
+    "notes": "Read diff (me_handlers.go + tests, board moves). Re-ran BFF module tests with coverage (all packages 100%), go vet, golangci-lint (0 issues), gofmt clean. Provision test asserts no party create/customer onboard call on ambiguity (finder errors before create path). Verified follow-up finding is real: party_repository.go:450 uses value = ? while migration 000012 indexes LOWER(value) without normalising existing rows. Board validator clean (494 files); branch up to date with origin/main."
   }
 }
