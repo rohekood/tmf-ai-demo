@@ -1,7 +1,7 @@
 {
   "title": "Credit Check",
   "description": "New. docs/ANALYSIS_BROADBAND.md s.1.1 (Sales: Credit Check) and s.2.1. First slice: a credit check service scoring a customer (deterministic rules, no external bureau) answering a command with approved/declined/referred; wiring into the checkout is a later split because it changes the saga contract. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/credit-check",
   "skill": "harness:spec-review",
@@ -72,11 +72,17 @@
       "rationale": "The wiring is small because the service has no database, so one PR stays reviewable. spec-review gap noted: docs/ANALYSIS_BROADBAND.md s.6.1 wants orderId/cartId in log lines; the service only receives customerId, so the pre-check task should pass correlation context."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-check",
     "pr_number": 613,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/613",
     "pushed_at": "2026-12-24T03:11:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T03:34:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/613",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate 100% on all modules, golangci-lint clean on 11 modules, standalone modules, TestE2ESuite, helm lint and check-helm-charts, board validator, CodeQL green with no open alerts, mutation (>= to > on approveFrom) killed by TestAssess. Non-blocking findings tracked in gap-025-credit-check-followups."
   }
 }
