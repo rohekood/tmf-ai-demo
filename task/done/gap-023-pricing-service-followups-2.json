@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of gap-023-pricing-service",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-023-pricing-scope-decision marked docs/design/01 s.2.2, design 03 and plan 3.2 as 'decided target, not yet built'. gap-023-pricing-service then built services/pricing and updated design 03 (lines 4-12) and plan 3.2 (line 66, 'partly built'), but docs/design/01_architecture_eda.md line 23 still says '`services/pricing` is not built yet (task `gap-023-pricing-service`). Until then the cart takes prices from the qualification session.' Docs only.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "docs/design/01_architecture_eda.md",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "docs/design/01_architecture_eda.md line 23: replace 'services/pricing is not built yet' with the current state, consistent with docs/design/03_cart_pricing_flow.md lines 4-12 and docs/plans/FINAL_IMPLEMENTATION_PLAN.md 3.2: Pricing consumes evt.cart.session.updated and answers cmd.cart.price.update (built), while the cart's switch away from qualification-session prices is still open in gap-023-pricing-cart-reactive",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-service-followups-2",
+    "pr_number": 625,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/625",
+    "pushed_at": "2026-12-24T08:52:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T08:55:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/625",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only, head fc2b7b15. Verified against main 644d8613: cart CART_PRICING_SOURCE unset/'' means inline (services/shopping-cart/cmd/server/main.go), chart env.pricingSource: inline and template default inline, docker-compose sets ${CART_PRICING_SOURCE:-pricing}; pricing consumes evt.cart.session.updated (q.pricing.cart.events) and answers cmd.cart.price.update (q.cart.commands); PRICING_VAT_RATE=0.24 in compose; tiers VIP 0.20, Premium 0.10; design 03 lines 4-12 match; gap-023-pricing-cart-inline-removal exists on the board; checklist done. Validator rc=0, CI and CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. One non-blocking finding tracked in gap-023-pricing-service-followups-2-followups (plan 3.2 still says tax-calculation 'adds' tax although it is closed)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:57:37Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Verified design 01 line 23 and plan 3.2 against code: CART_PRICING_SOURCE defaults to inline in shopping-cart main.go and chart (values.yaml, deployment.yaml), compose sets pricing; pricing routing keys evt.cart.session.updated -> q.pricing.cart.events and cmd.cart.price.update -> q.cart.commands match topology tests; PRICING_VAT_RATE in compose, pricing chart and main.go. Folded in the reviewer follow-up (plan 3.2 now states VAT is built, consistent with designs 01 and 03) and removed the follow-up file. Board validator exit 0 (448 files). gh pr checks all pass incl. CodeQL, code-scanning alerts empty, mergeStateStatus CLEAN."
+  }
+}

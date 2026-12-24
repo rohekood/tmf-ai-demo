@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CheckoutPage from './CheckoutPage';
@@ -309,5 +309,59 @@ describe('CheckoutPage payment note and qualified details', () => {
         expect(within(summary).getByText('Side Rd 2, 50050 Tartu')).toBeInTheDocument();
         act(() => { clearAllQualifiedServices(); });
         expect(within(summary).queryByText('Service address')).not.toBeInTheDocument();
+    });
+
+    describe('tax and pricing', () => {
+        const mountWith = (cart: unknown) => {
+            const mutate = vi.fn();
+            vi.mocked(api.useCheckout).mockReturnValue({ mutate, isPending: false } as unknown as ReturnType<typeof api.useCheckout>);
+            vi.mocked(api.useCart).mockReturnValue({ data: cart, isLoading: false } as unknown as ReturnType<typeof api.useCart>);
+            render(
+                <MemoryRouter>
+                    <NotificationProvider><CheckoutPage /></NotificationProvider>
+                </MemoryRouter>
+            );
+            return mutate;
+        };
+        const item = { id: '1', name: 'Fibre 500', quantity: 1, price: 79.9, currency: 'EUR' };
+
+        it('shows net, tax and the gross total in the order summary', () => {
+            mountWith({ status: 'Active', items: [item], totalPrice: 95.88, netAmount: 79.9, taxAmount: 15.98, taxRate: 0.2, currency: 'EUR' });
+            expect(screen.getByTestId('cart-net')).toHaveTextContent('€79.90');
+            expect(screen.getByTestId('cart-tax')).toHaveTextContent('€15.98');
+            expect(screen.getByText('€95.88')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Place Order/i })).toBeEnabled();
+        });
+
+        it('hides the tax lines without tax', () => {
+            mountWith({ status: 'Active', items: [item], totalPrice: 79.9, currency: 'EUR' });
+            expect(screen.queryByTestId('cart-tax')).not.toBeInTheDocument();
+        });
+
+        it('shows the timeout message and Retry when Pricing takes too long', () => {
+            const retryPricing = vi.fn();
+            vi.mocked(api.useCheckout).mockReturnValue({ mutate: vi.fn(), isPending: false } as unknown as ReturnType<typeof api.useCheckout>);
+            vi.mocked(api.useCart).mockReturnValue({
+                data: { status: 'Pricing', items: [item], totalPrice: 0, currency: 'EUR' }, isLoading: false, pricingTimedOut: true, retryPricing,
+            } as unknown as ReturnType<typeof api.useCart>);
+            render(<MemoryRouter><NotificationProvider><CheckoutPage /></NotificationProvider></MemoryRouter>);
+            expect(screen.getByRole('status')).toHaveTextContent('taking longer than expected');
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            expect(retryPricing).toHaveBeenCalledTimes(1);
+            expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+        });
+
+        it('disables Place Order and does not submit while the cart is Pricing', async () => {
+            const user = userEvent.setup();
+            const mutate = mountWith({ status: 'Pricing', items: [{ ...item, price: 0 }], totalPrice: 0, currency: 'EUR' });
+            expect(screen.getByRole('status')).toHaveTextContent('Pricing your cart');
+            expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+            expect(screen.getByRole('button', { name: /Place Order/i })).toHaveAccessibleDescription(/Pricing your cart/);
+            expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
+            // A submit that bypasses the disabled button (the form event itself) is refused while pricing.
+            await user.click(screen.getByRole('radio', { name: /PayPal/i }));
+            fireEvent.submit(document.getElementById('checkout-form') as HTMLFormElement);
+            expect(mutate).not.toHaveBeenCalled();
+        });
     });
 });

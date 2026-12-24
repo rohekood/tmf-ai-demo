@@ -13,6 +13,8 @@ import { saveErrorMessage } from '../../lib/saveError';
 import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
+import { PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
+import { isPricing } from './cartState';
 
 const CART_GONE_MESSAGE =
     'Could not remove the item: your cart no longer exists or has expired. Use Browse Services to start a new cart.';
@@ -26,7 +28,7 @@ export default function CartPage() {
     const cartId = useCartId();
     const { showToast } = useNotification();
 
-    const { data: cart, isLoading, error, refetch } = useCart(cartId);
+    const { data: cart, isLoading, error, refetch, pricingTimedOut, retryPricing } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
 
     const handleRemove = (id: string, itemId: string) => {
@@ -65,6 +67,7 @@ export default function CartPage() {
 
     // Items only render once a cart has loaded, which requires a cartId: narrowing it here
     // lets the compiler enforce that for handleRemove.
+    const pricing = isPricing(cart);
     const isEmpty = !cartId || !cart || !cart.items || cart.items.length === 0;
 
     return (
@@ -94,9 +97,11 @@ export default function CartPage() {
                                     <p className="cart-item__qty">Quantity: {item.quantity}</p>
                                 </div>
                                 <div className="row row--gap-lg">
-                                    <p className="cart-item__price">
-                                        {formatMoney(item.price, item.currency)}
-                                    </p>
+                                    {!pricing && (
+                                        <p className="cart-item__price">
+                                            {formatMoney(item.price, item.currency)}
+                                        </p>
+                                    )}
                                     <Button
                                         variant="link"
                                         onClick={() => handleRemove(cartId, item.id)}
@@ -111,12 +116,19 @@ export default function CartPage() {
                     </ul>
                     <div className="card-footer row-between row-wrap">
                         <div>
-                            <p className="cart-total__label">Total</p>
-                            <p className="cart-total__amount">
-                                {formatMoney(cart.totalPrice, cart.currency)}
-                            </p>
+                            {pricing ? (
+                                <PricingNotice timedOut={pricingTimedOut} onRetry={retryPricing} />
+                            ) : (
+                                <>
+                                    <TaxBreakdown cart={cart} />
+                                    <p className="cart-total__label">Total</p>
+                                    <p className="cart-total__amount">
+                                        {formatMoney(cart.totalPrice, cart.currency)}
+                                    </p>
+                                </>
+                            )}
                         </div>
-                        <Button variant="primary" size="lg" onClick={() => navigate('/order/checkout')}>
+                        <Button variant="primary" size="lg" disabled={pricing} aria-describedby={pricing ? PRICING_NOTICE_ID : undefined} onClick={() => navigate('/order/checkout')}>
                             Proceed to Checkout
                         </Button>
                     </div>

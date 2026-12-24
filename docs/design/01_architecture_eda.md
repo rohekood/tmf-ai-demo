@@ -20,7 +20,7 @@ Pattern: `<type>.<domain>.<entity>.<action>`
 ### 2.2 Domain Separation & Topic List
 
 #### Market Domain
-> Both Pricing Svc rows below (`evt.cart.session.updated` consumer, `cmd.cart.price.update` producer) are the decided target (owner decision Q2, 2026-12-21); `services/pricing` is not built yet (task `gap-023-pricing-service`). Until then the cart takes prices from the qualification session.
+> Both Pricing Svc rows below (`evt.cart.session.updated` consumer, `cmd.cart.price.update` producer) are built in `services/pricing` (owner decision Q2, 2026-12-21; tasks `gap-023-pricing-service`, `gap-023-pricing-cart-reactive`): it prices the cart with customer-tier discounts and VAT. The cart waits for Pricing's answer when `CART_PRICING_SOURCE=pricing`, which is the docker-compose default; in code and in the chart the default stays `inline` (the cart prices items itself from the qualification session or its `product_prices` replica) until Pricing is deployed in the cluster. Removing the inline path is tracked in `gap-023-pricing-cart-inline-removal`. See design 03.
 
 | Topic | Type | Payload | Producer | Consumer |
 | :--- | :--- | :--- | :--- | :--- |

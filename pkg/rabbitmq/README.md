@@ -172,3 +172,6 @@ is abandoned and its connection, if it ever arrives, is closed.
 
 `import_guard_test.go` here and `topologytest/seams_test.go` scan the services' sources by relative path, so they fail when
 `pkg` is tested outside the monorepo. See "Repo-scanning guard tests in `pkg` need the full checkout" in `docs/ARCHITECTURE.md`.
+
+No CI workflow runs `go test` for `pkg` or the services yet, so these guards run only locally and in the harness until the
+Go CI job tracked by `task/ci-quality-gates.json` lands.

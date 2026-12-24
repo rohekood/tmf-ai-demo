@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import type {
@@ -6,6 +7,7 @@ import type {
     CartItemRequest,
     AddCartItemResponse,
     Cart,
+    CartWire,
     CheckoutRequest,
     SagaStatusResponse
 } from './types';
@@ -22,9 +24,42 @@ export const addCartItem = async (request: CartItemRequest): Promise<AddCartItem
     return data;
 };
 
-export const getCart = async (cartId: string): Promise<Cart> => {
-    const { data } = await apiClient.get<Cart>(`/api/cart/${cartId}`);
-    return data;
+const finite = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) ? n : undefined);
+
+/**
+ * Maps the cart service's reply to the screens' Cart. The gross total is totalPriceAmount (what
+ * checkout pays), so the total shown and the payment amount are one field. A missing net, tax or
+ * rate stays undefined (inline pricing may send zeros or nothing): the screens decide what to show.
+ */
+export const normalizeCart = (raw: CartWire): Cart => {
+    const currency = raw.totalPriceCurrency ?? '';
+    return {
+        id: raw.id,
+        status: raw.status ?? 'Active',
+        currency,
+        totalPrice: finite(raw.totalPriceAmount) ?? 0,
+        netAmount: finite(raw.totalNetAmount),
+        taxAmount: finite(raw.totalTaxAmount),
+        taxRate: finite(raw.taxRate),
+        items: (raw.items ?? []).map((item) => {
+            // The reply always carries items[].price as {amount, currency}; a bare item is shown as 0.
+            const priced = item.price;
+            return {
+                id: item.id,
+                offeringId: item.offeringId,
+                quantity: item.quantity,
+                name: item.name,
+                price: finite(priced?.amount) ?? 0,
+                currency: priced?.currency ?? currency,
+            };
+        }),
+    };
+};
+
+// GET of an unknown cart answers null (the BFF passes the service's reply through): keep that as null.
+export const getCart = async (cartId: string): Promise<Cart | null> => {
+    const { data } = await apiClient.get<CartWire | null>(`/api/cart/${cartId}`);
+    return data ? normalizeCart(data) : null;
 };
 
 export const removeCartItem = async (cartId: string, itemId: string): Promise<void> => {
@@ -50,12 +85,42 @@ export const useCheckQualification = () => {
     });
 };
 
+// How often a cart in status Pricing is refetched. evt.cart.session.priced does not reach the browser
+// (the BFF's /ws/events binds only catalog, order saga and qualification events), so polling is the way
+// the pricing state clears. The browser smoke reads this constant from this file's source: keep the
+// `export const CART_PRICING_POLL_INTERVAL_MS = <number>;` form.
+export const CART_PRICING_POLL_INTERVAL_MS = 2000;
+
+// How long a cart may stay in Pricing before the poll stops and the screens offer a Retry (the
+// Pricing service is probably down). A fetch error also stops the poll: the page shows the error.
+export const CART_PRICING_TIMEOUT_MS = 30_000;
+
 export const useCart = (cartId?: string) => {
-    return useQuery({
+    const [gaveUp, setGaveUp] = useState(false);
+    const query = useQuery({
         queryKey: ['cart', cartId],
         queryFn: () => getCart(cartId!),
         enabled: !!cartId,
+        refetchInterval: (q) =>
+            q.state.data?.status === 'Pricing' && !q.state.error && !gaveUp ? CART_PRICING_POLL_INTERVAL_MS : false,
     });
+    const pricing = query.data?.status === 'Pricing';
+    useEffect(() => {
+        if (!pricing || gaveUp) return;
+        const timer = setTimeout(() => setGaveUp(true), CART_PRICING_TIMEOUT_MS);
+        return () => clearTimeout(timer);
+    }, [pricing, gaveUp]);
+    // A cart that leaves Pricing starts the next Pricing episode with a fresh budget.
+    useEffect(() => {
+        if (!pricing) return;
+        return () => setGaveUp(false);
+    }, [pricing]);
+    const { refetch } = query;
+    const retryPricing = useCallback(() => {
+        setGaveUp(false);
+        void refetch();
+    }, [refetch]);
+    return { ...query, pricingTimedOut: pricing && gaveUp, retryPricing };
 };
 
 export const useAddCartItem = () => {

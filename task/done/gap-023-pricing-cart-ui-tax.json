@@ -1,0 +1,81 @@
+{
+  "title": "Show net, tax and gross in demo-ui and handle the Pricing state",
+  "description": "The cart API now returns totalPriceAmount (gross), totalNetAmount, totalTaxAmount, taxRate and status Pricing while Pricing has not answered.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-cart-reactive"
+  ],
+  "checklist": [
+    {
+      "step": "Cart view shows net, tax and gross; the shown total equals the payment amount",
+      "done": true
+    },
+    {
+      "step": "While the cart status is Pricing the view shows a pricing state and checkout is disabled; evt.cart.session.priced or a refetch clears it",
+      "done": true
+    },
+    {
+      "step": "UI gates (lint, tsc, build, storybook, vitest, coverage 100%, yarn smoke) pass with stories for the states",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T07:53:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-023-pricing-cart-reactive.",
+      "rationale": "Kept that PR to one reviewable, rollout-safe slice (the CART_PRICING_SOURCE switch, customer, net/tax/rate)."
+    },
+    {
+      "timestamp": "2026-12-24T09:12:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Normalize the cart reply in api.ts (normalizeCart) and take the gross total from totalPriceAmount; the screens' Cart keeps totalPrice as that gross.",
+      "rationale": "The cart service returns status, totalPriceAmount/NetAmount/TaxAmount, taxRate, totalPriceCurrency and items[].price={amount,currency}; its own totalPrice field is never set (always 0), so the old UI (state, totalPrice, currency, numeric item price) read wrong fields. POCV authorises cart.totalPriceAmount, so showing the same field makes the shown total equal the payment amount on both Cart and Checkout. Rejected: changing Go services (all fields are already exposed). The older flat shape is still tolerated."
+    },
+    {
+      "timestamp": "2026-12-24T09:12:57Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.cart.session.priced does not reach the browser, so the Pricing state clears by polling: useCart refetches every 2s (CART_PRICING_POLL_INTERVAL_MS) only while status is Pricing.",
+      "rationale": "The BFF fan-out binds only catalog_events evt.#, ex.domain.order evt.order.saga.# and ex.domain.market evt.qual.#; ex.domain.cart is not bound. Rejected: widening the BFF bindings (out of scope, Go change) and a websocket-triggered refetch that would never fire."
+    },
+    {
+      "timestamp": "2026-12-24T09:12:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Inline pricing (live default, tax 0 or fields missing): hide the Net and Tax rows and show only the Total; the tax rows appear only when taxAmount > 0 and netAmount is present.",
+      "rationale": "Inline sends net = total and tax/rate 0, so a 'Tax EUR 0.00' line adds nothing and could mislead; the total is identical either way. Rejected: always showing 0 (noise, and indistinguishable from a real zero-rate result). While Pricing, amounts (total, line prices) are replaced by a status notice so the unpriced 0 is never shown, and Place Order / Proceed to Checkout are disabled (the checkout handler also refuses a bypassing submit)."
+    },
+    {
+      "timestamp": "2026-12-24T09:38:22Z",
+      "recorded_by": "pr-decision",
+      "decision": "Bound the cart Pricing poll at 30s (CART_PRICING_TIMEOUT_MS) in useCart, and stop polling on any fetch error",
+      "rationale": "Poll is every 2s, so 30s is 15 attempts: long enough for a slow Pricing answer, short enough to tell the user. After it the notice says Pricing is taking longer than expected and offers Retry (refetch and a fresh 30s). A fetch error already shows the page ErrorState, so polling through it was pointless. Rejected: a poll-count limit (drifts if the interval changes) and endless polling."
+    },
+    {
+      "timestamp": "2026-12-24T09:38:22Z",
+      "recorded_by": "pr-decision",
+      "decision": "Removed the legacy cart fallbacks in normalizeCart (flat totalPrice, numeric item price, unitAmount, flat currency); smoke and storybook fixtures use the real shape",
+      "rationale": "cart.go never sets totalPrice and always sends items[].price {amount,currency} (MarshalJSON); nothing else sends the flat shape. Keeping dead fallbacks could silently show 0 or a wrong total."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-cart-ui-tax",
+    "pr_number": 626,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/626",
+    "pushed_at": "2026-12-24T09:13:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T09:21:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/626",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Field mapping verified against shopping-cart domain/cart.go tags and the BFF GetCart pass-through (old UI read state/totalPrice/numeric price: total was always 0). POCV authorises cart totalPriceAmount and refuses Pricing carts (saga_lifecycle.go:249), matching the shown total in pricing and inline mode. Gates passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 167 files/1759 tests, coverage-gate ui 100%, yarn smoke (screenshots inspected: cart with tax, no-tax, checkout pricing), board validator exit 0, PR checks green, no open code-scanning alerts, mergeStateStatus CLEAN. Non-blocking findings tracked in gap-023-pricing-cart-ui-tax-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T09:40:12Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (167 files, 1768 tests), coverage-gate ui 100%, yarn smoke (cart, cart-no-tax, pricing, checkout-pricing and the new timeout state inspected), board validator exit 0. Verified shopping-cart cart.go (totalPriceAmount is the gross, totalPrice never set, items[].price always {amount,currency}) and pocv saga_lifecycle.go:246-258 (payment authorises cart totalPriceAmount, refuses Pricing carts): the shown total is the authorised amount. Folded in the 3 follow-up items (30s poll bound with Retry and no polling through errors, aria-describedby on Proceed to Checkout and Place Order, legacy normalizeCart fallbacks removed) tests first; revert-proved the poll bound and aria link (4 tests fail without the fix); removed the follow-up task file. Merged origin/main into the branch. PR checks incl. CodeQL green, no open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}
