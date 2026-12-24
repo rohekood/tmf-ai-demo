@@ -736,7 +736,6 @@ func TestRPCClient_RequestsAreNotSerialised(t *testing.T) {
 
 	conn, err := amqp.Dial(amqpURL)
 	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
 	ch, err := conn.Channel()
 	require.NoError(t, err)
 	q, err := ch.QueueDeclare("", false, true, true, false, nil)
@@ -745,7 +744,17 @@ func TestRPCClient_RequestsAreNotSerialised(t *testing.T) {
 	require.NoError(t, err)
 
 	var maxInFlight atomic.Int32
+	responderDone := make(chan struct{})
+	// Closing the channel closes msgs, which ends the responder loop. Wait for it to exit before
+	// returning so the goroutine never uses ch after the test (including on failure paths, where
+	// the deferred cleanup runs while the responder may still be publishing).
+	defer func() {
+		_ = ch.Close()
+		_ = conn.Close()
+		<-responderDone
+	}()
 	go func() {
+		defer close(responderDone)
 		var held []amqp.Delivery
 		for d := range msgs {
 			held = append(held, d)

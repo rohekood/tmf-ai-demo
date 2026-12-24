@@ -29,8 +29,8 @@ func TestPackageHasNoParallelTests(t *testing.T) {
 				return true
 			}
 			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Parallel" {
-				t.Errorf("%s: %s calls Parallel; this would perturb the goroutine-leak test",
-					fset.Position(call.Pos()), f)
+				t.Errorf("%s calls Parallel; this would perturb the goroutine-leak test",
+					fset.Position(call.Pos()))
 			}
 			return true
 		})
