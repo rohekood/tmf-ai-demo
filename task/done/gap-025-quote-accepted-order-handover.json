@@ -1,7 +1,7 @@
 {
   "title": "Start an order from an accepted quote (consume evt.quote.accepted, checkout-from-quote)",
   "description": "services/quote publishes evt.quote.accepted (ex.domain.sales, transactional outbox, contract in docs/interfaces/quote.json) when a quote is accepted (gap-025-quote-management-followups), but nothing consumes it: no queue is bound, so the broker drops it. Decide and build the consumer: Order Management or the POCV saga starting an order from the quote's snapshot (items, totals, cartVersion), idempotent on quoteId because the outbox is at-least-once, with its queue, dead-letter queue and binding in scripts/rabbitmq/definitions.json and the tmf-gitops topology. Also decide whether the BFF/UI gets a quote screen and a checkout-from-quote path, or whether quotes stay an API-only artefact; today checkout works from the cart (cmd.order.checkout.submit).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, docs, scripts/rabbitmq, pkg/rabbitmq",
   "depends_on": [
@@ -115,7 +115,6 @@
       "rationale": "Owner answer (2026-12-24, recorded on the question): Credit Check owns the credit history. Rejected: option A (customer-management adds facts to its service-to-service reply) and option B (user token/identity on the quote event) as interim plumbing that the owner's decision makes redundant."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-quote-accepted-order-handover",
     "pr_number": 666,
@@ -123,21 +122,21 @@
     "pushed_at": "2026-12-24T18:49:56Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T18:33:14Z",
+    "reviewed_at": "2026-12-24T22:45:59Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/666",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "BLOCKING: the quote path skips the credit check entirely. The cart checkout runs the BFF credit pre-check (credit_precheck.go, #660) before cmd.order.checkout.submit; evt.quote.accepted goes quote -> POCV with no credit assessment (services/quote has none, the saga has no credit step), so a customer who would be declined at checkout gets an order by accepting a quote. Handle it here: either POCV calls cmd.credit.check.assess (ex.domain.sales, q.credit.rpc) from the handover with the quote's customerId and totals.gross (fail closed; a decline/referral fails the saga without reserving, or dead-letters with a reason), or the quote service assesses before accepting. If the owner must choose, raise the question on this task, but the PR must not ship the bypass silently (it is not even listed in the decisions). Also reject an empty customerId, as the BFF does when the pre-check is on.",
-        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
-        "line": 48
+        "summary": "Non-blocking: the handler logs 'saga started from quote' also for a refused handover; tracked in gap-025-quote-accepted-order-handover-followups.",
+        "file": "services/pocv/internal/adapter/handler/rabbitmq_handler.go",
+        "line": 213
       },
       {
-        "summary": "BLOCKING: the alias and duplicate-order rules do not fit a quote. (a) If the cart has a running saga, the quote id is aliased onto it without comparing cartVersion/totals/items: the customer accepts quote Q (price X, content A) and the status of Q resolves to an order for the cart as it is now (content B, price Y), with no signal. Compare the running saga's payload (version, totalPriceAmount, items) with the quote and only alias when they match; otherwise fail the quote visibly (dead-letter or a failed saga status) rather than order different content. (b) GetActiveByCartID ignores finished sagas, so a quote accepted after the same cart was already checked out (saga COMPLETED) starts a second order for the same cart/items: define the rule (e.g. refuse when the cart has a COMPLETED saga) and test it. Tests for both cases required.",
-        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
-        "line": 65
+        "summary": "Fixed in this review: gap-025-quote-ui-decision lacked depends_on gap-025-quote-api-authentication and gap-025-credit-referral-review, which its description and checklist rely on.",
+        "file": "task/gap-025-quote-ui-decision.json",
+        "line": 1
       }
     ],
-    "notes": "Verified: pocv and pkg/rabbitmq tests pass at 100.0% statements, go vet, golangci-lint, gofmt clean; definitions guard and topology tests pass; smoke log shows quote->saga->COMPLETED order, charge 124 (gross = net+tax, same field the cart path charges), duplicate event starts nothing, poison lands in DLQ. Customer id: order carries the quote's customerId via the cart snapshot (OK); saga user_id stays empty (documented, non-blocking). Idempotency on quoteId is sound; the PK-race claim is only covered by the repository duplicate-PK test, not a concurrent quote-start test (follow-up)."
+    "notes": "Full review of the whole diff vs origin/main after merging main. Checks: gofmt, go vet, go build over all 19 modules, golangci-lint over all modules, helm lint, check-modules-standalone pass; shellcheck is not installed in the devcontainer (PR touches no shell). Tests and coverage: pkg and services/pocv all packages pass at 100.0% statements (integration tests incl. the 16-worker PK race). Handover reviewed: idempotent on quoteId (lookup by id or alias before anything, PK race loser retried), running saga folded only on matching cart version/gross/currency, COMPLETED cart refused, fails closed without a credit answer; refusals are visible FAILED sagas with reasons. Zero-facts credit check is explicit: sent as zero in the request, documented in pocv ARCHITECTURE s.2.2 and recorded as a decision; follow-up item tracks verifying real history when gap-025-credit-history-source lands. customerId comes from the quote's event; the quote API has no authentication and no gateway route (documented in the quote docs and pocv s.2.2, tracked by gap-025-quote-api-authentication), so the handover trusts the quote service as an internal producer; the quote screens task now depends on that auth task. Topology: definitions.json plus TestDefinitionsBindQuoteAcceptedToPOCV and the pocv topology test pass; gitops items are tracked in raise-gitops-quote-accepted-handover-items. Board: the PR only modifies its own task file and adds four new task files; no other existing task file is edited vs origin/main. Smoke (compose project qhrev1224, torn down): EUR quote created and accepted became a completed order via POCV with the quote's customer; a GBP quote was refused CREDIT_CURRENCY_UNSUPPORTED with no order; no panics. No UI surface in this PR."
   }
 }

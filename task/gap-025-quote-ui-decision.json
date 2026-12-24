@@ -5,7 +5,9 @@
   "milestone": "M4",
   "area": "services/demo-ui",
   "depends_on": [
-    "gap-025-quote-accepted-order-handover"
+    "gap-025-quote-accepted-order-handover",
+    "gap-025-quote-api-authentication",
+    "gap-025-credit-referral-review"
   ],
   "checklist": [
     {
