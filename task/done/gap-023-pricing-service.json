@@ -1,7 +1,7 @@
 {
   "title": "Build the Pricing service and make the cart reactive",
   "description": "Major, XL. Owner answered Q2 with A (2026-12-21): build services/pricing as its own service per docs/design/03 and plan 3.2 (decided, not yet built). Pure EDA: a local price replica (price_lookup) fed from evt.catalog.offering.created|updated; consume evt.cart.session.updated; answer cmd.cart.price.update with for_version (stale-price protection); campaigns. The cart's existing update_price.go path becomes the real consumer of cmd.cart.price.update, and the cart stops taking prices from the qualification session (services/shopping-cart manage_items.go:95-130); evt.cart.session.priced gets a real producer. Customer-tier discounts (services/qualification/internal/usecase/pricing.go:27-83) are ported into Pricing here; removing them from qualification is gap-023-tier-discounts-to-pricing. Tax is gap-023-tax-calculation. New service needs go.work entry, Dockerfile, compose service, chart in releases/charts and tmf-platform umbrella, db init: all shared areas. Split into more tasks (service skeleton, cart reactive) if one PR is too large. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (build).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pricing, services/shopping-cart, docker-compose.yml, releases/charts",
   "skill": "service-architecture-review",
@@ -114,11 +114,17 @@
       "rationale": "A closed task means every checklist item is done; items that this slice deliberately does not deliver (the cart dropping the qualification session price, the UI smoke of Pricing-sourced prices) would otherwise keep the task open for work that has its own task. Nothing was removed without a home."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-pricing-service",
     "pr_number": 605,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/605",
     "pushed_at": "2026-12-24T00:01:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T00:23:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/605",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted at head 52ff9c65. Verified: gofmt, vet, build, golangci-lint (10 modules), coverage gate 100% on every module, TestE2ESuite, seam guard, helm lint + check-helm-charts, board validator, CodeQL green and 0 open alerts, scratch-copy mutations (tier rate, rounding, all-or-nothing, forVersion, cart version check, handler mapping) all caught. Chart.lock bff 0.4.0->0.5.0 is a correct fix of a stale lock. Non-blocking findings (replica ordering, rounding vs qualification, offering price removal) are in gap-023-pricing-service-followups. No compose/playwright smoke run by the reviewer (no UI surface); branch 2 commits behind main with no conflict."
   }
 }

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-023-pricing-service review",
+  "description": "Non-blocking findings from the review of PR #605 (slice 1 of the Pricing service, task gap-023-pricing-service). Parent task: gap-023-pricing-service.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pricing, docs/design",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "Make the price and customer-tier replicas order-safe: services/pricing repository UpsertPrice and UpsertCustomerTier are last-write-wins (OnConflict UpdateAll), so a redelivered or out-of-order older evt.catalog.offering.updated or evt.customer.updated overwrites a newer row. Carry an event timestamp or version (or only update when the incoming one is newer) with a failing repository test first. The cart's product_prices replica has the same pattern, so decide it for both or record it as a decision",
+      "done": false
+    },
+    {
+      "step": "Document or align the rounding difference from qualification: Pricing rounds the discounted unit price to cents (19.99 at VIP gives 15.99), qualification's CalculatePrice returns the unrounded amount*(1-rate) (15.992). The ported rates match, the rounding does not. State this in services/pricing/docs/ARCHITECTURE.md (and in the domain comment 'ported'), and settle which one is authoritative before gap-023-tier-discounts-to-pricing removes qualification's copy",
+      "done": false
+    },
+    {
+      "step": "Offering price removal is not replicated: an evt.catalog.offering.updated with no recurring or one_time price is dead-lettered and a .deleted event is ignored, so the old price_lookup row stays and keeps pricing carts. Decide (delete the row, or keep and document) and add a test",
+      "done": false
+    }
+  ]
+}
