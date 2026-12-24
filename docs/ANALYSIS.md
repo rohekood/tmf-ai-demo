@@ -79,7 +79,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Credit Check (Sales) | Exists, first slice: `services/credit-check` (deterministic rules, `cmd.credit.check.assess` request-reply, called by the BFF checkout as a fail-closed pre-check before `cmd.order.checkout.submit`; chart disabled by default). Cluster deployment: `raise-gitops-credit-check-deployment-items` |
 | Recommendation Management (TMF680) | New: `gap-025-recommendation-management` |
 | Appointment Management (TMF646), Work Force Management (TMF697) | New: `gap-025-appointment-and-workforce` |
-| Agreement Management (TMF651) | New: `gap-025-agreement-management` |
+| Agreement Management (TMF651) | Exists, first slice: `services/agreement` (consumes `evt.order.saga.status.changed` and, for a COMPLETED saga, stores one customer agreement per product order (standard terms, validity `AGREEMENT_VALIDITY` default 720h, signature state `awaiting`), read from Order Management, idempotent on the order id; TMF651 REST API: list/get with `engagedParty.id` and `productOrder.id` filters and `PATCH agreementAuthorization` to sign or decline once; compose only, chart and cluster deployment: `gap-025-agreement-chart`; API unauthenticated until `gap-025-agreement-read-api-auth`; no versions, per-offering terms or AgreementSpecification yet) |
 | Account Management (TMF666), Payment Management (TMF676), Payment Capture | New: `gap-025-account-and-payment-management` |
 | Rating (Billing) | New: `gap-025-rating` |
 | Customer Bill Management (TMF678), Invoicing | New: `gap-025-invoicing` |
