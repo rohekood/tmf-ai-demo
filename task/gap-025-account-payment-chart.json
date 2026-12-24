@@ -36,5 +36,11 @@
       "rationale": "A capture holds one connection (advisory-lock transaction, no second connection), so maxOpenConns caps concurrent captures per pod and a small pool queues rather than deadlocks; 10 leaves room for reads and /readyz. Rejected a larger pool: it multiplies Postgres connections per replica for no demonstrated need. Ingress stays empty like quote because the API is unauthenticated and no caller exists yet; the RabbitMQ egress rule was removed since the service has no broker."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-payment-chart",
+    "pr_number": 678,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/678",
+    "pushed_at": "2026-12-24T20:32:00Z"
+  }
 }
