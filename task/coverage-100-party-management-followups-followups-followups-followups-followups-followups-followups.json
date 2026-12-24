@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T10:04:59Z",
@@ -31,5 +31,11 @@
       "decision": "Kept TestSupervise_AbandonedRedialsDoNotLeakGoroutines non-parallel, documented why in its comment, and added TestPackageHasNoParallelTests (AST scan forbidding Parallel calls in the package's test files) as the guard. No new dependency.",
       "rationale": "goleak is not a direct dependency of any module, and adding one needs its own decision. Rejected: goleak.IgnoreCurrent (new dependency), widening the fixed slack (hides leaks)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 628,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/628",
+    "pushed_at": "2026-12-24T10:05:18Z"
+  }
 }
