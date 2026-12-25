@@ -92,6 +92,24 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   (`q.order.decomposition.dlq`, `q.order.decomposition.catalog.dlq`). Readiness deliberately ignores the
   replica, like the other consumers ignore their dependencies: a not-yet-loaded replica delays orders, it does
   not make the pod unfit for the event stream.
+* **Replaying the dead letters (runbook).** Do it once the replica is loaded (`catalog_replica_state`
+  has its row) and the cause is fixed; an event that was invalid stays invalid and is dead-lettered
+  again. Move the messages with the RabbitMQ management UI (queue, "Move messages", destination queue)
+  or a shovel, or publish them back with `rabbitmqadmin`. Replay to the consumer's own queue through
+  the default exchange (routing key = queue name), not through `ex.domain.*`, so that other services'
+  queues bound to the same key do not see the event twice:
+  `q.order.decomposition.dlq` to `q.order.decomposition` (originally `evt.order.management.completed`
+  on `ex.domain.order`) and `q.order.decomposition.catalog.dlq` to `q.order.decomposition.catalog`
+  (originally `evt.service.specification.*` on `ex.domain.service`). With `rabbitmqadmin`: `rabbitmqadmin get
+  queue=q.order.decomposition.dlq ackmode=ack_requeue_false count=100`, then `rabbitmqadmin publish
+  exchange=amq.default routing_key=q.order.decomposition payload=...` per message (the management
+  UI's move keeps the headers and body as they are). If you must go through the domain exchange,
+  use `ex.domain.order` with `evt.order.management.completed`, or `ex.domain.service` with the original
+  key; the extra deliveries to other consumers are their concern. Replay is safe: a decomposition is idempotent per order
+  (`decompositions.order_id` is unique, `idx_decompositions_order`, and `SaveDecomposition` turns a redelivery
+  into a no-op), and a replica apply is ordered by the catalog's `lastUpdate` (the upsert only
+  overwrites a row whose `last_update` is not newer, and a delete only a row that is not newer, see
+  `catalog_repo.go`), so an old replayed specification event cannot regress a newer row.
 * **The s.5.2 matrix** (`domain.MatrixCharacteristics`): the characteristics of the order item's
   `productConfig` (the configuration the cart carries; strings or numbers) set service
   characteristics on the **CFS item** as `service.serviceCharacteristic: [{name, value}]` (TMF641):

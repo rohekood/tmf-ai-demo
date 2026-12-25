@@ -86,7 +86,7 @@
     "branch": "task/gap-025-order-decomposition-catalog-rules",
     "pr_number": 704,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/704",
-    "pushed_at": "2026-12-25T02:59:14Z"
+    "pushed_at": "2026-12-25T03:12:00Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T03:06:23Z",
@@ -101,5 +101,5 @@
     ],
     "notes": "Coverage 100% for order-decomposition and service-catalog (all packages); gofmt/vet/golangci-lint clean for both; check-modules-standalone passes. Replica ordering verified: upsert applies only when last_update <= new and any tombstone is older, remove writes a tombstone (also for unknown ids) only when not older than the stored version; tests cover older-update-ignored, delete-vs-update ordering, late create after tombstone, and the REST load racing events converges (ordering is by the catalog's lastUpdate/deletedAt, not receipt). Own compose smoke (project gap025rv, torn down with -v): with service-catalog stopped and order-decomposition started, an order waited (replica not loaded, load retried every 5s); after service-catalog started the order decomposed to CFS_HSI + RFS_GPON with ProfileID PROFILE_1G_GOLD, QoS BE, SiteID Addr_55 and the unknown offering unmapped; after restarting order-decomposition with the catalog down (replica already loaded) a second order succeeded; nothing in the DLQ. Migration 000005 up is idempotent (ON CONFLICT DO NOTHING, name-checked characteristics), down drops the table and strips QoS/SiteID. Fiber 1G decomposition keeps the earlier assertions. definitions.json change is additive and topologytest passes. Four non-blocking findings tracked in gap-025-order-decomposition-catalog-rules-followups (DLQ replay runbook after retries exhaust, no REST resync after first load, service-catalog link write is as unauthenticated as other writes pending gap-010, one-spec-per-offering recorded). PR-DECISION OVERRIDE: tests (100% both modules), gofmt/vet/lint re-run clean, but the DLQ replay runbook was recorded as a follow-up although this PR introduces the retry-to-DLQ path for orders; folded into this task instead. The other three follow-ups stay. Branch is also behind origin/main (#700, merges cleanly); rebase/merge main when reworking."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
