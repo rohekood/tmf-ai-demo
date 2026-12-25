@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-invoicing review",
+  "description": "Non-blocking findings from the review of PR #776 (https://github.com/rohekood/tmf-ai-demo/pull/776), parent task gap-025-invoicing.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/rating",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "services/rating/docs/ARCHITECTURE.md (the one-time fee bullet) says the charge's billed flag stays false until invoicing picks it up, but invoicing keeps its own ledger and never writes isBilled back (and Rating's recurring/usage docs say periods belong to invoicing). Add the line that Rating's isBilled is not maintained by invoicing (bill_lines.charge_id is the truth) so consumers do not trust it",
+      "done": false
+    },
+    {
+      "step": "VAT rounding per line vs per bill is documented (bill tax = sum of per-line tax, rounded by Rating) but no test pins a case where the sum of per-line taxes differs from rate x summed net by a cent. Add a domain test (Select/TaxItems) with such lines asserting the bill tax is the per-line sum",
+      "done": false
+    },
+    {
+      "step": "The bill's billingAccount.id is the customer id (as Rating names it), while Account Payment's TMF666 account and its payments use the account's own uuid (payment?account.id=<uuid>). Record in the docs and in the payment-allocation task that allocating a payment to a bill needs the customer id to account mapping (GET billingAccount?relatedParty.id=) (the mapping is now recorded in the docs, s.4a, and in gap-025-invoicing-payment-allocation; this item is covered by that task)",
+      "done": false
+    },
+    {
+      "step": "A late charge rated in an already-billed period cannot be billed until the next month has begun (a run for it is 400 and the same-period re-run returns alreadyBilled and ignores it). Document this wait explicitly in the docs (current text only says it goes with the next period's run) or decide a supplementary bill",
+      "done": false
+    },
+    {
+      "step": "A bill whose amountDue is 0 (every line is a recurring line, prepaid at checkout) is still state \"new\", while TMF678 would call it settled. Decide the state of a fully prepaid bill (settled) or document why it stays new until payment allocation lands (gap-025-invoicing-payment-allocation); add a domain test for the case",
+      "done": false
+    },
+    {
+      "step": "The prepaid rule and the free-cart note assume the checkout payment equals the recurring gross; the cent difference between the cart gross Pricing charged (VAT rounded per rate) and the sum of Rating's per-line gross is documented but not measured. Add an end-to-end or contract test (cart checkout -> Rating charges) asserting the recurring line gross sum equals the amount the saga sends to Account Payment, so a rounding drift shows up before payment allocation relies on it",
+      "done": false
+    },
+    {
+      "step": "paidAtCheckoutAmount is a TMF678 extension on both CustomerBill and AppliedCustomerBillingRate; list it as an extension (with the @type/schema note used for other extensions) in docs/interfaces or the service's API table so clients know it is not standard",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

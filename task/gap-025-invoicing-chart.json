@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Billing and Invoicing: Helm chart and umbrella wiring",
+  "description": "services/billing-invoicing exists (gap-025-invoicing) and runs in docker-compose.yml (service billing-invoicing, port 8103), but there is no releases/charts/billing-invoicing and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL from the secret, RATING_URL pointing at the rating release's service, probes on /healthz and /readyz, dbPool values; no RabbitMQ settings: the service uses no broker) and enable it in the umbrella (default false until Rating is deployed, gap-025-rating-chart). tmf-gitops work is on hold: record the items (database tmf_billing_invoicing_db and its role, the secret key), do not edit that repository. There are no broker items: scripts/rabbitmq/definitions.json is unchanged.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/billing-invoicing modelled on the chart of another database-only or Postgres service; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: billing-invoicing dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (database and role, secret key) or a PR opened once gitops work resumes",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

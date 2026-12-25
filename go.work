@@ -6,6 +6,7 @@ use (
 	./services/agreement
 	./services/appointment
 	./services/assurance
+	./services/billing-invoicing
 	./services/credit-check
 	./services/customer-engagement
 	./services/customer-management

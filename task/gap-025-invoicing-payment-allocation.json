@@ -1,0 +1,30 @@
+{
+  "title": "Invoicing: allocate payments to bills (checkout payment and later payments)",
+  "description": "Billing-invoicing marks a bill's recurring lines as paid at checkout by rule (domain.PrepaidAtCheckout: Rating's one recurring charge per item is the first period that checkout already collected through Account Payment), so amountDue = gross - paidAtCheckoutAmount. That is attribution, not allocation: no payment is linked to a bill, a later payment against a bill is not recorded, the bill's state never moves, and the rule cannot tell a first-period charge from a later-period recurring charge once Rating records those (gap-025-rating-usage, recurring cycles). Added after review of PR #776 (services/billing-invoicing/docs/ARCHITECTURE.md s.4a).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and document how a bill finds its payments: the bill's billingAccount.id is the customer id (as Rating names it) while Account Payment's TMF666 account and payments use the account's own uuid (GET billingAccount?relatedParty.id=<customerId>, then payment?account.id=<uuid>); record the mapping and the failure mode when the account is missing",
+      "done": false
+    },
+    {
+      "step": "Replace the type-based prepaid rule with a real link: the checkout payment (carrying the saga/order id) is allocated to the first bill's recurring lines of that order, with the cent difference between the cart gross paid and the per-line charge gross handled explicitly; recurring charges of later periods are not prepaid",
+      "done": false
+    },
+    {
+      "step": "Later payments reduce remainingAmount and move CustomerBill.state (new, partiallyPaid, settled), idempotent per payment id; tests first, 100% coverage, a mutation proving an unallocated payment leaves the amount due unchanged",
+      "done": false
+    },
+    {
+      "step": "Update services/billing-invoicing/docs/ARCHITECTURE.md s.4a and the docs/ANALYSIS.md row to the delivered behaviour",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

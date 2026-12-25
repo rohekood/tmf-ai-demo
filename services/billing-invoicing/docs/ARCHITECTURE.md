@@ -1,0 +1,162 @@
+# Architecture: Billing and Invoicing Service
+
+## Overview
+Billing and Invoicing turns the **charges Rating recorded on a billing account into a customer
+bill** (TMF678 `CustomerBill`; `docs/ANALYSIS.md` s.2.2, `docs/ANALYSIS_BROADBAND.md` s.1.1
+Invoicing; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slice**: an
+on-demand bill run per billing account and the read API of the bills. **Dunning is out of scope**
+(docs), and so are payment allocation (beyond marking the first recurring period as paid at checkout, section 4a), bill documents (PDF) and bill delivery.
+
+```
+POST billRun {billingAccount.id, period?} --> GET rating /appliedCustomerBillingRate?billingAccount.id=
+                                          --> one transaction: lock account, bills of the period?, ledger, insert bills
+GET customerBill?billingAccount.id= | customerBill/{id}
+```
+
+Hexagonal like `services/rating` (`internal/core`, `internal/usecase`, `internal/adapter`),
+PostgreSQL via GORM and golang-migrate. The service **uses no message broker**: it consumes and
+publishes nothing, so `scripts/rabbitmq/definitions.json` is unchanged and the service's probes
+report the database only (`/healthz` liveness, `/readyz` and `/health` readiness).
+
+## 1. Where the charges come from (decision)
+Rating publishes no event (its charge-created event is `gap-025-rating-charge-created-event`) and
+exposes the charges over `GET /tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id=`.
+A bill run is **pulled**: it reads that API (`RATING_URL`, paged 500 at a time, up to 100,000 charges per
+account) when an operator asks for a bill, and bills the charges that are on no bill yet.
+
+* Rejected: implementing the event in Rating now. A bill run is not driven by a charge (a bill is
+  made once per period, over all of its charges), so an event per charge only fills a second table
+  here that the run would read; and it needs Rating's outbox, a relay and a new exchange, which is
+  more than a small change to a service in review elsewhere. The follow-up stays open for when
+  something needs to be told rather than to ask.
+* Rejected: a shared database or reading Rating's tables (service boundaries).
+* If Rating cannot be read (down, a non-200, a malformed page) the run fails with 502
+  `chargesUnavailable` and **nothing is stored**: a bill is never built from a partial read.
+* **Which charges are unbilled.** Rating's `isBilled` is never set (nothing tells Rating a bill
+  exists), so this service keeps its own ledger: `bill_lines.charge_id` is unique, and a charge
+  with a line is billed. A charge Rating marks `isBilled=true` is skipped too (someone else billed it).
+  Writing the bill back to Rating is not done: the ledger here is the truth.
+
+## 2. Billing accounts (decision)
+Account Payment keeps **one billing account per customer** (`billing_accounts.customer_id` is unique)
+and Rating names the account on a charge by the **customer id** (`billingAccount.id`). Bills are
+keyed per billing account by that same id (`bills.billing_account_id`), so the bill of a charge's
+account is the account of the charge with no lookup. The service does not call Account Payment:
+the account is "the id Rating puts on the charge", not looked up, and a closed account's charges are
+still billed (Account Payment keeps closed accounts, and Rating decides which charges exist).
+Rejected: resolving Account Payment's own account uuid per run (a second runtime dependency, and an
+account that predates the customer event would make a bill impossible).
+
+## 3. The bill run
+`POST /tmf-api/customerBillManagement/v4/billRun` with
+`{"billingAccount":{"id":"<customer id>"},"period":"2026-12"}` (`period` is a calendar month in UTC;
+it defaults to the current month; a month that has not begun is a 400). Not part of TMF678: it is
+the on-demand operation of this service (TMF678's `customerBillOnDemand` makes one bill of one
+account; a run here makes one bill per currency and reports held charges, so it has its own
+resource). The body is strict: an unknown field is a 400.
+
+* **Trigger (decision): on demand only, in this slice.** A periodic cycle needs to know which
+  billing accounts have unbilled charges, and neither Rating's API (it lists per account) nor
+  Account Payment's (per customer) enumerates them; a charge event would (the Rating follow-up).
+  Follow-up `gap-025-invoicing-periodic-run`. Rejected: a timer that guesses accounts, or one that
+  walks Account Payment's accounts (a new dependency for a cycle nobody asked for yet).
+* **Which charges.** Unbilled charges rated **before the end of the period** go on the bill. A
+  charge rated later waits for the bill of a later period; a late charge of an already billed period
+  is therefore billed with the next period's run.
+* **Idempotent per (billing account, period).** One transaction: take a per-account advisory lock
+  (`pg_advisory_xact_lock`), then look for bills of the period. If there are any, the run returns
+  them (`state: alreadyBilled`, 200) and bills **nothing**. Otherwise it bills the charges not in the
+  ledger (`created`, 201, or `nothingToBill`, 200, when there are none and **no bill is made**). A
+  bill needs at least one line.
+* **A charge appears on exactly one bill, also across periods.** The lock serialises every run of an
+  account, so a run of last month and one of this month, started together, cannot both pick a
+  charge. The database still refuses a second bill of an (account, period, currency)
+  (`bills_account_period_currency_key`) and a second line of a charge (`bill_lines_charge_key`) if the lock is ever bypassed; the
+  run then fails whole. The race test (`cmd/server`, `TestRun_ConcurrentRunsBillEveryChargeOnce`)
+  runs eight concurrent runs over two periods and checks both, and it fails with the lock removed.
+* **One bill per currency.** A bill has one currency; charges in other currencies get their own bill
+  of the same period (`bills` is unique per (account, period, currency)).
+* **State.** A new bill is `new` (TMF678 `CustomerBill.state`). Nothing moves it yet (payments are
+  not allocated to bills): `amountDue` = `remainingAmount` = the gross less what checkout already
+  collected (section 4a).
+
+## 4. VAT and the one-time fee (owner decisions)
+* **VAT is Rating's per-charge rate**, which Pricing took from the offering's catalog tax category.
+  The service multiplies and rounds nothing: a line is a charge's net, tax and gross as Rating
+  computed them (cents; the amounts must satisfy gross = net + tax, else the charge is held as
+  `malformedCharge`). A bill's totals are the sums of its lines, so the tax of a bill is the sum of
+  the per-line taxes (rounded per line, as Rating does), never recomputed from a bill-wide rate.
+  `taxItem` groups the lines by rate (`taxCategory` VAT, `taxRate`, `taxAmount`, and an added
+  `taxableAmount`).
+* **An unknown rate is surfaced, never invented.** A charge whose `appliedTax` has no rate (absent or
+  null; Rating refuses such an order today, so this is defence in depth against a later Rating) is
+  **not billed**: it is in the run's `heldCharge` list with reason `taxRateUnknown` (a log warning too)
+  and is reported by every run until Rating has a rate. A real 0% rate is a rate and is billed with no VAT.
+  A charge that cannot be read at all is held as `malformedCharge`. A held charge never blocks the
+  others. Rejected: billing it at 0% (an invoice with wrong VAT), and failing the whole run.
+* **The one-time fee is a separate line**, with its own VAT; discounts and campaigns do not apply
+  to it (Rating already left them out, and nothing here changes an amount). It is billed with the
+  **first bill that follows it**: its charge is unbilled until then, like any charge, and it is a line
+  of type `oneTime` next to the `recurring` ones.
+* Recurring charges: Rating records one recurring charge per order item (the price of one billing
+  period) when the order completes and never again; billing the same subscription every month is a
+  Rating matter (`gap-025-rating-usage` and recurring cycles), not this service's.
+
+## 4a. Checkout payment and the bill (decision)
+* **What checkout pays.** The Order Capture saga charges the customer through Account Payment
+  **before the order exists**: the cart's recurring gross only (the one-time fee is not part of it,
+  `gap-008-onetime-fee-payment`). An order is `completed`, and `evt.order.management.completed`
+  published, only after the saga completed, which needs the payment authorised (an order started from
+  an accepted quote runs the same payment step; a held order is paid when its review approves it).
+* **What Rating records from it.** Every recurring charge Rating produces today is created at that
+  event: one per order item, the first billing period. So **a recurring charge is exactly the first
+  period checkout already collected**, and billing it again would ask the customer to pay it twice.
+* **What the bill does.** The recurring lines stay on the bill (it is the invoice of the period, with
+  its VAT) but are shown as **paid at checkout**: each line has `paidAtCheckoutAmount` (its whole
+  gross; an addition to TMF678), the bill has `paidAtCheckoutAmount` (their sum), and
+  `amountDue` = `remainingAmount` = `taxIncludedAmount` - `paidAtCheckoutAmount`. The one-time fee
+  line is owed in full. Stored as `prepaid_minor` on `bills` and `bill_lines` (migration 000003,
+  `prepaid <= gross`), set when the bill is made by `domain.PrepaidAtCheckout` (recurring: the gross;
+  anything else: 0). Rejected: dropping the recurring lines from the bill (an invoice without the
+  item the customer subscribed to, and a wrong VAT summary), and leaving `amountDue` = gross with a
+  note (a bill for money already paid).
+* **Known limits.** This is an attribution by rule, not an allocation of a payment record:
+  * the checkout payment is the cart's gross (Pricing rounds the VAT per rate over the cart) and the
+    charge's gross is rounded per line (Rating), so they can differ by a cent; the bill trusts the
+    charge;
+  * a free cart (payment 0) has recurring charges of 0, so nothing is wrongly marked;
+  * if Rating ever records recurring charges of later periods (recurring cycles, usage), those are
+    **not** prepaid and the rule must tell them apart (`gap-025-invoicing-payment-allocation`);
+  * no payment is linked to the bill, a later payment against it is not recorded, and the bill's
+    `state` does not move. Real allocation (checkout payment and later payments to a bill) needs the
+    customer id (the bill's `billingAccount.id`) to Account Payment's account uuid mapping
+    (`GET billingAccount?relatedParty.id=`; payments are listed by `payment?account.id=<uuid>`): follow-up
+    `gap-025-invoicing-payment-allocation`.
+
+## 5. API (unauthenticated until `gap-025-invoicing-api-auth`)
+| Method and path | Answer |
+| --- | --- |
+| `POST .../customerBillManagement/v4/billRun` | `{billingAccount, period, state, customerBill[], heldCharge[], @type: "BillRun"}`; 201 when it created bills, 200 otherwise; 400 invalid body, account id (1-128 chars) or period; 502 `chargesUnavailable` |
+| `GET .../customerBill?billingAccount.id=` (+ `offset`, `limit` 1-500, `X-Total-Count`) | the account's bills, newest first; 400 without an account id |
+| `GET .../customerBill/{id}` | one bill; 404 otherwise |
+
+A `CustomerBill` has `id`, `href`, `billDate`, `category` `normal`, `state`, `billingPeriod`,
+`amountDue`, `remainingAmount`, `taxExcludedAmount`, `taxIncludedAmount`, `paidAtCheckoutAmount`, `taxItem[]`,
+`billingAccount` (`id`, `@referredType` BillingAccount) and `appliedCustomerBillingRate[]`: the lines,
+each an `AppliedCustomerBillingRate` with the charge's id (Rating's), `type`, `description`,
+`taxExcludedAmount`, `taxIncludedAmount`, `paidAtCheckoutAmount`, `appliedTax[]`, `isBilled: true`, a `bill` reference and the
+`characteristic`s orderId, itemId, offeringId, quantity. Money is `{unit, value}` with the value a
+decimal number with two fraction digits, never a float.
+
+## 6. Data
+`bills` (one per account, period and currency) and `bill_lines` (one per charge), amounts in cents,
+`CHECK`s on gross = net + tax and on the rate range, both tables audited by the
+audit trigger (migration 000002, the acting user from `pkg/audituser`, as in the other Postgres
+services). Every write goes through `TransactionManager.Run` (`WriteTx`; a test scans for a write on
+the bare connection).
+
+## 7. Operation
+Environment: `DB_URL`, `RATING_URL` (both required; `RATING_URL` an http(s) URL), `HTTP_PORT`
+(default 8080), the `DB_*` pool settings of `pkg/dbpool`. Compose: service `billing-invoicing`, port
+8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
+Helm chart: `gap-025-invoicing-chart` (the service needs a database and `RATING_URL`, no broker items).
