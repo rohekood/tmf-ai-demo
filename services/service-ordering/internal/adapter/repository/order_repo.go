@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -144,4 +145,35 @@ func (r *Repo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.O
 	}
 	orders, err := r.withItems(ctx, rows)
 	return orders, total, err
+}
+
+// ListInProgressSince returns the ids of the orders inProgress since before cutoff that still
+// have a requested resource order, oldest first, without locking them.
+func (r *Repo) ListInProgressSince(ctx context.Context, cutoff time.Time, limit int) ([]string, error) {
+	var ids []string
+	err := GetTx(ctx, r.db).Model(&OrderModel{}).
+		Where("state = ? AND started_at < ?", domain.StateInProgress, cutoff).
+		Where("EXISTS (SELECT 1 FROM resource_requests q WHERE q.service_order_id = service_orders.id AND q.state = ?)", domain.RequestRequested).
+		Order("started_at, id").Limit(limit).Pluck("id", &ids).Error
+	return ids, err
+}
+
+// LockInProgressSince locks the order's row if it is still inProgress since before cutoff. SKIP
+// LOCKED makes a row somebody else holds (an answer being applied, another replica's monitor)
+// count as not found instead of waiting for it.
+func (r *Repo) LockInProgressSince(ctx context.Context, id string, cutoff time.Time) (domain.Order, error) {
+	var m OrderModel
+	err := GetTx(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		First(&m, "id = ? AND state = ? AND started_at < ?", id, domain.StateInProgress, cutoff).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Order{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Order{}, err
+	}
+	orders, err := r.withItems(ctx, []OrderModel{m})
+	if err != nil {
+		return domain.Order{}, err
+	}
+	return orders[0], nil
 }

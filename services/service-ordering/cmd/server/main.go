@@ -77,6 +77,18 @@ var (
 // SERVICE_ORDERING_OUTBOX_RETENTION says otherwise.
 const defaultOutboxRetention = 7 * 24 * time.Hour
 
+// defaultFulfilmentTimeout is how long an order may stay inProgress waiting for the answers of its
+// resource orders, unless SERVICE_ORDERING_FULFILMENT_TIMEOUT says otherwise. The allocation's worst
+// case is 83.5s for one contended delivery (3 re-attempts, services/resource-allocation/docs/
+// ARCHITECTURE.md s.3), and a replica handles its up to 10 prefetched deliveries one at a time, so
+// the last of them may wait about 14 minutes: 30 minutes is more than twice that, so a slow but
+// healthy allocation is not failed (a late answer is released anyway, but the order would have
+// failed for nothing). defaultFulfilmentInterval is how often the monitor looks.
+const (
+	defaultFulfilmentTimeout  = 30 * time.Minute
+	defaultFulfilmentInterval = 30 * time.Second
+)
+
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
 // at their sentinel port.
 var defaultPort = "8080"
@@ -93,8 +105,8 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080) and the DB_* pool settings of
-// pkg/dbpool.
+// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080), the fulfilment timeout
+// (SERVICE_ORDERING_FULFILMENT_TIMEOUT, _INTERVAL) and the DB_* pool settings of pkg/dbpool.
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -139,6 +151,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
+	fulfilmentTimeout, err := envconfig.PositiveDuration("SERVICE_ORDERING_FULFILMENT_TIMEOUT", getEnv("SERVICE_ORDERING_FULFILMENT_TIMEOUT"), defaultFulfilmentTimeout, "30m")
+	if err != nil {
+		return err
+	}
+	fulfilmentInterval, err := envconfig.PositiveDuration("SERVICE_ORDERING_FULFILMENT_INTERVAL", getEnv("SERVICE_ORDERING_FULFILMENT_INTERVAL"), defaultFulfilmentInterval, "30s")
+	if err != nil {
+		return err
+	}
 	allocate, err := resourceAllocationEnabled(getEnv("SERVICE_ORDERING_RESOURCE_ALLOCATION"))
 	if err != nil {
 		return err
@@ -202,7 +222,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, monitorDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	outboxWorker := worker.NewOutboxWorker(db, pub, serviceExchange).WithRoute(resourceCommandPrefix, resourceExchange)
 	go func() {
 		defer close(outboxDone)
@@ -212,7 +232,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		defer close(prunerDone)
 		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
-	defer func() { <-outboxDone; <-prunerDone }()
+	go func() {
+		defer close(monitorDone)
+		worker.NewFulfilmentMonitor(uc, fulfilmentTimeout, fulfilmentInterval).Run(ctx)
+	}()
+	defer func() { <-outboxDone; <-prunerDone; <-monitorDone }()
 
 	slog.Info("Service Ordering Service Started", "addr", srv.Addr())
 	<-ctx.Done()

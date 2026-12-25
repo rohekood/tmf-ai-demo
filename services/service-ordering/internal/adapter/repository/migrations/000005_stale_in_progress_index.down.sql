@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_service_orders_in_progress_started;

@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"sort"
 	"testing"
 	"time"
 
@@ -28,6 +29,54 @@ type fakeRepo struct {
 	// requests are the resource order requests in creation order; the err fields make one call fail.
 	requests                                         []domain.ResourceRequest
 	reqCreateErr, reqFindErr, reqListErr, reqSaveErr error
+	// staleListErr and lockErr make the monitor's two lookups fail; held are the ids of orders
+	// another transaction has locked (LockInProgressSince reports them as not found).
+	staleListErr, lockErr error
+	held                  map[string]bool
+	// staleIDs, when set, is what ListInProgressSince returns whatever the orders are (a candidate
+	// list that went stale), and lockHook runs at the start of every LockInProgressSince.
+	staleIDs []string
+	lockHook func(id string)
+}
+
+func (r *fakeRepo) ListInProgressSince(_ context.Context, cutoff time.Time, limit int) ([]string, error) {
+	if r.staleListErr != nil {
+		return nil, r.staleListErr
+	}
+	if r.staleIDs != nil {
+		return r.staleIDs, nil
+	}
+	var ids []string
+	for _, o := range r.orders {
+		if o.State != domain.StateInProgress || !o.StartedAt.Before(cutoff) {
+			continue
+		}
+		for _, q := range r.requests {
+			if q.ServiceOrderID == o.ID && q.State == domain.RequestRequested {
+				ids = append(ids, o.ID)
+				break
+			}
+		}
+	}
+	sort.Strings(ids)
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids, nil
+}
+
+func (r *fakeRepo) LockInProgressSince(_ context.Context, id string, cutoff time.Time) (domain.Order, error) {
+	if r.lockHook != nil {
+		r.lockHook(id)
+	}
+	if r.lockErr != nil {
+		return domain.Order{}, r.lockErr
+	}
+	o, ok := r.orders[id]
+	if !ok || r.held[id] || o.State != domain.StateInProgress || !o.StartedAt.Before(cutoff) {
+		return domain.Order{}, domain.ErrNotFound
+	}
+	return o, nil
 }
 
 func newRepo() *fakeRepo { return &fakeRepo{orders: map[string]domain.Order{}} }

@@ -153,7 +153,9 @@ user the audit trigger records (the system user for a command).
   startup.
 * Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
   `pkg/dbpool`, `SERVICE_ORDERING_OUTBOX_RETENTION`, `SERVICE_ORDERING_RESOURCE_ALLOCATION` (default
-  `true`; `false` leaves a new order `acknowledged` for REST to drive, as before section 9).
+  `true`; `false` leaves a new order `acknowledged` for REST to drive, as before section 9),
+  `SERVICE_ORDERING_FULFILMENT_TIMEOUT` (default `30m`) and `SERVICE_ORDERING_FULFILMENT_INTERVAL`
+  (default `30s`), the fulfilment timeout of section 9.
 * Compose: port 8096 (`SERVICE_ORDERING_PORT`), database `tmf_service_ordering_db` from
   `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
 * **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
@@ -175,9 +177,10 @@ user the audit trigger records (the system user for a command).
 ## 8. Not in this slice
 Per-item states and fulfilment reports, the TMF641 `modify` and `delete` actions, service order
 notifications over the TMF hub, driving the last step from
-activation, authentication, a chart, a timeout for an order whose resource answer never comes and
-the cancellation of the service order when the product order is cancelled
-(`gap-025-service-order-fulfilment-timeout`).
+activation, authentication, a chart, and the cancellation of the service order when the product order
+is cancelled (decided in section 9, "Product order cancel"; moved, not implemented here:
+`gap-025-service-order-cancel-on-product-order-cancel`). The timeout for an order whose resource
+answer never comes is section 9 (`gap-025-service-order-fulfilment-timeout`).
 
 ## 9. Resource allocation (`gap-025-resource-allocation-saga`)
 ### Decision: who requests the allocation, and when
@@ -205,8 +208,8 @@ from the answers. Rejected alternatives:
 *Why the answer, not a wait.* The command goes through the transactional outbox and the answer is an
 event consumed from a queue, so no HTTP request or saga step waits on the pool. The 83.5s worst case
 becomes the time the service order stays `inProgress`, and the dead-lettered command of an allocation
-that stayed contended is what an operator replays (a timeout that fails such an order is
-`gap-025-service-order-fulfilment-timeout`).
+that stayed contended is what an operator replays, and the fulfilment timeout below is what fails
+an order whose answer never comes.
 
 ### What is requested
 `domain.PlanResourceRequests`: one **resource request** per item whose specification needs pool
@@ -258,6 +261,63 @@ order is moved only while `inProgress`.
 * The release is `cmd.resource.order.cancel` by `resourceOrder.externalId`, idempotent on the other side
   (a cancel of an order that holds nothing is left as it is; of an unknown one it is logged and dropped).
 
+### Fulfilment timeout (`gap-025-service-order-fulfilment-timeout`)
+An order stays `inProgress` for good when the `cmd.resource.order.create` is dead-lettered after the
+contention worst case and nobody replays it, or when the answer event is lost (it is not mandatory, and
+`q.service.ordering.resource` may not exist yet in a deployment). A **monitor** in this service
+(`adapter/worker.FulfilmentMonitor`, started by `run` next to the relay and pruner; the model is
+pocv's saga timeout monitor, `docs/design/04_order_capture_saga.md` s.6) calls
+`Service.ExpireStale` every `SERVICE_ORDERING_FULFILMENT_INTERVAL` (30s). It fails every order that
+has been `inProgress` for longer than `SERVICE_ORDERING_FULFILMENT_TIMEOUT` **and still has a
+`requested` resource order** with the reason `fulfilment timed out: resource allocation gave no answer
+within <limit>`, in one transaction with the state-changed event and the release of every request
+(`requested` and `completed` become `released`, one `cmd.resource.order.cancel` each: the same release
+as a REST cancel, `move` and `releaseResources`). Up to 100 orders per tick, oldest first.
+
+* **Decision: the limit is a setting, default 30 minutes.** The allocation budget is code (20s per
+  `CreateOrder` call), but how long an order may wait is an operational choice: a replica handles its
+  up to 10 prefetched deliveries one at a time and a contended one takes up to 83.5s (s.3 of Resource
+  Allocation's ARCHITECTURE), so the last of them waits about 14 minutes; 30 minutes is more than
+  twice that, so a slow but healthy allocation is not failed. Too short only fails an order for nothing
+  (a late answer is released, below), so it is a setting; it must be positive (an invalid value stops
+  the service at startup). Rejected: one limit per resource order (the order is what a customer
+  waits on), and measuring from the request's creation (the same instant, the order's `startDate`).
+* **Only an order waiting for an answer is timed out.** An order moved to `inProgress` by hand (REST,
+  or with `SERVICE_ORDERING_RESOURCE_ALLOCATION=false`) has no `requested` resource order and is never
+  failed by the monitor: an operator owns it.
+* **Idempotent against a late answer.** After the timeout every request is `released`, so a late
+  `completed` answer finds its request released and queues `cmd.resource.order.cancel` again (the
+  table above: it is idempotent on the other side), a late `failed` one changes nothing, and neither
+  moves the order. A second tick, or a restart, finds a `failed` order and does nothing.
+* **Safe on several replicas and against an answer: row lock with `SKIP LOCKED`, then re-check.** The
+  tick lists candidate ids without a lock; each is then taken in its own transaction with
+  `SELECT ... WHERE id = ? AND state = 'inProgress' AND started_at < cutoff FOR UPDATE SKIP LOCKED`
+  and its requests are read again. The replica or the answer that already holds the row wins and the
+  monitor does not wait for it (it looks again next tick, 30s); an order that moved on is not found.
+  Rejected: waiting for the lock and re-checking only (also correct, but a monitor tick would block
+  behind every answer in flight). The partial index `idx_service_orders_in_progress_started` keeps the
+  scan on the orders in progress.
+* **Deployment items (tmf-gitops on hold, nothing raised there):** the two settings above are chart
+  values (`gap-025-service-ordering-chart`); the monitor adds no queue, exchange or binding. A replayed
+  dead-lettered `cmd.resource.order.create` after the order failed allocates resources nobody asked
+  for any more: Resource Allocation holds them until the release `cmd.resource.order.cancel` (queued
+  by the timeout, delivered behind the create on the same queue) takes them back.
+
+### Product order cancel (decision; moved, not implemented here: `gap-025-service-order-cancel-on-product-order-cancel`)
+Order Management's only cancel today is the saga's compensation, `cmd.order.management.cancel`, answered
+by `evt.order.management.cancelled {sagaId, orderId, result}`. **By an event, not a call:** Service
+Ordering will consume that event from its own queue (`q.service.ordering.cancel`, with a dead-letter
+exchange and queue, bound on `ex.domain.order`; additive in `scripts/rabbitmq/definitions.json`) and cancel
+the service order whose `externalId` is the `orderId` when the result is `cancelled` or
+`already_cancelled`, through `Transition` (the same release as `cancelServiceOrder`), idempotently (a
+final order and an unknown id change nothing). Rejected: Order Management calling `cancelServiceOrder`
+over HTTP (a synchronous dependency on a service it does not know, with its own retries and auth) and a
+second command from the decomposition. The implementation needs a new queue with its dead-letter chain
+and gitops mirror, a consumer and its tests, and a decision on a user-facing product order cancel that
+does not exist yet, so it is its own task. Topology to mirror later: the fanout exchange
+`q.service.ordering.cancel.dlx`, the queues `q.service.ordering.cancel` and `.cancel.dlq`, the bindings
+of `evt.order.management.cancelled` and of the dead-letter exchange.
+
 ### Completion
 `completed` means **resources allocated**. Service activation and test is not built
 (`gap-025-service-activation-and-test`); when it is, `completed` moves to its result and the allocation
@@ -277,4 +337,12 @@ on compensation, every failure path), `internal/adapter/publisher/resource_test.
 PostgreSQL, the command bodies, and deterministic race tests that hold the first racer at a gate under
 the order's lock: answer against cancel in both orders, a failure against a sibling's late answer),
 `cmd/server/main_test.go` (`TestRun_ResourceAllocationEndToEnd` through a real broker, including the
-mandatory publish waiting for a queue and a dead-lettered answer).
+mandatory publish waiting for a queue and a dead-lettered answer; `TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered`
+runs the monitor for real).
+
+The timeout: `internal/usecase/timeout_test.go` (past the limit, not stale, not waiting, held, moved on,
+late answer, failures, batch), `internal/adapter/repository/stale_repo_test.go` (the two queries and
+`SKIP LOCKED` against a holder), `internal/adapter/publisher/timeout_test.go` (against PostgreSQL, and
+three deterministic races that hold the first racer at a gate under the row lock and detect the
+second with `pg_stat_activity`: a late answer behind the timeout, the timeout against an answer that
+holds the order, two monitor replicas), `internal/adapter/worker/fulfilment_monitor_test.go`.

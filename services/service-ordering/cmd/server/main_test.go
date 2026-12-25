@@ -611,6 +611,64 @@ func TestRun_InvalidOutboxRetention(t *testing.T) {
 	assert.Contains(t, err.Error(), "SERVICE_ORDERING_OUTBOX_RETENTION")
 }
 
+func TestRun_InvalidFulfilmentTimeoutSettings(t *testing.T) {
+	for _, name := range []string{"SERVICE_ORDERING_FULFILMENT_TIMEOUT", "SERVICE_ORDERING_FULFILMENT_INTERVAL"} {
+		err := run(context.Background(), envWith(map[string]string{name: "0"}))
+
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), name)
+	}
+}
+
+// TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered runs the monitor for real: with nobody
+// answering (no queue takes the resource command), the order fails after the configured limit with
+// a reason and its release is queued.
+func TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered(t *testing.T) {
+	dbURL := newDatabase(t, "ordering_timeout")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort,
+			"SERVICE_ORDERING_FULFILMENT_TIMEOUT": "2s", "SERVICE_ORDERING_FULFILMENT_INTERVAL": "200ms"}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool {
+		return ch.ExchangeDeclarePassive("ex.domain.service", "topic", true, false, false, false, nil) == nil
+	}, 30*time.Second, 100*time.Millisecond)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.resource", "topic", true, false, false, false, nil))
+
+	ext := "po-" + uuid.NewString()
+	order, err := json.Marshal(map[string]any{"externalId": ext, "orderId": ext, "sagaId": "saga-1",
+		"serviceOrderItem": []map[string]any{{"id": "i1.2", "action": "add", "productOrderItemId": "i1",
+			"service": map[string]any{"serviceSpecification": map[string]any{"id": "RFS_GPON", "@referredType": "ResourceFacingServiceSpecification"}}}}})
+	require.NoError(t, err)
+	var row struct{ State, Reason string }
+	require.Eventually(t, func() bool {
+		require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.service", "cmd.service.order.create", false, false,
+			amqp.Publishing{ContentType: "application/json", Body: order}))
+		_ = db.Raw("SELECT state, reason FROM service_orders WHERE external_id = ?", ext).Scan(&row).Error
+		return row.State == "failed"
+	}, 60*time.Second, 300*time.Millisecond, "the order did not time out")
+	assert.Equal(t, "fulfilment timed out: resource allocation gave no answer within 2s", row.Reason)
+	var releases int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'cmd.resource.order.cancel'").Scan(&releases).Error)
+	assert.EqualValues(t, 1, releases)
+}
+
 func TestRun_PublisherFails(t *testing.T) {
 	orig := newPublisher
 	newPublisher = func(string) (prabbit.Publisher, error) { return nil, errors.New("broker refused") }
