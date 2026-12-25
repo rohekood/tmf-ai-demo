@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-and-workforce review",
   "description": "Non-blocking findings from the review of PR #722 (https://github.com/rohekood/tmf-ai-demo/pull/722) for task gap-025-appointment-and-workforce.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -42,7 +42,6 @@
       "rationale": "Consistent with the BFF, which forwards only the canonical form; the service only returns canonical ids. Rejected normalising instead of refusing: the BFF normalises at the edge, and a second spelling of one resource in logs/caches is worse than a 404. Alignment of service-catalog, geo-address and agreement is out of this task's area (parallel PRs touch them), so follow-up task malformed-id-handling-alignment was created."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-and-workforce-followups",
     "pr_number": 730,
@@ -50,16 +49,10 @@
     "pushed_at": "2026-12-25T09:48:35Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T09:52:11Z",
+    "reviewed_at": "2026-12-25T09:53:32Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/730",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Stale doc: the appointment service comment still says a single PATCH {\"state\":\"completed\"} completes the work order; it is now 409 from acknowledged. Change only this one line (keep the diff to that line: PR #729 also edits docker-compose.yml) to e.g. `# field work order; PATCHing the work order to inProgress and then completed publishes the completion.`",
-        "file": "docker-compose.yml",
-        "line": 466
-      }
-    ],
-    "notes": "Everything else verified: appointment tests -race 100% coverage, gofmt/vet/golangci-lint, check-modules-standalone clean, no conflicts with origin/main. Own compose smoke (book, ack->completed 409, inProgress, repeat, completed, repeat, completed->inProgress 409, one message on q.workforce.completed, non-canonical ids 404 / filter 400) passed. Only the compose comment blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 9801e90b): diff since 07122137 is only the docker-compose.yml appointment comment (now states inProgress then completed) plus task JSON. docker compose config -q passes; appointment tests -race 100% coverage; 0 commits behind origin/main, merge-tree clean. All earlier verification (checks, own compose smoke) stands."
   }
 }
