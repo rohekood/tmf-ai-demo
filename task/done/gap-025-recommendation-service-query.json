@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs/decision-only; diff touches no code. Reasons verified: no consumer/rule set in ANALYSIS, ANALYSIS_BROADBAND, design docs or demo-ui; query.qual.session.get is session-based, query.gis.geography.check exists in GIS mock; service-catalog has productOffering on specs and GET serviceSpecification. Checklist allows the not-in-scope outcome and is honestly marked; decision recorded; ARCHITECTURE s.6/s.8 and ANALYSIS row consistent. Branch merges cleanly with origin/main. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T18:59:30Z",
+    "verdict": "merge",
+    "notes": "Diff touches only docs (ANALYSIS row, recommendation ARCHITECTURE s.3/s.6/s.8) and the task file; no code, so coverage/checks not applicable. Decision entry and docs agree; verified query.qual.session.get is session-based, query.gis.geography.check exists in qualification gis_client, service-catalog documents productOffering; no service-recommendation consumer in docs. Checklist allows not-in-scope outcome and honestly marked. Board validator clean (669 files), merge-tree clean vs origin/main, reviewed_at RFC3339."
   }
 }
