@@ -138,7 +138,7 @@ export interface CartWire {
         quantity: number;
         name?: string;
         price?: { amount?: number; currency?: string };
-        /** Present only on an item with a one-time fee. */
+        /** Always sent by the cart: the recurring entry first, a oneTime entry only on an item with a fee. */
         itemPrice?: PriceWire[];
     }>;
 }

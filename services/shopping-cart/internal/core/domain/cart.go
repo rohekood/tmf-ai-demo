@@ -91,32 +91,29 @@ func (c Cart) MarshalJSON() ([]byte, error) {
 }
 
 // MarshalJSON keeps the flat recurring price (the item shape POCV forwards to inventory, see
-// docs/interfaces/inventory.json) and adds itemPrice (TMF663) only for an item with a one-time
-// fee: the recurring price, then the oneTime price. An item without a fee is serialised exactly as
-// before; its price list is the flat price.
+// docs/interfaces/inventory.json) and adds itemPrice (TMF663), always present like cartTotalPrice:
+// the recurring price first, then the oneTime price only when the item has a fee. A consumer of
+// the flat fields is unaffected; the recurring entry repeats the flat price.
 func (c CartItem) MarshalJSON() ([]byte, error) {
 	type Alias CartItem
-	out := struct {
-		Alias
-		Price     map[string]any   `json:"price"`
-		ItemPrice []map[string]any `json:"itemPrice,omitempty"`
-	}{
-		Alias: (Alias)(c),
-		Price: map[string]any{
-			"amount":   c.UnitAmount,
-			"currency": c.Currency,
-		},
+	itemPrice := []map[string]any{
+		{"priceType": PriceTypeRecurring, "unitPrice": c.UnitAmount, "currency": c.Currency},
 	}
 	if c.HasOneTime() {
-		out.ItemPrice = []map[string]any{
-			{"priceType": PriceTypeRecurring, "unitPrice": c.UnitAmount, "currency": c.Currency},
-			{
-				"priceType": PriceTypeOneTime, "unitPrice": c.OneTimeUnitAmount, "currency": c.Currency,
-				"taxRate": c.OneTimeTaxRate, "netAmount": c.OneTimeNetAmount, "taxAmount": c.OneTimeTaxAmount,
-			},
-		}
+		itemPrice = append(itemPrice, map[string]any{
+			"priceType": PriceTypeOneTime, "unitPrice": c.OneTimeUnitAmount, "currency": c.Currency,
+			"taxRate": c.OneTimeTaxRate, "netAmount": c.OneTimeNetAmount, "taxAmount": c.OneTimeTaxAmount,
+		})
 	}
-	return json.Marshal(&out)
+	return json.Marshal(&struct {
+		Alias
+		Price     map[string]any   `json:"price"`
+		ItemPrice []map[string]any `json:"itemPrice"`
+	}{
+		Alias:     (Alias)(c),
+		Price:     map[string]any{"amount": c.UnitAmount, "currency": c.Currency},
+		ItemPrice: itemPrice,
+	})
 }
 
 // Events

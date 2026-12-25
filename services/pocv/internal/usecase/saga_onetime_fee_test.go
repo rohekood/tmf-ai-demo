@@ -94,10 +94,11 @@ func TestOneTimeFee_TheCartsOneTimePriceReachesTheOrderCommands(t *testing.T) {
 }
 
 // The inventory reservation carries the items as the cart has them, itemPrice included (a provider
-// may ignore it, docs/interfaces/inventory.json); an item without a fee is forwarded unchanged.
+// may ignore it, docs/interfaces/inventory.json); an item without a fee is forwarded unchanged (its recurring entry only).
 func TestOneTimeFee_TheInventoryCommandKeepsTheItemsAsTheCartHasThem(t *testing.T) {
 	cart := feeCart()
-	plain := map[string]any{"offeringId": "off-2", "quantity": 1.0, "unitAmount": 10.0, "price": map[string]any{"amount": 10.0, "currency": "EUR"}}
+	plain := map[string]any{"offeringId": "off-2", "quantity": 1.0, "unitAmount": 10.0, "price": map[string]any{"amount": 10.0, "currency": "EUR"},
+		"itemPrice": []any{map[string]any{"priceType": "recurring", "unitPrice": 10.0, "currency": "EUR"}}}
 	cart["items"] = append(cart["items"].([]any), plain)
 
 	_, events := startedEvents(t, cart, nil)
@@ -109,8 +110,8 @@ func TestOneTimeFee_TheInventoryCommandKeepsTheItemsAsTheCartHasThem(t *testing.
 	if !reflect.DeepEqual(items, cart["items"]) {
 		t.Errorf("inventory items = %v, want %v", items, cart["items"])
 	}
-	if _, has := items[1].(map[string]any)["itemPrice"]; has {
-		t.Error("an item without a fee must not gain an itemPrice")
+	if got := items[1].(map[string]any)["itemPrice"].([]any); len(got) != 1 {
+		t.Errorf("an item without a fee keeps its single recurring itemPrice entry, got %v", got)
 	}
 }
 

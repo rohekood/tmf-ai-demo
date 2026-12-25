@@ -47,6 +47,8 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 		return nil // Discard stale update
 	}
 
+	warnOnInconsistentOneTime(ctx, cmd)
+
 	// 3. Apply Prices
 	priceMap := make(map[string]ports.ItemPriceDTO)
 	for _, p := range cmd.Items {
@@ -99,5 +101,19 @@ func setItemOneTime(item *domain.CartItem, o *ports.OneTimeItemPrice) {
 	item.OneTimeUnitAmount, item.OneTimeTaxRate, item.OneTimeNetAmount, item.OneTimeTaxAmount = 0, 0, 0, 0
 	if o != nil {
 		item.OneTimeUnitAmount, item.OneTimeTaxRate, item.OneTimeNetAmount, item.OneTimeTaxAmount = o.UnitAmount, o.TaxRate, o.NetAmount, o.TaxAmount
+	}
+}
+
+// warnOnInconsistentOneTime logs a price update whose cart-level one-time total and per-item
+// one-time fees disagree about whether there is a fee (Pricing derives both from the same items).
+// It is stored as sent: rejecting it would leave the cart in Pricing with no further answer coming.
+func warnOnInconsistentOneTime(ctx context.Context, cmd ports.UpdateCartPriceCommand) {
+	itemFee := false
+	for _, p := range cmd.Items {
+		itemFee = itemFee || p.OneTime != nil
+	}
+	if itemFee != (cmd.OneTime != nil) {
+		slog.WarnContext(ctx, "Price update has an inconsistent one-time fee: stored as sent",
+			"cartId", cmd.CartID, "totalHasOneTime", cmd.OneTime != nil, "anyItemHasOneTime", itemFee)
 	}
 }

@@ -13,7 +13,7 @@
     }
   },
   "cmd.inventory.resource.reserve": {
-    "description": "Command to lock a resource for a specific Saga. The demo has no per-port locations on a cart, so the command carries the saga's cart items (each as the shopping-cart service snapshots it, below; an item whose offering has a one-time fee also carries an itemPrice array, see docs/interfaces/shopping-cart.json, which a provider may ignore: price and unitAmount stay the recurring price) and the provider decides what to lock (mock-inventory always succeeds). The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
+    "description": "Command to lock a resource for a specific Saga. The demo has no per-port locations on a cart, so the command carries the saga's cart items (each as the shopping-cart service snapshots it, below; itemPrice is the TMF663 price list, always present: the recurring entry first, then a oneTime entry only for an item whose offering has a one-time fee, see docs/interfaces/shopping-cart.json; a provider may ignore it: price and unitAmount stay the recurring price) and the provider decides what to lock (mock-inventory always succeeds). The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
     "payload": {
       "sagaId": "uuid",
       "items": [
@@ -29,7 +29,17 @@
           "price": {
             "amount": "decimal",
             "currency": "string (EUR)"
-          }
+          },
+          "itemPrice": [
+            {
+              "priceType": "string (recurring | oneTime; the recurring entry is first, a oneTime entry only with a fee)",
+              "unitPrice": "decimal (net)",
+              "currency": "string (EUR)",
+              "taxRate?": "decimal (oneTime entry only)",
+              "netAmount?": "decimal (oneTime entry only: unitPrice x quantity)",
+              "taxAmount?": "decimal (oneTime entry only)"
+            }
+          ]
         }
       ]
     }

@@ -120,7 +120,7 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     not; it is charged once, with the first bill. Wire shape: `docs/interfaces/pricing.json`. **Delivered in the
     cart** (`gap-008-onetime-fee-cart`): it stores the item and total fee next to the recurring
     price and exposes them in the TMF663 cart (`cartTotalPrice[]`, recurring first and a `oneTime`
-    entry only when there is a fee, and `items[].itemPrice[]`, present only on an item with a fee; the flat recurring fields are
+    entry only when there is a fee, and `items[].itemPrice[]`, always present on an item: recurring first, a `oneTime` entry only with a fee; the flat recurring fields are
     unchanged; a repriced cart that loses its fee loses the entry; any item change clears the fee
     until Pricing answers) and in `evt.cart.session.updated` / `.priced`; shape in
     `docs/interfaces/shopping-cart.json`. **Still planned (other tasks):** the order, quote and
