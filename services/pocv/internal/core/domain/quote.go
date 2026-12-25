@@ -21,6 +21,9 @@ type QuoteItem struct {
 	Quantity   int     `json:"quantity"`
 	UnitAmount float64 `json:"unitAmount"`
 	Currency   string  `json:"currency"`
+	// TaxRate is the VAT rate (a fraction) Pricing answered for the recurring UnitAmount; nil =
+	// unknown (a quote accepted before the quote service carried it): never read as 0%.
+	TaxRate *float64 `json:"taxRate,omitempty"`
 	// OneTime is the item's one-time fee (an install fee), absent without one.
 	OneTime *QuoteOneTime `json:"oneTime,omitempty"`
 }
@@ -59,6 +62,8 @@ type QuoteOneTimeTotal struct {
 // total is what is charged. cartTotalPrice is always present, as the shopping cart serialises it:
 // a recurring entry first, then a oneTime entry only when the quote has a fee; itemPrice is always
 // present on an item: the recurring entry first, then a oneTime entry only on an item with a fee.
+// The recurring entry carries taxRate when the quote knows it (Rating needs it, as for a cart
+// checkout) and omits it otherwise, never inventing a 0% rate: Rating dead-letters such an order.
 // So the order reads like the order of a cart checkout, fee or not.
 // quoteId is added so Order Management keeps the origin.
 func (q AcceptedQuote) CartSnapshot() map[string]any {
@@ -71,7 +76,11 @@ func (q AcceptedQuote) CartSnapshot() map[string]any {
 			"productConfig": map[string]any{},
 			"price":         map[string]any{"amount": it.UnitAmount, "currency": currency},
 		}
-		itemPrice := []any{map[string]any{"priceType": "recurring", "unitPrice": it.UnitAmount, "currency": currency}}
+		recurring := map[string]any{"priceType": "recurring", "unitPrice": it.UnitAmount, "currency": currency}
+		if it.TaxRate != nil {
+			recurring["taxRate"] = *it.TaxRate
+		}
+		itemPrice := []any{recurring}
 		if it.OneTime != nil {
 			itemPrice = append(itemPrice, map[string]any{
 				"priceType": "oneTime", "unitPrice": it.OneTime.UnitAmount, "currency": currency,

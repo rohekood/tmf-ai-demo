@@ -92,9 +92,13 @@ missing, like the other first-slice services**: the customer id comes from the q
 * **No outbox, no `charge created` event.** Nothing consumes it yet; invoicing will read the
   records it needs, and an outbox (a migration and a relay) is added with its first consumer
   (`gap-025-rating-charge-created-event`).
-* **Orders started from an accepted quote** carry a recurring entry without `taxRate` (the quote
-  stores one rate for its totals only), so they are dead-lettered until
-  `gap-025-rating-quote-order-tax-rate`.
+* **Orders started from an accepted quote** are rated like cart-started ones: the quote keeps
+  Pricing's per-item rate (`items[].taxRate`), `evt.quote.accepted` carries it and POCV puts it on the
+  recurring `itemPrice` entry of the order's cart snapshot (`gap-025-rating-quote-order-tax-rate`); the
+  one-time fee entry always had its own `taxRate`. A quote created from a cart priced before that rate
+  existed, or accepted before the quote carried it, has an unknown rate: its order still omits `taxRate`
+  and is dead-lettered. VAT comes from the catalog's tax category and is never defaulted to 0%, and a
+  replay cannot fix it (the order carries no rate): an operator has to rate that order by hand.
 * **Carts priced before** the cart migration 000006 have an unknown (NULL) rate on their items
   until repriced (any cart change reprices): the cart omits `taxRate` from their recurring entry
   (a real 0% rate is emitted as 0 and rated), so an order of such a cart is dead-lettered rather

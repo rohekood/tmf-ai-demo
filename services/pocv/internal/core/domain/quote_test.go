@@ -50,8 +50,9 @@ func TestAcceptedQuote_NoItemsRendersAnEmptyArray(t *testing.T) {
 
 const feeQuoteEvent = `{"quoteId":"q1","cartId":"c1","cartVersion":3,"customerId":"u1",
 "items":[
- {"id":"i1","offeringId":"o1","quantity":2,"unitAmount":50,"currency":"EUR","oneTime":{"unitAmount":99,"taxRate":0.2,"netAmount":198,"taxAmount":39.6}},
- {"id":"i2","offeringId":"o2","quantity":1,"unitAmount":10,"currency":"EUR"}],
+ {"id":"i1","offeringId":"o1","quantity":2,"unitAmount":50,"currency":"EUR","taxRate":0.2,"oneTime":{"unitAmount":99,"taxRate":0.2,"netAmount":198,"taxAmount":39.6}},
+ {"id":"i2","offeringId":"o2","quantity":1,"unitAmount":10,"currency":"EUR"},
+ {"id":"i3","offeringId":"o3","quantity":1,"unitAmount":10,"currency":"EUR","taxRate":0}],
 "totals":{"net":110,"tax":22,"gross":132,"taxRate":0.2,"currency":"EUR","oneTime":{"net":198,"tax":39.6,"gross":237.6,"taxRate":0.2}}}`
 
 // The fee reaches the snapshot in the shapes the shopping cart serialises, so the order created
@@ -75,7 +76,7 @@ func TestAcceptedQuote_TheOneTimeFeeBecomesTheCartsOneTimePrices(t *testing.T) {
 	}
 	items := snap["items"].([]any)
 	wantItem := []any{
-		map[string]any{"priceType": "recurring", "unitPrice": 50.0, "currency": "EUR"},
+		map[string]any{"priceType": "recurring", "unitPrice": 50.0, "currency": "EUR", "taxRate": 0.2},
 		map[string]any{"priceType": "oneTime", "unitPrice": 99.0, "currency": "EUR", "taxRate": 0.2, "netAmount": 198.0, "taxAmount": 39.6},
 	}
 	if got := items[0].(map[string]any)["itemPrice"]; !reflect.DeepEqual(got, wantItem) {
@@ -84,6 +85,11 @@ func TestAcceptedQuote_TheOneTimeFeeBecomesTheCartsOneTimePrices(t *testing.T) {
 	wantPlain := []any{map[string]any{"priceType": "recurring", "unitPrice": 10.0, "currency": "EUR"}}
 	if got := items[1].(map[string]any)["itemPrice"]; !reflect.DeepEqual(got, wantPlain) {
 		t.Errorf("itemPrice of the item without a fee = %v, want %v", got, wantPlain)
+	}
+	// A real 0% rate is carried as 0; an unknown rate (i2 above) is omitted, never invented as 0.
+	want0 := []any{map[string]any{"priceType": "recurring", "unitPrice": 10.0, "currency": "EUR", "taxRate": 0.0}}
+	if got := items[2].(map[string]any)["itemPrice"]; !reflect.DeepEqual(got, want0) {
+		t.Errorf("itemPrice of the 0%% item = %v, want %v", got, want0)
 	}
 }
 

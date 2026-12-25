@@ -167,3 +167,32 @@ func TestOneTimeFeeMatchesTheCartContract(t *testing.T) {
 	doc := string(repoFile(t, "docs", "interfaces", "quote.json"))
 	assert.Contains(t, doc, "oneTime")
 }
+
+// The per-item VAT rate: the quote reads it from the recurring itemPrice entry the cart publishes
+// (a pointer there, so an unknown rate is omitted), carries it as items[].taxRate on
+// evt.quote.accepted, and quote.json documents both. Every key of an accepted item is documented.
+func TestRecurringTaxRateMatchesTheContracts(t *testing.T) {
+	cart := string(repoFile(t, "services", "shopping-cart", "internal", "core", "domain", "cart.go"))
+	assert.Contains(t, cart, `recurring["taxRate"] = *c.TaxRate`, "the cart puts the item's rate on the recurring entry")
+
+	var doc map[string]struct {
+		Payload map[string]string `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "quote.json"), &doc))
+	priced := doc[rabbitmq.EvtCartSessionPriced].Payload["items[].itemPrice"]
+	assert.Contains(t, priced, "recurring, unitPrice, currency, taxRate?")
+
+	rate := 0.2
+	e := domain.AcceptedEvent("id", domain.Quote{Items: []domain.Item{{ID: "i", TaxRate: &rate,
+		OneTime: &domain.OneTimeFee{}}}}, time.Now())
+	var got struct {
+		Items []map[string]any `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(e.Payload, &got))
+	documented := doc[rabbitmq.EvtQuoteAccepted].Payload["items"]
+	require.Len(t, got.Items, 1)
+	for key := range got.Items[0] {
+		assert.Contains(t, documented, key, "quote.json documents the accepted item key %s", key)
+	}
+	assert.Contains(t, documented, "taxRate? (VAT rate")
+}

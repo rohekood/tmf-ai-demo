@@ -69,7 +69,14 @@ winner made the same transition, else 409 `invalidTransition`. An approved quote
 already reads as `cancelled`, so cancelling it is a 200 no-op (nothing written; the stored state
 stays `approved`), while rejecting it is 409 `quoteExpired` like accepting it.
 * **Snapshot.** Items, totals (net, tax, gross, rate, currency), customer and cart version are
-  copied into the quote; later cart changes do not alter it. A cart without items cannot be quoted.
+  copied into the quote; later cart changes do not alter it. Each item also keeps its own VAT rate
+  (`Item.TaxRate`, from the `taxRate` of the cart's recurring `itemPrice` entry, as Pricing answered it
+  for the item's offering); the totals' one rate cannot stand in for it. It lives in the `items` JSONB,
+  so it needs no migration: a row stored before has no `taxRate` in its items and reads as nil =
+  unknown (never 0, which is a real 0% rate; VAT comes from the catalog's tax category, so an unknown
+  rate is not invented). `evt.quote.accepted` carries it as `items[].taxRate`, omitted when unknown;
+  POCV puts it on the order's recurring entry, which Rating needs (an unknown rate leaves the order
+  dead-lettered there). A cart without items cannot be quoted.
 * **Validity.** `QUOTE_VALIDITY` (Go duration, default `720h`, must be positive; an invalid value
   stops the service at start). Expiry is evaluated on read, not by a job: the stored state stays
   `approved` and the API reports `cancelled` (TMF648 has no expired state). The end of the window
