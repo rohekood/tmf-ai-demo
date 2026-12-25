@@ -32,6 +32,23 @@ type Repository interface {
 	GetAccount(ctx context.Context, id string) (domain.LoyaltyAccount, error)
 	// ListAccounts returns the customer's account (none before the first completed order).
 	ListAccounts(ctx context.Context, customerID string) ([]domain.LoyaltyAccount, error)
+
+	// Reverse takes back what of the order's accrued points is still unspent, recording the
+	// reversal under id once per order (a repeat changes nothing). A zero Reversal means the
+	// order never accrued.
+	Reverse(ctx context.Context, orderID, id string, at time.Time) (domain.Reversal, error)
+	// Redeem spends points of the customer (soonest-expiring first, expired lots skipped) under
+	// the caller's reference, once per (customer, reference): it reports false for a repeat.
+	// domain.ErrInsufficientPoints when the unexpired points do not cover it; then nothing changes.
+	Redeem(ctx context.Context, id, customerID string, points int64, reference string, at time.Time) (applied bool, err error)
+	// DueLots returns up to limit accruals with unspent points that expired by at.
+	DueLots(ctx context.Context, at time.Time, limit int) ([]domain.Transaction, error)
+	// Expire forfeits the unspent points of the accrual lotID when they expired by at, recording
+	// the expiry under id; it returns the points taken (0: nothing was due).
+	Expire(ctx context.Context, lotID, id string, at time.Time) (int64, error)
+	// ListTransactions returns a page of the customer's ledger, newest first, and its total.
+	ListTransactions(ctx context.Context, customerID string, offset, limit int) ([]domain.Transaction, int64, error)
+	GetTransaction(ctx context.Context, id string) (domain.Transaction, error)
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -65,4 +82,15 @@ type Engagement interface {
 	ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error)
 	GetAccount(ctx context.Context, id string) (domain.LoyaltyAccount, error)
 	ListAccounts(ctx context.Context, customerID string) ([]domain.LoyaltyAccount, error)
+	// ListTransactions is the customer's points ledger (TMF658 loyaltyTransaction), newest first.
+	ListTransactions(ctx context.Context, customerID string, offset, limit int) ([]domain.Transaction, int64, error)
+	GetTransaction(ctx context.Context, id string) (domain.Transaction, error)
+
+	// Redeem spends points of the customer under the caller's reference, once per reference;
+	// domain.ErrInsufficientPoints when the unexpired points do not cover it. It is not on the
+	// REST API: its caller (and the points-to-money rule) is a follow-up.
+	Redeem(ctx context.Context, customerID string, points int64, reference string) error
+	// ExpirePoints forfeits the unspent points of every accrual that expired, and returns how
+	// many points it took.
+	ExpirePoints(ctx context.Context) (int64, error)
 }

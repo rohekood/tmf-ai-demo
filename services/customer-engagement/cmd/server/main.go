@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -24,6 +25,8 @@ import (
 	"tmf/services/customer-engagement/internal/adapter/channel"
 	"tmf/services/customer-engagement/internal/adapter/handler"
 	"tmf/services/customer-engagement/internal/adapter/repository"
+	"tmf/services/customer-engagement/internal/core/domain"
+	"tmf/services/customer-engagement/internal/core/ports"
 	"tmf/services/customer-engagement/internal/usecase"
 )
 
@@ -48,6 +51,59 @@ var (
 	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
 	listen           = health.Listen
 )
+
+// expirySweepInterval is how often points past their expiry are forfeited (only when
+// LOYALTY_POINTS_EXPIRY_DAYS is set); a variable so a test can shorten it.
+var expirySweepInterval = time.Hour
+
+// startSweep is the expiry sweeper's entry point; a variable so a test can see whether run starts it.
+var startSweep = sweepExpiry
+
+// maxExpiryDays bounds LOYALTY_POINTS_EXPIRY_DAYS (ten years).
+const maxExpiryDays = 3650
+
+// rulesFromEnv reads the points rules: LOYALTY_POINTS_BASIS is net (the default) or gross, and
+// LOYALTY_POINTS_EXPIRY_DAYS the days after which unspent points expire (default 0: never). The
+// values are the owner's (gap-025-customer-engagement-points); the defaults are the documented
+// first-slice behaviour, so an unset environment changes nothing.
+func rulesFromEnv(getEnv func(string) string) (domain.Rules, error) {
+	var r domain.Rules
+	switch basis := getEnv("LOYALTY_POINTS_BASIS"); basis {
+	case "", "net":
+	case "gross":
+		r.Gross = true
+	default:
+		return r, fmt.Errorf("LOYALTY_POINTS_BASIS must be net or gross, got %q", basis)
+	}
+	if raw := getEnv("LOYALTY_POINTS_EXPIRY_DAYS"); raw != "" {
+		days, err := strconv.Atoi(raw)
+		if err != nil || days < 0 || days > maxExpiryDays {
+			return r, fmt.Errorf("LOYALTY_POINTS_EXPIRY_DAYS must be an integer from 0 to %d, got %q", maxExpiryDays, raw)
+		}
+		r.ExpiryDays = days
+	}
+	return r, nil
+}
+
+// sweepExpiry forfeits expired points every interval until ctx ends. A failed sweep is logged and
+// retried at the next tick: nothing is lost, the lots stay due.
+func sweepExpiry(ctx context.Context, uc ports.Engagement, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			points, err := uc.ExpirePoints(ctx)
+			if err != nil {
+				slog.Error("loyalty points expiry sweep failed", "error", err)
+			} else if points > 0 {
+				slog.Info("loyalty points expired", "points", points)
+			}
+		}
+	}
+}
 
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
 // at their sentinel port.
@@ -86,6 +142,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	rules, err := rulesFromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv, repository.GormConfig())
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -99,7 +160,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	slog.Info("database migrations applied successfully")
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), channel.NewLog(logger))
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), channel.NewLog(logger), usecase.WithRules(rules))
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
@@ -137,6 +198,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	defer func() { _ = sup.Close() }()
+
+	// Unspent points expire only when the owner configured an expiry period.
+	if rules.ExpiryDays > 0 {
+		sweepDone := make(chan struct{})
+		sweepCtx, stopSweep := context.WithCancel(ctx)
+		go func() { defer close(sweepDone); startSweep(sweepCtx, uc, expirySweepInterval) }()
+		defer func() { stopSweep(); <-sweepDone }()
+	}
 
 	// One HTTP server: the read APIs under /tmf-api/, the probes everywhere else (/healthz is
 	// liveness, /readyz and /health report the database, the broker connection and the consumer).

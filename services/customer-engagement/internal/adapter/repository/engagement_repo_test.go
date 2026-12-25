@@ -42,6 +42,10 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Steps(url, -1))
+	var ledger int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'loyalty_transactions'`).Scan(&ledger).Error)
+	assert.Zero(t, ledger, "the ledger migration is reverted on its own")
+	require.NoError(t, repository.Steps(url, -1))
 	var cols int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
 		WHERE table_name = 'communication_messages' AND column_name = 'attempts'`).Scan(&cols).Error)
@@ -59,7 +63,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"communication_messages", "loyalty_accounts", "loyalty_accruals"}, tables)
+	require.ElementsMatch(t, []string{"communication_messages", "loyalty_accounts", "loyalty_accruals", "loyalty_transactions"}, tables)
 	for _, table := range tables {
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
