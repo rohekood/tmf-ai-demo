@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 blocking finding fixed: router seeded as recurring 4.90 EUR rental + one_time 79 fee. Own compose smoke (project gap025rs3, down -v after): cart recurring 67.95 gross/54.80 net, oneTime 86.90, router itemPrice recurring 4.9 + oneTime 79, saga COMPLETED. 67.95 vs per-line 67.956 is pricing existing sum-then-round (PR touches no pricing code). shellcheck, seed-catalog.test.sh ok; branch up to date with main. Follow-up pricing-one-time-only-offering-fee-vs-unit-price filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T04:24:20Z",
+    "verdict": "merge",
+    "notes": "Read full diff; shellcheck clean; seed-catalog.test.sh ok; board validator clean; merge-tree vs origin/main clean. Own compose smoke (project gap025pd, down -v after): seed run 1 created Devices/router spec/offering and linked to RFS_CPE; run 2 (docker compose run catalog-seed) found everything existing and already linked, no PATCH. Cart Fiber 1000 + router, checkout saga COMPLETED; decompositions row serviceOrderItem specs [CFS_HSI, RFS_GPON, RFS_CPE], unmapped_items []. Note: default compose leaves DECOMPOSITION_FIBER_OFFERING_IDS empty and offering ids differ per fresh stack, so Fiber stays unmapped until the env is set to the seeded id and order-decomposition recreated; pre-existing, covered by follow-up gap-025-order-decomposition-fiber-offering-seed-link."
   }
 }
