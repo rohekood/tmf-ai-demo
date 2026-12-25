@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Planning-only PR. Owner answer reflected faithfully (separate oneTime line, VAT applies, tier discount and campaigns do not, charged once with the first bill). Seven tasks have why, verifiable checklists, resolving acyclic depends_on, no duplicates; gap-023-vat-rate-overrides is closed (done/) so the dependency is right. Reviewer added a vitest/100% coverage step to gap-008-onetime-fee-ui. Docs state the fee is dropped today. Two non-blocking follow-ups tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T00:28:58Z",
+    "verdict": "merge",
+    "notes": "Planning-only PR (no code, so tests/coverage/smoke not applicable). Read full diff: docs state the fee is planned and dropped today, matching owner answer. Seven onetime-fee tasks: depends_on all resolve (vat-rate-overrides and quote-management closed, payment-saga-payment-step open) and form an acyclic graph; ui task has a vitest/100% coverage step. Only change to existing files is the rename of this task to done/ plus the two docs; no other task checklist edited. Board validator clean (532 files). Branch is ahead of origin/main with no divergence."
   }
 }
