@@ -40,8 +40,7 @@ const (
 // OrderHandler handles ordering workflow API endpoints
 type OrderHandler struct {
 	rpcClient RPCClient
-	me        *MeHandler       // resolves the caller's customer from the verified token
-	now       func() time.Time // the clock the credit pre-check measures tenure against
+	me        *MeHandler // resolves the caller's customer from the verified token
 	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). Off, the
 	// checkout is what it was before the pre-check: no credit RPC.
 	precheckOn bool
@@ -49,7 +48,7 @@ type OrderHandler struct {
 
 // NewOrderHandler creates a new OrderHandler
 func NewOrderHandler(client RPCClient) *OrderHandler {
-	return &OrderHandler{rpcClient: client, me: NewMeHandler(client), now: time.Now}
+	return &OrderHandler{rpcClient: client, me: NewMeHandler(client)}
 }
 
 // EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).

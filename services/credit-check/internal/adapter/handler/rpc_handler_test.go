@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,9 +38,26 @@ func (f *fakePublisher) PublishToQueue(_ context.Context, q, c string, body any)
 func (f *fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) error { return nil }
 func (f *fakePublisher) Close() error                                              { return nil }
 
-func newHandler(pub *fakePublisher, exempt ...string) *handler.CreditHandler {
-	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), slog.New(slog.DiscardHandler))
+// fakeStore is the credit-history store: a customer without an entry has a clean history, and
+// err (when set) fails every lookup.
+type fakeStore struct {
+	byCustomer map[string]domain.CreditHistory
+	err        error
+}
+
+func (f fakeStore) Find(_ context.Context, customerID string) (domain.CreditHistory, error) {
+	return f.byCustomer[customerID], f.err
+}
+
+var testNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+func handlerOver(store fakeStore, pub *fakePublisher, exempt ...string) *handler.CreditHandler {
+	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), store, slog.New(slog.DiscardHandler), func() time.Time { return testNow })
 	return handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
+}
+
+func newHandler(pub *fakePublisher, exempt ...string) *handler.CreditHandler {
+	return handlerOver(fakeStore{}, pub, exempt...)
 }
 
 func rpcCtx() context.Context {
@@ -62,9 +80,11 @@ func reply(t *testing.T, pub *fakePublisher) map[string]any {
 
 func TestHandleCreditCheckAnswersWithTheDecision(t *testing.T) {
 	pub := &fakePublisher{}
-	payload := `{"customerId":"c-1","monthlyAmount":300,"currency":"EUR","tenureMonths":30,"arrearsAmount":100,"defaultsLast24Months":0}`
+	payload := `{"customerId":"c-1","monthlyAmount":300,"currency":"EUR"}`
+	store := fakeStore{byCustomer: map[string]domain.CreditHistory{
+		"c-1": {CustomerSince: testNow.AddDate(-3, 0, 0), ArrearsAmount: 100}}}
 
-	require.NoError(t, newHandler(pub).HandleCreditCheck(rpcCtx(), []byte(payload)))
+	require.NoError(t, handlerOver(store, pub).HandleCreditCheck(rpcCtx(), []byte(payload)))
 
 	got := reply(t, pub)
 	assert.Equal(t, "c-1", got["customerId"])
@@ -72,6 +92,32 @@ func TestHandleCreditCheckAnswersWithTheDecision(t *testing.T) {
 	assert.EqualValues(t, 400, got["score"])
 	assert.Equal(t, []any{"TENURE_24M", "ARREARS", "HIGH_MONTHLY_COMMITMENT"}, got["reasons"])
 	assert.Equal(t, domain.RuleSet, got["ruleSet"])
+}
+
+// The facts are the store's, not the caller's: a caller that still sends them (an old client) has
+// them ignored, so a clean customer cannot be declared in default and a defaulter cannot be
+// declared clean.
+func TestHandleCreditCheckIgnoresFactsSentByTheCaller(t *testing.T) {
+	store := fakeStore{byCustomer: map[string]domain.CreditHistory{"bad": {DefaultsLast24Months: 3}}}
+
+	pub := &fakePublisher{}
+	forged := `{"customerId":"bad","tenureMonths":99,"defaultsLast24Months":0,"arrearsAmount":0}`
+	require.NoError(t, handlerOver(store, pub).HandleCreditCheck(rpcCtx(), []byte(forged)))
+	assert.Equal(t, "declined", reply(t, pub)["decision"])
+
+	pub = &fakePublisher{}
+	smeared := `{"customerId":"clean","tenureMonths":0,"defaultsLast24Months":9,"arrearsAmount":900}`
+	require.NoError(t, handlerOver(store, pub).HandleCreditCheck(rpcCtx(), []byte(smeared)))
+	assert.Equal(t, "approved", reply(t, pub)["decision"])
+}
+
+// A history that cannot be read is no decision: an internal error, never a clean approval.
+func TestHandleCreditCheckAnswersInternalWhenTheHistoryCannotBeRead(t *testing.T) {
+	pub := &fakePublisher{}
+	require.NoError(t, handlerOver(fakeStore{err: errors.New("db down")}, pub).HandleCreditCheck(rpcCtx(), []byte(`{"customerId":"c-1"}`)))
+	got := reply(t, pub)
+	assert.Equal(t, "internal", got["code"])
+	assert.NotContains(t, got, "decision")
 }
 
 func TestHandleCreditCheckAnswersAnEmptyReasonListNotNull(t *testing.T) {
@@ -82,7 +128,8 @@ func TestHandleCreditCheckAnswersAnEmptyReasonListNotNull(t *testing.T) {
 
 func TestHandleCreditCheckAppliesTheExemptionList(t *testing.T) {
 	pub := &fakePublisher{}
-	require.NoError(t, newHandler(pub, "vip-1").HandleCreditCheck(rpcCtx(), []byte(`{"customerId":"vip-1","defaultsLast24Months":4}`)))
+	store := fakeStore{byCustomer: map[string]domain.CreditHistory{"vip-1": {DefaultsLast24Months: 4}}}
+	require.NoError(t, handlerOver(store, pub, "vip-1").HandleCreditCheck(rpcCtx(), []byte(`{"customerId":"vip-1"}`)))
 	got := reply(t, pub)
 	assert.Equal(t, "approved", got["decision"])
 	assert.Equal(t, []any{"EXEMPT_CUSTOMER"}, got["reasons"])
@@ -92,9 +139,9 @@ func TestHandleCreditCheckAppliesTheExemptionList(t *testing.T) {
 // waiting for its RPC timeout.
 func TestHandleCreditCheckRepliesWithAnErrorEnvelopeForABadRequest(t *testing.T) {
 	for name, payload := range map[string]string{
-		"malformed json":   `{not json`,
-		"no customer":      `{"monthlyAmount":5}`,
-		"negative arrears": `{"customerId":"c-1","arrearsAmount":-1}`,
+		"malformed json":  `{not json`,
+		"no customer":     `{"monthlyAmount":5}`,
+		"negative amount": `{"customerId":"c-1","monthlyAmount":-1}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			pub := &fakePublisher{}
@@ -144,7 +191,7 @@ func TestHandleCreditCheckWithoutReplyDestinationIsPermanent(t *testing.T) {
 }
 
 // A reply that fails to publish is a transient error: the consumer retries the command, which is
-// safe because the assessment is a pure function of the request.
+// safe because assessing only reads the history store.
 func TestHandleCreditCheckReturnsThePublishError(t *testing.T) {
 	boom := errors.New("broker down")
 	for _, payload := range []string{`{"customerId":"c-1"}`, `{`} {
@@ -157,7 +204,7 @@ func TestHandleCreditCheckReturnsThePublishError(t *testing.T) {
 
 type failingUseCase struct{}
 
-func (failingUseCase) Assess(context.Context, domain.Application) (domain.Assessment, error) {
+func (failingUseCase) Assess(context.Context, domain.Request) (domain.Assessment, error) {
 	return domain.Assessment{}, errors.New("secret internal detail")
 }
 
@@ -198,7 +245,7 @@ func TestBindReportsASubscribeFailure(t *testing.T) {
 // The correlation ids of the command reach the decision log line, whoever asked.
 func TestHandleCreditCheckLogsTheCommandsCorrelationIDs(t *testing.T) {
 	var buf bytes.Buffer
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), slog.New(slog.NewJSONHandler(&buf, nil)))
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), fakeStore{}, slog.New(slog.NewJSONHandler(&buf, nil)), func() time.Time { return testNow })
 	pub := &fakePublisher{}
 	h := handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 

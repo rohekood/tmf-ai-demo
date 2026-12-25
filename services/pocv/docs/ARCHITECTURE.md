@@ -66,12 +66,10 @@ the payment, or duplicate them. Order Management stays the provider of `cmd.orde
     accepted; `quoteId` is carried in the order command's payload.
 *   **Credit check**: the handover asks Credit Check (`cmd.credit.check.assess` on `ex.domain.sales`, the
     contract the BFF's checkout pre-check uses) for the quote's `customerId` and `totals.gross` in
-    `totals.currency` before anything is reserved. The quote carries no tenure, defaults or arrears, so
-    those facts are sent as zero. This is deliberate and stays until `gap-025-credit-history-source`
-    lands: Credit Check will own the credit history and look it up itself by `customerId`, which is all
-    the handover passes, so no interim plumbing (customer-management facts, identity on the event) is
-    built. Until then the check never declines a quote on defaults or arrears and only refers a gross
-    above the referral limit. It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
+    `totals.currency` before anything is reserved. The handover sends only those, no credit facts: Credit
+    Check owns the credit history (`gap-025-credit-history-source`) and looks it up itself by
+    `customerId`, so the quote is scored on the customer's real record (defaults, arrears, tenure), exactly
+    as a cart checkout is, and a customer with no record is a clean one. It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
     client configured) is an error, nothing is started and the event is retried. A quote without a
     `customerId` is dead-lettered. The quote's currency is sent to Credit Check as is (unset counts as EUR) and pocv has no currency policy of its own: Credit Check scores a currency it has thresholds for (`CREDIT_CURRENCY_LIMITS`) and answers `unsupported_currency` for any other, which pocv maps to the permanent `CREDIT_CURRENCY_UNSUPPORTED` refusal (a FAILED saga, no retry), as the BFF does.
 *   **Refusals are visible**: a declined or referred customer, a currency Credit Check cannot score, a

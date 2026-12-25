@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +15,9 @@ import (
 
 // The credit pre-check of the checkout (gap-025-credit-check-checkout-precheck; the decision is in
 // services/credit-check/docs/ARCHITECTURE.md s.5): before cmd.order.checkout.submit is published
-// the BFF reads the facts, asks Credit Check over RPC and lets only an approved checkout through.
+// the BFF reads the cart, asks Credit Check over RPC and lets only an approved checkout through.
+// It sends the customer id, the amount and the currency; Credit Check looks the customer's credit
+// history up itself (gap-025-credit-history-source), so the BFF assembles no credit facts.
 // It is not a saga step: the saga contract (docs/design/04_order_capture_saga.md) is unchanged.
 const (
 	salesExchange        = "ex.domain.sales" // Credit Check's exchange (q.credit.rpc)
@@ -38,28 +39,22 @@ const (
 	codeUnsupportedCurrency       = "unsupported_currency"
 	codeCreditCurrencyUnsupported = "CREDIT_CURRENCY_UNSUPPORTED"
 
-	// Customer characteristics (customer-management has no credit-history fields beyond the risk
-	// score) that carry the facts Credit Check scores. Absent means no record, i.e. zero.
-	charDefaults = "creditDefaultsLast24Months"
-	charArrears  = "creditArrearsAmount"
-
 	decisionApproved = "approved"
 	decisionDeclined = "declined"
 	decisionReferred = "referred"
 )
 
 // creditCheckRequest is cmd.credit.check.assess (services/credit-check/docs/ARCHITECTURE.md s.2).
-// CartID and OrderID only correlate the decision log line with the checkout (ANALYSIS_BROADBAND
-// s.6.1); OrderID is the saga id, the only identifier the order-to-be has before the saga runs.
+// It names who is asking and for how much; it carries no credit facts, which Credit Check reads
+// from its own credit-history store by CustomerID. CartID and OrderID only correlate the decision
+// log line with the checkout (ANALYSIS_BROADBAND s.6.1); OrderID is the saga id, the only
+// identifier the order-to-be has before the saga runs.
 type creditCheckRequest struct {
-	CustomerID           string  `json:"customerId"`
-	MonthlyAmount        float64 `json:"monthlyAmount"`
-	Currency             string  `json:"currency"`
-	TenureMonths         int     `json:"tenureMonths"`
-	DefaultsLast24Months int     `json:"defaultsLast24Months"`
-	ArrearsAmount        float64 `json:"arrearsAmount"`
-	CartID               string  `json:"cartId"`
-	OrderID              string  `json:"orderId"`
+	CustomerID    string  `json:"customerId"`
+	MonthlyAmount float64 `json:"monthlyAmount"`
+	Currency      string  `json:"currency"`
+	CartID        string  `json:"cartId"`
+	OrderID       string  `json:"orderId"`
 }
 
 // creditCheckReply is the answer, or the {"error","code"} envelope when there is no decision.
@@ -91,14 +86,9 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 		cartFacts.Currency = defaultCreditCurrency
 	}
 
-	customer, ok := h.readReply(ctx, w, headers, "read customer", customerExchange, queryCustomerGet, map[string]string{"id": customerID})
-	if !ok {
-		return false
-	}
-	req, err := h.creditRequest(customer, customerID, cartID, sagaID, cartFacts.Amount, cartFacts.Currency)
-	if err != nil {
-		writeRPCFailure(w, "read customer", err)
-		return false
+	req := creditCheckRequest{
+		CustomerID: customerID, MonthlyAmount: cartFacts.Amount, Currency: cartFacts.Currency,
+		CartID: cartID, OrderID: sagaID,
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, creditRPCTimeout)
@@ -157,56 +147,6 @@ func (h *OrderHandler) readReply(ctx context.Context, w http.ResponseWriter, hea
 		return nil, false
 	}
 	return resp, true
-}
-
-// creditRequest assembles the facts Credit Check scores from the customer reply: the tenure from
-// the customer's start date (the creation time when it is unset), defaults and arrears from the
-// characteristics named charDefaults and charArrears.
-func (h *OrderHandler) creditRequest(customer []byte, customerID, cartID, sagaID string, amount float64, currency string) (creditCheckRequest, error) {
-	var c struct {
-		ValidForStart   time.Time `json:"validForStart"`
-		CreatedAt       time.Time `json:"createdAt"`
-		Characteristics []struct {
-			Name  string `json:"name"`
-			Value string `json:"value"`
-		} `json:"characteristics"`
-	}
-	if err := json.Unmarshal(customer, &c); err != nil {
-		return creditCheckRequest{}, err
-	}
-	start := c.ValidForStart
-	if start.IsZero() {
-		start = c.CreatedAt
-	}
-	req := creditCheckRequest{
-		CustomerID: customerID, MonthlyAmount: amount, Currency: currency,
-		TenureMonths: tenureMonths(start, h.now()), CartID: cartID, OrderID: sagaID,
-	}
-	for _, ch := range c.Characteristics {
-		var err error
-		switch ch.Name {
-		case charDefaults:
-			req.DefaultsLast24Months, err = strconv.Atoi(strings.TrimSpace(ch.Value))
-		case charArrears:
-			req.ArrearsAmount, err = strconv.ParseFloat(strings.TrimSpace(ch.Value), 64)
-		}
-		if err != nil {
-			return creditCheckRequest{}, fmt.Errorf("customer characteristic %s: %w", ch.Name, err)
-		}
-	}
-	return req, nil
-}
-
-// tenureMonths is the number of whole months from start to now; an unset or future start is 0.
-func tenureMonths(start, now time.Time) int {
-	if start.IsZero() || !start.Before(now) {
-		return 0
-	}
-	months := (now.Year()-start.Year())*12 + int(now.Month()-start.Month())
-	if now.Before(start.AddDate(0, months, 0)) {
-		months--
-	}
-	return months
 }
 
 func reasonSuffix(reasons []string) string {

@@ -539,13 +539,19 @@ services:
         condition: service_healthy
 
   credit-check:
-    # Stateless: no database. Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc).
+    # Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc). It looks the customer's
+    # credit history up in its own database (credit_history, stands in for an outside credit
+    # agency); callers send the customer id, never the facts. Write history for the demo with
+    # scripts/seed/seed-credit-history.sh. The database comes from scripts/db-init.sql, which only
+    # runs on a fresh postgres volume (docker compose down -v, or CREATE DATABASE tmf_credit_check_db
+    # by hand on an existing one).
     build:
       context: .
       dockerfile: services/credit-check/Dockerfile
     container_name: tmf-credit-check
     restart: unless-stopped
     environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_credit_check_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       # Customers approved without scoring (comma-separated ids); empty = nobody is exempt.
       - CREDIT_EXEMPT_CUSTOMER_IDS=${CREDIT_EXEMPT_CUSTOMER_IDS:-}
@@ -553,6 +559,8 @@ services:
       # s.4); empty = EUR only, any other currency is refused.
       - CREDIT_CURRENCY_LIMITS=${CREDIT_CURRENCY_LIMITS:-}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
 

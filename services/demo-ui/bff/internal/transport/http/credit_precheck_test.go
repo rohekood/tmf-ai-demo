@@ -15,8 +15,8 @@ import (
 // checkoutStub plays the cart, customer-management and credit-check RPC peers and records what
 // the checkout did, so each test states only the answer it cares about.
 type checkoutStub struct {
-	cart, customer, credit              []byte
-	cartErr, custErr, credErr, partyErr error
+	cart, credit               []byte
+	cartErr, credErr, partyErr error
 
 	calls     []string // "exchange/routingKey" of every RPC, in order
 	creditReq map[string]any
@@ -26,10 +26,7 @@ type checkoutStub struct {
 	pubPayld  map[string]any
 }
 
-const stubNow = "2026-12-24T12:00:00Z"
-
 func (s *checkoutStub) handler() *OrderHandler {
-	now, _ := time.Parse(time.RFC3339, stubNow)
 	c := &MockRPCClient{
 		CallRPCFunc: func(ctx context.Context, ex, key string, payload any, headers map[string]any) ([]byte, error) {
 			s.calls = append(s.calls, ex+"/"+key)
@@ -40,8 +37,6 @@ func (s *checkoutStub) handler() *OrderHandler {
 				return []byte(`[{"id":"cust1"}]`), nil
 			case "query.cart.get":
 				return s.cart, s.cartErr
-			case "query.customer.get":
-				return s.customer, s.custErr
 			case "cmd.credit.check.assess":
 				s.creditCtx, s.headers = ctx, headers
 				raw, _ := json.Marshal(payload)
@@ -58,15 +53,13 @@ func (s *checkoutStub) handler() *OrderHandler {
 	}
 	h := NewOrderHandler(c)
 	h.EnableCreditPrecheck(true)
-	h.now = func() time.Time { return now }
 	return h
 }
 
 func newStub() *checkoutStub {
 	return &checkoutStub{
-		cart:     []byte(`{"id":"11111111-1111-4111-8111-111111111111","customerId":"cust1","totalPriceAmount":49.9,"totalPriceCurrency":"EUR"}`),
-		customer: []byte(`{"id":"cust1","validForStart":"2024-06-24T12:00:00Z","createdAt":"2025-01-01T00:00:00Z","characteristics":[{"name":"creditDefaultsLast24Months","value":"1"},{"name":"creditArrearsAmount","value":"20.5"},{"name":"other","value":"x"}]}`),
-		credit:   []byte(`{"customerId":"cust1","decision":"approved","score":580,"reasons":["TENURE_24M"],"ruleSet":"rules-v1"}`),
+		cart:   []byte(`{"id":"11111111-1111-4111-8111-111111111111","customerId":"cust1","totalPriceAmount":49.9,"totalPriceCurrency":"EUR"}`),
+		credit: []byte(`{"customerId":"cust1","decision":"approved","score":580,"reasons":["TENURE_24M"],"ruleSet":"rules-v1"}`),
 	}
 }
 
@@ -99,7 +92,7 @@ func (s *checkoutStub) assertNothingPublished(t *testing.T) {
 	}
 }
 
-func TestCheckoutCreditPrecheck_ApprovedProceedsWithTheFactsAndCorrelation(t *testing.T) {
+func TestCheckoutCreditPrecheck_ApprovedProceedsWithTheCustomerAndCorrelation(t *testing.T) {
 	s := newStub()
 	w := s.post(s.handler(), checkoutBody)
 
@@ -113,16 +106,21 @@ func TestCheckoutCreditPrecheck_ApprovedProceedsWithTheFactsAndCorrelation(t *te
 	if s.pubPayld["sagaId"] != sagaID {
 		t.Errorf("published sagaId %v != response %v", s.pubPayld["sagaId"], sagaID)
 	}
-	// The credit check is asked after the facts are read and before the saga command.
-	// The caller's customer is resolved from the token first (party, then customer).
-	want := []string{"tmf.party/query.party.search", "tmf.customer/query.customer.search", "ex.domain.commerce/query.cart.get", "tmf.customer/query.customer.get", "ex.domain.sales/cmd.credit.check.assess"}
+	// The credit check is asked after the cart is read and before the saga command. The caller's
+	// customer is resolved from the token first (party, then customer); the customer is not read
+	// again for credit facts, Credit Check looks the history up itself.
+	want := []string{"tmf.party/query.party.search", "tmf.customer/query.customer.search", "ex.domain.commerce/query.cart.get", "ex.domain.sales/cmd.credit.check.assess"}
 	if strings.Join(s.calls, ",") != strings.Join(want, ",") {
 		t.Errorf("calls = %v, want %v", s.calls, want)
 	}
 	wantReq := map[string]any{
 		"customerId": "cust1", "monthlyAmount": 49.9, "currency": "EUR",
-		"tenureMonths": 30.0, "defaultsLast24Months": 1.0, "arrearsAmount": 20.5,
 		"cartId": "11111111-1111-4111-8111-111111111111", "orderId": sagaID,
+	}
+	// Exactly these fields: no credit facts (tenure, defaults, arrears) travel with the request,
+	// whatever the customer record carries.
+	if len(s.creditReq) != len(wantReq) {
+		t.Errorf("credit request = %v, want only %v", s.creditReq, wantReq)
 	}
 	for k, v := range wantReq {
 		if s.creditReq[k] != v {
@@ -245,30 +243,6 @@ func TestCheckoutCreditPrecheck_FactLookupFailuresStopTheCheckout(t *testing.T) 
 		}
 		s.assertNothingPublished(t)
 	})
-	t.Run("customer rpc error", func(t *testing.T) {
-		s := newStub()
-		s.custErr = context.DeadlineExceeded
-		if w := s.post(s.handler(), checkoutBody); w.Code != http.StatusGatewayTimeout {
-			t.Fatalf("status = %d", w.Code)
-		}
-		s.assertNothingPublished(t)
-	})
-	t.Run("customer not found is passed through", func(t *testing.T) {
-		s := newStub()
-		s.customer = []byte(`{"error":"customer not found","code":"NOT_FOUND"}`)
-		if w := s.post(s.handler(), checkoutBody); w.Code != http.StatusNotFound {
-			t.Fatalf("status = %d", w.Code)
-		}
-		s.assertNothingPublished(t)
-	})
-	t.Run("unreadable customer", func(t *testing.T) {
-		s := newStub()
-		s.customer = []byte(`nope`)
-		if w := s.post(s.handler(), checkoutBody); w.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d", w.Code)
-		}
-		s.assertNothingPublished(t)
-	})
 }
 
 // Credit Check holds the thresholds per currency (docs: credit-check ARCHITECTURE s.2): the BFF
@@ -315,63 +289,24 @@ func TestCheckoutCreditPrecheck_CurrencyHandling(t *testing.T) {
 	})
 }
 
-// The credit facts customer-management lacks (defaults, arrears) are optional characteristics;
-// absent means a clean record. A value that cannot be read is not a clean record.
-func TestCheckoutCreditPrecheck_CreditFactsFromTheCustomer(t *testing.T) {
-	t.Run("no characteristics and no start date: a new, clean customer", func(t *testing.T) {
-		s := newStub()
-		s.customer = []byte(`{"id":"cust1"}`)
-		w := s.post(s.handler(), checkoutBody)
-		if w.Code != http.StatusAccepted {
-			t.Fatalf("status = %d", w.Code)
-		}
-		for _, k := range []string{"tenureMonths", "defaultsLast24Months", "arrearsAmount"} {
-			if s.creditReq[k] != 0.0 {
-				t.Errorf("%s = %v, want 0", k, s.creditReq[k])
-			}
-		}
-	})
-	t.Run("createdAt stands in for a missing validForStart", func(t *testing.T) {
-		s := newStub()
-		s.customer = []byte(`{"validForStart":"0001-01-01T00:00:00Z","createdAt":"2025-12-24T12:00:00Z"}`)
-		s.post(s.handler(), checkoutBody)
-		if s.creditReq["tenureMonths"] != 12.0 {
-			t.Errorf("tenureMonths = %v, want 12", s.creditReq["tenureMonths"])
-		}
-	})
-	for name, ch := range map[string]string{
-		"defaults not a number": `{"name":"creditDefaultsLast24Months","value":"many"}`,
-		"arrears not a number":  `{"name":"creditArrearsAmount","value":"lots"}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newStub()
-			s.customer = []byte(`{"characteristics":[` + ch + `]}`)
-			w := s.post(s.handler(), checkoutBody)
-			if w.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d (%s)", w.Code, w.Body)
-			}
-			s.assertNothingPublished(t)
-		})
+// The checkout no longer reads the customer for credit facts: whatever the customer record
+// carries (the old creditDefaultsLast24Months / creditArrearsAmount characteristics included),
+// and even when customer-management is unreachable, the request is the same and the decision is
+// Credit Check's.
+func TestCheckoutCreditPrecheck_DoesNotReadTheCustomerForFacts(t *testing.T) {
+	s := newStub() // the stub has no customer.get peer: reading the customer fails the checkout
+	w := s.post(s.handler(), checkoutBody)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d (%s)", w.Code, w.Body)
 	}
-}
-
-func TestTenureMonths(t *testing.T) {
-	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		start time.Time
-		want  int
-	}{
-		{time.Time{}, 0},
-		{now.AddDate(0, 0, 1), 0},
-		{now, 0},
-		{now.AddDate(0, -1, 1), 0},
-		{now.AddDate(0, -1, 0), 1},
-		{now.AddDate(-2, 0, 0), 24},
-		{now.AddDate(-2, 0, 1), 23},
+	for _, c := range s.calls {
+		if c == "tmf.customer/query.customer.get" {
+			t.Errorf("calls = %v, the customer must not be read for credit facts", s.calls)
+		}
 	}
-	for _, tc := range cases {
-		if got := tenureMonths(tc.start, now); got != tc.want {
-			t.Errorf("tenureMonths(%v) = %d, want %d", tc.start, got, tc.want)
+	for _, k := range []string{"tenureMonths", "defaultsLast24Months", "arrearsAmount"} {
+		if _, present := s.creditReq[k]; present {
+			t.Errorf("credit request carries %s: %v", k, s.creditReq)
 		}
 	}
 }

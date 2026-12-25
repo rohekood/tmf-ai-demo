@@ -57,7 +57,7 @@ func (p *brokerPeer) serve(t *testing.T, exchange, key string, answer func(req m
 // Check answering on the exchanges and routing keys the services use (gap-025 follow-up: the
 // compose-level run is covered by the smoke, tests/e2e publishes the checkout command directly
 // and bypasses the pre-check). The Credit Check answer follows the facts the BFF sends, so a
-// customer whose characteristics are lost on the way would be approved here and fail the test.
+// customer whose request is mangled on the way would be approved here and fail the test.
 func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	ctx := context.Background()
 	rabbit, err := rabbitContainer.Run(ctx, "rabbitmq:3-management",
@@ -102,15 +102,6 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	})
 	peer.serve(t, customerExchange, queryCustomerSearch, func(req map[string]any) any {
 		return []map[string]any{{"id": strings.TrimPrefix(fmt.Sprint(req["partyId"]), "p-")}}
-	})
-	facts := map[string][2]string{ // customer id -> defaults, arrears
-		"c-ok": {"0", "0"}, "c-referred": {"0", "75.5"}, "c-declined": {"2", "0"},
-	}
-	peer.serve(t, customerExchange, queryCustomerGet, func(req map[string]any) any {
-		f := facts[req["id"].(string)]
-		return map[string]any{"id": req["id"], "validForStart": "2020-01-01T00:00:00Z", "characteristics": []map[string]string{
-			{"name": charDefaults, "value": f[0]}, {"name": charArrears, "value": f[1]},
-		}}
 	})
 
 	// Submitted checkouts land on a queue the way pocv's consumer would see them.
@@ -159,16 +150,19 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 		}
 	}
 
-	// Credit Check answers on its own exchange from the facts in the request.
+	// Credit Check answers on its own exchange from the customer id in the request (it holds the
+	// history itself); the request must carry no credit facts.
 	creditPeer := &brokerPeer{ch: ch}
+	history := map[string]map[string]any{ // customer id -> the decision Credit Check's store yields
+		"c-ok":       {"decision": "approved", "reasons": []string{"TENURE_24M"}},
+		"c-referred": {"decision": "referred", "reasons": []string{"ARREARS"}},
+		"c-declined": {"decision": "declined", "reasons": []string{"PRIOR_DEFAULTS"}},
+	}
 	creditAnswer := func(req map[string]any) any {
-		switch {
-		case req["defaultsLast24Months"].(float64) > 0:
-			return map[string]any{"decision": "declined", "reasons": []string{"PRIOR_DEFAULTS"}}
-		case req["arrearsAmount"].(float64) > 0:
-			return map[string]any{"decision": "referred", "reasons": []string{"ARREARS"}}
+		if _, forged := req["defaultsLast24Months"]; forged {
+			return map[string]any{"error": "the BFF must not send credit facts", "code": "invalid_request"}
 		}
-		return map[string]any{"decision": "approved", "reasons": []string{"TENURE_24M"}}
+		return history[req["customerId"].(string)]
 	}
 
 	t.Run("NoCreditCheckRefusesAndNothingIsSubmitted", func(t *testing.T) {

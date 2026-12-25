@@ -18,8 +18,9 @@ const (
 	CreditCurrency = "EUR"
 )
 
-// CreditRequest is what the handover knows of the customer and the order. The quote carries no
-// tenure, defaults or arrears, so those facts are sent as zero (no record).
+// CreditRequest is what the handover knows of the customer and the order. The credit facts
+// (tenure, defaults, arrears) are not sent: Credit Check reads the customer's history from its own
+// store by CustomerID, so the handover is scored on the real record.
 type CreditRequest struct {
 	CustomerID    string
 	MonthlyAmount float64

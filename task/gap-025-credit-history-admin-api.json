@@ -1,0 +1,37 @@
+{
+  "title": "An owner-only API to write the credit history",
+  "description": "Credit Check owns the credit-history store (gap-025-credit-history-source) but it has no write path except the operator script scripts/seed/seed-credit-history.sh (psql), because the platform has no authenticated owner/admin role yet. Once backends validate the JWT and its scopes, add an owner/admin-only way to create, update and delete a customer's credit history (customer id, defaults in the last 24 months, arrears amount, customer since), so the history no longer needs database access. Never a customer-facing path: customers must not be able to write their own record.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/credit-check",
+  "depends_on": [
+    "gap-025-credit-history-source",
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the interface (a REST resource under credit-check, or a RabbitMQ command) following the conventions gap-010 settles, and record it in decisions; the scope or role needed is the one gap-010-jwt-roles-scopes-authorization defines for operators/owners",
+      "done": false
+    },
+    {
+      "step": "Implement create/replace/delete of a customer's credit history behind that scope, writing in a transaction with the audit user set to the caller (docs/architecture/POSTGRES_STANDARDS.md s.2 and s.5); failing tests first, 100% coverage; calls without the scope are refused and write nothing",
+      "done": false
+    },
+    {
+      "step": "Document it in services/credit-check/docs/ARCHITECTURE.md (section 2a, 'Who writes it') and decide whether scripts/seed/seed-credit-history.sh stays as a dev tool or calls the API",
+      "done": false
+    },
+    {
+      "step": "Smoke: write a history through the API with an owner token, a checkout is decided on it; a customer token is refused",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T23:50:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a follow-up of gap-025-credit-history-source.",
+      "rationale": "Out of scope of that task; tracked as its own task (owner rule: follow-up tasks, never edits to another task's checklist)."
+    }
+  ]
+}
