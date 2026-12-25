@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-account-payment-customer-created-consumer review",
   "description": "Non-blocking findings and hand-offs from gap-025-account-payment-customer-created-consumer (PR https://github.com/rohekood/tmf-ai-demo/pull/688). Items for other tasks live here, not in those tasks' checklists (owner rule of 2026-12-24: a task never edits another task's checklist).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/account-payment, tmf-gitops (separate repository)",
   "depends_on": [
@@ -87,18 +87,10 @@
     "pushed_at": "2026-12-24T23:43:19Z"
   },
   "review": {
-    "reviewed_at": "2026-12-24T23:52:55Z",
+    "reviewed_at": "2026-12-25T00:00:24Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/695",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/account-payment/internal/usecase/usecase.go",
-        "line": 137,
-        "severity": "blocking",
-        "summary": "Close the capture-state race this PR introduces (round 3, pr-decision): CapturePayment (services/account-payment/internal/usecase/usecase.go:~137) reads the account state with GetAccount BEFORE u.repo.WithPaymentLock and passes acc.State into capture, so a customer deletion landing between the read and the lock lets one new charge through on a closed account. The lock (pg_advisory_xact_lock per account+key, postgres_repo.go:195) does not serialise against the account update. Read the account state inside the locked transaction after the idempotency lookup (and take SELECT ... FOR SHARE on the account row in that same tx so a concurrent close waits until the charge commits), instead of passing a pre-lock value. Add a test that interleaves a close between the existing-account check and the lock via a seam/hook on the repository stub (no sleeps) and asserts ErrAccountNotActive and no gateway call; mutation-check it by restoring the pre-lock read. Keep 100% coverage."
-      }
-    ],
-    "notes": "Round 2: both blockers fixed. Closed is terminal (Active/Suspended writes guarded AND state <> 'closed'); capture refuses inactive/closed with ErrAccountNotActive -> 422 accountNotActive, checked after the idempotency lookup under the payment lock (replay of a pre-close payment returns the stored result, different body is idempotencyKeyReused, new key refused). Mutation checks: dropping the closed guard fails TestClosedIsTerminalInTheDatabase; dropping the capture state check fails TestCaptureRefusesAnAccountThatIsNotActive and the replay test; moving the check before the idempotency lookup fails the replay test. No other write path (only POST billingAccount creates; no PATCH). Account-payment tests 100% coverage, gofmt/vet/golangci-lint clean. Compose smoke (postgres, rabbitmq, account-payment; events published on customer.events as the outbox does): capture k1 201, delete, new key 422 accountNotActive, k1 replay 200, k1 other body 422 idempotencyKeyReused, late updated Active leaves account closed, new key still 422. One non-blocking follow-up recorded. PR-DECISION OVERRIDE (round 3): the reviewer's accept stands for the closed-terminal and replay behaviour, but the capture-state check it accepted reads the account before the payment lock; the race is in code this PR adds and the fix is small, so it is folded into this PR instead of left as a follow-up. That item is removed from the -followups-followups task."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review of the round-2 fix (capture state read under the payment lock). Tests with -race 100.0% in every package; gofmt, vet, golangci-lint clean. (1) The gateway call is inside the lock transaction, so FOR SHARE is held across it and the consumer's state UPDATE waits for the gateway; with the mock this is instant, with a real gateway (no timeout today) the 30s consumer message timeout could turn it into retries and DLQ: recorded as a follow-up, acceptable now. (2) Mutation: reading the account before the lock and using that value in capture fails 'account closed after the request started but before the lock is taken' (afterLock hook, no sleeps); the real-Postgres TestAccountStateChangeWaitsForAnInFlightCapture proves the UPDATE blocks while the share lock is held and the next capture sees closed. (3) Mutation: LockAccount before the idempotency lookup fails TestReplayOfACaptureMadeBeforeTheAccountClosedReturnsTheOriginal. (4) Only WithPaymentLock takes the advisory lock and only LockAccount takes the row lock inside it; SetAccountState/updateAccount take the row only, and the payment insert's FK key-share lock is compatible with FOR SHARE: no cycle. (5) Round-1 checks hold. Compose smoke (postgres, rabbitmq, account-payment; events via the management API): created -> account, new key 201, customer deleted -> account closed, new key 422, replay 200 Idempotent-Replayed. Two non-blocking follow-ups recorded."
+  }
 }

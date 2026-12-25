@@ -23,6 +23,14 @@
     {
       "step": "For task gap-025-account-payment-saga-payment-step: accounts created from the customer event carry no currency (a payment carries its own unit), so the saga's payment step must pass the currency on each payment and must not read one from the account; check this when that task is worked (OPEN POINTER ONLY: this task does not edit gap-025-account-payment-saga-payment-step; the check happens when that task is worked)",
       "done": false
+    },
+    {
+      "step": "CapturePayment now holds the account row FOR SHARE across the gateway call (the gateway is called inside the lock transaction), so the customer consumer's state UPDATE waits for the gateway's duration. Harmless with the in-process mock, but a real gateway adapter must carry its own short timeout (the HTTP client and ctx have none today): the consumer's message timeout is 30s (cmd/server/main.go), after which a still-blocked UPDATE fails transiently, is retried 3 times with backoff and then dead-lettered. Add a gateway timeout well under 30s (or a lock_timeout on the UPDATE) when a real gateway adapter is written; note it in the gateway section of services/account-payment/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "services/account-payment/docs/ARCHITECTURE.md does not describe LockAccount (FOR SHARE on the account row inside the payment lock transaction) or the lock order advisory lock -> account row (state changes take only the row); add it next to the idempotency-lock paragraph so a later writer taking the row lock before the advisory lock sees the deadlock hazard",
+      "done": false
     }
   ],
   "questions": [],
