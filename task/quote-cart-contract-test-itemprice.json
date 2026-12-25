@@ -1,7 +1,7 @@
 {
   "title": "Quote contract test: the cart always publishes itemPrice",
   "description": "main went red: services/quote TestOneTimeFeeMatchesTheCartContract grepped the shopping-cart source for `json:\"itemPrice,omitempty\"`, but PR #713 (gap-008-onetime-fee-cart-followups) made CartItem always emit itemPrice (recurring first) through a custom MarshalJSON, so the pinned text was stale. Make the test assert the real contract (itemPrice always published, never omitempty; documented in docs/interfaces/shopping-cart.json), fix the stale quote.json wording, and make sure the quote's own parsing handles itemPrice present, absent (old snapshots), null and empty.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/quote, docs/interfaces",
   "depends_on": [],
@@ -57,8 +57,14 @@
   "review": {
     "reviewed_at": "2026-12-25T09:22:33Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/726",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Mutation checked: re-adding omitempty in shopping-cart CartItem.MarshalJSON fails TestOneTimeFeeMatchesTheCartContract; dropping 'always present' from shopping-cart.json also fails it. quote.json matches the cart's MarshalJSON and cart_item_contract_test. services/quote -race 100% on all packages; gofmt, vet, golangci-lint, check-modules-standalone pass; branch up to date with origin/main; go test ./... green in all 20 modules (tests/e2e reports no failure here). Non-blocking findings tracked in quote-cart-contract-test-itemprice-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking: TestOneTimeFeeMatchesTheCartContract (services/quote/internal/usecase/contract_test.go) adds brittleness to a test whose job is to stop false alarms on main. Required: (a) drop the assertion on the prose of the shopping-cart.json `_` field (assert.Contains(entries[0][\"_\"], \"always present\")) or replace it with a structural check, e.g. parse the doc's query.cart.get example and assert itemPrice is a present list on every item with the recurring entry (priceType containing recurring) first, not wording; the cart's own cart_item_contract_test already pins the marshalled shape against the doc; (b) make the cart.go source check robust to formatting: parse cart.go with go/parser, find CartItem's itemPrice field and read its tag via reflect.StructTag.Lookup(\"json\"), asserting name itemPrice and no omitempty option (no raw-text grep of the tag, no import of shopping-cart; check-modules-standalone must still pass), or justify in a decision if no robust option exists; the other literal-key greps may stay only if they are not formatting-sensitive (the aligned `PriceTypeOneTime   = \"oneTime\"` grep is also gofmt-alignment-sensitive: fix or justify). Re-run the mutation (re-add omitempty to CartItem.MarshalJSON's itemPrice tag in shopping-cart must still fail the test) and record it. Also rebase/merge origin/main (2 commits behind, clean). (pr-decision already removed the brittleness item from the follow-ups file.)",
+        "file": "services/quote/internal/usecase/contract_test.go"
+      }
+    ],
+    "notes": "Mutation checked: re-adding omitempty in shopping-cart CartItem.MarshalJSON fails TestOneTimeFeeMatchesTheCartContract; dropping 'always present' from shopping-cart.json also fails it. quote.json matches the cart's MarshalJSON and cart_item_contract_test. services/quote -race 100% on all packages; gofmt, vet, golangci-lint, check-modules-standalone pass; branch up to date with origin/main; go test ./... green in all 20 modules (tests/e2e reports no failure here). Non-blocking findings tracked in quote-cart-contract-test-itemprice-followups. PR-decision override: the brittleness follow-up is added by this PR itself (verified: contract_test.go asserts the 'always present' doc wording and greps cart.go tag text), so it is blocking, not a follow-up. Independently re-run OK: services/quote -race 100%, gofmt/vet/golangci-lint, check-modules-standalone. tests/e2e passes on this branch because it predates #724/#725 (main's e2e fix #727 is now merged), explaining why the review saw no e2e failure."
+  },
+  "stage": "needs_work"
 }
