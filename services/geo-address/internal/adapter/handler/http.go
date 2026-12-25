@@ -2,6 +2,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -114,7 +115,12 @@ func (h *HTTP) check(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "serviceQualificationItem["+strconv.Itoa(i)+"].service.place is required")
 			return
 		}
-		items = append(items, h.assess(in))
+		item, err := h.assess(r.Context(), in)
+		if err != nil {
+			internalError(w, "failed to check feasibility", err)
+			return
+		}
+		items = append(items, item)
 	}
 	id := h.newID()
 	writeJSON(w, http.StatusCreated, checkResponse{
@@ -123,18 +129,21 @@ func (h *HTTP) check(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *HTTP) assess(in checkItem) resultItem {
+func (h *HTTP) assess(ctx context.Context, in checkItem) (resultItem, error) {
 	p := in.Service.Place[0]
-	a, f := h.svc.CheckFeasibility(p.domain())
+	a, f, err := h.svc.CheckFeasibility(ctx, p.domain())
+	if err != nil {
+		return resultItem{}, err
+	}
 	out := resultItem{ID: in.ID, State: itemStateDone, QualificationResult: resultQualified,
 		Service: checkService{Specification: in.Service.Specification, Place: []place{{Role: p.Role, geographicAddress: fromDomain(a)}}}}
 	if f.Feasible {
 		out.Service.Characteristic = []characteristic{{Name: "zoneId", Value: f.Zone}, {Name: "technology", Value: f.Technology}}
-		return out
+		return out, nil
 	}
 	out.QualificationResult = resultUnqualified
 	out.Unavailability = []reason{{Code: f.Reason, Label: reasonLabel(f)}}
-	return out
+	return out, nil
 }
 
 func reasonLabel(f domain.Feasibility) string {

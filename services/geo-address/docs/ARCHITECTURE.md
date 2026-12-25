@@ -6,12 +6,13 @@ address** (TMF673 Geographic Address Management) and **can the service be delive
 (technical feasibility, TMF645 Service Qualification). It replaces `mock-gis` as the GIS provider
 of the qualification flow (`docs/design/02_qualification_flow.md`, `docs/ANALYSIS.md` s.2.1 and
 s.2.4; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slices**:
-rule-based feasibility, plus a persistent address register.
+rule-based feasibility, a persistent address register, and a street-level gazetteer.
 
-* It owns **one table**, the address register (section 1): every valid address it has seen, once,
-  under a random id. Validation is a set of rules and the footprint is configuration, so a
-  feasibility answer needs no state; the register is what makes an address id durable and shared
-  by all replicas. Postgres: database `tmf_geo_address_db`, migrations run at start.
+* It owns **two tables**: the address register (section 1), every valid address it has seen, once,
+  under a random id, and the gazetteer (`gazetteer_ranges`, section 1), the zone and technology
+  along each street. Validation is a set of rules and the footprint is configuration; the register
+  is what makes an address id durable and shared by all replicas, and the gazetteer is what a
+  feasibility answer reads. Postgres: database `tmf_geo_address_db`, migrations run at start.
 * It speaks **REST** to TMF clients (section 2) and **RabbitMQ request-reply** to qualification
   (section 3), on one HTTP port (`HTTP_PORT`, default 8080) shared with the probes.
 
@@ -27,7 +28,39 @@ rule-based feasibility, plus a persistent address register.
   refuses, so both providers answer the demo alike). A served address gets zone `ZONE_A` and
   technology `GPON`, the values `mock-gis` answers.
 * **Feasibility** of an address: invalid -> not feasible (`INVALID_ADDRESS`); valid but in an
-  unserved city -> not feasible (`OUT_OF_FOOTPRINT`); otherwise feasible.
+  unserved city -> not feasible (`OUT_OF_FOOTPRINT`); otherwise feasible, with the zone and
+  technology the gazetteer gives its street (below).
+* **Gazetteer** (`internal/adapter/repository/gazetteer.go`, table `gazetteer_ranges`, migration
+  000003, audited like every table): street-level coverage. An entry is a city and street plus
+  the **zone and technology** offered there, either on the **whole street** or on a **range of
+  house numbers** (`number_from`..`number_to`, inclusive), optionally only its **odd or even
+  side** (`parity`; the two sides of a street are often served from different cabinets). Street
+  ranges rather than one row per address: a street is the grain a network is planned and
+  surveyed at, the table stays small, and a single house can still be carved out with a
+  one-house range. City and street are compared through the SQL function `gazetteer_key`
+  (lower case, trimmed, inner whitespace collapsed), the one definition that builds the stored
+  `city_key`/`street_key` and normalizes the submitted names, so both sides always agree;
+  postal code and country take no part. The house number is its leading digits (`12a` and
+  `12-14` are 12; at most nine digits); an address without a usable number is covered only by a
+  whole-street entry. **Overlaps**: the narrowest range wins, then a side over `all`, then the
+  lowest id, so lookups are deterministic. One entry per city, street, side and range (unique
+  index; a re-load replaces it); the schema refuses half a range, from > to, a side on a whole
+  street, and blank values. **Fallback** (decided): an address of a served city that the
+  gazetteer has no entry for is **still in the footprint with the default `ZONE_A`/`GPON`**, the
+  answer before there was a gazetteer and what `mock-gis` gives, so a fresh database and the
+  demo behave exactly as before and the gazetteer only refines or overrides. Setting
+  `GEO_GAZETTEER_STRICT=true` makes the gazetteer the whole footprint: an address it does not
+  cover is then `OUT_OF_FOOTPRINT`. (Unserved cities stay out either way: the city list is
+  checked first.) **Loading** (decided): the service only reads the gazetteer; an operator loads
+  it with `scripts/seed/seed-gazetteer.sh` (one entry per run, upsert or `--delete`, psql
+  variables, no SQL splicing). A write API would need its own authentication and
+  authorization (the API is unauthenticated, see below) and was rejected for this slice; bulk
+  import is not built (loop over the script). A lookup failure is an error, never a made-up
+  answer: REST answers 500 (`internal error`) and the RPC returns the error so the query is
+  retried; neither the error nor the log carries the address (GORM's logger is off, and the
+  tests `TestOpenDB_NeverLogsTheAddressOfAFailedGazetteerLookup` and `TestHandlersNeverLogTheAddress`
+  pin it). **Caching**: qualification caches the GIS answer for an hour, so a changed entry
+  reaches qualification within that hour.
 * **Address register** (`internal/adapter/repository`, Postgres, `addresses` table): a valid
   address is stored once, keyed by `fingerprint`, the SHA-256 of its normalized fields (`Address.Key`,
   each field length-prefixed; case-sensitive, there is no fuzzy matching until there is a
@@ -106,9 +139,9 @@ convention or be added to the guard.
 ## 4. Layout and configuration
 Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usecase`,
 `internal/adapter/handler` (HTTP and RPC), `internal/adapter/peerguard` (single GIS provider),
-`internal/adapter/repository` (the register), `cmd/server` (wiring). Probes come from `pkg/health`
+`internal/adapter/repository` (the register and the gazetteer), `cmd/server` (wiring). Probes come from `pkg/health`
 (`/healthz`, `/readyz`, `/health`; readiness is the database, the broker connection and the consumer).
-`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit), run
+`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`), run
 by `golang-migrate` at start; the image copies it next to the binary.
 
 | Variable | Meaning |
@@ -116,13 +149,12 @@ by `golang-migrate` at start; the image copies it next to the binary.
 | `RABBITMQ_URL` | Broker (default `amqp://guest:guest@localhost:5672/`) |
 | `HTTP_PORT` | REST and probe port (default 8080) |
 | `GEO_UNSERVED_CITIES` | Cities outside the footprint (default `Nowhere`) |
+| `GEO_GAZETTEER_STRICT` | `true`: an address the gazetteer has no street for is out of the footprint; default `false`: it gets `ZONE_A`/`GPON` (section 1) |
 | `DB_URL` | Postgres of the register (**required**), e.g. `postgres://user:pass@host:5432/tmf_geo_address_db?sslmode=disable`; the `DB_MAX_OPEN_CONNS` family sizes the pool (`POSTGRES_STANDARDS.md` s.4) |
 | `GEO_ADDRESS_ID_KEY` | Optional. The secret (at least 16 bytes) the sealed ids of the first version were issued under; set, those ids keep resolving (section 1), unset they are 404. It seals nothing new. `docker-compose.yml` keeps a fixed, public, **dev-only** literal so ids from an older dev stack still work; no other deployment should carry it |
 
 ## 5. Not in this slice
-Moved, not implemented here (each is its own task, split off `gap-025-geo-address-persistence`):
-* A gazetteer (street-level coverage, zone and technology per address instead of the fixed
-  `ZONE_A`/`GPON`): `gap-025-geo-address-gazetteer`.
+Moved, not implemented here (each is its own task; the gazetteer, split off `gap-025-geo-address-persistence`, is now in):
 * TMF673 `partial` results and `provideAlternative`: `gap-025-geo-address-partial-validation`.
 * A stored `CheckServiceQualification` with `GET`, the `serviceSpecification` filter and the
   restored `href`s of the check and the validation: `gap-025-geo-address-stored-checks`.

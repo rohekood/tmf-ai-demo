@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -641,4 +642,104 @@ func TestOpenDB_NeverLogsTheAddressOfAFailedWrite(t *testing.T) {
 	assert.NotContains(t, out, "Secret")
 	assert.NotContains(t, out, "Hiddenstadt")
 	assert.NotContains(t, werr.Error(), "Hiddenstadt")
+}
+
+func TestParseStrict(t *testing.T) {
+	for in, want := range map[string]bool{"": false, "false": false, "0": false, "true": true, "TRUE": true, "1": true} {
+		got, err := parseStrict(in)
+		require.NoError(t, err, in)
+		assert.Equal(t, want, got, in)
+	}
+	_, err := parseStrict("sometimes")
+	assert.ErrorContains(t, err, `GEO_GAZETTEER_STRICT must be true or false, got "sometimes"`)
+}
+
+func TestRun_RejectsAnInvalidGazetteerStrictFlag(t *testing.T) {
+	err := run(context.Background(), testEnv(map[string]string{"GEO_GAZETTEER_STRICT": "maybe"}))
+	assert.ErrorContains(t, err, "GEO_GAZETTEER_STRICT")
+}
+
+// loadGazetteer migrates a fresh database and loads two entries, as the operator's seed script
+// does: the whole of Main St in ZONE_B / FTTH and its even side from 10 to 20 in ZONE_C / VDSL.
+func loadGazetteer(t *testing.T, prefix string) string {
+	t.Helper()
+	url := newDatabase(t, prefix)
+	require.NoError(t, migrateUp(url))
+	db, err := openDB(url, testEnv(nil))
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	require.NoError(t, db.Exec(`INSERT INTO gazetteer_ranges (city, street, number_from, number_to, parity, zone_id, technology) VALUES
+		('Berlin', 'Main St', NULL, NULL, 'all', 'ZONE_B', 'FTTH'),
+		('Berlin', 'Main St', 10, 20, 'even', 'ZONE_C', 'VDSL')`).Error)
+	return url
+}
+
+// The gazetteer end to end through the real wiring: REST and the broker answer with the zone and
+// technology of the street, an address it lacks gets the default (or, strict, is out of the
+// footprint), and the reply keeps the same fields.
+func TestRun_AnswersFromTheGazetteer(t *testing.T) {
+	url := loadGazetteer(t, "gazetteer")
+	for _, strict := range []bool{false, true} {
+		env := map[string]string{"DB_URL": url, "GEO_GAZETTEER_STRICT": strconv.FormatBool(strict)}
+		port := boundPort(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- run(ctx, testEnv(env)) }()
+		p := port()
+		waitStatus(t, p, "/readyz", http.StatusOK)
+
+		client, err := prabbit.NewRPCClient(testRabbitURL)
+		require.NoError(t, err)
+		ask := func(street, number string) map[string]any {
+			reqCtx, cancelReq := context.WithTimeout(ctx, 20*time.Second)
+			defer cancelReq()
+			raw, err := client.RequestToExchange(reqCtx, "ex.domain.market", "query.gis.geography.check",
+				map[string]any{"address": map[string]any{"street": street, "number": number, "city": "Berlin"}})
+			require.NoError(t, err)
+			var out map[string]any
+			require.NoError(t, json.Unmarshal(raw, &out))
+			return out
+		}
+		assert.Equal(t, map[string]any{"inFootprint": true, "zoneId": "ZONE_B", "technology": "FTTH"}, ask("main st", "3"))
+		assert.Equal(t, map[string]any{"inFootprint": true, "zoneId": "ZONE_C", "technology": "VDSL"}, ask("Main St", "14"))
+		if strict {
+			assert.Equal(t, map[string]any{"inFootprint": false, "reason": "OUT_OF_FOOTPRINT"}, ask("Elm St", "1"))
+		} else {
+			assert.Equal(t, map[string]any{"inFootprint": true, "zoneId": "ZONE_A", "technology": "GPON"}, ask("Elm St", "1"))
+		}
+
+		c := post(t, "http://127.0.0.1:"+p+"/tmf-api/serviceQualificationManagement/v4/checkServiceQualification",
+			`{"serviceQualificationItem":[{"id":"1","service":{"place":[{"streetName":"Main St","streetNr":"14","city":"Berlin"}]}}]}`)
+		chars := c["serviceQualificationItem"].([]any)[0].(map[string]any)["service"].(map[string]any)["serviceCharacteristic"]
+		assert.Contains(t, chars, map[string]any{"name": "zoneId", "value": "ZONE_C"})
+
+		require.NoError(t, client.Close())
+		cancel()
+		require.NoError(t, <-done)
+	}
+}
+
+// A gazetteer lookup that fails (the table is gone) logs and returns nothing of the address:
+// GORM's logger is off, and the error carries no parameter values.
+func TestOpenDB_NeverLogsTheAddressOfAFailedGazetteerLookup(t *testing.T) {
+	url := newDatabase(t, "gazetteer_nolog")
+	require.NoError(t, migrateUp(url))
+	db, err := openDB(url, testEnv(nil))
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	require.NoError(t, db.Exec("DROP TABLE gazetteer_ranges").Error)
+
+	var lerr error
+	out := captureStdout(t, func() {
+		_, _, lerr = repository.NewGazetteer(db).Lookup(context.Background(), domain.Address{Street: "Secretstrasse", Number: "7741", City: "Hiddenstadt"})
+	})
+	require.Error(t, lerr)
+	for _, leak := range []string{"Secretstrasse", "7741", "Hiddenstadt"} {
+		assert.NotContains(t, out, leak)
+		assert.NotContains(t, lerr.Error(), leak)
+	}
 }
