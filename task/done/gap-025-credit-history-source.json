@@ -177,5 +177,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 review (after rework round 2, head 5b3f1598). Both round-2 findings fixed and verified. Seed script: in compose (project tmfsmokecrh, postgres only, down -v after) --defaults 2 --arrears 100 then --arrears 150 keeps defaults=2 (2|150.00); --since alone keeps both facts; a new row with only --arrears gets defaults 0; offline test ok. Gitops pointer task now lists the q.credit.customer topology. origin/main merge: no conflicts; definitions.json keeps #694 bindings (no removals vs 447ec5bb) plus this PR; credit-check topology tests pass. 100% coverage credit-check, BFF, pocv; gofmt, vet, golangci-lint, check-modules-standalone, helm lint, shellcheck, board validator pass. Non-blocking: success line prints kept for an omitted option even on a fresh row (stored 0), tracked in the follow-ups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T01:01:47Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -count=1 -cover for credit-check, BFF, pocv (all 100%), gofmt, go vet, golangci-lint (0 issues), board validator (clean); origin/main 89905152 merges cleanly (merge-tree, no conflicts). Fresh compose e2e smoke (project tmfsmokepd, BFF + customer/party-management + credit-check + cart + pricing + catalog + pocv, torn down with -v): newly provisioned customer got customer_since from evt.customer.created and checkout returned 202; customer seeded with 2 defaults declined 422 PRIOR_DEFAULTS; credit-check stopped gave clean 504 'did not respond in time'; credit DB made unavailable gave clean 502 internal error with credit-check logging the store error, and checkout recovered to 202 after restore. No panics in logs. Diff skimmed: usecase fails closed on store error and ignores caller facts."
   }
 }
