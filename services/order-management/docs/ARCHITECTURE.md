@@ -130,9 +130,11 @@ An order whose cart has an install fee carries it as its own price next to the r
 bill). Nothing new is stored: the order keeps the cart payload as received (JSONB), whose `cartTotalPrice` and
 per-item `itemPrice` lists (`docs/interfaces/shopping-cart.json`) already carry the fee. The read derives the TMF622
 view from it:
-* `productOrderItem[].itemPrice` is the cart item's list as is (recurring entry first, then `oneTime` only on an item
-  with a fee), present on every item of a cart that carries it (the cart always does; an order stored before
-  `itemPrice` was always present has none on an item without a fee); the item's `price` stays the recurring price.
+* `productOrderItem[].itemPrice` is the cart item's list as is, present on every item: the recurring entry first, then
+  a `oneTime` entry only on an item with a fee (the cart always sends it, so an item without a fee has the recurring
+  entry alone); the item's `price` stays the recurring price. The read passes the items through unchanged and does
+  not add anything: an order stored before the cart always sent `itemPrice` may lack it on an item without a fee, so a
+  client must tolerate a missing `itemPrice` on older orders (orders created with the current cart always have it).
 * `orderTotalPrice` is the cart's `cartTotalPrice` as is (recurring entry first, then `oneTime`
   `{priceType, amount (gross), netAmount, taxAmount, taxRate, currency}`), always present when the stored cart
   has a `cartTotalPrice` (the recurring entry alone for an order without a fee, so a client reads one shape); omitted
