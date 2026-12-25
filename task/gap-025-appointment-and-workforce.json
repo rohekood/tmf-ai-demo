@@ -71,6 +71,12 @@
       "recorded_by": "task-worker",
       "decision": "Logs and events carry only opaque ids; the request log omits the query string and bodies.",
       "rationale": "No customer address or name may be logged; ids (customer, order, place) are stored but never names or street text."
+    },
+    {
+      "timestamp": "2026-12-25T07:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Malformed UUID in a path id (GET /appointment/{id}, GET and PATCH /workOrder/{id}) answers 404 notFound; a malformed appointment.id query filter on GET /workOrder answers 400 badRequest. Both before any service/DB call, so no ERROR log.",
+      "rationale": "The agreement service answers 404 for a non-UUID path id (the resource cannot exist), so path ids follow it. A filter is not a resource lookup, so 404 on a collection would mislead; 400 names the bad parameter. Rejected 400 for path ids (diverges from agreement) and silently returning an empty list for the filter (hides client bugs)."
     }
   ],
   "git": {
@@ -92,5 +98,5 @@
     ],
     "notes": "Ran: go test -race 100% coverage, fmt/vet/lint, standalone modules, helm, dockerfile check; compose smoke (search, book, duplicate 409, 12 concurrent bookings = 2 created/10 conflict, 10 concurrent completions = one message on q.workforce.completed, invalid transition 409, invalid slots 400). Non-blocking findings in gap-025-appointment-and-workforce-followups. pr-decision override: the reviewer filed the non-UUID id 500 as a non-blocking follow-up, but it is a defect in code this PR adds, so it is blocking here; the item is removed from the follow-ups file. Everything else was re-run and holds (go test -race 100% in services/appointment, gofmt/vet/golangci-lint, pkg/rabbitmq tests, check-modules-standalone, no conflict with origin/main)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

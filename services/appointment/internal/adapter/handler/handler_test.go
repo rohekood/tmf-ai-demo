@@ -90,14 +90,14 @@ func (f *fakeService) ChangeWorkOrderState(_ context.Context, id, state string) 
 
 func sampleAppt() *domain.Appointment {
 	return &domain.Appointment{
-		ID: "a-1", TechnicianID: "TECH-001", Start: tue10, End: tue10.Add(2 * time.Hour), Status: domain.AppointmentConfirmed,
-		CustomerID: "cust-1", OrderID: "ord-1", PlaceID: "place-1", WorkOrderID: "w-1", CreatedAt: tue10, UpdatedAt: tue10,
+		ID: "11111111-1111-4111-8111-111111111111", TechnicianID: "TECH-001", Start: tue10, End: tue10.Add(2 * time.Hour), Status: domain.AppointmentConfirmed,
+		CustomerID: "cust-1", OrderID: "ord-1", PlaceID: "place-1", WorkOrderID: "22222222-2222-4222-8222-222222222222", CreatedAt: tue10, UpdatedAt: tue10,
 	}
 }
 
 func sampleWO() *domain.WorkOrder {
 	return &domain.WorkOrder{
-		ID: "w-1", AppointmentID: "a-1", TechnicianID: "TECH-001", WorkType: domain.WorkTypeInstallation,
+		ID: "22222222-2222-4222-8222-222222222222", AppointmentID: "11111111-1111-4111-8111-111111111111", TechnicianID: "TECH-001", WorkType: domain.WorkTypeInstallation,
 		State: domain.WorkAcknowledged, ScheduledStart: tue10, ScheduledEnd: tue10.Add(2 * time.Hour), OrderID: "ord-1",
 		CreatedAt: tue10, UpdatedAt: tue10,
 	}
@@ -192,12 +192,12 @@ func TestBook_Returns201WithTheAppointmentAndItsWorkOrder(t *testing.T) {
 	assert.Equal(t, ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), TechnicianID: "TECH-001",
 		CustomerID: "cust-1", OrderID: "ord-1", PlaceID: "place-1"}, svc.gotBooking)
 	assert.Equal(t, "alice", svc.gotUser)
-	assert.Equal(t, apptPath+"/a-1", rec.Header().Get("Location"))
-	assert.JSONEq(t, `{"id":"a-1","href":"`+apptPath+`/a-1","status":"confirmed","creationDate":"2026-12-29T10:00:00Z",
+	assert.Equal(t, apptPath+"/11111111-1111-4111-8111-111111111111", rec.Header().Get("Location"))
+	assert.JSONEq(t, `{"id":"11111111-1111-4111-8111-111111111111","href":"`+apptPath+`/11111111-1111-4111-8111-111111111111","status":"confirmed","creationDate":"2026-12-29T10:00:00Z",
 		"lastUpdate":"2026-12-29T10:00:00Z","validFor":{"startDateTime":"2026-12-29T10:00:00Z","endDateTime":"2026-12-29T12:00:00Z"},
 		"relatedParty":[{"id":"TECH-001","role":"technician"},{"id":"cust-1","role":"customer"}],
 		"relatedEntity":[{"id":"ord-1","role":"productOrder"},
-		  {"id":"w-1","href":"`+woPath+`/w-1","role":"workOrder","@referredType":"WorkOrder"}],
+		  {"id":"22222222-2222-4222-8222-222222222222","href":"`+woPath+`/22222222-2222-4222-8222-222222222222","role":"workOrder","@referredType":"WorkOrder"}],
 		"relatedPlace":{"id":"place-1"},"@type":"Appointment"}`, rec.Body.String())
 }
 
@@ -227,20 +227,20 @@ func TestBook_Failures(t *testing.T) {
 
 func TestErrors_MapToTheTMFErrorEnvelope(t *testing.T) {
 	boom := errors.New("connection to db at 10.0.0.1 refused")
-	rec := serve(t, &fakeService{err: boom}, http.MethodGet, apptPath+"/a-1", "")
+	rec := serve(t, &fakeService{err: boom}, http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111", "")
 	assertError(t, rec, 500, "internalError")
 	assert.NotContains(t, rec.Body.String(), "10.0.0.1", "the cause is logged, never sent")
-	assertError(t, serve(t, &fakeService{err: domain.ErrNotFound}, http.MethodGet, apptPath+"/a-1", ""), 404, "notFound")
-	assertError(t, serve(t, &fakeService{err: domain.ErrInvalidTransition}, http.MethodGet, woPath+"/w-1", ""), 409, "conflict")
+	assertError(t, serve(t, &fakeService{err: domain.ErrNotFound}, http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111", ""), 404, "notFound")
+	assertError(t, serve(t, &fakeService{err: domain.ErrInvalidTransition}, http.MethodGet, woPath+"/22222222-2222-4222-8222-222222222222", ""), 409, "conflict")
 }
 
 func TestGetAndListAppointments(t *testing.T) {
 	svc := &fakeService{appt: sampleAppt(), appts: []*domain.Appointment{sampleAppt()}, total: 5}
 
-	rec := serve(t, svc, http.MethodGet, apptPath+"/a-1", "")
+	rec := serve(t, svc, http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111", "")
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "a-1", svc.gotID)
-	assert.Equal(t, "a-1", decode(t, rec)["id"])
+	assert.Equal(t, "11111111-1111-4111-8111-111111111111", svc.gotID)
+	assert.Equal(t, "11111111-1111-4111-8111-111111111111", decode(t, rec)["id"])
 
 	rec = serve(t, svc, http.MethodGet, apptPath+"?relatedEntity.id=ord-1&status=confirmed&offset=2&limit=3", "")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -266,18 +266,18 @@ func TestGetAndListWorkOrders(t *testing.T) {
 	completed.State, completed.CompletedAt = domain.WorkCompleted, &done
 	svc := &fakeService{wo: completed, wos: []*domain.WorkOrder{sampleWO()}, total: 1}
 
-	rec := serve(t, svc, http.MethodGet, woPath+"/w-1", "")
+	rec := serve(t, svc, http.MethodGet, woPath+"/22222222-2222-4222-8222-222222222222", "")
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"id":"w-1","href":"`+woPath+`/w-1","state":"completed","category":"installation",
+	assert.JSONEq(t, `{"id":"22222222-2222-4222-8222-222222222222","href":"`+woPath+`/22222222-2222-4222-8222-222222222222","state":"completed","category":"installation",
 		"requestedStartDate":"2026-12-29T10:00:00Z","requestedCompletionDate":"2026-12-29T12:00:00Z",
 		"completionDate":"2026-12-29T12:00:00Z",
-		"appointment":{"id":"a-1","href":"`+apptPath+`/a-1","@referredType":"Appointment"},
+		"appointment":{"id":"11111111-1111-4111-8111-111111111111","href":"`+apptPath+`/11111111-1111-4111-8111-111111111111","@referredType":"Appointment"},
 		"relatedParty":[{"id":"TECH-001","role":"technician"}],
 		"relatedEntity":[{"id":"ord-1","role":"productOrder"}],"@type":"WorkOrder"}`, rec.Body.String())
 
-	rec = serve(t, svc, http.MethodGet, woPath+"?state=acknowledged&appointment.id=a-1&relatedEntity.id=ord-1", "")
+	rec = serve(t, svc, http.MethodGet, woPath+"?state=acknowledged&appointment.id=11111111-1111-4111-8111-111111111111&relatedEntity.id=ord-1", "")
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, ports.WorkOrderFilter{State: "acknowledged", AppointmentID: "a-1", OrderID: "ord-1", Limit: 100}, svc.gotWos)
+	assert.Equal(t, ports.WorkOrderFilter{State: "acknowledged", AppointmentID: "11111111-1111-4111-8111-111111111111", OrderID: "ord-1", Limit: 100}, svc.gotWos)
 	assert.Equal(t, "1", rec.Header().Get("X-Total-Count"))
 	var list []map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
@@ -286,7 +286,7 @@ func TestGetAndListWorkOrders(t *testing.T) {
 
 	noOrder := sampleWO()
 	noOrder.OrderID = ""
-	rec = serve(t, &fakeService{wo: noOrder}, http.MethodGet, woPath+"/w-1", "")
+	rec = serve(t, &fakeService{wo: noOrder}, http.MethodGet, woPath+"/22222222-2222-4222-8222-222222222222", "")
 	assert.NotContains(t, decode(t, rec), "relatedEntity")
 
 	assertError(t, serve(t, svc, http.MethodGet, woPath+"?limit=0", ""), 400, "badRequest")
@@ -300,17 +300,17 @@ func TestPatchWorkOrder(t *testing.T) {
 	svc := &fakeService{wo: completed}
 
 	for _, ct := range []string{"application/merge-patch+json", "application/json; charset=utf-8"} {
-		rec := serve(t, svc, http.MethodPatch, woPath+"/w-1", `{"state":"completed"}`, "Content-Type", ct)
+		rec := serve(t, svc, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222", `{"state":"completed"}`, "Content-Type", ct)
 		require.Equal(t, http.StatusOK, rec.Code, ct)
-		assert.Equal(t, "w-1", svc.gotID)
+		assert.Equal(t, "22222222-2222-4222-8222-222222222222", svc.gotID)
 		assert.Equal(t, "completed", svc.gotState)
 		assert.Equal(t, "completed", decode(t, rec)["state"])
 	}
 
-	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/w-1", `{"state":"completed"}`, "Content-Type", "text/plain"), 415, "unsupportedMediaType")
-	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/w-1", `{"state":"completed"}`), 415, "unsupportedMediaType")
-	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/w-1", `{`, "Content-Type", "application/json"), 400, "badRequest")
-	assertError(t, serve(t, &fakeService{err: domain.ErrInvalidTransition}, http.MethodPatch, woPath+"/w-1",
+	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222", `{"state":"completed"}`, "Content-Type", "text/plain"), 415, "unsupportedMediaType")
+	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222", `{"state":"completed"}`), 415, "unsupportedMediaType")
+	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222", `{`, "Content-Type", "application/json"), 400, "badRequest")
+	assertError(t, serve(t, &fakeService{err: domain.ErrInvalidTransition}, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222",
 		`{"state":"inProgress"}`, "Content-Type", "application/json"), 409, "conflict")
 }
 
@@ -353,14 +353,14 @@ func TestMiddleware_LogsEachRequestExceptTheProbesAndNoQueryString(t *testing.T)
 	}
 	assert.Empty(t, logs.String(), "probes are not logged")
 
-	req := httptest.NewRequest(http.MethodGet, apptPath+"/a-1?relatedEntity.id=ord-1", nil)
+	req := httptest.NewRequest(http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111?relatedEntity.id=ord-1", nil)
 	req.Header.Set("X-Correlation-ID", "c-9")
 	req.Header.Set("X-User-ID", "bob")
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	var line map[string]any
 	require.NoError(t, json.Unmarshal(logs.Bytes(), &line))
 	assert.Equal(t, "GET", line["method"])
-	assert.Equal(t, apptPath+"/a-1", line["path"])
+	assert.Equal(t, apptPath+"/11111111-1111-4111-8111-111111111111", line["path"])
 	assert.EqualValues(t, 200, line["status"])
 	assert.Equal(t, "c-9", line["correlation_id"])
 	assert.Equal(t, "bob", line["user"])
@@ -387,6 +387,18 @@ func TestWriteFailureIsLoggedAndDoesNotPanic(t *testing.T) {
 	mux := http.NewServeMux()
 	handler.New(&fakeService{appt: sampleAppt()}).Register(mux)
 	assert.NotPanics(t, func() {
-		mux.ServeHTTP(&brokenWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, apptPath+"/a-1", nil))
+		mux.ServeHTTP(&brokenWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111", nil))
 	})
+}
+
+func TestMalformedIDs_AreRefusedBeforeTheService(t *testing.T) {
+	svc := &fakeService{appt: sampleAppt(), wo: sampleWO()}
+	patch := []string{"Content-Type", "application/json"}
+	assertError(t, serve(t, svc, http.MethodGet, apptPath+"/abc", ""), 404, "notFound")
+	assertError(t, serve(t, svc, http.MethodGet, woPath+"/abc", ""), 404, "notFound")
+	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/abc", `{"state":"completed"}`, patch...), 404, "notFound")
+	assertError(t, serve(t, svc, http.MethodGet, woPath+"?appointment.id=abc", ""), 400, "badRequest")
+	assert.Empty(t, svc.gotID, "the service was never called")
+	assert.Empty(t, svc.gotState)
+	assert.Equal(t, ports.WorkOrderFilter{}, svc.gotWos)
 }

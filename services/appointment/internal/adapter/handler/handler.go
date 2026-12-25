@@ -97,7 +97,11 @@ func (h *Handler) book(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getAppointment(w http.ResponseWriter, r *http.Request) {
-	a, err := h.svc.GetAppointment(r.Context(), r.PathValue("id"))
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, err := h.svc.GetAppointment(r.Context(), id)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -127,7 +131,11 @@ func (h *Handler) listAppointments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getWorkOrder(w http.ResponseWriter, r *http.Request) {
-	wo, err := h.svc.GetWorkOrder(r.Context(), r.PathValue("id"))
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	wo, err := h.svc.GetWorkOrder(r.Context(), id)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -141,6 +149,12 @@ func (h *Handler) listWorkOrders(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeBadPaging(w)
 		return
+	}
+	if apptID := q.Get("appointment.id"); apptID != "" {
+		if _, err := uuid.Parse(apptID); err != nil {
+			writeError(w, http.StatusBadRequest, "badRequest", "appointment.id must be a UUID")
+			return
+		}
 	}
 	items, total, err := h.svc.ListWorkOrders(r.Context(), ports.WorkOrderFilter{
 		OrderID: q.Get("relatedEntity.id"), State: q.Get("state"), AppointmentID: q.Get("appointment.id"),
@@ -165,18 +179,34 @@ func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 			"Content-Type must be application/merge-patch+json or application/json")
 		return
 	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
 	var in struct {
 		State string `json:"state"`
 	}
 	if !decodeBody(w, r, &in) {
 		return
 	}
-	wo, err := h.svc.ChangeWorkOrderState(r.Context(), r.PathValue("id"), in.State)
+	wo, err := h.svc.ChangeWorkOrderState(r.Context(), id, in.State)
 	if err != nil {
 		writeFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, fromWorkOrder(wo))
+}
+
+// pathID returns the {id} path value when it is a UUID. Appointments and work orders are keyed by
+// UUID, so any other id names nothing: it answers 404 without reaching the database (which would
+// fail the uuid column cast and log an error), as the agreement service does.
+func pathID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+		return "", false
+	}
+	return id, true
 }
 
 func writeBadPaging(w http.ResponseWriter) {
