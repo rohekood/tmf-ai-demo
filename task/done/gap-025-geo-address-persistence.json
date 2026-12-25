@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: persistent register, gazetteer, partial validation and stored qualification checks",
   "description": "Remaining big slice of services/geo-address after gap-025-geo-address-followups: (1) a Postgres-backed address register and gazetteer (street-level coverage and zone/technology per address instead of the fixed ZONE_A/GPON) with migrations per docs/architecture/POSTGRES_STANDARDS.md; with a stored register the address id can become a one-way random id (today it is a sealed, reversible token, see the service docs); (2) TMF673 `partial` validation results and `provideAlternative`; (3) stored CheckServiceQualification with GET, filtering by serviceSpecification (feasibility per specification rather than per address), which also brings back the `href` of the check and of the validation (dropped while they dangle).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -70,7 +70,6 @@
       "rationale": "Review: the default logger prints a failed statement with its parameters (street, city). Same choice as the other GORM services (GormConfig with logger.Discard). Rejected ParameterizedQueries: true: it keeps unstructured error lines for expected errors and still logs SQL text; the HTTP adapter logs unexpected errors as JSON without values. The migration runner (golang-migrate) has no logger set and logs nothing. Pinned by TestOpenDB_NeverLogsTheAddressOfAFailedWrite (fails with logger.Default)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-persistence",
     "pr_number": 751,
@@ -78,21 +77,10 @@
     "pushed_at": "2026-12-25T14:12:38Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T14:18:45Z",
+    "reviewed_at": "2026-12-25T14:25:25Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/751",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The address leaks into the service log when a database write fails: gormpool.Open uses GORM's default logger, which logs a failed statement with its parameters inlined (reproduced: a Register that the schema refuses logs the street and city). The service's invariant (handlers never log the address, pinned by logging_test.go) is broken one layer down. Fix: open the pool with a logger that does not log SQL values (Silent, or ParameterizedQueries: true with the slow-query log off) and add a test that a failing Register writes no address field to stdout/log output.",
-        "file": "services/geo-address/cmd/server/main.go",
-        "line": 130
-      },
-      {
-        "summary": "The PR edits another task's file, task/gap-025-geo-address-chart.json (description, checklist step, depends_on and a decisions entry). The rule is never to edit another task's checklist: revert that file to origin/main and record the database/gitops items in a follow-up task instead (a new open task depending on gap-025-geo-address-chart, or an entry on this task's -followups file if the rule allows only follow-ups of the own task).",
-        "file": "task/gap-025-geo-address-chart.json",
-        "line": 1
-      }
-    ],
-    "notes": "Verified OK: 100% coverage with -race on geo-address; go-format/vet/lint/build, shellcheck, helm-lint, check-modules-standalone pass (ui checks not applicable, no UI change). Concurrency tests are deterministic (blocked insert proven via pg_stat_activity, commit and rollback variants) and fail under mutation (DoNothing removed: 7 tests fail; read-back id dropped: 3 fail). Fingerprint is case-sensitive and documented (domain.Key, ARCHITECTURE.md): 'Main St' and 'main st' get two ids, as seen in the smoke run; validation only trims, so it is consistent. Migrations/audit trigger/down files follow POSTGRES_STANDARDS. db-init.sql and compose additive. Smoke in isolated project: validate twice gives one id, GET by id works, survives restart, /readyz reports database connected, non-UUID id 404. Branch is one commit behind origin/main (task-file changes only); merge or rebase before the next review. Non-blocking finding tracked in gap-025-geo-address-persistence-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Both round-1 blockers fixed. (1) openDB opens the pool with logger.Discard; TestOpenDB_NeverLogsTheAddressOfAFailedWrite redirects fd 1 (restored in a defer, serial tests, passes with -race); mutation logger.Default makes it fail with the street and city in stdout (reverted). No other log path can print an address: slog goes to stdout as JSON from handlers that log only errors without parameters, migrations log nothing of their own, readyz only pings, pgx errors carry no parameters and the only unique key is the fingerprint hash. (2) task/gap-025-geo-address-chart.json is identical to origin/main; new task gap-025-geo-address-chart-database is well-formed. 100% coverage on all geo-address packages with -race; gofmt, vet, golangci-lint, check-modules-standalone pass; origin/main is merged into the branch. Non-blocking, tracked in gap-025-geo-address-persistence-followups: the linux-only stdout test makes the package's tests not compile on other OSes, and the write-guard test question."
   }
 }
