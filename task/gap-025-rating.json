@@ -93,5 +93,11 @@
       "rationale": "8097 is taken by services/assurance and 8099 by the configurator on their open PR branches. scripts/rabbitmq/definitions.json was edited additively next to the customer-engagement entries."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating",
+    "pr_number": 768,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/768",
+    "pushed_at": "2026-12-25T17:23:44Z"
+  }
 }
