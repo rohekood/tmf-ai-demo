@@ -15,6 +15,10 @@
     {
       "step": "A work order can be completed from acknowledged and before its scheduled slot starts; decide whether completion needs inProgress first or a not-before-start rule, and record the decision",
       "done": false
+    },
+    {
+      "step": "pathID in services/appointment uses uuid.Parse, which also accepts 32-hex, braced and urn:uuid forms (the BFF's me_order_handlers.go forwards only the canonical form). Harmless today (Postgres casts them identically) but decide whether to require the canonical form, and record how service-catalog/geo-address (no UUID id validation at all) and agreement (404 in the use case, not the handler) should align on malformed-id handling",
+      "done": false
     }
   ],
   "questions": [],
