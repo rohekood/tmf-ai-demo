@@ -13,13 +13,19 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T10:39:10Z",
       "recorded_by": "task-worker",
       "decision": "Scope stays docs and tests only; no code change. Verified on main: CartItem.MarshalJSON (services/shopping-cart/internal/core/domain/cart.go) always emits itemPrice with the recurring entry first and oneTime only when HasOneTime (cart_test.go, cart_item_contract_test.go); order-management rest_handler.go passes cart items through as json.RawMessage. UI types (ordering/types.ts, api.ts) already treat itemPrice as optional via oneTimeOf and document it as always sent; left unchanged since tolerating legacy stored orders is correct and no type is wrong. BFF has no itemPrice/productOrderItem handling (pass-through).",
       "rationale": "Both preconditions held, so per the task only docs and tests change. Rejected tightening the UI type to required: orders stored before the cart change have no itemPrice on fee-less items, and the UI contract docs explicitly allow absence."
+    },
+    {
+      "timestamp": "2026-12-25T10:43:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: qualified the itemPrice claim in docs/interfaces/order-management.json and order-management ARCHITECTURE.md (older orders may lack itemPrice on a fee-less item; read passes through and does not add it), and added a legacy item without itemPrice to the handler test asserting it stays absent. Deleted the redundant gap-008-onetime-fee-order-followups-followups task.",
+      "rationale": "Reviewer's blocking comment and the non-blocking test gap belong to this PR's own change; rejected keeping a separate follow-up task for a gap closed here."
     }
   ],
   "git": {

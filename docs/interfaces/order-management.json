@@ -5,7 +5,7 @@
       "sagaId": "uuid",
       "cartId": "uuid (optional: POCV sends the cart as the shopping cart serialises it, whose own id is \"id\"; Order Management takes cartId, else id)",
       "customerId": "string (optional, from the cart)",
-      "items": "[cart items; every item carries itemPrice (recurring entry first, a oneTime entry only with a fee), see docs/interfaces/shopping-cart.json; stored as received and read back unchanged as productOrderItem[] of GET .../productOrder, so every order item has itemPrice, recurring first]",
+      "items": "[cart items; every item carries itemPrice (recurring entry first, a oneTime entry only with a fee), see docs/interfaces/shopping-cart.json; stored as received and read back unchanged as productOrderItem[] of GET .../productOrder, so an order created with the current cart has itemPrice on every item, recurring first; an order stored before the cart always sent itemPrice may lack it on an item without a fee, and the read passes items through and does not add it]",
       "cartTotalPrice": "[optional, the cart's price list: recurring first, then a oneTime entry when the cart has a fee; stored with the order and read back as orderTotalPrice of GET .../productOrder, always present when the stored cart has it: the recurring entry alone when there is no fee]"
     }
   },

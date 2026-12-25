@@ -417,7 +417,8 @@ func TestRest_EveryOrderItemCarriesItemPriceRecurringFirstAndOneTimeOnlyWithAFee
 		{"offeringId":"a","quantity":1,"itemPrice":[{"priceType":"recurring","unitPrice":10,"currency":"EUR"}]},
 		{"offeringId":"b","quantity":1,"itemPrice":[{"priceType":"recurring","unitPrice":20,"currency":"EUR"},
 			{"priceType":"oneTime","unitPrice":5,"currency":"EUR"}]},
-		{"offeringId":"c","quantity":3,"itemPrice":[{"priceType":"recurring","unitPrice":30,"currency":"EUR"}]}]}`
+		{"offeringId":"c","quantity":3,"itemPrice":[{"priceType":"recurring","unitPrice":30,"currency":"EUR"}]},
+		{"offeringId":"legacy","quantity":1}]}`
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(cart)}}
 
 	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
@@ -428,9 +429,9 @@ func TestRest_EveryOrderItemCarriesItemPriceRecurringFirstAndOneTimeOnlyWithAFee
 		} `json:"productOrderItem"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
-	require.Len(t, got.Items, 3)
+	require.Len(t, got.Items, 4)
 	wantTypes := [][]string{{"recurring"}, {"recurring", "oneTime"}, {"recurring"}}
-	for i, item := range got.Items {
+	for i, item := range got.Items[:3] {
 		require.NotEmpty(t, item.ItemPrice, "item %d has itemPrice", i)
 		var types []string
 		for _, p := range item.ItemPrice {
@@ -438,6 +439,19 @@ func TestRest_EveryOrderItemCarriesItemPriceRecurringFirstAndOneTimeOnlyWithAFee
 		}
 		assert.Equal(t, wantTypes[i], types, "item %d: recurring first, oneTime only with a fee", i)
 	}
+	// an item stored before the cart always sent itemPrice stays without it: the read passes items through
+	assert.Nil(t, got.Items[3].ItemPrice, "a legacy item without itemPrice stays without it")
+	assert.NotContains(t, rawItem(t, body, 3), "itemPrice")
+}
+
+func rawItem(t *testing.T, body string, i int) string {
+	t.Helper()
+	var raw struct {
+		Items []json.RawMessage `json:"productOrderItem"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &raw))
+	require.Greater(t, len(raw.Items), i)
+	return string(raw.Items[i])
 }
 
 func TestRest_AnOrderStoredWithoutACartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
