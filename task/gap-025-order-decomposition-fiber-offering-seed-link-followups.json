@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-fiber-offering-seed-link review",
+  "description": "Follow-ups from the review of gap-025-order-decomposition-fiber-offering-seed-link, PR #711.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "scripts/seed, services/order-decomposition",
+  "depends_on": [
+    "gap-025-order-decomposition-fiber-offering-seed-link"
+  ],
+  "checklist": [
+    {
+      "step": "Upgrade note (README.md seed paragraph, order-decomposition ARCHITECTURE.md config section) uses `docker compose run --rm --no-deps catalog-seed` (or states the deps are only started if missing), after verifying on a running stack that plain `compose run` recreates rabbitmq/postgres/catalog containers",
+      "done": false
+    }
+  ]
+}
