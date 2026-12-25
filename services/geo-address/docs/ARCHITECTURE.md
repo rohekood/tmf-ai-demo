@@ -6,11 +6,13 @@ address** (TMF673 Geographic Address Management) and **can the service be delive
 (technical feasibility, TMF645 Service Qualification). It replaces `mock-gis` as the GIS provider
 of the qualification flow (`docs/design/02_qualification_flow.md`, `docs/ANALYSIS.md` s.2.1 and
 s.2.4; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slices**:
-rule-based feasibility, a persistent address register, and a street-level gazetteer.
+rule-based feasibility, a persistent address register, a street-level gazetteer, and stored
+validations and checks.
 
-* It owns **two tables**: the address register (section 1), every valid address it has seen, once,
-  under a random id, and the gazetteer (`gazetteer_ranges`, section 1), the zone and technology
-  along each street. Validation is a set of rules and the footprint is configuration; the register
+* It owns **five tables**: the address register (section 1), every valid address it has seen, once,
+  under a random id, the gazetteer (`gazetteer_ranges`, section 1), the zone and technology
+  along each street, and the stored validations and checks (`address_validations`,
+  `service_qualification_checks` and `_items`, section 1b). Validation is a set of rules and the footprint is configuration; the register
   is what makes an address id durable and shared by all replicas, and the gazetteer is what a
   feasibility answer reads. Postgres: database `tmf_geo_address_db`, migrations run at start.
 * It speaks **REST** to TMF clients (section 2) and **RabbitMQ request-reply** to qualification
@@ -100,12 +102,56 @@ rule-based feasibility, a persistent address register, and a street-level gazett
   address by value), so the exposure is external clients only. Rotating the secret invalidates the
   legacy tokens issued under the old one, not the register ids.
 
+## 1b. Stored validations and checks (`internal/adapter/repository/records.go`)
+Every `GeographicAddressValidation` and `CheckServiceQualification` the REST API answers is stored
+(migration 000004), so each has an `href` and a `GET`. The geography query over RabbitMQ is **not**
+stored: it keeps answering from the footprint and gazetteer alone, and its reply shape is unchanged.
+* **Schema**: `address_validations` (state, result, date, the submitted address as normalized, the
+  `failures` as jsonb, `address_id`: the register id of a valid address, deliberately **not a
+  foreign key** so register retention never has to touch validations); `service_qualification_checks`
+  (state, effective date) and `service_qualification_items` (one row per place, in request order
+  by `position`: item id, specification id, role, address, result, zone, technology, reason code
+  and label; `ON DELETE CASCADE` from the check). Address columns are `text`, not `varchar(200)`:
+  an address that failed validation for being too long is stored too. Indexes serve the listing
+  (`effective_date DESC, id`) and the filter (`specification_id, result, check_id`). All three
+  tables have the audit trigger; writes run in a transaction that sets `app.current_user` as for
+  the register.
+* **Ids**: random version-4 UUIDs (`domain.NewResourceID`), issued by the store, as for addresses:
+  unrelated to the content, unguessable. A malformed id (`domain.IsResourceID`: the canonical
+  form only) is 404 without a database query; an id of another resource kind (a validation id on
+  the check path) is 404.
+* **Per-specification feasibility**: `usecase.AssessService(spec, address)` first applies the
+  address feasibility (validity, footprint, gazetteer zone and technology), then the
+  **specification table** (`GEO_SPEC_TECHNOLOGIES`, `domain.SpecTechnologies`): a specification
+  listed there needs the technology offered at the address to be one of its technologies
+  (case-insensitive); otherwise the item is `unqualified` with reason code
+  `TECHNOLOGY_UNAVAILABLE` ("the technology offered at the address cannot deliver the service
+  specification") and no characteristics. A specification the table does not list, and an item
+  without a specification, has **no technology requirement** (the answer from before the table).
+  The table is configuration, not data: which technology delivers which catalog service is a
+  product decision that changes rarely and must be reviewed with the catalog; it is empty by
+  default, so nothing changes until an operator sets it. Rejected: a database table (needs a
+  loader and admin API for a handful of rows) and asking the catalog service at check time (a
+  runtime dependency for a feasibility answer). The invalid and out-of-footprint reasons win over
+  `TECHNOLOGY_UNAVAILABLE`.
+* **Retention (decision)**: stored checks and validations hold addresses (personal data) and are
+  kept **until `gap-025-geo-address-register-retention` decides the policy**, which must cover
+  these three tables and their `audit.logged_actions` copies together with the register (the
+  schema is ready for it: no foreign key from validations to the register, checks cascade to their
+  items). Until then they only grow, like the register. Nothing is logged about them: GORM's
+  logger is discarded, repository errors name the operation and not the parameters, and the tests
+  `TestOpenDB_NeverLogsTheAddressOfAFailedCheckOrValidation` and `TestHandlersNeverLogTheAddress`
+  (extended to the new paths) pin it.
+
 ## 2. REST API (`internal/adapter/handler`)
 | Method and path | Result |
 |-----------------|--------|
-| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying the register `id` and its `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation resource has **no `href`**: it is not stored, so no GET could serve it (a dangling href is worse than none). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body is a 400; a register failure is a 500 (`internal error`, nothing about the address in the body or the log). `partial` and `provideAlternative` are not supported yet (`gap-025-geo-address-partial-validation`). |
+| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying the register `id` and its `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation is stored (section 1b) and carries its `id` (random UUID) and `href` (`.../geographicAddressValidation/{id}`). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body is a 400; a register or store failure is a 500 (`internal error`, nothing about the address in the body or the log). `partial` and `provideAlternative` are not supported yet (`gap-025-geo-address-partial-validation`). |
+| `GET /tmf-api/geographicAddressManagement/v4/geographicAddressValidation/{id}` | 200 the stored `GeographicAddressValidation` exactly as answered (`submittedGeographicAddress` normalized, `validGeographicAddress` with the register id and href when it succeeded); 404 for an unknown or malformed id. |
 | `GET /tmf-api/geographicAddressManagement/v4/geographicAddress/{id}` | 200 `GeographicAddress` for a register id (what a successful validation returned, in any replica and after any restart), 404 otherwise; a legacy sealed id also gives 200, under its register id (section 1). |
-| `POST /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 201 `CheckServiceQualification`, state `done`, answered synchronously. Body `{"serviceQualificationItem": [{"id", "service": {"serviceSpecification": {"id"}, "place": [{"role", "streetName", ...}]}}]}` (1 to 20 items, the first `place` of an item is its address). Each item gets `qualificationResult` `qualified` (with `serviceCharacteristic` `zoneId` and `technology`) or `unqualified` (with `eligibilityUnavailabilityReason` `[{code, label}]`, codes `INVALID_ADDRESS` or `OUT_OF_FOOTPRINT`). The specification is echoed, not evaluated: feasibility depends on the address only. Not stored, so it has **no `href`** and there is no `GET` on a check; both come with stored checks (`gap-025-geo-address-stored-checks`). |
+| `POST /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 201 `CheckServiceQualification`, state `done`, answered synchronously. Body `{"serviceQualificationItem": [{"id", "service": {"serviceSpecification": {"id"}, "place": [{"role", "streetName", ...}]}}]}` (1 to 20 items, the first `place` of an item is its address). Each item gets `qualificationResult` `qualified` (with `serviceCharacteristic` `zoneId` and `technology`) or `unqualified` (with `eligibilityUnavailabilityReason` `[{code, label}]`, codes `INVALID_ADDRESS` or `OUT_OF_FOOTPRINT`). The reason code `TECHNOLOGY_UNAVAILABLE` is new (section 1b): feasibility now depends on the specification too. Items longer than 200 characters in `id`, `role` or `serviceSpecification.id` are a 400. The check is stored (section 1b) and carries its `id` (random UUID) and `href`. |
+| `GET /tmf-api/serviceQualificationManagement/v4/checkServiceQualification/{id}` | 200 the stored check exactly as answered; 404 for an unknown or malformed id. |
+| `GET /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 200 an array of stored checks, newest first (ties by id). Query: `limit` (1 to 100, default 20), `offset` (0 to 10000, default 0), `serviceSpecification.id` (1 to 200 characters) and `qualificationResult` (`qualified` or `unqualified`): the checks with an item that has that specification and/or result (both on the **same** item). Any other parameter, a repeated one or an invalid value is a 400. Headers `X-Total-Count` (all matches) and `X-Result-Count` (this page), as TMF630 does. |
 
 Errors are the TMF error body `{code, reason, message, status}`. The API is unauthenticated and
 cluster-internal like the other order-to-cash services; authentication follows
@@ -139,9 +185,9 @@ convention or be added to the guard.
 ## 4. Layout and configuration
 Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usecase`,
 `internal/adapter/handler` (HTTP and RPC), `internal/adapter/peerguard` (single GIS provider),
-`internal/adapter/repository` (the register and the gazetteer), `cmd/server` (wiring). Probes come from `pkg/health`
+`internal/adapter/repository` (the register, the gazetteer and the stored records), `cmd/server` (wiring). Probes come from `pkg/health`
 (`/healthz`, `/readyz`, `/health`; readiness is the database, the broker connection and the consumer).
-`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`), run
+`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`, 000004 stored checks and validations), run
 by `golang-migrate` at start; the image copies it next to the binary.
 
 | Variable | Meaning |
@@ -150,15 +196,14 @@ by `golang-migrate` at start; the image copies it next to the binary.
 | `HTTP_PORT` | REST and probe port (default 8080) |
 | `GEO_UNSERVED_CITIES` | Cities outside the footprint (default `Nowhere`) |
 | `GEO_GAZETTEER_STRICT` | `true`: an address the gazetteer has no street for is out of the footprint; default `false`: it gets `ZONE_A`/`GPON` (section 1) |
+| `GEO_SPEC_TECHNOLOGIES` | Which technologies can deliver which service specification, `CFS_HSI=GPON,FTTH;CFS_DSL=VDSL` (specification, `=`, comma-separated technologies; entries separated by `;`); a malformed value stops the start. Default empty: no specification has a requirement (section 1b) |
 | `DB_URL` | Postgres of the register (**required**), e.g. `postgres://user:pass@host:5432/tmf_geo_address_db?sslmode=disable`; the `DB_MAX_OPEN_CONNS` family sizes the pool (`POSTGRES_STANDARDS.md` s.4) |
 | `GEO_ADDRESS_ID_KEY` | Optional. The secret (at least 16 bytes) the sealed ids of the first version were issued under; set, those ids keep resolving (section 1), unset they are 404. It seals nothing new. `docker-compose.yml` keeps a fixed, public, **dev-only** literal so ids from an older dev stack still work; no other deployment should carry it |
 
 ## 5. Not in this slice
 Moved, not implemented here (each is its own task; the gazetteer, split off `gap-025-geo-address-persistence`, is now in):
 * TMF673 `partial` results and `provideAlternative`: `gap-025-geo-address-partial-validation`.
-* A stored `CheckServiceQualification` with `GET`, the `serviceSpecification` filter and the
-  restored `href`s of the check and the validation: `gap-025-geo-address-stored-checks`.
-* Retention and erasure of registered addresses: `gap-025-geo-address-register-retention`.
+* Retention and erasure of registered addresses, stored checks and validations: `gap-025-geo-address-register-retention`.
 * Removing the legacy sealed-id codec: `gap-025-geo-address-legacy-id-retire`.
 * The Helm chart and cluster deployment, with `DB_URL` from a secret and the `dbPool.*` values
   (`gap-025-geo-address-chart`); API authentication (`gap-025-geo-address-api-auth`); the reason in

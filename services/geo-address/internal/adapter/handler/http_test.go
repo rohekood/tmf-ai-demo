@@ -35,15 +35,21 @@ func testCodec() domain.IDCodec {
 // reg is the register behind server(); tests that fail it or start from scratch replace it.
 var reg = newMemRegister()
 
+// recs is the store of the validations and checks behind server(); tests that fail it replace it.
+var recs = newMemRecords()
+
+// specs is the specification table behind server(): CFS_GPON needs GPON or XGS, CFS_DSL VDSL.
+var specs = domain.SpecTechnologies{"CFS_GPON": {"GPON", "XGS"}, "CFS_DSL": {"VDSL"}}
+
 func service() *usecase.Address {
 	codec := testCodec()
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, &codec)
+	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, recs, &codec, usecase.WithSpecTechnologies(specs))
 }
 
 func server() http.Handler {
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	handler.NewHTTP(service(), now, func() string { return "res-1" }).Register(mux)
+	handler.NewHTTP(service(), now).Register(mux)
 	return mux
 }
 
@@ -64,8 +70,9 @@ func TestValidateSuccessThenRetrieve(t *testing.T) {
 	assert.Equal(t, "done", out["validationState"])
 	assert.Equal(t, "2026-01-02T03:04:05Z", out["validationDate"])
 	assert.Equal(t, "GeographicAddressValidation", out["@type"])
-	assert.Equal(t, "res-1", out["id"])
-	assert.NotContains(t, out, "href", "the validation is not stored, so it has no resource to point at")
+	vid := out["id"].(string)
+	assert.True(t, domain.IsResourceID(vid))
+	assert.Equal(t, validationPath+"/"+vid, out["href"])
 	assert.NotContains(t, out, "validationFailures")
 	valid := out["validGeographicAddress"].(map[string]any)
 	assert.Equal(t, "Main St", valid["streetName"])
@@ -78,6 +85,10 @@ func TestValidateSuccessThenRetrieve(t *testing.T) {
 	rec, got := do(t, http.MethodGet, addressPath+id, "")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, valid, got)
+
+	rec, again := do(t, http.MethodGet, out["href"].(string), "")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, out, again, "the href serves the validation that was answered")
 }
 
 func TestValidateFailure(t *testing.T) {
@@ -86,6 +97,19 @@ func TestValidateFailure(t *testing.T) {
 	assert.Equal(t, "fail", out["validationResult"])
 	assert.NotContains(t, out, "validGeographicAddress")
 	assert.Len(t, out["validationFailures"], 2)
+
+	rec, got := do(t, http.MethodGet, out["href"].(string), "")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, out, got)
+}
+
+func TestRetrieveValidationUnknownOrMalformedIs404(t *testing.T) {
+	for _, id := range []string{"nope", "11111111-0000-4000-8000-999999999999", strings.ToUpper("11111111-0000-4000-8000-00000000000a"), "res-1"} {
+		rec, out := do(t, http.MethodGet, validationPath+"/"+id, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, id)
+		assert.Equal(t, "geographic address validation not found", out["message"])
+		assert.NotContains(t, rec.Body.String(), id)
+	}
 }
 
 func TestValidateBadRequests(t *testing.T) {
@@ -182,7 +206,9 @@ func TestCheckFeasible(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, rec.Code)
 	assert.Equal(t, "done", out["state"])
 	assert.Equal(t, "CheckServiceQualification", out["@type"])
-	assert.NotContains(t, out, "href", "the check is not stored, so it has no resource to point at")
+	cid := out["id"].(string)
+	assert.True(t, domain.IsResourceID(cid))
+	assert.Equal(t, checkPath+"/"+cid, out["href"])
 	assert.Equal(t, "2026-01-02T03:04:05Z", out["effectiveQualificationDate"])
 	got := out["serviceQualificationItem"].([]any)[0].(map[string]any)
 	assert.Equal(t, "qualified", got["qualificationResult"])
@@ -236,4 +262,148 @@ func TestAnAnswerThatCannotBeWrittenIsLoggedNotFatal(t *testing.T) {
 	w := &brokenWriter{*httptest.NewRecorder()}
 	server().ServeHTTP(w, httptest.NewRequest(http.MethodGet, addressPath+"nope", nil))
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+// A store that fails is a 500 without detail on every path that uses it.
+func TestAStoreFailureIsA500(t *testing.T) {
+	prev := recs
+	recs = newMemRecords()
+	t.Cleanup(func() { recs = prev })
+	_, saved := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+item("Berlin")+`]}`)
+	_, savedV := do(t, http.MethodPost, validationPath, `{"submittedGeographicAddress":{"streetName":"Main St","city":"Berlin"}}`)
+	recs.err = errors.New("connection refused to db.internal")
+
+	for name, tc := range map[string]struct{ method, path, body string }{
+		"save validation":     {http.MethodPost, validationPath, `{"submittedGeographicAddress":{"streetName":"Main St","city":"Berlin"}}`},
+		"save invalid":        {http.MethodPost, validationPath, `{"submittedGeographicAddress":{"city":"Berlin"}}`},
+		"get validation":      {http.MethodGet, savedV["href"].(string), ""},
+		"save check":          {http.MethodPost, checkPath, `{"serviceQualificationItem":[` + item("Berlin") + `]}`},
+		"get check":           {http.MethodGet, saved["href"].(string), ""},
+		"list checks":         {http.MethodGet, checkPath, ""},
+		"list checks, filter": {http.MethodGet, checkPath + "?limit=3", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec, out := do(t, tc.method, tc.path, tc.body)
+			assert.Equal(t, http.StatusInternalServerError, rec.Code)
+			assert.Equal(t, "internal error", out["message"])
+			assert.NotContains(t, rec.Body.String(), "db.internal")
+		})
+	}
+}
+
+func TestRetrieveCheck(t *testing.T) {
+	_, created := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+item("Berlin")+`,`+item("Nowhere")+`]}`)
+	rec, got := do(t, http.MethodGet, created["href"].(string), "")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, created, got, "the href serves the check that was answered, items in order")
+	items := got["serviceQualificationItem"].([]any)
+	assert.Equal(t, "qualified", items[0].(map[string]any)["qualificationResult"])
+	assert.Equal(t, "unqualified", items[1].(map[string]any)["qualificationResult"])
+}
+
+func TestRetrieveCheckUnknownOrMalformedIs404(t *testing.T) {
+	_, v := do(t, http.MethodPost, validationPath, `{"submittedGeographicAddress":{"streetName":"Main St","city":"Berlin"}}`)
+	for _, id := range []string{"nope", "11111111-0000-4000-8000-999999999999", v["id"].(string), strings.Repeat("a", 3000)} {
+		rec, out := do(t, http.MethodGet, checkPath+"/"+id, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, id)
+		assert.Equal(t, "check service qualification not found", out["message"])
+	}
+}
+
+func specItem(id, spec, city string) string {
+	return `{"id":"` + id + `","service":{"serviceSpecification":{"id":"` + spec + `"},"place":[{"streetName":"Main St","city":"` + city + `"}]}}`
+}
+
+// The same address is qualified for one specification and refused for another: the technology of
+// the address (GPON here) must be one the specification lists. A specification the table does not
+// list, or none, has no requirement.
+func TestCheckFeasibilityDependsOnTheServiceSpecification(t *testing.T) {
+	_, out := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+
+		specItem("a", "CFS_GPON", "Berlin")+","+specItem("b", "CFS_DSL", "Berlin")+","+specItem("c", "CFS_OTHER", "Berlin")+
+		`,{"id":"d","service":{"place":[{"streetName":"Main St","city":"Berlin"}]}}]}`)
+	items := out["serviceQualificationItem"].([]any)
+	results := []string{}
+	for _, it := range items {
+		results = append(results, it.(map[string]any)["qualificationResult"].(string))
+	}
+	assert.Equal(t, []string{"qualified", "unqualified", "qualified", "qualified"}, results)
+
+	refused := items[1].(map[string]any)
+	assert.Equal(t, []any{map[string]any{"code": "TECHNOLOGY_UNAVAILABLE",
+		"label": "the technology offered at the address cannot deliver the service specification"}}, refused["eligibilityUnavailabilityReason"])
+	assert.NotContains(t, refused["service"].(map[string]any), "serviceCharacteristic")
+	assert.Equal(t, map[string]any{"id": "CFS_DSL"}, refused["service"].(map[string]any)["serviceSpecification"])
+	assert.NotContains(t, items[3].(map[string]any)["service"], "serviceSpecification")
+}
+
+func TestCheckTooLongFieldsAreRejected(t *testing.T) {
+	long := strings.Repeat("ü", 201)
+	for name, body := range map[string]string{
+		"spec": `{"serviceQualificationItem":[` + specItem("1", long, "Berlin") + `]}`,
+		"id":   `{"serviceQualificationItem":[` + specItem(long, "S", "Berlin") + `]}`,
+		"role": `{"serviceQualificationItem":[{"id":"1","service":{"place":[{"role":"` + long + `","city":"Berlin"}]}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec, _ := do(t, http.MethodPost, checkPath, body)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
+	rec, _ := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+specItem(strings.Repeat("ü", 200), strings.Repeat("ü", 200), "Berlin")+`]}`)
+	assert.Equal(t, http.StatusCreated, rec.Code, "200 characters are fine")
+}
+
+func list(t *testing.T, query string) (*httptest.ResponseRecorder, []map[string]any) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	server().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, checkPath+query, nil))
+	var out []map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec, out
+}
+
+func TestListChecksFiltersAndPages(t *testing.T) {
+	prev := recs
+	recs = newMemRecords()
+	t.Cleanup(func() { recs = prev })
+	for _, spec := range []string{"CFS_GPON", "CFS_DSL", "CFS_GPON"} {
+		rec, _ := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+specItem("1", spec, "Berlin")+`]}`)
+		require.Equal(t, http.StatusCreated, rec.Code)
+	}
+
+	rec, all := list(t, "")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Len(t, all, 3)
+	assert.Equal(t, "3", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, "3", rec.Header().Get("X-Result-Count"))
+	assert.Equal(t, domain.CheckFilter{Limit: 20}, recs.lastFilter, "the default page")
+	assert.Contains(t, all[0], "href")
+
+	rec, bySpec := list(t, "?serviceSpecification.id=CFS_GPON&limit=1&offset=1&qualificationResult=qualified")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Len(t, bySpec, 1)
+	assert.Equal(t, "2", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, "1", rec.Header().Get("X-Result-Count"))
+	assert.Equal(t, domain.CheckFilter{SpecificationID: "CFS_GPON", Result: "qualified", Limit: 1, Offset: 1}, recs.lastFilter)
+
+	rec, none := list(t, "?serviceSpecification.id=NOPE")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "[]\n", rec.Body.String(), "an empty page is an empty array")
+	assert.Empty(t, none)
+}
+
+func TestListChecksValidatesTheQuery(t *testing.T) {
+	for _, q := range []string{
+		"?limit=0", "?limit=101", "?limit=x", "?limit=", "?limit=1&limit=2",
+		"?offset=-1", "?offset=10001", "?offset=x",
+		"?serviceSpecification.id=", "?serviceSpecification.id=" + strings.Repeat("a", 201),
+		"?qualificationResult=maybe", "?qualificationResult=",
+		"?unknown=1", "?state=done",
+	} {
+		rec, _ := list(t, q)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, q)
+	}
+	for _, q := range []string{"?limit=100", "?limit=1", "?offset=0", "?offset=10000", "?qualificationResult=unqualified"} {
+		rec, _ := list(t, q)
+		assert.Equal(t, http.StatusOK, rec.Code, q)
+	}
 }

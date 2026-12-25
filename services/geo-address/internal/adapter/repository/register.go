@@ -37,7 +37,7 @@ func (r *Register) Register(ctx context.Context, a domain.Address) (string, erro
 		ID: domain.NewAddressID(), Fingerprint: a.Key(),
 		Street: a.Street, Number: a.Number, City: a.City, Zip: a.Zip, Country: a.Country,
 	}
-	err := r.withAuditUser(ctx, func(tx *gorm.DB) error {
+	err := withAuditUser(ctx, r.db, func(tx *gorm.DB) error {
 		res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "fingerprint"}}, DoNothing: true}).Create(&row)
 		if res.Error != nil || res.RowsAffected == 1 {
 			return res.Error
@@ -74,9 +74,9 @@ func (r *Register) Find(ctx context.Context, id string) (domain.Address, error) 
 
 // withAuditUser runs fn in a transaction whose first statement sets app.current_user, so the
 // audit trigger attributes the writes (docs/architecture/POSTGRES_STANDARDS.md s.5).
-func (r *Register) withAuditUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
+func withAuditUser(ctx context.Context, db *gorm.DB, fn func(tx *gorm.DB) error) error {
 	user := audituser.FromContext(ctx, systemUser)
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
 			return err
 		}
