@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-rfs-cpe-rule-followups review",
+  "description": "Non-blocking findings from the review of PR #717 (https://github.com/rohekood/tmf-ai-demo/pull/717), parent task gap-025-order-decomposition-rfs-cpe-rule-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition-rfs-cpe-rule-followups"
+  ],
+  "checklist": [
+    {
+      "step": "migrations_down_test.go proves down then up only for the untouched-seed and admin-added-link cases; add the up after down assertion (idempotent, kept row not overwritten, seeded link restored) for the edited-specification and relationship-dependent cases too",
+      "done": false
+    },
+    {
+      "step": "Document (migration comment or ARCHITECTURE.md) that 000006 up is ON CONFLICT DO NOTHING, so it never overwrites an admin-edited RFS_CPE on a re-run, and that the down's exact-match ignores last_update on purpose",
+      "done": false
+    }
+  ]
+}

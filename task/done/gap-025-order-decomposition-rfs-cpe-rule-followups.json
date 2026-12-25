@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-rfs-cpe-rule review",
   "description": "Non-blocking findings from the review of PR #706 (https://github.com/rohekood/tmf-ai-demo/pull/706), parent task gap-025-order-decomposition-rfs-cpe-rule.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T06:04:21Z",
@@ -27,5 +26,12 @@
     "pr_number": 717,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/717",
     "pushed_at": "2026-12-25T06:05:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T06:06:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/717",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (service-catalog 100%), gofmt, vet, golangci-lint, check-modules-standalone pass; branch is up to date with origin/main. Down compares every column the up sets except last_update (deliberately: an edit via the API changes other columns; a bare timestamp bump is not an edit). characteristics is a jsonb column, no child tables; only FKs are relationship source/target and offering links, both guarded. Non-blocking findings tracked in -followups."
   }
 }
