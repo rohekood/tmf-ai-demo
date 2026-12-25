@@ -204,16 +204,25 @@ func (r *postgresRepo) conn(ctx context.Context) *gorm.DB {
 }
 
 // WithPaymentLock holds a transaction-level advisory lock on a 64-bit hash of (account, key)
-// while fn runs. The transaction is the only connection the call holds: the context fn gets
-// routes the repository's statements through it, so a burst of same-key callers larger than the
-// pool queues on the lock without any holder waiting for a second connection. The lock is
-// released when the transaction ends, whatever fn does (a dead connection rolls it back too).
-// The account's length prefixes the hashed text, so ("a/b","c") and ("a","b/c") differ.
+// while fn runs. The transaction is the only connection a command holds: the context fn gets
+// routes the repository's statements through it, so a burst of callers larger than the pool
+// queues on the lock without any holder waiting for a second connection. A call made inside
+// another call's fn (the saga's lock around a capture) finds the outer transaction in ctx and
+// only takes its extra advisory lock on it, never opening a second transaction; the locks are
+// then acquired in call order (saga, capture, account row) and all released when the outer
+// transaction ends, whatever fn does (a dead connection rolls it back too). The account's length
+// prefixes the hashed text, so ("a/b","c") and ("a","b/c") differ.
 func (r *postgresRepo) WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error {
+	if outer, ok := ctx.Value(txKey{}).(*gorm.DB); ok {
+		if err := lockPayment(outer.WithContext(ctx), accountID, key); err != nil {
+			return err
+		}
+		return fn(ctx)
+	}
 	var fnErr error
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", fmt.Sprintf("%d:%s/%s", len(accountID), accountID, key)).Error; err != nil {
-			return fmt.Errorf("db payment lock failed: %w", err)
+		if err := lockPayment(tx, accountID, key); err != nil {
+			return err
 		}
 		fnErr = fn(context.WithValue(ctx, txKey{}, tx))
 		return nil
@@ -222,6 +231,13 @@ func (r *postgresRepo) WithPaymentLock(ctx context.Context, accountID, key strin
 		return err
 	}
 	return fnErr
+}
+
+func lockPayment(tx *gorm.DB, accountID, key string) error {
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", fmt.Sprintf("%d:%s/%s", len(accountID), accountID, key)).Error; err != nil {
+		return fmt.Errorf("db payment lock failed: %w", err)
+	}
+	return nil
 }
 
 func (r *postgresRepo) GetPayment(ctx context.Context, id string) (domain.Payment, error) {

@@ -596,6 +596,116 @@ func TestSameKeyBurstLargerThanThePoolDoesNotDeadlock(t *testing.T) {
 	assert.EqualValues(t, 1, gw.calls.Load())
 }
 
+// The saga commands hold their own lock and capture inside it; with the pool capped, more of them
+// than connections (plus REST captures, plus voids) must all finish. A nested lock that opened a
+// second transaction would leave every holder waiting for a connection the others hold.
+func TestSagaCommandsMixedWithCapturesBeyondThePoolDoNotDeadlock(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	const pool = 3
+	sqlDB.SetMaxOpenConns(pool)
+	gw := &countingGateway{}
+	repo := repository.NewRepository(db)
+	uc := usecase.New(repo, gw)
+
+	const n = pool*2 + 2
+	accounts := make([]domain.Account, n)
+	for i := range accounts {
+		accounts[i] = newAccount(t, t0)
+		require.NoError(t, repo.CreateAccount(ctx, accounts[i]))
+	}
+
+	errs := make(chan error, 3*n)
+	for i := range n {
+		go func() {
+			res, err := uc.AuthorizeSagaPayment(ctx, domain.SagaPayment{
+				SagaID: "saga-" + uuid.NewString(), CustomerID: accounts[i].CustomerID, PaymentMethodID: "pm-1",
+				Currency: "EUR", AmountMinor: 700,
+			})
+			if err == nil && !res.Authorized {
+				err = errors.New("declined: " + res.Reason)
+			}
+			errs <- err
+		}()
+		go func() {
+			_, _, err := uc.CapturePayment(ctx, domain.CaptureRequest{
+				AccountID: accounts[i].ID, IdempotencyKey: "rest-" + uuid.NewString(), PaymentMethodID: "pm-1",
+				Currency: "EUR", AmountMinor: 300,
+			})
+			errs <- err
+		}()
+		go func() {
+			_, err := uc.VoidSagaPayment(ctx, "void-"+uuid.NewString(), "timeout")
+			errs <- err
+		}()
+	}
+	deadline := time.After(30 * time.Second)
+	for range 3 * n {
+		select {
+		case err := <-errs:
+			require.NoError(t, err)
+		case <-deadline:
+			t.Fatal("saga commands and captures did not finish: connection pool deadlock")
+		}
+	}
+	assert.EqualValues(t, 2*n, gw.calls.Load())
+}
+
+// A lock taken inside another lock's fn joins the outer transaction.
+func TestNestedPaymentLockUsesTheOuterTransaction(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	repo := repository.NewRepository(db)
+
+	nested := false
+	done := make(chan error, 1)
+	go func() {
+		done <- repo.WithPaymentLock(ctx, "", "outer", func(ctx context.Context) error {
+			return repo.WithPaymentLock(ctx, "acc", "inner", func(context.Context) error { nested = true; return nil })
+		})
+	}()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("nested lock needed a second connection")
+	}
+	assert.True(t, nested)
+}
+
+// A failing advisory lock is reported.
+func TestPaymentLockFailureIsReported(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	failWhen(t, db, "raw", "hashtextextended")
+	err := repo.WithPaymentLock(ctx, "", "x", func(context.Context) error { return nil })
+	require.ErrorIs(t, err, errInjected)
+}
+
+// The nested lock's own failure is reported by the inner call.
+func TestNestedPaymentLockFailureIsReported(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	var locks atomic.Int32
+	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fail:second-lock", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "pg_advisory_xact_lock") && locks.Add(1) == 2 {
+			_ = tx.AddError(errInjected)
+		}
+	}))
+	ran := false
+	err := repo.WithPaymentLock(context.Background(), "", "outer", func(ctx context.Context) error {
+		return repo.WithPaymentLock(ctx, "acc", "inner", func(context.Context) error { ran = true; return nil })
+	})
+	require.ErrorIs(t, err, errInjected)
+	assert.False(t, ran)
+}
+
 func TestPaymentLockWaitsForTheHolderAndReleasesOnError(t *testing.T) {
 	repo := repository.NewRepository(setupDB(t))
 	ctx := context.Background()

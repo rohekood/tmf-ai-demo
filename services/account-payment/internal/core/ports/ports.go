@@ -35,7 +35,9 @@ type Repository interface {
 	// replica using the database: a concurrent call with the same pair waits until fn returns
 	// (or its ctx ends, which returns the context error) and then runs fn itself. The lock is
 	// released when fn returns or the process or its database connection dies, so a crashed
-	// holder never blocks the key. An error of fn is returned unchanged.
+	// holder never blocks the key. An error of fn is returned unchanged. A call made inside
+	// another call's fn joins its transaction: it takes its lock on it (released with the outer
+	// call, not when its own fn returns) and holds no second connection.
 	WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error
 	// LockAccount returns the account with the id, or domain.ErrNotFound, and keeps its row
 	// from changing until the surrounding WithPaymentLock ends (SELECT ... FOR SHARE in the
