@@ -212,6 +212,15 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 				}
 				requireContract(t, "inventory.json", eventFor(t, captured, rabbitmq.CmdInventoryResourceRelease), "payload")
 				requireContract(t, "saga.json", eventFor(t, captured, rabbitmq.EvtOrderSagaStatusChanged), "payload")
+				// Not a decline: its own code, so the customer is not told to check payment details.
+				if got := saved.FailureReason(); got != "" {
+					t.Errorf("COMPENSATING saga reports failureReason %q", got)
+				}
+				var hist []map[string]any
+				_ = json.Unmarshal(saved.History, &hist)
+				if last := hist[len(hist)-1]; last["reason"] != domain.FailurePaymentNotAttempted {
+					t.Errorf("history reason = %v, want %s", last["reason"], domain.FailurePaymentNotAttempted)
+				}
 				var logged bool
 				for _, rec := range logs() {
 					msg, _ := rec["msg"].(string)

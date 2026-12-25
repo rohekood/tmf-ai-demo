@@ -2,12 +2,16 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"tmf/services/resource-allocation/internal/adapter/repository"
 	"tmf/services/resource-allocation/internal/core/domain"
@@ -390,4 +394,341 @@ func TestAllocate_ConcurrentTransactionsNeverShareAResource(t *testing.T) {
 		assert.Equal(t, 1, n, "%s was allocated %d times", v, n)
 	}
 	assert.Equal(t, racers-8, empty)
+}
+
+// takeAll allocates ONTs until only left remain free.
+func takeAll(t *testing.T, db *gorm.DB, repo *repository.Repo, left int) {
+	t.Helper()
+	for i := 0; i < 8-left; i++ {
+		mustAllocate(t, db, repo, order(fmt.Sprint("fill-", i), "RS_ONT"))
+	}
+}
+
+// holdOne starts a transaction that allocates an ONT for an order of its own and holds it until
+// release is closed, then rolls back.
+func holdOne(t *testing.T, db *gorm.DB, repo *repository.Repo, external string) (release func(), done <-chan error) {
+	t.Helper()
+	o := order(external, "RS_ONT")
+	holding, end, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		result <- repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			if _, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0); err != nil {
+				return err
+			}
+			close(holding)
+			<-end
+			return errors.New("rolled back")
+		})
+	}()
+	<-holding
+	return func() { close(end) }, result
+}
+
+func allocateOnce(db *gorm.DB, repo *repository.Repo, external string) error {
+	o := order(external, "RS_ONT")
+	return repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+		if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+			return err
+		}
+		_, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0)
+		return err
+	})
+}
+
+// The last free resource is locked by a transaction that rolls back: the allocation waits and gets it.
+func TestAllocate_WaitsForAContenderThatRollsBackAndTakesItsResource(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+
+	result := make(chan error, 1)
+	go func() { result <- allocateOnce(db, repo, "waiter") }()
+	select {
+	case err := <-result:
+		t.Fatalf("the allocation must wait for the holder, got %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	require.Error(t, <-held)
+	require.NoError(t, <-result)
+}
+
+// The contender commits instead: the pool is empty after the wait, and only then is it exhausted.
+func TestAllocate_IsExhaustedOnceTheWaitedForContenderCommits(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	o := order("holder", "RS_ONT")
+	holding, end, held := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		held <- repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			_, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0)
+			close(holding)
+			<-end
+			return err
+		})
+	}()
+	<-holding
+	result := make(chan error, 1)
+	go func() { result <- allocateOnce(db, repo, "waiter") }()
+	time.Sleep(300 * time.Millisecond)
+	close(end)
+	require.NoError(t, <-held)
+	assert.ErrorIs(t, <-result, domain.ErrPoolExhausted)
+}
+
+func TestAllocate_AWaitThatTimesOutIsContendedNotExhausted(t *testing.T) {
+	defer repository.SetContentionTimeout(200 * time.Millisecond)()
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+	defer func() { release(); assert.Error(t, <-held) }()
+
+	err := allocateOnce(db, repo, "waiter")
+
+	require.ErrorIs(t, err, domain.ErrAllocationContended)
+	assert.NotErrorIs(t, err, domain.ErrPoolExhausted)
+}
+
+func TestAllocate_GivesUpAfterTheRoundsAreSpent(t *testing.T) {
+	defer repository.SetMaxRounds(1)()
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+
+	result := make(chan error, 1)
+	go func() { result <- allocateOnce(db, repo, "waiter") }()
+	time.Sleep(300 * time.Millisecond)
+	release()
+	require.Error(t, <-held)
+
+	err := <-result
+	require.ErrorIs(t, err, domain.ErrAllocationContended)
+	assert.ErrorContains(t, err, "kept changing")
+}
+
+// Two multi-item allocations that each hold one of the last two resources and wait for the other's:
+// the database picks one as the deadlock victim (ErrAllocationContended), the other completes.
+func TestAllocate_ADeadlockedWaitIsContendedForTheVictim(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 2)
+
+	var first, wg sync.WaitGroup
+	first.Add(2)
+	errs := make(chan error, 2)
+	for _, ext := range []string{"a", "b"} {
+		o := order(ext, "RS_ONT", "RS_ONT")
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+				if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+					return err
+				}
+				if _, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0); err != nil {
+					return err
+				}
+				first.Done()
+				first.Wait()
+				_, err := repo.Allocate(ctx, o.Items[1].UID, "RS_ONT", t0)
+				return err
+			})
+		}()
+	}
+	wg.Wait()
+	close(errs)
+
+	var victims, winners int
+	for err := range errs {
+		switch {
+		case err == nil:
+			winners++
+		case errors.Is(err, domain.ErrAllocationContended):
+			victims++
+		default:
+			t.Errorf("unexpected error %v", err)
+		}
+	}
+	assert.Equal(t, 1, victims, "the database chose one victim")
+	assert.Equal(t, 1, winners, "the other took the victim's freed resource")
+}
+
+func TestAllocate_WaitErrors(t *testing.T) {
+	for name, tc := range map[string]func(sql string) bool{
+		"the count of free-looking resources": func(sql string) bool { return strings.Contains(sql, "SELECT count(*)") },
+		"setting the wait bound":              func(sql string) bool { return strings.Contains(sql, "lock_timeout") },
+		"the wait itself": func(sql string) bool {
+			return strings.Contains(sql, "FOR UPDATE") && !strings.Contains(sql, "SKIP LOCKED")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newDB(t)
+			repo := repository.NewRepo(db)
+			takeAll(t, db, repo, 1)
+			release, held := holdOne(t, db, repo, "holder")
+			defer func() { release(); assert.Error(t, <-held) }()
+			boom := failOnSQL(db, tc)
+			err := allocateOnce(db, repo, "waiter")
+			assert.ErrorIs(t, err, boom)
+			assert.NotErrorIs(t, err, domain.ErrAllocationContended)
+		})
+	}
+}
+
+func showLockTimeout(t *testing.T, tx *gorm.DB) string {
+	t.Helper()
+	var v string
+	require.NoError(t, tx.Raw("SHOW lock_timeout").Scan(&v).Error)
+	return v
+}
+
+// The wait is bound by lock_timeout only while it lasts: the rest of the transaction (the next
+// items, the outbox insert) runs under the setting it had before.
+func TestAllocate_LockTimeoutIsPutBackAfterTheWait(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+	o := order("waiter", "RS_ONT")
+
+	var before, after string
+	result := make(chan error, 1)
+	go func() {
+		result <- repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			before = showLockTimeout(t, repository.GetTx(ctx, db))
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			_, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0)
+			after = showLockTimeout(t, repository.GetTx(ctx, db))
+			return err
+		})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	release()
+	require.Error(t, <-held)
+	require.NoError(t, <-result)
+
+	assert.Equal(t, before, after)
+}
+
+// lock_timeout is transaction-local: the pooled connection comes back unchanged after a
+// transaction that waited, whether it committed or rolled back.
+func TestAllocate_LockTimeoutDoesNotLeakToThePooledConnection(t *testing.T) {
+	// setup leaves one free resource held by a rolling back transaction; one connection is the
+	// holder's, the waiter and the check share the other.
+	setup := func(t *testing.T) (*gorm.DB, *repository.Repo, func(), <-chan error, string) {
+		db := newDB(t)
+		sqlDB, err := db.DB()
+		require.NoError(t, err)
+		sqlDB.SetMaxOpenConns(2)
+		repo := repository.NewRepo(db)
+		takeAll(t, db, repo, 1)
+		baseline := showLockTimeout(t, db)
+		release, held := holdOne(t, db, repo, "holder")
+		return db, repo, release, held, baseline
+	}
+
+	t.Run("committed after the wait", func(t *testing.T) {
+		db, repo, release, held, baseline := setup(t)
+		result := make(chan error, 1)
+		go func() { result <- allocateOnce(db, repo, "waiter") }()
+		time.Sleep(300 * time.Millisecond)
+		release()
+		require.Error(t, <-held)
+		require.NoError(t, <-result)
+		assert.Equal(t, baseline, showLockTimeout(t, db))
+	})
+
+	t.Run("rolled back after the wait timed out", func(t *testing.T) {
+		defer repository.SetContentionTimeout(200 * time.Millisecond)()
+		db, repo, release, held, baseline := setup(t)
+		require.ErrorIs(t, allocateOnce(db, repo, "waiter"), domain.ErrAllocationContended)
+		assert.Equal(t, baseline, showLockTimeout(t, db))
+		release()
+		require.Error(t, <-held)
+	})
+}
+
+func TestAllocate_RestoringLockTimeoutFailureIsReturned(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+	calls := 0
+	boom := failOnSQL(db, func(sql string) bool {
+		if strings.Contains(sql, "set_config") {
+			calls++
+			return calls == 2 // the bound is set (1) and put back (2)
+		}
+		return false
+	})
+	go func() { time.Sleep(300 * time.Millisecond); release() }()
+
+	err := allocateOnce(db, repo, "waiter")
+
+	assert.ErrorIs(t, err, boom)
+	assert.Error(t, <-held)
+}
+
+func TestAllocate_ReadingTheLockTimeoutFailureIsReturned(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+	defer func() { release(); assert.Error(t, <-held) }()
+	boom := failOnSQL(db, func(sql string) bool { return strings.Contains(sql, "current_setting") })
+
+	assert.ErrorIs(t, allocateOnce(db, repo, "waiter"), boom)
+}
+
+// The wait never outlives the caller's deadline.
+func TestAllocate_AWaitEndsWithTheDeadlineOfTheContext(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+	defer func() { release(); assert.Error(t, <-held) }()
+	o := order("waiter", "RS_ONT")
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	err := repository.NewTransactionManager(db).Run(ctx, func(ctx context.Context) error {
+		if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+			return err
+		}
+		_, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0)
+		return err
+	})
+
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second, "the default wait bound is 10s")
+	assert.True(t, errors.Is(err, domain.ErrAllocationContended) || errors.Is(err, context.DeadlineExceeded), err)
+}
+
+func TestWaitBound(t *testing.T) {
+	assert.Equal(t, 10*time.Second, repository.WaitBound(context.Background()))
+
+	far, cancelFar := context.WithTimeout(context.Background(), time.Hour)
+	defer cancelFar()
+	assert.Equal(t, 10*time.Second, repository.WaitBound(far))
+
+	soon, cancelSoon := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelSoon()
+	assert.InDelta(t, 2*time.Second, repository.WaitBound(soon), float64(time.Second))
+
+	past, cancelPast := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelPast()
+	assert.Equal(t, time.Millisecond, repository.WaitBound(past), "never 0: that would disable lock_timeout")
 }

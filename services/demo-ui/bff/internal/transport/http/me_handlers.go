@@ -32,11 +32,12 @@ const (
 // linked by email.
 type MeHandler struct {
 	rpcClient RPCClient
+	customers *callerCustomerCache // the status-poll owner check (resolveCallerCustomerIDCached)
 }
 
 // NewMeHandler creates a MeHandler.
 func NewMeHandler(client RPCClient) *MeHandler {
-	return &MeHandler{rpcClient: client}
+	return &MeHandler{rpcClient: client, customers: newCallerCustomerCache()}
 }
 
 // resolveEmail returns the caller's verified email, taken only from the signed

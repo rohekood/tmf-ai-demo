@@ -7,18 +7,26 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
 
 // Errors the adapters map: ErrNotFound is a 404, ErrInvalidRequest a 400 (an invalid command is
-// dead-lettered), ErrPoolExhausted the reason an order fails.
+// dead-lettered), ErrPoolExhausted the reason an order fails. ErrAllocationContended is no verdict
+// on the pool: a resource looked free but stayed locked by a concurrent transaction (or the wait
+// for it deadlocked or timed out), so the allocation is retried and never stored as a failure.
 var (
 	ErrNotFound       = errors.New("not found")
 	ErrInvalidRequest = errors.New("invalid request")
 	ErrPoolExhausted  = errors.New("pool exhausted")
+	// ErrConflict is a 409: the resource to add is in the pool already.
+	ErrConflict = errors.New("conflict")
+
+	ErrAllocationContended = errors.New("allocation contended")
 )
 
 // Routing keys. The commands are consumed from q.resource.allocation (bound to ex.domain.resource
@@ -68,18 +76,84 @@ type Specification struct {
 	Description string
 }
 
-// Pool is the stock of one specification (TMF685): how many resources it holds and how many of
-// them are allocated.
+// Pool is the stock of one specification (TMF685). Total counts the resources in service (not
+// retired), Allocated those of them held by an order item, Retired the resources taken out of
+// service: a retired resource is in neither Total nor Allocated, even while an order still holds it
+// (it is never handed out again once released).
 type Pool struct {
 	SpecificationID string
 	Name            string
 	Type            string
 	Total           int
 	Allocated       int
+	Retired         int
 }
 
 // Available is the number of resources still free.
 func (p Pool) Available() int { return p.Total - p.Allocated }
+
+// LowCapacityPercent is the capacity alert threshold: a pool is low when its free resources are at
+// most this share of the resources in service (an empty pool is low too).
+const LowCapacityPercent = 20
+
+// Low reports whether the pool is at or below LowCapacityPercent free. The service logs a warning
+// ("resource pool low") when an allocation or a retirement leaves a pool low, and the pool API
+// shows it as capacity.low.
+func (p Pool) Low() bool { return p.Available()*100 <= p.Total*LowCapacityPercent }
+
+// PoolResource is one allocatable resource of a pool (a port, a VLAN id, an ONT) as the pool
+// administration sees it. Retired resources stay listed: order items name them as history.
+type PoolResource struct {
+	ID              string
+	SpecificationID string
+	Value           string
+	// Allocated is whether an order item holds it (a retired resource can still be held).
+	Allocated bool
+	RetiredAt *time.Time
+}
+
+// Retired reports whether the resource is out of service.
+func (r PoolResource) Retired() bool { return r.RetiredAt != nil }
+
+// States a pool resource listing can filter on: free (in service and not held), allocated (held,
+// retired or not) and retired.
+const (
+	ResourceFree      = "free"
+	ResourceAllocated = "allocated"
+	ResourceRetired   = "retired"
+)
+
+// maxResourceValueLen bounds a pool resource's value (a port name, a VLAN id, an ONT serial).
+const maxResourceValueLen = 128
+
+// ValidateResourceValue returns the value to add to a pool: trimmed, 1-128 characters, no control
+// characters.
+func ValidateResourceValue(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" || utf8.RuneCountInString(v) > maxResourceValueLen {
+		return "", invalid("a pool resource needs a name of 1 to %d characters", maxResourceValueLen)
+	}
+	if strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		return "", invalid("a pool resource name has no control characters")
+	}
+	return v, nil
+}
+
+// PoolResourceFilter selects the resources of a pool listing; an empty State selects all of them.
+type PoolResourceFilter struct {
+	State  string
+	Offset int
+	Limit  int
+}
+
+// Validate refuses a state that is not one of the listing's.
+func (f PoolResourceFilter) Validate() error {
+	switch f.State {
+	case "", ResourceFree, ResourceAllocated, ResourceRetired:
+		return nil
+	}
+	return invalid("state must be %s, %s or %s", ResourceFree, ResourceAllocated, ResourceRetired)
+}
 
 // Allocation is the pool resource an order item holds.
 type Allocation struct {

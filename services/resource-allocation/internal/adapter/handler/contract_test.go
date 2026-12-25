@@ -45,6 +45,8 @@ func TestContractDocumentsTheCommandsEventsAndRoutes(t *testing.T) {
 	for _, r := range []string{
 		"POST " + handler.OrderPath, "GET " + handler.OrderPath, "GET " + handler.OrderPath + "/{id}",
 		"POST " + handler.CancelPath, "GET " + handler.SpecificationPath, "GET " + handler.PoolPath,
+		"GET " + handler.PoolPath + "/{id}/resource", "POST " + handler.PoolPath + "/{id}/resource",
+		"POST " + handler.PoolPath + "/{id}/resource/{resourceId}/retire",
 	} {
 		assert.True(t, routes[r], "%s is documented", r)
 	}

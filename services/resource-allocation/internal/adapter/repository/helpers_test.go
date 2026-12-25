@@ -74,3 +74,16 @@ func failOn(db *gorm.DB, kind, table string) error {
 	}
 	return boom
 }
+
+// failOnSQL makes every raw statement (Scan or Exec) whose SQL matches fail with the returned error.
+func failOnSQL(db *gorm.DB, match func(sql string) bool) error {
+	boom := errors.New("injected statement failure")
+	fail := func(tx *gorm.DB) {
+		if match(tx.Statement.SQL.String()) {
+			_ = tx.AddError(boom)
+		}
+	}
+	_ = db.Callback().Row().Before("gorm:row").Register("fail:sql:row", fail)
+	_ = db.Callback().Raw().Before("gorm:raw").Register("fail:sql:raw", fail)
+	return boom
+}

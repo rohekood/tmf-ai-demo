@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -48,6 +49,10 @@ type fakeSvc struct {
 	gotCancel  domain.CancelRequest
 	gotID      string
 	gotFilter  domain.OrderFilter
+
+	pool                           *domain.Pool
+	gotSpec, gotValue, gotResource string
+	gotResourceFilter              domain.PoolResourceFilter
 }
 
 func (f *fakeSvc) CreateOrder(_ context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
@@ -76,7 +81,31 @@ func (f *fakeSvc) ListPools(context.Context) ([]domain.Pool, error) {
 	return []domain.Pool{{SpecificationID: "RS_PORT", Name: "Port", Total: 8, Allocated: 3}}, f.err
 }
 func (f *fakeSvc) GetPool(_ context.Context, id string) (domain.Pool, error) {
+	if f.pool != nil {
+		return *f.pool, f.err
+	}
 	return domain.Pool{SpecificationID: id, Name: "Port", Total: 8, Allocated: 3}, f.err
+}
+
+func (f *fakeSvc) ListPoolResources(_ context.Context, spec string, fl domain.PoolResourceFilter) ([]domain.PoolResource, int64, error) {
+	f.gotSpec, f.gotResourceFilter = spec, fl
+	return []domain.PoolResource{poolResource()}, 9, f.err
+}
+func (f *fakeSvc) AddPoolResource(_ context.Context, spec, value string) (domain.PoolResource, error) {
+	f.gotSpec, f.gotValue = spec, value
+	return poolResource(), f.err
+}
+func (f *fakeSvc) RetirePoolResource(_ context.Context, spec, id string) (domain.PoolResource, error) {
+	f.gotSpec, f.gotResource = spec, id
+	r := poolResource()
+	r.RetiredAt = &at
+	return r, f.err
+}
+
+const resourceID = "0b5d9d1e-5c28-4a5e-a1b6-1d6a8a2f7c11"
+
+func poolResource() domain.PoolResource {
+	return domain.PoolResource{ID: resourceID, SpecificationID: "RS_PORT", Value: "OLT-02/1/1"}
 }
 
 func serve(svc *fakeSvc) http.Handler {
@@ -139,6 +168,17 @@ func TestCreateOrder_Refusals(t *testing.T) {
 			assert.NotContains(t, rec.Body.String(), "boom", "an internal cause is never sent to the client")
 		})
 	}
+}
+
+func TestCreateOrder_ContentionIs503WithRetryAfter(t *testing.T) {
+	err := fmt.Errorf("%w: the pool kept changing", domain.ErrAllocationContended)
+
+	rec := call(serve(&fakeSvc{err: err}), http.MethodPost, handler.OrderPath, createBody)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.Equal(t, "1", rec.Header().Get("Retry-After"))
+	assert.Contains(t, rec.Body.String(), `"code":"contended"`)
+	assert.NotContains(t, rec.Body.String(), "kept changing", "an internal cause is never sent to the client")
 }
 
 func TestCancelOrder(t *testing.T) {
@@ -222,7 +262,7 @@ func TestCatalogAndPools(t *testing.T) {
 	rec = call(h, http.MethodGet, handler.PoolPath+"/RS_PORT", "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"id":"RS_PORT","href":"`+handler.PoolPath+`/RS_PORT","name":"Port","@type":"ResourcePool",
-		"resourceSpecification":{"id":"RS_PORT","href":"`+handler.SpecificationPath+`/RS_PORT"},"capacity":{"total":8,"allocated":3,"available":5}}`, rec.Body.String())
+		"resourceSpecification":{"id":"RS_PORT","href":"`+handler.SpecificationPath+`/RS_PORT"},"capacity":{"total":8,"allocated":3,"available":5,"retired":0,"low":false}}`, rec.Body.String())
 
 	failing := serve(&fakeSvc{err: errBoom})
 	for _, p := range []string{handler.SpecificationPath, handler.SpecificationPath + "/x", handler.PoolPath, handler.PoolPath + "/x"} {
@@ -317,4 +357,86 @@ func TestWriteJSON_ALostClientIsOnlyLogged(t *testing.T) {
 	serve(&fakeSvc{}).ServeHTTP(brokenWriter{rec}, httptest.NewRequest(http.MethodGet, handler.PoolPath, nil))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestPoolAdministration_AddsAResource(t *testing.T) {
+	svc := &fakeSvc{}
+
+	rec := call(serve(svc), http.MethodPost, handler.PoolPath+"/RS_PORT/resource", `{"name":"OLT-02/1/1","id":"ignored"}`)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	href := handler.PoolPath + "/RS_PORT/resource/" + resourceID
+	assert.Equal(t, href, rec.Header().Get("Location"))
+	assert.Equal(t, "RS_PORT", svc.gotSpec)
+	assert.Equal(t, "OLT-02/1/1", svc.gotValue)
+	assert.JSONEq(t, `{"id":"`+resourceID+`","href":"`+href+`","name":"OLT-02/1/1","allocated":false,"retired":false,"@type":"PoolResource",
+		"resourceSpecification":{"id":"RS_PORT","href":"`+handler.SpecificationPath+`/RS_PORT"}}`, rec.Body.String())
+}
+
+func TestPoolAdministration_RefusalsOfAnAdd(t *testing.T) {
+	path := handler.PoolPath + "/RS_PORT/resource"
+	assert.Equal(t, http.StatusBadRequest, call(serve(&fakeSvc{}), http.MethodPost, path, "{").Code)
+	for name, tc := range map[string]struct {
+		err    error
+		status int
+		code   string
+	}{
+		"invalid name":    {domain.ErrInvalidRequest, http.StatusBadRequest, "invalidBody"},
+		"unknown pool":    {domain.ErrNotFound, http.StatusNotFound, "notFound"},
+		"already in pool": {fmt.Errorf("%w: x is in the pool", domain.ErrConflict), http.StatusConflict, "conflict"},
+		"internal":        {errBoom, http.StatusInternalServerError, "internalError"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := call(serve(&fakeSvc{err: tc.err}), http.MethodPost, path, `{"name":"x"}`)
+			assert.Equal(t, tc.status, rec.Code)
+			assert.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
+		})
+	}
+}
+
+func TestPoolAdministration_RetiresAResource(t *testing.T) {
+	svc := &fakeSvc{}
+
+	rec := call(serve(svc), http.MethodPost, handler.PoolPath+"/RS_PORT/resource/"+resourceID+"/retire", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "RS_PORT", svc.gotSpec)
+	assert.Equal(t, resourceID, svc.gotResource)
+	assert.Contains(t, rec.Body.String(), `"retired":true`)
+	assert.Contains(t, rec.Body.String(), `"retirementDate":"2026-12-28T09:00:00Z"`)
+
+	missing := &fakeSvc{}
+	for _, id := range []string{"nope", strings.ToUpper(resourceID)} {
+		rec = call(serve(missing), http.MethodPost, handler.PoolPath+"/RS_PORT/resource/"+id+"/retire", "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, id)
+	}
+	assert.Empty(t, missing.gotResource, "a malformed id never reaches the use case")
+	assert.Equal(t, http.StatusNotFound, call(serve(&fakeSvc{err: domain.ErrNotFound}), http.MethodPost, handler.PoolPath+"/RS_PORT/resource/"+resourceID+"/retire", "").Code)
+	assert.Equal(t, http.StatusInternalServerError, call(serve(&fakeSvc{err: errBoom}), http.MethodPost, handler.PoolPath+"/RS_PORT/resource/"+resourceID+"/retire", "").Code)
+}
+
+func TestPoolAdministration_ListsTheResources(t *testing.T) {
+	svc := &fakeSvc{}
+
+	rec := call(serve(svc), http.MethodGet, handler.PoolPath+"/RS_PORT/resource?state=retired&offset=1&limit=5", "")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "9", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, domain.PoolResourceFilter{State: "retired", Offset: 1, Limit: 5}, svc.gotResourceFilter)
+	assert.Contains(t, rec.Body.String(), `"name":"OLT-02/1/1"`)
+
+	call(serve(svc), http.MethodGet, handler.PoolPath+"/RS_PORT/resource", "")
+	assert.Equal(t, domain.PoolResourceFilter{Limit: 100}, svc.gotResourceFilter)
+	assert.Equal(t, http.StatusBadRequest, call(serve(svc), http.MethodGet, handler.PoolPath+"/RS_PORT/resource?limit=0", "").Code)
+	assert.Equal(t, http.StatusBadRequest, call(serve(&fakeSvc{err: domain.ErrInvalidRequest}), http.MethodGet, handler.PoolPath+"/RS_PORT/resource?state=x", "").Code)
+	assert.Equal(t, http.StatusNotFound, call(serve(&fakeSvc{err: domain.ErrNotFound}), http.MethodGet, handler.PoolPath+"/RS_GHOST/resource", "").Code)
+}
+
+func TestPoolCapacity_ShowsRetiredAndTheLowAlert(t *testing.T) {
+	svc := &fakeSvc{pool: &domain.Pool{SpecificationID: "RS_PORT", Total: 5, Allocated: 4, Retired: 3}}
+
+	rec := call(serve(svc), http.MethodGet, handler.PoolPath+"/RS_PORT", "")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"capacity":{"total":5,"allocated":4,"available":1,"retired":3,"low":true}`)
 }

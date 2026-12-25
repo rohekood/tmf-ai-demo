@@ -28,10 +28,11 @@ type PoolModel struct {
 	Type      string `gorm:"column:resource_type"`
 	Total     int
 	Allocated int
+	Retired   int
 }
 
 func (m PoolModel) toDomain() domain.Pool {
-	return domain.Pool{SpecificationID: m.ID, Name: m.Name, Type: m.Type, Total: m.Total, Allocated: m.Allocated}
+	return domain.Pool{SpecificationID: m.ID, Name: m.Name, Type: m.Type, Total: m.Total, Allocated: m.Allocated, Retired: m.Retired}
 }
 
 // OrderModel is the resource_orders row.
@@ -116,6 +117,14 @@ type PoolItemModel struct {
 	Value                   string
 	AllocatedItemID         *string `gorm:"type:uuid"`
 	AllocatedAt             *time.Time
+	RetiredAt               *time.Time
+}
+
+func (m PoolItemModel) toDomain() domain.PoolResource {
+	return domain.PoolResource{
+		ID: m.ID, SpecificationID: m.ResourceSpecificationID, Value: m.Value,
+		Allocated: m.AllocatedItemID != nil, RetiredAt: utc(m.RetiredAt),
+	}
 }
 
 // TableName is the table of the model.

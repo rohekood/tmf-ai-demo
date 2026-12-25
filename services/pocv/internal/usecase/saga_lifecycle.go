@@ -492,7 +492,7 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 		// command (InvalidAmount), so fail the PAYMENT step here and compensate (release the
 		// reserved inventory) without sending it. Zero is a legal free cart and is sent.
 		slog.ErrorContext(ctx, "Cart has no valid totalPriceAmount (or is still being priced); failing the payment step and compensating", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
-		return u.compensate(ctx, saga)
+		return u.compensate(ctx, saga, domain.FailurePaymentNotAttempted)
 	}
 	// The amount is the recurring gross only (the one-time fee is not added: gap-008-onetime-fee-payment),
 	// in whole cents: the provider never rounds an amount, and a float sum can carry noise.
@@ -542,10 +542,11 @@ func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.Sa
 
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
+	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "inventory-failed", "reason": domain.FailureInventoryUnavailable})
 
 	// No inventory compensation needed for Inventory Fail (nothing reserved); a resumed saga's
 	// order (it exists since the review) is cancelled.
-	events := []domain.OutboxEvent{statusEvent(ctx, saga)}
+	events := []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.FailureInventoryUnavailable, nil))}
 	events = append(events, cancelOrderIfAny(ctx, saga, "InventoryFailed")...)
 	return u.repo.Update(ctx, saga, events)
 }
@@ -600,15 +601,17 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 		return nil // Idempotency
 	}
 
-	return u.compensate(ctx, saga)
+	return u.compensate(ctx, saga, domain.FailurePaymentFailed)
 }
 
-// compensate fails the saga's PAYMENT step (the payment was declined, or could not be attempted)
+// compensate fails the saga's PAYMENT step (reason: FailurePaymentFailed for a decline,
+// FailurePaymentNotAttempted for a cart total that cannot be charged)
 // and starts the compensation: the saga becomes COMPENSATING and the reserved inventory is released.
 // HandleInventoryReleased then ends it FAILED. The saga stays at its current step.
-func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance) error {
+func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance, reason string) error {
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
+	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "payment-failed", "reason": reason})
 
 	// Compensation: Release Inventory
 	cmdPayload := map[string]any{
@@ -640,7 +643,12 @@ func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.
 
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
-	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+	// The reason the compensation was started for (history), so the FAILED event carries it too.
+	var opts []func(map[string]any)
+	if reason := saga.FailureReason(); reason != "" {
+		opts = append(opts, withReason(reason, nil))
+	}
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, opts...)})
 }
 
 // HandleOrderCreated completes the saga with the order Order Management created

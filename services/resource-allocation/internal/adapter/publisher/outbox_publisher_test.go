@@ -368,3 +368,223 @@ func TestAllocateCancelCycle_ReusesTheFreedResource(t *testing.T) {
 		require.NoError(t, err)
 	}
 }
+
+// fillPools completes n two-item (port, VLAN) orders, leaving 8-n of each free.
+func (f flow) fillPools(t *testing.T, n int) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		o, _, err := f.uc.CreateOrder(userCtx(), request(fmt.Sprint("fill-", i), "RS_PORT", "RS_VLAN"))
+		require.NoError(t, err)
+		require.Equal(t, domain.StateCompleted, o.State)
+	}
+}
+
+// racer is a transaction that takes the last port and VLAN for an order of its own and holds
+// them until end is closed, then commits or rolls back.
+type racer struct {
+	holding chan struct{}
+	end     chan struct{}
+	done    chan error
+}
+
+var errRacerRollsBack = errors.New("the racer rolls back")
+
+func (f flow) startRacer(t *testing.T, commit bool) racer {
+	t.Helper()
+	r := racer{holding: make(chan struct{}), end: make(chan struct{}), done: make(chan error, 1)}
+	repo := repository.NewRepo(f.db)
+	o := domain.NewOrder(request("racer", "RS_PORT", "RS_VLAN"), now)
+	go func() {
+		r.done <- repository.NewTransactionManager(f.db).Run(context.Background(), func(ctx context.Context) error {
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			for _, it := range o.Items {
+				if _, err := repo.Allocate(ctx, it.UID, it.SpecificationID, now); err != nil {
+					return err
+				}
+			}
+			close(r.holding)
+			<-r.end
+			if commit {
+				return nil
+			}
+			return errRacerRollsBack
+		})
+	}()
+	<-r.holding
+	return r
+}
+
+type outcome struct {
+	order domain.Order
+	err   error
+}
+
+// asyncCreate runs CreateOrder in the background.
+func (f flow) asyncCreate(external string, specs ...string) <-chan outcome {
+	c := make(chan outcome, 1)
+	go func() {
+		o, _, err := f.uc.CreateOrder(userCtx(), request(external, specs...))
+		c <- outcome{o, err}
+	}()
+	return c
+}
+
+// A request that finds the last port and VLAN locked by a transaction that rolls back is not told
+// the pools are empty: it waits for the racer and completes with the freed resources.
+func TestExhaustionRace_ARacerThatRollsBackLeavesTheOrderCompleted(t *testing.T) {
+	f := newFlow(t)
+	f.fillPools(t, 7)
+	r := f.startRacer(t, false)
+
+	second := f.asyncCreate("second", "RS_PORT", "RS_VLAN")
+	select {
+	case got := <-second:
+		t.Fatalf("the request must wait for the racer, got %+v", got)
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(r.end)
+	require.ErrorIs(t, <-r.done, errRacerRollsBack)
+
+	got := <-second
+	require.NoError(t, got.err)
+	assert.Equal(t, domain.StateCompleted, got.order.State)
+	assert.Equal(t, "OLT-01/1/8", got.order.Items[0].Resource.Value)
+	assert.Equal(t, 8, f.allocated(t, "RS_PORT"))
+	assert.Equal(t, 8, f.allocated(t, "RS_VLAN"))
+	for _, row := range f.outbox(t) {
+		assert.NotEqual(t, "evt.resource.order.failed", row.RoutingKey, "no failed order was ever stored")
+	}
+}
+
+// When the racer commits the pools really are empty: the waiting request fails, once.
+func TestExhaustionRace_ARacerThatCommitsLeavesTheOrderFailed(t *testing.T) {
+	f := newFlow(t)
+	f.fillPools(t, 7)
+	r := f.startRacer(t, true)
+
+	second := f.asyncCreate("second", "RS_PORT", "RS_VLAN")
+	time.Sleep(200 * time.Millisecond)
+	close(r.end)
+	require.NoError(t, <-r.done)
+
+	got := <-second
+	require.NoError(t, got.err)
+	assert.Equal(t, domain.StateFailed, got.order.State)
+	assert.Equal(t, "no free resource of RS_PORT in the pool", got.order.Reason)
+	assert.Equal(t, 8, f.allocated(t, "RS_PORT"))
+	assert.Equal(t, 8, f.allocated(t, "RS_VLAN"))
+}
+
+// A pool that is empty with nothing in flight fails at once, without waiting on anyone.
+func TestExhaustionRace_ATrulyExhaustedPoolFailsFast(t *testing.T) {
+	f := newFlow(t)
+	f.fillPools(t, 8)
+
+	start := time.Now()
+	o, _, err := f.uc.CreateOrder(userCtx(), request("late", "RS_PORT", "RS_VLAN"))
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, o.State)
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+// A pool that is empty while another pool's last resource is locked does not wait on that pool.
+func TestExhaustionRace_AnEmptyPoolDoesNotWaitOnAnotherPoolsContender(t *testing.T) {
+	f := newFlow(t)
+	f.fillPools(t, 8) // ports and VLANs empty; ONTs untouched
+	holder := make(chan struct{})
+	held := make(chan struct{})
+	done := make(chan error, 1)
+	repo := repository.NewRepo(f.db)
+	o := domain.NewOrder(request("ont-holder", "RS_ONT"), now)
+	go func() {
+		done <- repository.NewTransactionManager(f.db).Run(context.Background(), func(ctx context.Context) error {
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			if _, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", now); err != nil {
+				return err
+			}
+			close(held)
+			<-holder
+			return nil
+		})
+	}()
+	<-held
+	start := time.Now()
+	got, _, err := f.uc.CreateOrder(userCtx(), request("port-only", "RS_PORT"))
+	close(holder)
+	require.NoError(t, <-done)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+// Many requests race a multi-item racer that rolls back: none ends failed while capacity remains.
+func TestExhaustionRace_ManyRequestsAroundARollingBackRacer(t *testing.T) {
+	f := newFlow(t)
+	f.fillPools(t, 5) // three of each left
+	r := f.startRacer(t, false)
+	const racers = 6 // three orders fit once the racer lets go; three fail honestly
+	var results []<-chan outcome
+	for i := 0; i < racers; i++ {
+		results = append(results, f.asyncCreate(fmt.Sprint("many-", i), "RS_PORT", "RS_VLAN"))
+	}
+	time.Sleep(300 * time.Millisecond)
+	close(r.end)
+	require.ErrorIs(t, <-r.done, errRacerRollsBack)
+
+	completed := 0
+	for _, c := range results {
+		got := <-c
+		require.NoError(t, got.err)
+		if got.order.State == domain.StateCompleted {
+			completed++
+		}
+	}
+	assert.Equal(t, 3, completed, "all three free resources of each pool went to the requests once the racer let go")
+	assert.Equal(t, 8, f.allocated(t, "RS_PORT"))
+}
+
+// Pool administration through the use cases: a port is added, one is retired (by alice, recorded
+// in the audit trail), and orders take every resource but the retired one before the pool is
+// exhausted.
+func TestPoolAdministration_ARetiredResourceIsNeverHandedOutAndTheChangeIsAudited(t *testing.T) {
+	f := newFlow(t)
+	ctx := userCtx()
+
+	added, err := f.uc.AddPoolResource(ctx, "RS_PORT", "OLT-02/1/1")
+	require.NoError(t, err)
+	resources, _, err := f.uc.ListPoolResources(ctx, "RS_PORT", domain.PoolResourceFilter{State: domain.ResourceFree, Limit: 100})
+	require.NoError(t, err)
+	require.Len(t, resources, 9)
+	retired, err := f.uc.RetirePoolResource(ctx, "RS_PORT", resources[3].ID)
+	require.NoError(t, err)
+	require.Equal(t, "OLT-01/1/4", retired.Value)
+
+	var handed []string
+	for i := 0; i < 8; i++ {
+		o, _, err := f.uc.CreateOrder(ctx, request(fmt.Sprint("rfs-", i), "RS_PORT"))
+		require.NoError(t, err)
+		require.Equal(t, domain.StateCompleted, o.State, "order %d", i)
+		handed = append(handed, o.Items[0].Resource.Value)
+	}
+	assert.NotContains(t, handed, "OLT-01/1/4")
+	assert.Contains(t, handed, added.Value, "the added one is handed out")
+
+	o, _, err := f.uc.CreateOrder(ctx, request("rfs-9", "RS_PORT"))
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, o.State, "nine were added or seeded, one retired: eight")
+	pool, err := f.uc.GetPool(ctx, "RS_PORT")
+	require.NoError(t, err)
+	assert.Equal(t, 8, pool.Total)
+	assert.Equal(t, 1, pool.Retired)
+
+	var user string
+	require.NoError(t, f.db.Raw(`SELECT user_name FROM audit.logged_actions
+		WHERE table_name = 'pool_items' AND action = 'U' AND new_data->>'retired_at' IS NOT NULL
+		AND (new_data->>'id') = ?`, retired.ID).Scan(&user).Error)
+	assert.Equal(t, "alice", user, "who retired the resource is recorded")
+}

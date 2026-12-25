@@ -1,0 +1,30 @@
+{
+  "title": "Resource Allocation: TMF652 delete action and partial cancellation of an order item",
+  "description": "Split from gap-025-resource-allocation-followups (2). Today the only order item action is add and releasing is cancelling the whole order (services/resource-allocation docs/ARCHITECTURE.md s.2, s.4). Add the TMF652 delete action (release one item of an order) and the partial cancellation of one order item. It is not small: the order state machine (a completed order with a cancelled item), the cancelled and completed event payloads (an event per item or one per order), the resource_order_items check constraints and the live pool_item unique index, the idempotency rules and the contract in docs/interfaces/resource-allocation.json all change, so it is its own task. Start after gap-025-resource-allocation-saga has settled which events the saga consumes, so the payload change is made once.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the delete action and partial cancellation semantics (item and order states, event payloads, idempotency) and record a decision",
+      "done": false
+    },
+    {
+      "step": "Tests first: release of one item frees exactly its resource, a repeat changes nothing, concurrent cancel of the order and of its item never free a resource twice; 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Contract docs/interfaces/resource-allocation.json, service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks and coverage pass",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

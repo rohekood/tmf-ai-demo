@@ -757,7 +757,7 @@ POCV, BFF and UI tests):
 Response 404: the saga id is unknown (POCV replies {"error":"saga not found"}).
 ```
 
-- The saga id is `id` (not `sagaId`). There is no `failureReason`: a failed saga is reported by
+- The saga id is `id` (not `sagaId`). `failureReason` is the stable reason code of a `FAILED` saga when one was recorded (see `docs/design/04_order_capture_saga.md` s.7); otherwise a failed saga is reported by
   `status: "FAILED"` and the `currentStep` it failed at.
 - `orderId` is not known to POCV before Order Management replies: the saga's `ORDER_CREATION` step
   sends `cmd.order.management.create` (the cart plus the `sagaId`), and Order Management answers
@@ -1108,7 +1108,7 @@ The BFF needs to initiate the POCV Saga and expose a status polling endpoint.
 - `POST /api/orders/checkout` publishes `cmd.order.checkout.submit` as a fire-and-forget command.
 - Returns `202 Accepted` with `{ sagaId, status: "PENDING", cartId }`.
 - `GET /api/orders/saga/{sagaId}` polls POCV via `query.pocv.saga.get` RPC.
-- Returns `SagaStatusResponse` with `id`, `cartId`, `status`, `currentStep` and, once `COMPLETED`, `orderId`. There is no `failureReason`: a failed saga is reported by `status: "FAILED"` and the `currentStep` it failed at. (Corrected 2026-12-24 to match the shipped contract; the original text listed `failureReason` and `sagaId`.)
+- Returns `SagaStatusResponse` with `id`, `cartId`, `status`, `currentStep` and, once `COMPLETED`, `orderId`. `failureReason` is present for a `FAILED` saga with a recorded reason code (credit review, inventory, payment, refused handover). The BFF answers only the customer the saga belongs to and caches the caller's customer id for 30 s per subject+email.
 - Unit tests for both handlers.
 
 ---
