@@ -11,6 +11,10 @@
     {
       "step": "Confirm with the owner that the install fee is charged per unit (fee x quantity, e.g. 2 lines of the same broadband offering = 2 installs); the pricing decision assumes yes. If it is once per cart line, change Calculate and the docs.",
       "done": false
+    },
+    {
+      "step": "Pricing logs one WARN per priced cart item whose one-time fee is dropped (empty or other currency), on every reprice, so a misconfigured offering in an active cart repeats it. Consider fixing it at the source: validate the fee currency when the catalog replica is synced (sync.go) and warn once there, or rate-limit the pricing WARN.",
+      "done": false
     }
   ]
 }

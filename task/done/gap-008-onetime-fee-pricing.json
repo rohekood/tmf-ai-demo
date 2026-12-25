@@ -1,7 +1,7 @@
 {
   "title": "Pricing: keep the one-time catalog price and answer it as a separate oneTime price",
   "description": "Today Pricing drops a one-time price that sits next to a recurring one (services/pricing/docs/ARCHITECTURE.md section 2). Keep the offering's one_time price in the price_lookup replica next to the recurring one and answer it in cmd.cart.price.update as its own price of priceType oneTime, separate from the recurring unitPrice and the recurring total. VAT applies to the fee at the rate of the fee price's tax category (gap-023-vat-rate-overrides, #692); the tier discount and campaigns never apply to it. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pricing, services/product-catalog-management, docs/interfaces",
   "depends_on": [
@@ -78,7 +78,6 @@
     }
   ],
   "skill": "harness:spec-review",
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-onetime-fee-pricing",
     "pr_number": 698,
@@ -86,16 +85,10 @@
     "pushed_at": "2026-12-25T00:51:23Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T00:55:30Z",
+    "reviewed_at": "2026-12-25T00:59:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/698",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "A one-time fee in another currency (or zero, or with an empty currency) now fails the whole cart with ErrMixedCurrency. Before this PR such an offering was priceable (the fee was dropped), so this is a regression. Drop the fee with a WARN and price the recurring part instead; update the decision, docs and test.",
-        "file": "services/pricing/internal/core/domain/pricing.go",
-        "line": 371
-      }
-    ],
-    "notes": "Coverage 100% for pricing and shopping-cart, standalone modules, gofmt/vet/lint and the real-broker tests pass. Migration, order-safe upsert, rounding and docs are correct. The fee x quantity reading is accepted and tracked in gap-008-onetime-fee-pricing-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 re-review. Fee that is zero/rounds to zero is dropped silently first; empty or other-currency fee dropped with slog.Warn; recurring part priced as before; the cart never fails because of a fee. Mutation: restoring ErrMixedCurrency fails 'other currency', 'empty currency' and the other-line-keeps-fee test; checking currency before zero fails the zero-in-other/empty-currency cases, so the cases are meaningful and ordering is pinned. Pricing 100% coverage incl. real-broker cmd/server test, gofmt/vet/lint, check-modules-standalone pass. Docs (ARCHITECTURE.md, docs/interfaces/pricing.json) and decision updated. WARN per reprice for a misconfigured offering is non-blocking; tracked in gap-008-onetime-fee-pricing-followups."
   }
 }
