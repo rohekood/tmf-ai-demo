@@ -45,9 +45,18 @@ type Repository interface {
 	// changes of the same work order queue behind it.
 	LockWorkOrder(ctx context.Context, id string) (*domain.WorkOrder, error)
 	ListWorkOrders(ctx context.Context, f WorkOrderFilter) ([]*domain.WorkOrder, int, error)
+	// LockWorkOrderByAppointment reads the work order of the appointment FOR UPDATE, as
+	// LockWorkOrder does: cancel, reschedule and completion all take this lock first, so they
+	// serialise per appointment and can never deadlock on the two rows.
+	LockWorkOrderByAppointment(ctx context.Context, appointmentID string) (*domain.WorkOrder, error)
+	// UpdateWorkOrder writes the state, technician, schedule, completion time and update time.
 	UpdateWorkOrder(ctx context.Context, w *domain.WorkOrder) error
 	// SetAppointmentStatus changes the status of an appointment.
 	SetAppointmentStatus(ctx context.Context, id, status string, at time.Time) error
+	// MoveAppointment gives the appointment another technician and slot. A technician and slot
+	// that already hold a live appointment is domain.ErrSlotUnavailable (the same unique index
+	// as CreateAppointment).
+	MoveAppointment(ctx context.Context, id, technicianID string, start, end, at time.Time) error
 }
 
 // TransactionManager runs fn in one database transaction, attributed to the user in ctx.
@@ -61,6 +70,11 @@ type EventPublisher interface {
 	PublishAppointmentBooked(ctx context.Context, a domain.Appointment) error
 	PublishWorkOrderCreated(ctx context.Context, w domain.WorkOrder) error
 	PublishWorkOrderCompleted(ctx context.Context, w domain.WorkOrder) error
+	PublishAppointmentCancelled(ctx context.Context, a domain.Appointment) error
+	// PublishAppointmentRescheduled carries the appointment as it is now and the one it was.
+	PublishAppointmentRescheduled(ctx context.Context, a, previous domain.Appointment) error
+	PublishWorkOrderCancelled(ctx context.Context, w domain.WorkOrder) error
+	PublishWorkOrderRescheduled(ctx context.Context, w domain.WorkOrder) error
 }
 
 // SearchRequest is a TMF646 searchTimeSlot: the zero times mean "from now" and "to the horizon".
@@ -85,6 +99,13 @@ type BookingRequest struct {
 	PlaceID      string
 }
 
+// RescheduleRequest moves an appointment to another bookable slot. TechnicianID is optional:
+// empty keeps the current technician if free in the new slot, else takes the first free one.
+type RescheduleRequest struct {
+	Start, End   time.Time
+	TechnicianID string
+}
+
 // Scheduling is the use case the HTTP adapter calls.
 type Scheduling interface {
 	SearchTimeSlots(ctx context.Context, r SearchRequest) ([]AvailableSlot, error)
@@ -93,6 +114,12 @@ type Scheduling interface {
 	ListAppointments(ctx context.Context, f AppointmentFilter) ([]*domain.Appointment, int, error)
 	GetWorkOrder(ctx context.Context, id string) (*domain.WorkOrder, error)
 	ListWorkOrders(ctx context.Context, f WorkOrderFilter) ([]*domain.WorkOrder, int, error)
+	// Cancel cancels a confirmed appointment and its work order, freeing the slot. Cancelling a
+	// cancelled appointment changes nothing; a completed one is domain.ErrInvalidTransition.
+	Cancel(ctx context.Context, id string) (*domain.Appointment, error)
+	// Reschedule moves a confirmed appointment (whose work order is not started) to another
+	// bookable slot; the slot taken meanwhile is domain.ErrSlotUnavailable.
+	Reschedule(ctx context.Context, id string, r RescheduleRequest) (*domain.Appointment, error)
 	// ChangeWorkOrderState moves a work order to inProgress or completed; completing it also
 	// completes its appointment and records evt.workorder.completed.
 	ChangeWorkOrderState(ctx context.Context, id, state string) (*domain.WorkOrder, error)

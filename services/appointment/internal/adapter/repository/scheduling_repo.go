@@ -43,11 +43,11 @@ func (r *Repo) GetTechnician(ctx context.Context, id string) (*domain.Technician
 	return &domain.Technician{ID: m.ID, Name: m.Name}, nil
 }
 
-// BookedSlots returns the bookings whose slot starts in [from, to).
+// BookedSlots returns the live (not cancelled) bookings whose slot starts in [from, to).
 func (r *Repo) BookedSlots(ctx context.Context, from, to time.Time) ([]domain.BookedSlot, error) {
 	var models []AppointmentModel
 	err := GetTx(ctx, r.db).Select("slot_start", "technician_id").
-		Where("slot_start >= ? AND slot_start < ?", from, to).Find(&models).Error
+		Where("slot_start >= ? AND slot_start < ? AND status <> ?", from, to, domain.AppointmentCancelled).Find(&models).Error
 	if err != nil {
 		return nil, err
 	}
@@ -58,8 +58,8 @@ func (r *Repo) BookedSlots(ctx context.Context, from, to time.Time) ([]domain.Bo
 	return out, nil
 }
 
-// CreateAppointment inserts the appointment and its work order. The unique constraint on
-// (technician_id, slot_start) is the double-booking guard: a second insert for the same
+// CreateAppointment inserts the appointment and its work order. The partial unique index on
+// (technician_id, slot_start) over the appointments that are not cancelled is the double-booking guard: a second insert for the same
 // technician and slot fails with domain.ErrSlotUnavailable, whatever raced it.
 func (r *Repo) CreateAppointment(ctx context.Context, a *domain.Appointment, w *domain.WorkOrder) error {
 	tx, err := WriteTx(ctx)
@@ -130,6 +130,20 @@ func (r *Repo) GetWorkOrder(ctx context.Context, id string) (*domain.WorkOrder, 
 	return m.toDomain(), nil
 }
 
+// LockWorkOrderByAppointment reads the work order of the appointment FOR UPDATE on the context's
+// transaction.
+func (r *Repo) LockWorkOrderByAppointment(ctx context.Context, appointmentID string) (*domain.WorkOrder, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var m WorkOrderModel
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&m, "appointment_id = ?", appointmentID).Error; err != nil {
+		return nil, notFound(err)
+	}
+	return m.toDomain(), nil
+}
+
 // LockWorkOrder reads the work order FOR UPDATE on the context's transaction.
 func (r *Repo) LockWorkOrder(ctx context.Context, id string) (*domain.WorkOrder, error) {
 	tx, err := WriteTx(ctx)
@@ -166,7 +180,8 @@ func (r *Repo) ListWorkOrders(ctx context.Context, f ports.WorkOrderFilter) ([]*
 	return out, int(total), nil
 }
 
-// UpdateWorkOrder writes the state, completion time and update time of the work order.
+// UpdateWorkOrder writes the state, technician, schedule, completion time and update time of the
+// work order.
 func (r *Repo) UpdateWorkOrder(ctx context.Context, w *domain.WorkOrder) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -174,7 +189,7 @@ func (r *Repo) UpdateWorkOrder(ctx context.Context, w *domain.WorkOrder) error {
 	}
 	m := workOrderModel(w)
 	result := tx.Model(&WorkOrderModel{}).Where("id = ?", w.ID).
-		Select("state", "completed_at", "updated_at").Updates(&m)
+		Select("state", "technician_id", "scheduled_start", "scheduled_end", "completed_at", "updated_at").Updates(&m)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -191,6 +206,28 @@ func (r *Repo) SetAppointmentStatus(ctx context.Context, id, status string, at t
 		return err
 	}
 	result := tx.Model(&AppointmentModel{}).Where("id = ?", id).Updates(map[string]any{"status": status, "updated_at": at})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// MoveAppointment gives the appointment another technician and slot. The unique index decides a
+// race with a booking or another move: the loser gets domain.ErrSlotUnavailable.
+func (r *Repo) MoveAppointment(ctx context.Context, id, technicianID string, start, end, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	result := tx.Model(&AppointmentModel{}).Where("id = ?", id).Updates(map[string]any{
+		"technician_id": technicianID, "slot_start": start, "slot_end": end, "updated_at": at,
+	})
+	if errors.Is(result.Error, gorm.ErrDuplicatedKey) {
+		return domain.ErrSlotUnavailable
+	}
 	if result.Error != nil {
 		return result.Error
 	}

@@ -51,6 +51,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+AppointmentPath, h.book)
 	mux.HandleFunc("GET "+AppointmentPath, h.listAppointments)
 	mux.HandleFunc("GET "+AppointmentPath+"/{id}", h.getAppointment)
+	mux.HandleFunc("PATCH "+AppointmentPath+"/{id}", h.patchAppointment)
 	mux.HandleFunc("GET "+WorkOrderPath, h.listWorkOrders)
 	mux.HandleFunc("GET "+WorkOrderPath+"/{id}", h.getWorkOrder)
 	mux.HandleFunc("PATCH "+WorkOrderPath+"/{id}", h.patchWorkOrder)
@@ -94,6 +95,54 @@ func (h *Handler) book(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", AppointmentPath+"/"+a.ID)
 	writeJSON(w, http.StatusCreated, fromAppointment(a))
+}
+
+// patchAppointment cancels or reschedules an appointment: {"status":"cancelled"} or
+// {"validFor":{...}} (optionally with a relatedParty of role technician). Anything else, or both
+// together, is a 400.
+func (h *Handler) patchAppointment(w http.ResponseWriter, r *http.Request) {
+	if !isPatchMediaType(r.Header.Get("Content-Type")) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupportedMediaType",
+			"Content-Type must be application/merge-patch+json or application/json")
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var in appointmentPatchDTO
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	var (
+		a   *domain.Appointment
+		err error
+	)
+	switch {
+	case in.Status != "" && in.Status != domain.AppointmentCancelled:
+		writeError(w, http.StatusBadRequest, "invalidBody", "status can only be set to cancelled")
+		return
+	case in.Status != "" && in.ValidFor != nil:
+		writeError(w, http.StatusBadRequest, "invalidBody", "cancel (status) or reschedule (validFor), not both")
+		return
+	case in.Status != "":
+		a, err = h.svc.Cancel(r.Context(), id)
+	case in.ValidFor != nil:
+		req, valid := in.toReschedule()
+		if !valid {
+			writeError(w, http.StatusBadRequest, "badRequest", "validFor needs a startDateTime and an endDateTime in RFC 3339")
+			return
+		}
+		a, err = h.svc.Reschedule(r.Context(), id, req)
+	default:
+		writeError(w, http.StatusBadRequest, "invalidBody", "send status cancelled to cancel or validFor to reschedule")
+		return
+	}
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromAppointment(a))
 }
 
 func (h *Handler) getAppointment(w http.ResponseWriter, r *http.Request) {

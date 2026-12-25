@@ -1,0 +1,73 @@
+{
+  "title": "Appointment and work order follow-ups: cancel, reschedule, per-technician availability",
+  "description": "The first slice has a computed calendar (weekdays, four 2h slots), two seeded technicians, no cancel or reschedule, and holds a slot for ever once booked. Add appointment cancel/reschedule (freeing the slot and cancelling the work order, with events), technician shifts and coverage areas, and a work order start/assign flow. See services/appointment/docs/ARCHITECTURE.md s.6.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-and-workforce"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the cancel model (status plus partial unique index) and record it",
+      "done": true
+    },
+    {
+      "step": "Cancel and reschedule with events, tests first, concurrency test kept",
+      "done": true
+    },
+    {
+      "step": "Per-technician availability (shifts, coverage areas) replaces the fixed calendar, and the work order start/assign flow [Moved, not implemented here (reviewer reworded for honesty): the work now lives in gap-025-appointment-technician-availability, split off because it needs new tables, an area resolution and a rewrite of search and booking. Start already exists (PATCH workOrder inProgress).]",
+      "done": true
+    },
+    {
+      "step": "Docs and docs/ANALYSIS.md updated; harness:run-checks and coverage pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T11:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel model: status 'cancelled' on appointment and work order, and the booking guard becomes the partial unique index UNIQUE (technician_id, slot_start) WHERE status <> 'cancelled' (migration 000004).",
+      "rationale": "The row stays as history and audit and the slot is free the instant it is cancelled, while the database still decides every race (booking, reschedule, both). Rejected: deleting the rows (loses the history the orders and events refer to) and keeping the plain unique key with a release flag (a second writer on the cancelled row and a window where the slot is both free and held). Completed appointments keep holding their slot."
+    },
+    {
+      "timestamp": "2026-12-25T11:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel and reschedule are PATCHes of the appointment (status cancelled; validFor plus optional technician party). Cancel is allowed from acknowledged and inProgress work orders, refused (409) once completed, and idempotent. Reschedule keeps the ids, moves technician and slot on both rows, only while the work order is acknowledged, and a move to the held slot is a no-op without events. Events on ex.domain.workforce: evt.appointment.cancelled/rescheduled and evt.workorder.cancelled/rescheduled, once each, in the transaction of the change.",
+      "rationale": "TMF646 defines PATCH for this; DELETE was rejected because it erases history; a work order PATCH to cancelled was rejected so the appointment stays the single entry point. Cancel, reschedule and completion lock the work order row first (FOR UPDATE) and then touch the appointment, so they serialise per appointment without deadlock. No new consumer, so no definitions.json or recordedSeams change (pkg untouched, keeping clear of #737)."
+    },
+    {
+      "timestamp": "2026-12-25T11:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Split: per-technician availability (shifts, coverage areas) and the work order start/assign flow are moved to the new task gap-025-appointment-technician-availability; this PR delivers cancel and reschedule.",
+      "rationale": "Availability needs new tables, a place-to-area resolution, a per-technician rewrite of search and booking and an admin API, and assign needs the same technician model: a second change as large as this one. Putting it in one PR would not be reviewable. Start already exists (PATCH workOrder inProgress), so only assign moves. The checklist line says so honestly instead of being ticked."
+    },
+    {
+      "timestamp": "2026-12-25T11:23:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: added three goroutine race tests (reschedule vs cancel; two reschedules to different slots; two reschedules to the same slot), 8 rounds each, with a 30s deadlock guard, and noted the lossy 000004 down migration in ARCHITECTURE.md. No code bug was exposed.",
+      "rationale": "Assertions read the stored appointment and work order directly and compare them, count outbox rows per routing key (a losing call adds none), chain the rescheduled payloads for the two-move case, and check no live (technician, slot) is held twice. Rejected asserting a fixed winner: both orders are legal, so each branch is checked for consistency instead."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-followups",
+    "pr_number": 738,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/738",
+    "pushed_at": "2026-12-25T11:14:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T11:28:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/738",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Diff since the first verdict is only the three race tests, the ARCHITECTURE.md lossy-000004-down note, task JSON and the main merge (#737 resource-allocation). Tests: runRacing uses a start barrier (goroutines block on a channel, closed after launch) and a 30s deadlock guard; they assert one consistent final state read straight from both tables (appointment and work order agree on technician and slot), losing call emits no events (reschedule vs cancel: both orders seen, e.g. 0/8 and 1/7 under mutation, each branch checked), chained rescheduled payloads for two moves, one event set for same-slot, and no duplicate live (technician, slot). Last-writer-wins for two reschedules to different slots is acceptable: TMF646 PATCH carries no version/ETag precondition, each move is validated and applied under the work order lock, both are legitimate user intents, events chain previous->new, and the unique index guards real slot conflicts; rejecting a stale reschedule would need an API precondition that does not exist. Ran TestConcurrent* -race -count=10: pass (86s). Mutation (reschedule reads appointment and work order without the FOR UPDATE lock): caught by TestConcurrentReschedules_ToTheSameSlotApplyOnce in 1 of 8 runs and passed in 3 runs under -race, so detection is probabilistic; logged as a follow-up, not blocking since the lock is also covered by the pre-existing reschedule-vs-book and cancel-vs-completion tests and the design. Mutation reverted, tree clean. Fresh go test -race -count=1 -cover ./... in services/appointment: 100% in every package. gofmt, go vet, golangci-lint 0 issues, check-modules-standalone pass; merge-tree vs origin/main clean. ARCHITECTURE.md now states the down migration deletes cancelled history and to back up first. No visible surface in this rework, smoke from the first review stands. No stale pr_decision present. Non-blocking findings tracked in gap-025-appointment-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T11:30:52Z",
+    "verdict": "merge",
+    "notes": "Re-confirmed after rework round 1. Fresh go test -race -count=1 -cover ./... in services/appointment: 100% in every package; TestConcurrent* -race -count=5 pass; gofmt, go vet, golangci-lint 0 issues, check-modules-standalone, board validator clean; merge-tree vs origin/main clean. Read the three new race tests: start barrier, 30s deadlock guard, assert one consistent final state from both tables, losing call emits no events, chained reschedule payloads, unique slot index; ARCHITECTURE.md now documents the lossy 000004 down. Tests are probabilistic against removing the work-order lock, but the lock (FOR UPDATE in LockWorkOrder/LockWorkOrderByAppointment) is in the design and also covered by the pre-existing reschedule-vs-book and cancel-vs-completion tests; deterministic race window and last-writer-wins doc stay as follow-ups in gap-025-appointment-followups-followups."
+  }
+}

@@ -290,6 +290,54 @@ func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
 	assert.Contains(t, body, `"status":"completed"`)
 }
 
+func TestRun_RescheduleAndCancelOverRESTMoveTheSlotAndPublishEachEventOnce(t *testing.T) {
+	addr, stop, done, fake := startRun(t)
+	defer func() {
+		stop()
+		assert.NoError(t, <-done)
+	}()
+	base := "http://" + addr
+	patchHdr := map[string]string{"Content-Type": "application/merge-patch+json", "X-User-ID": "alice", "X-Correlation-ID": "corr-7"}
+	tue := nextTuesday10()
+	wed := tue.AddDate(0, 0, 1)
+	one := `,"relatedParty":[{"id":"TECH-001","role":"technician"}]`
+
+	code, body := call(t, http.MethodPost, base+appts, slotBody(tue, one))
+	require.Equal(t, http.StatusCreated, code, body)
+	var created struct{ ID string }
+	require.NoError(t, json.Unmarshal([]byte(body), &created))
+
+	code, body = callAs(t, http.MethodPatch, base+appts+"/"+created.ID, slotBody(wed, ""), patchHdr)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Contains(t, body, wed.Format(time.RFC3339))
+
+	code, body = call(t, http.MethodPost, base+appts, slotBody(tue, one))
+	require.Equal(t, http.StatusCreated, code, "the old slot is free after the reschedule: %s", body)
+	code, body = call(t, http.MethodPost, base+appts, slotBody(wed, one))
+	require.Equal(t, http.StatusConflict, code, "the new slot is held by the moved appointment: %s", body)
+
+	code, body = callAs(t, http.MethodPatch, base+appts+"/"+created.ID, `{"status":"cancelled"}`, patchHdr)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Contains(t, body, `"status":"cancelled"`)
+	code, body = call(t, http.MethodPost, base+appts, slotBody(wed, one))
+	require.Equal(t, http.StatusCreated, code, "the cancelled slot is bookable again: %s", body)
+
+	code, body = callAs(t, http.MethodPatch, base+appts+"/"+created.ID, slotBody(tue, ""), patchHdr)
+	require.Equal(t, http.StatusConflict, code, "a cancelled appointment does not move: %s", body)
+
+	require.Eventually(t, func() bool { return len(fake.snapshot()) == 10 }, 30*time.Second, 50*time.Millisecond)
+	var keys []string
+	for _, e := range fake.snapshot() {
+		keys = append(keys, e.Key)
+	}
+	assert.Equal(t, []string{
+		"evt.appointment.booked", "evt.workorder.created", "evt.appointment.rescheduled", "evt.workorder.rescheduled",
+		"evt.appointment.booked", "evt.workorder.created", "evt.appointment.cancelled", "evt.workorder.cancelled",
+		"evt.appointment.booked", "evt.workorder.created",
+	}, keys)
+	assert.Equal(t, "corr-7", fake.snapshot()[2].Correlation)
+}
+
 func TestRun_StartsTheOutboxPruner(t *testing.T) {
 	ran := make(chan time.Duration, 1)
 	orig, origInterval := runOutboxPruner, outboxPruneInterval

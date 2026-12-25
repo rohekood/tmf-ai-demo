@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-appointment-followups review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/738).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Reschedule reads the appointment (GetAppointment) outside the transaction to order the candidates, and each attempt re-reads it inside; harmless, but a cancelled or completed appointment still runs a transaction per technician before failing 409. Check the state once up front (or return after the first invalid-transition error instead of looping).",
+      "done": false
+    },
+    {
+      "step": "Race tests are probabilistic: with the work-order-first lock in moveTo replaced by a plain read, only one of 8 -count runs failed (TestConcurrentReschedules_ToTheSameSlotApplyOnce); the different-slot chain test and the reschedule-vs-cancel test did not catch it. Make the window deterministic (e.g. hold the first transaction open via a test hook or pg_sleep/advisory lock before the second starts) so the lock removal fails every run.",
+      "done": false
+    },
+    {
+      "step": "Document in ARCHITECTURE.md that concurrent reschedules to different slots are last-writer-wins (both succeed, events chain), by design as TMF646 PATCH has no version precondition.",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -52,6 +52,8 @@ type fakeService struct {
 	gotAppts   ports.AppointmentFilter
 	gotWos     ports.WorkOrderFilter
 	gotUser    string
+	gotResched ports.RescheduleRequest
+	cancelled  bool
 }
 
 func (f *fakeService) SearchTimeSlots(_ context.Context, r ports.SearchRequest) ([]ports.AvailableSlot, error) {
@@ -87,6 +89,16 @@ func (f *fakeService) ListWorkOrders(_ context.Context, fl ports.WorkOrderFilter
 func (f *fakeService) ChangeWorkOrderState(_ context.Context, id, state string) (*domain.WorkOrder, error) {
 	f.gotID, f.gotState = id, state
 	return f.wo, f.err
+}
+
+func (f *fakeService) Cancel(_ context.Context, id string) (*domain.Appointment, error) {
+	f.gotID, f.cancelled = id, true
+	return f.appt, f.err
+}
+
+func (f *fakeService) Reschedule(_ context.Context, id string, r ports.RescheduleRequest) (*domain.Appointment, error) {
+	f.gotID, f.gotResched = id, r
+	return f.appt, f.err
 }
 
 func sampleAppt() *domain.Appointment {
@@ -313,6 +325,63 @@ func TestPatchWorkOrder(t *testing.T) {
 	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222", `{`, "Content-Type", "application/json"), 400, "badRequest")
 	assertError(t, serve(t, &fakeService{err: domain.ErrInvalidTransition}, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222",
 		`{"state":"inProgress"}`, "Content-Type", "application/json"), 409, "conflict")
+}
+
+func TestPatchAppointment_Cancel(t *testing.T) {
+	cancelled := sampleAppt()
+	cancelled.Status = domain.AppointmentCancelled
+	svc := &fakeService{appt: cancelled}
+	rec := serve(t, svc, http.MethodPatch, apptPath+"/"+cancelled.ID, `{"status":"cancelled"}`, "Content-Type", "application/merge-patch+json")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.True(t, svc.cancelled)
+	assert.Equal(t, cancelled.ID, svc.gotID)
+	assert.Equal(t, "cancelled", decode(t, rec)["status"])
+}
+
+func TestPatchAppointment_Reschedule(t *testing.T) {
+	svc := &fakeService{appt: sampleAppt()}
+	body := `{"validFor":{"startDateTime":"2026-12-30T10:00:00Z","endDateTime":"2026-12-30T12:00:00Z"},"relatedParty":[{"id":"TECH-002","role":"technician"},{"id":"c","role":"customer"}]}`
+	rec := serve(t, svc, http.MethodPatch, apptPath+"/"+svc.appt.ID, body, "Content-Type", "application/json")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.False(t, svc.cancelled)
+	assert.Equal(t, ports.RescheduleRequest{
+		Start: tue10.Add(24 * time.Hour), End: tue10.Add(26 * time.Hour), TechnicianID: "TECH-002",
+	}, svc.gotResched)
+
+	rec = serve(t, svc, http.MethodPatch, apptPath+"/"+svc.appt.ID,
+		`{"validFor":{"startDateTime":"2026-12-30T10:00:00Z","endDateTime":"2026-12-30T12:00:00Z"}}`, "Content-Type", "application/json")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, svc.gotResched.TechnicianID)
+}
+
+func TestPatchAppointment_Refusals(t *testing.T) {
+	id := sampleAppt().ID
+	svc := &fakeService{appt: sampleAppt()}
+	ct := []string{"Content-Type", "application/json"}
+	assertError(t, serve(t, svc, http.MethodPatch, apptPath+"/"+id, `{"status":"cancelled"}`), 415, "unsupportedMediaType")
+	assertError(t, serve(t, svc, http.MethodPatch, apptPath+"/abc", `{"status":"cancelled"}`, ct...), 404, "notFound")
+	assertError(t, serve(t, svc, http.MethodPatch, apptPath+"/"+id, `{`, ct...), 400, "badRequest")
+	assertError(t, serve(t, svc, http.MethodPatch, apptPath+"/"+id, `{"status":"completed"}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, svc, http.MethodPatch, apptPath+"/"+id,
+		`{"status":"cancelled","validFor":{"startDateTime":"2026-12-30T10:00:00Z","endDateTime":"2026-12-30T12:00:00Z"}}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, svc, http.MethodPatch, apptPath+"/"+id, `{}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, svc, http.MethodPatch, apptPath+"/"+id, `{"validFor":{"startDateTime":"x"}}`, ct...), 400, "badRequest")
+	assert.False(t, svc.cancelled)
+	assert.Empty(t, svc.gotID, "the service was never called")
+
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{domain.ErrNotFound, 404, "notFound"}, {domain.ErrInvalidTransition, 409, "conflict"},
+		{domain.ErrSlotUnavailable, 409, "conflict"}, {domain.Invalid("x"), 400, "invalidBody"},
+	} {
+		failing := &fakeService{err: tc.err}
+		assertError(t, serve(t, failing, http.MethodPatch, apptPath+"/"+id, `{"status":"cancelled"}`, ct...), tc.status, tc.code)
+		assertError(t, serve(t, failing, http.MethodPatch, apptPath+"/"+id,
+			`{"validFor":{"startDateTime":"2026-12-30T10:00:00Z","endDateTime":"2026-12-30T12:00:00Z"}}`, ct...), tc.status, tc.code)
+	}
 }
 
 func TestDecodeBody_RejectsTrailingDataAndHugeBodies(t *testing.T) {

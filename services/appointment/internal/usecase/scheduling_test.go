@@ -23,10 +23,15 @@ var (
 
 // fakeRepo is an in-memory repository whose methods fail on demand.
 type fakeRepo struct {
-	techs    []domain.Technician
-	booked   []domain.BookedSlot
-	created  []domain.Appointment
-	works    map[string]domain.WorkOrder
+	techs   []domain.Technician
+	booked  []domain.BookedSlot
+	created []domain.Appointment
+	works   map[string]domain.WorkOrder
+	apps    map[string]domain.Appointment
+	gets    int
+	moves   []string
+	// moveErrs are returned by successive MoveAppointment calls (nil entries succeed).
+	moveErrs []error
 	statuses map[string]string
 	// createErrs are returned by successive CreateAppointment calls (nil entries succeed).
 	createErrs []error
@@ -37,7 +42,7 @@ type fakeRepo struct {
 func newRepo() *fakeRepo {
 	return &fakeRepo{
 		techs: []domain.Technician{{ID: "TECH-002"}, {ID: "TECH-001"}},
-		works: map[string]domain.WorkOrder{}, statuses: map[string]string{}, fail: map[string]error{},
+		works: map[string]domain.WorkOrder{}, apps: map[string]domain.Appointment{}, statuses: map[string]string{}, fail: map[string]error{},
 	}
 }
 
@@ -71,12 +76,53 @@ func (r *fakeRepo) CreateAppointment(_ context.Context, a *domain.Appointment, w
 	}
 	a.WorkOrderID = w.ID
 	r.created = append(r.created, *a)
+	r.apps[a.ID] = *a
 	r.works[w.ID] = *w
 	return nil
 }
 
 func (r *fakeRepo) GetAppointment(_ context.Context, id string) (*domain.Appointment, error) {
-	return &domain.Appointment{ID: id}, r.fail["GetAppointment"]
+	r.gets++
+	if err := r.fail["GetAppointment"]; err != nil {
+		return nil, err
+	}
+	if err := r.fail[fmt.Sprintf("GetAppointment#%d", r.gets)]; err != nil {
+		return nil, err
+	}
+	if a, ok := r.apps[id]; ok {
+		return &a, nil
+	}
+	return &domain.Appointment{ID: id}, nil
+}
+
+func (r *fakeRepo) LockWorkOrderByAppointment(_ context.Context, id string) (*domain.WorkOrder, error) {
+	if err := r.fail["LockWorkOrderByAppointment"]; err != nil {
+		return nil, err
+	}
+	for _, w := range r.works {
+		if w.AppointmentID == id {
+			return &w, nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
+func (r *fakeRepo) MoveAppointment(_ context.Context, id, tech string, start, end, at time.Time) error {
+	var err error
+	if len(r.moveErrs) > 0 {
+		err, r.moveErrs = r.moveErrs[0], r.moveErrs[1:]
+	}
+	if err == nil {
+		err = r.fail["MoveAppointment"]
+	}
+	if err != nil {
+		return err
+	}
+	r.moves = append(r.moves, tech)
+	a := r.apps[id]
+	a.TechnicianID, a.Start, a.End, a.UpdatedAt = tech, start, end, at
+	r.apps[id] = a
+	return nil
 }
 
 func (r *fakeRepo) ListAppointments(_ context.Context, f ports.AppointmentFilter) ([]*domain.Appointment, int, error) {
@@ -128,8 +174,9 @@ func (m *fakeTM) Run(ctx context.Context, fn func(context.Context) error) error 
 }
 
 type fakeEvents struct {
-	log  []string
-	fail map[string]error
+	moved [][2]domain.Appointment
+	log   []string
+	fail  map[string]error
 }
 
 func (e *fakeEvents) record(name string) error {
@@ -150,6 +197,23 @@ func (e *fakeEvents) PublishWorkOrderCreated(context.Context, domain.WorkOrder) 
 
 func (e *fakeEvents) PublishWorkOrderCompleted(context.Context, domain.WorkOrder) error {
 	return e.record("completed")
+}
+
+func (e *fakeEvents) PublishAppointmentCancelled(context.Context, domain.Appointment) error {
+	return e.record("appointment-cancelled")
+}
+
+func (e *fakeEvents) PublishAppointmentRescheduled(_ context.Context, a, previous domain.Appointment) error {
+	e.moved = append(e.moved, [2]domain.Appointment{a, previous})
+	return e.record("appointment-rescheduled")
+}
+
+func (e *fakeEvents) PublishWorkOrderCancelled(context.Context, domain.WorkOrder) error {
+	return e.record("workorder-cancelled")
+}
+
+func (e *fakeEvents) PublishWorkOrderRescheduled(context.Context, domain.WorkOrder) error {
+	return e.record("workorder-rescheduled")
 }
 
 func setup() (*usecase.Scheduling, *fakeRepo, *fakeEvents, *fakeTM) {
@@ -385,7 +449,7 @@ func TestChangeWorkOrderState_Failures(t *testing.T) {
 
 	uc, _, _, _, w := booked(t)
 	_, err = uc.ChangeWorkOrderState(ctx, w.ID, "cancelled")
-	assert.True(t, domain.IsValidation(err))
+	assert.True(t, domain.IsValidation(err), "cancelling goes through the appointment")
 
 	for _, step := range []string{"UpdateWorkOrder", "SetAppointmentStatus"} {
 		uc, repo, _, _, w := booked(t)
@@ -405,4 +469,173 @@ func TestChangeWorkOrderState_Failures(t *testing.T) {
 	repo.fail["UpdateWorkOrder"] = errBoom
 	_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	assert.ErrorIs(t, err, errBoom)
+}
+
+func wed10() time.Time { return tue10.Add(24 * time.Hour) }
+
+func TestCancel(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, ev, a, w := booked(t)
+
+	got, err := uc.Cancel(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.AppointmentCancelled, got.Status)
+	assert.Equal(t, domain.WorkCancelled, repo.works[w.ID].State)
+	assert.Equal(t, domain.AppointmentCancelled, repo.statuses[a.ID])
+	assert.Equal(t, []string{"appointment-cancelled", "workorder-cancelled"}, ev.log)
+
+	again, err := uc.Cancel(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, a.ID, again.ID)
+	assert.Equal(t, []string{"appointment-cancelled", "workorder-cancelled"}, ev.log, "a repeat records no event")
+}
+
+func TestCancel_AWorkOrderInProgressCancelsAndACompletedOneDoesNot(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, _, a, w := booked(t)
+	start(t, uc, w.ID)
+	_, err := uc.Cancel(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.WorkCancelled, repo.works[w.ID].State)
+
+	uc, repo, ev, a, w := booked(t)
+	start(t, uc, w.ID)
+	_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+	require.NoError(t, err)
+	ev.log = nil
+	_, err = uc.Cancel(ctx, a.ID)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.Empty(t, ev.log)
+	assert.Equal(t, domain.WorkCompleted, repo.works[w.ID].State)
+}
+
+func TestCancel_Failures(t *testing.T) {
+	ctx := context.Background()
+	uc, _, _, _, _ := booked(t)
+	_, err := uc.Cancel(ctx, "missing")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	for _, step := range []string{"LockWorkOrderByAppointment", "GetAppointment", "UpdateWorkOrder", "SetAppointmentStatus"} {
+		uc, repo, _, a, _ := booked(t)
+		repo.fail[step] = errBoom
+		_, err := uc.Cancel(ctx, a.ID)
+		assert.ErrorIs(t, err, errBoom, step)
+	}
+	for _, name := range []string{"appointment-cancelled", "workorder-cancelled"} {
+		uc, _, ev, a, _ := booked(t)
+		ev.fail[name] = errBoom
+		_, err := uc.Cancel(ctx, a.ID)
+		assert.ErrorIs(t, err, errBoom, name)
+	}
+}
+
+func TestReschedule_MovesTheSlotKeepingTheTechnician(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, ev, a, w := booked(t)
+
+	got, err := uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)})
+	require.NoError(t, err)
+	assert.Equal(t, a.TechnicianID, got.TechnicianID, "the visit stays with the technician when they are free")
+	assert.Equal(t, wed10(), got.Start)
+	assert.Equal(t, w.ID, got.WorkOrderID)
+	assert.Equal(t, wed10(), repo.works[w.ID].ScheduledStart)
+	assert.Equal(t, wed10().Add(2*time.Hour), repo.works[w.ID].ScheduledEnd)
+	assert.Equal(t, []string{"appointment-rescheduled", "workorder-rescheduled"}, ev.log)
+	require.Len(t, ev.moved, 1)
+	assert.Equal(t, tue10, ev.moved[0][1].Start, "the event carries the slot it left")
+	assert.Equal(t, wed10(), ev.moved[0][0].Start)
+}
+
+func TestReschedule_FallsBackToAnotherTechnicianAndHonoursARequest(t *testing.T) {
+	ctx := context.Background()
+	slot := ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)}
+
+	uc, repo, _, a, _ := booked(t) // booked on TECH-001, the first in id order
+	repo.moveErrs = []error{domain.ErrSlotUnavailable}
+	got, err := uc.Reschedule(ctx, a.ID, slot)
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", got.TechnicianID)
+	assert.Equal(t, []string{"TECH-002"}, repo.moves)
+
+	uc, _, _, a, _ = booked(t)
+	slot.TechnicianID = "TECH-002"
+	got, err = uc.Reschedule(ctx, a.ID, slot)
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", got.TechnicianID, "a requested technician wins")
+
+	uc, repo, _, a, _ = booked(t)
+	repo.moveErrs = []error{domain.ErrSlotUnavailable}
+	_, err = uc.Reschedule(ctx, a.ID, slot)
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable, "the requested technician is the only candidate")
+
+	uc, repo, _, a, _ = booked(t)
+	repo.moveErrs = []error{domain.ErrSlotUnavailable, domain.ErrSlotUnavailable}
+	slot.TechnicianID = ""
+	_, err = uc.Reschedule(ctx, a.ID, slot)
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable, "every technician is taken")
+}
+
+func TestReschedule_TheSameSlotChangesNothing(t *testing.T) {
+	uc, repo, ev, a, _ := booked(t)
+	got, err := uc.Reschedule(context.Background(), a.ID, ports.RescheduleRequest{Start: tue10, End: tue10.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	assert.Equal(t, a.TechnicianID, got.TechnicianID)
+	assert.Empty(t, ev.log)
+	assert.Empty(t, repo.moves)
+}
+
+func TestReschedule_Refusals(t *testing.T) {
+	ctx := context.Background()
+	slot := ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)}
+
+	uc, _, _, a, _ := booked(t)
+	_, err := uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed10().Add(30 * time.Minute), End: wed10().Add(150 * time.Minute)})
+	assert.True(t, domain.IsValidation(err), "off the grid")
+
+	bad := slot
+	bad.TechnicianID = "nobody"
+	_, err = uc.Reschedule(ctx, a.ID, bad)
+	assert.True(t, domain.IsValidation(err))
+
+	_, err = uc.Reschedule(ctx, "missing", slot)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	uc, repo, _, a, w := booked(t)
+	start(t, uc, w.ID)
+	_, err = uc.Reschedule(ctx, a.ID, slot)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "a job in progress does not move")
+	assert.Equal(t, tue10, repo.works[w.ID].ScheduledStart)
+
+	uc, _, _, a, _ = booked(t)
+	_, err = uc.Cancel(ctx, a.ID)
+	require.NoError(t, err)
+	_, err = uc.Reschedule(ctx, a.ID, slot)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "a cancelled appointment does not move")
+}
+
+func TestReschedule_Failures(t *testing.T) {
+	ctx := context.Background()
+	slot := ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)}
+	for _, step := range []string{"GetAppointment", "LockWorkOrderByAppointment", "MoveAppointment", "UpdateWorkOrder", "ListTechnicians"} {
+		uc, repo, _, a, _ := booked(t)
+		repo.fail[step] = errBoom
+		_, err := uc.Reschedule(ctx, a.ID, slot)
+		assert.ErrorIs(t, err, errBoom, step)
+	}
+	for _, name := range []string{"appointment-rescheduled", "workorder-rescheduled"} {
+		uc, _, ev, a, _ := booked(t)
+		ev.fail[name] = errBoom
+		_, err := uc.Reschedule(ctx, a.ID, slot)
+		assert.ErrorIs(t, err, errBoom, name)
+	}
+	uc, repo, _, a, _ := booked(t)
+	repo.fail["GetAppointment#2"] = errBoom // the read inside the transaction, after the one that orders the candidates
+	_, err := uc.Reschedule(ctx, a.ID, slot)
+	assert.ErrorIs(t, err, errBoom, "the locked read fails")
+
+	uc, repo, _, a, _ = booked(t)
+	repo.fail["GetAppointment"] = errBoom
+	slot.TechnicianID = "TECH-001"
+	_, err = uc.Reschedule(ctx, a.ID, slot)
+	assert.ErrorIs(t, err, errBoom, "the requested-technician path reads the appointment too")
 }

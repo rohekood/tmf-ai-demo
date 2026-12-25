@@ -107,6 +107,25 @@ func (in appointmentDTO) toRequest() (ports.BookingRequest, bool) {
 	return req, ok1 && ok2
 }
 
+// appointmentPatchDTO is the merge patch of an appointment: cancel or reschedule.
+type appointmentPatchDTO struct {
+	Status       string     `json:"status"`
+	ValidFor     *periodDTO `json:"validFor"`
+	RelatedParty []refDTO   `json:"relatedParty"`
+}
+
+func (in appointmentPatchDTO) toReschedule() (ports.RescheduleRequest, bool) {
+	start, ok1 := parseTime(in.ValidFor.StartDateTime, false)
+	end, ok2 := parseTime(in.ValidFor.EndDateTime, false)
+	req := ports.RescheduleRequest{Start: start, End: end}
+	for _, p := range in.RelatedParty {
+		if p.Role == roleTechnician {
+			req.TechnicianID = p.ID
+		}
+	}
+	return req, ok1 && ok2
+}
+
 func fromAppointment(a *domain.Appointment) appointmentDTO {
 	out := appointmentDTO{
 		ID: a.ID, Href: AppointmentPath + "/" + a.ID, Status: a.Status,
