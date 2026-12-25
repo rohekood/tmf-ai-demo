@@ -52,11 +52,24 @@
       "rationale": "A rate different from the default proves the per-item rate travels, rather than a fallback."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-rating-quote-order-tax-rate",
     "pr_number": 780,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/780",
     "pushed_at": "2026-12-25T22:14:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T22:27:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/780",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docs/interfaces/quote.json evt.quote.accepted still says an item without taxRate is dead-lettered by Rating 'to be replayed once the rate is known'. This contradicts the corrected rating doc and the worker's own decision (replay cannot help, an operator rates by hand). Reword to match services/rating/docs/ARCHITECTURE.md. Also the task description's last sentence ('can be replayed once fixed') is the same stale claim.",
+        "file": "docs/interfaces/quote.json",
+        "line": 27
+      }
+    ],
+    "notes": "Everything else passes: quote and pocv 100.0% statements with -race; contract tests of all 10 modules reading quote.json/order-management.json pass; fmt/vet/build/golangci-lint, shellcheck, check-modules-standalone pass; merge-tree vs origin/main clean. (a) Checklist item honestly reworded (no migration, reason given, decision recorded). (b) Mutations killed: dropping omitempty on quote Item.TaxRate, dropping a 0 on parse, dropping a 0 in pocv CartSnapshot, forcing 0 always. (omitempty on pocv QuoteItem is untestable, follow-up.) (e) pocv charges totals.gross (recurring) at checkout for quote orders too, consistent with billing-invoicing's prepaid rule. Smoke (isolated project rev780qtr, unique images, torn down): reduced 0.1 -> net 200/tax 20/gross 220; zero category (real 0) -> accepted event taxRate 0, order itemPrice taxRate 0, charge 150/0/150; standard 0.24 -> 10/2.40/12.40; q.rating.dlq 0 and q.pocv.quote.accepted.dlq 0, no errors in logs. Follow-ups (incl. no real path for pre-change quotes, documented limitation acceptable for now) in task/gap-025-rating-quote-order-tax-rate-followups.json."
   }
 }

@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-rating-quote-order-tax-rate review",
+  "description": "Non-blocking findings from the review of PR #780 (https://github.com/rohekood/tmf-ai-demo/pull/780), parent task gap-025-rating-quote-order-tax-rate.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/quote, services/pocv, services/rating",
+  "depends_on": [
+    "gap-025-rating-quote-order-tax-rate"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and build a real path for orders of quotes accepted before the rate existed (they dead-letter in q.rating.dlq and an operator must rate them by hand; replay cannot help): e.g. a Rating operator endpoint/procedure that takes the rate from the catalog tax category, or a one-off quote items backfill via Pricing; record the decision",
+      "done": false
+    },
+    {
+      "step": "services/quote/docs/ARCHITECTURE.md: say, as the rating doc does, that such an order's dead letter is rated by hand (replay cannot fix it)",
+      "done": false
+    },
+    {
+      "step": "services/pocv QuoteItem.TaxRate: the `omitempty` tag is untestable (pocv only decodes the event; removing it leaves all tests green): drop it or add a marshal test",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
