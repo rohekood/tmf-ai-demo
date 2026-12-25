@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T02:02:00Z",
@@ -39,5 +39,11 @@
       "decision": "Relay extraction into pkg/outbox deferred to gap-025-outbox-relay-extraction; RFS_CPE rule moved to gap-025-order-decomposition-rfs-cpe-rule.",
       "rationale": "Extraction touches order-management and pocv, which PR #700 (gap-025-credit-referral-review) is changing. gap-025-order-decomposition-catalog-rules does not name RFS_CPE (its checklist covers the offering-to-CFS link, RFS from the catalog and the s.5.2 matrix characteristics only) and its checklist may not be edited, so a separate follow-up carries it. No gitops binding is needed by this change (mandatory publish adds no queue); tmf-gitops is on hold anyway."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-followups",
+    "pr_number": 702,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/702",
+    "pushed_at": "2026-12-25T02:02:32Z"
+  }
 }
