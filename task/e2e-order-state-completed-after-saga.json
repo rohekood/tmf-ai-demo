@@ -26,5 +26,11 @@
       "rationale": "grep of .github/workflows shows no go test / tests/e2e job; the suite needs a container runtime. Duplicating the follow-up was explicitly excluded."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga",
+    "pr_number": 727,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/727",
+    "pushed_at": "2026-12-25T08:57:42Z"
+  }
 }
