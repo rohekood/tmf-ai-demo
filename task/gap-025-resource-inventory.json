@@ -65,5 +65,11 @@
       "rationale": "Recorded in task gap-025-resource-inventory-chart together with the Helm chart and umbrella wiring; api-auth is gap-025-resource-inventory-api-auth (TODO in cmd/server/main.go)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-inventory",
+    "pr_number": 771,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/771",
+    "pushed_at": "2026-12-25T19:01:47Z"
+  }
 }
