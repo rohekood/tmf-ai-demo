@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "ordering_topology")})) }()
 
-	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource")
+	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.cancel")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -175,4 +175,70 @@ func TestDefinitionsBindTheResourceAnswers(t *testing.T) {
 		}
 	}
 	assert.Equal(t, "fanout", dlx)
+}
+
+// The product order's cancel arrives on a queue of its own, bound to the one event this service
+// acts on and nothing else, on the order exchange it is published to; like the others it
+// dead-letters to its own exchange and queue (a malformed event is kept for an operator).
+func TestDefinitionsBindTheProductOrderCancel(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source          string `json:"source"`
+			Destination     string `json:"destination"`
+			DestinationType string `json:"destination_type"`
+			Key             string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.service.ordering.cancel", cancelQueue)
+	assert.Equal(t, "ex.domain.order", orderExchange)
+	fed := map[string]bool{}
+	dead := false
+	for _, b := range defs.Bindings {
+		if b.Destination == cancelQueue {
+			assert.Equal(t, "queue", b.DestinationType)
+			fed[b.Source+" : "+b.Key] = true
+		}
+		dead = dead || (b.Source == cancelQueue+".dlx" && b.Destination == cancelQueue+".dlq" && b.Key == "" && b.DestinationType == "queue")
+	}
+	assert.Equal(t, map[string]bool{"ex.domain.order : evt.order.management.cancelled": true}, fed)
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == cancelQueue || q.Name == cancelQueue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, cancelQueue)
+	assert.Equal(t, cancelQueue+".dlx", queues[cancelQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, cancelQueue+".dlq")
+
+	found := map[string]string{}
+	for _, e := range defs.Exchanges {
+		if e.Name == cancelQueue+".dlx" || e.Name == orderExchange {
+			found[e.Name] += e.Type
+			assert.True(t, e.Durable, e.Name)
+			assert.False(t, e.AutoDelete, e.Name)
+		}
+	}
+	assert.Equal(t, map[string]string{cancelQueue + ".dlx": "fanout", orderExchange: "topic"}, found,
+		"both exchanges are declared exactly once")
 }

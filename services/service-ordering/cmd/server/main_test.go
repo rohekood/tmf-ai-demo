@@ -280,6 +280,37 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.resource")
 	})
 
+	t.Run("create cancel consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.service.ordering.cancel" {
+				return nil, errors.New("channel refused")
+			}
+			return orig(conn, ex, queue, opts...)
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.cancel")
+	})
+
+	t.Run("subscribe to the product order cancel", func(t *testing.T) {
+		// Subscribes are counted across the consumers: the command, the two answers, then the cancel.
+		calls, failOn := 0, 4
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.cancel to evt.order.management.cancelled")
+	})
+
 	t.Run("subscribe to an answer", func(t *testing.T) {
 		calls, failOn := 0, 2
 		orig := newConsumerFunc
@@ -631,7 +662,7 @@ func purgeSharedQueues(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq"} {
+		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq"} {
 			ch, err := conn.Channel()
 			if err != nil {
 				return
@@ -935,4 +966,86 @@ func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 		dlq, err := ch.QueueDeclarePassive("q.service.ordering.resource.dlq", true, false, false, false, nil)
 		return err == nil && dlq.Messages == 1
 	}, 60*time.Second, 200*time.Millisecond)
+}
+
+// TestRun_CancelsTheServiceOrderOfACancelledProductOrder runs the consumer of
+// evt.order.management.cancelled through a real broker: the service order whose externalId is the
+// event's orderId is cancelled and its resource order is given back (cmd.resource.order.cancel
+// through the outbox), a redelivery and an event for another order change nothing, and an event
+// that cannot be processed is dead-lettered.
+func TestRun_CancelsTheServiceOrderOfACancelledProductOrder(t *testing.T) {
+	dbURL := newDatabase(t, "ordering_cancel")
+	purgeSharedQueues(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool { return exchangeExists(conn, "ex.domain.order") }, 30*time.Second, 100*time.Millisecond)
+
+	create := func(ext string) string {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"externalId": ext, "orderId": ext, "sagaId": "saga-1",
+			"serviceOrderItem": []map[string]any{{"id": "i1.2", "action": "add", "productOrderItemId": "i1",
+				"service": map[string]any{"serviceSpecification": map[string]any{"id": "RFS_GPON", "@referredType": "ResourceFacingServiceSpecification"}}}}})
+		require.NoError(t, err)
+		publishRouted(t, conn, "ex.domain.service", "cmd.service.order.create", body)
+		var id string
+		require.Eventually(t, func() bool {
+			return db.Raw("SELECT id FROM service_orders WHERE external_id = ?", ext).Scan(&id).Error == nil && id != ""
+		}, 30*time.Second, 100*time.Millisecond, "the create command was not consumed")
+		return id
+	}
+	state := func(id string) (state, reason string) {
+		var row struct{ State, CancellationReason string }
+		require.NoError(t, db.Raw("SELECT state, cancellation_reason FROM service_orders WHERE id = ?", id).Scan(&row).Error)
+		return row.State, row.CancellationReason
+	}
+	cancelled := func(ext, result string) []byte {
+		body, err := json.Marshal(map[string]string{"sagaId": uuid.NewString(), "orderId": ext, "customerId": "cust-1", "result": result})
+		require.NoError(t, err)
+		return body
+	}
+
+	mine, other := "po-"+uuid.NewString(), "po-"+uuid.NewString()
+	id, otherID := create(mine), create(other)
+	// Events that cancel no service order of ours, then the one that does, twice (a redelivery).
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.cancelled", cancelled("po-unknown", "cancelled"))
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.cancelled", cancelled(other, "not_found"))
+	for range 2 {
+		publishRouted(t, conn, "ex.domain.order", "evt.order.management.cancelled", cancelled(mine, "cancelled"))
+	}
+	require.Eventually(t, func() bool { s, _ := state(id); return s == "cancelled" }, 30*time.Second, 50*time.Millisecond, "the service order was not cancelled")
+	_, reason := state(id)
+	assert.Equal(t, "the product order was cancelled", reason)
+	s, _ := state(otherID)
+	assert.Equal(t, "inProgress", s, "the other order is untouched")
+
+	// The malformed event comes last: once it is dead-lettered the events before it were handled.
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.cancelled", []byte("not json"))
+	require.Eventually(t, func() bool {
+		dlq, err := ch.QueueDeclarePassive("q.service.ordering.cancel.dlq", true, false, false, false, nil)
+		return err == nil && dlq.Messages == 1
+	}, 60*time.Second, 200*time.Millisecond)
+	var releases int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'cmd.resource.order.cancel'").Scan(&releases).Error)
+	assert.EqualValues(t, 1, releases, "one release, for the cancelled order only, whatever the redelivery")
+	var cancelledEvents int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.service.order.state.changed' AND payload->'serviceOrder'->>'state' = 'cancelled'").Scan(&cancelledEvents).Error)
+	assert.EqualValues(t, 1, cancelledEvents)
 }

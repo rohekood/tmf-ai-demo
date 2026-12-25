@@ -55,6 +55,7 @@ type fakeSvc struct {
 	gotTransition domain.TransitionRequest
 	gotID         string
 	gotAnswer     domain.ResourceAnswer
+	gotCancelled  []string
 	gotFilter     domain.OrderFilter
 }
 
@@ -68,6 +69,10 @@ func (f *fakeSvc) Transition(_ context.Context, r domain.TransitionRequest) (dom
 }
 func (f *fakeSvc) ApplyResourceAnswer(_ context.Context, a domain.ResourceAnswer) error {
 	f.gotAnswer = a
+	return f.err
+}
+func (f *fakeSvc) CancelForProductOrder(_ context.Context, id string) error {
+	f.gotCancelled = append(f.gotCancelled, id)
 	return f.err
 }
 func (f *fakeSvc) GetOrder(_ context.Context, id string) (domain.Order, error) {
@@ -322,6 +327,38 @@ func TestEvents_ResourceAnswers(t *testing.T) {
 		assert.False(t, rabbitmq.IsPermanent(err), name+": any other failure is retried")
 		svc.err = nil
 	}
+}
+
+// cancelledEvent is evt.order.management.cancelled as Order Management publishes it
+// (docs/interfaces/order-management.json).
+func cancelledEvent(result string) []byte {
+	return []byte(`{"sagaId":"3f2b8a52-5c1e-4a0b-9d0a-6a1d2f1c0b11","orderId":"po-1","customerId":"cust-1","result":"` + result + `"}`)
+}
+
+func TestEvents_ProductOrderCancelled(t *testing.T) {
+	ctx := context.Background()
+	svc := &fakeSvc{}
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandleProductOrderCancelled(ctx, cancelledEvent("cancelled")))
+	require.NoError(t, ev.HandleProductOrderCancelled(ctx, cancelledEvent("already_cancelled")))
+	assert.Equal(t, []string{"po-1", "po-1"}, svc.gotCancelled, "both results mean the product order is cancelled")
+
+	svc.gotCancelled = nil
+	for _, result := range []string{"not_found", "", "something-new"} {
+		require.NoError(t, ev.HandleProductOrderCancelled(ctx, cancelledEvent(result)), result)
+	}
+	assert.Empty(t, svc.gotCancelled, "an event that cancelled no order cancels no service order")
+
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleProductOrderCancelled(ctx, []byte("not json"))), "not JSON is dead-lettered")
+
+	svc.err = domain.ErrInvalidRequest
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleProductOrderCancelled(ctx, []byte(`{"result":"cancelled"}`))), "a cancel naming no order is dead-lettered")
+
+	svc.err = errBoom
+	err := ev.HandleProductOrderCancelled(ctx, cancelledEvent("cancelled"))
+	assert.ErrorIs(t, err, errBoom)
+	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
 }
 
 func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
