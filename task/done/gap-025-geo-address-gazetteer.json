@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: gazetteer with street-level coverage, zone and technology per address",
   "description": "The service answers every address of a served city with the fixed zone ZONE_A and technology GPON (domain.Footprint). Add a gazetteer in the address register's database: street-level coverage with zone and technology per address (or per street range), used by CheckFeasibility and the query.gis.geography.check answer instead of the fixed values, migrations per docs/architecture/POSTGRES_STANDARDS.md, and a way to load it (seed script or admin API; decide). The qualification reply shape must not change (inFootprint, zoneId, technology). Moved from gap-025-geo-address-persistence, which delivered the register and random ids only.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -54,11 +54,27 @@
       "rationale": "A DB failure must not be reported as 'out of footprint' to qualification, which would cache it for an hour; retrying is safe because the check only reads. The error and log carry no address (GORM logger discarded; tests TestOpenDB_NeverLogsTheAddressOfAFailedGazetteerLookup and TestHandlersNeverLogTheAddress)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-gazetteer",
     "pr_number": 753,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/753",
     "pushed_at": "2026-12-25T14:47:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T14:53:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/753",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: strict-mode default is a product question for the owner, tracked in gap-025-geo-address-gazetteer-followups"
+      },
+      {
+        "summary": "Non-blocking: persistent-outage behaviour (3 retries then DLQ, qualification times out) is undocumented; tracked in follow-ups"
+      },
+      {
+        "summary": "Non-blocking: seed script changes are audited as the DB login; cosmetic long comment lines; tracked in follow-ups"
+      }
+    ],
+    "notes": "geo-address 100% with -race; mutations of the lookup ORDER BY (narrowest, side over all, id asc/desc) and the odd/even filter (dropped, flipped) are each killed by a test; shellcheck, vet (linux/darwin/windows), lint, build, helm lint, standalone modules and board validator clean; merge with origin/main is conflict-free. Smoke in an isolated compose project: seeded whole street, odd range, 40-60 range, a hostile street name (stored as data, no injection); in-range, odd/even, case/blank variants, 12A, empty number, unlisted street (ZONE_A/GPON), unserved city (OUT_OF_FOOTPRINT) all answered as designed; with Postgres stopped REST returns 500 and the logged error carries no address."
   }
 }

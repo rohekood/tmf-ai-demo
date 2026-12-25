@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-gazetteer review",
+  "description": "Non-blocking findings from the review of PR #753 (https://github.com/rohekood/tmf-ai-demo/pull/753) of gap-025-geo-address-gazetteer.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-gazetteer"
+  ],
+  "checklist": [
+    {
+      "step": "Owner question (product call): GEO_GAZETTEER_STRICT defaults to false, so a street the gazetteer does not list silently qualifies with ZONE_A/GPON, in compose and anywhere the variable is unset. That is right for the demo, but in a real deployment an incomplete gazetteer means false 'in footprint' answers. Ask the owner whether non-demo deployments (the future chart gap-025-geo-address-chart) should default to strict, and record the answer as a decision; until then say in ANALYSIS.md and services/geo-address/docs/ARCHITECTURE.md that false is a demo default, not a recommendation",
+      "done": false
+    },
+    {
+      "step": "Document the behaviour of a persistent database outage in services/geo-address/docs/ARCHITECTURE.md: the RPC consumer retries a failed query DefaultMaxRetries (3) times with doubling backoff, then dead-letters it (q.geo.address.rpc.dlq), qualification gets no reply and stops at its own 10 s check timeout; REST answers 500. State whether dead-lettered GIS queries need any operator action (they are stale by then and can be purged)",
+      "done": false
+    },
+    {
+      "step": "seed-gazetteer.sh writes as the database login (audit.logged_actions attributes the change to 'postgres'); set the audit user to the operator (e.g. via an env var passed to the session the way the services set it) so a coverage change can be traced to a person, or document that it cannot",
+      "done": false
+    },
+    {
+      "step": "Cosmetic: the run() doc comment in services/geo-address/cmd/server/main.go and the HandleGeographyCheck comment in handler/rpc.go carry over-long lines from the edit; re-wrap them",
+      "done": false
+    }
+  ]
+}
