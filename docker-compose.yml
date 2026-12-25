@@ -438,11 +438,17 @@ services:
       # Pricing service needed); compose runs the pricing service below, so the cart waits for it
       # here. CART_PRICING_SOURCE=inline restores the cart's own pricing.
       - CART_PRICING_SOURCE=${CART_PRICING_SOURCE:-pricing}
+      # Every add is checked against the Product Configurator (fails closed). The service default
+      # is empty = no check; compose runs the configurator, so it is on here. Set
+      # CART_CONFIGURATOR_URL= (empty) to run the cart without it.
+      - CART_CONFIGURATOR_URL=${CART_CONFIGURATOR_URL-http://product-configurator:8080}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      product-configurator:
+        condition: service_started
 
   pricing:
     build:

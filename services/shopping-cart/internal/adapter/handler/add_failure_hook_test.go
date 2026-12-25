@@ -40,6 +40,7 @@ func TestAddFailureHook_ReasonPerError(t *testing.T) {
 		"session malformed":   {fmt.Errorf("w: %w", rpc.ErrSessionMalformed), ports.AddFailedQualificationFault},
 		"not in session":      {rabbitmq.Permanent(fmt.Errorf("%w: o1", ports.ErrOfferingNotInSession)), ports.AddFailedOfferingNotInSession},
 		"not eligible":        {rabbitmq.Permanent(fmt.Errorf("%w: o1", ports.ErrOfferingNotEligible)), ports.AddFailedOfferingNotEligible},
+		"no verdict":          {fmt.Errorf("w: %w", ports.ErrConfiguratorUnavailable), ports.AddFailedConfiguratorDown},
 		"anything else":       {errors.New("boom"), ports.AddFailedGeneric},
 		"validation (no err)": {rabbitmq.Permanent(errors.New("quantity must be positive")), ports.AddFailedGeneric},
 	}
@@ -54,6 +55,16 @@ func TestAddFailureHook_ReasonPerError(t *testing.T) {
 			assert.Equal(t, "alice", rep.ctx.Value(rabbitmq.ContextKeyUserID), "the user of the command is passed on")
 		})
 	}
+}
+
+func TestAddFailureHook_RefusedConfigurationCarriesTheViolationMessages(t *testing.T) {
+	rep := &fakeReporter{}
+	cause := rabbitmq.Permanent(&ports.ConfigurationInvalidError{Violations: []ports.ConfigurationViolation{
+		{Code: "INCOMPATIBLE_OFFERINGS", Message: "A excludes B."}, {Code: "DEPENDENCY_MISSING", Message: "C needs D."}}})
+
+	handler.NewAddFailureHook(rep)(context.Background(), rabbitmq.CmdCartItemAdd, []byte(addPayload), cause)
+
+	assert.Equal(t, []ports.AddFailure{{CartID: "c1", OfferingID: "o1", Quantity: 2, Reason: ports.AddFailedConfigInvalid, Detail: "A excludes B. C needs D."}}, rep.got)
 }
 
 func TestAddFailureHook_IgnoresOtherCommands(t *testing.T) {
