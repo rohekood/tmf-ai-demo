@@ -88,5 +88,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. Cross-platform finding fixed: stdout_other_test.go (//go:build !linux) defines captureStdout(t *testing.T, _ func()) string with the same signature as stdout_linux_test.go and calls t.Skip. GOOS=darwin and GOOS=windows go vet ./... in services/geo-address pass. On linux TestOpenDB_NeverLogsTheAddressOfAFailedWrite runs and passes (-v, not skipped). go test -race -count=1 -cover ./...: 100% on all geo-address packages. gofmt, golangci-lint (0 issues), check-modules-standalone pass. origin/main (moved) merged into the branch, no conflicts, no geo-address overlap. Non-blocking write-guard test question stays in gap-025-geo-address-persistence-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T14:36:32Z",
+    "verdict": "merge",
+    "notes": "Re-ran: review.reviewed_at is full RFC3339 (2026-12-25T14:33:33Z). GOOS=darwin and GOOS=windows go vet ./... in services/geo-address pass; stdout_linux_test.go capture test TestOpenDB_NeverLogsTheAddressOfAFailedWrite runs and passes (-v, not skipped), stdout_other_test.go carries the !linux skip; fresh go test -race -count=1 -cover ./... is 100% on all 7 geo-address packages; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator (632 files) clean; merge-tree vs origin/main conflict-free; git diff origin/main on task/gap-025-geo-address-chart.json empty; merge commit ccb8f6a5 brought no change under services/geo-address relative to the branch."
   }
 }
