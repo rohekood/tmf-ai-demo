@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (docs only). docs/interfaces/order-decomposition.json cmd.service.order.create now states mandatory publish, row held PENDING and retried until a queue is bound, consumer idempotent on orderId; matches outbox_worker.go (rabbitmq.WithMandatory) and services/order-decomposition/docs/ARCHITECTURE.md. Grep of docs/, services/*/docs, docs/design, ARCHITECTURE.md, ANALYSIS*.md found no remaining claim that order-decomposition commands are dropped or non-mandatory. go test -count=1 -cover ./... 100% in every package; gofmt, go vet, golangci-lint clean. Non-blocking findings tracked in gap-025-order-decomposition-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T02:10:49Z",
+    "verdict": "merge",
+    "notes": "Round 1 rework re-checked: docs/interfaces/order-decomposition.json cmd.service.order.create now says the relay publishes mandatory, broker returns unroutable, row held PENDING and retried each poll; matches outbox_worker.go (WithMandatory, ErrUnroutable -> continue). Only the doc and task file changed since the tests I ran in round 0, so no code re-run of go test. Ran gofmt (clean), go vet and golangci-lint on services/order-decomposition (0 issues), scripts/check-modules-standalone.sh (pass), task board validator (no violations). Branch contains origin/main (no merge conflicts)."
   }
 }
