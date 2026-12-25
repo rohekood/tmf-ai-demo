@@ -95,7 +95,9 @@ missing, like the other first-slice services**: the customer id comes from the q
 * **Orders started from an accepted quote** carry a recurring entry without `taxRate` (the quote
   stores one rate for its totals only), so they are dead-lettered until
   `gap-025-rating-quote-order-tax-rate`.
-* **Carts priced before** the cart migration 000006 have taxRate 0 on their items until repriced
-  (any cart change reprices): an order of such a cart would be rated without VAT.
+* **Carts priced before** the cart migration 000006 have an unknown (NULL) rate on their items
+  until repriced (any cart change reprices): the cart omits `taxRate` from their recurring entry
+  (a real 0% rate is emitted as 0 and rated), so an order of such a cart is dead-lettered rather
+  than rated without VAT.
 * No billing period or proration: a recurring charge is "one period of the item"; periods belong to
   invoicing.

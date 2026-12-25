@@ -40,8 +40,8 @@ type CartItemTable struct {
 	ProductConfig map[string]string `gorm:"serializer:json"`
 	UnitAmount    float64           `gorm:"type:decimal(10,2)"`
 	Currency      string            `gorm:"type:char(3)"`
-	// The VAT rate of the recurring unit price (migration 000006).
-	TaxRate float64 `gorm:"type:decimal(7,4);not null"`
+	// The VAT rate of the recurring unit price (migration 000006); NULL = unknown.
+	TaxRate *float64 `gorm:"type:decimal(7,4)"`
 	// The item's one-time fee (migration 000005); 0 = no fee.
 	OneTimeUnitAmount float64 `gorm:"type:decimal(10,2);not null"`
 	OneTimeTaxRate    float64 `gorm:"type:decimal(7,4);not null"`

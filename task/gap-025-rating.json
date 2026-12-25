@@ -91,14 +91,20 @@
       "recorded_by": "task-worker",
       "decision": "Compose host port 8098, database tmf_rating_db, queue q.rating.",
       "rationale": "8097 is taken by services/assurance and 8099 by the configurator on their open PR branches. scripts/rabbitmq/definitions.json was edited additively next to the customer-engagement entries."
+    },
+    {
+      "timestamp": "2026-12-25T18:01:51Z",
+      "recorded_by": "task-worker",
+      "decision": "The per-item recurring VAT rate is nullable end to end (cart_items.tax_rate NULL with no default, *float64 in dao, domain, ports and the Pricing message). The recurring itemPrice entry omits taxRate when unknown and emits it when known, a real 0 included; migration 000006 was edited in place (unmerged).",
+      "rationale": "Review blocking 1: an unknown rate must never reach Rating as 0 (silent 0% VAT). Rating already dead-letters an absent taxRate (domain.Rate, ErrInvalidEvent); a test pins that and the real-0 case. Rejected: a new migration 000007 (000006 is unmerged, and two migrations for one column adds noise), and a sentinel such as -1 (leaks into the contract). docs/interfaces/inventory.json marks taxRate optional (\"taxRate?\") because its drift test shares the entry shape with shopping-cart."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating",
     "pr_number": 768,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/768",
-    "pushed_at": "2026-12-25T17:23:44Z"
+    "pushed_at": "2026-12-25T18:02:06Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T17:33:49Z",

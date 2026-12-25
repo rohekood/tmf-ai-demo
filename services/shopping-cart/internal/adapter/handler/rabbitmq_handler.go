@@ -103,10 +103,10 @@ type priceUpdateMessage struct {
 	CartID     string `json:"cartId"`
 	ForVersion int    `json:"forVersion"`
 	ItemPrices []struct {
-		ItemID    string  `json:"itemId"`
-		UnitPrice float64 `json:"unitPrice"`
-		Currency  string  `json:"currency"`
-		TaxRate   float64 `json:"taxRate"`
+		ItemID    string   `json:"itemId"`
+		UnitPrice float64  `json:"unitPrice"`
+		Currency  string   `json:"currency"`
+		TaxRate   *float64 `json:"taxRate"`
 		OneTime   *struct {
 			UnitPrice float64 `json:"unitPrice"`
 			TaxRate   float64 `json:"taxRate"`

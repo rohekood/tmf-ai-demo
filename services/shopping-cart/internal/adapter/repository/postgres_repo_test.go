@@ -208,7 +208,7 @@ func TestPostgresRepo_OneTimeFeeRoundTrip(t *testing.T) {
 		TotalPriceAmount: 99.2, TotalNetAmount: 80, TotalTaxAmount: 19.2, TaxRate: 0.24, TotalPriceCurrency: "EUR",
 		OneTimeAmount: 217.8, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8, OneTimeTaxRate: 0.1,
 		ValidForEnd: time.Now().UTC().Add(time.Hour),
-		Items: []domain.CartItem{{ID: itemID, CartID: cartID, OfferingID: uuid.New().String(), Quantity: 2, UnitAmount: 40, Currency: "EUR", TaxRate: 0.24,
+		Items: []domain.CartItem{{ID: itemID, CartID: cartID, OfferingID: uuid.New().String(), Quantity: 2, UnitAmount: 40, Currency: "EUR", TaxRate: fp(0.24),
 			OneTimeUnitAmount: 99, OneTimeTaxRate: 0.1, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8}},
 	}
 	require.NoError(t, repo.Save(ctx, cart, nil))
@@ -219,7 +219,7 @@ func TestPostgresRepo_OneTimeFeeRoundTrip(t *testing.T) {
 	assert.Equal(t, 198.0, got.OneTimeNetAmount)
 	assert.Equal(t, 19.8, got.OneTimeTaxAmount)
 	assert.Equal(t, 0.1, got.OneTimeTaxRate)
-	assert.Equal(t, 0.24, got.Items[0].TaxRate)
+	assert.Equal(t, fp(0.24), got.Items[0].TaxRate)
 	assert.Equal(t, 99.0, got.Items[0].OneTimeUnitAmount)
 	assert.Equal(t, 0.1, got.Items[0].OneTimeTaxRate)
 	assert.Equal(t, 198.0, got.Items[0].OneTimeNetAmount)
@@ -232,4 +232,36 @@ func TestPostgresRepo_OneTimeFeeRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, got.OneTimeAmount)
 	assert.Zero(t, got.Items[0].OneTimeUnitAmount)
+}
+
+// The per-item VAT rate is nullable (migration 000006): an unknown rate (Pricing sent none, or a
+// row priced before the column) is stored as NULL, never 0, and a real 0% rate as 0.
+func TestPostgresRepo_ItemTaxRateNullable(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	ctx := context.Background()
+	cartID, unknownID, zeroID := uuid.New().String(), uuid.New().String(), uuid.New().String()
+	cart := &domain.Cart{
+		ID: cartID, Status: domain.CartStatusActive, Version: 1, TotalPriceCurrency: "EUR",
+		ValidForEnd: time.Now().UTC().Add(time.Hour),
+		Items: []domain.CartItem{
+			{ID: unknownID, CartID: cartID, OfferingID: uuid.New().String(), Quantity: 1, UnitAmount: 40, Currency: "EUR"},
+			{ID: zeroID, CartID: cartID, OfferingID: uuid.New().String(), Quantity: 1, UnitAmount: 40, Currency: "EUR", TaxRate: fp(0)},
+		},
+	}
+	require.NoError(t, repo.Save(ctx, cart, nil))
+
+	var nulls int
+	require.NoError(t, db.Raw("SELECT count(*) FROM cart_items WHERE cart_id = ? AND tax_rate IS NULL", cartID).Scan(&nulls).Error)
+	assert.Equal(t, 1, nulls, "only the unknown rate is NULL")
+
+	got, err := repo.Get(ctx, cartID)
+	require.NoError(t, err)
+	byID := map[string]domain.CartItem{}
+	for _, it := range got.Items {
+		byID[it.ID] = it
+	}
+	assert.Nil(t, byID[unknownID].TaxRate)
+	require.NotNil(t, byID[zeroID].TaxRate)
+	assert.Equal(t, 0.0, *byID[zeroID].TaxRate)
 }

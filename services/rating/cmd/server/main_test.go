@@ -384,7 +384,27 @@ func TestRun_EndToEnd(t *testing.T) {
 	publish("evt.order.management.completed", map[string]any{"orderId": badOrder, "customerId": customer,
 		"items": []map[string]any{{"id": "ok", "itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 1, "currency": "EUR", "taxRate": 0}}}, {"id": "bad", "quantity": 0}}})
 	publish("evt.order.management.completed", map[string]any{"orderId": uuid.NewString(), "items": completed["items"]})
+	// An unknown rate (recurring entry without taxRate) is dead-lettered, never rated as 0% VAT; a
+	// real 0 is stored with no VAT.
+	unknownCustomer, zeroCustomer := uuid.NewString(), uuid.NewString()
+	publish("evt.order.management.completed", map[string]any{"orderId": uuid.NewString(), "customerId": unknownCustomer,
+		"items": []map[string]any{{"id": "u", "itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 50, "currency": "EUR"}}}}})
+	zeroOrder := map[string]any{"orderId": uuid.NewString(), "customerId": zeroCustomer,
+		"items": []map[string]any{{"id": "z", "itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 50, "currency": "EUR", "taxRate": 0}}}}}
+	require.Eventually(t, func() bool {
+		publish("evt.order.management.completed", zeroOrder)
+		var out []map[string]any
+		getJSON("/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id="+zeroCustomer, &out)
+		return len(out) == 1
+	}, 30*time.Second, 500*time.Millisecond, "the 0% charge was not created")
 	time.Sleep(2 * time.Second)
+	var zeroCharges, unknownCharges []map[string]any
+	getJSON("/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id="+zeroCustomer, &zeroCharges)
+	getJSON("/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id="+unknownCustomer, &unknownCharges)
+	require.Len(t, zeroCharges, 1)
+	assert.Equal(t, 0.0, zeroCharges[0]["appliedTax"].([]any)[0].(map[string]any)["taxAmount"].(map[string]any)["value"])
+	assert.Equal(t, 50.0, zeroCharges[0]["taxIncludedAmount"].(map[string]any)["value"])
+	assert.Empty(t, unknownCharges, "an order whose recurring rate is unknown is not rated")
 
 	got := charges()
 	require.Len(t, got, 3, "one charge per order item and type, however often the event is delivered")

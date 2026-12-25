@@ -188,6 +188,25 @@ func TestRate_RefusesAnOrderThatCannotBeRated(t *testing.T) {
 	}
 }
 
+// A recurring entry without taxRate means the rate is unknown (an item priced before the cart's
+// migration 000006, or an order started from a quote): the order is refused, to be dead-lettered.
+// A real 0% rate is a rate: the charge is stored with no VAT. The two must never be confused.
+func TestRate_AbsentTaxRateIsRefusedButARealZeroIsRated(t *testing.T) {
+	got, err := domain.Rate(event(`[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":50,"currency":"EUR"}]}]`), now)
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent, "absent taxRate")
+	assert.Nil(t, got)
+	_, err = domain.Rate(event(`[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":50,"currency":"EUR","taxRate":null}]}]`), now)
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent, "null taxRate")
+
+	got, err = domain.Rate(event(`[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":50,"currency":"EUR","taxRate":0}]}]`), now)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.EqualValues(t, 5000, got[0].Net)
+	assert.EqualValues(t, 0, got[0].Tax)
+	assert.EqualValues(t, 5000, got[0].Gross)
+	assert.Equal(t, "0.0000", got[0].TaxRate)
+}
+
 // One bad item refuses the whole order: nothing of it is rated.
 func TestRate_NeverHalfRatesAnOrder(t *testing.T) {
 	got, err := domain.Rate(event(`[{"id":"ok","itemPrice":[{"priceType":"recurring","unitPrice":1,"currency":"EUR","taxRate":0}]},{"id":"bad","quantity":0}]`), now)

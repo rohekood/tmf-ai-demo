@@ -61,7 +61,7 @@
               "priceType": "string (recurring)",
               "unitPrice": "decimal (net)",
               "currency": "string",
-              "taxRate": "decimal (the VAT rate Pricing answered for the unit price, a fraction; read by services/rating to add VAT to the recurring charge; 0 for an item priced before gap-025-rating)"
+              "taxRate?": "decimal (the VAT rate Pricing answered for the unit price, a fraction; read by services/rating to add VAT to the recurring charge. Present whenever the rate is known, a real 0 included; OMITTED when unknown (an item priced before gap-025-rating, or a Pricing message without taxRate), so an unknown rate is never read as 0% VAT: Rating dead-letters the order)"
             },
             {
               "_": "the fee of an item that has one (itemPrices[].oneTime of cmd.cart.price.update)",
