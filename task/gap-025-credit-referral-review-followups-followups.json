@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T11:20:04Z",
@@ -31,5 +31,11 @@
       "decision": "Cache the caller's customer id in the BFF for 30 s, keyed by token subject plus verified email, only for GET /api/orders/saga/{id}; max 1024 entries; only found customers are cached; a request without subject is never cached.",
       "rationale": "Measured on compose (RabbitMQ exchange counters, 10 polls): an uncached poll costs 3 RPCs (party, customer, saga) = 30 for 10 polls; with the cache 1 + 9 = 12 (cold poll +1 party +1 customer +1 saga, then 0/0/+1 per poll). Key is subject+email (never the raw token), so another subject or a changed email cannot be served another caller's entry; the entry is checked against the saga's customer on every poll, so a hit still cannot show another customer's order. The auth middleware validates the token before the handler, so an expired token never reaches the cache. A customer id changing for a subject is picked up within the 30 s TTL. Not cached: callers without a customer, so provisioning shows at once. Rejected: caching in resolveCallerCustomerID for all endpoints (checkout and cart paths act on the id, so staleness there has a bigger blast radius), and a client-side resolve-once (the BFF must not trust a client-supplied customer)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-followups-followups",
+    "pr_number": 739,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/739",
+    "pushed_at": "2026-12-25T11:20:24Z"
+  }
 }
