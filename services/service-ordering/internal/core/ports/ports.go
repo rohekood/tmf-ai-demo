@@ -15,6 +15,15 @@ type Repository interface {
 	// returns the stored one (the existing order when it was not inserted) with whether it was
 	// inserted.
 	CreateOrder(ctx context.Context, o domain.Order) (stored domain.Order, inserted bool, err error)
+	// LockExternalID takes the transaction's advisory lock on the external id, waiting for a
+	// transaction that holds it: the create of an order and the cancel of its product order take
+	// turns on it even though the order row does not exist yet (nothing to lock).
+	LockExternalID(ctx context.Context, externalID string) error
+	// RecordProductCancel remembers that the product order with the external id was cancelled
+	// before its service order existed; idempotent.
+	RecordProductCancel(ctx context.Context, externalID string, at time.Time) error
+	// ProductCancelled reports whether RecordProductCancel recorded the external id.
+	ProductCancelled(ctx context.Context, externalID string) (bool, error)
 	// FindOrder returns the order by id or external id; forUpdate locks its row until the
 	// transaction ends, so concurrent state changes of it take turns.
 	FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error)
@@ -72,7 +81,9 @@ type Ordering interface {
 	ApplyResourceAnswer(ctx context.Context, a domain.ResourceAnswer) error
 	// CancelForProductOrder cancels the service order whose external id is the product order's id,
 	// which releases its resources like a REST cancel. An order that is final already, or that no
-	// order of this service belongs to, is left alone (no error): the event is idempotent.
+	// order of this service belongs to, is left alone (no error): the event is idempotent. A cancel
+	// that finds no service order yet is recorded, and CreateOrder honours it: the order it stores
+	// for that external id is cancelled at once.
 	CancelForProductOrder(ctx context.Context, productOrderID string) error
 	GetOrder(ctx context.Context, id string) (domain.Order, error)
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)

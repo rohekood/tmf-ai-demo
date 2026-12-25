@@ -48,6 +48,36 @@ func (r *Repo) CreateOrder(ctx context.Context, o domain.Order) (domain.Order, b
 	return o, true, nil
 }
 
+// LockExternalID takes a transaction-scoped advisory lock on the external id, so the create of the
+// service order and the cancel of its product order take turns even while the order row does not
+// exist yet (there is no row to lock). It waits for a transaction that holds it, and is released
+// when the transaction ends.
+func (r *Repo) LockExternalID(ctx context.Context, externalID string) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "service_orders:"+externalID).Error
+}
+
+// RecordProductCancel remembers that the product order with the external id was cancelled; a
+// repeat changes nothing.
+func (r *Repo) RecordProductCancel(ctx context.Context, externalID string, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ProductCancelModel{ExternalID: externalID, CancelledAt: at.UTC()}).Error
+}
+
+// ProductCancelled reports whether the cancel of the product order with the external id was
+// recorded.
+func (r *Repo) ProductCancelled(ctx context.Context, externalID string) (bool, error) {
+	var n int64
+	err := GetTx(ctx, r.db).Model(&ProductCancelModel{}).Where("external_id = ?", externalID).Count(&n).Error
+	return n > 0, err
+}
+
 // FindOrder returns the order named by ref with its items in order. forUpdate locks the order's
 // row, so concurrent transitions of it take turns.
 func (r *Repo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {

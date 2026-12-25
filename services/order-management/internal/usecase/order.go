@@ -102,15 +102,31 @@ func (u *orderUseCase) CancelOrder(ctx context.Context, cmd domain.CancelCommand
 	}
 	now := u.now()
 	return u.repo.CancelOrder(ctx, lookup, now, func(order domain.ProductOrder, result string) domain.OutboxEvent {
-		return cancelledEvent(cmd, order.CustomerID, result, now)
+		return cancelledEvent(cmd.SagaID, cmd.OrderID, order.CustomerID, result, "", now)
 	})
 }
 
-// cancelledEvent is the answer to cmd: its ids echoed, the order's customerId (additive; empty for an
-// unknown order) and the result.
-func cancelledEvent(cmd domain.CancelCommand, customerID, result string, now time.Time) domain.OutboxEvent {
+func (u *orderUseCase) RequestCancel(ctx context.Context, req domain.CancelRequest) (string, error) {
+	// An id that is no UUID names no order (and would fail the uuid column's cast).
+	if _, err := uuid.Parse(req.OrderID); err != nil {
+		return "", domain.ErrNotFound
+	}
+	now := u.now()
+	return u.repo.RequestCancel(ctx, req.OrderID, now, func(order domain.ProductOrder, result string) domain.OutboxEvent {
+		return cancelledEvent(order.SagaID, order.ID, order.CustomerID, result, req.Reason, now)
+	})
+}
+
+// cancelledEvent is evt.order.management.cancelled: the saga and order ids (the command's echoed, or
+// the order's own for an API cancel), the order's customerId (additive; empty for an unknown order),
+// the result and, for an API cancel that gave one, the reason (additive).
+func cancelledEvent(sagaID, orderID, customerID, result, reason string, now time.Time) domain.OutboxEvent {
+	body := map[string]string{"sagaId": sagaID, "orderId": orderID, "customerId": customerID, "result": result}
+	if reason != "" {
+		body["reason"] = reason
+	}
 	// Marshalling a map of strings cannot fail.
-	payload, _ := json.Marshal(map[string]string{"sagaId": cmd.SagaID, "orderId": cmd.OrderID, "customerId": customerID, "result": result})
+	payload, _ := json.Marshal(body)
 	return domain.OutboxEvent{
 		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCancelled, Payload: payload,
 		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),

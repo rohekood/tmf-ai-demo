@@ -20,6 +20,13 @@ type Repository interface {
 	// (no such order, answered with the zero order). The event is queued in every case and the call is idempotent. at is the cancel time
 	// stamped on the order (updated_at), so it agrees with the clock behind the event.
 	CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) error
+	// RequestCancel applies a cancel request to the order with the id: the order row is locked,
+	// domain.RequestCancel decides, and when it is domain.CancelResultCancelled the order is updated
+	// (state cancelled, updated_at = at). In every allowed case (cancelled, already_cancelled) the
+	// outbox event built by answer for the stored order and the result is queued in the same
+	// transaction. It returns the result; domain.ErrNotCancellable (wrapped) changes and queues
+	// nothing, and an unknown order is domain.ErrNotFound.
+	RequestCancel(ctx context.Context, orderID string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) (string, error)
 	// CompleteOrder completes the acknowledged order with the id and in the same transaction
 	// queues the outbox event built by completed for it (from the stored order, which carries the
 	// customer and the items). It returns domain.CompleteResultCompleted for that transition,
@@ -66,6 +73,13 @@ type OrderUseCase interface {
 	// CancelOrder handles cmd.order.management.cancel: it cancels the order idempotently and
 	// queues evt.order.management.cancelled {sagaId, orderId, customerId, result}.
 	CancelOrder(ctx context.Context, cmd domain.CancelCommand) error
+	// RequestCancel handles the TMF622 cancelProductOrder: it cancels a completed order whose
+	// service order is not completed (domain.RequestCancel), idempotently, and queues
+	// evt.order.management.cancelled {sagaId, orderId, customerId, result[, reason]} with the order's
+	// own saga. It returns the result (domain.CancelResultCancelled or CancelResultAlreadyCancelled);
+	// an unknown order (or an id that is no UUID) is domain.ErrNotFound and one the cancel does not
+	// apply to domain.ErrNotCancellable.
+	RequestCancel(ctx context.Context, req domain.CancelRequest) (string, error)
 	// CompleteOrder handles evt.order.saga.status.changed with status COMPLETED: it completes the
 	// order idempotently and queues evt.order.management.completed {sagaId, orderId, cartId,
 	// customerId, items}. An unknown order is domain.ErrNotFound.

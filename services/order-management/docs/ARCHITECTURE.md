@@ -106,7 +106,7 @@ checkout whose credit check was referred POCV sends `cmd.order.management.hold` 
   fulfilled: `evt.order.management.completed` is only published after the saga completes it. The reasons stay in the stored
   cart payload and are shown by the read API as a TMF622 `note` (`Held for credit review: ARREARS`).
 * `cmd.order.management.review {orderId, decision: approved|rejected, reason?}` (published by `scripts/review-held-order.sh`;
-  no HTTP write API until the backends validate the JWT, `gap-010`): under the order's row lock `domain.Review` moves
+  no HTTP write API for the review until the backends validate the JWT, `gap-010`; the cancel, s.1.5, is the one HTTP write): under the order's row lock `domain.Review` moves
   `held -> inProgress` (approved) or `held -> rejected` (rejected, terminal) and **every** review is answered with
   `evt.order.management.reviewed {sagaId, orderId, customerId, decision, result, reason?}` in the same transaction. `result`:
   `applied` (the order moved), `already_applied` (the decision was taken before, also an approval of an order that went on
@@ -181,12 +181,57 @@ on `ex.domain.order`, and fulfilment progress must neither queue behind nor hold
   `evt.service.order.state.changed` and `q.order.management.fulfilment.dlx -> q.order.management.fulfilment.dlq`. No new
   environment variable, secret or chart value (the database migration runs at start).
 
-## 2. REST API (read only)
+### 1.5 Product order cancel (`POST .../cancelProductOrder`, `gap-025-product-order-cancel`)
+A customer or an operator can cancel a product order after its checkout, so that Service Ordering cancels the service order and
+the resources are released. Until now `evt.order.management.cancelled` was only the answer to POCV's compensation command (s.1.1),
+which never reaches a completed order.
+
+**API shape (decision): TMF622 v4 `CancelProductOrder`, not a state `PATCH`.** `POST /tmf-api/productOrderingManagement/v4/cancelProductOrder`
+with `{productOrder: {id}, cancellationReason?, requestedCancellationDate?}` (TMF622 v4 models a cancel as its own
+resource; a `PATCH` of `state` would let any caller set any state, and `review` (s.1.3) already rejected it for that reason).
+The cancel is applied before the answer, so the answer is `201` with `state: done`, the order reference and a fresh `id`; the
+`CancelProductOrder` is **not stored** (no `GET .../cancelProductOrder`, no `href`): the order's `state` and the outbox event
+are the record. `X-User-ID` and `X-Correlation-ID` are carried to the audit trigger and the event's headers. Errors are TMF
+`{code, reason}`: `400` (no body, no `productOrder.id`), `404` (unknown or non-UUID id), `409 conflict` (see below, the reason
+says why), `500`.
+
+**Which orders (decision, the safe minimal rule, `domain.RequestCancel`).** Under the order's row lock:
+* a `completed` order (the checkout saga finished: payment authorised, inventory reserved, `evt.order.management.completed`
+  published, decomposition under way or done) is cancelled, unless its recorded **fulfilment is `completed`** (the service order
+  allocated its resources: installed). A fulfilment that is absent (decomposition has not created the service order yet),
+  `acknowledged`, `inProgress` or `failed` does not hold the cancel back;
+* a `cancelled` order answers `already_cancelled` (idempotent, nothing changes, an event is queued again);
+* everything else is `409`: `acknowledged`/`inProgress` (still inside the saga: a cancel would leave the saga's payment and
+  inventory behind and the saga would go on to complete), `held` (decided by the review: reject it), `rejected` (final), and a
+  completed order whose service order completed (that is a return/disconnect, not built).
+Not decided here, left to the owner (nothing silently chosen): whether a customer may cancel after installation or activation,
+cancellation fees, and refunds or voids of the payment the saga authorised. **The cancel does not refund or void the payment**
+(out of scope; the saga's payment stays as it is), and a service order that completes in the instant between the check and
+Service Ordering's handling of the event stays completed while the product order is `cancelled` (Service Ordering leaves a
+final order alone, its s.9): the operator reconciles that case.
+
+**Event.** In the same transaction as the state change `evt.order.management.cancelled {sagaId, orderId, customerId, result,
+reason?}` is queued through the outbox: `sagaId` is the **order's own saga** (the consumers require one; POCV discards the event for
+a finished saga), `result` is `cancelled` or `already_cancelled` (Service Ordering cancels its order on either, so a repeat
+re-delivers the cancel), `customerId` is the order's, `reason` (additive) the request's `cancellationReason`. A refused or unknown
+cancel queues nothing. Customer Engagement sends its "order cancelled" notice for `cancelled` only. A cancel that is
+quicker than Service Ordering's create of the service order is not lost (Service Ordering records it, `services/service-ordering/docs/ARCHITECTURE.md` s.9).
+
+**Authentication (decision).** Like the rest of the service the API validates no token: it must stay reachable only inside the
+cluster/compose network (published on `127.0.0.1` in compose), and the BFF is where the caller's rights are checked when it
+exposes the cancel (a follow-up: a customer cancels their own order only; whether an operator-only rule applies after
+installation is the owner's call above). This is a write surface where s.1.3 said "no HTTP write API until the backends validate
+the JWT (`gap-010`)": the difference is that the cancel can only move a finished order to a terminal state that the saga's own
+compensation already produces, not release a held order for fulfilment. Rejected: leaving it a command only (`cmd.order.management.cancel`
+needs a saga to compensate and cancels any non-terminal order, completed ones included, so it cannot carry the rule above) and
+building a command with the same rule that only a script can send (the BFF needs a request/response).
+
+## 2. REST API
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,
 `href`, `externalId` (the saga id), `state` (`acknowledged`, `held`, `inProgress`, `rejected`, `completed`, `cancelled`), `orderDate`, `cartId`, `relatedParty` (the customer),
-`productOrderItem` (the cart's items), `orderTotalPrice` (the cart's total price list, see below), for a held order a `note` with the referral reasons, and once Service Ordering has reported, `fulfilment` (s.1.4; a failed one also adds a `note`). There is no POST: orders exist only as the result of a
-saga. The API has no authentication and no gateway route yet (published on `127.0.0.1` in the
+`productOrderItem` (the cart's items), `orderTotalPrice` (the cart's total price list, see below), for a held order a `note` with the referral reasons, and once Service Ordering has reported, `fulfilment` (s.1.4; a failed one also adds a `note`). Orders are never created over REST (only as the result of a
+saga); the one write is the cancel, `POST .../cancelProductOrder` (s.1.5). The API has no authentication and no gateway route yet (published on `127.0.0.1` in the
 compose stack only); the BFF/UI integration is a follow-up.
 
 ### 2.1 One-time fee (`gap-008-onetime-fee-order`)

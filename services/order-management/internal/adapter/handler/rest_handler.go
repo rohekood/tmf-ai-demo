@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -9,6 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
+	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/core/domain"
 	"tmf/services/order-management/internal/core/ports"
 )
@@ -16,13 +20,19 @@ import (
 const (
 	// BasePath is the TMF622 ProductOrder collection.
 	BasePath = "/tmf-api/productOrderingManagement/v4/productOrder"
+	// CancelPath is the TMF622 CancelProductOrder collection: a POST asks for a cancel.
+	CancelPath = "/tmf-api/productOrderingManagement/v4/cancelProductOrder"
+
+	// maxBody caps the cancel request body.
+	maxBody = 1 << 20
 
 	defaultLimit = 100
 	maxLimit     = 500
 )
 
-// RestHandler serves the read side of the TMF622 ProductOrder resource. Orders are created by
-// the checkout saga (cmd.order.management.create), never through this API.
+// RestHandler serves the read side of the TMF622 ProductOrder resource and its cancel
+// (CancelProductOrder). Orders are created by the checkout saga (cmd.order.management.create),
+// never through this API.
 type RestHandler struct{ uc ports.OrderUseCase }
 
 // NewRestHandler returns a RestHandler over uc.
@@ -33,10 +43,74 @@ func (h *RestHandler) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+BasePath, h.list)
 	mux.HandleFunc("GET "+BasePath+"/{id}", h.get)
+	mux.HandleFunc("POST "+CancelPath, h.cancel)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
-	return mux
+	return identity(mux)
+}
+
+// identity carries the caller's X-User-ID and X-Correlation-ID into the request context, where the
+// repository takes them for the audit trigger and the outbox row's headers (the same keys the
+// RabbitMQ consumer sets).
+func identity(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if user := r.Header.Get(rabbitmq.HeaderUserID); user != "" {
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, user)
+		}
+		if corr := r.Header.Get(rabbitmq.HeaderCorrelationID); corr != "" {
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, corr)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// cancelProductOrderCreate is the TMF622 CancelProductOrder_Create body.
+type cancelProductOrderCreate struct {
+	ProductOrder *struct {
+		ID string `json:"id"`
+	} `json:"productOrder"`
+	CancellationReason        string     `json:"cancellationReason"`
+	RequestedCancellationDate *time.Time `json:"requestedCancellationDate"`
+}
+
+// cancelProductOrder is the TMF622 CancelProductOrder answer. The cancel is applied before the
+// answer (synchronously), so its state is done; it is not stored, so it has no href to read it by.
+type cancelProductOrder struct {
+	ID                        string     `json:"id"`
+	State                     string     `json:"state"`
+	CancellationReason        string     `json:"cancellationReason,omitempty"`
+	RequestedCancellationDate *time.Time `json:"requestedCancellationDate,omitempty"`
+	ProductOrder              orderRef   `json:"productOrder"`
+	Type                      string     `json:"@type"`
+}
+
+type orderRef struct {
+	ID   string `json:"id"`
+	Href string `json:"href"`
+}
+
+func (h *RestHandler) cancel(w http.ResponseWriter, r *http.Request) {
+	var in cancelProductOrderCreate
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "badRequest", "the body must be a CancelProductOrder JSON object")
+		return
+	}
+	if in.ProductOrder == nil || in.ProductOrder.ID == "" {
+		writeError(w, http.StatusBadRequest, "badRequest", "productOrder.id is required")
+		return
+	}
+	if _, err := h.uc.RequestCancel(r.Context(), domain.CancelRequest{OrderID: in.ProductOrder.ID, Reason: in.CancellationReason}); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	id := in.ProductOrder.ID
+	writeJSON(w, http.StatusCreated, cancelProductOrder{
+		ID: uuid.NewString(), State: "done", CancellationReason: in.CancellationReason,
+		RequestedCancellationDate: in.RequestedCancellationDate,
+		ProductOrder:              orderRef{ID: id, Href: BasePath + "/" + id}, Type: "CancelProductOrder",
+	})
 }
 
 // productOrder is the TMF622 representation of an order.
@@ -175,6 +249,10 @@ func paging(offsetStr, limitStr string) (offset, limit int, ok bool) {
 func writeFailure(w http.ResponseWriter, err error) {
 	if errors.Is(err, domain.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "notFound", "order not found")
+		return
+	}
+	if errors.Is(err, domain.ErrNotCancellable) {
+		writeError(w, http.StatusConflict, "conflict", err.Error())
 		return
 	}
 	slog.Error("order request failed", "error", err)

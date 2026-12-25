@@ -324,7 +324,7 @@ service it does not know, with its own retries and auth) and a second command fr
 **Idempotent and safe against the other writers.** A redelivery finds the order `cancelled` and
 changes nothing; an order that is `completed` or `failed` is final and stays as it is (undoing allocated
 resources of a finished order is a return or a `delete`, a later slice; the cancel is logged and
-acknowledged, never retried); an `orderId` no service order has (never decomposed, not ours) is ignored.
+acknowledged, never retried); an `orderId` no service order has yet is recorded and honoured by the create (below).
 The cancel, a resource answer, the fulfilment timeout and a REST cancel all take the order's row lock
 and re-check its state: a late `completed` answer after the cancel finds its request released and asks
 for it back again (like after a timeout), an answer that holds the lock first completes the order and
@@ -332,17 +332,38 @@ the cancel then leaves it, and the timeout skips (`SKIP LOCKED`) an order the ca
 that is not JSON, or says `cancelled` without an `orderId`, is dead-lettered (`rabbitmq.Permanent`);
 any other failure is returned and the event is retried.
 
-**Producer side (`services/order-management`), confirmed when this was built.**
-`evt.order.management.cancelled` is published only as the answer to `cmd.order.management.cancel`
-(the saga compensation POCV queues for a saga that timed out), in every case (`cancelled`,
-`already_cancelled`, `not_found`). The repository cancels any order that is not `cancelled` or
-`rejected`, a completed one included, so a cancel command for a completed product order would be
-answered `cancelled` and reach this consumer. But no user-facing cancel of a product order exists, and
-the only sender of the command is the timed-out saga, whose order is cancelled before it is ever
-completed (and so before it is decomposed): today no service order exists for an order that this
-event cancels, so in production the consumer is wired and tested but idle until a product order
-cancel is built (`gap-025-product-order-cancel`; it must publish the same event). Nothing was added
-to Order Management here.
+**Producer side (`services/order-management`).** `evt.order.management.cancelled` is answered to
+`cmd.order.management.cancel` (the saga compensation for a saga that timed out) and, since
+`gap-025-product-order-cancel`, queued by the TMF622 `POST .../cancelProductOrder` of a completed product
+order (`services/order-management/docs/ARCHITECTURE.md` s.1.5), which is the cancel that reaches an order this
+service has decomposed. Order Management refuses that cancel once the recorded fulfilment of the order is `completed`, so
+the final-order rule above only decides the narrow race between the two.
+
+**A cancel that overtakes the create is not lost (decision, `gap-025-product-order-cancel`).** A product order
+is cancelled after `evt.order.management.completed`, but its service order is only created later, by
+order-decomposition's `cmd.service.order.create`: the cancel can be handled first (the decomposition may not have run yet, or its command
+sits in the queue). The cancel then finds no service order and used to be dropped, so the create went on to
+fulfil an order whose product order was cancelled. Now:
+* `CancelForProductOrder` takes the transaction's advisory lock on the external id
+  (`pg_advisory_xact_lock`), finds no order and **records the external id** in `cancelled_product_orders`
+  (migration 6, audited, only ever added to), in the same transaction;
+* `CreateOrder` takes the same lock first, stores the order (acknowledged and announced, as ever) and, when the
+  external id is recorded, **cancels it at once**: no resource order is requested, so there is nothing to release, and it is announced
+  `cancelled` (previous state `acknowledged`, reason "the product order was cancelled"). Order Management records the
+  fulfilment `cancelled` from that event. A redelivered create finds the cancelled order and changes nothing.
+* The advisory lock is what makes the two atomic against each other. A row lock cannot: before the order exists there is no row,
+  and under read committed each transaction would miss the other's uncommitted insert (the cancel finds no order
+  while the create finds no record). The lock is held until commit, so the later transaction sees the earlier one's result.
+  `TestRace_ACancelThatFoundNoOrderMakesTheCreateWaitAndHonourIt` and
+  `TestRace_ACreateHoldingTheExternalIDMakesTheCancelWaitAndThenCancelTheOrder` hold the first racer inside its transaction
+  and start the second only then, in both orders.
+* A record is also written for an id that names no service order of this service (the order of a saga that timed out and
+  was cancelled before it ever completed): one small row per such order, never read unless that id is created. It is not
+  pruned (nothing needs it gone; it is the proof that the cancel came first).
+Rejected: Order Management refusing the cancel while decomposition is pending (it does not see decomposition, and the decomposition is
+asynchronous, so there is always a window); order-decomposition checking the product order's state before it sends the create
+(an extra synchronous call, and the same window between check and create); retrying the cancel until the order exists (a cancel
+for an order that never exists would retry forever).
 
 **Topology to mirror in tmf-gitops later** (on hold; additive, nothing changed there): the fanout
 exchange `q.service.ordering.cancel.dlx`, the queues `q.service.ordering.cancel`
