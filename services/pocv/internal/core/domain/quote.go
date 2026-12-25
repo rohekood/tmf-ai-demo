@@ -56,9 +56,10 @@ type QuoteOneTimeTotal struct {
 // CartSnapshot renders the quote as the cart the saga works from: the keys the shopping cart
 // service marshals (docs/interfaces/inventory.json for the items), so the reserve, authorize and
 // order commands need no second shape. Prices are the quote's, never the live cart's; the gross
-// total is what is charged. A fee rides along as the shopping cart serialises it (cartTotalPrice
-// with a recurring and a oneTime entry, itemPrice on an item with a fee), so the order reads like
-// the order of a cart checkout; a quote without a fee gets neither list. quoteId is added so Order Management keeps the origin.
+// total is what is charged. cartTotalPrice is always present, as the shopping cart serialises it:
+// a recurring entry first, then a oneTime entry only when the quote has a fee; itemPrice rides on
+// an item with a fee only. So the order reads like the order of a cart checkout, fee or not.
+// quoteId is added so Order Management keeps the origin.
 func (q AcceptedQuote) CartSnapshot() map[string]any {
 	items := make([]any, 0, len(q.Items))
 	for _, it := range q.Items {
@@ -86,18 +87,17 @@ func (q AcceptedQuote) CartSnapshot() map[string]any {
 		"totalTaxAmount": q.Totals.Tax, "taxRate": q.Totals.TaxRate,
 		"totalPriceCurrency": strings.TrimSpace(q.Totals.Currency), "version": q.CartVersion, "quoteId": q.QuoteID,
 	}
+	currency := strings.TrimSpace(q.Totals.Currency)
+	total := []any{map[string]any{
+		"priceType": "recurring", "amount": q.Totals.Gross, "netAmount": q.Totals.Net,
+		"taxAmount": q.Totals.Tax, "taxRate": q.Totals.TaxRate, "currency": currency,
+	}}
 	if ot := q.Totals.OneTime; ot != nil {
-		currency := strings.TrimSpace(q.Totals.Currency)
-		cart["cartTotalPrice"] = []any{
-			map[string]any{
-				"priceType": "recurring", "amount": q.Totals.Gross, "netAmount": q.Totals.Net,
-				"taxAmount": q.Totals.Tax, "taxRate": q.Totals.TaxRate, "currency": currency,
-			},
-			map[string]any{
-				"priceType": "oneTime", "amount": ot.Gross, "netAmount": ot.Net,
-				"taxAmount": ot.Tax, "taxRate": ot.TaxRate, "currency": currency,
-			},
-		}
+		total = append(total, map[string]any{
+			"priceType": "oneTime", "amount": ot.Gross, "netAmount": ot.Net,
+			"taxAmount": ot.Tax, "taxRate": ot.TaxRate, "currency": currency,
+		})
 	}
+	cart["cartTotalPrice"] = total
 	return cart
 }

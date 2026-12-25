@@ -54,9 +54,15 @@
       "recorded_by": "task-worker",
       "decision": "docs/interfaces/quote.json: removed the claim that the order does not carry the fee, kept 'not yet charged' and re-pointed it at gap-008-onetime-fee-payment.",
       "rationale": "Payment still charges totals.gross only (this task must not change it), so the fee is still not charged; the old sentence named this task as the remedy, which is no longer accurate. The referred (held) path needs no extra code: StartReferredSaga/newSaga take the same snapshot, covered by a test."
+    },
+    {
+      "timestamp": "2026-12-25T03:59:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the first decision: AcceptedQuote.CartSnapshot always emits cartTotalPrice with the recurring entry first (amount=totals.gross, netAmount, taxAmount, taxRate, currency, as Cart.MarshalJSON) and appends a oneTime entry only when totals.oneTime exists; itemPrice stays fee-only. A no-fee quote gets a single recurring entry.",
+      "rationale": "Order Management maps a stored cartTotalPrice to orderTotalPrice (#705, owner decision: always present when the stored cart has it), so a no-fee quote order and a no-fee cart-checkout order must read the same. The checklist's 'a quote without a fee is unchanged' yields to this consistency. Rejected: omitting cartTotalPrice without a fee (productOrder would differ by origin)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-onetime-fee-quote-pocv-handover",
     "pr_number": 708,
