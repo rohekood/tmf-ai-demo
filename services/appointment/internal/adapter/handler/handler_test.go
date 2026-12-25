@@ -366,6 +366,22 @@ func TestPatchWorkOrder_AssignsATechnician(t *testing.T) {
 	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id,
 		`{"relatedParty":[{"id":"TECH-002","role":"technician"},{"id":"CUST-1","role":"customer"}]}`, ct...), 400, "invalidBody")
 	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"role":"technician"}]}`, ct...), 400, "invalidBody")
+	for _, body := range []string{
+		`{"relatedParty":[{"role":"technician"},{"id":"TECH-002","role":"technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"},{"role":"technician"}]}`,
+		`{"relatedParty":[{"role":"technician"},{"role":"technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"},null]}`,
+		`{"relatedParty":[null,{"id":"TECH-002","role":"technician"}]}`,
+		`{"relatedParty":[null]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":"Technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":" technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002"}]}`,
+		`{"relatedParty":[]}`,
+		`{"relatedParty":null}`,
+		`{"relatedParty":[]  ,"state":""}`,
+	} {
+		assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id, body, ct...), 400, "invalidBody")
+	}
 	assert.Empty(t, untouched.gotID, "the service was not called")
 	for status, err := range map[int]error{409: domain.ErrSlotUnavailable, 400: domain.Invalid("x"), 404: domain.ErrNotFound} {
 		rec := serve(t, &fakeService{err: err}, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...)

@@ -66,6 +66,12 @@
       "recorded_by": "task-worker",
       "decision": "Repeat of the current technician stays a 200 no-op in every state, including cancelled and completed work orders, checked before the state rule: nothing written, no technician lock, no outbox events. Pinned by a use case test for cancelled and completed (a different technician is still 409 there).",
       "rationale": "Rejected refusing the repeat in terminal states: assignment is idempotent (a retried request must not turn into a 409), and a no-op changes nothing so the state rule has nothing to protect."
+    },
+    {
+      "timestamp": "2026-12-25T13:25:02Z",
+      "recorded_by": "task-worker",
+      "decision": "patchWorkOrder counts relatedParty entries instead of ids: more than one entry is a 400 invalidBody whatever the ids; the single entry must have role exactly \"technician\" (case and whitespace sensitive; null entries decode to an empty role and fail) and a non-empty id. An empty patch (no state, relatedParty absent, null or empty) is now refused by the handler with a 400 instead of being forwarded to the service.",
+      "rationale": "Rejected deduplicating or ignoring id-less entries, and rejected normalising role case/whitespace: ambiguous input is refused, not resolved. Rejected leaving the empty patch to the service: the handler should refuse what it can see is meaningless, and the test can pin it without a service."
     }
   ],
   "git": {
@@ -92,5 +98,5 @@
     ],
     "notes": "Round 1 re-review: diff since the first verdict is only the four folded items plus the main merge. Verified: 400 for more than one technician entry or any non-technician role (customer before or after a valid tech), one tech 200, tech without id 400, service never called (handler tests); no other callers of PATCH workOrder relatedParty (demo-ui, scripts, e2e grepped). Repeat of the current technician is checked inside AssignTechnician before the state rule and the handler has no state pre-check, so the use case test (cancelled and completed: 200, no events, locks or moves; different tech 409) pins it at the right level. cmd/server main_test asserts evt.workorder.assigned and evt.appointment.reassigned end to end. 100% coverage with -race on all packages, assign/race tests -race -count=10, gofmt/vet/golangci-lint clean, check-modules-standalone ok, board validator clean, merge-tree with origin/main clean (main is one unrelated pocv commit ahead). | pr-decision override: the reviewer's own non-blocking follow-up contradicts a round-1 requirement, so it is blocking and folded into this task (follow-up task deleted); verdict set to needs_work."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

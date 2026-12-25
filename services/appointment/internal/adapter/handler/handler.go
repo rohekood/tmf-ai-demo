@@ -251,28 +251,31 @@ func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 		err error
 	)
 	if len(in.RelatedParty) == 0 {
+		if in.State == "" { // an empty patch, an empty or null relatedParty: nothing to do
+			writeError(w, http.StatusBadRequest, "invalidBody", "send a state or a relatedParty with a technician")
+			return
+		}
 		wo, err = h.svc.ChangeWorkOrderState(r.Context(), id, in.State)
 	} else {
-		technician := ""
-		for _, p := range in.RelatedParty {
-			if p.Role != roleTechnician {
-				writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty entries must have role technician")
-				return
-			}
-			if technician != "" {
-				writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty takes one technician")
-				return
-			}
-			technician = p.ID
+		// Exactly one entry, with role technician and an id: anything else is ambiguous and refused
+		// (counted by entries, not ids, so an id-less entry cannot hide a second one).
+		if len(in.RelatedParty) > 1 {
+			writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty takes one technician entry")
+			return
 		}
+		p := in.RelatedParty[0]
 		switch {
+		case p.Role != roleTechnician:
+			writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty entries must have role technician")
+			return
 		case in.State != "":
 			writeError(w, http.StatusBadRequest, "invalidBody", "change the state or the technician, not both")
 			return
-		case technician == "":
+		case p.ID == "":
 			writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty needs an entry with role technician and an id")
 			return
 		}
+		technician := p.ID
 		wo, err = h.svc.AssignTechnician(r.Context(), id, technician)
 	}
 	if err != nil {
