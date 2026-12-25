@@ -287,7 +287,7 @@ events run. Qualification resolves the category name it is given (`Fiber` by def
 `categoryFilter` entry) to the category id through `query.catalog.category.list` (cached for 30
 seconds, `CategoryResolvingCatalogClient`) and queries `query.catalog.offering.by_category` with the
 id; an unknown name yields no offers (Service Not Available) and a failing list is an error. The
-offering therefore lists the ids of both categories, never their names. The seed adds a second
+offering therefore lists the ids of both categories, never their names. The seed also creates a `Devices` category and a `Wifi 6 Router` offering (not in `Fiber`, so it is never offered as an access line; it is linked to the service catalog's `RFS_CPE`, see `services/order-decomposition/docs/ARCHITECTURE.md`). The seed adds a second
 offering, `Fiber Internet 500 Installed` (own specification, same two categories, so it qualifies
 the same way), with a recurring monthly price and a `one_time` install fee of tax category
 `reduced`. The seed is idempotent (lookup by name first) and opt-out with `SEED_CATALOG=false`. The

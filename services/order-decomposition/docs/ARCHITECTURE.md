@@ -158,12 +158,18 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   `offering type == Device` rule in code (the product item does not carry the offering type, and the
   rules live in the catalog since `gap-025-order-decomposition-catalog-rules`). `RFS_CPE` sets no
   order item characteristic (the matrix has no Device row; the shipping address of s.5.2 step 4 is
-  not modelled yet, a new row is one line in `matrix`, `matrix.go`). **Only the seeded id is
-  linked**: the product catalog generates the id of an offering created through its API, and
+  not modelled yet, a new row is one line in `matrix`, `matrix.go`). **The seeded id is linked by the
+  migration; a generated one by the demo seed (decision, `gap-025-order-decomposition-router-offering-seed`)**:
+  the product catalog generates the id of an offering created through its API, and
   `DECOMPOSITION_FIBER_OFFERING_IDS` links to `CFS_HSI` only, so a router offering with a generated
-  id stays unmapped until it is linked to `RFS_CPE` in the service catalog (`PATCH
-  /serviceSpecification/RFS_CPE` with `productOffering`). The demo seed (`scripts/seed/seed-catalog.sh`)
-  creates no router offering yet (follow-up `gap-025-order-decomposition-router-offering-seed`).
+  id stays unmapped until it is linked to `RFS_CPE` in the service catalog. `scripts/seed/seed-catalog.sh`
+  creates the `Wifi 6 Router` offering and links its id (`GET`, then `PATCH /serviceSpecification/RFS_CPE`
+  with the existing `productOffering` list plus the id, since the PATCH replaces the list; a re-run finds
+  it linked, so the one-specification-per-offering 409 never fires). Rejected: an offering-link env for
+  `RFS_CPE` (a second env to keep in step with the seed's ids, and the link would live outside the
+  catalog the rules are read from). Smoke: seeded Fiber 1000 (via the env) plus the router in one cart
+  checks out to `CFS_HSI` + `RFS_GPON` + `RFS_CPE`, nothing unmapped. Linking the Fiber offerings the
+  same seed-driven way would retire `DECOMPOSITION_FIBER_OFFERING_IDS` (follow-up).
 * **Idempotency**: `decompositions.order_id` is unique and the outbox row is written only when the
   insert took place, in the same transaction (`ON CONFLICT DO NOTHING` and `RowsAffected`), so the
   command is queued exactly once per order however often the event is delivered. An order with

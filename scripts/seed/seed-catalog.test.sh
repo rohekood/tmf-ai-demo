@@ -8,7 +8,10 @@
 # Stub knobs (env, read by the curl shim): STUB_LISTS_<n> is the list reply per entity
 # (category, specification, offering; default []), STUB_CREATE_<n> the create reply
 # (default {"id":"<n>-id"}), STUB_NOREPLY=1 never answers, STUB_UNROUTED=<n> answers the
-# first n publishes with routed=false, STUB_QUEUE_FAIL=1 fails the queue PUT.
+# first n publishes with routed=false, STUB_QUEUE_FAIL=1 fails the queue PUT. The service
+# catalog (GET/PATCH /serviceSpecification/RFS_CPE): STUB_SC_SPEC is the GET reply (default
+# the migration's link), STUB_SC_DOWN=<n> fails the first n GETs, STUB_PATCH_FAIL=1 answers the
+# PATCH with an error (the one-spec-per-offering 409); bodies land in $STUB_DIR/patched.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/seed-catalog.sh"
@@ -34,6 +37,15 @@ body=""
 if [ "${data:-}" = "@-" ]; then body="$(cat)"; elif [ -n "${data:-}" ]; then body="$data"; fi
 echo "$method $url" >>"$STUB_DIR/calls"
 case "$method $url" in
+  "GET "*/serviceSpecification/*)
+    n=$(($(cat "$STUB_DIR/sc-gets" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB_DIR/sc-gets"
+    [ "$n" -gt "${STUB_SC_DOWN:-0}" ] || exit 7
+    default='{"id":"RFS_CPE","productOffering":[{"id":"PO_WIFI6_ROUTER"}]}'
+    echo "${STUB_SC_SPEC:-$default}" ;;
+  "PATCH "*/serviceSpecification/*)
+    echo "$body" >>"$STUB_DIR/patched"
+    [ -z "${STUB_PATCH_FAIL:-}" ] || exit 22
+    echo '{}' ;;
   "PUT "*/queues/*)
     echo "$body" >"$STUB_DIR/queue-args"
     [ -z "${STUB_QUEUE_FAIL:-}" ] || exit 22 ;;
@@ -50,6 +62,7 @@ case "$method $url" in
     if [ "$kind" = query ]; then var="STUB_LISTS_$entity"; payload="${!var:-[]}"
     else var="STUB_CREATE_$entity"; id="$entity-id"
       [ "$(jq -r '.payload | fromjson | .name' <<<"$(tail -n1 "$STUB_DIR/published")")" != Fiber ] || id=fiber-id
+      [ "$(jq -r '.payload | fromjson | .name' <<<"$(tail -n1 "$STUB_DIR/published")")" != Devices ] || id=devices-id
       payload="${!var:-{\"id\":\"$id\"\}}"; fi
     jq -nc --arg c "$(cat "$STUB_DIR/corr")" --arg p "$payload" '[{properties:{correlation_id:$c},payload:$p}]' ;;
 esac
@@ -66,7 +79,7 @@ run() {
   export STUB_DIR="$work/$1"; shift
   rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"
   rc=0
-  out="$(env "$@" PATH="$work/bin:$PATH" STUB_DIR="$STUB_DIR" MGMT_URL=http://stub "$script" 2>&1)" || rc=$?
+  out="$(env "$@" PATH="$work/bin:$PATH" STUB_DIR="$STUB_DIR" MGMT_URL=http://stub SERVICE_CATALOG_URL=http://sc "$script" 2>&1)" || rc=$?
 }
 expect() { grep -q -- "$2" <<<"$out" || fail "$1: expected '$2' in: $out"; }
 
@@ -85,7 +98,9 @@ expect create 'created specification "Fiber Internet 1000" (specification-id)'
 expect create 'created offering "Fiber Internet 1000" (offering-id)'
 expect create 'created specification "Fiber Internet 500 Installed" (specification-id)'
 expect create 'created offering "Fiber Internet 500 Installed" (offering-id)'
-expect create 'done: category=category-id fiber=fiber-id specification=specification-id offering=offering-id installed-offering=offering-id'
+expect create 'created category "Devices" (devices-id)'
+expect create 'created offering "Wifi 6 Router" (offering-id)'
+expect create 'done: category=category-id fiber=fiber-id specification=specification-id offering=offering-id installed-offering=offering-id router-offering=offering-id'
 offering="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .payload | fromjson | select(.name == "Fiber Internet 1000")' "$STUB_DIR/published")"
 [ "$(jq -c '.categoryIds' <<<"$offering")" = '["category-id","fiber-id"]' ] || fail "categoryIds: $offering"
 [ "$(jq -r '.productSpecId' <<<"$offering")" = specification-id ] || fail "productSpecId: $offering"
@@ -100,6 +115,18 @@ installed="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .pay
 [ "$(jq -c '[.productOfferingPrice[] | select(.priceType == "recurring") | [.unitOfMeasure, .price.value]]' <<<"$installed")" = '[["month",29.9]]' ] || fail "installed recurring price: $installed"
 [ "$(jq -c '[.productOfferingPrice[] | select(.priceType == "one_time") | [.price.value, .price.unit, .tax]]' <<<"$installed")" = '[[99,"EUR",[{"taxCategory":"reduced"}]]]' ] || fail "installed one_time fee: $installed"
 [ "$(jq -c '[.productOfferingPrice[].id] | unique | length' <<<"$installed")" = 2 ] || fail "installed price ids not distinct: $installed"
+
+# --- the router offering: a one_time priced, taxed Device in its own category, linked to
+# RFS_CPE with the existing PO_WIFI6_ROUTER link kept (the PATCH replaces the whole list) ---
+router="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .payload | fromjson | select(.name == "Wifi 6 Router")' "$STUB_DIR/published")"
+[ -n "$router" ] || fail "router offering not created"
+[ "$(jq -c '.categoryIds' <<<"$router")" = '["devices-id"]' ] || fail "router categoryIds: $router"
+[ "$(jq -r '[.isSellable, .lifecycleStatus] | join(",")' <<<"$router")" = 'true,Active' ] || fail "router not Active+sellable: $router"
+[ "$(jq -c '[.productOfferingPrice[] | [.priceType, .price.value, .price.unit, .tax]]' <<<"$router")" = '[["one_time",79,"EUR",[{"taxCategory":"reduced"}]]]' ] || fail "router price: $router"
+expect create 'linked offering offering-id to RFS_CPE'
+[ "$(wc -l <"$STUB_DIR/patched")" = 1 ] || fail "router link: expected one PATCH: $(cat "$STUB_DIR/patched")"
+[ "$(jq -c . "$STUB_DIR/patched")" = '{"productOffering":[{"id":"PO_WIFI6_ROUTER"},{"id":"offering-id"}]}' ] || fail "router link body: $(cat "$STUB_DIR/patched")"
+grep -q '^PATCH http://sc/tmf-api/serviceCatalogManagement/v4/serviceSpecification/RFS_CPE$' "$STUB_DIR/calls" || fail "router link URL: $(grep PATCH "$STUB_DIR/calls")"
 
 # --- reply queue expires on its own, so a SIGKILLed seed leaves nothing behind ---
 jq -e '.arguments["x-expires"] | type == "number" and . > 0' "$STUB_DIR/queue-args" >/dev/null || fail "reply queue lacks x-expires: $(cat "$STUB_DIR/queue-args")"
@@ -118,14 +145,17 @@ shared="$(comm -12 <(sort <<<"$first_ids") <(corr_ids create_again | sort))"
 
 # --- already exists: looked up by exact name, nothing created ---
 run exists \
-  STUB_LISTS_category='[{"id":"c1","name":"Other"},{"id":"c2","name":"Internet"},{"id":"c3","name":"Fiber"}]' \
-  STUB_LISTS_specification='[{"id":"s1","name":"Fiber Internet 1000"},{"id":"s2","name":"Fiber Internet 500 Installed"}]' \
-  STUB_LISTS_offering='[{"id":"o1","name":"Fiber Internet 1000"},{"id":"o2","name":"Fiber Internet 500 Installed"}]'
+  STUB_LISTS_category='[{"id":"c1","name":"Other"},{"id":"c2","name":"Internet"},{"id":"c3","name":"Fiber"},{"id":"c4","name":"Devices"}]' \
+  STUB_LISTS_specification='[{"id":"s1","name":"Fiber Internet 1000"},{"id":"s2","name":"Fiber Internet 500 Installed"},{"id":"s3","name":"Wifi 6 Router"}]' \
+  STUB_LISTS_offering='[{"id":"o1","name":"Fiber Internet 1000"},{"id":"o2","name":"Fiber Internet 500 Installed"},{"id":"o3","name":"Wifi 6 Router"}]' \
+  STUB_SC_SPEC='{"id":"RFS_CPE","productOffering":[{"id":"PO_WIFI6_ROUTER"},{"id":"o3"}]}'
 [ "$rc" = 0 ] || fail "exists: rc=$rc: $out"
 expect exists 'category "Internet" already exists (c2)'
 expect exists 'offering "Fiber Internet 500 Installed" already exists (o2)'
-expect exists 'done: category=c2 fiber=c3 specification=s1 offering=o1 installed-offering=o2'
+expect exists 'done: category=c2 fiber=c3 specification=s1 offering=o1 installed-offering=o2 router-offering=o3'
+expect exists 'offering o3 already linked to RFS_CPE'
 if grep -q 'cmd.catalog' "$STUB_DIR/published"; then fail "exists: created something"; fi
+[ ! -e "$STUB_DIR/patched" ] || fail "exists: re-linked an already linked offering (a second link is a 409): $(cat "$STUB_DIR/patched")"
 
 # --- partial state (the original offering seeded by an older run): only the new entities are created ---
 run partial \
@@ -135,7 +165,24 @@ run partial \
 [ "$rc" = 0 ] || fail "partial: rc=$rc: $out"
 expect partial 'offering "Fiber Internet 1000" already exists (o1)'
 expect partial 'created offering "Fiber Internet 500 Installed"'
-[ "$(grep -c 'cmd.catalog' "$STUB_DIR/published")" = 2 ] || fail "partial: expected 2 creates (spec + offering): $(cat "$STUB_DIR/published")"
+[ "$(grep -c 'cmd.catalog' "$STUB_DIR/published")" = 5 ] || fail "partial: expected 5 creates (installed spec + offering, Devices, router spec + offering): $(cat "$STUB_DIR/published")"
+
+# --- router link: an empty or missing list is filled, other links are kept, a retry waits for
+# the service catalog, an unreachable one or a refused PATCH (409) fails the seed ---
+run link_empty STUB_SC_SPEC='{"id":"RFS_CPE"}'
+[ "$rc" = 0 ] || fail "link_empty: rc=$rc: $out"
+[ "$(jq -c . "$STUB_DIR/patched")" = '{"productOffering":[{"id":"offering-id"}]}' ] || fail "link_empty body: $(cat "$STUB_DIR/patched")"
+run link_other STUB_SC_SPEC='{"id":"RFS_CPE","productOffering":[{"id":"a"},{"id":"b","href":"x"}]}'
+[ "$(jq -c . "$STUB_DIR/patched")" = '{"productOffering":[{"id":"a"},{"id":"b","href":"x"},{"id":"offering-id"}]}' ] || fail "link_other body: $(cat "$STUB_DIR/patched")"
+run link_wait STUB_SC_DOWN=2
+[ "$rc" = 0 ] || fail "link_wait: rc=$rc: $out"
+[ "$(cat "$STUB_DIR/sc-gets")" = 3 ] || fail "link_wait: expected 3 GETs: $(cat "$STUB_DIR/sc-gets")"
+run link_down STUB_SC_DOWN=1000 SEED_TIMEOUT=0
+[ "$rc" != 0 ] || fail "link_down: expected failure"
+expect link_down 'service catalog not reachable'
+run link_409 STUB_PATCH_FAIL=1
+[ "$rc" != 0 ] || fail "link_409: expected failure"
+expect link_409 'linking offering offering-id to RFS_CPE failed'
 
 # --- create failed: reply without an id, then no reply at all ---
 run createfail STUB_CREATE_category='{"error":"boom"}'
@@ -159,7 +206,7 @@ expect queuefail 'management API not reachable'
 run unrouted STUB_UNROUTED=3
 [ "$rc" = 0 ] || fail "unrouted: rc=$rc: $out"
 [ "$(wc -l <"$STUB_DIR/sleeps")" -ge 3 ] || fail "unrouted: expected a sleep per failed publish, got: $(cat "$STUB_DIR/sleeps")"
-[ "$(cat "$STUB_DIR/publishes")" -le 17 ] || fail "unrouted: busy-looped: $(cat "$STUB_DIR/publishes") publishes"
+[ "$(cat "$STUB_DIR/publishes")" -le 25 ] || fail "unrouted: busy-looped: $(cat "$STUB_DIR/publishes") publishes"
 
 # --- TERM and INT clean up the reply queue and exit with the conventional status ---
 set -m

@@ -1,7 +1,7 @@
 {
   "title": "Demo seed: a Wifi 6 router offering linked to RFS_CPE",
   "description": "Follow-up of gap-025-order-decomposition-rfs-cpe-rule. The service catalog links PO_WIFI6_ROUTER to RFS_CPE, but scripts/seed/seed-catalog.sh creates no router offering and the product catalog generates the ids of offerings created through its API (DECOMPOSITION_FIBER_OFFERING_IDS exists for that reason and links to CFS_HSI only), so the real demo flow cannot order the router and have it decomposed to RFS_CPE. Decide how the router offering reaches RFS_CPE: the seed creates the offering and links its generated id with PATCH /serviceSpecification/RFS_CPE (productOffering), or an offering-link env like DECOMPOSITION_FIBER_OFFERING_IDS for RFS_CPE.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "scripts/seed, services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -10,19 +10,34 @@
   "checklist": [
     {
       "step": "Decide and record how a generated router offering id is linked to RFS_CPE (decisions entry)",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/seed/seed-catalog.sh creates a Wifi 6 router offering and the link; seed-catalog.test.sh covers it",
-      "done": false
+      "done": true
     },
     {
       "step": "Compose smoke: the Fiber bundle order with the router decomposes to CFS_HSI + RFS_GPON + RFS_CPE end to end through the real product catalog ids",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; touched modules at 100% coverage",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T04:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The demo seed links the router offering: seed-catalog.sh creates a Devices category, a Wifi 6 Router specification and offering (one_time 79.00 EUR, tax category reduced, Devices category only), then GETs /serviceSpecification/RFS_CPE and PATCHes productOffering with the existing list plus the generated id (SERVICE_CATALOG_URL, new compose env and depends_on). A re-run finds the id already linked and skips the PATCH.",
+      "rationale": "Verified in the service catalog docs and smoke: PATCH productOffering REPLACES the whole list, so the seed reads the list and writes the union; the smoke showed PO_WIFI6_ROUTER kept next to the generated id. Idempotency follows the seed's look-up-by-name pattern: the offering is found by name (same id), so the id is already in the list and no second link is attempted (a second link of one offering is a 409). Rejected: an RFS_CPE offering-link env like DECOMPOSITION_FIBER_OFFERING_IDS (a second env that must be kept in step with ids only the seed knows, outside the catalog the rules live in, and needs an order-decomposition restart/code change). The router is kept out of the Fiber category so qualification does not offer it as an access line; the one_time price with tax category reduced matches the seeded install fee. The seed-driven link would also be cleaner for the Fiber offerings (it would retire DECOMPOSITION_FIBER_OFFERING_IDS and the redeploy-after-seed step): not changed here, follow-up gap-025-order-decomposition-fiber-offering-seed-link."
+    },
+    {
+      "timestamp": "2026-12-25T04:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The smoke driver is not committed; the compose run was verified ad hoc through real product catalog ids.",
+      "rationale": "Compose smoke (project gap025rs, torn down with down -v): seed run twice (second run all 'already exists', 'already linked'), RFS_CPE productOffering = [PO_WIFI6_ROUTER, <generated router id>], order-decomposition restarted with DECOMPOSITION_FIBER_OFFERING_IDS=<seeded Fiber 1000 id>, Fiber 1000 + router in one cart priced (148.78) and checked out, saga COMPLETED; decompositions row holds CFS_HSI (reliesOn), RFS_GPON, RFS_CPE and unmapped_items []. Logs in .smoke/ (not committed). A committed e2e script would duplicate smoke-pocv-saga-payment.sh with a postgres dependency; rejected for this scope."
     }
   ]
 }
