@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1, head 5fdb338a. idcodec.go idVersion comment and ARCHITECTURE.md id-format bullet now state that a (key, nonce) pair must never repeat across id versions because AES-GCM nonce reuse (here with different additional data) leaks the GHASH authentication key and enables forgery; remedy (new SIV key label per version or version byte in the nonce HMAC input) unchanged and correct. Wording is accurate and not overclaimed. The XOR-of-plaintexts leak is omitted, which is fine because same-plaintext reuse makes it trivially zero. gap-025-geo-address-id-version-nonce-followups deleted and unreferenced outside this task's review history. The -bump task description states the same consequence. Diff since the last verdict is only these changes plus the main merge. geo-address go test -race -count=1 -cover 100% in all 6 packages; gofmt, vet, golangci-lint (0 issues) clean; check-modules-standalone passes; merge with origin/main is clean (1 behind, unrelated). No visible surface, smoke not applicable. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:34:57Z",
+    "verdict": "merge",
+    "notes": "Round-1 requirement met: idcodec.go idVersion comment, services/geo-address/docs/ARCHITECTURE.md and the -bump task description each state that a (key, nonce) pair must never repeat across id versions because AES-GCM nonce reuse with different AAD leaks the GHASH key and enables forgery. The -followups task file is gone and unreferenced outside this task's review. review.reviewed_at is full RFC3339 and not in the future. Re-ran in services/geo-address: go test -race -count=1 -cover ./... 100% in all 6 packages; gofmt, go vet, golangci-lint 0 issues; scripts/check-modules-standalone.sh passes; board validator clean (596 files). Branch is 1 behind origin/main, git merge-tree clean. Diff skimmed: comment/doc/task files only, no code change."
   }
 }
