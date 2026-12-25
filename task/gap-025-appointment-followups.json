@@ -46,5 +46,11 @@
       "rationale": "Availability needs new tables, a place-to-area resolution, a per-technician rewrite of search and booking and an admin API, and assign needs the same technician model: a second change as large as this one. Putting it in one PR would not be reviewable. Start already exists (PATCH workOrder inProgress), so only assign moves. The checklist line says so honestly instead of being ticked."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-followups",
+    "pr_number": 738,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/738",
+    "pushed_at": "2026-12-25T11:14:05Z"
+  }
 }
