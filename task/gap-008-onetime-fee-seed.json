@@ -55,7 +55,16 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/701",
     "verdict": "needs_work",
     "comments": [
-      "pr-decision: two small gaps this PR introduces were deferred to a follow-up file; fold them in per project preference (both a few lines): (1) README.md demo catalog seed paragraph (line ~151) must note the 99 EUR fee is only shown/charged once gap-008-onetime-fee-ui/-order/-payment land, preventing a misleading demo; (2) services/qualification/docs/ARCHITECTURE.md:290 re-wrap the over-long added line to the ~100 column wrap. See the two new unchecked checklist items."
+      {
+        "summary": "README.md demo catalog seed paragraph must note the 99 EUR fee is only shown and charged once gap-008-onetime-fee-ui/-order/-payment land (prevents a misleading demo); fold in instead of a follow-up.",
+        "file": "README.md",
+        "line": 151
+      },
+      {
+        "summary": "Re-wrap the over-long added line to the surrounding ~100 column hard wrap; fold in instead of a follow-up.",
+        "file": "services/qualification/docs/ARCHITECTURE.md",
+        "line": 290
+      }
     ],
     "notes": "Seed test and shellcheck pass; idempotency (full, partial) covered by tests, and two live seed runs against compose created then changed nothing. TMF620-style read-back through the BFF (/api/offerings, local dev token) shows productOfferingPrice with recurring 29.9 EUR/month and one_time 99 EUR with tax [{taxCategory: reduced}]. Demo-honesty concern judged non-misleading enough to accept (the fee was already silently dropped before; UI/order/payment tasks are open): tracked as a README-note follow-up in gap-008-onetime-fee-seed-followups. Note: the catalog has no HTTP TMF620 endpoint; the BFF /api/offerings is an RPC bridge over the same query. pr-decision override: code, seed test, shellcheck and merge state verified fine (seed-catalog.test.sh ok, shellcheck clean, branch 0 behind origin/main); only the two doc follow-ups are pulled into this PR, so the follow-up file task/gap-008-onetime-fee-seed-followups.json was removed. Re-review should be quick."
   },
