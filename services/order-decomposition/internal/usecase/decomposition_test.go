@@ -38,8 +38,11 @@ type fakeStore struct {
 	upserted []domain.ServiceSpec
 	removed  []string
 	removeAt time.Time
-	marked   []time.Time
-	failOn   string // "upsert" or "mark" fails with err
+
+	tombstoned  []string
+	tombstoneAt time.Time
+	marked      []time.Time
+	failOn      string // "upsert" or "mark" fails with err
 }
 
 func (f *fakeStore) UpsertSpecification(_ context.Context, s domain.ServiceSpec) error {
@@ -53,6 +56,14 @@ func (f *fakeStore) UpsertSpecification(_ context.Context, s domain.ServiceSpec)
 func (f *fakeStore) RemoveSpecification(_ context.Context, id string, at time.Time) error {
 	f.removed, f.removeAt = append(f.removed, id), at
 	return f.err
+}
+
+func (f *fakeStore) TombstoneAbsentSpecification(_ context.Context, id string, at time.Time) error {
+	f.tombstoned, f.tombstoneAt = append(f.tombstoned, id), at
+	if f.failOn == "tombstone" {
+		return f.err
+	}
+	return nil
 }
 
 func (f *fakeStore) LoadCatalog(context.Context) (domain.Catalog, error) {
@@ -291,11 +302,12 @@ func TestCatalogSync_ResyncTombstonesASpecificationMissingFromTwoConsecutiveList
 	uc := usecase.NewCatalogSyncUseCase(store, source)
 
 	require.NoError(t, uc.Resync(context.Background()))
-	assert.Empty(t, store.removed, "one listing without it proves nothing (a page may have shifted)")
+	assert.Empty(t, store.tombstoned, "one listing without it proves nothing (a page may have shifted)")
 
 	require.NoError(t, uc.Resync(context.Background()))
-	assert.Equal(t, []string{"gone"}, store.removed)
-	assert.Equal(t, at, store.removeAt, "the tombstone is at the replica's own lastUpdate: a newer event still wins")
+	assert.Equal(t, []string{"gone"}, store.tombstoned, "a resync tombstone, not an authoritative delete")
+	assert.Empty(t, store.removed)
+	assert.Equal(t, at, store.tombstoneAt, "the tombstone is at the replica's own lastUpdate: a newer event still wins")
 }
 
 func TestCatalogSync_ResyncForgetsASpecificationThatReappears(t *testing.T) {
@@ -309,7 +321,7 @@ func TestCatalogSync_ResyncForgetsASpecificationThatReappears(t *testing.T) {
 	source.specs = []domain.ServiceSpec{{ID: "a"}}
 	require.NoError(t, uc.Resync(context.Background()))
 
-	assert.Empty(t, store.removed, "the absences were not consecutive")
+	assert.Empty(t, store.tombstoned, "the absences were not consecutive")
 }
 
 func TestCatalogSync_ResyncNeverTombstonesOnAnEmptyListing(t *testing.T) {
@@ -320,7 +332,7 @@ func TestCatalogSync_ResyncNeverTombstonesOnAnEmptyListing(t *testing.T) {
 	require.NoError(t, uc.Resync(context.Background()))
 	require.NoError(t, uc.Resync(context.Background()))
 
-	assert.Empty(t, store.removed, "an empty listing is more likely a broken catalog than an emptied one")
+	assert.Empty(t, store.tombstoned, "an empty listing is more likely a broken catalog than an emptied one")
 }
 
 func TestCatalogSync_ResyncFailures(t *testing.T) {
@@ -336,7 +348,7 @@ func TestCatalogSync_ResyncFailures(t *testing.T) {
 		{"the replica cannot be read", &fakeStore{err: boom}, &fakeSource{}, 1},
 		{"the catalog is unreachable", &fakeStore{catalog: loaded}, &fakeSource{err: boom}, 1},
 		{"a write fails", &fakeStore{catalog: loaded, err: boom, failOn: "upsert"}, &fakeSource{specs: one}, 1},
-		{"a tombstone fails", &fakeStore{catalog: loaded, err: boom, failOn: "remove"}, &fakeSource{specs: one}, 2},
+		{"a tombstone fails", &fakeStore{catalog: loaded, err: boom, failOn: "tombstone"}, &fakeSource{specs: one}, 2},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

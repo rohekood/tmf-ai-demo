@@ -26,18 +26,18 @@
     },
     {
       "step": "Resync-made tombstones are revived by a later listing containing the spec (same lastUpdate), while a delete-event tombstone is not revived by an older listing; failing tests first, incl. repository integration test",
-      "done": false
+      "done": true
     },
     {
       "step": "ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL documented as a commented example in docker-compose.yml (and README if it lists env)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
     {
       "timestamp": "2026-12-25T04:58:16Z",
       "recorded_by": "task-worker",
-      "decision": "Periodic REST resync of the catalog replica every ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL (default 10m), reusing the startup loader's paged listing; upserts ordered by lastUpdate. A replica specification absent from the listing is tombstoned (at its own lastUpdate) only when absent from two consecutive non-empty complete listings.",
+      "decision": "Periodic REST resync of the catalog replica every ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL (default 10m), reusing the startup loader's paged listing; upserts ordered by lastUpdate. A replica specification absent from the listing is tombstoned (at its own lastUpdate, as a resync tombstone) only when absent from two consecutive non-empty complete listings.",
       "rationale": "A REST list cannot show a delete whose event was lost, so absence is ambiguous: a spec created after the listing was cut, or skipped by a shifted page, also looks absent. Two consecutive absences make that vanishingly unlikely; an empty listing never deletes (broken catalog). Rejected: tombstone on one absence (a shifted page would delete a live rule; a tombstone at lastUpdate is not undone by an equal-time upsert), a clock-based grace (needs the two services' clocks to agree), replacing the table (races events), and an on-demand-only resync (nobody triggers it when an event is silently lost). Counter is in memory: a restart only delays a tombstone by one more pass."
     },
     {
@@ -51,13 +51,19 @@
       "recorded_by": "task-worker",
       "decision": "Enabled the shovel plugins in the compose image with RUN rabbitmq-plugins --offline enable in scripts/rabbitmq/Dockerfile rather than an enabled_plugins file; split the gitops part to follow-up raise-gitops-rabbitmq-shovel-plugins; created service-catalog-write-api-authentication instead of editing gap-010-backend-scope-enforcement.",
       "rationale": "--offline keeps the management plugin the base image enabled, whereas a hand-written enabled_plugins would have to repeat the base list and could drift. Verified in a compose broker (rabbitmq-plugins list -E shows rabbitmq_shovel and rabbitmq_shovel_management). gap-010-backend-scope-enforcement lists customer-management, party-management and consumers but not the service-catalog REST API, and the owner rule forbids editing another task's checklist, so a follow-up depends on it. tmf-gitops untouched (on hold)."
+    },
+    {
+      "timestamp": "2026-12-25T05:10:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Resync tombstones are marked tombstone_source='resync' (migration 000005, NOT NULL default 'event', CHECK event|resync) and written by a new port method TombstoneAbsentSpecification; upsert revives a resync tombstone when last_update >= deleted_at, but an event tombstone only when last_update > deleted_at (an equal-time listing does not revive a delete event). A resync tombstone never overwrites an existing tombstone or a newer version; a delete event overwrites a resync tombstone.",
+      "rationale": "Resync stamps the tombstone at the replica's own lastUpdate, so a falsely tombstoned live spec comes back in the listing with exactly that lastUpdate and the old strict deleted_at < last_update rule never revived it. Rejected: stamping the tombstone earlier than lastUpdate (a fake time, and a delete event could then be older than the stamp), making all tombstones revivable by equal-time listings (an equal-time listing cannot tell a delete event from a stale snapshot, and the strict rule keeps a delete authoritative), a boolean column (a source name reads better in audit rows). Pre-existing tombstones read as 'event' since they cannot be told apart; a stuck false one needs a newer catalog update or manual clearing, as before."
     }
   ],
   "git": {
     "branch": "task/gap-025-order-decomposition-catalog-rules-followups",
     "pr_number": 714,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/714",
-    "pushed_at": "2026-12-25T04:58:40Z"
+    "pushed_at": "2026-12-25T05:14:12Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T05:04:57Z",
@@ -73,5 +79,5 @@
     ],
     "notes": "Coverage 100% on all order-decomposition packages; gofmt, vet, golangci-lint, check-modules-standalone pass; no shell scripts changed. Listing: REST list has no lifecycle filter by default, so Retired specs stay listed; client fails unless X-Total-Count reached, any error aborts the pass; resync runs sequentially after the startup load in one goroutine bound to ctx; tombstone at the replica lastUpdate only affects older events, a recreated spec has a newer lastUpdate; removeSQL is guarded by last_update <= stamp so a newer event wins. Compose smoke (15s interval): broker has rabbitmq_management, prometheus, shovel, shovel_management enabled and definitions loaded; spec deleted while its delete event was purged was tombstoned after the second pass (first pass no change), live spec never tombstoned over six passes. Logs in .smoke/rev-smoke.log. PR-DECISION OVERRIDE: independent re-run passed (go test -race -cover 100% all packages, gofmt, vet, golangci-lint 0 issues, check-modules-standalone, board validator) but the reviewer's non-blocking follow-up (1) is a defect in the new mechanism and is blocking, and (2) is a one-line doc fold-in. Both follow-ups folded into this task; follow-ups file removed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

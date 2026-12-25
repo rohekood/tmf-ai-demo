@@ -20,24 +20,39 @@ func NewCatalogStore(db *gorm.DB) ports.CatalogStore {
 }
 
 // upsertSQL stores a specification unless the replica holds a newer one (a later or equal
-// last_update is overwritten: a redelivery rewrites the same values) or a delete newer than it.
+// last_update is overwritten: a redelivery rewrites the same values) or a delete event at or
+// after it. A resync tombstone is only an inference, so it is also revived by a listing whose
+// last_update equals the tombstone's stamp (the specification was never gone).
 const upsertSQL = `
 INSERT INTO catalog_service_specifications
     (id, spec_type, lifecycle_status, last_update, deleted_at, dependencies, offerings, characteristics)
 VALUES (?, ?, ?, ?, NULL, ?::jsonb, ?::jsonb, ?::jsonb)
 ON CONFLICT (id) DO UPDATE SET
     spec_type = EXCLUDED.spec_type, lifecycle_status = EXCLUDED.lifecycle_status,
-    last_update = EXCLUDED.last_update, deleted_at = NULL, dependencies = EXCLUDED.dependencies,
+    last_update = EXCLUDED.last_update, deleted_at = NULL, tombstone_source = 'event', dependencies = EXCLUDED.dependencies,
     offerings = EXCLUDED.offerings, characteristics = EXCLUDED.characteristics, updated_at = now()
 WHERE catalog_service_specifications.last_update <= EXCLUDED.last_update
-  AND (catalog_service_specifications.deleted_at IS NULL OR catalog_service_specifications.deleted_at < EXCLUDED.last_update)`
+  AND (catalog_service_specifications.deleted_at IS NULL
+       OR catalog_service_specifications.deleted_at < EXCLUDED.last_update
+       OR (catalog_service_specifications.tombstone_source = 'resync' AND catalog_service_specifications.deleted_at <= EXCLUDED.last_update))`
 
 // removeSQL records a delete as a tombstone, unless the replica holds a version newer than it.
 const removeSQL = `
 INSERT INTO catalog_service_specifications (id, spec_type, last_update, deleted_at)
 VALUES (?, '', ?, ?)
-ON CONFLICT (id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at, last_update = EXCLUDED.last_update, updated_at = now()
+ON CONFLICT (id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at, last_update = EXCLUDED.last_update,
+    tombstone_source = 'event', updated_at = now()
 WHERE catalog_service_specifications.last_update <= EXCLUDED.last_update`
+
+// tombstoneAbsentSQL records a resync's inference that a specification is gone. It never touches
+// a row that is already a tombstone (an event's delete is authoritative) or holds a newer version.
+const tombstoneAbsentSQL = `
+INSERT INTO catalog_service_specifications (id, spec_type, last_update, deleted_at, tombstone_source)
+VALUES (?, '', ?, ?, 'resync')
+ON CONFLICT (id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at, last_update = EXCLUDED.last_update,
+    tombstone_source = 'resync', updated_at = now()
+WHERE catalog_service_specifications.deleted_at IS NULL
+  AND catalog_service_specifications.last_update <= EXCLUDED.last_update`
 
 func jsonList(v []string) string {
 	if v == nil {
@@ -65,6 +80,16 @@ func (c *catalogStore) RemoveSpecification(ctx context.Context, id string, at ti
 	})
 	if err != nil {
 		return fmt.Errorf("db remove catalog specification failed: %w", err)
+	}
+	return nil
+}
+
+func (c *catalogStore) TombstoneAbsentSpecification(ctx context.Context, id string, at time.Time) error {
+	err := c.repo.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Exec(tombstoneAbsentSQL, id, at, at).Error
+	})
+	if err != nil {
+		return fmt.Errorf("db tombstone absent catalog specification failed: %w", err)
 	}
 	return nil
 }

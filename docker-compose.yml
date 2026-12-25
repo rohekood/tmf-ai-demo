@@ -542,6 +542,9 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_order_decomposition_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - SERVICE_CATALOG_URL=http://service-catalog:8080
+      # How often the catalog replica is reconciled with the service catalog's REST listing, to heal
+      # a specification event that was lost or dead-lettered (positive duration, default 10m):
+      # - ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL=10m
     depends_on:
       postgres:
         condition: service_healthy

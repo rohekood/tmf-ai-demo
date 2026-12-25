@@ -101,10 +101,16 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   tombstoned only when it is missing from **two consecutive** complete listings (the first absence
   may be a specification created after the listing was cut, or one skipped by a page that shifted
   while it was read; the counter is in memory, a restart restarts it), **never from an empty
-  listing** (a broken catalog, not an emptied one) and with `deletedAt` = the replica's own
-  `lastUpdate`, so any newer event still revives it. Rejected: tombstoning on one absence (a shifted
-  page would delete a live rule, and a tombstone at `lastUpdate` is not undone by an equal-time
-  upsert), a clock-based grace period (needs the two services' clocks to agree), and a full replace
+  listing** (a broken catalog, not an emptied one). Its tombstone is an **inference, not a delete
+  event**: it is stamped with `deletedAt` = the replica's own `lastUpdate` and marked
+  `tombstone_source = 'resync'` (a delete event writes `'event'`; migration 5), so a later listing
+  that carries the specification, even with that same `lastUpdate`, proves the inference wrong and
+  revives it (a false tombstone heals at the next pass), and any newer event revives it too. A
+  delete event's tombstone stays authoritative: only a strictly newer update revives it (an older or
+  equal-time listing does not), and a resync never overwrites an existing tombstone or a newer
+  version. Tombstones that exist before migration 5 read as `'event'` (they cannot be told apart).
+  Rejected: tombstoning on one absence (a shifted page would delete a live rule), a clock-based
+  grace period (needs the two services' clocks to agree), and a full replace
   of the table (it would race the events). A failed pass is logged and retried at the next tick.
 * **An unreachable catalog is retried, not dead-lettered.** Until the first load succeeds the
   replica is empty, and "empty" must not read as "no rule" (the order's services would be silently

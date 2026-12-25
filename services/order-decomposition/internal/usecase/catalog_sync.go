@@ -66,7 +66,9 @@ func (u *catalogSync) EnsureLoaded(ctx context.Context) error {
 // regresses a newer event. A specification the listing lacks cannot be told from one created
 // after the listing was cut, or skipped by a page that shifted while it was read, so it is
 // tombstoned only when the previous resync's listing lacked it too, never from an empty listing
-// (a broken catalog), and at the replica's own lastUpdate: a newer event still revives it.
+// (a broken catalog), and at the replica's own lastUpdate as a resync tombstone (an inference, not
+// a delete event): a newer event revives it, and so does any later listing that carries the
+// specification, even with the same lastUpdate (it was never gone).
 func (u *catalogSync) Resync(ctx context.Context) error {
 	current, err := u.store.LoadCatalog(ctx)
 	if err != nil {
@@ -100,7 +102,7 @@ func (u *catalogSync) Resync(ctx context.Context) error {
 			missing[s.ID] = struct{}{}
 			continue
 		}
-		if err := u.store.RemoveSpecification(ctx, s.ID, s.LastUpdate); err != nil {
+		if err := u.store.TombstoneAbsentSpecification(ctx, s.ID, s.LastUpdate); err != nil {
 			return err
 		}
 		slog.Warn("service catalog replica: specification gone from the catalog, tombstoned", "id", s.ID)

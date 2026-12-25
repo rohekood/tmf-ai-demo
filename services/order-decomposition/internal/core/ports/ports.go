@@ -38,6 +38,12 @@ type CatalogStore interface {
 	// holds a newer version of it; a delete for an unknown id is kept so a late older update
 	// cannot bring it back.
 	RemoveSpecification(ctx context.Context, id string, at time.Time) error
+	// TombstoneAbsentSpecification records a resync's inference that id is gone from the
+	// catalog, stamped at the replica's own lastUpdate. Unlike RemoveSpecification it is not
+	// authoritative: it never overwrites an existing tombstone, and a later UpsertSpecification
+	// whose LastUpdate is equal or newer revives it (a delete event's tombstone is revived only
+	// by a strictly newer one).
+	TombstoneAbsentSpecification(ctx context.Context, id string, at time.Time) error
 	// LoadCatalog returns the replica: the specifications not deleted, and whether the initial
 	// load completed (Catalog.Ready).
 	LoadCatalog(ctx context.Context) (domain.Catalog, error)
