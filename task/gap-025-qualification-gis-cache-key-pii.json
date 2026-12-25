@@ -42,5 +42,11 @@
       "rationale": "Qualification does not know which provider (geo-address or mock-gis) answers, so a tag would need new config; a shorter TTL bounds staleness after a provider or GEO_UNSERVED_CITIES change. Version segment lets old-scheme entries be ignored and retired at once. Old plaintext keys are not migrated and expire within 24 h."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-qualification-gis-cache-key-pii",
+    "pr_number": 735,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/735",
+    "pushed_at": "2026-12-25T10:37:56Z"
+  }
 }
