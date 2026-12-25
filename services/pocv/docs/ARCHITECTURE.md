@@ -32,8 +32,8 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.payment.transaction.declined` | `PaymentDeclinedEvt` | Billing | Payment rejected. |
 | `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
 | `evt.quote.accepted` | `AcceptedQuote` (docs/interfaces/quote.json) | Quote | Start the checkout saga from an accepted quote (section 2.2). |
-| `evt.order.management.held` | `{"sagaId", "orderId", "reasons"}` | ProductOrdering | The order of a referred checkout was stored held (section 2.3). The saga becomes `HELD` and records `orderId`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead. |
-| `evt.order.management.reviewed` | `{"sagaId", "orderId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it; a `conflict` is only logged. |
+| `evt.order.management.held` | `{"sagaId", "orderId", "customerId", "reasons"}` | ProductOrdering | The order of a referred checkout was stored held (section 2.3). The saga becomes `HELD` and records `orderId`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead. |
+| `evt.order.management.reviewed` | `{"sagaId", "orderId", "customerId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it; a `conflict` is only logged. |
 | `evt.order.management.created` | `{"sagaId", "orderId", "customerId"}` | ProductOrdering | Final order persisted. Completes the saga; `orderId` is stored on it (`saga_instances.order_id`) and returned by `query.pocv.saga.get`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead (section 6.2). |
 
 #### Egress (Commands to Domains)

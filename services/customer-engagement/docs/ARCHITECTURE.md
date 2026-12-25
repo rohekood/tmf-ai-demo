@@ -45,15 +45,15 @@ transient failure three times, then the broker redelivers; a permanent failure i
 | --- | --- | --- |
 | `evt.order.management.created` | `orderId`, `customerId` | one `orderCreated` message, sent through the channel |
 | `evt.order.management.completed` | `orderId`, `customerId`, `items` | points accrued (section 4), then one `orderCompleted` message |
-| `evt.order.management.held` | `orderId`, `customerId` (optional) | one `orderHeld` message |
-| `evt.order.management.cancelled` | `orderId`, `result`, `customerId` (optional) | one `orderCancelled` message when `result` is `cancelled`; `already_cancelled`, `not_found` and any other result send nothing |
-| `evt.order.management.reviewed` | `orderId`, `decision`, `result`, `customerId` (optional) | one `orderRejected` message when `decision` is `rejected` and `result` is `applied` or `already_applied`; an approval (the order resumes and its completion notifies) and a `conflict` send nothing |
+| `evt.order.management.held` | `orderId`, `customerId` | one `orderHeld` message |
+| `evt.order.management.cancelled` | `orderId`, `result`, `customerId` | one `orderCancelled` message when `result` is `cancelled`; `already_cancelled`, `not_found` and any other result send nothing |
+| `evt.order.management.reviewed` | `orderId`, `decision`, `result`, `customerId` | one `orderRejected` message when `decision` is `rejected` and `result` is `applied` or `already_applied`; an approval (the order resumes and its completion notifies) and a `conflict` send nothing |
 
 **Customer of a held, cancelled or reviewed event.** These three events carry the order's
-`customerId` (`docs/interfaces/order-management.json`; empty when the order has none). The use case
+`customerId` (`docs/interfaces/order-management.json`): Order Management always publishes it, empty when the order has none. The use case
 takes the event's own `customerId` when there is one and otherwise the customer of any message
-already stored for the order (`communication_messages.customer_id`, the oldest), which only matters
-for an order without a customer or an event from an older Order Management. A **held** order has no
+already stored for the order (`communication_messages.customer_id`, the oldest), a fallback that only matters
+for an event from an older Order Management (or an empty `customerId`). A **held** order has no
 earlier message (a referred checkout publishes `held` instead of `created`), so it is notified from
 the event's `customerId` alone; with none, it and its later rejection are logged (Warn, order id
 only) and dropped. A failed lookup (database) is an error, so the event

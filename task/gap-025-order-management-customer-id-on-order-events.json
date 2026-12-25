@@ -50,5 +50,5 @@
     ],
     "notes": "pr-decision override: code, tests (100% -race on both services), gofmt/vet/golangci-lint, check-modules-standalone and merge-tree all re-verified fine; blocking only on the doc drift the PR itself introduced, which is a few lines and belongs in this PR rather than a follow-up task. Coverage 100% (-race) on order-management and customer-engagement; repo-wide gofmt, vet, build, golangci-lint (0 issues), shellcheck, helm lint, check-modules-standalone pass (ui lint/build not run: no UI change, no node_modules). CancelOrder keeps the conditional UPDATE (row lock) and reads the order back in the same tx before writing the outbox row; already_cancelled and not_found are answered (customerId of the stored order / empty). Mutation (drop customerId from held, from reviewed+cancelled) fails TestHeldAndReviewedMatchTheDocumentedContract and 2 more tests. customerId is an opaque UUID, no new logging in order-management. Smoke in isolated compose project: held, reviewed(rejected), cancelled (already_cancelled, not_found with empty customerId) events carry customerId and customer-engagement sent orderHeld and orderRejected; no errors in logs. Merges cleanly with origin/main. Two doc follow-ups filed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
