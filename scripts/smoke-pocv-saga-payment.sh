@@ -3,12 +3,12 @@
 # outcomes of the payment, and assert what the saga does with each.
 #
 #   authorized  a cart priced below the payment provider's decline threshold (1000, gross of VAT) checks
-#               out: pocv reserves inventory (mock-inventory), payment is authorized (account-payment,
+#               out: pocv checks the inventory (resource-allocation), payment is authorized (account-payment,
 #               against the customer's billing account, which it creates from the customer-created
 #               event; or the mock-billing stand-in, see below), Order Management creates the order
 #               and the saga ends COMPLETED with that orderId.
 #   declined    a cart priced above the threshold checks out: payment is declined, pocv
-#               compensates (releases the inventory, mock-inventory confirms) and the saga ends
+#               compensates (releases the inventory, resource-allocation confirms) and the saga ends
 #               FAILED; no order is created.
 #
 # Unlike smoke-mock-billing.sh (which feeds mock-billing synthetic sagaIds), every step here is
@@ -23,7 +23,7 @@
 #   - `curl` and `jq` on PATH, plus `uuidgen` or a Linux /proc (the script uses nothing else
 #     beyond bash and coreutils).
 #   - A running stack with the services of the saga:
-#       docker compose up -d --build rabbitmq postgres pocv mock-inventory account-payment \
+#       docker compose up -d --build rabbitmq postgres pocv resource-allocation account-payment \
 #         order-management shopping-cart pricing
 #     (a fresh postgres volume, so scripts/db-init.sql created every database). To run it against the
 #     mock-billing stand-in instead: SAGA_PAYMENT_CONSUMER=false docker compose --profile mock-billing

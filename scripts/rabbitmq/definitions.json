@@ -445,6 +445,15 @@
       "arguments": {}
     },
     {
+      "name": "q.resource.checkout.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.service.ordering.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1053,6 +1062,22 @@
     },
     {
       "name": "q.resource.allocation.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.resource.checkout",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.resource.checkout.dlx"
+      }
+    },
+    {
+      "name": "q.resource.checkout.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2016,6 +2041,30 @@
       "source": "q.resource.allocation.dlx",
       "vhost": "/",
       "destination": "q.resource.allocation.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.resource.checkout",
+      "destination_type": "queue",
+      "routing_key": "cmd.inventory.resource.reserve",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.resource.checkout",
+      "destination_type": "queue",
+      "routing_key": "cmd.inventory.resource.release",
+      "arguments": {}
+    },
+    {
+      "source": "q.resource.checkout.dlx",
+      "vhost": "/",
+      "destination": "q.resource.checkout.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

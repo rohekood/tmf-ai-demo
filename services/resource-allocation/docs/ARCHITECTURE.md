@@ -25,6 +25,8 @@ ex.domain.resource  cmd.resource.order.create -> q.resource.allocation -> alloca
                     cmd.resource.order.cancel -> q.resource.allocation -> release,  order + outbox row (one tx)
                     (dead letters: q.resource.allocation.dlx -> q.resource.allocation.dlq)
 outbox relay        -> ex.domain.resource  evt.resource.order.completed | .failed | .cancelled
+ex.domain.order     cmd.inventory.resource.reserve | .release -> q.resource.checkout -> capacity check (no hold)
+                    -> ex.domain.order  evt.inventory.resource.reserved | .failed | .released   (section 10)
 REST                POST /resourceOrder, POST /cancelResourceOrder (the same use cases, synchronously)
 ```
 
@@ -49,8 +51,8 @@ same use cases are reachable over REST (`POST /resourceOrder`) for operators and
   resource order per RFS item of a service order, `externalId = <service order id>:<item id>`, sent
   when the service order is stored, and its `evt.resource.order.completed|failed` answer completes or
   fails the service order (a failure releases the others with `cmd.resource.order.cancel`). The
-  checkout saga is **not** a requester: it still reserves a capacity hold through mock-inventory,
-  because no RFS exists at checkout.
+  checkout saga is **not** a requester: its `cmd.inventory.resource.reserve` is a capacity check
+  answered by this service (section 10), because no RFS exists at checkout.
 * **Rejected: REST only** (a client call per RFS from the requester): it couples the requester's
   availability to this service and loses the answer event for a crashed caller.
 * **Rejected: synchronous request/reply over RabbitMQ (RPC)**: a reply queue per caller for an
@@ -280,3 +282,71 @@ are their own tasks; (3) was done in `gap-025-resource-allocation-exhaustion-ret
   event. Rejected variants: a retry only after stock was added (needs a "stock changed since"
   stamp and still rewrites history), and a `retryOf` link on a new order (the new external id
   already carries the correlation the requester needs).
+
+## 10. Checkout capacity hold (decision, `gap-025-checkout-capacity-hold`)
+The checkout saga's INVENTORY step (`cmd.inventory.resource.reserve`, `.release`,
+`docs/interfaces/inventory.json`, `docs/design/04_order_capture_saga.md` s.2a) was answered by
+`mock-inventory`, which held nothing and always succeeded: an order passed checkout and payment with
+empty pools and failed at allocation (a paid order without service). This service now answers it.
+
+**Decision: (a) a capacity check, not (b) a soft hold.**
+
+* **What it does.** A second consumer, `q.resource.checkout` (bound to `ex.domain.order` for the two
+  commands, dead-letter chain `q.resource.checkout.dlx`/`.dlq`, scripts/rabbitmq/definitions.json),
+  runs `Service.CheckCapacity`: one `ListPools` read, judged by `domain.CheckCapacity` against
+  `domain.CheckoutPlan` (`RS_PORT`, `RS_VLAN`, `RS_ONT`, the resource plan of an access service that
+  Service Ordering mirrors: one free resource of each). Every pool stocked: `evt.inventory.resource.reserved
+  {orderId: sagaId}`. A pool with no free resource (or no pool): `evt.inventory.resource.failed
+  {orderId, reason: InsufficientCapacity, resourceSpecifications}`, so pocv ends the saga `FAILED`
+  (`INVENTORY_UNAVAILABLE`) before payment. `cmd.inventory.resource.release`: always confirmed with
+  `evt.inventory.resource.released {sagaId}`, a repeat or an unknown saga included (nothing is held).
+  Replies are published on `ex.domain.order` (confirmed publish, the service's publisher), not through
+  the outbox: the check keeps no state of its own to commit with an event.
+* **Never waits on a contended pool (the 83.5s of section 3).** The read is a plain aggregate (no
+  `FOR UPDATE`, no `SKIP LOCKED` wait, no `lock_timeout`): under MVCC a transaction that holds the last
+  free resource locked and uncommitted does not block it, the resource still counts as free until its
+  holder commits. The answer takes milliseconds whatever the allocation path is doing, so it cannot
+  time the saga step out because of a contended pool. Proven by
+  `repository.TestListPools_DoesNotWaitForAContendedPool` (a held lock and a bounded context; a
+  lock-taking read makes it fail).
+* **Saga step timeout and late reply (`04_order_capture_saga.md` s.4.4).** The step is bounded by the
+  consumer's 30s message timeout and the saga's `SAGA_TIMEOUT` (5 minutes). A provider that is down
+  past it is handled by the existing timeout: release queued (confirmed here, a no-op), a late
+  `reserved` covered by that release and ignored, a late `failed` harmless. No compensation is added
+  because nothing is held.
+* **Idempotency by `sagaId`.** The verdict is a pure function of the pools and every reply carries the
+  `sagaId`. A redelivered reserve is answered again (the saga ignores a reply for a step it left, s.5); a
+  verdict that changes between two deliveries (stock moved) can only matter to a saga still at
+  INVENTORY, which takes the answer it sees first. A command whose `sagaId` is not a uuid is
+  dead-lettered (`rabbitmq.Permanent`); a failed pool read or publish is returned and retried (3
+  re-attempts, then `q.resource.checkout.dlq`), the saga timeout covering the rest.
+* **The cart does not know its RFS.** The command carries offerings and quantities; the RFS are derived
+  later by Order Decomposition from the service catalog. The check is therefore offering-agnostic: the
+  same one free resource of each pool for every cart (a cart without an access service is refused too
+  when a pool is empty, and a cart with several access lines needs only one free resource to pass).
+  The real per-RFS demand is checked by the allocation after checkout, which stays the authority.
+* **Overbooking is accepted.** Nothing is held between the check and the allocation, so two checkouts can
+  pass for the last resource. The later one's service order fails at allocation (the fallout path of
+  `gap-025-resource-allocation-saga`), as it did before; no resource is ever allocated twice (section 3).
+  What changed is that a checkout against pools that are already empty is refused before payment.
+* **Rejected: (b) a soft hold.** A held state in `pool_items` keyed by `sagaId`, consumed by the later
+  allocation and released on timeout or on release: (1) the allocation is requested with `externalId
+  = <service order id>:<item id>`, and no id links a saga to its service order's RFS items, so
+  consuming a hold needs changes in pocv, Order Management, Order Decomposition and Service Ordering;
+  (2) how many resources to hold is unknown at checkout (the RFS come later from the catalog); (3) a
+  hold must expire, and payment plus fulfilment have no bound, so the window reopens on expiry; (4) it
+  adds a state to the allocation statement and its no-double-allocation proof (section 3) and a
+  sweeper for expired holds. It is the follow-up if the owner finds the accepted overbooking too much.
+* **Topology (broker, compose, chart, gitops).** Queues and bindings come from definitions.json only
+  (`q.resource.checkout`, `q.resource.checkout.dlq`, exchange `q.resource.checkout.dlx`, bindings
+  `ex.domain.order` to `q.resource.checkout` for `cmd.inventory.resource.reserve` and `.release`);
+  the compose service needed no new setting. **Chart and gitops (on hold, to do with
+  `gap-025-resource-allocation-chart`)**: the service must be deployed wherever the checkout saga
+  runs (no responder otherwise: the saga times out at INVENTORY), the broker definitions of the
+  cluster must gain the three entries above, and `mock-inventory` there (if enabled) serves the
+  capacity query only.
+* Tests: `domain.TestCheckCapacity`, `usecase.TestCheckCapacity*`, `handler/checkout_test.go`
+  (granted, refused, redelivery, release idempotent, malformed, failures retried),
+  `cmd/server` `TestRun_CheckoutCapacityHold` (real broker: granted, refused when the ONT pool is
+  drained, granted after stock is added, release confirmed twice, malformed dead-lettered) and
+  `TestDefinitionsBindTheCheckoutHold`, and `tests/e2e` `Test3b` (refused before payment through pocv).

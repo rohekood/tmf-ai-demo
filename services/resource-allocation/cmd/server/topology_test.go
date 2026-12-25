@@ -27,11 +27,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "allocation_topology")})) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.resource.allocation")
+	topologytest.AssertConsumes(t, &rec, "q.resource.allocation", "q.resource.checkout")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -107,4 +107,61 @@ func TestDefinitionsBindTheAllocationFlow(t *testing.T) {
 	}
 	assert.Equal(t, map[string]string{"q.resource.allocation.dlx": "fanout", resourceExchange: "topic"}, found,
 		"both exchanges are declared exactly once")
+}
+
+// The checkout capacity hold: the saga's reserve and release commands reach q.resource.checkout
+// through ex.domain.order, bound by definitions.json alone (a missing binding leaves every
+// checkout unanswered until the saga times out). The queue dead-letters to its own exchange and
+// queue, and the two commands are the only bindings.
+func TestDefinitionsBindTheCheckoutHold(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source      string `json:"source"`
+			Destination string `json:"destination"`
+			Key         string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.resource.checkout", checkoutQueue)
+	fed := map[string]bool{}
+	for _, b := range defs.Bindings {
+		if b.Destination == checkoutQueue {
+			fed[b.Source+" : "+b.Key] = true
+		}
+	}
+	assert.Equal(t, map[string]bool{
+		"ex.domain.order : cmd.inventory.resource.reserve": true,
+		"ex.domain.order : cmd.inventory.resource.release": true,
+	}, fed)
+
+	args := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		args[q.Name] = q.Arguments
+	}
+	assert.Equal(t, "q.resource.checkout.dlx", args[checkoutQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, args, "q.resource.checkout.dlq")
+	dead := false
+	for _, b := range defs.Bindings {
+		dead = dead || (b.Source == "q.resource.checkout.dlx" && b.Destination == "q.resource.checkout.dlq")
+	}
+	assert.True(t, dead)
+	dlx := 0
+	for _, e := range defs.Exchanges {
+		if e.Name == "q.resource.checkout.dlx" {
+			dlx++
+			assert.Equal(t, "fanout", e.Type)
+		}
+	}
+	assert.Equal(t, 1, dlx)
 }

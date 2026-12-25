@@ -732,3 +732,29 @@ func TestWaitBound(t *testing.T) {
 	defer cancelPast()
 	assert.Equal(t, time.Millisecond, repository.WaitBound(past), "never 0: that would disable lock_timeout")
 }
+
+// The checkout capacity check reads the pools with ListPools while an allocation holds the last
+// free resource locked: the read must not wait for it (it sees the committed state, one free ONT),
+// which is why the answer to the saga never waits on a contended pool. A bounded context makes a
+// lock-taking read fail the test instead of hanging it.
+func TestListPools_DoesNotWaitForAContendedPool(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 1)
+	release, held := holdOne(t, db, repo, "holder")
+	defer func() { release(); assert.Error(t, <-held) }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	pools, err := repo.ListPools(ctx)
+
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), 2*time.Second, "a plain read, no lock wait")
+	assert.True(t, domain.CheckCapacity(pools).Granted(), "the held ONT is still free until its holder commits")
+	for _, p := range pools {
+		if p.SpecificationID == "RS_ONT" {
+			assert.Equal(t, 1, p.Available())
+		}
+	}
+}

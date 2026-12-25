@@ -8,23 +8,43 @@
   "checklist": [
     {
       "step": "Decide the real checkout hold (capacity check or soft hold) and record it as a decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first: reserve granted and refused, redelivery, release idempotent, saga timeout and late reply; every Go file touched at 100% statement coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "mock-inventory no longer answers reserve/release (the qualification capacity query stays); docs and docs/ANALYSIS.md updated; compose smoke of checkout with an exhausted pool refused before payment",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; gitops topology items recorded",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T16:00:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The checkout's INVENTORY step is answered by services/resource-allocation as (a) a capacity check, not (b) a soft hold. A new consumer q.resource.checkout (ex.domain.order, cmd.inventory.resource.reserve and .release; dead-letter chain q.resource.checkout.dlx/.dlq in definitions.json) reads the pools once without locks (ListPools) and judges them against domain.CheckoutPlan (RS_PORT, RS_VLAN, RS_ONT, one free resource of each): evt.inventory.resource.reserved {orderId: sagaId}, or evt.inventory.resource.failed {orderId, reason InsufficientCapacity, resourceSpecifications}; release is always confirmed with evt.inventory.resource.released (a no-op: nothing is held). Replies are confirmed publishes on ex.domain.order, a failed read or publish is returned so the command is retried (3 re-attempts, then q.resource.checkout.dlq). Saga contract unchanged (evt.inventory.resource.failed already handled by pocv; inventory.json only documents it); no pocv change.",
+      "rationale": "The check is a plain MVCC read, so it never waits on a contended pool: the 83.5s worst case of the allocation path does not apply, the step is answered in milliseconds and cannot hit SAGA_TIMEOUT because of contention (proved by repository.TestListPools_DoesNotWaitForAContendedPool, which fails when the read takes a lock). Late reply (s.4.4): nothing is held, so the timeout's release is a confirmed no-op, a late reserved is covered by it and a late failed is harmless; no new compensation. Idempotency by sagaId: the verdict is a pure function of the pools and carries the sagaId, so a redelivery is answered again and pocv ignores a reply it no longer waits for (s.5); release is confirmed any number of times. Rejected (b) soft hold: the allocation is keyed by <service order id>:<item id> and no id links a saga to its RFS items, so consuming a hold needs changes in pocv, order management, decomposition and service ordering (service-ordering is in flight and pocv saga logic is out of scope); the number of resources to hold is unknown at checkout (the cart names offerings, RFS come later from the catalog); a hold must expire and payment plus fulfilment are unbounded, so the closed window reopens; it adds a held state to the allocation statement's no-double-allocation proof and a sweeper. Accepted consequence: overbooking between check and allocation (two checkouts can pass for the last resource; the later service order fails at allocation as fallout, never a double allocation), and the check is offering-agnostic (one free resource of each pool for every cart). I judged this within the task's own option (a) and the existing fallout path rather than an owner product call; (b) stays the follow-up if the owner finds the overbooking unacceptable."
+    },
+    {
+      "timestamp": "2026-12-25T16:00:41Z",
+      "recorded_by": "task-worker",
+      "decision": "mock-inventory keeps only the qualification capacity query (q.mock.inventory.rpc); its q.mock.inventory.order queue, the reserve/release bindings and serveReservations are removed. The compose wiring needed no new service (resource-allocation is already in the stack); tests/e2e now builds and starts resource-allocation (own database resourcealloc) and gains Test3b (a drained ONT pool refuses the checkout before any payment command, the pool restored afterwards). docs updated: ANALYSIS.md, design/04 s.2/2a/4.1, interfaces/inventory.json (adds evt.inventory.resource.failed, provider notes), interfaces/resource-allocation.json, resource-allocation ARCHITECTURE s.10, qualification ARCHITECTURE, releases/README, compose comments, smoke-pocv-saga-payment.sh prerequisites.",
+      "rationale": "Retiring the half of the mock that answered the saga is the task's goal; leaving its binding would give every command two answers. e2e needs the real provider or every saga would stall at INVENTORY. Rejected: keeping the mock's reserve as a compose fallback (double answers) and extending the bash smoke script with the exhausted scenario (its curl/jq cannot run in the available throwaway images; the scenario is covered by e2e Test3b and by the compose smoke run recorded in this PR)."
+    },
+    {
+      "timestamp": "2026-12-25T16:00:41Z",
+      "recorded_by": "task-worker",
+      "decision": "tmf-gitops topology items (repository on hold, not edited): (1) broker definitions of the cluster gain exchange q.resource.checkout.dlx (fanout, durable), queues q.resource.checkout (durable, x-dead-letter-exchange q.resource.checkout.dlx) and q.resource.checkout.dlq, bindings ex.domain.order -> q.resource.checkout for cmd.inventory.resource.reserve and cmd.inventory.resource.release, and q.resource.checkout.dlx -> q.resource.checkout.dlq; (2) resource-allocation must be deployed wherever the checkout saga runs (gap-025-resource-allocation-chart: there is no chart for it yet, so a chart-deployed pocv has no inventory responder and its sagas time out at INVENTORY until that chart exists); (3) mock-inventory there, if enabled, serves the capacity query only.",
+      "rationale": "The task says to record the broker topology items and not to edit tmf-gitops. scripts/check-rabbitmq-gitops-sync.sh does not flag the new objects because definitions.json may hold more than gitops and resource-allocation has no gitops folder yet."
+    }
+  ],
+  "stage": "implementing"
 }

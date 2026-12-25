@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -262,6 +263,24 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.resource.allocation")
 	})
 
+	t.Run("create checkout consumer", func(t *testing.T) {
+		orig, calls := newConsumerFunc, 0
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			calls++
+			if calls == 2 {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.resource.checkout")
+	})
+
+	// The allocation consumer subscribes twice (calls 1, 2), the checkout consumer twice (3, 4).
 	for failOn, key := range map[int]string{1: "cmd.resource.order.create", 2: "cmd.resource.order.cancel"} {
 		t.Run("subscribe "+key, func(t *testing.T) {
 			calls, failOn := 0, failOn
@@ -275,6 +294,21 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "failed to subscribe q.resource.allocation to "+key)
+		})
+	}
+	for failOn, key := range map[int]string{3: "cmd.inventory.resource.reserve", 4: "cmd.inventory.resource.release"} {
+		t.Run("subscribe "+key, func(t *testing.T) {
+			calls, failOn := 0, failOn
+			orig := newConsumerFunc
+			newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+				return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+			}
+			defer func() { newConsumerFunc = orig }()
+
+			err := run(context.Background(), env(t))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to subscribe q.resource.checkout to "+key)
 		})
 	}
 }
@@ -591,4 +625,121 @@ func TestRun_StartsTheOutboxPruner(t *testing.T) {
 	}
 	cancel()
 	require.NoError(t, <-done)
+}
+
+// The checkout saga's capacity hold through the real broker: a reserve is granted while every pool
+// has a free resource, refused (with the exhausted pool named) once one is empty and granted again
+// when stock is added, a release is confirmed, any number of times, and a malformed command is
+// dead-lettered. The commands are republished until the first answer arrives (the consumer binds
+// its queue asynchronously), and each step reads only the answers of its own saga id.
+func TestRun_CheckoutCapacityHold(t *testing.T) {
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "allocation_checkout"), "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool {
+		return ch.ExchangeDeclarePassive("ex.domain.order", "topic", true, false, false, false, nil) == nil
+	}, 30*time.Second, 100*time.Millisecond, "the exchange must exist once the service runs")
+	answers, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(answers.Name, "evt.inventory.resource.#", "ex.domain.order", false, nil))
+	deliveries, err := ch.Consume(answers.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	send := func(key, saga string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"sagaId": saga, "items": []any{}})
+		require.NoError(t, err)
+		require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.order", key, false, false,
+			amqp.Publishing{ContentType: "application/json", Body: body}))
+	}
+	// answer sends the command until the answer of its saga arrives and returns its key and body.
+	answer := func(key, saga string) (string, map[string]any) {
+		t.Helper()
+		var gotKey string
+		var got map[string]any
+		require.Eventually(t, func() bool {
+			send(key, saga)
+			deadline := time.After(500 * time.Millisecond)
+			for {
+				select {
+				case d := <-deliveries:
+					var body map[string]any
+					require.NoError(t, json.Unmarshal(d.Body, &body))
+					if body["orderId"] == saga || body["sagaId"] == saga {
+						gotKey, got = d.RoutingKey, body
+						return true
+					}
+				case <-deadline:
+					return false
+				}
+			}
+		}, 30*time.Second, 10*time.Millisecond, "%s of %s was not answered", key, saga)
+		return gotKey, got
+	}
+
+	saga1 := uuid.NewString()
+	k, body := answer("cmd.inventory.resource.reserve", saga1)
+	assert.Equal(t, "evt.inventory.resource.reserved", k)
+	assert.Equal(t, saga1, body["orderId"])
+
+	// Eight ONTs in one order empty the pool: the next reserve is refused and names it.
+	orderBody := map[string]any{"externalId": "fill-" + uuid.NewString(), "orderItem": func() []map[string]any {
+		items := []map[string]any{}
+		for i := 0; i < 8; i++ {
+			items = append(items, map[string]any{"id": fmt.Sprint(i + 1), "action": "add",
+				"resource": map[string]any{"resourceSpecification": map[string]any{"id": "RS_ONT"}}})
+		}
+		return items
+	}()}
+	raw, err := json.Marshal(orderBody)
+	require.NoError(t, err)
+	resp, err := http.Post(base+"/tmf-api/resourceOrderingManagement/v4/resourceOrder", "application/json", bytes.NewReader(raw))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+
+	saga2 := uuid.NewString()
+	k, body = answer("cmd.inventory.resource.reserve", saga2)
+	assert.Equal(t, "evt.inventory.resource.failed", k)
+	assert.Equal(t, saga2, body["orderId"])
+	assert.Equal(t, "InsufficientCapacity", body["reason"])
+	assert.Equal(t, []any{"RS_ONT"}, body["resourceSpecifications"])
+
+	// The release of the refused saga, and a repeat of it, are confirmed.
+	for i := 0; i < 2; i++ {
+		k, body = answer("cmd.inventory.resource.release", saga2)
+		assert.Equal(t, "evt.inventory.resource.released", k)
+		assert.Equal(t, saga2, body["sagaId"])
+	}
+
+	// Stock added: the same command is granted again.
+	resp, err = http.Post(base+"/tmf-api/resourcePoolManagement/v1/pool/RS_ONT/resource", "application/json", strings.NewReader(`{"name":"ONT-0100"}`))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	k, _ = answer("cmd.inventory.resource.reserve", saga2)
+	assert.Equal(t, "evt.inventory.resource.reserved", k)
+
+	// A command naming no saga uuid is dead-lettered, not answered.
+	require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.order", "cmd.inventory.resource.reserve", false, false,
+		amqp.Publishing{ContentType: "application/json", Body: []byte(`{"sagaId":"saga-1"}`)}))
+	require.Eventually(t, func() bool {
+		q, err := ch.QueueDeclarePassive("q.resource.checkout.dlq", true, false, false, false, nil)
+		return err == nil && q.Messages == 1
+	}, 30*time.Second, 50*time.Millisecond)
 }

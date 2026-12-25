@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -24,6 +23,12 @@ var errConsumerLost = errors.New("broker connection lost: consumer deliveries en
 // not turn the container restart policy into a tight crash loop. It matches the services'
 // minimum reconnect backoff.
 const failPause = 2 * time.Second
+
+// The checkout's capacity hold (cmd.inventory.resource.reserve and .release on ex.domain.order)
+// is no longer answered here: services/resource-allocation answers it from its pools
+// (gap-025-checkout-capacity-hold, services/resource-allocation/docs/ARCHITECTURE.md section 10).
+// This mock only answers the qualification capacity query until Resource Inventory (TMF639,
+// gap-025-resource-inventory) does.
 
 // connectionName labels the mock's broker connection in the RabbitMQ management UI.
 const connectionName = "tmf-mock-inventory"
@@ -91,52 +96,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
-	// Declare the order-domain topology before consuming anything, and start the
-	// serving goroutines only once every setup step succeeded: an early return
-	// then leaves no consumer running.
-	exchangeOrder := "ex.domain.order"
-	if err := ch.ExchangeDeclare(exchangeOrder, "topic", true, false, false, false, nil); err != nil {
-		return fmt.Errorf("declare order exchange: %w", err)
-	}
-
-	qOrder, err := ch.QueueDeclare("q.mock.inventory.order", false, false, false, false, nil)
-	if err != nil {
-		return fmt.Errorf("declare order queue: %w", err)
-	}
-	if err := ch.QueueBind(qOrder.Name, rabbitmq.CmdInventoryResourceReserve, exchangeOrder, false, nil); err != nil {
-		return fmt.Errorf("bind order queue: %w", err)
-	}
-
-	// Compensation: the release command shares the order queue, serveReservations
-	// tells the two commands apart by routing key.
-	if err := ch.QueueBind(qOrder.Name, rabbitmq.CmdInventoryResourceRelease, exchangeOrder, false, nil); err != nil {
-		return fmt.Errorf("bind release command: %w", err)
-	}
-
 	msgs, err := ch.Consume(q.Name, "", false, false, false, false, nil)
 	if err != nil {
 		return err
 	}
 
-	msgsOrder, err := ch.Consume(qOrder.Name, "", false, false, false, false, nil)
-	if err != nil {
-		return fmt.Errorf("consume order queue: %w", err)
-	}
-
 	logger.Info("Mock Inventory Started. Waiting for RPC queries...")
 
-	// The serve loops end only when their delivery channel closes: the connection or channel
-	// was lost (or ctx ended and the deferred Close ran). The mock does not rebuild its
-	// topology, it exits so the container restart policy starts a fresh process that dials the
-	// broker again.
-	lost := make(chan struct{}, 2)
+	// The serve loop ends only when its delivery channel closes: the connection or channel was
+	// lost (or ctx ended and the deferred Close ran). The mock does not rebuild its topology, it
+	// exits so the container restart policy starts a fresh process that dials the broker again.
+	lost := make(chan struct{}, 1)
 	go func() {
 		defer func() { lost <- struct{}{} }()
 		serveInventory(ch, msgs, logger)
-	}()
-	go func() {
-		defer func() { lost <- struct{}{} }()
-		serveReservations(ch, exchangeOrder, msgsOrder, logger)
 	}()
 
 	select {
@@ -175,60 +148,6 @@ func serveInventory(ch amqpconn.Channel, msgs <-chan amqp.Delivery, logger *slog
 			_ = d.Nack(false, false)
 		} else {
 			_ = d.Ack(false)
-		}
-	}
-}
-
-// serveReservations answers the order-domain commands until msgsOrder is
-// closed: a reserve command with a reserved event, a release command (the saga's
-// compensation) with a released event. The mock holds no state, so both always succeed: it is the
-// checkout's capacity hold and holds nothing. The real per-RFS allocation is requested after checkout
-// by Service Ordering from services/resource-allocation (gap-025-resource-allocation-saga);
-// replacing this answer is gap-025-checkout-capacity-hold.
-func serveReservations(ch amqpconn.Channel, exchangeOrder string, msgsOrder <-chan amqp.Delivery, logger *slog.Logger) {
-	for d := range msgsOrder {
-		var req struct {
-			SagaID string `json:"sagaId"`
-		}
-		_ = json.Unmarshal(d.Body, &req)
-
-		var (
-			topic string
-			body  map[string]string
-			what  string
-		)
-		switch d.RoutingKey {
-		case rabbitmq.CmdInventoryResourceReserve:
-			topic, body, what = rabbitmq.EvtInventoryResourceReserved, map[string]string{"orderId": req.SagaID}, "reservation"
-			logger.Info("Received Inventory Reserve Command", "routing_key", d.RoutingKey)
-		case rabbitmq.CmdInventoryResourceRelease:
-			topic, body, what = rabbitmq.EvtInventoryResourceReleased, map[string]string{"sagaId": req.SagaID}, "release"
-			logger.Info("Received Inventory Release Command", "routing_key", d.RoutingKey, "sagaId", req.SagaID)
-		default:
-			// An extra binding must never trigger a bogus reservation: ack and move on.
-			logger.Warn("Ignoring unknown inventory command", "routing_key", d.RoutingKey)
-			if err := d.Ack(false); err != nil {
-				logger.Error("Failed to Ack order command", "error", err)
-			}
-			continue
-		}
-		payload, _ := json.Marshal(body)
-
-		err := ch.PublishWithContext(context.Background(),
-			exchangeOrder,
-			topic,
-			false,
-			false,
-			amqp.Publishing{
-				ContentType: "application/json",
-				Body:        payload,
-			})
-
-		if err != nil {
-			logger.Error("Failed to publish "+what+" event", "error", err)
-		}
-		if err := d.Ack(false); err != nil {
-			logger.Error("Failed to Ack order command", "error", err)
 		}
 	}
 }

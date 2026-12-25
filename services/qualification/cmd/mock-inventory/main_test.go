@@ -103,8 +103,6 @@ type published struct {
 type fakeChannel struct {
 	failOn    string
 	msgs      chan amqp.Delivery
-	orderMsgs chan amqp.Delivery
-	consumes  int
 	consumed  chan struct{}
 	mu        sync.Mutex
 	pubs      []published
@@ -115,11 +113,10 @@ type fakeChannel struct {
 }
 
 func newFakeChannel(failOn string) *fakeChannel {
-	return &fakeChannel{failOn: failOn, msgs: make(chan amqp.Delivery, 4), orderMsgs: make(chan amqp.Delivery, 4), consumed: make(chan struct{}, 1)}
+	return &fakeChannel{failOn: failOn, msgs: make(chan amqp.Delivery, 4), consumed: make(chan struct{}, 1)}
 }
 
-// fail reports errBoom when failOn is op (the first call) or "op#N" (the Nth
-// call: #2 is the order-domain declaration, bind#3 the release binding).
+// fail reports errBoom when failOn is op (the first call) or "op#N" (the Nth call).
 func (f *fakeChannel) fail(op string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -150,16 +147,9 @@ func (f *fakeChannel) Consume(string, string, bool, bool, bool, bool, amqp.Table
 	if err := f.fail("consume"); err != nil {
 		return nil, err
 	}
-	f.mu.Lock()
-	f.consumes++
-	n := f.consumes
-	f.mu.Unlock()
-	if n == 2 {
-		select {
-		case f.consumed <- struct{}{}:
-		default:
-		}
-		return f.orderMsgs, nil
+	select {
+	case f.consumed <- struct{}{}:
+	default:
 	}
 	return f.msgs, nil
 }
@@ -210,7 +200,7 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestRun_ErrorsAtEachSetupStep(t *testing.T) {
-	ops := []string{"exchange", "queue", "bind", "consume", "exchange#2", "queue#2", "bind#2", "bind#3", "consume#2"}
+	ops := []string{"exchange", "queue", "bind", "consume"}
 	for _, op := range ops {
 		t.Run(op, func(t *testing.T) {
 			conn := &fakeConn{ch: newFakeChannel(op)}
@@ -225,29 +215,23 @@ func TestRun_ErrorsAtEachSetupStep(t *testing.T) {
 	}
 }
 
-// An early return from setup must leave no consumer running: a delivery put on
-// either consumer channel afterwards is never picked up or answered.
+// An early return from setup must leave no consumer running: a delivery put on the consumer
+// channel afterwards is never picked up or answered.
 func TestRun_EarlyReturnLeavesNoConsumerRunning(t *testing.T) {
-	for _, op := range []string{"exchange#2", "queue#2", "bind#2", "bind#3", "consume#2"} {
-		t.Run(op, func(t *testing.T) {
-			ch := newFakeChannel(op)
-			swapDial(t, &fakeConn{ch: ch}, nil)
-			if err := run(context.Background(), env(nil)); !errors.Is(err, errBoom) {
-				t.Fatalf("expected boom, got %v", err)
-			}
-			ack := &fakeAck{}
-			ch.msgs <- amqp.Delivery{Acknowledger: ack, ReplyTo: "reply"}
-			ch.orderMsgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: rabbitmq.CmdInventoryResourceReserve}
-			time.Sleep(100 * time.Millisecond)
-			if len(ch.msgs) != 1 || len(ch.orderMsgs) != 1 {
-				t.Fatalf("a consumer is still running: %d/%d deliveries left", len(ch.msgs), len(ch.orderMsgs))
-			}
-			ch.mu.Lock()
-			defer ch.mu.Unlock()
-			if len(ch.pubs) != 0 {
-				t.Fatalf("unexpected publishes: %v", ch.pubs)
-			}
-		})
+	ch := newFakeChannel("consume")
+	swapDial(t, &fakeConn{ch: ch}, nil)
+	if err := run(context.Background(), env(nil)); !errors.Is(err, errBoom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	ch.msgs <- amqp.Delivery{Acknowledger: &fakeAck{}, ReplyTo: "reply"}
+	time.Sleep(100 * time.Millisecond)
+	if len(ch.msgs) != 1 {
+		t.Fatalf("the consumer is still running: %d deliveries left", len(ch.msgs))
+	}
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	if len(ch.pubs) != 0 {
+		t.Fatalf("unexpected publishes: %v", ch.pubs)
 	}
 }
 
@@ -279,12 +263,10 @@ func TestRun_DefaultsURLAndBindsQuery(t *testing.T) {
 	if *got != "amqp://guest:guest@localhost:5672/" {
 		t.Fatalf("default url = %q", *got)
 	}
-	want := [][3]string{
-		{"q.mock.inventory.rpc", rabbitmq.QueryInventoryResourceCapacity, "ex.domain.market"},
-		{"q.mock.inventory.order", rabbitmq.CmdInventoryResourceReserve, "ex.domain.order"},
-		{"q.mock.inventory.order", rabbitmq.CmdInventoryResourceRelease, "ex.domain.order"},
-	}
-	if len(conn.ch.bound) != 3 || conn.ch.bound[0] != want[0] || conn.ch.bound[1] != want[1] || conn.ch.bound[2] != want[2] {
+	// The capacity query is the only binding: the checkout's reserve and release commands belong to
+	// services/resource-allocation now and must never reach the mock.
+	want := [][3]string{{"q.mock.inventory.rpc", rabbitmq.QueryInventoryResourceCapacity, "ex.domain.market"}}
+	if len(conn.ch.bound) != 1 || conn.ch.bound[0] != want[0] {
 		t.Fatalf("bindings = %v, want %v", conn.ch.bound, want)
 	}
 }
@@ -347,124 +329,6 @@ func TestServeInventory_NacksWhenReplyFails(t *testing.T) {
 	}
 }
 
-func TestServeReservations(t *testing.T) {
-	cases := []struct {
-		name, body, wantSaga string
-		publishErr, ackErr   error
-		wantLogs             []string
-	}{
-		{name: "echoes the saga id", body: `{"sagaId":"saga-7"}`, wantSaga: "saga-7"},
-		{name: "malformed body yields an empty id", body: `not json`, wantSaga: ""},
-		{name: "publish failure is logged and the command still acked", body: `{"sagaId":"s"}`, wantSaga: "s",
-			publishErr: errBoom, wantLogs: []string{"Failed to publish reservation event"}},
-		{name: "ack failure is logged", body: `{"sagaId":"s"}`, wantSaga: "s",
-			ackErr: errBoom, wantLogs: []string{"Failed to Ack order command"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			ch := newFakeChannel("")
-			if c.publishErr != nil {
-				ch.publishFn = func() error { return c.publishErr }
-			}
-			ack := &errAck{err: c.ackErr}
-			msgs := make(chan amqp.Delivery, 1)
-			msgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: rabbitmq.CmdInventoryResourceReserve, Body: []byte(c.body)}
-			close(msgs)
-			logger, buf := testLogger()
-
-			serveReservations(ch, "ex.domain.order", msgs, logger)
-
-			if len(ch.pubs) != 1 {
-				t.Fatalf("expected one event, got %d", len(ch.pubs))
-			}
-			p := ch.pubs[0]
-			if p.exchange != "ex.domain.order" || p.key != rabbitmq.EvtInventoryResourceReserved {
-				t.Fatalf("unexpected routing: %+v", p)
-			}
-			var resp map[string]string
-			if err := json.Unmarshal(p.msg.Body, &resp); err != nil || resp["orderId"] != c.wantSaga {
-				t.Fatalf("response %s, err %v", p.msg.Body, err)
-			}
-			if ack.acks != 1 {
-				t.Fatalf("acks = %d", ack.acks)
-			}
-			logs := buf.String()
-			if !strings.Contains(logs, "Received Inventory Reserve Command") {
-				t.Fatalf("missing receive log: %s", logs)
-			}
-			for _, want := range c.wantLogs {
-				if !strings.Contains(logs, want) {
-					t.Fatalf("missing %q in log: %s", want, logs)
-				}
-			}
-		})
-	}
-}
-
-func TestServeReservations_ReleaseReplies(t *testing.T) {
-	cases := []struct {
-		name, body, wantSaga string
-		publishErr, ackErr   error
-		wantLogs             []string
-	}{
-		{name: "confirms the release for the saga", body: `{"sagaId":"saga-9","reason":"PaymentDeclined"}`, wantSaga: "saga-9"},
-		{name: "malformed body yields an empty id", body: `not json`, wantSaga: ""},
-		{name: "publish failure is logged and the command still acked", body: `{"sagaId":"s"}`, wantSaga: "s",
-			publishErr: errBoom, wantLogs: []string{"Failed to publish release event"}},
-		{name: "ack failure is logged", body: `{"sagaId":"s"}`, wantSaga: "s",
-			ackErr: errBoom, wantLogs: []string{"Failed to Ack order command"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			ch := newFakeChannel("")
-			if c.publishErr != nil {
-				ch.publishFn = func() error { return c.publishErr }
-			}
-			ack := &errAck{err: c.ackErr}
-			msgs := make(chan amqp.Delivery, 1)
-			msgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: rabbitmq.CmdInventoryResourceRelease, Body: []byte(c.body)}
-			close(msgs)
-			logger, buf := testLogger()
-
-			serveReservations(ch, "ex.domain.order", msgs, logger)
-
-			if len(ch.pubs) != 1 {
-				t.Fatalf("expected one event, got %d", len(ch.pubs))
-			}
-			p := ch.pubs[0]
-			if p.exchange != "ex.domain.order" || p.key != rabbitmq.EvtInventoryResourceReleased {
-				t.Fatalf("unexpected routing: %+v", p)
-			}
-			var resp map[string]string
-			if err := json.Unmarshal(p.msg.Body, &resp); err != nil || resp["sagaId"] != c.wantSaga {
-				t.Fatalf("response %s, err %v", p.msg.Body, err)
-			}
-			if ack.acks != 1 {
-				t.Fatalf("acks = %d", ack.acks)
-			}
-			logs := buf.String()
-			if !strings.Contains(logs, "Received Inventory Release Command") {
-				t.Fatalf("missing receive log: %s", logs)
-			}
-			for _, want := range c.wantLogs {
-				if !strings.Contains(logs, want) {
-					t.Fatalf("missing %q in log: %s", want, logs)
-				}
-			}
-		})
-	}
-}
-
-// errAck acks with a configurable error.
-type errAck struct {
-	err  error
-	acks int
-}
-
-func (e *errAck) Ack(uint64, bool) error        { e.acks++; return e.err }
-func (e *errAck) Nack(uint64, bool, bool) error { return nil }
-func (e *errAck) Reject(uint64, bool) error     { return nil }
-
 func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 	swapDial(t, nil, errBoom)
 	var codes []int
@@ -518,7 +382,7 @@ func TestMain_StopsOnSigterm(t *testing.T) {
 	}
 }
 
-// TestRun_EndToEnd answers a capacity query and a reserve command through a real broker.
+// TestRun_EndToEnd answers a capacity query through a real broker.
 func TestRun_EndToEnd(t *testing.T) {
 	url := brokerURL(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -552,7 +416,8 @@ func TestRun_EndToEnd(t *testing.T) {
 		t.Fatalf("response %s, err %v", raw, err)
 	}
 
-	// Reserve command: observe the reserved event on the order exchange.
+	// The checkout's reserve and release commands are not answered here any more (and the order
+	// queue of the old mock is not even declared): the broker has no such queue.
 	conn, err := amqp.Dial(url)
 	if err != nil {
 		t.Fatal(err)
@@ -562,53 +427,8 @@ func TestRun_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := ch.QueueDeclare("", false, true, true, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ch.QueueBind(q.Name, rabbitmq.EvtInventoryResourceReserved, "ex.domain.order", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	events, err := ch.Consume(q.Name, "", true, false, false, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ch.PublishWithContext(ctx, "ex.domain.order", rabbitmq.CmdInventoryResourceReserve, false, false,
-		amqp.Publishing{Body: []byte(`{"sagaId":"saga-e2e"}`)}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case d := <-events:
-		if !strings.Contains(string(d.Body), "saga-e2e") {
-			t.Fatalf("unexpected event %s", d.Body)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("no reserved event")
-	}
-
-	// Release command: the released event echoes the saga id.
-	qr, err := ch.QueueDeclare("", false, true, true, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ch.QueueBind(qr.Name, rabbitmq.EvtInventoryResourceReleased, "ex.domain.order", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	released, err := ch.Consume(qr.Name, "", true, false, false, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ch.PublishWithContext(ctx, "ex.domain.order", rabbitmq.CmdInventoryResourceRelease, false, false,
-		amqp.Publishing{Body: []byte(`{"sagaId":"saga-e2e","reason":"PaymentDeclined"}`)}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case d := <-released:
-		if !strings.Contains(string(d.Body), "saga-e2e") {
-			t.Fatalf("unexpected event %s", d.Body)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("no released event")
+	if _, err := ch.QueueDeclarePassive("q.mock.inventory.order", false, false, false, false, nil); err == nil {
+		t.Fatal("the mock still declares q.mock.inventory.order")
 	}
 
 	cancel()
@@ -617,64 +437,27 @@ func TestRun_EndToEnd(t *testing.T) {
 	}
 }
 
-// A routing key that is neither reserve nor release (a future extra binding) is
-// acked and logged, never answered with a bogus reservation.
-func TestServeReservations_UnknownCommandIsAckedAndIgnored(t *testing.T) {
-	for _, ackErr := range []error{nil, errBoom} {
-		ch := newFakeChannel("")
-		ack := &errAck{err: ackErr}
-		msgs := make(chan amqp.Delivery, 1)
-		msgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: "cmd.inventory.resource.audit", Body: []byte(`{"sagaId":"s"}`)}
-		close(msgs)
-		logger, buf := testLogger()
+// The mock does not rebuild its consumer after a connection loss: when the delivery channel
+// closes while it still runs, run returns errConsumerLost (the process exits non-zero and the
+// container restart policy starts a fresh one).
+func TestRun_ExitsWhenTheDeliveryChannelCloses(t *testing.T) {
+	conn := &fakeConn{ch: newFakeChannel("")}
+	swapDial(t, conn, nil)
+	done := make(chan error, 1)
+	go func() { done <- run(context.Background(), env(nil)) }()
+	<-conn.ch.consumed
+	close(conn.ch.msgs)
 
-		serveReservations(ch, "ex.domain.order", msgs, logger)
-
-		if len(ch.pubs) != 0 {
-			t.Fatalf("published %d events for an unknown command", len(ch.pubs))
+	select {
+	case err := <-done:
+		if !errors.Is(err, errConsumerLost) {
+			t.Fatalf("expected errConsumerLost, got %v", err)
 		}
-		if ack.acks != 1 {
-			t.Fatalf("acks = %d, want 1", ack.acks)
-		}
-		logs := buf.String()
-		if !strings.Contains(logs, "Ignoring unknown inventory command") || !strings.Contains(logs, "cmd.inventory.resource.audit") {
-			t.Fatalf("missing ignore log: %s", logs)
-		}
-		if ackErr != nil && !strings.Contains(logs, "Failed to Ack order command") {
-			t.Fatalf("missing ack failure log: %s", logs)
-		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not return after the delivery channel closed")
 	}
-}
-
-// The mock does not rebuild its consumers after a connection loss: when either delivery
-// channel closes while it still runs, run returns errConsumerLost (the process exits non-zero
-// and the container restart policy starts a fresh one).
-func TestRun_ExitsWhenADeliveryChannelCloses(t *testing.T) {
-	for _, name := range []string{"rpc", "order"} {
-		t.Run(name, func(t *testing.T) {
-			conn := &fakeConn{ch: newFakeChannel("")}
-			swapDial(t, conn, nil)
-			done := make(chan error, 1)
-			go func() { done <- run(context.Background(), env(nil)) }()
-			<-conn.ch.consumed
-			if name == "rpc" {
-				close(conn.ch.msgs)
-			} else {
-				close(conn.ch.orderMsgs)
-			}
-
-			select {
-			case err := <-done:
-				if !errors.Is(err, errConsumerLost) {
-					t.Fatalf("expected errConsumerLost, got %v", err)
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatal("run did not return after a delivery channel closed")
-			}
-			if !conn.ch.closed || !conn.closed {
-				t.Fatal("channel and connection must be closed on return")
-			}
-		})
+	if !conn.ch.closed || !conn.closed {
+		t.Fatal("channel and connection must be closed on return")
 	}
 }
 
@@ -774,48 +557,5 @@ func TestServeInventory_ReplyMatchesCapacityContract(t *testing.T) {
 	num := func(k string) float64 { n, _ := resp[k].(float64); return n }
 	if num("total") != num("used")+num("reserved")+num("free") {
 		t.Errorf("figures do not add up: %v", resp)
-	}
-}
-
-// The reserved and released replies carry exactly the payload fields docs/interfaces/inventory.json
-// lists for them (reserved: orderId, which holds the sagaId; released: sagaId).
-func TestServeReservations_RepliesMatchEventContracts(t *testing.T) {
-	raw, err := os.ReadFile("../../../../docs/interfaces/inventory.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]struct {
-		Payload map[string]any `json:"payload"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	for cmd, evt := range map[string]string{
-		rabbitmq.CmdInventoryResourceReserve: rabbitmq.EvtInventoryResourceReserved,
-		rabbitmq.CmdInventoryResourceRelease: rabbitmq.EvtInventoryResourceReleased,
-	} {
-		contract := doc[evt].Payload
-		if len(contract) == 0 {
-			t.Fatalf("docs/interfaces/inventory.json has no payload for %s", evt)
-		}
-		ch := newFakeChannel("")
-		msgs := make(chan amqp.Delivery, 1)
-		msgs <- amqp.Delivery{Acknowledger: &errAck{}, RoutingKey: cmd, Body: []byte(`{"sagaId":"saga-c"}`)}
-		close(msgs)
-		logger, _ := testLogger()
-		serveReservations(ch, "ex.domain.order", msgs, logger)
-
-		var resp map[string]string
-		if err := json.Unmarshal(ch.pubs[0].msg.Body, &resp); err != nil {
-			t.Fatal(err)
-		}
-		if len(resp) != len(contract) {
-			t.Errorf("%s reply %v does not have exactly the contract fields %v", evt, resp, contract)
-		}
-		for field := range contract {
-			if resp[field] != "saga-c" {
-				t.Errorf("%s reply %v: contract field %q should carry the sagaId", evt, resp, field)
-			}
-		}
 	}
 }

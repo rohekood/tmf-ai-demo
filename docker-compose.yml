@@ -368,7 +368,8 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # Stand-in Inventory provider: qualification capacity query + POCV saga reservation and release (compensation).
+  # Stand-in Inventory provider: the qualification capacity query only. The POCV saga's reserve and release
+  # (cmd.inventory.resource.reserve / .release) are answered by resource-allocation (gap-025-checkout-capacity-hold).
   mock-inventory:
     build:
       context: .
@@ -550,8 +551,11 @@ services:
     # (docker compose down -v, or CREATE DATABASE tmf_resource_allocation_db by hand on an existing
     # one). The API is unauthenticated, like the other first-slice domain services. Service Ordering
     # requests the allocation (one cmd.resource.order.create per RFS item of a service order) and
-    # consumes evt.resource.order.completed|failed; the checkout saga still holds capacity through
-    # mock-inventory (gap-025-checkout-capacity-hold).
+    # consumes evt.resource.order.completed|failed. It also answers the checkout saga's INVENTORY step
+    # (gap-025-checkout-capacity-hold): cmd.inventory.resource.reserve and .release on ex.domain.order ->
+    # q.resource.checkout, a capacity check of the access pools (evt.inventory.resource.reserved |
+    # .failed | .released back on ex.domain.order); an exhausted pool refuses the checkout before payment.
+    # pocv's saga needs this service running (the compose stack starts it by default).
     build:
       context: .
       dockerfile: services/resource-allocation/Dockerfile

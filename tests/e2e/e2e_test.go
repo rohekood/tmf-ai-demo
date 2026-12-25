@@ -40,6 +40,8 @@ type E2ESuite struct {
 	binDir       string
 	sourceDirs   map[string]string // NEW: Map service name to source dir
 	processes    map[string]*exec.Cmd
+	// resourcePort is the HTTP port of resource-allocation, whose pools a test may drain.
+	resourcePort string
 }
 
 func TestE2ESuite(t *testing.T) {
@@ -93,6 +95,7 @@ func (s *E2ESuite) SetupSuite() {
 	s.buildService("qualification", "../../services/qualification/cmd/server", "../../services/qualification")
 	s.buildService("pricing", "../../services/pricing/cmd/server", "../../services/pricing")
 	s.buildService("order-management", "../../services/order-management/cmd/server", "../../services/order-management")
+	s.buildService("resource-allocation", "../../services/resource-allocation/cmd/server", "")
 	s.buildService("mock-inventory", "../../services/qualification/cmd/mock-inventory", "")
 	s.buildService("mock-gis", "../../services/qualification/cmd/mock-gis", "")
 	s.buildService("mock-billing", "../../services/pocv/cmd/mock-billing", "")
@@ -102,6 +105,10 @@ func (s *E2ESuite) SetupSuite() {
 	s.startService("party-management", "party", "party management service is running")
 	s.startService("product-catalog-management", "catalog", "Product Catalog Management Service Started")
 	s.startService("mock-inventory", "", "Mock Inventory Started")
+	// Resource Allocation answers the checkout saga's capacity hold (cmd.inventory.resource.reserve
+	// and .release) from its seeded pools; mock-inventory only answers the capacity query now.
+	s.resourcePort = s.freePort()
+	s.startService("resource-allocation", "resourcealloc", "Resource Allocation Service Started", "HTTP_PORT="+s.resourcePort)
 	s.startService("mock-gis", "", "Mock GIS Started")
 	s.startService("mock-billing", "", "Mock Billing Started")
 	s.startService("qualification", "qualification", "Qualification Service Ready")
@@ -138,7 +145,7 @@ func (s *E2ESuite) setupDatabases() {
 	s.Require().NoError(err)
 	defer func() { _ = conn.Close(s.ctx) }()
 
-	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing", "ordermgmt"}
+	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing", "ordermgmt", "resourcealloc"}
 	for _, dbName := range dbs {
 		_, _ = conn.Exec(s.ctx, fmt.Sprintf("CREATE DATABASE %s;", dbName))
 	}
@@ -760,6 +767,72 @@ func (s *E2ESuite) nextForSaga(msgs <-chan amqp.Delivery, sagaID, what string) a
 // is down while the saga times out (its queue q.order.management, provisioned by the broker
 // definitions, holds the create command meanwhile) and starts afterwards, so it creates the order
 // late and then handles the cancel the saga queues for it.
+// A checkout whose resource pools are exhausted is refused at the INVENTORY step, before any
+// payment is asked for: Resource Allocation answers cmd.inventory.resource.reserve with
+// evt.inventory.resource.failed and the saga ends FAILED with INVENTORY_UNAVAILABLE. Draining the
+// ONT pool is undone at the end so the other tests find the seeded stock.
+func (s *E2ESuite) Test3b_UnhappyPath_PoolExhausted_CheckoutRefusedBeforePayment() {
+	conn, _ := amqp.Dial(s.rabbitURL)
+	defer func() { _ = conn.Close() }()
+	ch, _ := conn.Channel()
+	defer func() { _ = ch.Close() }()
+
+	items := make([]map[string]any, 8)
+	for i := range items {
+		items[i] = map[string]any{"id": fmt.Sprint(i + 1), "action": "add",
+			"resource": map[string]any{"resourceSpecification": map[string]any{"id": "RS_ONT"}}}
+	}
+	post := func(path string, body any) map[string]any {
+		raw, err := json.Marshal(body)
+		s.Require().NoError(err)
+		resp, err := http.Post("http://127.0.0.1:"+s.resourcePort+"/tmf-api/resourceOrderingManagement/v4/"+path, "application/json", bytes.NewReader(raw))
+		s.Require().NoError(err)
+		defer func() { _ = resp.Body.Close() }()
+		s.Require().Equal(http.StatusCreated, resp.StatusCode)
+		var out map[string]any
+		s.Require().NoError(json.NewDecoder(resp.Body).Decode(&out))
+		return out
+	}
+	drain := post("resourceOrder", map[string]any{"externalId": "e2e-drain-" + uuid.NewString(), "orderItem": items})
+	s.Require().Equal("completed", drain["state"], "the ONT pool is drained")
+	defer post("cancelResourceOrder", map[string]any{"resourceOrder": map[string]any{"id": drain["id"]}})
+
+	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
+	offeringID := uuid.New().String()
+	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
+		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Cheap", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 10}}]}}`, offeringID))
+	time.Sleep(100 * time.Millisecond)
+	cartID := uuid.New().String()
+	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",
+		fmt.Sprintf(`{"cartId": "%s", "offeringId": "%s", "quantity": 1}`, cartID, offeringID))
+	time.Sleep(1 * time.Second)
+
+	qPay, _ := ch.QueueDeclare("", false, true, true, false, nil)
+	_ = ch.QueueBind(qPay.Name, "cmd.payment.#", "ex.domain.order", false, nil)
+	msgsPay, _ := ch.Consume(qPay.Name, "", true, false, false, false, nil)
+	qFailed, _ := ch.QueueDeclare("", false, true, true, false, nil)
+	_ = ch.QueueBind(qFailed.Name, "evt.inventory.resource.failed", "ex.domain.order", false, nil)
+	msgsFailed, _ := ch.Consume(qFailed.Name, "", true, false, false, false, nil)
+
+	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID))
+
+	select {
+	case d := <-msgsFailed:
+		s.Contains(string(d.Body), "InsufficientCapacity")
+		s.Contains(string(d.Body), "RS_ONT")
+	case <-time.After(60 * time.Second):
+		s.Fail("Timeout waiting for the refusal of the capacity hold")
+	}
+	s.Eventually(func() bool {
+		return s.sagaStatusForCart(cartID) == "FAILED"
+	}, 30*time.Second, 500*time.Millisecond, "the refused saga must end FAILED")
+	select {
+	case d := <-msgsPay:
+		s.Fail("a payment command was sent for a refused checkout", string(d.Body))
+	case <-time.After(1 * time.Second):
+	}
+}
+
 func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	conn, _ := amqp.Dial(s.rabbitURL)
 	defer func() { _ = conn.Close() }()
