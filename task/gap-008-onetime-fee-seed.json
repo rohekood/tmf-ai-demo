@@ -22,11 +22,11 @@
     },
     {
       "step": "README.md demo catalog seed paragraph: add one sentence saying the 99.00 EUR install fee is only shown and charged once gap-008-onetime-fee-ui, gap-008-onetime-fee-order and gap-008-onetime-fee-payment land (until then a buyer of Fiber Internet 500 Installed sees and pays only the monthly price); the last of those tasks removes the sentence (note it in their descriptions)",
-      "done": false
+      "done": true
     },
     {
       "step": "services/qualification/docs/ARCHITECTURE.md section 5.3: re-wrap the long line added for the second offering (the one starting 'offering therefore lists the ids') to the surrounding ~100 column hard wrap",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -42,6 +42,12 @@
       "recorded_by": "task-worker",
       "decision": "Added a second offering \"Fiber Internet 500 Installed\" with its own specification (FIBER-500-INST), 29.90 EUR/month + one_time 99.00 EUR, in the same Internet and Fiber categories; the existing Fiber Internet 1000 stays unchanged.",
       "rationale": "Qualification resolves offerings by category id, so the same two categories make it qualifiable and orderable with no other eligibility data. Rejected adding the fee to Fiber Internet 1000: the seed only creates missing entities by name, so an existing environment would never get the change, and other tests and docs rely on that offering's 49.90 single price."
+    },
+    {
+      "timestamp": "2026-12-25T01:51:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not edit the descriptions of gap-008-onetime-fee-ui, -order and -payment to say the last of them removes the README sentence; created follow-up task gap-008-onetime-fee-seed-readme-caveat depending on all three instead.",
+      "rationale": "Owner rule 2026-12-24: do not edit other tasks. Rejected adding the removal to the last task's checklist for that reason, and rejected leaving it untracked because the sentence would go stale."
     }
   ],
   "git": {
@@ -68,5 +74,5 @@
     ],
     "notes": "Seed test and shellcheck pass; idempotency (full, partial) covered by tests, and two live seed runs against compose created then changed nothing. TMF620-style read-back through the BFF (/api/offerings, local dev token) shows productOfferingPrice with recurring 29.9 EUR/month and one_time 99 EUR with tax [{taxCategory: reduced}]. Demo-honesty concern judged non-misleading enough to accept (the fee was already silently dropped before; UI/order/payment tasks are open): tracked as a README-note follow-up in gap-008-onetime-fee-seed-followups. Note: the catalog has no HTTP TMF620 endpoint; the BFF /api/offerings is an RPC bridge over the same query. pr-decision override: code, seed test, shellcheck and merge state verified fine (seed-catalog.test.sh ok, shellcheck clean, branch 0 behind origin/main); only the two doc follow-ups are pulled into this PR, so the follow-up file task/gap-008-onetime-fee-seed-followups.json was removed. Re-review should be quick."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
