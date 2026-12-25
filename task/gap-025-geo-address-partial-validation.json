@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: TMF673 partial validation results and provideAlternative",
   "description": "Validation answers success or fail only. TMF673 also defines validationResult partial (the address is understood but incomplete or ambiguous, e.g. a missing house number or zip where the gazetteer knows several) and provideAlternative (the request asks for alternatives; the response lists validGeographicAddress candidates). Implement both on POST geographicAddressValidation. Needs a gazetteer to know the candidates. Moved from gap-025-geo-address-persistence.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "Domain rules and results: partial (with what is missing) and alternatives from the gazetteer; the register ids of the alternatives are issued only for addresses the client picks or as decided (record it)",
-      "done": false
+      "done": true
     },
     {
       "step": "HTTP: provideAlternative request flag and partial response per TMF673; tests",
-      "done": false
+      "done": true
     },
     {
       "step": "docs and ANALYSIS.md row updated; harness:run-checks passes; geo-address at 100% coverage",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,37 @@
       "recorded_by": "task-worker",
       "decision": "Split off gap-025-geo-address-persistence.",
       "rationale": "Partial results and alternatives need candidate addresses from a gazetteer, so they follow it rather than ride in the register PR."
+    },
+    {
+      "timestamp": "2026-12-25T15:33:32Z",
+      "recorded_by": "task-worker",
+      "decision": "A result is partial only when the address is well-formed, has no usable house number (empty or not starting with a digit), the gazetteer knows its street in its city and no entry covers the whole street; the only thing reported missing is the house number (validationMissing [{field: number, reason}]).",
+      "rationale": "The gazetteer holds city, street and number ranges only. Rejected: missing postcode (no postcodes in the gazetteer, nothing says one is needed), ambiguous street across cities (city is required so street+city is one street), a number outside every range (stays success as before; the gazetteer is coverage, not a postal database)."
+    },
+    {
+      "timestamp": "2026-12-25T15:33:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Alternatives (alternateGeographicAddress, the TMF673 v4 field) are only listed for a partial result when provideAlternative is true: the submitted address with the lowest house number of each range of the street (first number on the range's side), ascending, each number once, at most 5 (domain.MaxAlternatives), independent of the gazetteer's row order.",
+      "rationale": "Deterministic and bounded; a range cannot be enumerated (thousands of numbers) and a whole-street entry makes the address success. Rejected: listing neighbours for a success (nothing is wrong), enumerating every number."
+    },
+    {
+      "timestamp": "2026-12-25T15:33:32Z",
+      "recorded_by": "task-worker",
+      "decision": "No register id is issued for a partial address or for any alternative; candidates carry no id or href. The client picks one and submits it as a new validation, which succeeds and is registered then.",
+      "rationale": "Avoids flooding the register with addresses nobody chose (recommended in the task). Rejected: registering all candidates up front."
+    },
+    {
+      "timestamp": "2026-12-25T15:33:32Z",
+      "recorded_by": "task-worker",
+      "decision": "When the gazetteer has no entries for the street in the city (or the service has no gazetteer) the answer is success exactly as before, with no alternatives. The gazetteer is queried only for an address without a usable number, so numbered validations cost no extra query. A failing gazetteer is a 500 without the address.",
+      "rationale": "Nothing says what is missing, so partial would be invented; keeping success preserves the pre-gazetteer behaviour and the unchanged qualification reply."
+    },
+    {
+      "timestamp": "2026-12-25T15:33:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000005 adds partial to the result check and missing/alternatives jsonb columns; the stored validation returns exactly what was answered. ports.Gazetteer gained Ranges; AddressService.Validate gained a provideAlternative argument.",
+      "rationale": "The stored validation must reflect partial and alternatives; the success/address_id constraint still holds because partial has no address id."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

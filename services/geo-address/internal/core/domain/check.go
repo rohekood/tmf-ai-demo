@@ -23,6 +23,7 @@ const (
 	ResultUnqualified = "unqualified"
 	ResultSuccess     = "success"
 	ResultFail        = "fail"
+	ResultPartial     = "partial"
 )
 
 // NewResourceID returns the id of a stored check or validation: a random (version 4) UUID, as
@@ -72,15 +73,19 @@ type CheckFilter struct {
 }
 
 // Validation is a stored GeographicAddressValidation. Submitted is the address as normalized;
-// AddressID is its register id when it was valid.
+// AddressID is its register id when it was valid. A partial validation has no AddressID: Missing
+// says what the address lacks and Alternatives (only when the client asked) the candidates, which
+// have no id until the client submits the one it picks.
 type Validation struct {
-	ID        string
-	State     string
-	Result    string
-	Date      time.Time
-	Submitted Address
-	Failures  []Failure
-	AddressID string
+	ID           string
+	State        string
+	Result       string
+	Date         time.Time
+	Submitted    Address
+	Failures     []Failure
+	AddressID    string
+	Missing      []Failure
+	Alternatives []Address
 }
 
 // SpecTechnologies is the table that maps a service specification to the access technologies

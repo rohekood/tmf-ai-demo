@@ -14,10 +14,22 @@ type Validation struct {
 	// ID identifies the address in the register when it is valid; empty otherwise.
 	ID       string
 	Failures []domain.Failure
+	// Missing says what a well-formed but incomplete address lacks; it makes the result partial.
+	Missing []domain.Failure
+	// Alternatives are the candidates for a partial address, only when they were asked for.
+	Alternatives []domain.Address
 }
 
-// Valid reports whether the address passed.
-func (v Validation) Valid() bool { return len(v.Failures) == 0 }
+// Result is domain.ResultFail, domain.ResultPartial or domain.ResultSuccess.
+func (v Validation) Result() string {
+	switch {
+	case len(v.Failures) > 0:
+		return domain.ResultFail
+	case len(v.Missing) > 0:
+		return domain.ResultPartial
+	}
+	return domain.ResultSuccess
+}
 
 // Registered is an address of the register with its id.
 type Registered struct {
@@ -44,6 +56,10 @@ type Gazetteer interface {
 	// Lookup returns the coverage of a normalized address, or false when the gazetteer has no
 	// entry for its street and house number. Only the city, street and number take part.
 	Lookup(ctx context.Context, a domain.Address) (domain.Coverage, bool, error)
+	// Ranges returns the entries of the street of a normalized address in its city (none when the
+	// gazetteer does not know the street), in no particular order. Only the city and street take
+	// part.
+	Ranges(ctx context.Context, a domain.Address) ([]domain.Range, error)
 }
 
 // Records is the store of the validations and checks the REST API has answered. Both hold
@@ -66,7 +82,8 @@ type Records interface {
 // AddressService is the use case surface: TMF673 validation and retrieval, the TMF645
 // feasibility check and the stored validations and checks.
 type AddressService interface {
-	Validate(ctx context.Context, a domain.Address) (Validation, error)
+	// Validate validates a; provideAlternative asks for the candidates of a partial address.
+	Validate(ctx context.Context, a domain.Address, provideAlternative bool) (Validation, error)
 	Retrieve(ctx context.Context, id string) (Registered, error)
 	CheckFeasibility(ctx context.Context, a domain.Address) (domain.Address, domain.Feasibility, error)
 	// AssessService is CheckFeasibility for a service specification (empty: none): the address

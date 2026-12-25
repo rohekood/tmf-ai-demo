@@ -50,12 +50,33 @@ func New(footprint domain.Footprint, register ports.Register, records ports.Reco
 	return s
 }
 
-// Validate normalizes a and validates it; a valid address is registered and gets its id.
-func (s *Address) Validate(ctx context.Context, a domain.Address) (ports.Validation, error) {
+// Validate normalizes a and validates it. A valid address is registered and gets its id, unless
+// it is partial: well-formed but without the house number the gazetteer needs to place it (see
+// domain.IncompleteNumber). A partial address is not registered (no id is issued, so asking for
+// alternatives never floods the register: the client's pick is validated, and registered, as an
+// address of its own); with provideAlternative it lists the candidates. A service without a
+// gazetteer has no partial results. The gazetteer is only asked about an address without a house
+// number.
+func (s *Address) Validate(ctx context.Context, a domain.Address, provideAlternative bool) (ports.Validation, error) {
 	a = a.Normalize()
 	v := ports.Validation{Address: a, Failures: domain.Validate(a)}
-	if !v.Valid() {
+	if len(v.Failures) > 0 {
 		return v, nil
+	}
+	if s.gazetteer != nil {
+		if _, numbered := domain.HouseNumber(a.Number); !numbered {
+			ranges, err := s.gazetteer.Ranges(ctx, a)
+			if err != nil {
+				return ports.Validation{}, fmt.Errorf("look up gazetteer: %w", err)
+			}
+			if domain.IncompleteNumber(a, ranges) {
+				v.Missing = []domain.Failure{domain.MissingNumber}
+				if provideAlternative {
+					v.Alternatives = domain.Alternatives(a, ranges)
+				}
+				return v, nil
+			}
+		}
 	}
 	id, err := s.register.Register(ctx, a)
 	if err != nil {

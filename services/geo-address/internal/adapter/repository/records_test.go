@@ -105,6 +105,25 @@ func TestSaveAndFindValidations(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrUnknownResource)
 }
 
+func TestSaveAndFindAPartialValidation(t *testing.T) {
+	recs := repository.NewRecords(migratedDB(t, "geo_records_partial"))
+	ctx := context.Background()
+	submitted := domain.Address{Street: "Main St", City: "Berlin", Zip: "10115", Country: "DE"}
+	for name, v := range map[string]domain.Validation{
+		"missing only": {State: "done", Result: "partial", Date: t0, Submitted: submitted, Missing: []domain.Failure{domain.MissingNumber}},
+		"with alternatives": {State: "done", Result: "partial", Date: t0, Submitted: submitted, Missing: []domain.Failure{domain.MissingNumber},
+			Alternatives: []domain.Address{{Street: "Main St", Number: "1", City: "Berlin", Zip: "10115", Country: "DE"}, {Street: "Main St", Number: "2", City: "Berlin", Zip: "10115", Country: "DE"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			saved, err := recs.SaveValidation(ctx, v)
+			require.NoError(t, err)
+			got, err := recs.FindValidation(ctx, saved.ID)
+			require.NoError(t, err)
+			assert.Equal(t, saved, got, "missing fields and alternatives survive the store, in order")
+		})
+	}
+}
+
 // A result and an address id that disagree are refused by the schema.
 func TestValidationSchemaRefusesInconsistentRows(t *testing.T) {
 	recs := repository.NewRecords(migratedDB(t, "geo_records_validation_check"))
@@ -112,6 +131,8 @@ func TestValidationSchemaRefusesInconsistentRows(t *testing.T) {
 	assert.Error(t, err, "success needs a register id")
 	_, err = recs.SaveValidation(context.Background(), domain.Validation{State: "done", Result: "fail", Date: t0, Submitted: berlin, AddressID: domain.NewAddressID()})
 	assert.Error(t, err, "fail has none")
+	_, err = recs.SaveValidation(context.Background(), domain.Validation{State: "done", Result: "partial", Date: t0, Submitted: berlin, AddressID: domain.NewAddressID()})
+	assert.Error(t, err, "partial has none")
 	_, err = recs.SaveValidation(context.Background(), domain.Validation{State: "done", Result: "maybe", Date: t0, Submitted: berlin})
 	assert.Error(t, err)
 }
@@ -123,6 +144,14 @@ func TestFindValidationWithStoredFailuresOfTheWrongShape(t *testing.T) {
 		VALUES (?, 'done', 'fail', now(), 's', 'c', '{"a":1}')`, id).Error)
 	_, err := repository.NewRecords(db).FindValidation(context.Background(), id)
 	assert.ErrorContains(t, err, "decode stored failures")
+
+	for column, what := range map[string]string{"missing": "missing fields", "alternatives": "alternatives"} {
+		id := domain.NewResourceID()
+		require.NoError(t, db.Exec(`INSERT INTO address_validations (id, state, result, validation_date, street, city, `+column+`)
+			VALUES (?, 'done', 'fail', now(), 's', 'c', '{"a":1}')`, id).Error)
+		_, err := repository.NewRecords(db).FindValidation(context.Background(), id)
+		assert.ErrorContains(t, err, "decode stored "+what)
+	}
 }
 
 func TestListChecks(t *testing.T) {
