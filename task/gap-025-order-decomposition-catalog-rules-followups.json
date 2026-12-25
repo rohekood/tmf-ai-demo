@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-catalog-rules review",
   "description": "Non-blocking findings from the review of gap-025-order-decomposition-catalog-rules (PR #704).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -23,6 +23,14 @@
     {
       "step": "Enable rabbitmq_shovel and rabbitmq_shovel_management in the RabbitMQ image (compose Dockerfile enabled_plugins) and in the gitops broker so the DLQ replay runbook's primary path (UI Move messages / shovel) works without a manual rabbitmq-plugins enable; gitops part waits until tmf-gitops work resumes (gitops part split to raise-gitops-rabbitmq-shovel-plugins, on hold; compose part done and verified)",
       "done": true
+    },
+    {
+      "step": "Resync-made tombstones are revived by a later listing containing the spec (same lastUpdate), while a delete-event tombstone is not revived by an older listing; failing tests first, incl. repository integration test",
+      "done": false
+    },
+    {
+      "step": "ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL documented as a commented example in docker-compose.yml (and README if it lists env)",
+      "done": false
     }
   ],
   "decisions": [
@@ -54,15 +62,16 @@
   "review": {
     "reviewed_at": "2026-12-25T05:04:57Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/714",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Non-blocking: a live spec falsely tombstoned after two shifted listings is not revived by resync (equal lastUpdate); tracked in gap-025-order-decomposition-catalog-rules-followups-followups."
+        "summary": "Blocking (pr-decision override): a live spec falsely tombstoned by Resync is never revived by later resyncs. Resync tombstones at the replica's lastUpdate (services/order-decomposition/internal/usecase/catalog_sync.go RemoveSpecification(..., s.LastUpdate)); upsertSQL (internal/adapter/repository/catalog_repo.go:32-33) revives only when deleted_at < EXCLUDED.last_update, and the next listing carries the same lastUpdate, so the rule stays dead until the spec is next really updated. This defect is introduced by the self-healing mechanism itself. Required: write the failing tests first, then fix. (a) a spec tombstoned by resync that reappears in the next listing (same lastUpdate) is revived; (b) a tombstone made by a delete event is NOT revived by a listing older than the delete (listing lastUpdate <= delete time). Mark resync-made tombstones distinctly (e.g. a tombstone source/flag column, or an equivalent stamp) so a listing with the same lastUpdate wins over a resync tombstone but not over an event delete. Keep 100% coverage on order-decomposition, including a repository integration test for both cases."
       },
       {
-        "summary": "Non-blocking: ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL only documented in the service ARCHITECTURE.md; tracked in the same follow-up."
+        "summary": "Blocking (small): document ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL as a commented example in the order-decomposition block of docker-compose.yml (README too if it lists env vars)."
       }
     ],
-    "notes": "Coverage 100% on all order-decomposition packages; gofmt, vet, golangci-lint, check-modules-standalone pass; no shell scripts changed. Listing: REST list has no lifecycle filter by default, so Retired specs stay listed; client fails unless X-Total-Count reached, any error aborts the pass; resync runs sequentially after the startup load in one goroutine bound to ctx; tombstone at the replica lastUpdate only affects older events, a recreated spec has a newer lastUpdate; removeSQL is guarded by last_update <= stamp so a newer event wins. Compose smoke (15s interval): broker has rabbitmq_management, prometheus, shovel, shovel_management enabled and definitions loaded; spec deleted while its delete event was purged was tombstoned after the second pass (first pass no change), live spec never tombstoned over six passes. Logs in .smoke/rev-smoke.log."
-  }
+    "notes": "Coverage 100% on all order-decomposition packages; gofmt, vet, golangci-lint, check-modules-standalone pass; no shell scripts changed. Listing: REST list has no lifecycle filter by default, so Retired specs stay listed; client fails unless X-Total-Count reached, any error aborts the pass; resync runs sequentially after the startup load in one goroutine bound to ctx; tombstone at the replica lastUpdate only affects older events, a recreated spec has a newer lastUpdate; removeSQL is guarded by last_update <= stamp so a newer event wins. Compose smoke (15s interval): broker has rabbitmq_management, prometheus, shovel, shovel_management enabled and definitions loaded; spec deleted while its delete event was purged was tombstoned after the second pass (first pass no change), live spec never tombstoned over six passes. Logs in .smoke/rev-smoke.log. PR-DECISION OVERRIDE: independent re-run passed (go test -race -cover 100% all packages, gofmt, vet, golangci-lint 0 issues, check-modules-standalone, board validator) but the reviewer's non-blocking follow-up (1) is a defect in the new mechanism and is blocking, and (2) is a one-line doc fold-in. Both follow-ups folded into this task; follow-ups file removed."
+  },
+  "stage": "needs_work"
 }
