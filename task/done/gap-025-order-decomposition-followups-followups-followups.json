@@ -55,5 +55,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review at 34ed4669. go test -race all order-decomposition packages pass, 100% statements; gofmt, go vet, golangci-lint, check-modules-standalone pass; PR mergeable. Flapping case bounded to one log per window (compose: 3 logs in 150s of outage vs one per row per poll); first-occurrence log kept; failing set and window set each capped at 2048 per stream, streams expired after one idle window, a stream failing every 10s poll refreshes lastSeen so it is never dropped; unmatched success only decrements failOver, which at worst delays dropping a stream to idle expiry or re-logs sooner, never silences it; the two changed tests only advance the clock (assertions unchanged). Compose smoke with a bound queue on ex.domain.service: broker stopped 150s with 5 due rows gave 3 error logs; after restart all 5 rows PUBLISHED and 5 messages in the bound queue, no further errors. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T06:00:46Z",
+    "verdict": "merge",
+    "notes": "Round 2 at 8df73220. Read rework diff of held_log.go, outbox_worker.go and tests: per-stream failing set, published removes only its row, idle expiry > heldLogInterval, failOver counter. TestHeldLog_FlappingStaysLimited asserts 3 logs over 3 windows (not per poll); the two outbox hold tests only advance the clock (total 61s unchanged), assertions kept. Re-ran go test -race -count=1 -cover ./... in services/order-decomposition: all packages 100%. gofmt, go vet, golangci-lint clean; check-modules-standalone passes; board validator clean (559 files); branch contains origin/main."
   }
 }
