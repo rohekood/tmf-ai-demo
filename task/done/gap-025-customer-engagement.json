@@ -91,5 +91,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 9618ec5e + merge of origin/main incl. #730). Diff since last verdict is only the seams_test.go entry, the ARCHITECTURE.md s.2 rollout note, the followups edit, and main merges. Full go test -race in pkg incl. rabbitmq/topologytest passes; 100% coverage (-race) customer-engagement and order-management; gofmt, vet, golangci-lint, check-modules-standalone pass; merge with origin/main clean. Earlier smoke stands (merge changes no runtime wiring of this service). Non-blocking items remain in gap-025-customer-engagement-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:19:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently on head 570b5fef: go test -race -count=1 -cover 100% in customer-engagement and order-management; pkg go test -race ./rabbitmq/... incl. topologytest pass; gofmt, vet, golangci-lint, go build, check-modules-standalone, board validator clean; merge-tree vs origin/main (6707bc85) clean. Read the diff (service, order-management created-event customerId, definitions.json queue/DLX/DLQ/bindings, recordedSeams entry, compose, docs). Compose smoke (postgres, rabbitmq, order-management, customer-engagement): real order created -> one orderCreated; saga COMPLETED -> one orderCompleted and +99 points once; republishing saga COMPLETED, evt.order.management.completed and created changed nothing. Non-blocking items are tracked in gap-025-customer-engagement-followups."
   }
 }
