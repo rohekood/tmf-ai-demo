@@ -27,7 +27,7 @@
     },
     {
       "step": "Compose smoke: create and accept a quote for an offering with an install fee, response inspected",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
