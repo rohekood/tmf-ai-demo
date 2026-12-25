@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-25T10:39:10Z",
@@ -27,5 +27,18 @@
     "pr_number": 736,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/736",
     "pushed_at": "2026-12-25T10:40:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T10:41:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/736",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Interface doc claims every order item has itemPrice unqualified; orders stored before the cart change can lack it on a fee-less item (decision and demo-ui optional type confirm). Qualify the claim here and in ARCHITECTURE.md (state older orders may lack it and the read does not add it) instead of relying on a task-id reference; the PR also removed the earlier explicit sentence about older orders.",
+        "file": "docs/interfaces/order-management.json",
+        "line": 8
+      }
+    ],
+    "notes": "Preconditions on main verified; order-management 100% coverage with -race, gofmt/vet/golangci-lint, check-modules-standalone clean; branch contains origin/main. Non-blocking: test input always has itemPrice so it cannot prove pass-through; tracked in gap-008-onetime-fee-order-followups-followups."
   }
 }
