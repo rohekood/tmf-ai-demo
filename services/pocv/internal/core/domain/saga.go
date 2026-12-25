@@ -96,3 +96,33 @@ type OutboxEvent struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 	ProcessedAt *time.Time `json:"processedAt,omitempty"`
 }
+
+// sagaWire is SagaInstance without its MarshalJSON method, so MarshalJSON can embed it.
+type sagaWire SagaInstance
+
+// MarshalJSON is the saga query's reply (query.pocv.saga.get): the saga plus failureReason, the
+// reason a FAILED saga ended (see FailureReason). Nothing is stored for it: it is derived from the
+// history, so it reads the same for sagas that failed before it existed.
+func (s SagaInstance) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		sagaWire
+		FailureReason string `json:"failureReason,omitempty"`
+	}{sagaWire(s), s.FailureReason()})
+}
+
+// FailureReason is the reason code a FAILED saga ended with: the reason of the newest history entry
+// that has one (CREDIT_REVIEW_REJECTED, CREDIT_REVIEW_CONFLICT, a refused quote handover's reason).
+// It is empty for a saga that is not FAILED or whose history names no reason.
+func (s SagaInstance) FailureReason() string {
+	if s.Status != SagaStatusFailed {
+		return ""
+	}
+	var entries []map[string]any
+	_ = json.Unmarshal(s.History, &entries)
+	for i := len(entries) - 1; i >= 0; i-- {
+		if reason, ok := entries[i]["reason"].(string); ok && reason != "" {
+			return reason
+		}
+	}
+	return ""
+}

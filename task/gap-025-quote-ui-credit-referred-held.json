@@ -1,0 +1,29 @@
+{
+  "title": "Quote UI: show a referred accepted quote as under review (HELD saga), not as a CREDIT_REFERRED refusal",
+  "description": "Split out of gap-025-credit-referral-review-followups because another task's checklist must not be edited from here. gap-025-quote-ui-decision names the saga refusal reason CREDIT_REFERRED (its item 'Show a quote whose handover was refused'), which no longer exists: a referred accepted quote now starts a HELD saga under the quote id (order held at ORDER_HOLD, history credit-review-held, no FAILED saga). The remaining refusal reasons are CREDIT_DECLINED, CREDIT_CURRENCY_UNSUPPORTED, CART_ALREADY_ORDERED and CART_SAGA_MISMATCH. The question 'can a referred customer retry' is answered: no retry is needed, the held saga waits for an operator; the customer follows it by the quote id (the saga id) on the order status page; a rejection ends it FAILED with failureReason CREDIT_REVIEW_REJECTED (a conflict CREDIT_REVIEW_CONFLICT), both returned by GET /api/orders/saga/{id} and rendered by the order status page.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-025-quote-ui-decision",
+    "gap-025-credit-referral-review-followups"
+  ],
+  "checklist": [
+    {
+      "step": "In the quote UI, follow the quote's saga (id == quote id) and show HELD (history credit-review-held) as 'under review' with the order status page's wording, instead of a refusal; CREDIT_REFERRED is never shown",
+      "done": false
+    },
+    {
+      "step": "Show the remaining handover refusals from failureReason (CREDIT_DECLINED, CREDIT_CURRENCY_UNSUPPORTED, CART_ALREADY_ORDERED, CART_SAGA_MISMATCH) and the review outcomes CREDIT_REVIEW_REJECTED and CREDIT_REVIEW_CONFLICT; tests at 100% of touched files",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T06:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a follow-up of gap-025-credit-referral-review-followups.",
+      "rationale": "That task's checklist asked for gap-025-quote-ui-decision to be corrected, but another task's checklist must not be edited from here."
+    }
+  ]
+}

@@ -570,13 +570,13 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 	t.Run("Success_ReturnsSagaStatus", func(t *testing.T) {
 		var capturedRoutingKey string
 		var capturedPayload any
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			capturedRoutingKey = routingKey
 			capturedPayload = payload
-			return []byte(`{"id":"saga1","status":"COMPLETED","currentStep":"ORDER_CREATION"}`), nil
-		}
+			return []byte(`{"id":"saga1","status":"COMPLETED","currentStep":"ORDER_CREATION","payload":{"customerId":"cust1"}}`), nil
+		})
 
-		req := httptest.NewRequest("GET", "/api/orders/saga/saga1", nil)
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/11111111-1111-4111-8111-111111111111", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 
@@ -592,8 +592,8 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 		if !ok {
 			t.Fatalf("Unexpected payload type: %T", capturedPayload)
 		}
-		if payloadMap["sagaId"] != "saga1" {
-			t.Errorf("Expected sagaId saga1, got %v", payloadMap["sagaId"])
+		if payloadMap["sagaId"] != "11111111-1111-4111-8111-111111111111" {
+			t.Errorf("Expected sagaId 11111111-1111-4111-8111-111111111111, got %v", payloadMap["sagaId"])
 		}
 		if _, hasID := payloadMap["id"]; hasID {
 			t.Error("Payload must not use the legacy id key")
@@ -601,10 +601,10 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 	})
 
 	t.Run("UnknownSaga_Returns404", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return []byte(`{"error":"saga not found"}`), nil
-		}
-		req := httptest.NewRequest("GET", "/api/orders/saga/unknown", nil)
+		})
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/11111111-1111-4111-8111-111111111111", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusNotFound {
@@ -612,29 +612,49 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 		}
 	})
 
-	t.Run("NonJSONReply_PassedThrough", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+	t.Run("NonJSONReply_CannotBeVerified", func(t *testing.T) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return []byte(`not json`), nil
-		}
-		req := httptest.NewRequest("GET", "/api/orders/saga/saga1", nil)
+		})
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/11111111-1111-4111-8111-111111111111", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
-		if w.Code != http.StatusOK || w.Body.String() != "not json" {
-			t.Errorf("Expected passthrough, got %v %q", w.Code, w.Body.String())
+		if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "not json") {
+			t.Errorf("Expected a sanitised failure, got %v %q", w.Code, w.Body.String())
 		}
 	})
 
 	t.Run("RPCError_Returns500", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return nil, errors.New("rpc error")
-		}
-		req := httptest.NewRequest("GET", "/api/orders/saga/saga1", nil)
+		})
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/11111111-1111-4111-8111-111111111111", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusInternalServerError {
 			t.Errorf("Expected status InternalServerError, got %v", w.Code)
 		}
 	})
+}
+
+func TestOrderHandler_GetSagaStatus_NonUUIDID_Returns400WithoutRPC(t *testing.T) {
+	calls := 0
+	h := NewOrderHandler(&MockRPCClient{CallRPCFunc: func(context.Context, string, string, any, map[string]any) ([]byte, error) {
+		calls++
+		return nil, errors.New("must not be called")
+	}})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	for _, id := range []string{"null", "undefined", "saga1"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, asCaller(httptest.NewRequest("GET", "/api/orders/saga/"+id, nil)))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("id %q: status = %d, want 400", id, w.Code)
+		}
+	}
+	if calls != 0 {
+		t.Errorf("RPC called %d times, want 0", calls)
+	}
 }
 
 type errReader struct{}
