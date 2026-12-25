@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -94,4 +95,44 @@ func TestRPCHandler_ReplyError_IsSafe(t *testing.T) {
 	require.NoError(t, h.HandleGetCustomer(ctx, []byte(`{"customerId":"c"}`)))
 	pub.AssertExpectations(t)
 	assert.Contains(t, logs.String(), "relation")
+}
+
+// An unknown customer is an expected NOT_FOUND reply: it is logged at Info (both lines), never
+// at Error; a real fault still logs at Error.
+func TestGetCustomer_NotFoundIsNotLoggedAsError(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err       error
+		wantLevel string
+		notLevel  string
+	}{
+		"unknown customer": {fmt.Errorf("customer c: %w", domain.ErrNotFound), "level=INFO", "level=ERROR"},
+		"database fault":   {errors.New("pq: connection refused"), "level=ERROR", "level=WARN"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			h := slog.New(slog.NewTextHandler(&logs, nil))
+			prev := slog.Default()
+			slog.SetDefault(h)
+			defer slog.SetDefault(prev)
+
+			repo := new(MockRepository)
+			pub := new(MockPublisher)
+			rh := NewRPCHandler(repo, pub, h)
+			ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "q")
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-9")
+			repo.On("GetCustomer", mock.Anything, "c").Return(nil, tc.err).Once()
+			pub.On("PublishToQueue", mock.Anything, "q", "corr-9", mock.Anything).Return(nil).Once()
+			require.NoError(t, rh.HandleGetCustomer(ctx, []byte(`{"customerId":"c"}`)))
+
+			out := logs.String()
+			assert.Contains(t, out, `msg="Failed to get customer"`)
+			assert.Contains(t, out, `msg="rpc request failed"`)
+			for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+				if strings.Contains(line, "Failed to get customer") || strings.Contains(line, "rpc request failed") {
+					assert.Contains(t, line, tc.wantLevel)
+					assert.NotContains(t, line, tc.notLevel)
+				}
+			}
+		})
+	}
 }

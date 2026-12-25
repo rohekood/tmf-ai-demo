@@ -38,8 +38,8 @@ func newFakes() *fakes {
 		cust:  domain.Customer{ID: "c1", Tier: "Standard", Status: "Active"},
 		owned: []string{"a"},
 		offers: []domain.Offering{
-			{ID: "a", Categories: []string{"Fiber"}, Recurring: 10, Priced: true, Available: true},
-			{ID: "b", Categories: []string{"Fiber"}, Recurring: 20, Priced: true, Available: true},
+			{ID: "a", Categories: []string{"Fiber"}, Recurring: 10, Currency: "EUR", Priced: true, Available: true},
+			{ID: "b", Categories: []string{"Fiber"}, Recurring: 20, Currency: "EUR", Priced: true, Available: true},
 		},
 	}
 }

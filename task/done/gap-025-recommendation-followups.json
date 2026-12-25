@@ -1,0 +1,107 @@
+{
+  "title": "Recommendation follow-ups: AI ranking, catalog caching, service recommendations, auth",
+  "description": "Follow-ups of the first slice (services/recommendation, docs/ARCHITECTURE.md s.6). Done here: catalog read cached with a short TTL, the empty-currency rule, the multi-currency holder decision, and customer-management logging an expected NOT_FOUND at Info. Moved to their own tasks: AI ranking (gap-025-recommendation-ai-ranking), queryServiceRecommendation (gap-025-recommendation-service-query), authentication (gap-025-recommendation-api-auth). Still open, no task yet because it has no producer: campaigns and promotions as rule inputs once a promotion service exists.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "Moved, not implemented here — gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
+      "done": true
+    },
+    {
+      "step": "Catalog read cached with a 30s TTL (CATALOG_CACHE_TTL, 0 disables; services/recommendation/internal/adapter/cache), invalidation by age and Invalidate tested, failed reads never cached",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here — gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here — gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
+      "done": true
+    },
+    {
+      "step": "Review PR 724 finding: customer-management logs two ERROR lines (Failed to get customer, rpc request failed) for every query.customer.get that finds no customer, which is an expected NOT_FOUND reply; log it at Info/Warn (services/customer-management/internal/transport/rabbitmq/error_reply.go and the get use case) so callers such as recommendation cannot fill error dashboards with 404s; test the level (done: NOT_FOUND logged at Info in rpc_handler.go and logAndReply, other errors stay at Error; TestGetCustomer_NotFoundIsNotLoggedAsError)",
+      "done": true
+    },
+    {
+      "step": "Review PR 724 finding: a priced offering whose price unit (currency) is empty is its own currency group; it sorts before every real currency in the starter/device lists and wins 'first currency alphabetically' for a holder. Decide (skip offerings without a currency, or rank them last) and test it (services/recommendation/internal/core/domain/domain.go currencyKey/byPrice/addPrice) (done: decided to skip, an offering with a price but no currency is treated as unpriced via Offering.hasPrice; TestOfferingWithoutCurrencyIsTreatedAsUnpriced)",
+      "done": true
+    },
+    {
+      "step": "Review PR 724 finding: 'first currency alphabetically' for a customer holding access in several currencies is arbitrary (documented and deterministic); consider the currency of the dearest or most recent held offering, or the customer's billing currency once Customer Management exposes one (done as a decision: the documented deterministic rule is kept, see decisions)",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog read cached in a decorator (adapter/cache) with a 30s TTL (CATALOG_CACHE_TTL, 0 disables); invalidation by age plus an Invalidate method; failed reads never cached.",
+      "rationale": "Event-fed rejected: needs a queue/consumer in a service that declares none (and RabbitMQ permissions in gitops, on hold). Seconds of staleness are acceptable for offers. A stale-on-error fallback was rejected: a recommendation from unknown-age data hides outages."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "An offering with a price but no currency is treated as unpriced (skipped as candidate and as up-sell baseline; a held one still counts as held).",
+      "rationale": "Rank-last rejected: a price without a unit cannot be compared with anything, so recommending it last still presents an unrankable price."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Multi-currency holder: keep the documented deterministic rule (first currency alphabetically); no code change.",
+      "rationale": "The dearest held offering cannot be chosen across currencies, the held products carry no purchase date here, and the customer's billing currency does not exist in Customer Management yet; revisit when it does."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management logs an expected NOT_FOUND at Info (both the use-case line and logAndReply), everything else stays Error. logAndReply applies this to every handler, not only query.customer.get.",
+      "rationale": "A NOT_FOUND is the caller's 404 for any handler; Warn rejected because dashboards alert on warnings too."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "AI ranking, queryServiceRecommendation and authentication are split into gap-025-recommendation-ai-ranking, gap-025-recommendation-service-query and gap-025-recommendation-api-auth (the last depends on the open gap-010-backend-scope-enforcement).",
+      "rationale": "AI ranking needs a provider/model decision (recommended option recorded in the new task, no external call added); the other two are separate features; auth cannot be built before the scope model exists."
+    },
+    {
+      "timestamp": "2026-12-25T13:53:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Hand-written single flight in the cache; a leader whose own ctx was cancelled abandons the flight (error not shared) and live followers re-lead; other leader errors are shared with followers. Categories deep-copied on store and return.",
+      "rationale": "Rejected detaching the leader from its ctx with a timeout (the cache does not know the RPC timeout, and it would run an RPC no caller wants) and rejected golang.org/x/sync (new dependency for ~40 lines; it shares a cancelled leader's error). An Invalidate during a flight bumps a generation so the stale read is not stored. Rejected a read-only contract on ports.Catalog (not enforceable)."
+    },
+    {
+      "timestamp": "2026-12-25T14:01:10Z",
+      "recorded_by": "task-worker",
+      "decision": "A panicking catalog read abandons the flight (flight cleared, abandoned set, done closed in a defer), stores nothing and leaves the existing cache entry untouched; the panic propagates.",
+      "rationale": "Fixes the wedge regression. Rejected recovering and converting the panic to an error: it would hide a bug and change the caller contract."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-recommendation-followups",
+    "pr_number": 749,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/749",
+    "pushed_at": "2026-12-25T13:43:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T14:02:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/749",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 2 (5f5f264b). Read all of cache.go: lead() defers a func guarded by a returned flag set immediately after c.next.Offerings returns; on panic the defer takes the lock, clears c.flight, sets f.abandoned and closes f.done (once), nothing stored, existing entry untouched, panic propagates. Normal and error paths return early in the defer, so no double close, success results are still shared and error semantics (abandoned only when leader ctx cancelled) are unchanged. Verified: recommendation go test -race 100% on every package; cache -race -count=20 pass; gofmt, go vet, golangci-lint clean; check-modules-standalone pass; merge-tree vs origin/main clean (0 behind). Mutation (defer never abandons on panic) fails TestPanickingCatalogDoesNotWedgeFollowersOrLaterCallers (3s bound) and TestPanickedFlightStoresNothing; reverted, tree clean. No visible surface (backend cache), no smoke run. One non-blocking finding added to gap-025-recommendation-followups-followups: a panic after the RPC returns (clone/clock) is outside the guard and would leave followers waiting."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T14:04:29Z",
+    "verdict": "merge",
+    "notes": "Read cache.go in full (lead() panic guard: returned flag, defer abandons flight under lock, closes done once, stores nothing, panic propagates). Re-ran recommendation go test -race -cover ./... (100% every package), cache -race -count=10 pass, gofmt/vet/golangci-lint clean, check-modules-standalone pass, board validator clean, merge-tree vs origin/main clean (0 behind). reviewed_at is full RFC3339. Post-RPC panic gap (cloneOfferings/c.now) is tracked in gap-025-recommendation-followups-followups; accepted as non-blocking (pure in-process code)."
+  }
+}

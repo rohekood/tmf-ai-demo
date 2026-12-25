@@ -1,0 +1,27 @@
+{
+  "title": "Recommendation: API authentication per gap-010-backend-scope-enforcement",
+  "description": "The recommendation API is unauthenticated (compose only, not reachable from the BFF yet). Once gap-010-backend-scope-enforcement defines the scope model, require the scope on queryProductRecommendation and have the BFF forward the user's token (see gap-025-recommendation-bff-integration). Blocked until that task is closed.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-management",
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Authentication and scope check on the REST API per gap-010-backend-scope-enforcement, with 401/403 tests",
+      "done": false
+    },
+    {
+      "step": "Docs updated (services/recommendation/docs/ARCHITECTURE.md s.3 and s.6)",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}

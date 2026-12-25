@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-recommendation-followups review",
+  "description": "Non-blocking findings from the review of gap-025-recommendation-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/749).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management logAndReply now logs every ErrNotFound at Info for all handlers (e.g. onboarding with a missing party, or any future patch/delete reply). Acceptable today (each is the caller's 404) but decide and record whether non-read handlers should keep Error/Warn, or scope the Info level to the read handler",
+      "done": false
+    },
+    {
+      "step": "cache.Catalog: a caller arriving after Invalidate while an older flight is still running joins that flight and gets the pre-Invalidate read (it is not stored, but is returned). Decide whether Invalidate should also detach the current flight so later callers start a fresh read, and record the decision",
+      "done": false
+    },
+    {
+      "step": "cache.Catalog.lead: the panic guard covers only c.next.Offerings; returned is set before the post-RPC section, which clears c.flight before closing f.done, so a panic there (cloneOfferings, c.now) would leave followers waiting. Very unlikely; decide whether to widen the guard (e.g. close f.done in a single defer) or accept, and record it",
+      "done": false
+    }
+  ]
+}

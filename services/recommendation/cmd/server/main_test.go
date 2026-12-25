@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -51,9 +52,23 @@ func boundPort(t *testing.T) func() string {
 type fakeClient struct {
 	replies map[string]string
 	closed  bool
+	mu      sync.Mutex
+	calls   map[string]int
+}
+
+func (f *fakeClient) count(key string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls[key]
 }
 
 func (f *fakeClient) RequestToExchange(_ context.Context, _, key string, _ any) ([]byte, error) {
+	f.mu.Lock()
+	if f.calls == nil {
+		f.calls = map[string]int{}
+	}
+	f.calls[key]++
+	f.mu.Unlock()
 	r, ok := f.replies[key]
 	if !ok {
 		return nil, errors.New("no route for " + key)
@@ -220,4 +235,49 @@ func TestNewRPCClient(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, c.Connection())
 	require.NoError(t, c.Close())
+}
+
+// The catalog read is cached for CATALOG_CACHE_TTL (default 30s): two requests read it once; a
+// ttl of 0 reads it for every request.
+func TestRun_CachesTheCatalogRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ttl  string
+		want int
+	}{"default ttl": {"", 1}, "ttl 0 disables": {"0", 2}} {
+		t.Run(name, func(t *testing.T) {
+			inv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[]`)) }))
+			defer inv.Close()
+			client := &fakeClient{replies: map[string]string{
+				"query.customer.get":          `{"id":"c-1","tier":"Standard","status":"Active"}`,
+				"query.catalog.category.list": `[{"id":"k1","name":"Fiber"}]`,
+				"query.catalog.offering.list": `[{"id":"f","name":"F","lifecycleStatus":"Active","isSellable":true,"categoryIds":["k1"],"productOfferingPrice":[{"priceType":"recurring","price":{"value":9,"unit":"EUR"}}]}]`,
+			}}
+			useClient(t, client, nil)
+			port := boundPort(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() {
+				done <- run(ctx, env(map[string]string{"PRODUCT_INVENTORY_URL": inv.URL, "CATALOG_CACHE_TTL": tc.ttl}))
+			}()
+			base := "http://127.0.0.1:" + port()
+			for range 2 {
+				resp, err := http.Post(base+"/tmf-api/recommendationManagement/v4/queryProductRecommendation", "application/json",
+					strings.NewReader(`{"relatedParty":[{"id":"c-1","role":"customer"}]}`))
+				require.NoError(t, err)
+				_ = resp.Body.Close()
+				require.Equal(t, http.StatusCreated, resp.StatusCode)
+			}
+			assert.Equal(t, tc.want, client.count("query.catalog.offering.list"))
+			cancel()
+			require.NoError(t, <-done)
+		})
+	}
+}
+
+func TestRun_RejectsAnInvalidCatalogCacheTTL(t *testing.T) {
+	for _, v := range []string{"soon", "-1s"} {
+		err := run(context.Background(), env(map[string]string{"CATALOG_CACHE_TTL": v}))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid CATALOG_CACHE_TTL")
+	}
 }

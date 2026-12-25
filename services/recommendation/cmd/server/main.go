@@ -22,6 +22,7 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/recommendation/internal/adapter/cache"
 	"tmf/services/recommendation/internal/adapter/handler"
 	"tmf/services/recommendation/internal/adapter/inventory"
 	"tmf/services/recommendation/internal/adapter/rpc"
@@ -36,6 +37,8 @@ const (
 	defaultRabbitURL        = "amqp://guest:guest@localhost:5672/"
 	defaultInventoryURL     = "http://localhost:8085"
 	inventoryRequestTimeout = 5 * time.Second
+	// defaultCatalogCacheTTL bounds how stale a recommendation's view of the catalog can be.
+	defaultCatalogCacheTTL = "30s"
 )
 
 // rpcClient is what run needs from the RPC client.
@@ -83,7 +86,9 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. Configuration: RABBITMQ_URL (the
 // broker the catalog and customer queries go through), PRODUCT_INVENTORY_URL (Product Inventory's
-// base URL, default http://localhost:8085) and HTTP_PORT (default 8080).
+// base URL, default http://localhost:8085), CATALOG_CACHE_TTL (how long one catalog read is
+// reused, a Go duration, default 30s; 0 reads the catalog on every request) and HTTP_PORT
+// (default 8080).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -97,6 +102,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	cacheTTL, err := time.ParseDuration(orDefault(getEnv("CATALOG_CACHE_TTL"), defaultCatalogCacheTTL))
+	if err != nil || cacheTTL < 0 {
+		return fmt.Errorf("invalid CATALOG_CACHE_TTL %q: want a non-negative duration such as 30s", getEnv("CATALOG_CACHE_TTL"))
+	}
+
 	client, err := newRPCClient(rabbitURL)
 	if err != nil {
 		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
@@ -104,7 +114,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = client.Close() }()
 
 	svc := usecase.New(
-		rpc.NewCatalog(client, now),
+		cache.NewCatalog(rpc.NewCatalog(client, now), cacheTTL, now),
 		rpc.NewCustomers(client),
 		inventory.New(inventoryURL, &http.Client{Timeout: inventoryRequestTimeout}),
 	)
