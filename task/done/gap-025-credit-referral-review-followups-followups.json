@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-followups review",
   "description": "Non-blocking findings from the review of PR #719 (https://github.com/rohekood/tmf-ai-demo/pull/719), parent task gap-025-credit-referral-review-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/demo-ui, services/pocv",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T11:20:04Z",
@@ -37,5 +36,12 @@
     "pr_number": 739,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/739",
     "pushed_at": "2026-12-25T11:20:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T11:34:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/739",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Go (-race) pocv and demo-ui/bff 100 percent, UI vitest 100 percent, lint, lint:classes, build, gofmt, vet, golangci-lint, check-modules-standalone pass; merge clean vs origin/main. Own compose smoke (declined payment): FAILED, failureReason PAYMENT_FAILED, page shows the payment text; 10 polls cost 10 saga RPCs and 0 party/customer RPCs once cached (30 uncached). Inventory screenshot viewed: text correct. Cache key is subject+email (not the raw token); value depends on email alone, so no cross-issuer exposure; saga customer compared every poll. Non-blocking findings tracked in gap-025-credit-referral-review-followups-followups-followups."
   }
 }

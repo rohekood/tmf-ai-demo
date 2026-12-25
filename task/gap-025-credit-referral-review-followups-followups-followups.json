@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #739 (https://github.com/rohekood/tmf-ai-demo/pull/739), parent task gap-025-credit-referral-review-followups-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/demo-ui, services/pocv",
+  "depends_on": [
+    "gap-025-credit-referral-review-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The compensation-timeout FAILED path (services/pocv/internal/usecase/timeout_monitor.go compensationTimeout) publishes its status event without the PAYMENT_FAILED reason, while docs/interfaces/saga.json and design 04 s.7 say the FAILED event carries it; the saga query does derive it from history. Add withReason there (with a test) or narrow the doc wording",
+      "done": false
+    },
+    {
+      "step": "PAYMENT_FAILED covers both a declined payment and an unusable cart total (negative/missing amount, still Pricing); the page text 'Check your payment details' misleads for the latter. Split the code (e.g. PAYMENT_NOT_ATTEMPTED) or soften the text; coordinate with gap-025-saga-payment-decline-reason",
+      "done": false
+    },
+    {
+      "step": "callerCustomerCache key is subject + email without the token issuer. The cached value depends on the email alone (the uncached lookup is by email), so no new exposure, but say so in the caller_customer_cache.go comment, and add the issuer to the key if the lookup ever uses the subject. Also state in design 04 s.7 that a revoked (not only changed) customer link is honoured for up to 30 s on the status poll, the saga's customer still being compared every poll",
+      "done": false
+    },
+    {
+      "step": "Cache eviction drops an arbitrary live entry when full of live ones; acceptable for 1024, but add a -race concurrent get/put test if none covers parallel access",
+      "done": false
+    }
+  ]
+}
