@@ -182,10 +182,10 @@ func (u *manageItemsUseCase) inlinePrice(ctx context.Context, cartID, offeringID
 
 		price, curr, eligible, found := session.GetOfferingPrice(offeringID)
 		if !found {
-			return 0, "", rabbitmq.Permanent(fmt.Errorf("offering %s not found in qualification session", offeringID))
+			return 0, "", rabbitmq.Permanent(fmt.Errorf("%w: %s", ports.ErrOfferingNotInSession, offeringID))
 		}
 		if !eligible {
-			return 0, "", rabbitmq.Permanent(fmt.Errorf("offering %s is not eligible in this session", offeringID))
+			return 0, "", rabbitmq.Permanent(fmt.Errorf("%w: %s", ports.ErrOfferingNotEligible, offeringID))
 		}
 		return price, curr, nil
 	}

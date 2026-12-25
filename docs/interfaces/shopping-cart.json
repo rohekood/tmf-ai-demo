@@ -1,0 +1,14 @@
+{
+  "evt.cart.item.add_failed": {
+    "description": "Published by services/shopping-cart (transactional outbox, relayed to ex.domain.commerce at-least-once) when it gives up on a cmd.cart.item.add the BFF had already answered 202 to: the consumer's bounded retry is exhausted (ErrPriceNotSynced, about 3.5s) or the failure is permanent (the qualification session is expired or unknown, the offering is not in it or not eligible, or the command is invalid). It is raised from the consumer's dead-letter hook, so there is exactly one event per dead-lettered add command, and the command also lands in q.cart.commands.dlq. The event carries the X-User-ID (and user) headers of the command, which the BFF set from the verified token (the outbox row stores them, the relay re-attaches them). The BFF binds q.bff.events (and the per-replica fan-out queue) to ex.domain.commerce with exactly this routing key and its /ws/events hub delivers an event only to the connections of the user in X-User-ID: other users receive nothing, and an event without a user id is delivered to nobody. The UI shows a toast with the reason and refetches the cart. Consumers must be idempotent: a redelivery repeats the event (the UI would toast twice).",
+    "payload": {
+      "eventType": "string (always \"evt.cart.item.add_failed\"; lets a client tell it apart on the /ws/events stream, which carries no routing key)",
+      "cartId": "string (the cart the add was for)",
+      "offeringId": "string",
+      "quantity": "int",
+      "reason": "string, one of PRICE_NOT_SYNCED (no catalog price synced after the retries), QUALIFICATION_SESSION_EXPIRED (session expired or unknown), QUALIFICATION_UNAVAILABLE (qualification reply unusable after the retries), OFFERING_NOT_QUALIFIED (offering not in the session), OFFERING_NOT_ELIGIBLE (not eligible in the session), ADD_FAILED (anything else: invalid command, database failure after the retries)",
+      "message": "string (English text of the reason; the UI renders its own copy by reason and falls back to this)",
+      "failedAt": "RFC 3339 timestamp"
+    }
+  }
+}

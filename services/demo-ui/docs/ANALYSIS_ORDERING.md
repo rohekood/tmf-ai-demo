@@ -442,6 +442,8 @@ Response 422:
 }
 ```
 
+**Add failure after the 202 (implemented)**: the BFF answers `POST /api/cart/items` as soon as it has published the command, so a failure the cart service only discovers later (no price synced after the retries, an expired or unusable qualification session, an offering not in or not eligible in the session) cannot be an HTTP error. The cart service publishes `evt.cart.item.add_failed` `{eventType, cartId, offeringId, quantity, reason, message, failedAt}` (reasons in `docs/interfaces/shopping-cart.json`) with the command's `X-User-ID`; the BFF's `/ws/events` binds that routing key on `ex.domain.commerce` and delivers it only to the connections of that user (like every event on that socket, routing is by the user id the event carries, never by a client-controlled id). The UI (`CartAddFailureNotifier`, mounted app-wide in `main.tsx`) shows a toast saying why the item was not added and refetches the cart. Owner decision 2026-12-24 (the alternative, accepting the silent failure, was rejected).
+
 **BFF Handler**: Publishes `cmd.cart.item.add` as an **RPC command** to get back an updated cart or error.
 - Exchange: `"ex.domain.market"` (cart service exchange)
 - Routing Key: `cmd.cart.item.add`
@@ -930,6 +932,7 @@ sequenceDiagram
 | `cmd.cart.item.add` | Command (RPC) | BFF | Cart |
 | `query.cart.get` | Query (RPC) | BFF / POCV | Cart |
 | `evt.cart.session.updated` | Event | Cart | Debug / POCV |
+| `evt.cart.item.add_failed` | Event | Cart | BFF (`/ws/events`, to the user whose add failed) |
 | `cmd.order.checkout.submit` | Command | BFF | POCV |
 | `cmd.inventory.resource.reserve` | Command | POCV | Inventory |
 | `evt.inventory.resource.reserved` | Event | Inventory | POCV |

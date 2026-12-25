@@ -13,7 +13,10 @@ export interface LiveEvent {
 // ("access_token.<JWT>", never a query parameter; offered next to the fixed
 // "tmf.v1", which the server selects so the JWT is not echoed back) and keys the connection by
 // the token's subject, so no client id is sent.
-export function useEventsWebSocket() {
+//
+// onEvent, when given, is called once for every event received (the latest callback is used; it
+// need not be memoized). The returned events list only keeps the newest 100.
+export function useEventsWebSocket(onEvent?: (event: LiveEvent) => void) {
     const { getAccessTokenSilently, isAuthenticated } = useAuth();
     const [events, setEvents] = useState<LiveEvent[]>([]);
     const [status, setStatus] = useState<EventsConnectionStatus>('connecting');
@@ -21,6 +24,10 @@ export function useEventsWebSocket() {
     const attemptRef = useRef(0);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const connectRef = useRef<() => void>(undefined);
+    const onEventRef = useRef(onEvent);
+    useEffect(() => {
+        onEventRef.current = onEvent;
+    }, [onEvent]);
 
     const scheduleReconnect = useCallback(() => {
         if (timerRef.current) return;
@@ -50,6 +57,7 @@ export function useEventsWebSocket() {
                 try {
                     const event: LiveEvent = JSON.parse(e.data);
                     setEvents((prev) => [event, ...prev].slice(0, 100));
+                    onEventRef.current?.(event);
                 } catch (err) {
                     console.error('Failed to parse event message:', err);
                 }

@@ -97,6 +97,20 @@ func WithDeadLetterExchange(name string) ConsumerOption {
 	return func(c *rabbitConsumer) { c.dlxName = name }
 }
 
+// DeadLetterHook is called when the consumer gives up on a message (a permanent error, or a transient
+// one still failing after the retries), just before the message is rejected to the dead-letter
+// exchange. ctx carries what a handler's ctx carries (user id, correlation id, routing key) and the
+// per-message timeout; err is the last handler error. A hook is for a best-effort side effect (for
+// example telling the user the command failed): it cannot change the outcome, the message is
+// dead-lettered either way, and a hook that blocks delays the consumer, so keep it short. A panic in
+// the hook is recovered and logged, and the message is still rejected.
+type DeadLetterHook func(ctx context.Context, routingKey string, payload []byte, err error)
+
+// WithDeadLetterHook registers a DeadLetterHook for every message the consumer dead-letters.
+func WithDeadLetterHook(h DeadLetterHook) ConsumerOption {
+	return func(c *rabbitConsumer) { c.deadLetterHook = h }
+}
+
 // ErrPermanent marks an error that retrying cannot fix. Handlers wrap with Permanent.
 var ErrPermanent = errors.New("permanent error")
 
@@ -154,8 +168,10 @@ type rabbitConsumer struct {
 	retryBackoff time.Duration
 	dlxName      string
 	prefetch     int
-	qos          func(prefetch int) error             // channel.Qos; replaceable in tests
-	consume      func() (<-chan amqp.Delivery, error) // channel.Consume on the queue; replaceable in tests
+
+	deadLetterHook DeadLetterHook
+	qos            func(prefetch int) error             // channel.Qos; replaceable in tests
+	consume        func() (<-chan amqp.Delivery, error) // channel.Consume on the queue; replaceable in tests
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -363,12 +379,37 @@ func (c *rabbitConsumer) process(d amqp.Delivery, handler ConsumerHandler, topic
 	default:
 		slog.Error("Failed to process message, dead-lettering", "error", err, "topic", topic,
 			"queue", c.queueName, "attempts", attempts, "permanent", IsPermanent(err))
+		c.runDeadLetterHook(d, err)
 		_ = d.Nack(false, false)
 	}
 }
 
+// runDeadLetterHook calls the dead-letter hook, if any, for a message being rejected.
+func (c *rabbitConsumer) runDeadLetterHook(d amqp.Delivery, err error) {
+	if c.deadLetterHook == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("Dead-letter hook panicked, continuing to reject the message",
+				"routingKey", d.RoutingKey, "panic", r, "queue", c.queueName)
+		}
+	}()
+	ctx, cancel := c.deliveryContext(d)
+	defer cancel()
+	c.deadLetterHook(ctx, d.RoutingKey, d.Body, err)
+}
+
 // invoke runs the handler once with a fresh per-attempt context.
 func (c *rabbitConsumer) invoke(d amqp.Delivery, handler ConsumerHandler) error {
+	ctx, cancel := c.deliveryContext(d)
+	defer cancel()
+	return handler(ctx, d.Body)
+}
+
+// deliveryContext is the context a handler (or the dead-letter hook) gets for a delivery: the
+// per-message deadline plus the user id, correlation id, reply-to and routing key.
+func (c *rabbitConsumer) deliveryContext(d amqp.Delivery) (context.Context, context.CancelFunc) {
 	var cancel context.CancelFunc
 	ctx := context.Background()
 	if c.msgTimeout > 0 {
@@ -376,7 +417,6 @@ func (c *rabbitConsumer) invoke(d amqp.Delivery, handler ConsumerHandler) error 
 	} else {
 		ctx, cancel = context.WithCancel(ctx)
 	}
-	defer cancel()
 
 	if val, ok := d.Headers[HeaderCorrelationID].(string); ok {
 		ctx = context.WithValue(ctx, ContextKeyCorrelationID, val)
@@ -398,8 +438,7 @@ func (c *rabbitConsumer) invoke(d amqp.Delivery, handler ConsumerHandler) error 
 		}
 		ctx = context.WithValue(ctx, ContextKeyAMQPCorrelationID, d.CorrelationId)
 	}
-
-	return handler(ctx, d.Body)
+	return ctx, cancel
 }
 
 func (c *rabbitConsumer) handlerForRoutingKey(routingKey string) (ConsumerHandler, bool) {

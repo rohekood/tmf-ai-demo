@@ -874,6 +874,14 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.bff.events",
+      "destination_type": "queue",
+      "routing_key": "evt.cart.item.add_failed",
+      "arguments": {}
+    },
+    {
       "source": "tmf.dlx",
       "vhost": "/",
       "destination": "customer.dlq",
