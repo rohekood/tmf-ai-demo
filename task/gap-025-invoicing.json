@@ -79,11 +79,24 @@
       "rationale": "Pattern of other new services; the service has no broker bindings, so no topology tests or recordedSeams change."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-invoicing",
     "pr_number": 776,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/776",
     "pushed_at": "2026-12-25T21:06:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T21:12:23Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/776",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Double charge not addressed or documented. Checkout already captures the first period's recurring gross through account-payment (services/account-payment/docs/ARCHITECTURE.md s.5 'Amount': the recurring gross only), and Rating records exactly one recurring charge per order item at order completion (one period of the item). The first bill therefore bills that same first period again (smoke: order with recurring 99.98 + 20.00 VAT, bill line recurring 119.98, amountDue = remainingAmount = gross; nothing shows the earlier payment). services/billing-invoicing/docs/ARCHITECTURE.md only says payments are not allocated to bills; it never says what checkout pays or how a bill relates to that payment. Required: document the overlap (what checkout pays, that the first bill's recurring line repeats it, that the customer would be asked to pay it twice until payment allocation or first-period exclusion exists) in the service docs and ANALYSIS.md row as a known limitation, and add a follow-up task for the fix (allocate the checkout payment to the first bill, or exclude/credit the first period). Blocking because a bill for already-paid money is wrong money and the gap is silent.",
+        "file": "services/billing-invoicing/docs/ARCHITECTURE.md",
+        "line": 3
+      }
+    ],
+    "notes": "Everything else passes: coverage 100% with -race on all 6 packages; go-format, go-vet, go-lint, go-build, helm-lint, shellcheck, check-modules-standalone all green; port 8103 unique on main and origin task/* branches; branch up to date with origin/main. Mutations killed: removing LockAccount (TestRun_ConcurrentRunsBillEveryChargeOnce and usecase tests fail), dropping bill_lines_charge_key and bills_account_period_currency_key (TestUniqueKeysRefuseDoubleBilling fails), removing the unknown-VAT hold (TestRun_EndToEnd, domain and usecase tests fail); all reverted. Isolated smoke (project rev25inv, torn down, images removed): order completed -> 2 charges -> bill 201 with VAT lines 10% and 20% plus separate oneTime line, re-run alreadyBilled 200, 2026-11 nothingToBill, future period and unknown body field 400, order without taxRate dead-lettered by Rating. The held taxRateUnknown path cannot be produced through the real Rating (it refuses such orders); it is proven by the e2e test with a stub and the mutation. Non-blocking findings are in gap-025-invoicing-followups."
   }
 }
