@@ -23,10 +23,6 @@
     {
       "step": "Update gap-025-quote-ui-decision (owned by another task; its checklist must not be edited from here): its item names the saga refusal reason CREDIT_REFERRED, which no longer exists. A referred accepted quote now starts a HELD saga under the quote id (order held, no FAILED saga), so the quote UI must show 'under review' following that saga (HELD, history credit-review-held) instead of a refusal, and the 'can a referred customer retry' question is answered by this task; record that on that task through its owner or a new task",
       "done": false
-    },
-    {
-      "step": "A HELD saga whose review answer comes back result=conflict (order no longer held, e.g. cancelled by a late-reply compensation) is only logged and stays HELD forever, holding the cart slot: decide whether the saga should fail or alert on conflict, with a test",
-      "done": false
     }
   ],
   "decisions": [

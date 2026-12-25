@@ -111,9 +111,21 @@
       "recorded_by": "task-worker",
       "decision": "definitions.json gained two additive bindings (ex.domain.order -> q.order.management for hold and review) and docker-compose.yml only a comment; pocv's q.pocv.saga '#' binding already receives held and reviewed.",
       "rationale": "Shared areas stay additive so parallel tasks (pricing, account-payment) do not conflict."
+    },
+    {
+      "timestamp": "2026-12-25T02:29:22Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF Checkout builds the cmd.order.checkout.submit payload from an allow-list (cartId, customerId from the token, sagaId) and adds creditReferral only from Credit Check's pre-check. POCV's decoding is unchanged; the allow-list is documented as the trust boundary on domain.SubmitOrderCommand.CreditReferral.",
+      "rationale": "A deny-list of the exact key missed 'CreditReferral' because POCV's encoding/json matches keys case-insensitively. Rejected: case-folded stripping (still a deny-list, breaks on the next decoder quirk, nested/duplicate keys) and making POCV decode strictly (encoding/json has no case-sensitive option short of a custom UnmarshalJSON, and POCV cannot tell the BFF's referral from a forger's anyway since the command is unsigned; anything that can publish to the broker is trusted like the BFF). POCV reads the cart from the cart service, so no other client field is needed."
+    },
+    {
+      "timestamp": "2026-12-25T02:29:22Z",
+      "recorded_by": "task-worker",
+      "decision": "A review answer with result=conflict for a HELD saga on its own order now ends the saga FAILED with reason CREDIT_REVIEW_CONFLICT (history credit-review-conflict, status event carries the reason), without compensation commands. A conflict for a saga that is not HELD or names another order stays ignored.",
+      "rationale": "A conflict means the order is no longer held, so no review can resume the saga; leaving it HELD held the cart's single active slot forever. FAILED is terminal and frees the slot. Rejected: also queueing cmd.order.management.cancel (the order is already settled in Order Management, and the cancel contract lists no such reason) and a new CANCELLED saga status (not in the saga vocabulary the UI and contracts use)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-referral-review",
     "pr_number": 700,

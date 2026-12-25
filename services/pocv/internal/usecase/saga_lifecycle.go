@@ -679,7 +679,7 @@ func (u *sagaUseCase) handleOrderHeld(ctx context.Context, saga *domain.SagaInst
 // HandleOrderReviewed applies the operator's decision on a HELD saga's order, as Order Management
 // answered it: an approval resumes the saga at INVENTORY (the order exists and is inProgress, so no
 // order is created later), a rejection ends it FAILED (nothing was reserved or charged, and the order
-// is already rejected). Only result applied or already_applied acts (an at-least-once answer may repeat);
+// is already rejected), and a conflict (the order is no longer held) ends it FAILED too. Only result applied, already_applied or conflict acts (an at-least-once answer may repeat);
 // the saga moves only out of HELD, so a repeat after the resume is a no-op.
 func (u *sagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result string) error {
 	return u.inLockedTx(ctx, sagaID, replyOrderReviewed, []any{"orderId", orderID, "decision", decision, "result", result}, func(ctx context.Context, saga *domain.SagaInstance) error {
@@ -689,7 +689,8 @@ func (u *sagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, 
 
 func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.SagaInstance, orderID, decision, result string) error {
 	args := []any{"sagaId", saga.ID, "orderId", orderID, "decision", decision, "result", result, "status", string(saga.Status)}
-	if result != orderResultApplied && result != orderResultAlreadyApplied {
+	conflict := result == orderResultConflict
+	if result != orderResultApplied && result != orderResultAlreadyApplied && !conflict {
 		slog.WarnContext(ctx, "Credit review not applied by Order Management; saga unchanged", args...)
 		return nil
 	}
@@ -703,6 +704,15 @@ func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.Saga
 	}
 	now := time.Now().UTC()
 	saga.UpdatedAt = now
+	if conflict {
+		// The order is no longer held, so no review can resume this saga: end it rather than let it
+		// hold the cart's single active slot forever. The order is Order Management's to settle
+		// (it was cancelled or decided there), so nothing is compensated.
+		saga.Status = domain.SagaStatusFailed
+		saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": "credit-review-conflict", "reason": domain.CreditReviewConflict, "orderId": orderID, "decision": decision})
+		slog.ErrorContext(ctx, "Credit review conflicts with the order's state; saga failed", args...)
+		return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.CreditReviewConflict, nil))})
+	}
 	switch decision {
 	case orderDecisionApproved:
 		saga.Status = domain.SagaStatusInProgress
@@ -732,6 +742,7 @@ const (
 	orderDecisionRejected     = "rejected"
 	orderResultApplied        = "applied"
 	orderResultAlreadyApplied = "already_applied"
+	orderResultConflict       = "conflict"
 )
 
 // appendHistory adds an entry to a saga's history (a JSON array; nil or unreadable counts as empty).

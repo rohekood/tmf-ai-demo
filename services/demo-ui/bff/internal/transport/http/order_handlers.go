@@ -396,12 +396,10 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 	if !ok || !bodyCustomerMatches(w, payload, customerID) {
 		return
 	}
-	payload["customerId"] = customerID
 
 	// Generate sagaId on the BFF side so it can be returned immediately and
 	// included in the command payload; POCV adopts it as the saga identifier.
 	sagaID := uuid.New().String()
-	payload["sagaId"] = sagaID
 
 	ctx, cancel := context.WithTimeout(r.Context(), sagaRPCTimeout)
 	defer cancel()
@@ -414,8 +412,13 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The referral is Credit Check's to give (below), never the caller's: drop one from the body.
-	delete(payload, "creditReferral")
+	// The command is built from an explicit allow-list, never from the client's body: this is the
+	// trust boundary of the credit referral. POCV decodes the command case-insensitively, so a
+	// deny-list of the exact key "creditReferral" would let "CreditReferral" through and a client
+	// could hold an approved order with forged reasons. Only the three fields below are
+	// forwarded (POCV reads the cart from the cart service, not from the body); creditReferral is
+	// added below, and only from Credit Check's pre-check.
+	command := map[string]any{"cartId": cartID, "customerId": customerID, "sagaId": sagaID}
 
 	// Credit pre-check: an approved checkout reaches the saga as it is, a referred one with its
 	// referral (the saga holds the order for review), a declined one never. It has answered the
@@ -426,12 +429,12 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if referral != nil {
-			payload["creditReferral"] = referral
+			command["creditReferral"] = referral
 		}
 	}
 
 	// Fire-and-forget: publish the command without waiting for a reply.
-	if err := h.rpcClient.PublishCommand(ctx, pocvExchange, cmdOrderCheckoutSubmit, payload); err != nil {
+	if err := h.rpcClient.PublishCommand(ctx, pocvExchange, cmdOrderCheckoutSubmit, command); err != nil {
 		writeRPCFailure(w, "initiate checkout", err)
 		return
 	}

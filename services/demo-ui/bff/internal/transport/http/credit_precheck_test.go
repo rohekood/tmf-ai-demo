@@ -182,17 +182,56 @@ func TestCheckoutCreditPrecheck_ReferredGoesToTheSagaWithTheReferral(t *testing.
 	}
 }
 
-// Only Credit Check can refer a checkout: a creditReferral in the caller's body is dropped, and an
-// approved checkout carries none.
+// Only Credit Check can refer a checkout. The command is built from an allow-list of fields, so a
+// referral smuggled in the caller's body in any casing (POCV decodes case-insensitively), nested,
+// duplicated or beside other unknown fields never reaches the saga: an approved checkout carries
+// exactly cartId, customerId and sagaId.
 func TestCheckoutCreditPrecheck_TheCallerCannotSupplyAReferral(t *testing.T) {
+	forged := `{"reasons":["FORGED"]}`
+	for name, body := range map[string]string{
+		"exact key":     `"creditReferral":` + forged,
+		"capitalised":   `"CreditReferral":` + forged,
+		"upper case":    `"CREDITREFERRAL":` + forged,
+		"mixed case":    `"cReDiTrEfErRaL":` + forged,
+		"duplicate":     `"creditReferral":` + forged + `,"CreditReferral":` + forged + `,"creditReferral":null`,
+		"nested":        `"x":{"creditReferral":` + forged + `},"order":{"CreditReferral":` + forged + `}`,
+		"cased id keys": `"CartID":"22222222-2222-4222-8222-222222222222","SagaId":"s","CustomerId":"other","CreditReferral":` + forged,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStub()
+			w := s.post(s.handler(), `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1",`+body+`}`)
+
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("status = %d (%s)", w.Code, w.Body)
+			}
+			if len(s.pubPayld) != 3 {
+				t.Errorf("published %v, want only cartId, customerId and sagaId", s.pubPayld)
+			}
+			raw, _ := json.Marshal(s.pubPayld)
+			if strings.Contains(strings.ToLower(string(raw)), "referral") || strings.Contains(string(raw), "FORGED") {
+				t.Errorf("published %s, want no referral for an approved checkout", raw)
+			}
+			if s.pubPayld["cartId"] != "11111111-1111-4111-8111-111111111111" || s.pubPayld["customerId"] != "cust1" || s.pubPayld["sagaId"] != decode(t, w)["sagaId"] {
+				t.Errorf("published %v, want the checked cart, the caller's customer and the issued saga id", s.pubPayld)
+			}
+		})
+	}
+}
+
+// A referred checkout carries Credit Check's reasons, not the forged ones the caller sent.
+func TestCheckoutCreditPrecheck_AReferralIsCreditChecksNotTheCallers(t *testing.T) {
 	s := newStub()
-	w := s.post(s.handler(), `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1","creditReferral":{"reasons":["FORGED"]}}`)
+	s.credit = []byte(`{"decision":"referred","reasons":["ARREARS"]}`)
+	w := s.post(s.handler(), `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1","CreditReferral":{"reasons":["FORGED"]}}`)
 
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d (%s)", w.Code, w.Body)
 	}
-	if _, present := s.pubPayld["creditReferral"]; present {
-		t.Errorf("published %v, want no creditReferral for an approved checkout", s.pubPayld)
+	if raw, _ := json.Marshal(s.pubPayld["creditReferral"]); string(raw) != `{"reasons":["ARREARS"]}` {
+		t.Errorf("creditReferral = %s, want Credit Check's reasons", raw)
+	}
+	if len(s.pubPayld) != 4 {
+		t.Errorf("published %v, want cartId, customerId, sagaId and creditReferral", s.pubPayld)
 	}
 }
 

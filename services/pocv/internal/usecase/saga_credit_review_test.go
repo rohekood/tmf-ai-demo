@@ -355,6 +355,36 @@ func TestHandleOrderReviewed_RejectionFailsTheSagaWithTheReason(t *testing.T) {
 	requireContract(t, "saga.json", (*events)[0], "payload")
 }
 
+// A conflict means the order is no longer held (cancelled meanwhile, or already decided the other
+// way): no decision can ever arrive for it, so the HELD saga must end, not wait forever holding the
+// cart's single active slot.
+func TestHandleOrderReviewed_AConflictFailsTheHeldSagaAndFreesTheCart(t *testing.T) {
+	for _, decision := range []string{"approved", "rejected"} {
+		t.Run(decision, func(t *testing.T) {
+			repo, updated, events := reviewRepo(reviewed(domain.SagaStatusHeld, heldOrderID))
+
+			if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, decision, "conflict"); err != nil {
+				t.Fatal(err)
+			}
+
+			if updated.Status != domain.SagaStatusFailed || !updated.Status.IsTerminal() {
+				t.Errorf("saga = %+v, want a terminal FAILED saga (the cart slot is free)", updated)
+			}
+			if h := historyEvents(t, updated); len(h) != 1 || h[0]["event"] != "credit-review-conflict" || h[0]["reason"] != domain.CreditReviewConflict {
+				t.Errorf("history = %v", h)
+			}
+			if got := topics(*events); len(got) != 1 || got[0] != rabbitmq.EvtOrderSagaStatusChanged {
+				t.Fatalf("events = %v, want only the status event: the order is Order Management's to settle", got)
+			}
+			status := decode(t, (*events)[0])
+			if status["status"] != "FAILED" || status["reason"] != domain.CreditReviewConflict || status["orderId"] != heldOrderID {
+				t.Errorf("status event = %v", status)
+			}
+			requireContract(t, "saga.json", (*events)[0], "payload")
+		})
+	}
+}
+
 func TestHandleOrderReviewed_IgnoresWhatDoesNotFitTheSaga(t *testing.T) {
 	otherOrder := "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e0000"
 	for name, tc := range map[string]struct {
@@ -362,11 +392,13 @@ func TestHandleOrderReviewed_IgnoresWhatDoesNotFitTheSaga(t *testing.T) {
 		order, decision, result string
 		level                   string
 	}{
-		"a conflict":                {reviewed(domain.SagaStatusHeld, heldOrderID), heldOrderID, "approved", "conflict", "WARN"},
-		"a redelivery after resume": {reviewed(domain.SagaStatusInProgress, heldOrderID), heldOrderID, "approved", "applied", "WARN"},
-		"a failed saga":             {reviewed(domain.SagaStatusFailed, heldOrderID), heldOrderID, "approved", "applied", "WARN"},
-		"another order":             {reviewed(domain.SagaStatusHeld, heldOrderID), otherOrder, "approved", "applied", "ERROR"},
-		"an unknown decision":       {reviewed(domain.SagaStatusHeld, heldOrderID), heldOrderID, "maybe", "applied", "ERROR"},
+		"a conflict for a saga that is not held": {reviewed(domain.SagaStatusInProgress, heldOrderID), heldOrderID, "approved", "conflict", "WARN"},
+		"a conflict for another order":           {reviewed(domain.SagaStatusHeld, heldOrderID), otherOrder, "approved", "conflict", "ERROR"},
+		"an unknown result":                      {reviewed(domain.SagaStatusHeld, heldOrderID), heldOrderID, "approved", "later", "WARN"},
+		"a redelivery after resume":              {reviewed(domain.SagaStatusInProgress, heldOrderID), heldOrderID, "approved", "applied", "WARN"},
+		"a failed saga":                          {reviewed(domain.SagaStatusFailed, heldOrderID), heldOrderID, "approved", "applied", "WARN"},
+		"another order":                          {reviewed(domain.SagaStatusHeld, heldOrderID), otherOrder, "approved", "applied", "ERROR"},
+		"an unknown decision":                    {reviewed(domain.SagaStatusHeld, heldOrderID), heldOrderID, "maybe", "applied", "ERROR"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			logs := captureLogs(t)

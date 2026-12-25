@@ -47,6 +47,11 @@ const (
 // held order of a referred checkout (status event reason and history entry).
 const CreditReviewRejected = "CREDIT_REVIEW_REJECTED"
 
+// CreditReviewConflict is the reason of a saga that ended FAILED because Order Management answered
+// its review with a conflict: the order is no longer held (cancelled meanwhile, or already decided),
+// so no review can ever resume the saga.
+const CreditReviewConflict = "CREDIT_REVIEW_CONFLICT"
+
 // Outcomes of a quote handover (see QuoteHandover).
 const (
 	QuoteHandoverStarted   = "started"         // a new saga was started for the quote

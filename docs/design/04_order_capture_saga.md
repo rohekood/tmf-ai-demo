@@ -211,11 +211,13 @@ sequenceDiagram
     `ORDER_HOLD`). The review is idempotent in Order Management under the order's row lock: the first decision moves the
     order (`result: applied`), the same decision again changes nothing and is answered `already_applied` (so a lost answer
     is recovered by repeating the command), and the opposite decision, or one for an order that was never held, is a
-    `conflict` that changes nothing. POCV acts on `applied` and `already_applied` only, and only for a saga that is `HELD`
-    on that very order, so concurrent or repeated reviews cannot move a saga twice. A late `held` reply for a `TIMED_OUT`
+    `conflict` that changes nothing. POCV acts on `applied`, `already_applied` and `conflict`, and only for a saga that is
+    `HELD` on that very order, so concurrent or repeated reviews cannot move a saga twice. A `conflict` means the order is no
+    longer held and no review can resume the saga, so it ends `FAILED` with reason `CREDIT_REVIEW_CONFLICT` (no
+    compensation: the order is settled in Order Management), which frees the cart's active slot. A late `held` reply for a `TIMED_OUT`
     saga (the hold step is pending and subject to the 5-minute timeout) cancels the late order, like a late `created`.
 *   **Events.** The saga keeps `evt.order.saga.status.changed` (status `HELD` with `orderId`; `FAILED` with `reason`
-    `CREDIT_REVIEW_REJECTED`): the BFF forwards it over `/ws/events` and the checkout page follows it. Order Management
+    `CREDIT_REVIEW_REJECTED` or `CREDIT_REVIEW_CONFLICT`): the BFF forwards it over `/ws/events` and the checkout page follows it. Order Management
     emits `evt.order.management.held` and `evt.order.management.reviewed` (it has no state-change event of its own; the
     existing per-transition names are kept: `created`, `cancelled`, `completed`).
 *   **Who decides, and how.** An operator, with `scripts/review-held-order.sh <orderId> approve|reject [--reason]`, which

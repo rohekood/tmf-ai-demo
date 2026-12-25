@@ -111,7 +111,10 @@ payload for the saga query); nothing is reserved or charged yet.
   `approved` -> `IN_PROGRESS` at `INVENTORY` with `cmd.inventory.resource.reserve` (history `credit-review-approved`), and the
   saga then runs payment as usual; the authorisation completes it directly (the order exists, no `create`).
   `rejected` -> `FAILED` (history `credit-review-rejected`, status event `reason` `CREDIT_REVIEW_REJECTED`), no compensation.
-  Any other combination (a conflict, a saga that is no longer `HELD`, another order, an unknown decision) is logged and ignored.
+  A `conflict` answer (the order is no longer held, e.g. cancelled meanwhile) for the `HELD` saga's own order also ends it
+  `FAILED` (history `credit-review-conflict`, `reason` `CREDIT_REVIEW_CONFLICT`, no compensation), so it does not hold the
+  cart's active slot forever. Any other combination (a saga that is no longer `HELD`, another order, an unknown decision or
+  result) is logged and ignored.
 * A resumed saga that fails (inventory failed, payment declined) or times out also queues `cmd.order.management.cancel` for its order.
 
 Full design, sequence and idempotency rules: `docs/design/04_order_capture_saga.md` s.7.
