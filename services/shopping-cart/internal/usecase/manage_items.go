@@ -60,6 +60,12 @@ func NewManageItemsUseCase(repo ports.CartRepository, qualClient QualificationCl
 // for Pricing: the totals are cleared and the status is Pricing until cmd.cart.price.update for
 // this version arrives (an emptied cart has nothing to price and is Active at 0).
 func (u *manageItemsUseCase) recalculate(cart *domain.Cart) {
+	// A fee belongs to the priced version of the cart: the items changed, so it is cleared with the
+	// other totals (Pricing answers the new one; inline pricing has no fee).
+	cart.OneTimeAmount, cart.OneTimeNetAmount, cart.OneTimeTaxAmount, cart.OneTimeTaxRate = 0, 0, 0, 0
+	for i := range cart.Items {
+		setItemOneTime(&cart.Items[i], nil)
+	}
 	if u.externalPricing {
 		cart.TotalPriceAmount, cart.TotalNetAmount, cart.TotalTaxAmount, cart.TaxRate = 0, 0, 0, 0
 		cart.Status = domain.CartStatusPricing

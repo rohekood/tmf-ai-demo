@@ -17,10 +17,15 @@ type CartTable struct {
 	TotalTaxAmount     float64 `gorm:"type:decimal(10,2);not null"`
 	TaxRate            float64 `gorm:"type:decimal(7,4);not null"`
 	TotalPriceCurrency string  `gorm:"type:char(3)"`
-	ValidForEnd        time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Items              []CartItemTable `gorm:"foreignKey:CartID"`
+	// The one-time fee total (migration 000005); 0 = no fee.
+	OneTimeAmount    float64 `gorm:"column:total_one_time_amount;type:decimal(10,2);not null"`
+	OneTimeNetAmount float64 `gorm:"column:total_one_time_net_amount;type:decimal(10,2);not null"`
+	OneTimeTaxAmount float64 `gorm:"column:total_one_time_tax_amount;type:decimal(10,2);not null"`
+	OneTimeTaxRate   float64 `gorm:"column:one_time_tax_rate;type:decimal(7,4);not null"`
+	ValidForEnd      time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Items            []CartItemTable `gorm:"foreignKey:CartID"`
 }
 
 func (CartTable) TableName() string {
@@ -35,7 +40,12 @@ type CartItemTable struct {
 	ProductConfig map[string]string `gorm:"serializer:json"`
 	UnitAmount    float64           `gorm:"type:decimal(10,2)"`
 	Currency      string            `gorm:"type:char(3)"`
-	CreatedAt     time.Time
+	// The item's one-time fee (migration 000005); 0 = no fee.
+	OneTimeUnitAmount float64 `gorm:"type:decimal(10,2);not null"`
+	OneTimeTaxRate    float64 `gorm:"type:decimal(7,4);not null"`
+	OneTimeNetAmount  float64 `gorm:"type:decimal(10,2);not null"`
+	OneTimeTaxAmount  float64 `gorm:"type:decimal(10,2);not null"`
+	CreatedAt         time.Time
 }
 
 func (CartItemTable) TableName() string {
@@ -81,6 +91,11 @@ func toDomainCart(t *CartTable) *domain.Cart {
 			ProductConfig: item.ProductConfig,
 			UnitAmount:    item.UnitAmount,
 			Currency:      strings.TrimSpace(item.Currency),
+
+			OneTimeUnitAmount: item.OneTimeUnitAmount,
+			OneTimeTaxRate:    item.OneTimeTaxRate,
+			OneTimeNetAmount:  item.OneTimeNetAmount,
+			OneTimeTaxAmount:  item.OneTimeTaxAmount,
 		}
 	}
 	return &domain.Cart{
@@ -97,6 +112,10 @@ func toDomainCart(t *CartTable) *domain.Cart {
 		TotalNetAmount:   t.TotalNetAmount,
 		TotalTaxAmount:   t.TotalTaxAmount,
 		TaxRate:          t.TaxRate,
+		OneTimeAmount:    t.OneTimeAmount,
+		OneTimeNetAmount: t.OneTimeNetAmount,
+		OneTimeTaxAmount: t.OneTimeTaxAmount,
+		OneTimeTaxRate:   t.OneTimeTaxRate,
 		// CHAR(3) pads an unpriced cart's '' to '   '; no reader wants the padding.
 		TotalPriceCurrency: strings.TrimSpace(t.TotalPriceCurrency),
 		ValidForEnd:        t.ValidForEnd,
@@ -115,6 +134,11 @@ func toDAOCart(d *domain.Cart) *CartTable {
 			ProductConfig: item.ProductConfig,
 			UnitAmount:    item.UnitAmount,
 			Currency:      item.Currency,
+
+			OneTimeUnitAmount: item.OneTimeUnitAmount,
+			OneTimeTaxRate:    item.OneTimeTaxRate,
+			OneTimeNetAmount:  item.OneTimeNetAmount,
+			OneTimeTaxAmount:  item.OneTimeTaxAmount,
 		}
 	}
 
@@ -134,6 +158,10 @@ func toDAOCart(d *domain.Cart) *CartTable {
 		TotalTaxAmount:     d.TotalTaxAmount,
 		TaxRate:            d.TaxRate,
 		TotalPriceCurrency: d.TotalPriceCurrency,
+		OneTimeAmount:      d.OneTimeAmount,
+		OneTimeNetAmount:   d.OneTimeNetAmount,
+		OneTimeTaxAmount:   d.OneTimeTaxAmount,
+		OneTimeTaxRate:     d.OneTimeTaxRate,
 		ValidForEnd:        d.ValidForEnd,
 		Items:              items,
 	}

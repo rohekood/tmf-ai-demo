@@ -125,6 +125,21 @@ The nullable JSONB `headers` column (migration `000003_outbox_headers`) holds th
 4.  Action: **Ignore/Drop** the command.
 5.  Outcome: Pricing Service will eventually process v2 and send a new command (for v2), which will be accepted.
 
+## One-time fee (`gap-008-onetime-fee-cart`)
+
+An offering with a one-time fee (an install fee) is answered by Pricing as a separate `oneTime`
+price next to the recurring one (owner decision 2026-12-24; `docs/interfaces/pricing.json`).
+`cmd.cart.price.update` stores it per item (`cart_items.one_time_*`) and as the cart total
+(`carts.total_one_time_*`, `one_time_tax_rate`, migration 000005); `0` means no fee. The recurring
+columns and fields never include it. It is exposed as the TMF663 price lists `cartTotalPrice[]` and
+`items[].itemPrice[]` of the cart (`query.cart.get`, `evt.cart.session.updated`, `evt.cart.session.priced`):
+`cartTotalPrice` always has the recurring entry first and a `oneTime` entry only when there is a fee;
+`itemPrice` exists only on an item with a fee (recurring, then `oneTime`), so an item without a fee
+keeps the exact shape POCV forwards to inventory (`docs/interfaces/inventory.json`) and a cart
+without a fee looks as before plus the one recurring `cartTotalPrice` entry. A price update replaces the fee (a repriced cart
+that lost it has none), is dropped when stale like the rest, and any add/remove clears the fee with
+the other totals until Pricing answers. Shape: `docs/interfaces/shopping-cart.json`.
+
 ## Pricing source (`CART_PRICING_SOURCE`)
 
 `inline` (the default in code and in the chart, `env.pricingSource`): the cart prices items itself
