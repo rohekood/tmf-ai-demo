@@ -184,7 +184,9 @@ helm template customer-management releases/charts/customer-management \
 ## Mock providers (demo/dev only)
 
 `mock-gis`, `mock-inventory` and `mock-billing` answer the RPCs qualification (GIS and inventory
-capacity) and the order saga (inventory reserve/release, payment authorize) need. Each is its own
+capacity) and the order saga (payment authorize) need; `mock-inventory` no longer answers the saga's
+inventory reserve/release (`services/resource-allocation` does, `gap-025-checkout-capacity-hold`, and has no
+chart yet: `gap-025-resource-allocation-chart`). Each is its own
 chart (one HelmRelease per chart, like every other service) and also a sub-chart of `tmf-platform`
 gated by `<name>.enabled`, which defaults to `false` so production never ships them. Enable with
 e.g. `--set mock-gis.enabled=true --set mock-inventory.enabled=true --set mock-billing.enabled=true`.

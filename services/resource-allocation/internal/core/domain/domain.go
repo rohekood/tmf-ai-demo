@@ -326,3 +326,44 @@ type OrderFilter struct {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Checkout capacity hold (gap-025-checkout-capacity-hold). The checkout saga's INVENTORY step
+// (cmd.inventory.resource.reserve on ex.domain.order) is answered here by a capacity check, not a
+// hold: see docs/ARCHITECTURE.md section 10.
+const (
+	// ReasonInsufficientCapacity is the stable reason code of evt.inventory.resource.failed.
+	ReasonInsufficientCapacity = "InsufficientCapacity"
+)
+
+// CheckoutPlan lists the resource specifications whose pools a checkout must find stocked: what
+// an access service (RFS_GPON) takes, one of each (docs/ANALYSIS_BROADBAND.md s.5.2). It mirrors
+// the resource plan of Service Ordering (services/service-ordering/internal/core/domain/resource.go),
+// which asks for the real allocation after checkout. The cart names offerings, not RFS, so the
+// check is the same whatever the cart holds.
+var CheckoutPlan = []string{"RS_PORT", "RS_VLAN", "RS_ONT"}
+
+// CapacityVerdict is the answer of the checkout capacity check.
+type CapacityVerdict struct {
+	// Short lists the specifications of CheckoutPlan whose pool has no free resource (or does
+	// not exist), in plan order.
+	Short []string
+}
+
+// Granted reports whether every pool of the plan has a free resource.
+func (v CapacityVerdict) Granted() bool { return len(v.Short) == 0 }
+
+// CheckCapacity judges the pools against CheckoutPlan: a specification whose pool has fewer than
+// one free resource, or is absent from pools, is short.
+func CheckCapacity(pools []Pool) CapacityVerdict {
+	free := make(map[string]int, len(pools))
+	for _, p := range pools {
+		free[p.SpecificationID] = p.Available()
+	}
+	var v CapacityVerdict
+	for _, spec := range CheckoutPlan {
+		if free[spec] < 1 {
+			v.Short = append(v.Short, spec)
+		}
+	}
+	return v
+}

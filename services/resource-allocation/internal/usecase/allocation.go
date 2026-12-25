@@ -314,3 +314,16 @@ func (s *Service) warnWhenLow(ctx context.Context, items []domain.OrderItem) {
 		}
 	}
 }
+
+var _ ports.CheckoutCapacity = (*Service)(nil)
+
+// CheckCapacity is the checkout capacity check: it reads the pools once (a plain aggregate read,
+// no lock, so a contended pool is not waited for) and judges them against domain.CheckoutPlan.
+// Nothing is held or stored: the real allocation is requested after checkout, per RFS.
+func (s *Service) CheckCapacity(ctx context.Context) (domain.CapacityVerdict, error) {
+	pools, err := s.repo.ListPools(ctx)
+	if err != nil {
+		return domain.CapacityVerdict{}, err
+	}
+	return domain.CheckCapacity(pools), nil
+}

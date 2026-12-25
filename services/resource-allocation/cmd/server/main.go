@@ -41,6 +41,9 @@ const (
 	// allocationQueue the queue bound to the two commands (scripts/rabbitmq/definitions.json).
 	resourceExchange = "ex.domain.resource"
 	allocationQueue  = "q.resource.allocation"
+	// checkoutQueue is the queue bound to the checkout saga's cmd.inventory.resource.reserve and
+	// .release on ex.domain.order (the capacity hold, docs/ARCHITECTURE.md section 10).
+	checkoutQueue = "q.resource.checkout"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -134,6 +137,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
 	events := handler.NewEvents(uc)
+	// The checkout answers go out on the same publisher as the outbox relay's events (confirmed
+	// publishes); a failed publish returns the error, so the saga command is redelivered.
+	checkout := handler.NewCheckout(uc, pub)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
@@ -154,7 +160,25 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", allocationQueue, sub.key, err)
 			}
 		}
-		return func() { _ = c.Close() }, nil
+		hold, err := newConsumerFunc(conn, handler.OrderExchange, checkoutQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", checkoutQueue, err)
+		}
+		for _, sub := range []struct {
+			key string
+			h   rabbitmq.ConsumerHandler
+		}{
+			{rabbitmq.CmdInventoryResourceReserve, checkout.HandleReserve},
+			{rabbitmq.CmdInventoryResourceRelease, checkout.HandleRelease},
+		} {
+			if err := hold.Subscribe(sub.key, sub.h); err != nil {
+				_ = hold.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", checkoutQueue, sub.key, err)
+			}
+		}
+		return func() { _ = hold.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
