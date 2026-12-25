@@ -64,5 +64,11 @@
       "rationale": "Creating the chart here would pre-empt gap-025-geo-address-chart and touch the shared tmf-platform umbrella."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-persistence",
+    "pr_number": 751,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/751",
+    "pushed_at": "2026-12-25T14:12:38Z"
+  }
 }
