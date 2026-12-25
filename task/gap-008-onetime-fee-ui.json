@@ -51,5 +51,11 @@
       "rationale": "Without the mock every scenario failed on an unmocked request; with the relabel the exact 'Total' check would have passed vacuously."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-ui",
+    "pr_number": 707,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/707",
+    "pushed_at": "2026-12-25T03:53:50Z"
+  }
 }
