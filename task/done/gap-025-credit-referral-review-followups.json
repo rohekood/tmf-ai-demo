@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review: review expiry and operator visibility",
   "description": "Known limits of the first slice of the credit referral review (docs/design/04_order_capture_saga.md s.7): a HELD saga waits for a person indefinitely (the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews), the operator is not told that an order is held (it is visible only in the TMF622 read API and the saga status), and the review records no reviewer beyond the broker user.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, services/order-management",
   "depends_on": [
@@ -80,17 +80,10 @@
     "pushed_at": "2026-12-25T06:32:14Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T06:46:34Z",
+    "reviewed_at": "2026-12-25T07:07:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/719",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking (pr-decision): services/demo-ui/bff/internal/transport/http/order_handlers.go:454-459 (GetSagaStatus, the handler this PR rewrites) forwards any sagaId string to POCV. A non-UUID id (e.g. 'null') makes POCV log 'Failed to get saga' at ERROR on every 3s poll; the review recorded this as a non-blocking follow-up, but it is a small defect in code this PR changes and is folded in here. Required: call requireUUID(w, \"sagaId\", sagaId) (credit_precheck.go:297, 400) right after the empty check and BEFORE resolveCallerCustomerID and any RPC; add a handler test (non-UUID -> 400, no RPC call made, no party/customer lookup); keep 100% coverage of demo-ui/bff; check the UI poller handles a 400 sensibly; remove item 1 from task/gap-025-credit-referral-review-followups-followups.json (items 2 and 3 stay as follow-ups).",
-        "file": "services/demo-ui/bff/internal/transport/http/order_handlers.go",
-        "line": 454
-      }
-    ],
-    "notes": "Head 29d855ec (merges cleanly with origin/main). Go: pocv and demo-ui/bff 100% statements, gofmt/vet/golangci-lint clean, check-modules-standalone ok. UI: tsc, yarn lint, yarn build ok, vitest 1878 tests 100% coverage. Compose smoke (dev-auth, local issuer, rootless podman, driven from a container on the compose network): customer A referred (ARREARS) -> HELD with failureReason absent; repeat checkout returned a new saga id that resolved to the held saga and A read it through the alias (ownership checked on the resolved saga's payload.customerId); provisioned customer B 404 on both ids, customer C with no customer 404, unknown id 404, all with the identical plain body 'Saga not found' (no failureReason leak); anonymous and garbage token 401; scripts/review-held-order.sh reject -> A sees FAILED with failureReason CREDIT_REVIEW_REJECTED (also via alias), B still 404. POCV WARN line carries only sagaId, orderId, customerId, reasons. failureReason derivation reads the newest history entry with a reason: credit review rejected/conflict and quote refusals carry one; inventory/payment/timeout failures record none so it is empty (generic message), tracked as a follow-up. Owner check: customer only from verified token, exact non-empty match, deny-by-default, unparsable POCV reply a sanitised 500. Moved SLA task keeps the owner question unanswered and verbatim; this task has no open question and no unchecked items. Limits: no browser run of the status page (published ports unreachable from the devcontainer); the UI side is covered by vitest and apiClient's tested Authorization interceptor. shellcheck is not installed here (scripts untouched by the PR). Non-blocking findings are in gap-025-credit-referral-review-followups-followups. || pr-decision override: needs_work for the sagaId UUID validation above. Everything else spot-checked held: owner check from verified token only, deny-by-default, identical 'Saga not found' 404 bodies, SLA task keeps the owner question unanswered and byte-identical to its original; branch merges cleanly with origin/main (behind but no conflict)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1, head 8e6fe5b0 (origin/main f74625c6 merged in). Diff since the previous verdict is only the main merge plus the round-1 change: GetSagaStatus calls requireUUID(sagaId) right after the empty check and before the owner check and any RPC (400); new test null/undefined/saga1 -> 400 with zero RPCs; existing saga tests moved to UUID ids; UI shouldRetrySagaStatus returns false and refetchInterval false on a 400 (404 retry limits unchanged: non-owner 404 still handled as before); unit test plus page test (error state, exactly one request, no polling); follow-ups item 1 removed. Checks: pocv and demo-ui/bff Go tests all 100% statements; gofmt, go vet, golangci-lint (14 modules) clean; check-modules-standalone ok; vitest 173 files/1879 tests 100% statements/branches/functions/lines; tsc, yarn lint, yarn build ok; board validator ok; branch contains origin/main. Compose smoke (dev-auth local issuer, project gap025rev719b, driven from a container on the compose network): customer A with arrears checks out -> saga HELD, owner reads it 200 (HELD, credit-review-held history); GET /api/orders/saga/null and /undefined -> 400 'sagaId must be a UUID'; other user B -> 404 'Saga not found'; unknown uuid as A -> 404. POCV logs: no ERROR line (the 400s are logged only by the BFF at INFO, no RPC reached POCV). Compose stopped and volumes removed. Non-blocking findings (2) remain in gap-025-credit-referral-review-followups-followups."
+  }
 }
