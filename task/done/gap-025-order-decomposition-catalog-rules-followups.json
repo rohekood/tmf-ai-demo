@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-catalog-rules review",
   "description": "Non-blocking findings from the review of gap-025-order-decomposition-catalog-rules (PR #704).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:58:16Z",
@@ -51,5 +50,19 @@
     "pr_number": 714,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/714",
     "pushed_at": "2026-12-25T04:58:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T05:04:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/714",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: a live spec falsely tombstoned after two shifted listings is not revived by resync (equal lastUpdate); tracked in gap-025-order-decomposition-catalog-rules-followups-followups."
+      },
+      {
+        "summary": "Non-blocking: ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL only documented in the service ARCHITECTURE.md; tracked in the same follow-up."
+      }
+    ],
+    "notes": "Coverage 100% on all order-decomposition packages; gofmt, vet, golangci-lint, check-modules-standalone pass; no shell scripts changed. Listing: REST list has no lifecycle filter by default, so Retired specs stay listed; client fails unless X-Total-Count reached, any error aborts the pass; resync runs sequentially after the startup load in one goroutine bound to ctx; tombstone at the replica lastUpdate only affects older events, a recreated spec has a newer lastUpdate; removeSQL is guarded by last_update <= stamp so a newer event wins. Compose smoke (15s interval): broker has rabbitmq_management, prometheus, shovel, shovel_management enabled and definitions loaded; spec deleted while its delete event was purged was tombstoned after the second pass (first pass no change), live spec never tombstoned over six passes. Logs in .smoke/rev-smoke.log."
   }
 }
