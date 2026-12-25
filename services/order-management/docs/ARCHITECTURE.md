@@ -217,6 +217,16 @@ re-delivers the cancel), `customerId` is the order's, `reason` (additive) the re
 cancel queues nothing. Customer Engagement sends its "order cancelled" notice for `cancelled` only. A cancel that is
 quicker than Service Ordering's create of the service order is not lost (Service Ordering records it, `services/service-ordering/docs/ARCHITECTURE.md` s.9).
 
+**Known limitations (follow-up: `gap-025-product-order-cancel-followups`).** A cancel changes the order, queues the event and, through
+Service Ordering, cancels the service order and releases its resources, and nothing else:
+* it does not deactivate the product inventory instances of the order;
+* it does not reverse rating charges or loyalty points;
+* it does not close assurance tickets;
+* it does not void or refund the payment;
+* a product order cancelled while its service order is already completed or failed leaves the service order as it is. **How an
+  operator finds that case:** Service Ordering logs at Warn the message `product order cancelled but its service order is final and stays` with the fields `orderId` (the product order),
+  `serviceOrderId` and `state` (the final state).
+
 **Authentication (decision).** Like the rest of the service the API validates no token: it must stay reachable only inside the
 cluster/compose network (published on `127.0.0.1` in compose), and the BFF is where the caller's rights are checked when it
 exposes the cancel (a follow-up: a customer cancels their own order only; whether an operator-only rule applies after

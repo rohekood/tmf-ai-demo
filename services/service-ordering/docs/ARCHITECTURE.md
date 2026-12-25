@@ -324,7 +324,7 @@ service it does not know, with its own retries and auth) and a second command fr
 **Idempotent and safe against the other writers.** A redelivery finds the order `cancelled` and
 changes nothing; an order that is `completed` or `failed` is final and stays as it is (undoing allocated
 resources of a finished order is a return or a `delete`, a later slice; the cancel is logged and
-acknowledged, never retried); an `orderId` no service order has yet is recorded and honoured by the create (below).
+acknowledged, never retried: see below); an `orderId` no service order has yet is recorded and honoured by the create (below).
 The cancel, a resource answer, the fulfilment timeout and a REST cancel all take the order's row lock
 and re-check its state: a late `completed` answer after the cancel finds its request released and asks
 for it back again (like after a timeout), an answer that holds the lock first completes the order and
@@ -338,6 +338,11 @@ any other failure is returned and the event is retried.
 order (`services/order-management/docs/ARCHITECTURE.md` s.1.5), which is the cancel that reaches an order this
 service has decomposed. Order Management refuses that cancel once the recorded fulfilment of the order is `completed`, so
 the final-order rule above only decides the narrow race between the two.
+
+**Finding a cancelled product order whose service order is final.** `CancelForProductOrder` logs it at **Warn** with the
+message `product order cancelled but its service order is final and stays` and the fields `orderId` (the product order's id, the service order's `externalId`), `serviceOrderId` and `state`
+(`completed` or `failed`). An operator searches the logs for that message; the two orders then disagree and are reconciled by hand
+(the follow-ups are `gap-025-product-order-cancel-followups`; the limits of the cancel are in order-management s.1.5).
 
 **A cancel that overtakes the create is not lost (decision, `gap-025-product-order-cancel`).** A product order
 is cancelled after `evt.order.management.completed`, but its service order is only created later, by

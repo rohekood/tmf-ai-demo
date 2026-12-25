@@ -1,8 +1,11 @@
 package usecase_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +69,20 @@ func TestCancelForProductOrder_AFinalOrderStaysAsItIs(t *testing.T) {
 			require.Equal(t, state, repo.orders[o.ID].State)
 			events, commands := len(pub.events), len(pub.commands)
 
+			var buf bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(old) })
 			require.NoError(t, svc.CancelForProductOrder(context.Background(), "ord-1"))
+			slog.SetDefault(old)
+
+			var rec map[string]any
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &rec), buf.String())
+			assert.Equal(t, "WARN", rec["level"], "an operator must be able to find the inconsistency")
+			assert.Equal(t, usecase.CancelledButFinalMessage, rec["msg"])
+			assert.Equal(t, "ord-1", rec["orderId"])
+			assert.Equal(t, o.ID, rec["serviceOrderId"])
+			assert.Equal(t, state, rec["state"])
 
 			assert.Equal(t, state, repo.orders[o.ID].State)
 			assert.Len(t, pub.events, events, "nothing announced")
@@ -96,6 +112,14 @@ func TestCancelForProductOrder_Failures(t *testing.T) {
 
 	repo.findErr = errBoom
 	assert.ErrorIs(t, svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom, "a storage failure is returned, so the event is retried")
+}
+
+func TestCancelForProductOrder_AFinalOrderThatCannotBeReadForTheLogIsRetried(t *testing.T) {
+	svc, repo, _, _ := started(t, 1)
+	require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, domain.RequestCompleted, "")))
+	repo.findCalls, repo.findErrFrom = 0, 2 // the cancel's own read works, the one for the log fails
+
+	assert.ErrorIs(t, svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom)
 }
 
 func TestCancelForProductOrder_ACancelBeforeTheServiceOrderExistsIsRecordedNotLost(t *testing.T) {

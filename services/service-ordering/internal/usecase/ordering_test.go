@@ -25,7 +25,9 @@ type published struct {
 type fakeRepo struct {
 	orders                             map[string]domain.Order
 	createErr, findErr, saveErr, lsErr error
-	locked                             []bool
+	// findErrFrom makes the nth FindOrder call and the later ones fail (0: never).
+	findErrFrom, findCalls int
+	locked                 []bool
 	// requests are the resource order requests in creation order; the err fields make one call fail.
 	requests                                         []domain.ResourceRequest
 	reqCreateErr, reqFindErr, reqListErr, reqSaveErr error
@@ -167,6 +169,10 @@ func (r *fakeRepo) CreateOrder(_ context.Context, o domain.Order) (domain.Order,
 
 func (r *fakeRepo) FindOrder(_ context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
 	r.locked = append(r.locked, forUpdate)
+	r.findCalls++
+	if r.findErrFrom > 0 && r.findCalls >= r.findErrFrom {
+		return domain.Order{}, errBoom
+	}
 	if r.findErr != nil {
 		return domain.Order{}, r.findErr
 	}

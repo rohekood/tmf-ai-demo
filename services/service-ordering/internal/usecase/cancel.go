@@ -8,6 +8,11 @@ import (
 	"tmf/services/service-ordering/internal/core/domain"
 )
 
+// CancelledButFinalMessage is the Warn log of a product order cancelled while its service order is
+// already final (completed or failed): the two orders disagree, and an operator finds the case by
+// this message (fields orderId, serviceOrderId, state). Documented in docs/ARCHITECTURE.md s.9.
+const CancelledButFinalMessage = "product order cancelled but its service order is final and stays"
+
 // CancelForProductOrder cancels the service order whose externalId is the id of the cancelled
 // product order, through Transition: under the order's row lock, so it takes turns with a resource
 // answer, the fulfilment timeout and a REST cancel, and with the same release of the resources
@@ -39,7 +44,12 @@ func (s *Service) CancelForProductOrder(ctx context.Context, productOrderID stri
 			slog.InfoContext(ctx, "product order cancelled before its service order exists, recorded for the create", "orderId", productOrderID)
 			return s.repo.RecordProductCancel(ctx, productOrderID, s.now())
 		case errors.Is(err, domain.ErrInvalidTransition):
-			slog.InfoContext(ctx, "product order cancelled, its service order is final and stays", "orderId", productOrderID, "reason", err.Error())
+			// The order is final, so it has not moved since Transition read it under the lock held here.
+			final, findErr := s.repo.FindOrder(ctx, domain.OrderRef{ExternalID: productOrderID}, false)
+			if findErr != nil {
+				return findErr
+			}
+			slog.WarnContext(ctx, CancelledButFinalMessage, "orderId", productOrderID, "serviceOrderId", final.ID, "state", final.State)
 			return nil
 		}
 		return err
