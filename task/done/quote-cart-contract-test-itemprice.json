@@ -72,5 +72,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review of cb253550. Diff since the last verdict is only the contract_test.go change (recurring entry first and non-empty on every example item; oneTime only where a second entry exists; at least one item must carry oneTime) plus the task JSON. Mutations run and reverted: fee-less item appended to the doc example passes; rewording the doc text passes; itemPrice,omitempty in cart.go fails; removing the oneTime entry from every example item fails (at least-one guard). services/quote -race 100% in all packages, gofmt, vet, golangci-lint, check-modules-standalone pass; HEAD is 0 commits behind origin/main. Round 1 items stay fixed. The follow-up (CI gap) is tracked in quote-cart-contract-test-itemprice-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T09:41:21Z",
+    "verdict": "merge",
+    "notes": "Re-ran: mutation (omitempty on cart ItemPrice tag) fails TestOneTimeFeeMatchesTheCartContract, reverted; go test -race -count=1 -cover ./... in services/quote all 100%; gofmt, go vet, golangci-lint clean; check-modules-standalone ok; board validator clean; branch up to date with origin/main; go.work.sum not in diff. Read contract_test.go: AST const + reflect.StructTag tag checks, doc example parsed structurally, oneTime only where present with at least one item having it. Follow-up task for the CI gap exists."
   }
 }
