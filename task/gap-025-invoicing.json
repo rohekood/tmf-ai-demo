@@ -79,5 +79,11 @@
       "rationale": "Pattern of other new services; the service has no broker bindings, so no topology tests or recordedSeams change."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing",
+    "pr_number": 776,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/776",
+    "pushed_at": "2026-12-25T21:06:29Z"
+  }
 }
