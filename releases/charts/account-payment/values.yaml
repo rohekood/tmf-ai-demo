@@ -53,6 +53,17 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
+# The checkout saga's payment step (gap-025-account-payment-saga-payment-step): when true the service
+# consumes cmd.payment.transaction.authorize and cmd.payment.void from ex.domain.order (queue
+# q.account.payment.saga with its q.account.payment.saga.dlx/.dlq chain, bound to those two keys; see
+# scripts/rabbitmq/definitions.json) and answers evt.payment.transaction.authorized/.declined and
+# evt.payment.voided. OFF by default (SAGA_PAYMENT_CONSUMER=false): the cluster's broker topology
+# (tmf-gitops) does not carry that queue yet and the cluster still runs the mock-billing chart for
+# those commands, which must not run next to this consumer (every command would get two answers).
+# Enable it together with the topology, and disable mock-billing.
+sagaPayment:
+  enabled: false
+
 # DB_URL and RABBITMQ_URL come from secrets (ACCOUNT_PAYMENT_DB_URL and RABBITMQ_URL of tmf-secrets).
 # HTTP_PORT and the DB_* pool variables are set from service.port and dbPool. The queue is
 # provisioned by the broker topology: set RABBITMQ_PASSIVE_DECLARE=true under env.extra when the

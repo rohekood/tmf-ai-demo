@@ -199,3 +199,18 @@ e.g. `--set mock-gis.enabled=true --set mock-inventory.enabled=true --set mock-b
   restarted. A Deployment pod always uses `restartPolicy: Always`, so the kubelet restarts the
   container, and CrashLoopBackOff supplies the backoff that compose's restart policy lacks; there is
   no HTTP endpoint, so no liveness probe is configured.
+
+### Payment answers: `account-payment` saga consumer or `mock-billing`, never both
+
+The checkout saga's payment commands (`cmd.payment.transaction.authorize`, `cmd.payment.void`) are
+answered by exactly one provider. `account-payment` answers them when `sagaPayment.enabled=true`
+(the `account-payment` chart); `mock-billing` answers them when it is enabled. The two are mutually
+exclusive: with both on, every command gets two answers (a decline can race an authorisation).
+Switching over means disabling `mock-billing` and enabling `sagaPayment` in the same rollout.
+
+`sagaPayment.enabled` also needs the cluster's broker topology first: queue `q.account.payment.saga`
+and its `q.account.payment.saga.dlx` / `.dlq` dead-letter chain, bound to `ex.domain.order` with the
+two command keys (`scripts/rabbitmq/definitions.json`). Roll the topology out before the flag. With
+`RABBITMQ_PASSIVE_DECLARE=true` (a broker provisioned by GitOps) the consumer only checks that the
+queue exists and fails to start without it; without it the consumer would declare the queue itself,
+with its own arguments, which may not match the topology.

@@ -1,0 +1,137 @@
+// Command server runs the Recommendation service: the TMF680 queryProductRecommendation REST API
+// returning rule-based up-sell and cross-sell offers. The service is stateless and read-only: it
+// owns no database and declares no RabbitMQ queue. It reads the catalog and the customer over
+// the RPC queries those services already answer, and the customer's products over Product
+// Inventory's REST API.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+
+	"tmf/pkg/health"
+	"tmf/pkg/httpport"
+	"tmf/pkg/rabbitmq"
+	"tmf/services/recommendation/internal/adapter/handler"
+	"tmf/services/recommendation/internal/adapter/inventory"
+	"tmf/services/recommendation/internal/adapter/rpc"
+	"tmf/services/recommendation/internal/usecase"
+)
+
+// connectionName is the label the broker UI lists the RPC connection under.
+const connectionName = "tmf-recommendation-rpc"
+
+// defaults of the configuration.
+const (
+	defaultRabbitURL        = "amqp://guest:guest@localhost:5672/"
+	defaultInventoryURL     = "http://localhost:8085"
+	inventoryRequestTimeout = 5 * time.Second
+)
+
+// rpcClient is what run needs from the RPC client.
+type rpcClient interface {
+	rpc.Requester
+	Connection() *amqp.Connection
+	Close() error
+}
+
+// Seams for tests: the process exit, the RPC client, the HTTP bind, the clock and the id source.
+var (
+	exit         = os.Exit
+	newRPCClient = func(url string) (rpcClient, error) {
+		c, err := rabbitmq.NewRPCClient(url, rabbitmq.WithConnectionName(connectionName))
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
+	listen = health.Listen
+	now    = time.Now
+	newID  = randomID
+)
+
+// defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
+// at their sentinel port.
+var defaultPort = "8080"
+
+// randomID is a 128-bit random hex id for the query resources.
+func randomID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b) // never fails on supported platforms
+	return hex.EncodeToString(b)
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx, os.Getenv); err != nil {
+		slog.Error("Fatal error", "error", err)
+		exit(1)
+	}
+}
+
+// run wires the service and blocks until ctx is cancelled. Configuration: RABBITMQ_URL (the
+// broker the catalog and customer queries go through), PRODUCT_INVENTORY_URL (Product Inventory's
+// base URL, default http://localhost:8085) and HTTP_PORT (default 8080).
+func run(ctx context.Context, getEnv func(string) string) error {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	rabbitURL := orDefault(getEnv("RABBITMQ_URL"), defaultRabbitURL)
+	inventoryURL := orDefault(getEnv("PRODUCT_INVENTORY_URL"), defaultInventoryURL)
+	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
+	// reach. Tests that need a kernel-assigned port rewrite the address in the listen seam.
+	port, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultPort)
+	if err != nil {
+		return err
+	}
+
+	client, err := newRPCClient(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	svc := usecase.New(
+		rpc.NewCatalog(client, now),
+		rpc.NewCustomers(client),
+		inventory.New(inventoryURL, &http.Client{Timeout: inventoryRequestTimeout}),
+	)
+
+	// One HTTP server: the REST API and the probes. The service has no database, so readiness
+	// is the broker connection the queries need.
+	mux := http.NewServeMux()
+	handler.NewHTTP(svc, newID).Register(mux)
+	probes := health.New(func(context.Context) error { return nil }, client.Connection).Handler()
+	for _, p := range []string{"GET /healthz", "GET /readyz", "GET /health"} {
+		mux.Handle(p, probes)
+	}
+	srv, err := listen(":"+port, mux)
+	if err != nil {
+		return fmt.Errorf("failed to start http server: %w", err)
+	}
+	defer srv.Close()
+
+	slog.Info("Recommendation Service Started", "addr", srv.Addr())
+	<-ctx.Done()
+	slog.Info("Shutting down...")
+	return nil
+}
+
+func orDefault(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}

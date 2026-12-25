@@ -47,7 +47,11 @@ func paymentRow(p domain.Payment) PaymentTable {
 }
 
 func (row PaymentTable) domain() domain.Payment {
-	return domain.Payment{
+	var voidedAt time.Time
+	if row.VoidedAt != nil {
+		voidedAt = row.VoidedAt.UTC()
+	}
+	return domain.Payment{VoidedAt: voidedAt,
 		ID: row.ID, AccountID: row.AccountID, IdempotencyKey: row.IdempotencyKey, RequestHash: row.RequestHash,
 		Name: row.Name, Description: row.Description, PaymentMethodID: row.PaymentMethodID, Currency: row.Currency,
 		AmountMinor: row.AmountMinor, Status: row.Status, GatewayReference: row.GatewayReference,
@@ -200,16 +204,25 @@ func (r *postgresRepo) conn(ctx context.Context) *gorm.DB {
 }
 
 // WithPaymentLock holds a transaction-level advisory lock on a 64-bit hash of (account, key)
-// while fn runs. The transaction is the only connection the call holds: the context fn gets
-// routes the repository's statements through it, so a burst of same-key callers larger than the
-// pool queues on the lock without any holder waiting for a second connection. The lock is
-// released when the transaction ends, whatever fn does (a dead connection rolls it back too).
-// The account's length prefixes the hashed text, so ("a/b","c") and ("a","b/c") differ.
+// while fn runs. The transaction is the only connection a command holds: the context fn gets
+// routes the repository's statements through it, so a burst of callers larger than the pool
+// queues on the lock without any holder waiting for a second connection. A call made inside
+// another call's fn (the saga's lock around a capture) finds the outer transaction in ctx and
+// only takes its extra advisory lock on it, never opening a second transaction; the locks are
+// then acquired in call order (saga, capture, account row) and all released when the outer
+// transaction ends, whatever fn does (a dead connection rolls it back too). The account's length
+// prefixes the hashed text, so ("a/b","c") and ("a","b/c") differ.
 func (r *postgresRepo) WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error {
+	if outer, ok := ctx.Value(txKey{}).(*gorm.DB); ok {
+		if err := lockPayment(outer.WithContext(ctx), accountID, key); err != nil {
+			return err
+		}
+		return fn(ctx)
+	}
 	var fnErr error
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", fmt.Sprintf("%d:%s/%s", len(accountID), accountID, key)).Error; err != nil {
-			return fmt.Errorf("db payment lock failed: %w", err)
+		if err := lockPayment(tx, accountID, key); err != nil {
+			return err
 		}
 		fnErr = fn(context.WithValue(ctx, txKey{}, tx))
 		return nil
@@ -218,6 +231,13 @@ func (r *postgresRepo) WithPaymentLock(ctx context.Context, accountID, key strin
 		return err
 	}
 	return fnErr
+}
+
+func lockPayment(tx *gorm.DB, accountID, key string) error {
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", fmt.Sprintf("%d:%s/%s", len(accountID), accountID, key)).Error; err != nil {
+		return fmt.Errorf("db payment lock failed: %w", err)
+	}
+	return nil
 }
 
 func (r *postgresRepo) GetPayment(ctx context.Context, id string) (domain.Payment, error) {
@@ -254,4 +274,50 @@ func (r *postgresRepo) ListPayments(ctx context.Context, accountID string, offse
 		out[i] = row.domain()
 	}
 	return out, nil
+}
+
+// ListPaymentsByKey reads the payments with the idempotency key of any account, oldest first.
+func (r *postgresRepo) ListPaymentsByKey(ctx context.Context, key string) ([]domain.Payment, error) {
+	var rows []PaymentTable
+	if err := r.conn(ctx).Where("idempotency_key = ?", key).Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db list payments by key failed: %w", err)
+	}
+	out := make([]domain.Payment, len(rows))
+	for i, row := range rows {
+		out[i] = row.domain()
+	}
+	return out, nil
+}
+
+// VoidPayment is one conditional UPDATE (done -> voided), so concurrent voids change the row once.
+func (r *postgresRepo) VoidPayment(ctx context.Context, id string, now time.Time) (bool, error) {
+	var changed bool
+	err := r.withAuditUser(ctx, func(tx *gorm.DB) error {
+		res := tx.Model(&PaymentTable{}).Where("id = ? AND status = ?", id, domain.PaymentDone).
+			Updates(map[string]any{"status": domain.PaymentVoided, "voided_at": now.UTC(), "updated_at": now.UTC()})
+		changed = res.RowsAffected > 0
+		return res.Error
+	})
+	if err != nil {
+		return false, fmt.Errorf("db void payment failed: %w", err)
+	}
+	return changed, nil
+}
+
+// RecordVoid inserts the key unless it is there, so a repeated void records nothing new.
+func (r *postgresRepo) RecordVoid(ctx context.Context, key, reason string, now time.Time) error {
+	row := PaymentVoidTable{IdempotencyKey: key, Reason: reason, VoidedAt: now.UTC()}
+	if _, err := r.insertIgnoringConflict(ctx, &row, "idempotency_key"); err != nil {
+		return fmt.Errorf("db record void failed: %w", err)
+	}
+	return nil
+}
+
+// IsVoided reports whether a void was recorded for the key.
+func (r *postgresRepo) IsVoided(ctx context.Context, key string) (bool, error) {
+	var n int64
+	if err := r.conn(ctx).Model(&PaymentVoidTable{}).Where("idempotency_key = ?", key).Count(&n).Error; err != nil {
+		return false, fmt.Errorf("db check void failed: %w", err)
+	}
+	return n > 0, nil
 }

@@ -1,0 +1,117 @@
+{
+  "title": "Recommendation Management (TMF680)",
+  "description": "New. docs/ANALYSIS.md s.2.1 TMF680 and BROADBAND (Market: Recommender rules). First slice: rule-based up-sell/cross-sell offers from catalog and customer data; AI-driven ranking is a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope"
+  ],
+  "checklist": [
+    {
+      "step": "TMF680 recommendation endpoint returning rule-based offers",
+      "done": true
+    },
+    {
+      "step": "Rules documented and unit tested",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Stateless, read-only service with no new RabbitMQ topology: the catalog and customer are read through the existing RPC queries (query.catalog.offering.list, query.catalog.category.list on catalog_events; query.customer.get on customer.events) using the RPC client's direct reply-to, and the customer's products through product-inventory's TMF637 REST API.",
+      "rationale": "Parallel PRs edit pkg/rabbitmq and scripts/rabbitmq/definitions.json, so nothing was added there. Rejected: replicating catalog and customers from events into a database (needs queues, a database and migrations for a first slice) and a new catalog or customer REST API (those services have none)."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Rules are code in internal/core/domain, documented in services/recommendation/docs/ARCHITECTURE.md s.2: next-tier up-sell (top-tier for Premium and VIP customers), device cross-sell for an access holder without a device, starter access for a customer without an access product; never offer held or unavailable offerings; Active customers only; deterministic order (cheapest first, ties by id); limit default 5, max 20.",
+      "rationale": "ANALYSIS_BROADBAND gives no rule list, so the rules are derived from the seeded catalog (Internet and Fiber categories for access, Devices for CPE) and the tiers Pricing already discounts. Rejected: a configurable rule table (no consumer needs it yet; follow-up) and price-band heuristics beyond next-tier."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Any failed read (catalog, customer service, product inventory) answers 502 instead of a partial recommendation; an unknown customer is 404; an empty recommendation is 201 with an empty list.",
+      "rationale": "Without the holdings an acquisition offer could go to a customer who already owns the product; a wrong answer is worse than none. 201 because queryProductRecommendation is a POST that creates a (non-stored) query resource."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF680 surface limited to POST /tmf-api/recommendationManagement/v4/queryProductRecommendation; the customer is the relatedParty with role customer (else the first without a role); limit, recommendationType, reasonCode, reason and recurringPrice are documented extensions; customer id restricted to 1-128 plain identifier characters.",
+      "rationale": "The resource is computed per request, so GET and href are omitted. The id is forwarded to other services and into a query string, so it is validated. Rejected: queryServiceRecommendation (follow-up) and requiring a UUID (customer-management accepts any id and answers NOT_FOUND)."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart, BFF/UI integration and follow-ups are recorded as tasks gap-025-recommendation-chart, gap-025-recommendation-bff-integration, gap-025-recommendation-followups; compose wiring (port 8093) and go.work are done here.",
+      "rationale": "Owner rule: gitops is on hold and demo-ui is out of scope for this slice; the checklist item allows recording the chart wiring as a follow-up task."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "The production RPC client constructor is tested against a testcontainers RabbitMQ in cmd/server (one test); everything else uses fakes.",
+      "rationale": "Reaching 100% statement coverage of main needs the real constructor's success path; a fake AMQP server was rejected as heavier than one container."
+    },
+    {
+      "timestamp": "2026-12-25T08:38:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Unpriced offerings (no price entry at all) are skipped by every rule; domain.Offering carries Priced, set by the rpc adapter from the presence of a price entry (a price entry of value 0 is priced). A held unpriced access offering counts as holding access but gives no up-sell baseline.",
+      "rationale": "Rejected ranking unpriced offerings last: it still offers something Pricing cannot quote, and an offering with an explicit 0 price is a legitimate free offer, which a 0-means-missing check would conflate."
+    },
+    {
+      "timestamp": "2026-12-25T08:38:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Prices are compared only within one currency: up-sell candidates are limited to the held access offering's currency (first currency alphabetically when several are held); starter-access and device lists are ranked per currency (currency, price, id).",
+      "rationale": "Rejected converting currencies (no rates in the platform) and filtering the catalog to one currency (the service has no home currency to pick)."
+    },
+    {
+      "timestamp": "2026-12-25T08:38:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Tier match uses strings.EqualFold against Premium/VIP; the reason text uses the canonical spelling.",
+      "rationale": "Customer data may carry any case; a silent fallback to the next-tier rule was wrong."
+    },
+    {
+      "timestamp": "2026-12-25T08:38:14Z",
+      "recorded_by": "task-worker",
+      "decision": "The followups task had no steps for price edge cases, tier case or TMF680 gaps to remove (only the customer-management ERROR-logging step is there, kept).",
+      "rationale": "Nothing to edit in task/gap-025-recommendation-followups.json."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-recommendation-management",
+    "pr_number": 724,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/724",
+    "pushed_at": "2026-12-25T08:02:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T08:49:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/724",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review after rework (head 4c3e3081, origin/main merged). All pr-decision requirements verified: Offering.Priced (value 0 priced, missing price entry unpriced), rules skip unpriced, held unpriced access counts as access with no up-sell baseline, up-sell within the held currency (first alphabetically for several), per-currency ranking, case-insensitive currency and tier, docs s.2/s.6 and decisions recorded. 100% coverage with -race for services/recommendation, gofmt/vet/golangci-lint clean, check-modules-standalone ok. Mutation (dropped the Priced filter) failed TestUnpricedOfferingsAreNeverRecommended; reverted. Own compose smoke (project rvw025b, torn down with down -v): lowercase and uppercase tier gives UPSELL_PREMIUM_TIER, VIP likewise, standard and unknown tier give UPSELL_NEXT_TIER, no-products customer gets STARTER_ACCESS, no ERROR or panic in the recommendation log. Known unrelated failure on main: services/quote TestOneTimeFeeMatchesTheCartContract. Non-blocking findings added to gap-025-recommendation-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T08:51:12Z",
+    "verdict": "merge",
+    "notes": "Round 2 accept confirmed. Merge-tree vs origin/main 54044a8e: no conflicts (main already merged in). Read rework diff of domain.go (Priced filter, per-currency baseline and ranking, EqualFold tier). Re-ran services/recommendation go test -race -count=1 -cover: 100% every package; gofmt, vet, golangci-lint clean; check-modules-standalone ok; board validator clean. Empty-currency group and first-alphabetical baseline are as described in the followups task, not worse."
+  }
+}

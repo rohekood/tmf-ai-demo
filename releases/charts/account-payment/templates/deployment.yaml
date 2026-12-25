@@ -49,6 +49,8 @@ spec:
               value: {{ .Values.dbPool.connMaxIdleTime | quote }}
             - name: HTTP_PORT
               value: {{ .Values.service.port | quote }}
+            - name: SAGA_PAYMENT_CONSUMER
+              value: {{ .Values.sagaPayment.enabled | quote }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

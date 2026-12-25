@@ -35,7 +35,9 @@ type Repository interface {
 	// replica using the database: a concurrent call with the same pair waits until fn returns
 	// (or its ctx ends, which returns the context error) and then runs fn itself. The lock is
 	// released when fn returns or the process or its database connection dies, so a crashed
-	// holder never blocks the key. An error of fn is returned unchanged.
+	// holder never blocks the key. An error of fn is returned unchanged. A call made inside
+	// another call's fn joins its transaction: it takes its lock on it (released with the outer
+	// call, not when its own fn returns) and holds no second connection.
 	WithPaymentLock(ctx context.Context, accountID, key string, fn func(ctx context.Context) error) error
 	// LockAccount returns the account with the id, or domain.ErrNotFound, and keeps its row
 	// from changing until the surrounding WithPaymentLock ends (SELECT ... FOR SHARE in the
@@ -50,6 +52,18 @@ type Repository interface {
 	GetPaymentByKey(ctx context.Context, accountID, key string) (domain.Payment, error)
 	// ListPayments returns payments newest first; a non-empty accountID keeps only that account's.
 	ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error)
+	// ListPaymentsByKey returns the payments of every account with the idempotency key (the saga
+	// id, for a saga's payment), oldest first.
+	ListPaymentsByKey(ctx context.Context, key string) ([]domain.Payment, error)
+	// VoidPayment moves the payment from done to voided and reports whether it did; a payment
+	// that is not done (declined, already voided) or unknown is false, not an error. It is one
+	// conditional UPDATE, so two concurrent voids change it once.
+	VoidPayment(ctx context.Context, id string, now time.Time) (bool, error)
+	// RecordVoid remembers that the key was voided, whether or not a payment existed, so a capture
+	// for it that arrives later is refused (IsVoided). Recording a key again is not an error.
+	RecordVoid(ctx context.Context, key, reason string, now time.Time) error
+	// IsVoided reports whether the key was recorded by RecordVoid.
+	IsVoided(ctx context.Context, key string) (bool, error)
 }
 
 // Gateway is the secondary port to the payment gateway that captures the money. The only
@@ -62,6 +76,10 @@ type Gateway interface {
 	// was lost to a failed commit) returns the first answer and captures nothing more; an
 	// implementation over a real provider passes that pair as the provider's idempotency key.
 	Capture(ctx context.Context, req domain.CaptureRequest) (domain.GatewayResult, error)
+	// Void gives back the money of an approved capture, named by the gateway's reference of it.
+	// It must be idempotent: voiding a reference twice is not an error and gives back once. An
+	// error means the gateway did not answer, and the capture may still stand.
+	Void(ctx context.Context, reference string) error
 }
 
 // UseCase is the primary port.
@@ -96,4 +114,20 @@ type UseCase interface {
 	CapturePayment(ctx context.Context, req domain.CaptureRequest) (p domain.Payment, replayed bool, err error)
 	GetPayment(ctx context.Context, id string) (domain.Payment, error)
 	ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error)
+	// AuthorizeSagaPayment answers the checkout saga's cmd.payment.transaction.authorize: it
+	// captures the amount against the billing account of the customer with the saga id as the
+	// idempotency key, so a redelivered command returns the first answer and captures nothing more.
+	// A refusal is a result (Authorized false with a decline reason), not an error: no billing
+	// account, an account that is not active, a gateway decline, an invalid amount, a saga that
+	// was already voided. A free cart (amount zero) is authorised without a capture. An error
+	// means the answer could not be produced (storage, gateway down) and the command is retried;
+	// a blank or malformed saga id is domain.ErrInvalid.
+	AuthorizeSagaPayment(ctx context.Context, p domain.SagaPayment) (domain.SagaPaymentResult, error)
+	// VoidSagaPayment answers cmd.payment.void: it undoes the captured payment of the saga and
+	// returns the result for evt.payment.voided (domain.VoidResultVoided, VoidResultAlreadyVoided,
+	// VoidResultNotAuthorized). Idempotent. It also remembers the saga as voided, so an
+	// authorisation that is processed afterwards is declined (domain.DeclineSagaVoided) and no
+	// money stays captured for a saga that gave up. A blank or malformed saga id is
+	// domain.ErrInvalid.
+	VoidSagaPayment(ctx context.Context, sagaID, reason string) (string, error)
 }

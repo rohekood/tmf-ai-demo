@@ -319,6 +319,15 @@
       "arguments": {}
     },
     {
+      "name": "q.account.payment.saga.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.credit.customer.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -798,6 +807,22 @@
     },
     {
       "name": "q.account.payment.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.account.payment.saga",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.account.payment.saga.dlx"
+      }
+    },
+    {
+      "name": "q.account.payment.saga.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1462,22 +1487,6 @@
       "arguments": {}
     },
     {
-      "source": "ex.domain.order",
-      "vhost": "/",
-      "destination": "q.mock.billing",
-      "destination_type": "queue",
-      "routing_key": "cmd.payment.transaction.authorize",
-      "arguments": {}
-    },
-    {
-      "source": "ex.domain.order",
-      "vhost": "/",
-      "destination": "q.mock.billing",
-      "destination_type": "queue",
-      "routing_key": "cmd.payment.void",
-      "arguments": {}
-    },
-    {
       "source": "ex.domain.sales",
       "vhost": "/",
       "destination": "q.credit.rpc",
@@ -1609,6 +1618,30 @@
       "source": "q.account.payment.dlx",
       "vhost": "/",
       "destination": "q.account.payment.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.account.payment.saga",
+      "destination_type": "queue",
+      "routing_key": "cmd.payment.transaction.authorize",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.account.payment.saga",
+      "destination_type": "queue",
+      "routing_key": "cmd.payment.void",
+      "arguments": {}
+    },
+    {
+      "source": "q.account.payment.saga.dlx",
+      "vhost": "/",
+      "destination": "q.account.payment.saga.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

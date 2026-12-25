@@ -18,6 +18,7 @@ use (
 	./services/product-inventory
 	./services/qualification
 	./services/quote
+	./services/recommendation
 	./services/service-catalog
 	./services/shopping-cart
 	./tests/e2e
