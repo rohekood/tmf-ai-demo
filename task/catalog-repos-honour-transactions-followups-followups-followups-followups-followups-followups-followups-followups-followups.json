@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/721).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq: activeWatchers (sync.WaitGroup) in progress.go exists only so tests can wait for watcher goroutines; consider whether a test-only hook (e.g. a watcherStarted/watcherDone seam counter set from export_test.go) can replace it so production carries no test-support state; if kept, document the Add-before-Wait rule (Wait only at test boundaries, Add only from trackConsumer under the registry lock) next to the variable",
+      "done": false
+    }
+  ]
+}
