@@ -3,8 +3,6 @@
 package domain
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -70,27 +68,4 @@ func checkText(out []Failure, field, value string, required bool) []Failure {
 		return append(out, Failure{Field: field, Reason: "is too long"})
 	}
 	return out
-}
-
-// ID returns the address's identifier. The service keeps no address table: the id is the
-// address itself, encoded, so any replica can retrieve what another validated (DecodeID).
-func ID(a Address) string {
-	raw, _ := json.Marshal(a) // a struct of strings always marshals
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
-// DecodeID is the inverse of ID. An id that does not decode to a valid address is unknown.
-func DecodeID(id string) (Address, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(id)
-	if err != nil {
-		return Address{}, ErrUnknownAddress
-	}
-	var a Address
-	if err := json.Unmarshal(raw, &a); err != nil {
-		return Address{}, ErrUnknownAddress
-	}
-	if a != a.Normalize() || len(Validate(a)) > 0 {
-		return Address{}, ErrUnknownAddress
-	}
-	return a, nil
 }

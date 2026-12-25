@@ -39,7 +39,8 @@ func (c *CachedGISClient) CheckPolygon(ctx context.Context, addr domain.Address)
 	val, err := c.redis.Get(ctx, key).Result()
 	if err == nil {
 		// Hit
-		c.logger.Info("GIS Cache Hit", "key", key, "val", val)
+		// The key holds the street and number (personal data): log the city only.
+		c.logger.Info("GIS Cache Hit", "city", addr.City, "val", val)
 		return val == "1", nil
 	}
 	if err != redis.Nil {

@@ -1,9 +1,11 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +24,33 @@ type mockNextGIS struct {
 func (m *mockNextGIS) CheckPolygon(ctx context.Context, addr domain.Address) (bool, error) {
 	m.called++
 	return m.result, m.err
+}
+
+// The cache key holds the street and number (personal data): a cache hit must not log it.
+func TestCachedGISClient_HitLogsNoStreetOrNumber(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	var logs bytes.Buffer
+	c := NewCachedGISClient(&mockNextGIS{result: true}, rdb, slog.New(slog.NewTextHandler(&logs, nil)), "qualification:")
+	addr := domain.Address{Zip: "10115", City: "Berlin", Street: "Confidential Allee", Number: "7741"}
+
+	for i := 0; i < 2; i++ { // miss, then hit
+		if _, err := c.CheckPolygon(context.Background(), addr); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if !strings.Contains(logs.String(), "GIS Cache Hit") || !strings.Contains(logs.String(), "Berlin") {
+		t.Fatalf("expected the hit to be logged with the city, got %q", logs.String())
+	}
+	for _, leak := range []string{"Confidential", "7741"} {
+		if strings.Contains(logs.String(), leak) {
+			t.Errorf("log leaks %q: %s", leak, logs.String())
+		}
+	}
 }
 
 func TestCachedGISClient_CheckPolygon(t *testing.T) {

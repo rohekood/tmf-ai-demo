@@ -1,12 +1,10 @@
 package domain_test
 
 import (
-	"encoding/base64"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"tmf/services/geo-address/internal/core/domain"
 )
@@ -32,27 +30,5 @@ func TestValidate(t *testing.T) {
 		"all required": {in: domain.Address{}, want: []domain.Failure{{Field: "street", Reason: "is required"}, {Field: "city", Reason: "is required"}}},
 	} {
 		t.Run(name, func(t *testing.T) { assert.Equal(t, tc.want, domain.Validate(tc.in)) })
-	}
-}
-
-func TestIDRoundTrips(t *testing.T) {
-	a := domain.Address{Street: "Main St", Number: "1", City: "Berlin", Zip: "10115"}
-	got, err := domain.DecodeID(domain.ID(a))
-	require.NoError(t, err)
-	assert.Equal(t, a, got)
-}
-
-func TestDecodeIDRefusesWhatIsNotAValidAddress(t *testing.T) {
-	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	for name, id := range map[string]string{
-		"not base64":      "***",
-		"not json":        enc("nope"),
-		"not normalized":  enc(`{"street":" Main ","city":"Berlin"}`),
-		"invalid address": enc(`{"street":"","city":"Berlin"}`),
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := domain.DecodeID(id)
-			assert.ErrorIs(t, err, domain.ErrUnknownAddress)
-		})
 	}
 }

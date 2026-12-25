@@ -281,8 +281,15 @@ services:
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/geographicAddressManagement/v4/geographicAddressValidation
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/serviceQualificationManagement/v4/checkServiceQualification
   # GEO_UNSERVED_CITIES (comma-separated, default Nowhere) lists the cities outside the footprint.
-  # It replaces mock-gis, which answers the same query: run one of the two, never both
-  # (docker compose stop geo-address && docker compose --profile mock-gis up -d mock-gis).
+  # GEO_ADDRESS_ID_KEY (at least 16 characters) seals the address ids in the URLs. Compose
+  # defaults it to a fixed literal so ids survive restarts of this dev stack (including the
+  # restarts the single-provider guard causes); that literal is public and for development
+  # only: charts and every other deployment must supply a real secret. Unset in the service
+  # itself, it makes up a key at every start and ids do not outlive the process.
+  # It replaces mock-gis, which answers the same query: run one of the two, never both. The
+  # service enforces it: it refuses to start while mock-gis consumes q.mock.gis.rpc, and exits
+  # (restart policy: it keeps retrying) when mock-gis shows up. To use the mock:
+  #   docker compose stop geo-address && docker compose --profile mock-gis up -d mock-gis
   geo-address:
     build:
       context: .
@@ -294,6 +301,8 @@ services:
     environment:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}
+      # development only, never use outside compose
+      - GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-dev-only-geo-address-id-key-never-use-outside-compose}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -327,7 +336,8 @@ services:
 
   # Stand-in GIS provider for qualification scatter-gather (query.gis.geography.check). Off by
   # default (profile mock-gis): geo-address answers the query. To use the mock instead, stop
-  # geo-address and start this one: both would answer every query otherwise.
+  # geo-address and start this one: both would answer every query otherwise. geo-address
+  # detects this stand-in through its queue and steps aside, so the double answer cannot last.
   mock-gis:
     profiles: ["mock-gis"]
     build:
