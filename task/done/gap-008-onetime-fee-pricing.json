@@ -90,5 +90,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 re-review. Fee that is zero/rounds to zero is dropped silently first; empty or other-currency fee dropped with slog.Warn; recurring part priced as before; the cart never fails because of a fee. Mutation: restoring ErrMixedCurrency fails 'other currency', 'empty currency' and the other-line-keeps-fee test; checking currency before zero fails the zero-in-other/empty-currency cases, so the cases are meaningful and ordering is pinned. Pricing 100% coverage incl. real-broker cmd/server test, gofmt/vet/lint, check-modules-standalone pass. Docs (ARCHITECTURE.md, docs/interfaces/pricing.json) and decision updated. WARN per reprice for a misconfigured offering is non-blocking; tracked in gap-008-onetime-fee-pricing-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T01:03:55Z",
+    "verdict": "merge",
+    "notes": "Independent re-check after rework round 1. Read the full diff (pricing domain/usecase/handler/repo, migration 000007, shopping-cart compat test, docs). Fresh go test -race -count=1 -cover ./... in services/pricing and services/shopping-cart: every package 100%. gofmt, go vet, golangci-lint clean on both; check-modules-standalone passes; board validator clean (533 files). Branch is up to date with origin/main, merge-tree clean. Compose smoke (catalog+pricing+shopping-cart, project smk008, torn down with down -v): offering created through the catalog RPC with a recurring 49.9 EUR (standard) and a one_time 99 EUR (reduced) price, 2 units added to a cart; pricing's cmd.cart.price.update carries itemPrices[0].oneTime (unit 99, net 198, tax 19.8 at 0.1) and totalPrice.oneTime (gross 217.8) while the recurring part is unchanged (net 99.8, tax 23.95, total 123.75 at 0.24); the cart's evt.cart.session.priced stores exactly 99.8/23.95/123.75, so the cart ignores oneTime. No errors in the pricing/cart logs. The WARN-per-reprice and per-unit fee items are tracked in gap-008-onetime-fee-pricing-followups."
   }
 }
