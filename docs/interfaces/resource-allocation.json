@@ -32,14 +32,17 @@
     }
   },
   "rest": {
-    "description": "REST API of services/resource-allocation (unauthenticated in the first slice, like the other first-slice domain services): TMF652 resource orders (POST allocates synchronously and answers 201 with the completed or failed order, or 200 with the stored order when the externalId has one already; POST cancelResourceOrder releases, 201 with the CancelResourceOrder; a path id that is not a canonical lower-case UUID is a 404), the TMF634 resource specifications, and the pools (resource pool management, TMF685) with their capacity.",
+    "description": "REST API of services/resource-allocation (unauthenticated in the first slice, like the other first-slice domain services): TMF652 resource orders (POST allocates synchronously and answers 201 with the completed or failed order, or 200 with the stored order when the externalId has one already; POST cancelResourceOrder releases, 201 with the CancelResourceOrder; a path id that is not a canonical lower-case UUID is a 404), the TMF634 resource specifications, and the pools (resource pool management, TMF685) with their capacity and their administration (add and retire resources; the admin routes are as unauthenticated as the rest until gap-025-resource-allocation-api-auth).",
     "payload": {
       "POST /tmf-api/resourceOrderingManagement/v4/resourceOrder": "same body as cmd.resource.order.create",
       "GET /tmf-api/resourceOrderingManagement/v4/resourceOrder": "?externalId=&state=&offset=&limit=, X-Total-Count",
       "GET /tmf-api/resourceOrderingManagement/v4/resourceOrder/{id}": "one order",
       "POST /tmf-api/resourceOrderingManagement/v4/cancelResourceOrder": "same body as cmd.resource.order.cancel",
       "GET /tmf-api/resourceCatalogManagement/v4/resourceSpecification": "the catalog; /{id} for one",
-      "GET /tmf-api/resourcePoolManagement/v1/pool": "the pools with capacity {total, allocated, available}; /{id} (the specification id) for one"
+      "GET /tmf-api/resourcePoolManagement/v1/pool": "the pools with capacity {total, allocated, available, retired, low}: total counts the resources in service (a retired one is in neither total nor allocated), low is true when the free ones are at most 20% of total (the capacity alert, also logged as 'resource pool low'); /{id} (the specification id) for one",
+      "GET /tmf-api/resourcePoolManagement/v1/pool/{id}/resource": "pool administration: the resources of a pool, retired ones included, oldest first: ?state=free|allocated|retired&offset=&limit=, X-Total-Count; each {id, name (port name, VLAN id or ONT serial), allocated, retired, retirementDate?}",
+      "POST /tmf-api/resourcePoolManagement/v1/pool/{id}/resource": "pool administration: add a resource, body {name}: 201 with the resource and Location, 409 when the pool has it in service (a retired one of that name is put back in service instead), 404 unknown pool, 400 invalid name",
+      "POST /tmf-api/resourcePoolManagement/v1/pool/{id}/resource/{resourceId}/retire": "pool administration: take a resource out of service, 200 with the resource (idempotent); it is never allocated again, also when an order holds it now (it stays with that order until released); a resourceId that is not a canonical lower-case UUID is a 404"
     }
   }
 }

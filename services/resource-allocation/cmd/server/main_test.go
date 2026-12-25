@@ -434,7 +434,7 @@ func TestRun_EndToEnd(t *testing.T) {
 	assert.Equal(t, "failed", got["state"])
 	var pool map[string]any
 	getJSON("/tmf-api/resourcePoolManagement/v1/pool/RS_VLAN", &pool)
-	assert.Equal(t, map[string]any{"total": float64(8), "allocated": float64(2), "available": float64(6)}, pool["capacity"])
+	assert.Equal(t, map[string]any{"total": float64(8), "allocated": float64(2), "available": float64(6), "retired": float64(0), "low": false}, pool["capacity"])
 
 	// A duplicate command and one of another type change nothing and answer nothing.
 	command("cmd.resource.order.create", order(extB, "RS_PORT", "RS_VLAN"))
@@ -454,6 +454,35 @@ func TestRun_EndToEnd(t *testing.T) {
 	getJSON("/tmf-api/resourceOrderingManagement/v4/resourceOrder?externalId="+extB, &stored)
 	require.Len(t, stored, 1)
 	assert.Equal(t, "cancelled", stored[0]["state"])
+
+	// Pool administration over REST: a retired ONT is never handed out by a command.
+	postJSON := func(path, body string, want int, out any) {
+		t.Helper()
+		resp, err := http.Post(base+path, "application/json", strings.NewReader(body))
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, want, resp.StatusCode)
+		if out != nil {
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+		}
+	}
+	var ont map[string]any
+	postJSON("/tmf-api/resourcePoolManagement/v1/pool/RS_ONT/resource", `{"name":"ONT-0009"}`, http.StatusCreated, &ont)
+	postJSON("/tmf-api/resourcePoolManagement/v1/pool/RS_ONT/resource", `{"name":"ONT-0009"}`, http.StatusConflict, nil)
+	var free []map[string]any
+	getJSON("/tmf-api/resourcePoolManagement/v1/pool/RS_ONT/resource?state=free&limit=100", &free)
+	require.Len(t, free, 8, "seven seeded and the added one (ONT-0001 is held by the first order)")
+	postJSON("/tmf-api/resourcePoolManagement/v1/pool/RS_ONT/resource/"+free[0]["id"].(string)+"/retire", "", http.StatusOK, nil)
+	retiredName := free[0]["name"].(string)
+	for i := 0; i < 7; i++ {
+		command("cmd.resource.order.create", order("rfs-"+uuid.NewString(), "RS_ONT"))
+		key, got = nextEvent()
+		assert.Equal(t, "evt.resource.order.completed", key)
+		assert.NotEqual(t, []string{retiredName}, names(got))
+	}
+	command("cmd.resource.order.create", order("rfs-"+uuid.NewString(), "RS_ONT"))
+	key, _ = nextEvent()
+	assert.Equal(t, "evt.resource.order.failed", key, "the retired ONT is not handed out as the eighth")
 }
 
 // The production failure: the broker drops the service's connections while it runs. The consumer

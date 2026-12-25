@@ -1,0 +1,26 @@
+{
+  "title": "Resource Allocation: authenticate and authorise the pool administration routes",
+  "description": "Found in the review of PR #743 (gap-025-resource-allocation-followups). POST .../pool/{id}/resource (add) and POST .../pool/{id}/resource/{resourceId}/retire (retire) of services/resource-allocation are unauthenticated: anyone who reaches the service can retire every port, VLAN id and ONT of a pool (an instant denial of allocation) or flood a pool with bogus resources. gap-025-resource-allocation-api-auth names only allocating, cancelling and reads, so its checklist does not cover these writes. Once that task has chosen the mechanism, restrict add and retire to an operator role (stricter than the fulfilment service identity) and the admin list to operators.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Tests first: add, retire and the admin resource list refuse unauthenticated and non-operator callers (the fulfilment service identity may allocate and cancel but not administer pools); 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Who retired it: the audit trail of pool_items records the authenticated operator (not only the database role)",
+      "done": false
+    },
+    {
+      "step": "Service docs s.6, docs/interfaces/resource-allocation.json and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

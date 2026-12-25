@@ -52,7 +52,11 @@ func (r *Repo) GetSpecification(ctx context.Context, id string) (domain.Specific
 }
 
 // poolQuery counts each specification's pool: its resources, and those held by an order item.
-const poolQuery = `SELECT s.id, s.name, s.resource_type, count(p.id) AS total, count(p.allocated_item_id) AS allocated
+// A retired resource is not stock: it is in neither total nor allocated, only in retired.
+const poolQuery = `SELECT s.id, s.name, s.resource_type,
+  count(p.id) FILTER (WHERE p.retired_at IS NULL) AS total,
+  count(p.allocated_item_id) FILTER (WHERE p.retired_at IS NULL) AS allocated,
+  count(p.id) FILTER (WHERE p.retired_at IS NOT NULL) AS retired
 FROM resource_specifications s LEFT JOIN pool_items p ON p.resource_specification_id = s.id`
 
 func (r *Repo) ListPools(ctx context.Context) ([]domain.Pool, error) {
@@ -111,12 +115,14 @@ func (r *Repo) CreateOrder(ctx context.Context, o domain.Order) (domain.Order, b
 // allocateSQL takes the first free resource of a specification (oldest first) for an order item in
 // one statement. FOR UPDATE SKIP LOCKED lets concurrent allocations take different resources
 // instead of waiting for, or choosing, the same one; the row is checked again once locked, so one
-// that a committed allocation took meanwhile is not taken twice. The unique indexes on
+// that a committed allocation took meanwhile is not taken twice, and a resource a committed
+// retirement took out of service meanwhile is not taken at all (retired_at IS NULL is part of
+// every one of the statements, the waiting ones included). The unique indexes on
 // pool_items.allocated_item_id and on the live resource_order_items.pool_item_id are the
 // database's own refusal of a double allocation should this statement ever be bypassed.
 const allocateSQL = `UPDATE pool_items SET allocated_item_id = @item, allocated_at = @now
 WHERE id = (SELECT id FROM pool_items WHERE resource_specification_id = @spec AND allocated_item_id IS NULL
-            ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED)
+            AND retired_at IS NULL ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED)
 RETURNING id, value`
 
 // SKIP LOCKED finds nothing both when the pool is empty and when its free-looking resources are all
@@ -125,9 +131,9 @@ RETURNING id, value`
 // waitSQL then waits (no SKIP LOCKED) for the oldest of them, until its holder commits (the row is
 // taken: the round repeats) or rolls back (the row is ours: the round takes it).
 const (
-	freeLookingSQL = `SELECT count(*) FROM pool_items WHERE resource_specification_id = ? AND allocated_item_id IS NULL`
+	freeLookingSQL = `SELECT count(*) FROM pool_items WHERE resource_specification_id = ? AND allocated_item_id IS NULL AND retired_at IS NULL`
 	waitSQL        = `SELECT id FROM pool_items WHERE resource_specification_id = ? AND allocated_item_id IS NULL
-ORDER BY seq LIMIT 1 FOR UPDATE`
+AND retired_at IS NULL ORDER BY seq LIMIT 1 FOR UPDATE`
 )
 
 // maxRounds bounds the rounds of try, wait for the contenders, try again. A round that waits ends
@@ -316,4 +322,77 @@ func (r *Repo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.O
 	}
 	orders, err := r.withItems(ctx, rows)
 	return orders, total, err
+}
+
+// ListPoolResources lists a pool's resources, oldest first, retired ones included. The state
+// filter: free is in service and not held, allocated is held (a retired resource can still be
+// held), retired is out of service.
+func (r *Repo) ListPoolResources(ctx context.Context, specificationID string, f domain.PoolResourceFilter) ([]domain.PoolResource, int64, error) {
+	q := GetTx(ctx, r.db).Model(&PoolItemModel{}).Where("resource_specification_id = ?", specificationID)
+	switch f.State {
+	case domain.ResourceFree:
+		q = q.Where("allocated_item_id IS NULL AND retired_at IS NULL")
+	case domain.ResourceAllocated:
+		q = q.Where("allocated_item_id IS NOT NULL")
+	case domain.ResourceRetired:
+		q = q.Where("retired_at IS NOT NULL")
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []PoolItemModel
+	if err := q.Order("seq").Offset(f.Offset).Limit(f.Limit).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]domain.PoolResource, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, total, nil
+}
+
+// addResourceSQL inserts a resource, or puts a retired one of the same value back in service (its
+// seq stays, so it is handed out as the oldest it is). A value that is in service conflicts with
+// the unique key and updates nothing: no row comes back.
+const addResourceSQL = `INSERT INTO pool_items (resource_specification_id, value) VALUES (?, ?)
+ON CONFLICT (resource_specification_id, value) DO UPDATE SET retired_at = NULL
+WHERE pool_items.retired_at IS NOT NULL
+RETURNING id, resource_specification_id, value, allocated_item_id, allocated_at, retired_at`
+
+func (r *Repo) AddPoolResource(ctx context.Context, specificationID, value string) (domain.PoolResource, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.PoolResource{}, err
+	}
+	var rows []PoolItemModel
+	if err := tx.Raw(addResourceSQL, specificationID, value).Scan(&rows).Error; err != nil {
+		return domain.PoolResource{}, err
+	}
+	if len(rows) == 0 {
+		return domain.PoolResource{}, fmt.Errorf("%w: %s is in the pool of %s already", domain.ErrConflict, value, specificationID)
+	}
+	return rows[0].toDomain(), nil
+}
+
+// retireSQL stamps the first retirement and keeps the date of an earlier one. The row lock waits
+// for a transaction that holds the resource (an allocation that may roll back): once the update
+// commits, no allocation statement selects the resource any more.
+const retireSQL = `UPDATE pool_items SET retired_at = COALESCE(retired_at, ?)
+WHERE id = ? AND resource_specification_id = ?
+RETURNING id, resource_specification_id, value, allocated_item_id, allocated_at, retired_at`
+
+func (r *Repo) RetirePoolResource(ctx context.Context, specificationID, id string, now time.Time) (domain.PoolResource, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.PoolResource{}, err
+	}
+	var rows []PoolItemModel
+	if err := tx.Raw(retireSQL, now, id, specificationID).Scan(&rows).Error; err != nil {
+		return domain.PoolResource{}, err
+	}
+	if len(rows) == 0 {
+		return domain.PoolResource{}, domain.ErrNotFound
+	}
+	return rows[0].toDomain(), nil
 }

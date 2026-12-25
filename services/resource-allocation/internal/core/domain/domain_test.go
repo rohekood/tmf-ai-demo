@@ -129,3 +129,53 @@ func TestIsCanonicalUUID(t *testing.T) {
 		assert.False(t, domain.IsCanonicalUUID(s), s)
 	}
 }
+
+func TestPool_LowAtTheThreshold(t *testing.T) {
+	assert.Equal(t, 20, domain.LowCapacityPercent)
+	for name, tc := range map[string]struct {
+		p   domain.Pool
+		low bool
+	}{
+		"plenty":               {domain.Pool{Total: 8, Allocated: 3}, false},
+		"just above 20% free":  {domain.Pool{Total: 10, Allocated: 7}, false}, // 3 free = 30%
+		"exactly 20% free":     {domain.Pool{Total: 10, Allocated: 8}, true},
+		"one of eight free":    {domain.Pool{Total: 8, Allocated: 7}, true}, // 12.5%
+		"two of eight free":    {domain.Pool{Total: 8, Allocated: 6}, false},
+		"none free":            {domain.Pool{Total: 8, Allocated: 8}, true},
+		"empty (all retired)":  {domain.Pool{Total: 0, Retired: 8}, true},
+		"retired is not stock": {domain.Pool{Total: 5, Allocated: 4, Retired: 100}, true},
+	} {
+		t.Run(name, func(t *testing.T) { assert.Equal(t, tc.low, tc.p.Low()) })
+	}
+}
+
+func TestPoolResource_Retired(t *testing.T) {
+	assert.False(t, domain.PoolResource{}.Retired())
+	assert.True(t, domain.PoolResource{RetiredAt: &now}.Retired())
+}
+
+func TestValidateResourceValue(t *testing.T) {
+	v, err := domain.ValidateResourceValue("  OLT-02/1/1 ")
+	require.NoError(t, err)
+	assert.Equal(t, "OLT-02/1/1", v, "trimmed")
+	_, err = domain.ValidateResourceValue(strings.Repeat("é", 128))
+	require.NoError(t, err, "128 characters, not bytes")
+
+	for name, in := range map[string]string{
+		"empty": "", "blank": " \t ", "long": strings.Repeat("x", 129), "control": "a\nb",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := domain.ValidateResourceValue(in)
+			assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+		})
+	}
+}
+
+func TestPoolResourceFilter_Validate(t *testing.T) {
+	for _, s := range []string{"", "free", "allocated", "retired"} {
+		assert.NoError(t, domain.PoolResourceFilter{State: s}.Validate(), s)
+	}
+	err := domain.PoolResourceFilter{State: "broken"}.Validate()
+	require.ErrorIs(t, err, domain.ErrInvalidRequest)
+	assert.ErrorContains(t, err, "state must be")
+}
