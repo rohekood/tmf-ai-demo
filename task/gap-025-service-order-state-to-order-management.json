@@ -38,5 +38,11 @@
       "rationale": "The completed event triggers Product Inventory, Agreement, Customer Engagement and the decomposition that creates the service order, so a product order completed that waits for the service order would deadlock the flow. Rejected: (a) inProgress/completed mapping onto the order state (deadlock, changes the completed consumers, completed could fire twice); (b) a second or deferred completed event (same consumers, a failed service order would have no state); (c) new product order states failed/fulfilling/partial (the saga completion and the credit review rules would have to learn them, for a fact about another resource); (d) per-item states (Service Ordering reports none, items repeat the order state); (e) compensating the product order on failure (the customer was charged, undoing it is the fallout process's call); (f) the same queue as the commands (a consumer reads one exchange, and fulfilment progress must not queue behind the checkout commands). Ordering uses the state machine rank, not the event dates: a failed order carries no date of its own so inProgress and failed cannot be told apart by date; the latest event date is stored as the fulfilment date. No owner question: every point had a safe default."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-order-state-to-order-management",
+    "pr_number": 747,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/747",
+    "pushed_at": "2026-12-25T13:24:57Z"
+  }
 }
