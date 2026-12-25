@@ -113,5 +113,11 @@
       "rationale": "Shared areas stay additive so parallel tasks (pricing, account-payment) do not conflict."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-referral-review",
+    "pr_number": 700,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/700",
+    "pushed_at": "2026-12-25T01:46:03Z"
+  }
 }
