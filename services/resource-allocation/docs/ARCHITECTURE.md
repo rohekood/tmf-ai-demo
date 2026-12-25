@@ -11,8 +11,9 @@ One service hosts three ODA components, because they are three views of the same
   exist).
 * **Resource Pool Management**: the stock of each specification and what is left of it.
   `docs/ANALYSIS.md` used to name it TMF691 (corrected); the TM Forum's number for Resource Pool
-  Management is TMF685 (TMF691 is Federated ID), so the API here is a small read-only one under
-  `/resourcePoolManagement/v1/` and does not claim conformance.
+  Management is TMF685 (TMF691 is Federated ID), so the API here is a small one under
+  `/resourcePoolManagement/v1/` (capacity read, plus the administration of section 9: add and
+  retire resources) and does not claim conformance.
 
 This is the **first slice**: allocate a port, a VLAN id or an ONT from a pool for an RFS, release it
 on cancel, with a three-entry catalog. Hexagonal layout like the other Postgres services
@@ -56,8 +57,10 @@ same use cases are reachable over REST (`POST /resourceOrder`) for operators and
 * **Specification** (TMF634 `ResourceSpecification`): seeded `RS_PORT` (OLT access port, type
   `port`), `RS_VLAN` (service VLAN id, `vlan`), `RS_ONT` (optical network terminal, `ont`).
 * **Pool**: the resources of one specification (`pool_items`), each free or held by an order item.
-  Seeded with 8 ports (`OLT-01/1/1`..`8`), 8 VLAN ids (`100`..`107`) and 8 ONTs (`ONT-0001`..`8`).
-  The oldest free resource is handed out first (`seq`), so a released resource is the next out.
+  Seeded with 8 ports (`OLT-01/1/1`..`8`), 8 VLAN ids (`100`..`107`) and 8 ONTs (`ONT-0001`..`8`);
+  the administration (section 9) adds and retires resources. The oldest free resource is handed out
+  first (`seq`), so a released resource is the next out. A **retired** resource (`retired_at`) is
+  out of service and never handed out.
 * **Order** (`resource_orders`) with **items** (`resource_order_items`): states `completed` (every
   item holds a resource), `failed` (a pool had no free resource: the order holds nothing, every
   item is failed, the item that found its pool empty carries the reason) and `cancelled` (a
@@ -75,7 +78,7 @@ allocate one resource per item, record the completed event. The allocation is on
 ```sql
 UPDATE pool_items SET allocated_item_id = @item, allocated_at = @now
 WHERE id = (SELECT id FROM pool_items WHERE resource_specification_id = @spec AND allocated_item_id IS NULL
-            ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED)
+            AND retired_at IS NULL ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED)
 RETURNING id, value
 ```
 
@@ -101,6 +104,12 @@ RETURNING id, value
   would have to guess which failures are false, and a failed order would stay a durable event for a
   request that could have been served) and one blind retry after a sleep (no bound on how long a
   contender lives).
+* **Retired resources and the wait.** `retired_at IS NULL` is part of all three statements (the
+  allocation, the free-looking count and the wait), so a retired resource is never taken and is not
+  waited for. A resource that a transaction holds locked while it retires it (or allocates it) is
+  waited for as any contender; once that transaction commits the retirement the next round finds it
+  retired and the pool exhausted, and if it rolls back the resource is free and is taken. A pool
+  whose only free-looking rows are retired is exhausted at once.
 * **Deadlocks.** Two orders that each hold one of the last resources and wait for the other's
   deadlock; Postgres picks a victim (`40P01`), and a wait over `lock_timeout` is `55P03`. Both become
   `ErrAllocationContended`, which is no verdict on the pool: `CreateOrder` runs the whole allocation
@@ -143,7 +152,7 @@ RETURNING id, value
 * **Duplicates.** `INSERT ... ON CONFLICT DO NOTHING` on `external_id`: a concurrent duplicate waits
   for the first transaction, then finds the stored order and changes nothing (the caller gets it
   back, REST 200). A failed order stays failed for its external id: retry with a new one (an
-  explicit retry is in `gap-025-resource-allocation-followups`); it is only ever stored for a pool
+  explicit retry of the same id was considered and rejected, section 9); it is only ever stored for a pool
   that was empty for good, never because of a contender that rolled back.
 * Tests: `adapter/publisher` holds the last port and VLAN in a multi-item racer that rolls back
   while a second request runs (it ends `completed`, no `failed` event), the racer that commits
@@ -176,6 +185,10 @@ by the broker, as with `evt.appointment.booked`.
 
 ## 6. REST API (`internal/adapter/handler`)
 Unauthenticated until `gap-025-resource-allocation-api-auth`, like the other first-slice services.
+**That includes the pool administration**: anyone who reaches the service can add or retire a
+resource, and retiring is a way to drain a pool. The auth task's description names the allocating
+and cancelling calls and the reads; the administration routes (writes restricted to an operator
+role) belong in it, which this task could not edit (it is another task's file) and reports.
 
 | Method and path | |
 | :--- | :--- |
@@ -183,13 +196,19 @@ Unauthenticated until `gap-025-resource-allocation-api-auth`, like the other fir
 | `GET .../resourceOrder`, `GET .../resourceOrder/{id}` | `?externalId=&state=&offset=&limit=`; `X-Total-Count`; an `{id}` that is not a canonical lower-case UUID is a 404 before any lookup |
 | `POST .../cancelResourceOrder` | release: 201 with the CancelResourceOrder; 404 unknown order, 400 invalid |
 | `GET /tmf-api/resourceCatalogManagement/v4/resourceSpecification[/{id}]` | the catalog |
-| `GET /tmf-api/resourcePoolManagement/v1/pool[/{id}]` | pools with `capacity {total, allocated, available}`; `{id}` is the specification id |
+| `GET /tmf-api/resourcePoolManagement/v1/pool[/{id}]` | pools with `capacity {total, allocated, available, retired, low}`; `{id}` is the specification id |
+| `GET .../pool/{id}/resource` | administration: the pool's resources, retired ones included: `?state=free\|allocated\|retired&offset=&limit=`, `X-Total-Count` |
+| `POST .../pool/{id}/resource` | administration: add `{name}`: 201, 409 already in service, 404 unknown pool, 400 invalid name |
+| `POST .../pool/{id}/resource/{resourceId}/retire` | administration: retire: 200, idempotent, 404 unknown (a `resourceId` that is not a canonical UUID is a 404 before any lookup) |
 
 Probes on the same port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
 consumer). Request bodies are capped at 1 MiB, unknown fields ignored. `X-User-ID` is the acting
 user the audit trigger records (the system user for a command).
 
 ## 7. Persistence and operations
+* Pool administration writes (add, retire) run in the same transaction manager as the orders, so the
+  audit trigger records the acting user (`X-User-ID`) of each retirement in `audit.logged_actions`
+  (`pool_items`, action `U`, `new_data.retired_at`); nothing in the pool is ever deleted.
 * Tables: `resource_specifications`, `pool_items`, `resource_orders`, `resource_order_items`,
   `outbox_events`; the first four have the audit trigger (`audit.logged_actions`, so who allocated
   which resource is recorded), the outbox does not. Migrations are embedded and applied at startup.
@@ -206,6 +225,53 @@ user the audit trigger records (the system user for a command).
   retrying the order"), so it shows as latency, not as a failed order (section 3).
 
 ## 8. Not in this slice
-Pool administration (the pools are seeded), the TMF652 `delete` action and partial cancellation,
-Resource Inventory (TMF639: what is installed and in service), wiring into the saga or the
-decomposition (`gap-025-resource-allocation-saga`), authentication, a chart.
+Resource Inventory (TMF639: what is installed and in service), `gap-025-resource-inventory`; the
+TMF652 `delete` action and partial cancellation, `gap-025-resource-allocation-delete-action`; wiring
+into the saga or the decomposition (`gap-025-resource-allocation-saga`); authentication
+(`gap-025-resource-allocation-api-auth`); a chart (`gap-025-resource-allocation-chart`); the switch of
+the outbox relay copy to `pkg/outbox` (`gap-025-resource-allocation-outbox-relay-switch`, after
+`gap-025-outbox-relay-extraction`, which does not list this service among its eight).
+
+## 9. Pool administration, capacity alert, explicit retry (`gap-025-resource-allocation-followups`)
+Scope decision: of the five open points, the pool administration (1), the capacity alert and the
+decision on the explicit retry (4) are done here; the delete action and partial cancellation (2) and
+the Resource Inventory (5) are large (state machine and event payloads; a new bounded context) and
+are their own tasks; (3) was done in `gap-025-resource-allocation-exhaustion-retry`.
+
+* **Add and retire, never delete.** `POST .../pool/{id}/resource` adds a resource (`{name}`: a port
+  name, VLAN id or ONT serial, 1-128 characters, trimmed, no control characters). `POST
+  .../resource/{resourceId}/retire` sets `retired_at`. The row stays: order items name pool
+  resources as history (foreign key) and the audit trail keeps who changed what. Rejected: `DELETE`
+  (it would have to refuse every resource an order ever held, and loses the history) and a
+  `retired` flag in a separate table (a second place the allocation statement must join).
+* **A retired resource is never handed out**, by the allocation, the free-looking count or the wait
+  for a contender (section 3). Retiring a resource an order holds is allowed (a port fails while in
+  use): the order keeps it until cancelled, after which it stays retired. A held, retired resource
+  is in `retired`, not in `total` or `allocated`, so `available = total - allocated` stays what
+  can still be handed out. Rejected: refusing to retire a held resource (the operator cannot take
+  a failing port out of the stock while the customer is on it) and counting retired ones in total
+  (available would lie).
+* **Adding a retired value puts that resource back in service** (same id, same `seq`) instead of
+  a 409, because `(specification, value)` is unique: a repaired port is the same port. A value in
+  service is a 409.
+* **Capacity alert.** A pool is *low* when its free resources are at most
+  `domain.LowCapacityPercent` (20%) of the resources in service, an empty pool included. It is
+  reported two ways: `capacity.low` in the pool API, and a `resource pool low` warning (fields
+  `specification`, `total`, `allocated`, `available`, `thresholdPercent`) logged after every
+  committed allocation or retirement that leaves a pool low, once per pool per request, so a log
+  alert on that message works until stock is added (the first occurrence is the alert). The check is
+  one pool read after the commit and never fails the request (a pool that cannot be read is logged
+  at debug level). The threshold is a code constant, not an environment setting, for the reason the
+  contention budget is (one more knob nobody tuned). Rejected: a Prometheus metric (no service of
+  the workspace but customer and party management exposes one, and this service has no metrics
+  endpoint; a gauge would be the first, to be added with the chart's monitoring) and an alert event
+  on RabbitMQ (no consumer).
+* **Explicit retry of a failed `externalId`: rejected.** A re-request of a failed external id would
+  have to replace the stored failed order and its already published `evt.resource.order.failed`,
+  so the same id would answer failed and then completed (a consumer that keyed on the first answer
+  is wrong, and the order's own history is rewritten). The requester already has the way to retry:
+  a new `externalId`, as the interface contract says; with stock added (or a retired resource put
+  back) that order is served. Idempotency per `externalId` stays absolute: one id, one order, one
+  event. Rejected variants: a retry only after stock was added (needs a "stock changed since"
+  stamp and still rewrites history), and a `retryOf` link on a new order (the new external id
+  already carries the correlation the requester needs).

@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: pool management, Resource Inventory split and refinements",
   "description": "Open points left by the first slice of services/resource-allocation (see its docs/ARCHITECTURE.md s.7 and s.8): (1) the pools are seeded by migration (8 ports, 8 VLAN ids, 8 ONTs); add pool administration (add and retire pool resources, a retired resource is never handed out, capacity alerting) as the TMF685 write side; (2) the TMF652 delete action (release one item of an order) and the partial cancellation of an order item; (3) the SKIP LOCKED false exhaustion moved to gap-025-resource-allocation-exhaustion-retry; (4) a failed order stays failed for its externalId: decide an explicit retry (a re-request of a failed externalId when the pool has stock again) and record it; (5) the Resource Inventory (TMF639) real service that replaces the capacity query of mock-inventory: allocated resources become inventory resources with a lifecycle (installed, in service).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -10,37 +10,75 @@
   "checklist": [
     {
       "step": "Decide the scope and order of (1)-(5) and record a decision; split what is large into new tasks",
-      "done": false
+      "done": true
     },
     {
-      "step": "Pool administration API with tests (a retired resource is never allocated)",
-      "done": false
+      "step": "Pool administration API with tests (a retired resource is never allocated, also by the contention-wait path; capacity alert as capacity.low and a 'resource pool low' warning at 20% free)",
+      "done": true
     },
     {
-      "step": "Delete action and partial cancellation with tests, or recorded as out of scope",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-resource-allocation-delete-action: the delete action and partial cancellation (large: order state machine and event payloads)",
+      "done": true
     },
     {
-      "step": "Explicit retry of a failed externalId decided and implemented or rejected with rationale",
-      "done": false
+      "step": "Explicit retry of a failed externalId decided: rejected with rationale (docs s.9: it would rewrite a published failed answer; a new externalId retries)",
+      "done": true
     },
     {
-      "step": "Resource Inventory (TMF639) split into its own task or implemented",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-resource-inventory: the Resource Inventory (TMF639) split into its own task",
+      "done": true
     },
     {
       "step": "Service docs and docs/ANALYSIS.md row updated; harness:run-checks and coverage pass",
-      "done": false
+      "done": true
     },
     {
-      "step": "From the review: the outbox relay and pruner in internal/adapter/worker are copied from services/appointment; switch to the shared package when gap-025-outbox-relay-extraction lands and delete the copy",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-resource-allocation-outbox-relay-switch (depends on gap-025-outbox-relay-extraction, whose checklist lists eight other services and does not cover this copy): switch to the shared relay and delete internal/adapter/worker/outbox_worker.go",
+      "done": true
     },
     {
       "step": "From the re-review: re-wrap the docker-compose.yml comment above the resource-allocation service (line 521), which became one very long line after the TMF691 to TMF685 rename",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Scope and order: implement (1) pool administration (add and retire) with the capacity alert and decide (4) the explicit retry (rejected); split (2) delete action and partial cancellation into gap-025-resource-allocation-delete-action, (5) Resource Inventory TMF639 into gap-025-resource-inventory, and the outbox relay copy into gap-025-resource-allocation-outbox-relay-switch (depends on gap-025-outbox-relay-extraction); (3) was already done by gap-025-resource-allocation-exhaustion-retry.",
+      "rationale": "Pool administration, the alert and the retry decision share the pool_items model and the allocation statement, so they are one coherent change. The delete action changes the order state machine, the event payloads and the contract, and the saga task (separate PR) decides which events are consumed, so it waits; TMF639 is a new bounded context. The outbox copy cannot be deleted here: gap-025-outbox-relay-extraction lists eight other services and not resource-allocation, so a follow-up task depending on it was created instead of editing that task's checklist. Rejected: shipping a minimal delete action now (it would fix an event payload the saga has not consumed yet)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Retire is a soft state: pool_items.retired_at (migration 000004); nothing is deleted; retire via POST .../resource/{resourceId}/retire, add via POST .../resource {name}; adding a retired value puts that same resource back in service; retiring a held resource is allowed.",
+      "rationale": "Order items reference pool resources as history and the audit trigger records who retired it, so a row delete is not possible. Retired resources are in neither total nor allocated (only retired), so available = total - allocated is what can still be handed out. A retired value is re-added as the same resource because (specification, value) is unique and a repaired port is the same port. Retiring a held resource is allowed so an operator can pull a failing port while it is in use; it is never handed out again after its order releases it. Rejected: DELETE, refusing to retire a held resource, counting retired in total."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "A retired resource is excluded by retired_at IS NULL in all three allocation statements (allocation, free-looking count, wait), so the contention-wait path never takes or waits for it; tested with a retirement that commits and one that rolls back while a request waits.",
+      "rationale": "The wait path locks the oldest free-looking row; without the filter a request could wait for, then take, a resource whose retirement committed meanwhile. READ COMMITTED re-evaluates the qualification of a row updated by a committed transaction, so the filter also holds under SKIP LOCKED. Rejected: filtering only in the allocation statement (the wait would still block on retired rows and report a false contention)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Capacity alert: capacity.low in the pool API and a 'resource pool low' warning log (specification, total, allocated, available, thresholdPercent) after every committed allocation or retirement that leaves a pool at or below 20% free (domain.LowCapacityPercent, a code constant); no metric.",
+      "rationale": "No workspace service but customer and party management has a metrics endpoint, and resource-allocation has none, so a gauge would be a first with no scrape target; a log line is alertable today and the API field serves polling. The check is one pool read after the commit and never fails a request. Rejected: a Prometheus metric, an alert event on RabbitMQ (no consumer), an environment-configured threshold (one more untuned knob, as with the contention budget), logging only on crossing the threshold (concurrent orders make the crossing unreliable to detect)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Explicit retry of a failed externalId: rejected. A failed order stays failed for its external id; the requester retries with a new externalId.",
+      "rationale": "A retry of the same id would replace a stored failed order whose evt.resource.order.failed is already published, so one id would answer failed and then completed and rewrite history. A new externalId already carries the correlation, and with stock added or a retired resource restored it is served. Rejected: retry only after stock changed (needs a stock-changed stamp and still rewrites history), a retryOf link on a new order (no gain over a new id)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "The pool administration endpoints are unauthenticated, like the rest of the API; gap-025-resource-allocation-api-auth's description names only allocating, cancelling and reads, so its checklist does not mention the admin routes. Reported, not edited.",
+      "rationale": "Another task's checklist is not this task's to edit. The service docs (s.6) record the gap and that the admin writes belong in the auth task, restricted to an operator role."
+    }
+  ],
+  "stage": "implementing"
 }

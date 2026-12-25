@@ -1,0 +1,22 @@
+{
+  "title": "Resource Allocation: switch to the shared outbox relay and delete the copy",
+  "description": "Split from gap-025-resource-allocation-followups (review item). services/resource-allocation/internal/adapter/worker/outbox_worker.go is a copy of the outbox relay of services/appointment. gap-025-outbox-relay-extraction extracts the relay into pkg/outbox but lists only eight other services (order-management, order-decomposition, pocv, pricing, product-catalog-management, quote, service-catalog, shopping-cart): resource-allocation is not among them, so this copy is not deleted by that task. Once pkg/outbox has the shared relay, switch resource-allocation to it, delete the worker copy (keep the pruner wiring and RESOURCE_ALLOCATION_OUTBOX_RETENTION) and keep its behaviour tests green.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-outbox-relay-extraction"
+  ],
+  "checklist": [
+    {
+      "step": "Switch services/resource-allocation to the shared relay in pkg/outbox and delete internal/adapter/worker/outbox_worker.go; the per-service behaviour tests still pass",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; check-modules-standalone passes; services/resource-allocation at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

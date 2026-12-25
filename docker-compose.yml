@@ -518,14 +518,17 @@ services:
         condition: service_healthy
 
   resource-allocation:
-    # TMF652 Resource Ordering, TMF634 Resource Catalog and the pools of TMF685 (Resource Pool Management), first slice: a resource order allocates a port, a VLAN id or an ONT from a
-    # seeded pool (8 of each) for an RFS, once per externalId and all or nothing, and cancelling it
-    # releases them. Commands: cmd.resource.order.create and cmd.resource.order.cancel
-    # (ex.domain.resource -> q.resource.allocation); the answers evt.resource.order.completed,
-    # .failed and .cancelled go out through the transactional outbox to ex.domain.resource.
+    # TMF652 Resource Ordering, TMF634 Resource Catalog and the pools of TMF685 (Resource Pool
+    # Management), first slice: a resource order allocates a port, a VLAN id or an ONT from a
+    # seeded pool (8 of each, resources can be added and retired) for an RFS, once per externalId
+    # and all or nothing, and cancelling it releases them. Commands: cmd.resource.order.create
+    # and cmd.resource.order.cancel (ex.domain.resource -> q.resource.allocation); the answers
+    # evt.resource.order.completed, .failed and .cancelled go out through the transactional outbox
+    # to ex.domain.resource.
     #   POST http://localhost:${RESOURCE_ALLOCATION_PORT:-8095}/tmf-api/resourceOrderingManagement/v4/resourceOrder
     #   POST http://localhost:${RESOURCE_ALLOCATION_PORT:-8095}/tmf-api/resourceOrderingManagement/v4/cancelResourceOrder
     #   GET  http://localhost:${RESOURCE_ALLOCATION_PORT:-8095}/tmf-api/resourcePoolManagement/v1/pool
+    #   POST http://localhost:${RESOURCE_ALLOCATION_PORT:-8095}/tmf-api/resourcePoolManagement/v1/pool/RS_PORT/resource
     #   GET  http://localhost:${RESOURCE_ALLOCATION_PORT:-8095}/tmf-api/resourceCatalogManagement/v4/resourceSpecification
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_resource_allocation_db by hand on an existing
