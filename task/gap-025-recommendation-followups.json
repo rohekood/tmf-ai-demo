@@ -8,7 +8,7 @@
   ],
   "checklist": [
     {
-      "step": "Moved, not implemented here — gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
+      "step": "Moved, not implemented here \u2014 gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
       "done": true
     },
     {
@@ -16,11 +16,11 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
+      "step": "Moved, not implemented here \u2014 gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
+      "step": "Moved, not implemented here \u2014 gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
       "done": true
     },
     {
@@ -40,7 +40,7 @@
       "done": true
     }
   ],
-  "status": "closed",
+  "status": "inprogress",
   "questions": [],
   "decisions": [
     {
@@ -89,8 +89,15 @@
   "review": {
     "reviewed_at": "2026-12-25T13:57:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/749",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Re-review after rework round 1. Both pr-decision findings resolved: cache.go is now a ctx-aware single flight (lock-free followers, shared leader result incl. error, own-ctx honoured, cancelled leader abandons flight and live followers re-lead, Invalidate bumps a generation so a stale in-flight read is not stored) and Categories are deep-copied on store and every return. Verified: recommendation go test -race 100% on every package; cache -race -count=20 pass; gofmt, go vet, golangci-lint clean; check-modules-standalone pass; merge-tree vs origin/main clean. Mutations (reverted, tree clean): sharing a cancelled leader's error fails TestCancelledLeaderDoesNotPoisonLiveFollowers at its 3s bound; holding the lock across the RPC fails the flight tests at the 3s bound (bounded failure, acceptable). Concurrency review: only one flight at a time (c.flight cleared only after the RPC returns) so no two leaders; a leader whose ctx is cancelled after a successful RPC stores and shares the good result (correct); the waiting test hook is a no-op func in production. Two non-blocking findings tracked in gap-025-recommendation-followups-followups: a panicking leader wedges the cache (flight never cleared, every later caller waits until its own ctx ends), and callers arriving after Invalidate join an older in-flight read."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/recommendation/internal/adapter/cache/cache.go",
+        "line": 100,
+        "summary": "PR decision (round 2): cache.go:100-117 lead() has no defer. If c.next.Offerings panics, c.flight is never cleared and f.done is never closed, so the cache is wedged for the life of the process: every later caller becomes a follower and waits until its own ctx ends. The pre-PR code held the mutex with 'defer c.mu.Unlock()', so a panic did not wedge it: this is a regression introduced by this PR. Required: make lead clear c.flight and close f.done in a defer (treat a panic as an abandoned flight: set f.abandoned so live followers re-lead; do not store; let the panic continue to propagate), and add a test in cache_flight_test.go that a panicking catalog (recovered by the test caller) does not wedge a later caller or a waiting follower, keeping coverage at 100% and -race -count=10 green."
+      }
+    ],
+    "notes": "Re-review after rework round 1. Both pr-decision findings resolved: cache.go is now a ctx-aware single flight (lock-free followers, shared leader result incl. error, own-ctx honoured, cancelled leader abandons flight and live followers re-lead, Invalidate bumps a generation so a stale in-flight read is not stored) and Categories are deep-copied on store and every return. Verified: recommendation go test -race 100% on every package; cache -race -count=20 pass; gofmt, go vet, golangci-lint clean; check-modules-standalone pass; merge-tree vs origin/main clean. Mutations (reverted, tree clean): sharing a cancelled leader's error fails TestCancelledLeaderDoesNotPoisonLiveFollowers at its 3s bound; holding the lock across the RPC fails the flight tests at the 3s bound (bounded failure, acceptable). Concurrency review: only one flight at a time (c.flight cleared only after the RPC returns) so no two leaders; a leader whose ctx is cancelled after a successful RPC stores and shares the good result (correct); the waiting test hook is a no-op func in production. Two non-blocking findings tracked in gap-025-recommendation-followups-followups: a panicking leader wedges the cache (flight never cleared, every later caller waits until its own ctx ends), and callers arriving after Invalidate join an older in-flight read. || PR decision override: accepted verdict does not hold. The panic-wedge finding (non-blocking in the review) is a regression this PR introduces (previous code used defer Unlock) with a tiny fix, so it is folded into this PR rather than a follow-up. The Invalidate-joins-older-flight finding is a design choice and stays a follow-up. Re-ran: recommendation go test -race -cover 100% all packages, cache -race -count=10 pass, merge-tree clean."
+  },
+  "stage": "needs_work"
 }
