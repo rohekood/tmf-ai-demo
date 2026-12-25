@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-configurator-and-policy review",
+  "description": "Non-blocking findings from the review of gap-025-configurator-and-policy (PR https://github.com/rohekood/tmf-ai-demo/pull/766).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/product-configurator",
+  "depends_on": [
+    "gap-025-configurator-and-policy"
+  ],
+  "checklist": [
+    {
+      "step": "Rule validation accepts a self-excluding rule (excludes with the same offering as subject and target): it can never fire because a line is never compared with itself. Decide whether Rule.validate should reject subject == target for excludes/requires on the same offering selector, and record the decision",
+      "done": false
+    },
+    {
+      "step": "Policy create/patch accepts rules naming offerings or categories the catalog does not have (by design: validation is pure). A typo in the target of a requires rule makes its subject permanently invalid, silently. Decide whether the policy API should return a warning (or a dry-run check against the catalog) and record it",
+      "done": false
+    }
+  ]
+}

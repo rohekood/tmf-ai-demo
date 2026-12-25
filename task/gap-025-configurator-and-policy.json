@@ -84,11 +84,24 @@
       "rationale": "Nothing consumes an event and a rule replica in the cart is the follow-up's concern; names are labels, ids identify. Rejected: outbox now (dead code and a relay worker for no consumer), If-Match versioning (the version is returned and bumped, optimistic locking can come with the first concurrent editor)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-configurator-and-policy",
     "pr_number": 766,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/766",
     "pushed_at": "2026-12-25T16:46:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T16:52:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/766",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "PR is CONFLICTING/DIRTY against origin/main (#764 landed): docs/ANALYSIS.md conflicts. Both sides edit adjacent rows of the component table (main rewrote the Resource Inventory and Resource Allocation rows; this PR rewrites the Product Configurator row, now 'New: gap-025-configurator-and-policy' on main). Merge origin/main, resolve keeping main's two rows and this PR's Configurator row, re-run the board validator, push. docker-compose.yml auto-merges. Nothing else is blocking.",
+        "file": "docs/ANALYSIS.md",
+        "line": 77
+      }
+    ],
+    "notes": "Everything else verified. (a) Port 8099 and tmf_configurator_db collide with nothing on origin/main, #765 (assurance: 8097) or any pushed gap-025 branch (no rating branch pushed). (b) Policy CRUD is unauthenticated but not referenced by the BFF, tmf-platform chart or any gateway route; compose binds 127.0.0.1 (precedent); API auth is tracked in gap-025-configurator-api-auth. (c) Demo rules match the real seed (Wifi 6 Router in Devices, Fiber Internet 1000, Fiber Internet 500 Installed in Internet): smoke on the seeded catalog confirmed all three. (d) Validation: unknown ruleType, max<=0 and bad patch rejected 400; self-excluding rule and rules naming unknown offerings are accepted but harmless (tracked as follow-ups). (e) Naming honest ('TMF644-style subset', 'shaped like TMF760'). (f) Template conformance ok: health/readyz, Dockerfile Go 1.26.7 check, go.work, check-modules-standalone, audit trigger migration, clean SIGTERM exit 0. (g) Module tests -race 100.0% in every package; repo-wide gofmt, vet, build, golangci-lint (25 modules), shellcheck, helm lint, check-modules-standalone, check-dockerfile-go-version all pass; ui-lint/ui-build not run (no UI change). Mutation (maxQuantity guard total<=Max+1) failed TestCheck_OnlyActivePoliciesAreEvaluatedAndOrderIsPreserved; reverted. Smoke in isolated project rev766smoke: valid bundle 200 valid, Fiber1000+Fiber500 refused with INCOMPATIBLE_OFFERINGS, router alone DEPENDENCY_MISSING, 2 routers QUANTITY_LIMIT_EXCEEDED, unknown offering reported, PATCH Inactive makes the excluded pair valid and re-Active refuses again, catalog stopped gives 502 fail closed, no panics, project torn down. After the merge conflict is resolved this should be accepted."
   }
 }
