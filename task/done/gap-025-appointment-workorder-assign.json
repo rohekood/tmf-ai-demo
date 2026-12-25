@@ -1,7 +1,7 @@
 {
   "title": "Appointment work order assign and reassign a technician",
   "description": "Split from gap-025-appointment-technician-availability, which delivered per-technician shifts, coverage areas, the technician admin API and availability-aware search, book and reschedule. Add the flow that assigns or reassigns the technician of a live work order (and its appointment) without breaking the no-double-booking guarantee. Build on Technician.CanTake and the candidates helper of services/appointment/internal/usecase. See services/appointment/docs/ARCHITECTURE.md s.6 (cancel model, lock order, technician availability).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -81,22 +81,10 @@
     "pushed_at": "2026-12-25T13:05:13Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T13:22:07Z",
+    "reviewed_at": "2026-12-25T13:27:31Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/746",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Non-blocking: patchWorkOrder tracks the technician with technician==\"\" as the \"seen one\" test, so relatedParty [{role:technician,no id},{id:TECH-002,role:technician}] passes the more-than-one check and reassigns to TECH-002 (200). Count entries instead of testing the id; add a handler test. Tracked in gap-025-appointment-workorder-assign-followups.",
-        "file": "services/appointment/internal/adapter/handler/handler.go",
-        "line": 262
-      },
-      {
-        "summary": "Blocking (pr-decision, verified by a temporary handler test): PATCH workOrder with relatedParty [{role:technician} without id, {id:TECH-002,role:technician}] returns 200 and calls AssignTechnician(TECH-002), because the 'more than one technician' check is technician != \"\". This is the round-1 requirement '400 for more than one technician entry', not met. Required: count technician entries (second technician-role entry, or len(relatedParty) > 1, is 400 regardless of ids); add a handler test with exactly {\"relatedParty\":[{\"role\":\"technician\"},{\"id\":\"TECH-002\",\"role\":\"technician\"}]} (and the reverse order) asserting 400 invalidBody and the service not called; keep the other cases (customer entries 400, one id-less entry 400, one valid entry 200); coverage stays 100%.",
-        "file": "services/appointment/internal/adapter/handler/handler.go",
-        "line": 262
-      }
-    ],
-    "notes": "Round 1 re-review: diff since the first verdict is only the four folded items plus the main merge. Verified: 400 for more than one technician entry or any non-technician role (customer before or after a valid tech), one tech 200, tech without id 400, service never called (handler tests); no other callers of PATCH workOrder relatedParty (demo-ui, scripts, e2e grepped). Repeat of the current technician is checked inside AssignTechnician before the state rule and the handler has no state pre-check, so the use case test (cancelled and completed: 200, no events, locks or moves; different tech 409) pins it at the right level. cmd/server main_test asserts evt.workorder.assigned and evt.appointment.reassigned end to end. 100% coverage with -race on all packages, assign/race tests -race -count=10, gofmt/vet/golangci-lint clean, check-modules-standalone ok, board validator clean, merge-tree with origin/main clean (main is one unrelated pocv commit ahead). | pr-decision override: the reviewer's own non-blocking follow-up contradicts a round-1 requirement, so it is blocking and folded into this task (follow-up task deleted); verdict set to needs_work."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review. (a) handler tests assert 400 invalidBody with the service not called for [{role:technician},{id:TECH-002,role:technician}] and the reverse, plus null entries, [null], Technician/' technician' roles, id-only entry, [] and null relatedParty. (b) Before: an empty patch reached ChangeWorkOrderState, Transition rejected state '' (domain.Invalid, 400), after the row lock (unknown id gave 404). Now the handler gives 400 invalidBody first, so only an unknown id with an empty patch changes (404 to 400). No caller sends a state-less PATCH: cmd/server main_test, handler tests, docker-compose comments, scripts, e2e and demo-ui grepped; {state:inProgress|completed} paths unchanged and tested. (c) Exact-role matching matches the service: Transition and the appointment PATCH compare enum-like fields exactly with no normalisation. (d) Diff since the last verdict is only d0f8115c (handler.go, handler_test.go, ARCHITECTURE.md, task JSON) plus the main merge. 100% coverage with -race on all appointment packages, assign/race/workorder tests -race -count=5 pass, gofmt/vet/golangci-lint clean, check-modules-standalone ok, branch is 0 behind origin/main and merges cleanly. No smoke run: no demo-ui or compose-visible surface; the PATCH is covered by the cmd/server end-to-end test."
+  }
 }
