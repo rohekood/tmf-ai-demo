@@ -181,7 +181,7 @@ describe('OrderStatusPage', () => {
 
     it('says the order was not approved when the operator rejected the held order', () => {
         renderPage({
-            data: { status: 'FAILED', currentStep: 'ORDER_HOLD', orderId: 'order-held-1', history: [{ event: 'credit-review-held' }, { event: 'credit-review-rejected', reason: 'CREDIT_REVIEW_REJECTED' }] },
+            data: { status: 'FAILED', currentStep: 'ORDER_HOLD', orderId: 'order-held-1', failureReason: 'CREDIT_REVIEW_REJECTED' },
             isLoading: false, error: null,
         });
         const alert = screen.getByRole('alert');
@@ -191,9 +191,32 @@ describe('OrderStatusPage', () => {
         expect(within(alert).getByRole('link', { name: 'Modify Cart' })).toHaveAttribute('href', '/order/cart');
     });
 
-    it('keeps the generic failure for a saga that failed without a review rejection', () => {
-        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', history: [{ event: 'credit-review-approved' }] }, isLoading: false, error: null });
+    it('says the order is no longer under review when the review ended in a conflict', () => {
+        renderPage({
+            data: { status: 'FAILED', currentStep: 'ORDER_HOLD', orderId: 'order-held-1', failureReason: 'CREDIT_REVIEW_CONFLICT' },
+            isLoading: false, error: null,
+        });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Your order is no longer under review');
+        expect(alert).toHaveTextContent(/cancelled or already decided/);
+        expect(alert).toHaveTextContent(/Check your orders/);
+        expect(alert).not.toHaveTextContent('Order processing failed');
+        expect(alert).not.toHaveTextContent('not approved');
+    });
+
+    it('keeps the generic failure for a saga that failed without a review reason', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(screen.getByRole('alert')).toHaveTextContent('Order processing failed');
+    });
+
+    it('keeps the generic failure for another failure reason', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'INIT', failureReason: 'CREDIT_DECLINED' }, isLoading: false, error: null });
+        expect(screen.getByRole('alert')).toHaveTextContent('Order processing failed');
+    });
+
+    it('does not use the review reasons for a saga that is not failed', () => {
+        renderPage({ data: { status: 'HELD', currentStep: 'ORDER_HOLD', failureReason: 'CREDIT_REVIEW_REJECTED' }, isLoading: false, error: null });
+        expect(screen.queryByText('Your order was not approved')).not.toBeInTheDocument();
     });
 
     it('refetches the saga status when a live event arrives, and not before', () => {

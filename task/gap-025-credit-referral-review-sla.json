@@ -1,0 +1,32 @@
+{
+  "title": "Credit referral review SLA: reminder and what happens when a held order is not reviewed in time",
+  "description": "Split out of gap-025-credit-referral-review-followups (PR for its other items). A HELD saga waits for a person indefinitely: the saga monitor never touches it (docs/design/04_order_capture_saga.md s.7), so it holds the cart's single active slot and the customer's order forever if nobody reviews. The review SLA and the outcome when it passes are a business-policy choice the owner has to make (see the blocking question). Operator notification (WARN log 'Credit referral: order held, operator review needed') and the saga failureReason already exist and are what a reminder or an expiry would build on.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, services/order-management",
+  "depends_on": [
+    "gap-025-credit-referral-review-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the review SLA and what happens when it passes (a reminder event or log for the operator, or an automatic reject/cancel of the held order and a FAILED saga with a reason) and record it in decisions; implement it in the saga monitor with failing tests first, 100% coverage of touched files, docs (docs/design/04_order_capture_saga.md s.7, services/pocv/docs/ARCHITECTURE.md), and a compose smoke",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T06:34:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a split of gap-025-credit-referral-review-followups; the blocking question was moved here unanswered.",
+      "rationale": "The SLA needs the owner's policy; splitting lets the other follow-up items be reviewed and merged."
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-25T06:26:13Z",
+      "raised_by": "task-worker",
+      "question": "What is the review SLA for a held credit-referral order, and what happens when it passes?",
+      "context": "A HELD saga waits for a person indefinitely: the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews. Options: (A) reminder only: after N hours with no decision, log a WARN (and later publish an event) for the operator, the order stays held; (B) auto-reject after M days: reject the held order (held -> rejected, saga FAILED with CREDIT_REVIEW_REJECTED or a new reason CREDIT_REVIEW_EXPIRED) so the cart is freed and the customer told; (C) auto-cancel. Recommendation: (A)+(B): a reminder after 4 working hours and an automatic reject with a distinct reason CREDIT_REVIEW_EXPIRED after 3 days, because a customer cannot wait indefinitely but a person should get the first chance. Needs from the owner: N and M, and whether expiry may reject without a person. Not implemented; the other checklist items are done."
+    }
+  ]
+}

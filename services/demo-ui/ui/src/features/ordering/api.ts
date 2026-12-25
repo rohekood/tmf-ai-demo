@@ -212,8 +212,13 @@ export const SAGA_POLL_INTERVAL_MS = 3000;
 
 const DEFAULT_RETRIES = 3;
 
+const errorStatus = (error: unknown): number | undefined =>
+    (error as { response?: { status?: number } } | null | undefined)?.response?.status;
+
 export const shouldRetrySagaStatus = (failureCount: number, error: unknown): boolean => {
-    const status = (error as { response?: { status?: number } }).response?.status;
+    const status = errorStatus(error);
+    // A 400 means the BFF refused the saga id itself (not a uuid); it never becomes valid.
+    if (status === 400) return false;
     return failureCount < (status === 404 ? SAGA_NOT_FOUND_RETRIES : DEFAULT_RETRIES);
 };
 
@@ -225,6 +230,7 @@ export const useSagaStatus = (sagaId?: string) => {
         retry: shouldRetrySagaStatus,
         retryDelay: 1000,
         refetchInterval: (query) => {
+            if (errorStatus(query.state.error) === 400) return false;
             const status = query.state.data?.status;
             return status === 'COMPLETED' || status === 'FAILED' || status === 'TIMED_OUT' ? false : SAGA_POLL_INTERVAL_MS;
         },

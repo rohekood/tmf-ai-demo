@@ -63,4 +63,23 @@ describe('order status polling with the real useSagaStatus', () => {
         await advancePolling(3 * SAGA_POLL_INTERVAL_MS);
         expect(polls()).toBe(before);
     });
+
+    it('shows the error and neither retries nor polls when the BFF refuses the saga id with 400', async () => {
+        getMock.mockImplementation(async () => {
+            throw { response: { status: 400 }, message: 'Request failed with status code 400' };
+        });
+        render(
+            <MemoryRouter initialEntries={['/order/status/null']}>
+                <Routes>
+                    <Route path="/order/status/:sagaId" element={<OrderStatusPage />} />
+                </Routes>
+            </MemoryRouter>,
+            { wrapper: createQueryWrapper().wrapper },
+        );
+        await advancePolling(0);
+        expect(screen.getByRole('link', { name: /back to cart/i })).toBeInTheDocument();
+        await advancePolling(3 * SAGA_POLL_INTERVAL_MS);
+        const polls = () => getMock.mock.calls.filter(([url]) => url === '/api/orders/saga/null').length;
+        expect(polls()).toBe(1);
+    });
 });

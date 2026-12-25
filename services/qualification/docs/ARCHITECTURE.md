@@ -25,6 +25,7 @@ To maintain consistency with the wider system, strict adherence to these princip
 - **Partial Failures**: The service must decide whether to fail the whole request or return "Unknown" if a non-critical backend fails (Configurable).
 - **Broker connection loss**: The command (`q.qual.command`) and RPC (`q.qual.rpc`) consumers run under `rabbitmq.Supervise` on one named connection (`tmf-qualification`): when the broker drops it they are rebuilt on a fresh connection with exponential backoff, so the process never stays up without consumers. The publisher (`tmf-qualification-publisher`) and the RPC clients redial on their own. `TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss` proves it against a broker that is told to `close_all_connections`.
 - **Mocks** (`mock-gis`, `mock-inventory`): they keep one connection and do not rebuild their topology; when the broker drops it they exit non-zero and the container's `restart: unless-stopped` policy starts a fresh process that declares everything again.
+- **GIS provider**: qualification sends `query.gis.geography.check` and does not care who answers. `services/geo-address` answers it by default (compose); `mock-gis` answers the same query and runs under `--profile mock-gis` (stop `geo-address` first, never run both). See `services/geo-address/docs/ARCHITECTURE.md` s.3.
 
 ### 1.4 Logging
 - Use structured logging (`log/slog`) with relevant attributes (`qualificationId`, `correlationId`).

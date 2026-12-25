@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups from gap-025-account-payment-customer-created-consumer-followups review",
+  "description": "Non-blocking findings from the review of PR #695 (task gap-025-account-payment-customer-created-consumer-followups).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/account-payment",
+  "depends_on": [
+    "gap-025-account-payment-customer-created-consumer-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Backfill heuristic in migration 000003 (name LIKE 'Billing account of %' => name_derived) can misclassify a client-chosen name with that prefix, which a later customer rename would then overwrite. Accepted for the demo as the reviewer's call; revisit only if real data exists: document the limit in ARCHITECTURE.md (or tighten to the exact 'Billing account of customer <customer_id>' shape plus names equal to the customer's name)",
+      "done": false
+    },
+    {
+      "step": "evt.customer.stateChange is bound and consumed but Customer Management publishes no such event; add a test or contract note that fails or reminds when it starts publishing (or drop the binding if the owner prefers)",
+      "done": false
+    },
+    {
+      "step": "For task raise-gitops-account-payment-deployment-items: its first item says the service 'needs no RabbitMQ topology and no RABBITMQ_URL', which is now false. The tmf-gitops task must add RABBITMQ_URL to tmf-secrets (the key env.rabbitmq.secretKey of the chart reads), allow broker egress on 5672/5671 when networkPolicy is enabled, and the topology mirroring scripts/rabbitmq/definitions.json: queue q.account.payment (durable, x-dead-letter-exchange q.account.payment.dlx), durable fanout exchange q.account.payment.dlx, durable queue q.account.payment.dlq bound to it, and a binding of exchange customer.events (topic, durable; customer-management's outbox publishes evt.customer.created there, not on tmf.events) to q.account.payment with routing key evt.customer.created; run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift; the chart is deployed with RABBITMQ_PASSIVE_DECLARE=true under env.extra when gitops owns the topology. Apply it when that task is worked (and correct its 'needs no RabbitMQ' wording then) (OPEN, waits for gitops to resume: tmf-gitops is on hold per the owner, 2026-12-24. When that task is worked it must also mirror the three new bindings of customer.events to q.account.payment, routing keys evt.customer.updated, evt.customer.stateChange and evt.customer.deleted, added by this task in scripts/rabbitmq/definitions.json)",
+      "done": false
+    },
+    {
+      "step": "For task gap-025-account-payment-saga-payment-step: accounts created from the customer event carry no currency (a payment carries its own unit), so the saga's payment step must pass the currency on each payment and must not read one from the account; check this when that task is worked (OPEN POINTER ONLY: this task does not edit gap-025-account-payment-saga-payment-step; the check happens when that task is worked)",
+      "done": false
+    },
+    {
+      "step": "CapturePayment now holds the account row FOR SHARE across the gateway call (the gateway is called inside the lock transaction), so the customer consumer's state UPDATE waits for the gateway's duration. Harmless with the in-process mock, but a real gateway adapter must carry its own short timeout (the HTTP client and ctx have none today): the consumer's message timeout is 30s (cmd/server/main.go), after which a still-blocked UPDATE fails transiently, is retried 3 times with backoff and then dead-lettered. Add a gateway timeout well under 30s (or a lock_timeout on the UPDATE) when a real gateway adapter is written; note it in the gateway section of services/account-payment/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "services/account-payment/docs/ARCHITECTURE.md does not describe LockAccount (FOR SHARE on the account row inside the payment lock transaction) or the lock order advisory lock -> account row (state changes take only the row); add it next to the idempotency-lock paragraph so a later writer taking the row lock before the advisory lock sees the deadlock hazard",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

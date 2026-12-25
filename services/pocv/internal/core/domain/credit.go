@@ -52,6 +52,12 @@ const CreditReviewRejected = "CREDIT_REVIEW_REJECTED"
 // so no review can ever resume the saga.
 const CreditReviewConflict = "CREDIT_REVIEW_CONFLICT"
 
+// OperatorReviewLogMessage is the message of the WARN log record POCV writes when an order is held
+// for the operator's credit review (attributes sagaId, orderId, customerId, reasons). It is the
+// operator notification: an alert or a log search matches this exact message
+// (docs/design/04_order_capture_saga.md s.7).
+const OperatorReviewLogMessage = "Credit referral: order held, operator review needed"
+
 // Outcomes of a quote handover (see QuoteHandover).
 const (
 	QuoteHandoverStarted   = "started"         // a new saga was started for the quote

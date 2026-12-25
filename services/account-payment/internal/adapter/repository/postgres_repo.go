@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"tmf/pkg/audituser"
 	"tmf/services/account-payment/internal/core/domain"
@@ -25,14 +26,14 @@ func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} 
 func accountRow(a domain.Account) AccountTable {
 	return AccountTable{
 		ID: a.ID, CustomerID: a.CustomerID, Name: a.Name, Description: a.Description, State: a.State,
-		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+		NameDerived: a.NameDerived, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 	}
 }
 
 func (row AccountTable) domain() domain.Account {
 	return domain.Account{
 		ID: row.ID, CustomerID: row.CustomerID, Name: row.Name, Description: row.Description, State: row.State,
-		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+		NameDerived: row.NameDerived, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 	}
 }
 
@@ -95,6 +96,39 @@ func (r *postgresRepo) CreateAccount(ctx context.Context, a domain.Account) erro
 	return nil
 }
 
+// RenameDerivedAccount is one conditional UPDATE, so it never overwrites a name a client chose
+// and never undoes a concurrent state change (it writes only the name and updated_at).
+func (r *postgresRepo) RenameDerivedAccount(ctx context.Context, customerID, name string, now time.Time) (bool, error) {
+	return r.updateAccount(ctx, "rename account", "customer_id = ? AND name_derived AND name <> ?",
+		[]any{customerID, name}, map[string]any{"name": name, "updated_at": now.UTC()})
+}
+
+func (r *postgresRepo) SetAccountState(ctx context.Context, customerID, state string, now time.Time) (bool, error) {
+	// Closed is terminal: a late or redelivered updated event (Active, Suspended) must not reopen
+	// an account the customer's deletion or closure closed; only closing itself is unconditional.
+	where := "customer_id = ? AND state <> ?"
+	if state != domain.AccountClosed {
+		where += " AND state <> 'closed'"
+	}
+	return r.updateAccount(ctx, "set account state", where,
+		[]any{customerID, state}, map[string]any{"state": state, "updated_at": now.UTC()})
+}
+
+// updateAccount applies set to the accounts matching where (in the audited transaction) and
+// reports whether a row changed.
+func (r *postgresRepo) updateAccount(ctx context.Context, what, where string, args []any, set map[string]any) (bool, error) {
+	var changed bool
+	err := r.withAuditUser(ctx, func(tx *gorm.DB) error {
+		res := tx.Model(&AccountTable{}).Where(where, args...).Updates(set)
+		changed = res.RowsAffected > 0
+		return res.Error
+	})
+	if err != nil {
+		return false, fmt.Errorf("db %s failed: %w", what, err)
+	}
+	return changed, nil
+}
+
 func (r *postgresRepo) GetAccount(ctx context.Context, id string) (domain.Account, error) {
 	var row AccountTable
 	err := r.conn(ctx).First(&row, "id = ?", id).Error
@@ -103,6 +137,22 @@ func (r *postgresRepo) GetAccount(ctx context.Context, id string) (domain.Accoun
 	}
 	if err != nil {
 		return domain.Account{}, fmt.Errorf("db get account failed: %w", err)
+	}
+	return row.domain(), nil
+}
+
+// LockAccount reads the account with a shared row lock held to the end of the lock transaction, so
+// a concurrent SetAccountState UPDATE of the row waits for the capture (and a capture that starts
+// after the update commits reads the new state). Lock order is advisory lock, then row; the
+// consumer's UPDATE takes only the row, so there is no cycle.
+func (r *postgresRepo) LockAccount(ctx context.Context, id string) (domain.Account, error) {
+	var row AccountTable
+	err := r.conn(ctx).Clauses(clause.Locking{Strength: "SHARE"}).First(&row, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("db lock account failed: %w", err)
 	}
 	return row.domain(), nil
 }

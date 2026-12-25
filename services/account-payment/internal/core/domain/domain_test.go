@@ -22,11 +22,29 @@ func TestNewAccount(t *testing.T) {
 	assert.NotEmpty(t, a.ID)
 	assert.Equal(t, now.Truncate(time.Microsecond), a.CreatedAt, "timestamps are kept at the database's microsecond precision")
 	assert.Equal(t, a.CreatedAt, a.UpdatedAt)
+	assert.True(t, a.NameDerived, "a defaulted name is derived")
 
 	named, err := NewAccount("cust-1", "Main", "the one", now)
 	require.NoError(t, err)
 	assert.Equal(t, "Main", named.Name)
 	assert.Equal(t, "the one", named.Description)
+	assert.False(t, named.NameDerived, "a name a client chose is not derived")
+}
+
+func TestAccountStateFor(t *testing.T) {
+	for in, want := range map[string]string{
+		"Active": AccountActive, "active": AccountActive, " ACTIVE ": AccountActive,
+		"Suspended": AccountInactive, "Closed": AccountClosed,
+	} {
+		got, err := AccountStateFor(in)
+		require.NoError(t, err, in)
+		assert.Equal(t, want, got, in)
+	}
+	for _, in := range []string{"", "Pending", "deleted"} {
+		_, err := AccountStateFor(in)
+		require.Error(t, err, in)
+		assert.True(t, errors.Is(err, ErrInvalid), in)
+	}
 }
 
 func TestNewAccountRejects(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,10 @@ func (u *useCase) CreateAccount(ctx context.Context, customerID, name, descripti
 	if err != nil {
 		return domain.Account{}, err
 	}
+	return u.store(ctx, a)
+}
+
+func (u *useCase) store(ctx context.Context, a domain.Account) (domain.Account, error) {
 	if err := u.repo.CreateAccount(ctx, a); err != nil {
 		return domain.Account{}, err
 	}
@@ -40,11 +45,57 @@ func (u *useCase) CreateAccount(ctx context.Context, customerID, name, descripti
 // loser of a race, a redelivered event and an event after a POST all see domain.ErrAccountExists,
 // which here is the goal reached, not a failure.
 func (u *useCase) EnsureAccount(ctx context.Context, customerID, customerName string) (bool, error) {
-	_, err := u.CreateAccount(ctx, customerID, domain.BillingAccountNameFor(customerName), "")
+	a, err := domain.NewAccount(customerID, domain.BillingAccountNameFor(customerName), "", u.now())
+	if err != nil {
+		return false, err
+	}
+	// Whatever name the event gave, the account's name is the service's: it follows the customer.
+	a.NameDerived = true
+	_, err = u.store(ctx, a)
 	if errors.Is(err, domain.ErrAccountExists) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// SyncCustomer renames (only a derived name) and then sets the state, each as one conditional
+// UPDATE in the repository, so a redelivery, two replicas and a rename racing a state change write
+// only their own column and never undo each other.
+func (u *useCase) SyncCustomer(ctx context.Context, customerID, customerName, customerStatus string) (bool, error) {
+	customerID, err := domain.CleanCustomerID(customerID)
+	if err != nil {
+		return false, err
+	}
+	state := ""
+	if strings.TrimSpace(customerStatus) != "" {
+		if state, err = domain.AccountStateFor(customerStatus); err != nil {
+			return false, err
+		}
+	}
+	changed := false
+	if name := domain.BillingAccountNameFor(customerName); name != "" {
+		renamed, err := u.repo.RenameDerivedAccount(ctx, customerID, name, u.now())
+		if err != nil {
+			return false, err
+		}
+		changed = renamed
+	}
+	if state != "" {
+		moved, err := u.repo.SetAccountState(ctx, customerID, state, u.now())
+		if err != nil {
+			return changed, err
+		}
+		changed = changed || moved
+	}
+	return changed, nil
+}
+
+func (u *useCase) CloseCustomerAccount(ctx context.Context, customerID string) (bool, error) {
+	customerID, err := domain.CleanCustomerID(customerID)
+	if err != nil {
+		return false, err
+	}
+	return u.repo.SetAccountState(ctx, customerID, domain.AccountClosed, u.now())
 }
 
 func (u *useCase) GetAccount(ctx context.Context, id string) (domain.Account, error) {
@@ -77,16 +128,13 @@ func (u *useCase) ListPayments(ctx context.Context, accountID string, offset, li
 // once: the second waits, then finds the stored payment and replays it. Under the lock the key is
 // looked up first, so a retry never reaches the gateway; the gateway is asked only for a key not
 // seen before, and the answer is stored whatever it is (a declined payment is a result too). A
-// gateway error stores nothing, so the next request with the same key asks the gateway again.
+// inactive or closed account takes no new charge (domain.ErrAccountNotActive). A gateway error stores nothing, so the next request with the same key asks the gateway again.
 func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
 	if err := req.Validate(); err != nil {
 		return domain.Payment{}, false, err
 	}
-	if _, err := u.GetAccount(ctx, req.AccountID); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return domain.Payment{}, false, domain.ErrUnknownAccount
-		}
-		return domain.Payment{}, false, err
+	if _, err := uuid.Parse(req.AccountID); err != nil {
+		return domain.Payment{}, false, domain.ErrUnknownAccount // no account has that id
 	}
 
 	var (
@@ -104,7 +152,11 @@ func (u *useCase) CapturePayment(ctx context.Context, req domain.CaptureRequest)
 	return p, replayed, nil
 }
 
-// capture is CapturePayment under the key's lock.
+// capture is CapturePayment under the key's lock. A key that already captured is replayed even
+// when the account has since become inactive or closed (it is the stored result, not a new
+// charge); only a new charge needs an active account. The state is read here, under the key's
+// lock, with the account row share-locked until the transaction ends, so a deletion that commits
+// before the read is seen and one that arrives later waits until this capture has finished.
 func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domain.Payment, bool, error) {
 	existing, err := u.repo.GetPaymentByKey(ctx, req.AccountID, req.IdempotencyKey)
 	if err == nil {
@@ -114,6 +166,16 @@ func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domai
 		return domain.Payment{}, false, err
 	}
 
+	acc, err := u.repo.LockAccount(ctx, req.AccountID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Payment{}, false, domain.ErrUnknownAccount
+		}
+		return domain.Payment{}, false, err
+	}
+	if acc.State != domain.AccountActive {
+		return domain.Payment{}, false, domain.ErrAccountNotActive
+	}
 	res, err := u.gateway.Capture(ctx, req)
 	if err != nil {
 		return domain.Payment{}, false, fmt.Errorf("payment gateway: %w", err)
