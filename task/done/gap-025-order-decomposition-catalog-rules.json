@@ -1,7 +1,7 @@
 {
   "title": "Order Decomposition: take the decomposition rules from the service catalog",
   "description": "The first slice of services/order-decomposition maps product offerings to CFS/RFS with a static rule table in code (domain.DefaultRules, plus DECOMPOSITION_FIBER_OFFERING_IDS for the catalog's generated offering ids), because the service catalog holds CFS to RFS relationships but not which product offering needs which CFS. Move the rules out of code: record the offering to CFS link in the catalog (TMF620 offering to TMF633 CFS, or a characteristic of the product specification), read the RFS side from the service catalog's relationships, and carry the matrix characteristics of docs/ANALYSIS_BROADBAND.md s.5.2 (ProfileID, QoS, SiteID) on the service order items.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -95,18 +95,10 @@
     "pushed_at": "2026-12-25T03:12:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T03:23:48Z",
+    "reviewed_at": "2026-12-25T03:24:55Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/704",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "services/order-decomposition/docs/ARCHITECTURE.md:128-132 rabbitmqadmin fallback, step 3: the check-then-purge is not atomic. A message dead-lettered after the 'dlq-check.json' comparison and before `rabbitmqadmin purge` is purged without ever being replayed. Add one sentence making the precondition explicit: run this path only while the DLQ is quiet (stop or scale to zero the consumer, or fix the cause first so nothing new is dead-lettered), and do the check and purge back to back.",
-        "file": "services/order-decomposition/docs/ARCHITECTURE.md",
-        "line": 128,
-        "severity": "blocking"
-      }
-    ],
-    "notes": "Round 2 re-review. Only docs and task JSON changed since 1649b303 (git diff --stat: ARCHITECTURE.md, task files), so tests/coverage not re-run (100% at 1649b303). Primary path reproduced on a fresh compose broker (project gap025rv3, torn down with -v; .smoke/r3-runbook-shovel.log): enabled rabbitmq_shovel + rabbitmq_shovel_management, put 3 persistent messages with a header on q.order.decomposition.dlq, set the runbook's shovel JSON (src-delete-after queue-length, ack-mode on-confirm, default-exchange-style dest-queue): DLQ 3 -> 0, consumer queue 0 -> 3, bodies, delivery_mode and headers kept, shovel removed itself (list_parameters empty). JSON is correct. Everything else in the requirement is met: UI Move messages/shovel primary, rabbitmqadmin never acks first (ack_requeue_true, publish, verify, purge), v1 / 3.12 stated, decisions entry present, shovel enable command given. Only gap is the quiet-DLQ caveat above. Shovel plugins not enabled in the image: tracked as a follow-up (out of scope, gitops on hold)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review at 188f0c89. git diff fec29343..HEAD touches only ARCHITECTURE.md (one sentence in rabbitmqadmin fallback step 3) and the task JSON; no code changed since 1649b303 (100% coverage and checks then), so tests not re-run. The sentence resolves the round-2 blocking finding: use the fallback only while the DLQ is quiet (consumer stopped/scaled to zero or cause fixed), run check and purge back to back since not atomic, if in doubt use the shovel. Runbook reads coherently: shovel primary (reproduced earlier), CLI shovel, rabbitmqadmin fallback save/publish/verify/purge, replay idempotency. Merges cleanly with origin/main (git merge-tree). Non-blocking follow-ups already tracked in gap-025-order-decomposition-catalog-rules-followups."
+  }
 }
