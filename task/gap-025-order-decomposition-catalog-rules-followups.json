@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:58:16Z",
@@ -45,5 +45,11 @@
       "decision": "Enabled the shovel plugins in the compose image with RUN rabbitmq-plugins --offline enable in scripts/rabbitmq/Dockerfile rather than an enabled_plugins file; split the gitops part to follow-up raise-gitops-rabbitmq-shovel-plugins; created service-catalog-write-api-authentication instead of editing gap-010-backend-scope-enforcement.",
       "rationale": "--offline keeps the management plugin the base image enabled, whereas a hand-written enabled_plugins would have to repeat the base list and could drift. Verified in a compose broker (rabbitmq-plugins list -E shows rabbitmq_shovel and rabbitmq_shovel_management). gap-010-backend-scope-enforcement lists customer-management, party-management and consumers but not the service-catalog REST API, and the owner rule forbids editing another task's checklist, so a follow-up depends on it. tmf-gitops untouched (on hold)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-catalog-rules-followups",
+    "pr_number": 714,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/714",
+    "pushed_at": "2026-12-25T04:58:40Z"
+  }
 }
