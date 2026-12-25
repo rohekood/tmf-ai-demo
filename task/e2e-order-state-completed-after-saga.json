@@ -30,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Report last observed state and QueryRow error by wrapping s.Eventually in an if and calling s.FailNow with a formatted message.",
       "rationale": "testify evaluates msgAndArgs before the poll runs, so passing lastState/lastErr to Require().Eventually would print stale empty values; rejected that."
+    },
+    {
+      "timestamp": "2026-12-25T09:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard lastState/lastErr in the e2e Eventually condition with a sync.Mutex (lock around the writes and when reading for the FailNow message); condition scans into a local first and publishes under the lock.",
+      "rationale": "testify Eventually returns on timeout without waiting for an in-flight condition goroutine, so unguarded writes raced with the timeout-path read. Verified with a temporary slow-condition test under -race: DATA RACE unguarded, none guarded. Rejected atomic.Value: needs a struct snapshot type for two fields, more code than a mutex."
     }
   ],
   "git": {
@@ -51,5 +57,5 @@
     ],
     "notes": "Re-review after round 1 (head 195b8c17). Diff since the last verdict is only the poll change in e2e_test.go plus the task JSON. The diagnosability intent is met. Verified green: full tests/e2e suite with -race (79.7s; the race is timing dependent on the failure path so -race passing does not clear it), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, branch up to date with origin/main. Only the data race blocks."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
