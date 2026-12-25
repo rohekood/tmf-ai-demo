@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/634).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq: one unexplained full-package failure of 'go test -race -count=3 ./...' was seen by the task worker (failing test not identified, not reproduced in 3 reviewer runs of -race -v). Run the package repeatedly under load with -json, identify the flaky test if any, and fix or document it",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T06:47:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the flaky TestTrackConsumerAfterConnReleaseRearmsWatcher (a -race data race on the watcherDone test seam) by capturing watcherDone in trackConsumer when the watcher is armed, instead of reading the package variable when the watcher goroutine exits. Added TestWatcherReportsToSeamCapturedAtArming.",
+      "rationale": "Reproduced with 'go test -race -count=3 -shuffle=on -cpu=1,4 -json' under 4 CPU-burning loops (run 1: 1189 test passes, 1 failure, output in .smoke/rabbitmq-run1.json): a watcher goroutine left over from an earlier test (real broker connection closing, 'Stopping container') read watcherDone at exit while progress_test.go:26 wrote it. Rejected: sleeps/retries (not a timing issue but an unsynchronised global), an atomic.Pointer (would add API to a test-only seam; capturing under the registry lock is simpler and also gives the right semantics: a watcher reports to the seam of the test that armed it). After the fix: 200x repeat of the progress tests plus three full-package -race -shuffle runs under load (-cpu=4 count=2, -cpu=1 count=3; 418 and 627 test passes, 0 failures, .smoke/rabbitmq-run2.json, run3.json); pkg/rabbitmq coverage 100.0%."
     }
   ]
 }

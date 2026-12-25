@@ -40,12 +40,16 @@ func trackConsumer(c *rabbitConsumer) {
 	if _, ok := consumerRegistry.watched[c.conn]; !ok {
 		consumerRegistry.watched[c.conn] = struct{}{}
 		closed := notifyConnClose(c.conn)
+		// Captured here, under the lock and on the arming goroutine: a watcher outliving the
+		// test that armed it must not read the package seam when it exits, or it races the
+		// next test that swaps the seam.
+		done := watcherDone
 		go func(conn *amqp.Connection) {
 			for range closed { // drained until the library closes it on any connection close
 			}
 			releaseConn(conn)
-			if watcherDone != nil {
-				watcherDone(conn)
+			if done != nil {
+				done(conn)
 			}
 		}(c.conn)
 	}

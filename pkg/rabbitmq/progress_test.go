@@ -106,3 +106,31 @@ func TestReleaseConnIsAtomicAgainstRacingTrackConsumer(t *testing.T) {
 		t.Fatal("entry added by the racing trackConsumer leaked")
 	}
 }
+
+// A watcher reports to the watcherDone seam that was set when it was armed, not whatever the
+// seam holds when it exits: a watcher outliving its test (a real broker connection closing
+// later) must not read the package variable the next test is rewriting, which `go test -race`
+// flagged as a data race in TestTrackConsumerAfterConnReleaseRearmsWatcher.
+func TestWatcherReportsToSeamCapturedAtArming(t *testing.T) {
+	conn := &amqp.Connection{}
+	closed := make(chan *amqp.Error, 1)
+	origNotify := notifyConnClose
+	notifyConnClose = func(*amqp.Connection) chan *amqp.Error { return closed }
+	armedDone := make(chan struct{}, 1)
+	watcherDone = func(*amqp.Connection) { armedDone <- struct{}{} }
+	t.Cleanup(func() {
+		notifyConnClose = origNotify
+		watcherDone = nil
+	})
+
+	trackConsumer(&rabbitConsumer{conn: conn})
+	laterCalled := make(chan struct{}, 1)
+	watcherDone = func(*amqp.Connection) { laterCalled <- struct{}{} } // swapped while the watcher lives
+	close(closed)
+	<-armedDone
+	select {
+	case <-laterCalled:
+		t.Fatal("watcher read the seam at exit instead of the one captured at arming")
+	default:
+	}
+}
