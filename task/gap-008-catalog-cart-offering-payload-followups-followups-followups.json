@@ -23,7 +23,7 @@
       "answered_at": "2026-12-24T22:09:16Z"
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T00:27:17Z",
@@ -31,5 +31,11 @@
       "decision": "The one-time fee is modelled as a separate oneTime price end to end (owner answer 2026-12-24); split into seven tasks: gap-008-onetime-fee-pricing -> -cart -> -order -> -payment (also after gap-025-account-payment-saga-payment-step), plus -quote (after pricing), -ui (after cart and order) and -seed (after pricing).",
       "rationale": "Split by service so they can run in parallel once pricing lands. Rejected: one task (touches six services, too big to review); editing gap-025-invoicing/rating checklists (owner rule 2026-12-24), so the payment task records the hand-off instead. Until a bill run exists, 'first bill' is the first captured payment (first period plus fee); the payment task decides this in detail."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload-followups-followups-followups",
+    "pr_number": 697,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/697",
+    "pushed_at": "2026-12-25T00:27:33Z"
+  }
 }
