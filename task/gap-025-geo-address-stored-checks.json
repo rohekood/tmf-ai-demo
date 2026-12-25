@@ -60,5 +60,11 @@
       "rationale": "A varchar(200) column would make the storage of a failed validation for being too long itself fail."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-stored-checks",
+    "pr_number": 756,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/756",
+    "pushed_at": "2026-12-25T15:09:22Z"
+  }
 }
