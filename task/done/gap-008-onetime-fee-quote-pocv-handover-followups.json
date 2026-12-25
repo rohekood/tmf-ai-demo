@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Diff to done/gap-008-onetime-fee-quote-pocv-handover.json is only the SUPERSEDED prefix on the first decision. The 4th decision supersedes it; quote.go (cart[\"cartTotalPrice\"] always set), pocv ARCHITECTURE.md and docs/interfaces/quote.json agree. JSON parses, board validator clean (595 files), merges cleanly with origin/main. No code change, so no code checks or smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:28:21Z",
+    "verdict": "merge",
+    "notes": "Re-checked: git diff origin/main...HEAD touches only the two task JSONs (followups moved to done, plus the done file); the gap-008-onetime-fee-quote-pocv-handover.json change is exactly the SUPERSEDED prefix on the first decision. review.reviewed_at is full RFC3339. The 4th decision (always emit cartTotalPrice, recurring first) matches CartSnapshot in services/pocv/internal/core/domain/quote.go (cart[\"cartTotalPrice\"] always set). Board validator clean (595 files). Merges cleanly, 0 commits behind origin/main. No code change, so no tests or smoke run."
   }
 }
