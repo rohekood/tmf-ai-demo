@@ -7,6 +7,10 @@ image:
 
 imagePullSecrets: []
 
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
 # The TMF633 REST API (/tmf-api/serviceCatalogManagement/v4/serviceSpecification) and the probes
 # share one port, service.port, which the container serves as HTTP_PORT. The API has no
 # authentication of its own: like the other services it is reached through the BFF or another

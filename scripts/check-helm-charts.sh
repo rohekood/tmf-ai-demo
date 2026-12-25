@@ -5,7 +5,7 @@
 # every container carries cpu/memory requests and a resources.limits.memory (parsed from the
 # rendered YAML, so a memory request alone does not count), the bff defaults to the shared
 # events-queue mode and refuses to scale there (HPA flag or replicaCount > 1) but scales in the
-# opt-in exclusive mode, and (when kubeconform is on PATH)
+# opt-in exclusive mode, no workload mounts its service account token by default, and (when kubeconform is on PATH)
 # that every rendered manifest is schema-valid. Works on a temp copy so `helm dependency update`
 # never leaves charts/ behind in the repository.
 set -euo pipefail
@@ -39,6 +39,21 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
                         ("limits.memory", (r.get("limits") or {}).get("memory"))):
             if not v:
                 print("%s/%s/%s: no %s" % (d["kind"], d["metadata"]["name"], c["name"], what))
+' "$1"
+}
+# token_mounted FILE: prints "<kind>/<name>" for every workload in the rendered FILE whose pod spec
+# does not set automountServiceAccountToken: false (no service calls the Kubernetes API).
+token_mounted() {
+  python3 -I -c '
+import sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if not d or d.get("kind") not in ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"):
+        continue
+    spec = d["spec"]
+    if d["kind"] == "CronJob":
+        spec = spec["jobTemplate"]["spec"]
+    if spec["template"]["spec"].get("automountServiceAccountToken") is not False:
+        print("%s/%s" % (d["kind"], d["metadata"]["name"]))
 ' "$1"
 }
 # env_value FILE NAME: prints the value of env var NAME on the first container of the first
@@ -145,6 +160,8 @@ for c in */; do
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"
+    mounted=$(token_mounted "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
+    [ -z "$mounted" ] || fail "$c: service account token mounted by default: $mounted"
   fi
   kc "$tmp/$c.all.yaml"
 done

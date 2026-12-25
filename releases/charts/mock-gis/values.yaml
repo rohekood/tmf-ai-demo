@@ -8,6 +8,10 @@ image:
 
 imagePullSecrets: []
 
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
 # mock-gis is a pure AMQP consumer (no HTTP endpoint). It exits 1 when the broker
 # connection is lost (after a 2s pause) and relies on the kubelet restarting the container,
 # whose CrashLoopBackOff supplies the restart backoff; it does not reconnect in-process
