@@ -44,8 +44,8 @@
     {
       "timestamp": "2026-12-25T03:07:37Z",
       "recorded_by": "task-worker",
-      "decision": "TMF622 read: orderTotalPrice is the cart's cartTotalPrice list as is (recurring first, then oneTime {priceType, amount gross, netAmount, taxAmount, taxRate, currency}) and is emitted only when the cart has a oneTime entry; the item's price list is the cart item's itemPrice[] verbatim (the TMF622 item field name; the item's own price object stays the recurring price), present only on an item with a fee.",
-      "rationale": "An order without a fee must read exactly as before, so no orderTotalPrice for it (rejected: always emitting the recurring entry, which changes every existing read). Kept the cart's flat price shape rather than the nested TMF622 OrderPrice object so cart and order show the same numbers in the same shape (rejected: remapping, a second shape to maintain). Rejected naming the item list price[] because the item already has a price object."
+      "decision": "TMF622 read: orderTotalPrice is the cart's cartTotalPrice list as is (recurring first, then oneTime {priceType, amount gross, netAmount, taxAmount, taxRate, currency}) and is always emitted when the stored cart has cartTotalPrice (the recurring entry alone when there is no fee; omitted only for an order stored before cartTotalPrice existed); the item's price list is the cart item's itemPrice[] verbatim (the TMF622 item field name; the item's own price object stays the recurring price), present only on an item with a fee.",
+      "rationale": "Reviewer round 1: one consistent shape, matching the cart whose cartTotalPrice is always there, so clients never branch on whether a fee exists (rejected: gating on a oneTime entry, which makes the field appear and vanish; the additive recurring entry on a no-fee order is the accepted change to existing reads). Kept the cart's flat price shape rather than the nested TMF622 OrderPrice object so cart and order show the same numbers in the same shape (rejected: remapping, a second shape to maintain). Rejected naming the item list price[] because the item already has a price object."
     },
     {
       "timestamp": "2026-12-25T03:07:37Z",
@@ -54,12 +54,12 @@
       "rationale": "Owner scope: charging the fee is gap-008-onetime-fee-payment, carrying the quote's fee is gap-008-onetime-fee-quote-pocv-handover; both tasks exist, so no follow-up was needed. The cart-followups item (itemPrice[] always present) is not done and its task not edited."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-onetime-fee-order",
     "pr_number": 705,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/705",
-    "pushed_at": "2026-12-25T03:08:00Z"
+    "pushed_at": "2026-12-25T03:29:30Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T03:14:30Z",

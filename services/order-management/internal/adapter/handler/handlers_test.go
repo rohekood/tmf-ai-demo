@@ -389,19 +389,33 @@ func TestRest_AnOrderWithAFeeCarriesTheOneTimePriceNextToTheRecurringOne(t *test
 	assert.Equal(t, "oneTime", got.Items[0].ItemPrice[1]["priceType"])
 }
 
-func TestRest_AnOrderWithoutAFeeHasNoOrderTotalPrice(t *testing.T) {
+func TestRest_AnOrderWithoutAFeeCarriesTheRecurringOrderTotalPrice(t *testing.T) {
 	cart := `{"items":[{"offeringId":"x","quantity":1}],
 		"cartTotalPrice":[{"priceType":"recurring","amount":120,"currency":"EUR"}]}`
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(cart)}}
 
 	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
 
-	assert.NotContains(t, body, "orderTotalPrice")
+	var got struct {
+		Total []map[string]any `json:"orderTotalPrice"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	require.Len(t, got.Total, 1)
+	assert.Equal(t, "recurring", got.Total[0]["priceType"])
+	assert.InDelta(t, 120, got.Total[0]["amount"], 0.001)
 	assert.NotContains(t, body, "oneTime")
 }
 
-func TestRest_AMalformedCartTotalPriceEntryIsNotAFee(t *testing.T) {
-	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"cartTotalPrice":["x",{"priceType":7}]}`)}}
+func TestRest_AnOrderStoredWithoutACartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"items":[{"offeringId":"x","quantity":1}]}`)}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	assert.NotContains(t, body, "orderTotalPrice")
+}
+
+func TestRest_AnEmptyCartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"cartTotalPrice":[]}`)}}
 
 	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
 

@@ -49,8 +49,8 @@ type productOrder struct {
 	CartID     string          `json:"cartId,omitempty"`
 	Party      []relatedParty  `json:"relatedParty,omitempty"`
 	Items      json.RawMessage `json:"productOrderItem,omitempty"`
-	// TotalPrice is the cart's total price list, only for an order with a one-time fee: the
-	// recurring total first, then the oneTime one (docs/interfaces/order-management.json).
+	// TotalPrice is the cart's total price list: the recurring total first, then the oneTime one
+	// when the cart has a fee; absent for an order stored without one (docs/interfaces/order-management.json).
 	TotalPrice []json.RawMessage `json:"orderTotalPrice,omitempty"`
 	Notes      []note            `json:"note,omitempty"`
 	Type       string            `json:"@type"`
@@ -86,7 +86,9 @@ func fromDomain(o domain.ProductOrder) productOrder {
 	}
 	_ = json.Unmarshal(o.Cart, &cart)
 	out.Items = cart.Items
-	out.TotalPrice = orderTotalPrice(cart.CartTotalPrice)
+	// The order's total price list is the cart's cartTotalPrice as stored (recurring first, then a oneTime
+	// fee when there is one); an order stored before cartTotalPrice existed has none to show.
+	out.TotalPrice = cart.CartTotalPrice
 	if o.State == domain.StateHeld {
 		text := "Held for credit review"
 		if len(cart.CreditReferral.Reasons) > 0 {
@@ -95,22 +97,6 @@ func fromDomain(o domain.ProductOrder) productOrder {
 		out.Notes = []note{{Author: "credit-check", Text: text}}
 	}
 	return out
-}
-
-// orderTotalPrice is the order's total price list: the cart's cartTotalPrice entries as they are
-// (recurring first) when one of them is a oneTime fee, otherwise none, so the read of an order
-// without a fee is what it was before fees existed.
-func orderTotalPrice(entries []json.RawMessage) []json.RawMessage {
-	for _, e := range entries {
-		var p struct {
-			PriceType string `json:"priceType"`
-		}
-		_ = json.Unmarshal(e, &p) // an entry that is not an object has no price type
-		if p.PriceType == "oneTime" {
-			return entries
-		}
-	}
-	return nil
 }
 
 func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
