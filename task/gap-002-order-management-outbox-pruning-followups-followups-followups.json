@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #728 (https://github.com/rohekood/tmf-ai-demo/pull/728), task gap-002-order-management-outbox-pruning-followups-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-outbox-pruning-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/dbpool durationVar (DB pool settings) still hand-parses a duration env var with ParseDuration and, unlike envconfig.PositiveDuration, warns and falls back to the default on invalid input and accepts zero or negative values; decide whether the pool settings stay lenient (document why) or fail fast through envconfig",
+      "done": false
+    },
+    {
+      "step": "pocv intEnv (SAGA_COMPENSATION_MAX_ATTEMPTS) is a hand-written integer env parser; decide whether to add an envconfig integer helper and share it with the other services' integer env parsing",
+      "done": false
+    }
+  ]
+}

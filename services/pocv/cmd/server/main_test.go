@@ -210,17 +210,19 @@ func TestRun_RejectsInvalidCompensationMaxAttempts(t *testing.T) {
 
 func TestRun_RejectsInvalidSagaTimeout(t *testing.T) {
 	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
-	for _, e := range []map[string]string{
-		{"SAGA_TIMEOUT": "soon"},
-		{"SAGA_TIMEOUT": "-1m"},
-		{"SAGA_TIMEOUT_INTERVAL": "0s"},
+	for _, c := range []struct{ name, val, want string }{
+		{"SAGA_TIMEOUT", "soon", `invalid SAGA_TIMEOUT "soon": want a positive duration such as 5m`},
+		{"SAGA_TIMEOUT", "-1m", `invalid SAGA_TIMEOUT "-1m": want a positive duration such as 5m`},
+		{"SAGA_TIMEOUT", "0", `invalid SAGA_TIMEOUT "0": want a positive duration such as 5m`},
+		{"SAGA_TIMEOUT_INTERVAL", "0s", `invalid SAGA_TIMEOUT_INTERVAL "0s": want a positive duration such as 30s`},
 	} {
 		logger, buf := testLogger()
-		if err := run(context.Background(), env(e), logger); err == nil {
-			t.Fatalf("%v: expected an error", e)
+		err := run(context.Background(), env(map[string]string{c.name: c.val}), logger)
+		if err == nil || err.Error() != c.want {
+			t.Fatalf("%s=%s: got %v, want %q", c.name, c.val, err, c.want)
 		}
 		if !strings.Contains(buf.String(), "want a positive duration") {
-			t.Fatalf("%v: missing log: %s", e, buf.String())
+			t.Fatalf("%s=%s: missing log: %s", c.name, c.val, buf.String())
 		}
 	}
 }

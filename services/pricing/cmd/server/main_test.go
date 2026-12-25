@@ -238,19 +238,21 @@ func TestRun_RejectsAnInvalidPendingCartTTLBeforeConnecting(t *testing.T) {
 		return ""
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid PRICING_PENDING_CART_TTL")
+	assert.EqualError(t, err, `invalid PRICING_PENDING_CART_TTL "soon": want a positive duration such as 720h`)
 }
 
-func TestParsePendingCartTTL(t *testing.T) {
-	d, err := parsePendingCartTTL("")
-	require.NoError(t, err)
-	assert.Equal(t, 30*24*time.Hour, d)
-	d, err = parsePendingCartTTL("48h")
-	require.NoError(t, err)
-	assert.Equal(t, 48*time.Hour, d)
-	for _, bad := range []string{"soon", "0s", "-1h", "30"} {
-		_, err = parsePendingCartTTL(bad)
-		assert.Error(t, err, bad)
+func TestRun_RejectsANonPositivePendingCartTTL(t *testing.T) {
+	for _, v := range []string{"0s", "-1h", "30"} {
+		err := run(context.Background(), func(k string) string {
+			switch k {
+			case "DB_URL":
+				return "postgres://unreachable.invalid/db"
+			case "PRICING_PENDING_CART_TTL":
+				return v
+			}
+			return ""
+		})
+		assert.EqualError(t, err, `invalid PRICING_PENDING_CART_TTL "`+v+`": want a positive duration such as 720h`)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
@@ -75,13 +76,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
 	}
-	validity := defaultAgreementValidity
-	if v := getEnv("AGREEMENT_VALIDITY"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("AGREEMENT_VALIDITY %q must be a positive duration such as 720h", v)
-		}
-		validity = d
+	validity, err := envconfig.PositiveDuration("AGREEMENT_VALIDITY", getEnv("AGREEMENT_VALIDITY"), defaultAgreementValidity, "720h")
+	if err != nil {
+		return err
 	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {

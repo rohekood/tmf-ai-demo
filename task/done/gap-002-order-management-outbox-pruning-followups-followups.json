@@ -1,0 +1,59 @@
+{
+  "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups review",
+  "description": "Non-blocking findings from the review of PR #673 (https://github.com/rohekood/tmf-ai-demo/pull/673), task gap-002-order-management-outbox-pruning-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-002-order-management-outbox-pruning-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Other services (agreement, product-inventory, pocv, pricing) still parse duration env vars by hand; decide whether to move them to pkg/envconfig (note PositiveDuration rejects non-positive values, which may differ from their current behaviour)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T09:37:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved every hand-parsed duration env var in agreement, pocv and pricing to envconfig.PositiveDuration and deleted the local parsers (pricing parsePendingCartTTL, pocv durationEnv, agreement's inline parse); no new envconfig helper was needed. product-inventory parses no duration env var (only DB_URL, RABBITMQ_URL, HTTP_PORT, DB_* pool), nothing to move. Inventory (all four vars behave the same today and after): AGREEMENT_VALIDITY default 720h; PRICING_PENDING_CART_TTL default 720h (30d); SAGA_TIMEOUT default 5m; SAGA_TIMEOUT_INTERVAL default 30s. For each: unset or empty = default; unparsable (e.g. 'soon', '30' without a unit) = startup error; zero ('0s', '0') = startup error; negative = startup error. So none of them gives 0 or a negative value a meaning such as 'disabled', and none silently defaults an invalid value: they already fail fast.",
+      "rationale": "Because today's behaviour is already exactly PositiveDuration's (empty default, everything else non-positive or invalid rejected at startup), the migration changes behaviour in no accepted or rejected input; only the error text changes (pricing no longer double-prefixes 'invalid PRICING_PENDING_CART_TTL', pocv/agreement/pricing now all read 'invalid NAME \"value\": want a positive duration such as EXAMPLE'). Rejected: adding an AllowZero/NonNegative helper (no service needs it, it would be dead code under the 100% coverage gate); keeping the local parsers (three copies of the same logic would drift). The 'silently defaulted invalid input' case from the task does not occur in these services, so no fail-fast change is introduced. Service docs for agreement, pricing and pocv now state the empty/invalid/non-positive rule. Tests assert the exact new messages, including zero and negative cases, and every touched module is at 100% with -race."
+    },
+    {
+      "timestamp": "2026-12-25T09:37:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Not changed: order-management's equivalent (already on envconfig), and pocv's SAGA_COMPENSATION_MAX_ATTEMPTS integer parser (intEnv), which is an int not a duration and out of this task's scope.",
+      "rationale": "Scope is duration env vars; moving an integer parser would need a new envconfig helper and is a separate cleanup."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-outbox-pruning-followups-followups",
+    "pr_number": 728,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/728",
+    "pushed_at": "2026-12-25T09:38:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T09:53:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/728",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: pkg/dbpool durationVar is still a lenient hand parser (warn and default, accepts non-positive); tracked in gap-002-order-management-outbox-pruning-followups-followups-followups",
+        "file": "pkg/dbpool/dbpool.go",
+        "line": 161
+      },
+      {
+        "summary": "Non-blocking: pocv intEnv integer parser remains hand-written; tracked in gap-002-order-management-outbox-pruning-followups-followups-followups",
+        "file": "services/pocv/cmd/server/main.go",
+        "line": 84
+      }
+    ],
+    "notes": "Old vs new parsers compared independently on 18 inputs (unset, empty, whitespace, 0, -1s, 30, 1h, 0s, overflow values, +1h, 1.5h, 1H, 1e3s, trailing space): zero differences in accepted or rejected input and in values; only the error text changed (intended, documented in the decision). No other hand-parsed duration env var in services (only pkg/dbpool pool settings, lenient by design). 100% coverage with -race for agreement, pricing, pocv, pkg/envconfig; gofmt, vet, golangci-lint, check-modules-standalone pass. Compose smoke: default (including empty pocv vars) and non-default values start and reach the container env; invalid values exit 1 with the new message for all three services."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:02:39Z",
+    "verdict": "merge",
+    "notes": "Read full diff (agreement, pricing, pocv parse sites, tests, docs). Old parsers (origin/main) are logically identical to envconfig.PositiveDuration; spot-checked \"\" (default), \"0\" (rejected), \"1.5h\" (accepted 1h30m) via scratch test, deleted. Fresh go test -race -count=1 -cover for services/agreement, pricing, pocv and pkg: all 100%. gofmt, go vet, golangci-lint clean; check-modules-standalone and board validator pass. Follow-up task for dbpool durationVar and pocv intEnv exists. No merge conflicts with origin/main (1 commit ahead, clean merge-tree)."
+  }
+}
