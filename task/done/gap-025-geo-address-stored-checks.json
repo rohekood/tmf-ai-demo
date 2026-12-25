@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 at b1ccf20f. TestSaveCheckIsAtomicWhenTheItemsInsertFails uses its own fresh database (migratedDB per test), asserts the error and that both tables are empty. Mutation (check and items in two transactions) makes it fail with a leftover service_qualification_checks row; reverted. go test -race -count=1 -cover: 100% in every geo-address package; GOOS=darwin/windows vet, gofmt, golangci-lint, check-modules-standalone pass; merge-tree with origin/main clean. Earlier full review (smoke, spec, architecture) at 4629b7d8 stands; the other 3 non-blocking findings stay in gap-025-geo-address-stored-checks-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T15:23:48Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check at 512567f4. Read TestSaveCheckIsAtomicWhenTheItemsInsertFails (fresh DB, NUL byte fails items insert only, asserts error and both tables empty). Mutation splitting SaveCheck into two transactions made it fail (checks table count 1); reverted, tree clean. go test -race -count=1 -cover ./... in services/geo-address: 100% in all 7 packages. GOOS=darwin/windows vet, gofmt, golangci-lint (0 issues), check-modules-standalone, board validator (641 files) all pass. merge-tree with origin/main clean. reviewed_at is full RFC3339."
   }
 }
