@@ -15,6 +15,10 @@
     {
       "step": "cache.Catalog: a caller arriving after Invalidate while an older flight is still running joins that flight and gets the pre-Invalidate read (it is not stored, but is returned). Decide whether Invalidate should also detach the current flight so later callers start a fresh read, and record the decision",
       "done": false
+    },
+    {
+      "step": "cache.Catalog.lead: the panic guard covers only c.next.Offerings; returned is set before the post-RPC section, which clears c.flight before closing f.done, so a panic there (cloneOfferings, c.now) would leave followers waiting. Very unlikely; decide whether to widen the guard (e.g. close f.done in a single defer) or accept, and record it",
+      "done": false
     }
   ]
 }
