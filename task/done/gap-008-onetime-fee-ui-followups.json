@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups of gap-008-onetime-fee-ui",
   "description": "Non-blocking findings of gap-008-onetime-fee-ui.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui",
   "depends_on": [
@@ -87,27 +87,10 @@
     "pushed_at": "2026-12-25T05:42:12Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T05:49:44Z",
+    "reviewed_at": "2026-12-25T06:05:54Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/716",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Rework requirement (pr-decision): OrderConfirmationPage: add a loading state while useOrder is loading (e.g. a status/skeleton line), with a test",
-        "file": "services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
-        "line": null
-      },
-      {
-        "summary": "Rework requirement (pr-decision): OrderConfirmationPage: render a live region (role=\"status\" / aria-live=\"polite\") in the DOM from the first render, empty or with the loading text, whose text changes to the order-summary-unavailable note on error (not inserted only after load), with tests asserting the region exists before the error and its text changes",
-        "file": "services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
-        "line": null
-      },
-      {
-        "summary": "Rework requirement (pr-decision): MeOrderHandler.Get (me_order_handlers.go:~58): forward the canonical uuid.String() of the parsed id to Order Management instead of the client's raw form (uuid.Parse accepts 32-hex, braced, urn:uuid), with a test that a non-canonical form reaches upstream as the canonical path",
-        "file": "services/demo-ui/bff/internal/transport/http/me_order_handlers.go",
-        "line": null
-      }
-    ],
-    "notes": "BFF 100% coverage, gofmt/vet/golangci-lint clean; demo-ui vitest 1872 pass, tsc, yarn lint, build ok; check-modules-standalone ok. Own compose smoke (project rev716, torn down): owner 200 with recurring+oneTime orderTotalPrice and item fee, other user 404, anonymous 401, bad token 401, bad id 400, encoded-slash path 400, query/header customer overrides ignored (404), no-hyphen id owner 200 / other 404. Security: customer id only from verified email claim, exact role+id match, no Authorization/headers/query forwarded, non-200 upstream bodies not relayed (502 with correlation id), 10s timeout, 8MiB cap. Chart: no order-management chart exists in releases/charts, so nothing to wire there; tracked as follow-up. Non-blocking findings in gap-008-onetime-fee-ui-followups-followups. | pr-decision override: the diff still has no loading state on OrderConfirmationPage (only isError), the role=status note is inserted only after load, and the handler forwards the raw path id; these small defects are introduced by this PR and are folded in rather than deferred. Follow-up (a) (bff chart ORDER_MANAGEMENT_URL + networkpolicy) stays in the follow-ups file."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 4a3cb270). Diff since last verdict is only the 3 requirements: persistent <p role=status aria-live=polite> from first render (loading -> unavailable note on error, empty on success; test asserts same DOM node persists and text changes), loading line, BFF Get forwards parsed uuid .String() (test covers 32-hex/urn/braced/uppercase asserting the upstream path). Order id stays visible in error and loading states. BFF go test 100%, gofmt/vet/golangci-lint clean; vitest 1875 pass 100% all metrics, tsc, yarn lint, yarn build ok; SMOKE_ONLY=order yarn smoke passed, confirmation screenshots (fee, reloaded, no-fee) show summary and order id; check-modules-standalone ok; merges cleanly with origin/main. Non-blocking findings in -followups."
+  }
 }
