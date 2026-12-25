@@ -1,0 +1,38 @@
+{
+  "evt.service.order.state.changed": {
+    "description": "Consumed by services/assurance from its own queue q.assurance.service (bound to ex.domain.service, routing key evt.service.order.state.changed; contract docs/interfaces/service-ordering.json, published by Service Ordering). Only the state failed matters: it opens one major TMF621 fulfilment fallout ticket (ticketType fulfilmentFallout, source serviceOrderFailed) for the service order, idempotent on serviceOrder.id (source key serviceOrder:<id>): a redelivered event, or a later event of the same order, opens nothing again. The ticket's order is serviceOrder.orderId, else serviceOrder.externalId (the product order id); the reason is in the ticket's description. Every other state is acknowledged and ignored. An event that is not JSON, or a failed one without a serviceOrder.id of at most 128 characters, is dead-lettered (q.assurance.service.dlq). Order Management records the same failure as the product order's fulfilment fallout (docs/interfaces/order-management.json); this service consumes the source event, not that record, so one failure has one ticket.",
+    "payload": {
+      "serviceOrder": "{id, externalId, orderId?, sagaId?, customerId?, state, reason?}: the fields of docs/interfaces/service-ordering.json this service reads"
+    }
+  },
+  "evt.order.management.held": {
+    "description": "Consumed by services/assurance from its own queue q.assurance.order (bound to ex.domain.order, routing key evt.order.management.held; contract docs/interfaces/order-management.json, published by Order Management). Opens one minor TMF621 credit review ticket (ticketType creditReview, source orderHeld) for the held order, idempotent on the order (source key order:<orderId>:held); the referral reasons are in the description. An event that is not JSON or has no orderId of at most 128 characters is dead-lettered (q.assurance.order.dlq).",
+    "payload": {
+      "orderId": "string: the held product order",
+      "sagaId": "string, optional",
+      "customerId": "string, optional (may be empty)",
+      "reasons": "[string], optional: the credit referral reason codes"
+    }
+  },
+  "evt.troubleticket.created": {
+    "description": "Published by services/assurance (ex.domain.assurance, transactional outbox, at-least-once: consumers must be idempotent on troubleTicket.id) when a ticket is opened, by an event or by hand. Nothing consumes it yet; the relay does not publish mandatory, so with no queue bound the broker drops it. Carries the X-User-ID / X-Correlation-ID of the request that opened the ticket (events: none).",
+    "payload": {
+      "troubleTicket": "{id: uuid, name, description?, severity: minor | major | critical, ticketType: fulfilmentFallout | creditReview | general | <free text of a manual ticket>, source: serviceOrderFailed | orderHeld | manual, status: acknowledged, orderId?, serviceOrderId?, sagaId?, customerId?, creationDate, statusChangeDate, relatedEntity?: [{id, role: productOrder | serviceOrder, @referredType: ProductOrder | ServiceOrder}]}"
+    }
+  },
+  "evt.troubleticket.resolved": {
+    "description": "Published by services/assurance (ex.domain.assurance, transactional outbox, at-least-once) once, when a ticket moves to the status resolved: the signal to resume the process the ticket was about. Resolving again, closing and cancelling publish nothing, and a resolved ticket is never reopened, so a process is resumed by at most one event per ticket. What resuming means depends on source: serviceOrderFailed - a retry, a new service order for the product order orderId (Service Ordering is idempotent per externalId, so the consumer places it under a new externalId; consumer: gap-025-assurance-resume-failed-service-order); orderHeld - the credit review decision, which Order Management owns (cmd.order.management.review approved | rejected, read from resolutionCode; consumer: gap-025-assurance-resume-held-order); manual - nothing to resume. resolutionCode is the operator's structured outcome (free text up to 64 characters, for example retry, approved, rejected), resolution the free text. Nothing consumes the event yet.",
+    "payload": {
+      "troubleTicket": "{the fields of evt.troubleticket.created, status: resolved, plus resolution, resolutionCode?, resolutionDate, statusChangeReason?}"
+    }
+  },
+  "rest": {
+    "description": "REST API of services/assurance (unauthenticated in the first slice, like the other first-slice domain services): TMF621 troubleTicket. POST opens a manual ticket (201 with the acknowledged ticket; name required, severity defaults to minor, ticketType to general). GET lists (filters status, source, orderId, serviceOrderId, customerId, offset, limit, X-Total-Count) and reads one. PATCH /{id} moves the ticket through the status machine acknowledged -> inProgress -> resolved -> closed (cancelled from acknowledged or inProgress; resolved straight from acknowledged is allowed): 200; 409 when the machine does not allow the move (closing before resolving, reopening a resolved ticket); 400 when a resolution has no text. A path id that is not a canonical lower-case UUID is a 404.",
+    "payload": {
+      "POST /tmf-api/troubleTicket/v4/troubleTicket": "{name, description?, severity?, ticketType?, orderId?, serviceOrderId?, sagaId?, customerId?}",
+      "GET /tmf-api/troubleTicket/v4/troubleTicket": "?status=&source=&orderId=&serviceOrderId=&customerId=&offset=&limit=, X-Total-Count",
+      "GET /tmf-api/troubleTicket/v4/troubleTicket/{id}": "one ticket",
+      "PATCH /tmf-api/troubleTicket/v4/troubleTicket/{id}": "{status: inProgress | resolved | closed | cancelled, statusChangeReason?, resolution? (required for resolved), resolutionCode?}"
+    }
+  }
+}

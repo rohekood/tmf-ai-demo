@@ -62,5 +62,6 @@ func TestDefinitionsDeclareTheEventsExchange(t *testing.T) {
 		"q.order.decomposition.catalog : evt.service.specification.deleted": true,
 		"q.service.ordering : cmd.service.order.create":                     true,
 		"q.order.management.fulfilment : evt.service.order.state.changed":   true,
+		"q.assurance.service : evt.service.order.state.changed":             true,
 	}, bound, "a consumer is bound together with its queue: add it to this test")
 }

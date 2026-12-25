@@ -1,0 +1,109 @@
+// Package usecase implements the Assurance use cases.
+package usecase
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"tmf/services/assurance/internal/core/domain"
+	"tmf/services/assurance/internal/core/ports"
+)
+
+// Service implements ports.Assurance.
+type Service struct {
+	repo ports.Repository
+	tm   ports.TransactionManager
+	pub  ports.EventPublisher
+	now  func() time.Time
+}
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithClock replaces the clock, for tests.
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// New returns the service over its repository, transaction manager and event publisher.
+func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
+	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+var _ ports.Assurance = (*Service)(nil)
+
+// OpenTicket stores the ticket as acknowledged together with evt.troubleticket.created, in one
+// transaction. A source key is unique: a repeated event returns the stored ticket, in whatever
+// status it has reached by then, and records nothing.
+func (s *Service) OpenTicket(ctx context.Context, r domain.TicketRequest) (domain.Ticket, bool, error) {
+	if err := r.Validate(); err != nil {
+		return domain.Ticket{}, false, err
+	}
+	var ticket domain.Ticket
+	var created bool
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		ticket, created, err = s.repo.CreateTicket(ctx, domain.NewTicket(r, s.now()))
+		if err != nil || !created {
+			return err
+		}
+		return s.pub.PublishCreated(ctx, ticket)
+	})
+	if err != nil {
+		return domain.Ticket{}, false, err
+	}
+	if created {
+		slog.InfoContext(ctx, "trouble ticket opened", "ticketId", ticket.ID, "source", ticket.Source, "orderId", ticket.OrderID, "serviceOrderId", ticket.ServiceOrderID)
+	} else {
+		slog.InfoContext(ctx, "trouble ticket already open for the source key", "ticketId", ticket.ID, "sourceKey", ticket.SourceKey, "status", ticket.Status)
+	}
+	return ticket, created, nil
+}
+
+// Transition moves the ticket under its row lock, so two requests take turns, and records
+// evt.troubleticket.resolved in the same transaction when it is resolved. A request for the status
+// the ticket is in changes and announces nothing (idempotent), so a repeated resolution never
+// resumes the process twice; one the machine forbids is domain.ErrInvalidTransition.
+func (s *Service) Transition(ctx context.Context, r domain.TransitionRequest) (domain.Ticket, error) {
+	if err := r.Validate(); err != nil {
+		return domain.Ticket{}, err
+	}
+	var ticket domain.Ticket
+	var previous string
+	var changed bool
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		if ticket, err = s.repo.FindTicket(ctx, r.ID, true); err != nil {
+			return err
+		}
+		previous = ticket.Status
+		if changed, err = ticket.Transition(r.To, r, s.now()); err != nil || !changed {
+			return err
+		}
+		if err := s.repo.SaveTransition(ctx, ticket); err != nil {
+			return err
+		}
+		if ticket.Status != domain.StatusResolved {
+			return nil
+		}
+		return s.pub.PublishResolved(ctx, ticket)
+	})
+	if err != nil {
+		return domain.Ticket{}, err
+	}
+	if changed {
+		slog.InfoContext(ctx, "trouble ticket status changed", "ticketId", ticket.ID, "from", previous, "to", ticket.Status)
+	}
+	return ticket, nil
+}
+
+func (s *Service) GetTicket(ctx context.Context, id string) (domain.Ticket, error) {
+	return s.repo.FindTicket(ctx, id, false)
+}
+
+func (s *Service) ListTickets(ctx context.Context, f domain.TicketFilter) ([]domain.Ticket, int64, error) {
+	return s.repo.ListTickets(ctx, f)
+}

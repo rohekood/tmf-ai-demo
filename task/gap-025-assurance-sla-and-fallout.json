@@ -1,7 +1,7 @@
 {
   "title": "Assurance: Trouble Ticket, SLA and fallout handling (TMF621, TMF623)",
   "description": "New, grouped (docs/ANALYSIS.md s.6 fallout, s.2.2; BROADBAND Assurance: SLA logic, Trouble Ticket creation on failure). First slice: open a TMF621 TroubleTicket when an order/service order fails or is held and resume on resolution; SLA clocks (TMF623) for B2B orders as the second part of this task or a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/assurance",
   "skill": "harness:spec-review",
@@ -11,29 +11,79 @@
   ],
   "checklist": [
     {
-      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process",
-      "done": false
+      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process: tickets for a failed service order and a held order (order, service order, saga, customer context), evt.troubleticket.resolved published once on resolution; the consumers that act on it are moved, not implemented here \u2014 gap-025-assurance-resume-failed-service-order (Service Ordering retry) and gap-025-assurance-resume-held-order (Order Management credit review)",
+      "done": true
     },
     {
-      "step": "SLA clock on a ticket/order with breach event",
-      "done": false
+      "step": "SLA clock on a ticket/order with breach event. Moved, not implemented here \u2014 gap-025-assurance-sla-clock",
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
-      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "step": "harness:run-checks passes; new service wired per the service template: go.work, Dockerfile, docker-compose.yml, migrations, outbox, definitions.json; the Helm chart is moved, not implemented here \u2014 gap-025-assurance-chart (with the tmf-gitops items, gitops is on hold), API auth \u2014 gap-025-assurance-api-auth",
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Assurance consumes the two source events, not Order Management's fulfilment record: evt.service.order.state.changed (state failed) from q.assurance.service (ex.domain.service) and evt.order.management.held from q.assurance.order (ex.domain.order), two queues because a consumer is bound to one exchange, each with its own dlx/dlq in definitions.json.",
+      "rationale": "Rejected: also consuming evt.order.management.fulfilment.changed (fallout: true): it is a derived copy of the service order event, so one failure would have two sources (deduplicated only by an agreeing key), a third queue and no extra data. Rejected: one shared queue (needs two exchanges per consumer, which the consumer does not support)."
+    },
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "One ticket per source key (serviceOrder:<id>, order:<orderId>:held), enforced by a partial unique index and INSERT ... ON CONFLICT DO NOTHING; a redelivered event, a replay or a racing replica opens and announces nothing.",
+      "rationale": "The broker and the outbox relay are at-least-once. Rejected: a select-then-insert check (races between replicas)."
+    },
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Resuming the process is a signal, not an action of Assurance: resolving a ticket publishes evt.troubleticket.resolved once (outbox, same transaction as the status change, under the row lock) with source, order ids and an optional resolutionCode. For a failed service order resuming means a retry (a new service order under a new externalId, because a failed order is final and Service Ordering is idempotent per externalId); for a held order it means the credit review decision that Order Management owns (cmd.order.management.review approved|rejected read from resolutionCode). The consumers change Service Ordering and Order Management, so they are follow-ups gap-025-assurance-resume-failed-service-order and gap-025-assurance-resume-held-order.",
+      "rationale": "services/service-ordering is in flight elsewhere and the held order path belongs to order-management; the ticket side is complete and independently useful. Rejected: Assurance calling the other services (runtime dependency, the resume would be lost while one is down; the outbox event waits instead); resuming on closed (an extra step with nothing gained)."
+    },
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Status machine acknowledged -> inProgress -> resolved -> closed, cancelled from acknowledged/inProgress, resolved reachable straight from acknowledged; a resolved ticket is never reopened and a repeated resolution is a no-op.",
+      "rationale": "A reopen followed by a second resolution would publish a second evt.troubleticket.resolved and resume (retry) the same process twice. TMF621 held, pending and rejected statuses are not implemented in this slice."
+    },
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "SLA clocks (TMF623) are split into gap-025-assurance-sla-clock, not delivered here.",
+      "rationale": "It is a second component (rule table, per ticket and order clock, a replica-safe monitor, a breach event and its docs and smoke) on top of a first slice that is already a new service with two consumers, REST, outbox and topology; the task description allowed a later split. No product call is open: what a breach triggers is recorded as a decision of that task."
+    },
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The Helm chart, umbrella wiring and tmf-gitops items are split into gap-025-assurance-chart, and API authentication into gap-025-assurance-api-auth; compose, go.work, Dockerfile, db-init, definitions.json are wired here.",
+      "rationale": "Follows the precedent of every recent first-slice service (service-ordering, resource-allocation, order-decomposition); tmf-gitops work is on hold, the items (three exchanges, four queues, five bindings, database, secret key) are listed in the chart task."
+    },
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticket events go to a new topic exchange ex.domain.assurance, published without the mandatory flag; nothing is bound to it yet, so they are dropped by the broker until a consumer binds a queue. TestDefinitionsBindNothingToTheTicketEventsYet fails when a consumer binds one without updating it. definitions.json hunks are inserted mid-array, away from the ends where other PRs append.",
+      "rationale": "Rejected: reusing ex.domain.service (ticket events are not service domain events); a mandatory publish (would retry every event into DEAD with no consumer). The topology assertions of the service-catalog and order-management topology tests were extended with the new q.assurance.service binding (exact-set assertions over ex.domain.service)."
+    },
+    {
+      "timestamp": "2026-12-25T16:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The REST API accepts manual tickets (POST), lists and reads them, and PATCHes the status; POST is not idempotent (no source key) and the resolution needs a text (400 otherwise).",
+      "rationale": "An operator needs to raise a ticket for a problem no event reports, and the resolution is the only way to drive the resolved event in the compose smoke."
+    }
+  ],
+  "stage": "implementing"
 }
