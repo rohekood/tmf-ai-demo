@@ -1,0 +1,30 @@
+{
+  "title": "Resource Inventory follow-ups: qualification capacity from the pools, installed and in-service transitions",
+  "description": "Split from gap-025-resource-inventory (Moved, not implemented there). (1) Qualification's capacity query (query.inventory.resource.capacity on ex.domain.market, asked by services/qualification's rabbitInventoryClient for CABINET_BERLIN_05 / OLT_PORT) is still answered by mock-inventory with a constant 100 free ports. The real data is the allocation pool (services/resource-allocation: pools capacity, RS_PORT), not the inventory, which records assignments. Answer it from the pools: a responder in services/resource-allocation (queue, binding in scripts/rabbitmq/definitions.json, reply to ReplyTo with the shape of docs/interfaces/inventory.json {total, used, reserved, free}, never waiting on a contended pool like the checkout check of its architecture s.10), decide how locationId and resourceType map to a specification (the pools have no location), then retire mock-inventory (compose service, releases/charts/mock-inventory, cmd/mock-inventory) or keep it only if something else needs it. (2) The lifecycle states installed and inService of services/resource-inventory exist but no transition reaches them: when an activation event exists (gap-025-service-activation-and-test), move the resources of the activated service to installed and inService, and retire on termination.",
+  "area": "services/resource-allocation, services/qualification, services/resource-inventory",
+  "depends_on": [
+    "gap-025-resource-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "Capacity RPC answered from the allocation pools, with tests first (mutation-proven), docs/interfaces/inventory.json and the qualification docs updated",
+      "done": false
+    },
+    {
+      "step": "mock-inventory retired or its remaining purpose recorded; compose, chart and definitions.json consistent; tmf-gitops items recorded (on hold)",
+      "done": false
+    },
+    {
+      "step": "installed and inService transitions in services/resource-inventory once an activation event exists, idempotent per event, with tests",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks, coverage and check-modules-standalone pass",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
