@@ -390,7 +390,7 @@ func TestRest_AnOrderWithAFeeCarriesTheOneTimePriceNextToTheRecurringOne(t *test
 }
 
 func TestRest_AnOrderWithoutAFeeCarriesTheRecurringOrderTotalPrice(t *testing.T) {
-	cart := `{"items":[{"offeringId":"x","quantity":1}],
+	cart := `{"items":[{"offeringId":"x","quantity":1,"itemPrice":[{"priceType":"recurring","unitPrice":120,"currency":"EUR"}]}],
 		"cartTotalPrice":[{"priceType":"recurring","amount":120,"currency":"EUR"}]}`
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(cart)}}
 
@@ -398,8 +398,14 @@ func TestRest_AnOrderWithoutAFeeCarriesTheRecurringOrderTotalPrice(t *testing.T)
 
 	var got struct {
 		Total []map[string]any `json:"orderTotalPrice"`
+		Items []struct {
+			ItemPrice []map[string]any `json:"itemPrice"`
+		} `json:"productOrderItem"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	require.Len(t, got.Items, 1)
+	require.Len(t, got.Items[0].ItemPrice, 1, "every item has itemPrice: the recurring entry alone without a fee")
+	assert.Equal(t, "recurring", got.Items[0].ItemPrice[0]["priceType"])
 	require.Len(t, got.Total, 1)
 	assert.Equal(t, "recurring", got.Total[0]["priceType"])
 	assert.InDelta(t, 120, got.Total[0]["amount"], 0.001)

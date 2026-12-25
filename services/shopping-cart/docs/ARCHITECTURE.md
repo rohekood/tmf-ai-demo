@@ -134,9 +134,13 @@ price next to the recurring one (owner decision 2026-12-24; `docs/interfaces/pri
 columns and fields never include it. It is exposed as the TMF663 price lists `cartTotalPrice[]` and
 `items[].itemPrice[]` of the cart (`query.cart.get`, `evt.cart.session.updated`, `evt.cart.session.priced`):
 `cartTotalPrice` always has the recurring entry first and a `oneTime` entry only when there is a fee;
-`itemPrice` exists only on an item with a fee (recurring, then `oneTime`), so an item without a fee
-keeps the exact shape POCV forwards to inventory (`docs/interfaces/inventory.json`) and a cart
-without a fee looks as before plus the one recurring `cartTotalPrice` entry. A price update replaces the fee (a repriced cart
+`itemPrice` is always present on an item (recurring first, then `oneTime` only on an item with a fee),
+as TMF663 has it (always a list) and as `cartTotalPrice` is; the item shape POCV forwards to inventory
+(`docs/interfaces/inventory.json`, key-exact) documents it, and a cart without a fee looks as before plus
+the one recurring `cartTotalPrice` entry and the one recurring `itemPrice` entry per item. A `cmd.cart.price.update`
+whose `totalPrice.oneTime` is present without any `itemPrices[].oneTime` (or the reverse) is stored as sent but
+logged as a warning: Pricing computes both from the same items, so the pair is a Pricing bug, and rejecting it
+would leave the cart in `Pricing` for good. A price update replaces the fee (a repriced cart
 that lost it has none), is dropped when stale like the rest, and any add/remove clears the fee with
 the other totals until Pricing answers. Shape: `docs/interfaces/shopping-cart.json`.
 

@@ -203,6 +203,26 @@ describe('normalizeCart', () => {
         })
     })
 
+    // The cart always sends itemPrice, so an item without a fee has the recurring entry alone: that is
+    // not a fee, and the item's shown price stays the flat recurring price.
+    it('an item whose itemPrice is only the recurring entry has no fee and keeps its price', () => {
+        const cart = api.normalizeCart({
+            id: 'c',
+            totalPriceCurrency: 'EUR',
+            items: [
+                {
+                    id: 'a',
+                    offeringId: 'o',
+                    quantity: 1,
+                    price: { amount: 40, currency: 'EUR' },
+                    itemPrice: [{ priceType: 'recurring', unitPrice: 40, currency: 'EUR' }],
+                },
+            ],
+        } as never)
+        expect(cart.items[0].oneTime).toBeUndefined()
+        expect(cart.items[0].price).toBe(40)
+    })
+
     it('getCart keeps a null reply (unknown cart) as null', async () => {
         vi.mocked(apiClient.get).mockResolvedValue({ data: null })
         await expect(api.getCart('gone')).resolves.toBeNull()

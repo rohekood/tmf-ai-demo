@@ -81,13 +81,15 @@ func TestAcceptedQuote_TheOneTimeFeeBecomesTheCartsOneTimePrices(t *testing.T) {
 	if got := items[0].(map[string]any)["itemPrice"]; !reflect.DeepEqual(got, wantItem) {
 		t.Errorf("itemPrice = %v, want %v", got, wantItem)
 	}
-	if _, has := items[1].(map[string]any)["itemPrice"]; has {
-		t.Error("an item without a fee must not gain an itemPrice")
+	wantPlain := []any{map[string]any{"priceType": "recurring", "unitPrice": 10.0, "currency": "EUR"}}
+	if got := items[1].(map[string]any)["itemPrice"]; !reflect.DeepEqual(got, wantPlain) {
+		t.Errorf("itemPrice of the item without a fee = %v, want %v", got, wantPlain)
 	}
 }
 
 // A quote without a fee still carries cartTotalPrice, a single recurring entry as the shopping
-// cart serialises it, so the order reads the same as a no-fee cart checkout; itemPrice stays fee-only.
+// cart serialises it, so the order reads the same as a no-fee cart checkout; itemPrice is the
+// recurring entry alone.
 func TestAcceptedQuote_WithoutAFeeTheSnapshotHasOnlyARecurringTotal(t *testing.T) {
 	q := AcceptedQuote{CartID: "c1", Items: []QuoteItem{{ID: "i1", OfferingID: "o1", Quantity: 1, UnitAmount: 10, Currency: "EUR"}},
 		Totals: QuoteTotals{Net: 10, Tax: 2, Gross: 12, TaxRate: 0.2, Currency: " EUR "}}
@@ -98,7 +100,8 @@ func TestAcceptedQuote_WithoutAFeeTheSnapshotHasOnlyARecurringTotal(t *testing.T
 	if !reflect.DeepEqual(snap["cartTotalPrice"], want) {
 		t.Errorf("cartTotalPrice = %v, want %v", snap["cartTotalPrice"], want)
 	}
-	if _, has := snap["items"].([]any)[0].(map[string]any)["itemPrice"]; has {
-		t.Error("itemPrice must be absent without a fee")
+	wantItem := []any{map[string]any{"priceType": "recurring", "unitPrice": 10.0, "currency": "EUR"}}
+	if got := snap["items"].([]any)[0].(map[string]any)["itemPrice"]; !reflect.DeepEqual(got, wantItem) {
+		t.Errorf("itemPrice = %v, want %v", got, wantItem)
 	}
 }

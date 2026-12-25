@@ -69,9 +69,9 @@ the payment, or duplicate them. Order Management stays the provider of `cmd.orde
     accepted; `quoteId` is carried in the order command's payload.
 *   **One-time fee**: `items[].oneTime` and `totals.oneTime` of the event (absent without an install fee) are
     rendered into the snapshot the way the shopping cart serialises its fee: `cartTotalPrice[]` (recurring
-    entry, then a `oneTime` entry) and `itemPrice[]` on the item that has one. They ride in the order
+    entry, then a `oneTime` entry) and `itemPrice[]` on every item (recurring entry, then a `oneTime` entry on the item that has a fee). They ride in the order
     create and hold commands, so the TMF622 productOrder shows `orderTotalPrice` and the item prices as for a
-    cart checkout; a quote without a fee gets only the recurring `cartTotalPrice` entry (no `oneTime` entry, no `itemPrice`), as a no-fee cart checkout does. Credit Check is asked about `totals.gross` only
+    cart checkout; a quote without a fee gets only the recurring `cartTotalPrice` entry and the recurring `itemPrice` entry per item (no `oneTime` entry), as a no-fee cart checkout does. Credit Check is asked about `totals.gross` only
     (the recurring commitment, as the BFF pre-check asks about the cart's `totalPriceAmount`), and payment
     still charges `totals.gross` only until `gap-008-onetime-fee-payment`.
 *   **Credit check**: the handover asks Credit Check (`cmd.credit.check.assess` on `ex.domain.sales`, the

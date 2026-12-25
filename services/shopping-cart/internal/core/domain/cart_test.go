@@ -73,7 +73,9 @@ func TestCart_MarshalJSON_NoFeeHasNoOneTimeEntry(t *testing.T) {
 	require.Len(t, totals, 1)
 	assert.Equal(t, "recurring", totals[0].(map[string]any)["priceType"])
 	item := m["items"].([]any)[0].(map[string]any)
-	assert.NotContains(t, item, "itemPrice", "an item without a fee is serialised as before (the inventory contract)")
+	prices := item["itemPrice"].([]any)
+	require.Len(t, prices, 1, "an item without a fee has the recurring entry only")
+	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR"}, prices[0])
 	assert.Contains(t, item, "price", "the flat recurring price stays")
 }
 
