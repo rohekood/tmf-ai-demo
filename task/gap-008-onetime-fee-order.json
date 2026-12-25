@@ -54,11 +54,24 @@
       "rationale": "Owner scope: charging the fee is gap-008-onetime-fee-payment, carrying the quote's fee is gap-008-onetime-fee-quote-pocv-handover; both tasks exist, so no follow-up was needed. The cart-followups item (itemPrice[] always present) is not done and its task not edited."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-008-onetime-fee-order",
     "pr_number": 705,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/705",
     "pushed_at": "2026-12-25T03:08:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T03:14:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/705",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "orderTotalPrice must always be present on the TMF622 read (recurring entry only when the cart has no fee), not only for an order with a oneTime entry. The gated read makes the shape inconsistent (every client must branch) and contradicts the cart, whose cartTotalPrice is always present with [0] recurring. Always-present is safe and small: no service reads order-management's REST API (BFF has no route, UI none; product-inventory, agreement and order-decomposition consume only messages), and the field is additive. Change orderTotalPrice() to return the cart's cartTotalPrice list whenever the cart has one (omit only when the stored cart has none, e.g. orders stored before cartTotalPrice existed), update the tests, the decision, docs/interfaces/order-management.json and order-management ARCHITECTURE 2.1 ('only for an order with a one-time fee').",
+        "file": "services/order-management/internal/adapter/handler/rest_handler.go",
+        "line": 100
+      }
+    ],
+    "notes": "Everything else passes: go test with 100% statement coverage for order-management and pocv, gofmt, vet, golangci-lint, check-modules-standalone. Held-order fee survival: hold carries the whole cart, the same JSONB is read after approve/resume, no state-specific path. Payment recurring-only is documented in 04_order_capture_saga.md, order-management ARCHITECTURE and order-management.json. Compose smoke was not run because the blocking change alters the read shape; rerun it (fee order and no-fee order read) on the next round."
   }
 }
