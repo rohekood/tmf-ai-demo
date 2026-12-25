@@ -9,6 +9,26 @@
   ],
   "checklist": [
     {
+      "step": "Guard against the double answer: with both geo-address (default) and mock-gis (--profile mock-gis) running, each gets its own copy of query.gis.geography.check and both reply (verified: 3/3 qualifications still 200, but the first reply wins, so a GEO_UNSERVED_CITIES that differs from the mock makes the answer nondeterministic). Today it is only a compose comment and docs; add a guard (e.g. mock-gis exits or compose refuses when geo-address is up, or a documented single-provider check) with a test",
+      "done": false
+    },
+    {
+      "step": "Keep the invalid-address reason visible: qualification maps inFootprint=false (reason INVALID_ADDRESS vs OUT_OF_FOOTPRINT) to the constraint 'Address outside service area' for both (verified through the BFF with a missing street); carry the reply's reason into the qualification constraint or document that it is dropped",
+      "done": false
+    },
+    {
+      "step": "TMF673/TMF645 hrefs: GeographicAddressValidation and CheckServiceQualification hrefs point at resources that have no GET (the check is not stored, the validation neither), so the hrefs dangle; either add the GETs (with stored checks) or drop the hrefs. Also submittedGeographicAddress is echoed normalized, not as submitted, and validationFailures is a non-TMF extension: record both in the service docs",
+      "done": false
+    },
+    {
+      "step": "Address id leaks the address: the id in GET geographicAddress/{id} is the base64url JSON of the whole address, so street and number (PII) land in access logs and URLs of every proxy, and any client can mint an id without validating. Consider an opaque id (stored register or keyed HMAC) when persistence lands, and avoid echoing the raw id in the 404 message",
+      "done": false
+    },
+    {
+      "step": "API authentication: geo-address REST is unauthenticated (consistent with the other order-to-cash services, published on 127.0.0.1 only in compose); apply gap-010-backend-scope-enforcement when it lands and add a scope check test",
+      "done": false
+    },
+    {
       "step": "Decide and record the scope split of the four items above (one task each if large)",
       "done": false
     },
