@@ -21,10 +21,12 @@ type OutboxWorker struct {
 	db           *gorm.DB
 	publisher    rabbitmq.Publisher
 	exchangeName string
+	now          func() time.Time // the clock of the held-warning rate limit; tests replace it
+	heldLog      heldLog
 }
 
 func NewOutboxWorker(db *gorm.DB, pub rabbitmq.Publisher, exchangeName string) *OutboxWorker {
-	return &OutboxWorker{db: db, publisher: pub, exchangeName: exchangeName}
+	return &OutboxWorker{db: db, publisher: pub, exchangeName: exchangeName, now: time.Now}
 }
 
 func (w *OutboxWorker) Start(ctx context.Context) {
@@ -49,6 +51,10 @@ const (
 	// publish can still record it; a batch is at most batchSize publishes, each bounded by the
 	// publisher's confirm wait.
 	batchTimeout = 2 * time.Minute
+	// holdBackoff is how long a row whose publish failed (unroutable or a broker error) is left
+	// alone: its next_attempt_at moves this far ahead, so the claim skips it and rows behind it
+	// are not starved. It is also the longest a held command waits after a queue gets bound.
+	holdBackoff = 10 * time.Second
 )
 
 // relayedHeaders are the only stored header keys the relay re-attaches (docs/design/01 s.4.2,
@@ -70,13 +76,16 @@ func publishContext(ctx context.Context, stored []byte) context.Context {
 	return ctx
 }
 
-// processEvents claims up to batchSize PENDING events (oldest first) with FOR UPDATE SKIP LOCKED
+// processEvents claims up to batchSize PENDING events that are due (next_attempt_at has passed;
+// earliest due first, then oldest) with FOR UPDATE SKIP LOCKED
 // inside a transaction, publishes them and marks each published one PUBLISHED in that same
 // transaction. The row locks are held until the commit, so replicas polling the same table take
 // disjoint rows and an event is never published by two replicas at once. A failed publish leaves
 // the event PENDING for a later poll. If marking fails (which aborts the transaction) or the
 // commit fails, every event of the batch stays PENDING and is published again: delivery is
-// at-least-once. A cancelled ctx (shutdown) stops the batch before the next event.
+// at-least-once. A cancelled ctx (shutdown) stops the batch before the next event. A failed publish
+// leaves the event PENDING but pushes its next_attempt_at holdBackoff ahead, so held rows leave
+// the claim window and cannot starve other routing keys.
 func (w *OutboxWorker) processEvents(ctx context.Context) {
 	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
 	defer cancel()
@@ -84,8 +93,8 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 		// OutboxTable is the persistence model; the domain OutboxEvent carries no GORM tags.
 		var events []repository.OutboxTable
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("status = ?", domain.OutboxStatusPending).
-			Order("created_at ASC").
+			Where("status = ? AND next_attempt_at <= now()", domain.OutboxStatusPending).
+			Order("next_attempt_at ASC, created_at ASC").
 			Limit(batchSize).
 			Find(&events).Error
 		if err != nil {
@@ -101,14 +110,25 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 			// deployed yet) is dropped by the broker, acked, and the row marked PUBLISHED.
 			err := w.publisher.Publish(rabbitmq.WithMandatory(publishContext(ctx, evt.Headers)), w.exchangeName, evt.Topic, json.RawMessage(evt.Payload))
 			if errors.Is(err, rabbitmq.ErrUnroutable) {
-				// Expected until a queue is bound: the row stays PENDING and is retried every poll.
-				slog.Warn("No queue bound for outbox event, holding it", "id", evt.ID, "topic", evt.Topic, "exchange", w.exchangeName)
+				// Expected until a queue is bound: the row stays PENDING and is retried after
+				// holdBackoff; the warning is rate-limited per routing key.
+				if log, rows, age := w.heldLog.held(evt.Topic, evt.ID, evt.CreatedAt, w.now()); log {
+					slog.Warn("No queue bound for outbox event, holding it", "id", evt.ID, "topic", evt.Topic,
+						"exchange", w.exchangeName, "held_rows", rows, "oldest_held_age", age.Round(time.Second).String())
+				}
+				if err := backoff(tx, evt.ID); err != nil {
+					return err
+				}
 				continue
 			}
 			if err != nil {
 				slog.Error("Failed to publish event", "id", evt.ID, "error", err)
+				if err := backoff(tx, evt.ID); err != nil {
+					return err
+				}
 				continue
 			}
+			w.heldLog.published(evt.Topic)
 
 			// Update Status using ID
 			if err := tx.Model(&repository.OutboxTable{}).Where("id = ?", evt.ID).Update("status", domain.OutboxStatusPublished).Error; err != nil {
@@ -121,4 +141,10 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 	if err != nil {
 		slog.Error("Outbox worker error", "error", err)
 	}
+}
+
+// backoff pushes the next_attempt_at of event id holdBackoff ahead of the database clock.
+func backoff(tx *gorm.DB, id string) error {
+	return tx.Model(&repository.OutboxTable{}).Where("id = ?", id).
+		Update("next_attempt_at", gorm.Expr("now() + make_interval(secs => ?)", holdBackoff.Seconds())).Error
 }

@@ -37,13 +37,22 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   (`gap-025-service-ordering-management`, not built) owns creating the ServiceOrder: this service
   tells it what to order. When that service exists it binds its own queue to the key. Until then
   the relay publishes the command **mandatory** (`rabbitmq.WithMandatory`): the broker returns it as
-  unroutable, the relay logs a warning and leaves the outbox row `PENDING`, and retries it every
-  poll, so the command is delivered as soon as a queue is bound and is never marked `PUBLISHED`
+  unroutable, the relay logs a warning and leaves the outbox row `PENDING` and retries it after a 10s backoff,
+  so the command is delivered as soon as a queue is bound and is never marked `PUBLISHED`
   while nobody received it. Rejected: a durable holding queue bound in `definitions.json` (it would
   keep receiving a copy of every command after the real consumer binds, growing without bound
   unless someone deletes it, and needs a matching gitops change) and publishing non-mandatory (the
-  command is lost). The cost of mandatory: while no queue is bound the relay retries each held row
-  every 500ms (one warn line each); the rows are small and the state is temporary.
+  command is lost). **Relay hold and backoff** (migration `000004`): a row whose publish failed
+  (unroutable, or a broker error) gets `outbox_events.next_attempt_at` pushed 10s ahead, and the
+  claim takes only `PENDING` rows with `next_attempt_at <= now()`, ordered by it then `created_at`.
+  Without that, `batchSize` (10) or more held rows would be the oldest rows of every poll and
+  starve rows of other routing keys; now they leave the claim window, so a routable row behind them
+  is published on the next poll. The cost: a held command waits up to 10s after a queue is bound.
+  The "No queue bound" warning is rate-limited per routing key (`held_log.go`): once when the key
+  is first held, then at most once a minute with `held_rows` (distinct rows held in the window) and
+  `oldest_held_age`; a successful publish of the key resets it. The state is in memory, so a
+  restart logs once more. The shared relay (`gap-025-outbox-relay-extraction`) should carry the
+  same two behaviours.
   The decomposition stays in `decompositions` for audit and replay. **Replay** of a command lost
   before this behaviour (rows already `PUBLISHED` with no consumer bound at the time; pick the
   order ids from `decompositions` decomposed before Service Ordering Management was deployed):
