@@ -50,5 +50,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after round 2 (head 7f2faff2). Race closed: lastState/lastErr are written only under sync.Mutex (condition scans into locals, publishes under lock) and read under the lock on the timeout path; the condition writes no other shared state. Diff since last verdict is only that change plus task JSON; no racedemo or bogus target left. Verified: tests/e2e full suite green with -race (80s), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, branch 0 behind origin/main. CI-for-e2e follow-up already tracked in e2e-order-state-completed-after-saga-followups. No visible surface (test-only), smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T09:21:40Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check: poll code in tests/e2e/e2e_test.go reads/writes lastState/lastErr only under mutex (timeout message too); full tests/e2e suite green with -race; gofmt, go vet, golangci-lint clean on tests/e2e; check-modules-standalone passes; board validator clean (581 files). Behind origin/main by 1 (#725, unrelated areas); merge-tree clean. Test-only change, no coverage impact."
   }
 }
