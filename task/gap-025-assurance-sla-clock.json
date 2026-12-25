@@ -56,5 +56,11 @@
       "rationale": "The task said none was expected; adding a queue nobody consumes would only collect messages."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-sla-clock",
+    "pr_number": 778,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/778",
+    "pushed_at": "2026-12-25T21:38:48Z"
+  }
 }
