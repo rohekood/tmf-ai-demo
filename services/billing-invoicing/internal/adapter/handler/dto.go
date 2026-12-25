@@ -46,33 +46,39 @@ type lineTax struct {
 // lineDTO is a line of a bill: the TMF678 AppliedCustomerBillingRate Rating recorded, billed. Its id
 // is the id of the charge in Rating. type is recurring or oneTime (the install fee, a separate line).
 type lineDTO struct {
-	ID                string           `json:"id"`
-	Type              string           `json:"type"`
-	Date              string           `json:"date"`
-	IsBilled          bool             `json:"isBilled"`
-	Description       string           `json:"description"`
-	TaxExcludedAmount money            `json:"taxExcludedAmount"`
-	TaxIncludedAmount money            `json:"taxIncludedAmount"`
-	AppliedTax        []lineTax        `json:"appliedTax"`
-	Bill              ref              `json:"bill"`
-	Characteristic    []characteristic `json:"characteristic"`
-	AtType            string           `json:"@type"`
+	ID                string    `json:"id"`
+	Type              string    `json:"type"`
+	Date              string    `json:"date"`
+	IsBilled          bool      `json:"isBilled"`
+	Description       string    `json:"description"`
+	TaxExcludedAmount money     `json:"taxExcludedAmount"`
+	TaxIncludedAmount money     `json:"taxIncludedAmount"`
+	AppliedTax        []lineTax `json:"appliedTax"`
+	// PaidAtCheckoutAmount is the part of the gross checkout already collected (an addition to
+	// TMF678): the whole gross of a recurring line, zero for the one-time fee.
+	PaidAtCheckoutAmount money            `json:"paidAtCheckoutAmount"`
+	Bill                 ref              `json:"bill"`
+	Characteristic       []characteristic `json:"characteristic"`
+	AtType               string           `json:"@type"`
 }
 
 // billDTO is a TMF678 CustomerBill. billingAccount.id is the id Rating uses for the account (the
 // customer id).
 type billDTO struct {
-	ID                         string    `json:"id"`
-	Href                       string    `json:"href"`
-	BillDate                   string    `json:"billDate"`
-	LastUpdate                 string    `json:"lastUpdate"`
-	Category                   string    `json:"category"`
-	State                      string    `json:"state"`
-	BillingPeriod              period    `json:"billingPeriod"`
-	AmountDue                  money     `json:"amountDue"`
-	RemainingAmount            money     `json:"remainingAmount"`
-	TaxExcludedAmount          money     `json:"taxExcludedAmount"`
-	TaxIncludedAmount          money     `json:"taxIncludedAmount"`
+	ID                string `json:"id"`
+	Href              string `json:"href"`
+	BillDate          string `json:"billDate"`
+	LastUpdate        string `json:"lastUpdate"`
+	Category          string `json:"category"`
+	State             string `json:"state"`
+	BillingPeriod     period `json:"billingPeriod"`
+	AmountDue         money  `json:"amountDue"`
+	RemainingAmount   money  `json:"remainingAmount"`
+	TaxExcludedAmount money  `json:"taxExcludedAmount"`
+	TaxIncludedAmount money  `json:"taxIncludedAmount"`
+	// PaidAtCheckoutAmount is the part of taxIncludedAmount checkout already collected (an
+	// addition to TMF678); amountDue and remainingAmount are the rest.
+	PaidAtCheckoutAmount       money     `json:"paidAtCheckoutAmount"`
 	TaxItem                    []tax     `json:"taxItem"`
 	BillingAccount             ref       `json:"billingAccount"`
 	AppliedCustomerBillingRate []lineDTO `json:"appliedCustomerBillingRate"`
@@ -112,10 +118,11 @@ func fromBill(b domain.Bill) billDTO {
 	for i, l := range b.Lines {
 		lines[i] = lineDTO{
 			ID: l.ChargeID, Type: l.Type, Date: l.RatedAt.Format(time.RFC3339), IsBilled: true, Description: l.Description,
-			TaxExcludedAmount: decimal(l.Net, b.Currency),
-			TaxIncludedAmount: decimal(l.Gross, b.Currency),
-			AppliedTax:        []lineTax{{TaxRate: json.Number(l.TaxRate), TaxAmount: decimal(l.Tax, b.Currency)}},
-			Bill:              ref{ID: b.ID, Href: BillPath + "/" + b.ID, ReferredType: "CustomerBill"},
+			TaxExcludedAmount:    decimal(l.Net, b.Currency),
+			TaxIncludedAmount:    decimal(l.Gross, b.Currency),
+			PaidAtCheckoutAmount: decimal(l.Prepaid, b.Currency),
+			AppliedTax:           []lineTax{{TaxRate: json.Number(l.TaxRate), TaxAmount: decimal(l.Tax, b.Currency)}},
+			Bill:                 ref{ID: b.ID, Href: BillPath + "/" + b.ID, ReferredType: "CustomerBill"},
 			Characteristic: []characteristic{
 				{Name: "orderId", Value: l.OrderID},
 				{Name: "itemId", Value: l.ItemID},
@@ -135,8 +142,9 @@ func fromBill(b domain.Bill) billDTO {
 		ID: b.ID, Href: BillPath + "/" + b.ID, BillDate: b.BillDate.Format(time.RFC3339),
 		LastUpdate: b.BillDate.Format(time.RFC3339), Category: "normal", State: b.State,
 		BillingPeriod:              period{StartDateTime: b.PeriodStart.Format(time.RFC3339), EndDateTime: b.PeriodEnd.Format(time.RFC3339)},
-		AmountDue:                  decimal(b.Gross, b.Currency),
-		RemainingAmount:            decimal(b.Gross, b.Currency),
+		AmountDue:                  decimal(b.AmountDue(), b.Currency),
+		RemainingAmount:            decimal(b.AmountDue(), b.Currency),
+		PaidAtCheckoutAmount:       decimal(b.Prepaid, b.Currency),
 		TaxExcludedAmount:          decimal(b.Net, b.Currency),
 		TaxIncludedAmount:          decimal(b.Gross, b.Currency),
 		TaxItem:                    taxItems,

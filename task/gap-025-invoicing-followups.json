@@ -17,7 +17,7 @@
       "done": false
     },
     {
-      "step": "The bill's billingAccount.id is the customer id (as Rating names it), while Account Payment's TMF666 account and its payments use the account's own uuid (payment?account.id=<uuid>). Record in the docs and in the payment-allocation task that allocating a payment to a bill needs the customer id to account mapping (GET billingAccount?relatedParty.id=)",
+      "step": "The bill's billingAccount.id is the customer id (as Rating names it), while Account Payment's TMF666 account and its payments use the account's own uuid (payment?account.id=<uuid>). Record in the docs and in the payment-allocation task that allocating a payment to a bill needs the customer id to account mapping (GET billingAccount?relatedParty.id=) (the mapping is now recorded in the docs, s.4a, and in gap-025-invoicing-payment-allocation; this item is covered by that task)",
       "done": false
     },
     {

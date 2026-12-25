@@ -5,7 +5,7 @@ Billing and Invoicing turns the **charges Rating recorded on a billing account i
 bill** (TMF678 `CustomerBill`; `docs/ANALYSIS.md` s.2.2, `docs/ANALYSIS_BROADBAND.md` s.1.1
 Invoicing; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slice**: an
 on-demand bill run per billing account and the read API of the bills. **Dunning is out of scope**
-(docs), and so are payment allocation, bill documents (PDF) and bill delivery.
+(docs), and so are payment allocation (beyond marking the first recurring period as paid at checkout, section 4a), bill documents (PDF) and bill delivery.
 
 ```
 POST billRun {billingAccount.id, period?} --> GET rating /appliedCustomerBillingRate?billingAccount.id=
@@ -77,7 +77,8 @@ resource). The body is strict: an unknown field is a 400.
 * **One bill per currency.** A bill has one currency; charges in other currencies get their own bill
   of the same period (`bills` is unique per (account, period, currency)).
 * **State.** A new bill is `new` (TMF678 `CustomerBill.state`). Nothing moves it yet (payments are
-  not allocated to bills: `amountDue` = `remainingAmount` = the gross).
+  not allocated to bills): `amountDue` = `remainingAmount` = the gross less what checkout already
+  collected (section 4a).
 
 ## 4. VAT and the one-time fee (owner decisions)
 * **VAT is Rating's per-charge rate**, which Pricing took from the offering's catalog tax category.
@@ -101,6 +102,37 @@ resource). The body is strict: an unknown field is a 400.
   period) when the order completes and never again; billing the same subscription every month is a
   Rating matter (`gap-025-rating-usage` and recurring cycles), not this service's.
 
+## 4a. Checkout payment and the bill (decision)
+* **What checkout pays.** The Order Capture saga charges the customer through Account Payment
+  **before the order exists**: the cart's recurring gross only (the one-time fee is not part of it,
+  `gap-008-onetime-fee-payment`). An order is `completed`, and `evt.order.management.completed`
+  published, only after the saga completed, which needs the payment authorised (an order started from
+  an accepted quote runs the same payment step; a held order is paid when its review approves it).
+* **What Rating records from it.** Every recurring charge Rating produces today is created at that
+  event: one per order item, the first billing period. So **a recurring charge is exactly the first
+  period checkout already collected**, and billing it again would ask the customer to pay it twice.
+* **What the bill does.** The recurring lines stay on the bill (it is the invoice of the period, with
+  its VAT) but are shown as **paid at checkout**: each line has `paidAtCheckoutAmount` (its whole
+  gross; an addition to TMF678), the bill has `paidAtCheckoutAmount` (their sum), and
+  `amountDue` = `remainingAmount` = `taxIncludedAmount` - `paidAtCheckoutAmount`. The one-time fee
+  line is owed in full. Stored as `prepaid_minor` on `bills` and `bill_lines` (migration 000003,
+  `prepaid <= gross`), set when the bill is made by `domain.PrepaidAtCheckout` (recurring: the gross;
+  anything else: 0). Rejected: dropping the recurring lines from the bill (an invoice without the
+  item the customer subscribed to, and a wrong VAT summary), and leaving `amountDue` = gross with a
+  note (a bill for money already paid).
+* **Known limits.** This is an attribution by rule, not an allocation of a payment record:
+  * the checkout payment is the cart's gross (Pricing rounds the VAT per rate over the cart) and the
+    charge's gross is rounded per line (Rating), so they can differ by a cent; the bill trusts the
+    charge;
+  * a free cart (payment 0) has recurring charges of 0, so nothing is wrongly marked;
+  * if Rating ever records recurring charges of later periods (recurring cycles, usage), those are
+    **not** prepaid and the rule must tell them apart (`gap-025-invoicing-payment-allocation`);
+  * no payment is linked to the bill, a later payment against it is not recorded, and the bill's
+    `state` does not move. Real allocation (checkout payment and later payments to a bill) needs the
+    customer id (the bill's `billingAccount.id`) to Account Payment's account uuid mapping
+    (`GET billingAccount?relatedParty.id=`; payments are listed by `payment?account.id=<uuid>`): follow-up
+    `gap-025-invoicing-payment-allocation`.
+
 ## 5. API (unauthenticated until `gap-025-invoicing-api-auth`)
 | Method and path | Answer |
 | --- | --- |
@@ -109,10 +141,10 @@ resource). The body is strict: an unknown field is a 400.
 | `GET .../customerBill/{id}` | one bill; 404 otherwise |
 
 A `CustomerBill` has `id`, `href`, `billDate`, `category` `normal`, `state`, `billingPeriod`,
-`amountDue`, `remainingAmount`, `taxExcludedAmount`, `taxIncludedAmount`, `taxItem[]`,
+`amountDue`, `remainingAmount`, `taxExcludedAmount`, `taxIncludedAmount`, `paidAtCheckoutAmount`, `taxItem[]`,
 `billingAccount` (`id`, `@referredType` BillingAccount) and `appliedCustomerBillingRate[]`: the lines,
 each an `AppliedCustomerBillingRate` with the charge's id (Rating's), `type`, `description`,
-`taxExcludedAmount`, `taxIncludedAmount`, `appliedTax[]`, `isBilled: true`, a `bill` reference and the
+`taxExcludedAmount`, `taxIncludedAmount`, `paidAtCheckoutAmount`, `appliedTax[]`, `isBilled: true`, a `bill` reference and the
 `characteristic`s orderId, itemId, offeringId, quantity. Money is `{unit, value}` with the value a
 decimal number with two fraction digits, never a float.
 

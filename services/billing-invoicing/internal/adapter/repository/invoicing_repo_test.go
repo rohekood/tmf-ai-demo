@@ -27,10 +27,10 @@ func bill(account, period, currency, chargeID string) domain.Bill {
 	return domain.Bill{
 		ID: uuid.NewString(), BillingAccountID: account, Period: period,
 		PeriodStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
-		Currency: currency, Net: 9998, Tax: 2000, Gross: 11998, State: domain.StateNew, BillDate: t0,
+		Currency: currency, Net: 9998, Tax: 2000, Gross: 11998, Prepaid: 11998, State: domain.StateNew, BillDate: t0,
 		Lines: []domain.Line{{
 			ChargeID: chargeID, Type: domain.TypeRecurring, Description: "order o1 item i1", OrderID: "o1", ItemID: "i1",
-			OfferingID: "off-1", Quantity: 2, Net: 9998, TaxRate: "0.2000", Tax: 2000, Gross: 11998, RatedAt: t0,
+			OfferingID: "off-1", Quantity: 2, Net: 9998, TaxRate: "0.2000", Tax: 2000, Gross: 11998, Prepaid: 11998, RatedAt: t0,
 		}},
 	}
 }
@@ -60,11 +60,32 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -2))
+	require.NoError(t, repository.Steps(url, -3))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines')`).Scan(&n).Error)
 	assert.Zero(t, n)
 	require.NoError(t, repository.Migrate(url))
+}
+
+// A bill made before migration 000003 billed its recurring lines in full: the migration marks them
+// as paid at checkout and the bill's prepaid amount is the sum of its lines'.
+func TestMigration3_MarksEarlierRecurringLinesPrepaid(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Steps(url, 2))
+	db := openDB(t, url)
+	require.NoError(t, db.Exec(`INSERT INTO bills (id, billing_account_id, period, period_start, period_end, currency, net_minor, tax_minor, gross_minor, bill_date)
+		VALUES ('00000000-0000-0000-0000-000000000001', 'c1', '2026-12', now(), now(), 'EUR', 10100, 2010, 12110, now())`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO bill_lines (id, bill_id, position, charge_id, type, quantity, net_minor, tax_rate, tax_minor, gross_minor, rated_at) VALUES
+		('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000001', 0, '00000000-0000-0000-0000-0000000000c1', 'recurring', 1, 10000, 0.2, 2000, 12000, now()),
+		('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000000001', 1, '00000000-0000-0000-0000-0000000000c2', 'oneTime', 1, 100, 0.1, 10, 110, now())`).Error)
+	require.NoError(t, repository.Migrate(url))
+
+	var prepaid []int64
+	require.NoError(t, db.Raw(`SELECT prepaid_minor FROM bill_lines ORDER BY position`).Scan(&prepaid).Error)
+	assert.Equal(t, []int64{12000, 0}, prepaid)
+	var bills int64
+	require.NoError(t, db.Raw(`SELECT prepaid_minor FROM bills`).Scan(&bills).Error)
+	assert.Equal(t, int64(12000), bills)
 }
 
 func TestEveryTableHasTheAuditTrigger(t *testing.T) {
@@ -183,6 +204,12 @@ func TestTablesRefuseWrongAmounts(t *testing.T) {
 	badRate := bill("c1", "2026-12", "EUR", uuid.NewString())
 	badRate.Lines[0].TaxRate = "1.5000"
 	assert.Error(t, create(t, db, badRate))
+	overPrepaid := bill("c1", "2026-12", "EUR", uuid.NewString())
+	overPrepaid.Lines[0].Prepaid = overPrepaid.Lines[0].Gross + 1
+	assert.Error(t, create(t, db, overPrepaid), "a line cannot be paid for more than its gross")
+	overPrepaidBill := bill("c1", "2026-12", "EUR", uuid.NewString())
+	overPrepaidBill.Prepaid = overPrepaidBill.Gross + 1
+	assert.Error(t, create(t, db, overPrepaidBill), "a bill cannot be prepaid for more than its gross")
 	badPeriod := bill("c1", "december", "EUR", uuid.NewString())
 	assert.Error(t, create(t, db, badPeriod))
 }

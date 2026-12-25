@@ -27,10 +27,10 @@ func bill() domain.Bill {
 	return domain.Bill{
 		ID: "b1", BillingAccountID: "c1", Period: "2026-12",
 		PeriodStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
-		Currency: "EUR", Net: 11798, Tax: 2205, Gross: 14003, State: domain.StateNew, BillDate: at,
+		Currency: "EUR", Net: 11798, Tax: 2205, Gross: 14003, Prepaid: 11998, State: domain.StateNew, BillDate: at,
 		Lines: []domain.Line{
 			{ChargeID: "ch1", Type: domain.TypeRecurring, Description: "order o1 item i1", OrderID: "o1", ItemID: "i1",
-				OfferingID: "off-1", Quantity: 2, Net: 9998, TaxRate: "0.2000", Tax: 2000, Gross: 11998, RatedAt: at},
+				OfferingID: "off-1", Quantity: 2, Net: 9998, TaxRate: "0.2000", Tax: 2000, Gross: 11998, Prepaid: 11998, RatedAt: at},
 			{ChargeID: "ch2", Type: domain.TypeOneTime, Description: "fee", Quantity: 1, Net: 1800, TaxRate: "0.1000", Tax: 5, Gross: 1805, RatedAt: at},
 		},
 	}
@@ -99,7 +99,9 @@ func TestRunBill_CreatedAnswers201WithTheBillAndItsVATLines(t *testing.T) {
 	assert.Equal(t, "new", b["state"])
 	assert.Equal(t, map[string]any{"unit": "EUR", "value": 117.98}, b["taxExcludedAmount"])
 	assert.Equal(t, map[string]any{"unit": "EUR", "value": 140.03}, b["taxIncludedAmount"])
-	assert.Equal(t, map[string]any{"unit": "EUR", "value": 140.03}, b["amountDue"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 20.05}, b["amountDue"], "the recurring gross was paid at checkout")
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 20.05}, b["remainingAmount"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 119.98}, b["paidAtCheckoutAmount"])
 	assert.Equal(t, map[string]any{"startDateTime": "2026-12-01T00:00:00Z", "endDateTime": "2027-01-01T00:00:00Z"}, b["billingPeriod"])
 	assert.Equal(t, []any{
 		map[string]any{"taxCategory": "VAT", "taxRate": 0.1, "taxAmount": map[string]any{"unit": "EUR", "value": 0.05},
@@ -117,6 +119,10 @@ func TestRunBill_CreatedAnswers201WithTheBillAndItsVATLines(t *testing.T) {
 	assert.Equal(t, map[string]any{"unit": "EUR", "value": 18.05}, l["taxIncludedAmount"])
 	assert.Equal(t, []any{map[string]any{"taxRate": 0.1, "taxAmount": map[string]any{"unit": "EUR", "value": 0.05}}}, l["appliedTax"])
 	assert.Equal(t, "ch2", l["id"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 0.0}, l["paidAtCheckoutAmount"], "the one-time fee is not prepaid")
+	rec1 := lines[0].(map[string]any)
+	assert.Equal(t, "recurring", rec1["type"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 119.98}, rec1["paidAtCheckoutAmount"], "the recurring line shows it was paid at checkout")
 }
 
 func TestRunBill_OtherOutcomesAnswer200(t *testing.T) {

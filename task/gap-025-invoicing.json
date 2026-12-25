@@ -77,9 +77,15 @@
       "recorded_by": "task-worker",
       "decision": "Charts, api-auth and the periodic cycle are recorded as follow-up tasks (gap-025-invoicing-chart, -api-auth, -periodic-run); no definitions.json change was needed.",
       "rationale": "Pattern of other new services; the service has no broker bindings, so no topology tests or recordedSeams change."
+    },
+    {
+      "timestamp": "2026-12-25T21:15:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The bill shows recurring lines as paid at checkout: each line and the bill carry paidAtCheckoutAmount (a recurring line's whole gross; the one-time fee 0), and amountDue = remainingAmount = gross - paidAtCheckoutAmount. Stored as prepaid_minor (migration 000003, CHECK prepaid <= gross, backfill of earlier recurring lines). Rule: domain.PrepaidAtCheckout(type=recurring) = gross.",
+      "rationale": "Verified: an order's evt.order.management.completed is only published after the checkout saga COMPLETED (pocv ARCHITECTURE and order-management s.1.2), which needs the payment authorised (cart checkout, quote handover and a held order resumed after review all run the payment step); Account Payment charges the recurring gross only. Rating creates its only recurring charge per item at that event (first period), and creates no recurring charge any other way today, so every recurring charge is provably prepaid. Rejected: removing recurring lines from the bill (incomplete invoice and VAT summary); keeping amountDue = gross with a documented limitation (bills money already paid); real payment allocation now (needs the customer id to account uuid mapping and a payment link: follow-up gap-025-invoicing-payment-allocation). Known limits (cent rounding between cart gross and per-line gross, later recurring periods) documented in s.4a."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing",
     "pr_number": 776,

@@ -92,6 +92,8 @@ func TestSelect_BuildsOneBillPerCurrencyWithSummedLines(t *testing.T) {
 	assert.Equal(t, int64(9998*2+19800), eur.Net)
 	assert.Equal(t, int64(2000*2+1980), eur.Tax)
 	assert.Equal(t, int64(11998*2+21780), eur.Gross)
+	assert.Equal(t, int64(11998*2), eur.Prepaid, "the two recurring lines were paid at checkout, the one-time fee was not")
+	assert.Equal(t, int64(21780), eur.AmountDue(), "only the one-time fee gross is still owed")
 
 	require.Len(t, eur.Lines, 3)
 	assert.Equal(t, chargeID(2), eur.Lines[0].ChargeID, "oldest first")
@@ -101,7 +103,9 @@ func TestSelect_BuildsOneBillPerCurrencyWithSummedLines(t *testing.T) {
 		ChargeID: chargeID(1), Type: domain.TypeOneTime, Description: "order o1 item i1", OrderID: "o1", ItemID: "i1",
 		OfferingID: "off-1", Quantity: 2, Net: 19800, TaxRate: "0.1000", Tax: 1980, Gross: 21780,
 		RatedAt: time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC),
-	}, eur.Lines[1], "the one-time fee is a separate line with its own VAT")
+	}, eur.Lines[1], "the one-time fee is a separate line with its own VAT, owed in full (nothing prepaid)")
+	assert.Equal(t, eur.Lines[0].Gross, eur.Lines[0].Prepaid, "a recurring line shows the whole gross as paid at checkout")
+	assert.Equal(t, domain.TypeRecurring, eur.Lines[0].Type)
 	require.Len(t, usdBill.Lines, 1)
 }
 

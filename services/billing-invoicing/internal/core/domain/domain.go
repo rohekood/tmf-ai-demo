@@ -94,7 +94,10 @@ type Line struct {
 	TaxRate     string
 	Tax         int64
 	Gross       int64
-	RatedAt     time.Time
+	// Prepaid is the part of Gross already paid at checkout (see PrepaidAtCheckout): the whole
+	// gross of a recurring line, nothing of the one-time fee.
+	Prepaid int64
+	RatedAt time.Time
 }
 
 // Bill is a TMF678 CustomerBill of a billing account for one period and one currency.
@@ -109,9 +112,27 @@ type Bill struct {
 	Net         int64
 	Tax         int64
 	Gross       int64
-	State       string
-	BillDate    time.Time
-	Lines       []Line
+	// Prepaid is the sum of the lines' Prepaid: what checkout already collected.
+	Prepaid  int64
+	State    string
+	BillDate time.Time
+	Lines    []Line
+}
+
+// AmountDue is what the bill still asks the customer to pay: the gross less what was paid at
+// checkout (TMF678 amountDue and remainingAmount).
+func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid }
+
+// PrepaidAtCheckout is the part of a charge's gross that checkout already collected. Checkout
+// (Order Capture saga, Account Payment) charges the first period's recurring gross before the order
+// exists, and Rating records its one recurring charge (that same first period) only when the order
+// completes, which needs that payment: so a recurring charge is paid in full. The one-time fee is
+// not part of the checkout payment (gap-008-onetime-fee-payment), so it is owed in full.
+func PrepaidAtCheckout(chargeType string, gross int64) int64 {
+	if chargeType == TypeRecurring {
+		return gross
+	}
+	return 0
 }
 
 // TaxItem is the VAT of a bill at one rate: the net amount it was charged on and the tax.
@@ -223,6 +244,7 @@ func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map
 			bill.Net += l.Net
 			bill.Tax += l.Tax
 			bill.Gross += l.Gross
+			bill.Prepaid += l.Prepaid
 		}
 		bills = append(bills, bill)
 	}
@@ -255,7 +277,7 @@ func classify(rc RatedCharge) (billable, string) {
 	*l = Line{
 		ChargeID: rc.ID, Type: rc.Type, Description: rc.Description, OrderID: rc.OrderID, ItemID: rc.ItemID,
 		OfferingID: rc.OfferingID, Quantity: qty, Net: net, TaxRate: rate.FloatString(4), Tax: tax, Gross: gross,
-		RatedAt: at.UTC(),
+		Prepaid: PrepaidAtCheckout(rc.Type, gross), RatedAt: at.UTC(),
 	}
 	b.currency = rc.Currency
 	return b, ""
