@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-rfs-cpe-rule review",
+  "description": "Non-blocking findings from the review of PR #706 (https://github.com/rohekood/tmf-ai-demo/pull/706), parent task gap-025-order-decomposition-rfs-cpe-rule.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition-rfs-cpe-rule"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000006 down deletes the whole RFS_CPE specification, which cascades to every link added to it after the seed (verified: an admin-added PO_ADMIN_ADDED link is dropped) and removes an RFS_CPE that existed before the migration (the up uses ON CONFLICT DO NOTHING). Narrow the down (delete the spec only when no other offering is linked, or document the loss in the migration and docs/ARCHITECTURE.md); 000005's down has the same shape for its table, so decide once for both",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T06:04:21Z",
+      "recorded_by": "task-worker",
+      "decision": "000006 down removes the seeded PO_WIFI6_ROUTER link and deletes RFS_CPE only if the row is exactly as seeded and has no other offering link and no relationship from/to it. 000005 down is left as DROP TABLE, documented in a comment and in the service-catalog ARCHITECTURE.md. A down emits no events, so order decomposition's replica is not updated; documented.",
+      "rationale": "Rejected: leaving the spec in place always (leaves seed litter, a later up is still fine but down is no longer a revert); deleting only when unlinked (still drops a modified or pre-existing RFS_CPE). 000005 created its table, so dropping it is a true revert, unlike 000006 whose spec may pre-exist (ON CONFLICT DO NOTHING). A pre-existing RFS_CPE identical to the seed is indistinguishable and is deleted; accepted."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-rfs-cpe-rule-followups",
+    "pr_number": 717,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/717",
+    "pushed_at": "2026-12-25T06:09:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T06:10:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/717",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 536d85c4). Diff since last verdict is only: up-after-down assertions in the modified-specification and dependent-specification subtests (idempotent up, edited description survives, PO_WIFI6_ROUTER link restored, relationship row intact; assertions are real count queries on the seeded state), docs in the 000006 up comment and service-catalog ARCHITECTURE.md (ON CONFLICT DO NOTHING; down ignores last_update on purpose), and the -followups task deleted. service-catalog go test -race -cover 100% in every package, gofmt/vet/golangci-lint/build clean, check-modules-standalone passes, branch contains origin/main. Note: the earlier needs_work notes in history mention a -followups file that no longer exists; no live reference remains. No visible surface, so no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T06:12:17Z",
+    "verdict": "merge",
+    "notes": "Round-1 rework re-checked. Read rework diff; up-after-down assertions are real: mutating 000006 up to ON CONFLICT (id) DO UPDATE made the edited-spec subtest fail (kept row not overwritten), reverted uncommitted. Fresh go test -race -count=1 -cover ./... in service-catalog 100% in every package; gofmt, go vet, golangci-lint clean; check-modules-standalone passes; board validator clean (559 files); branch has no commits behind origin/main and merge-tree is clean. No visible surface, no smoke."
+  }
+}
