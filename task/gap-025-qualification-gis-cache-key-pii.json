@@ -1,0 +1,75 @@
+{
+  "title": "Qualification: GIS cache key without street and house number",
+  "description": "services/qualification caches the GIS answer in Valkey for 24 h under a key that contains the zip, city, street and house number in the clear (cached_gis_client.go), so personal data sits in the cache and in any Valkey tooling output. Log lines were fixed in gap-025-geo-address-followups; the key is not a log. Key the cache by a hash (e.g. SHA-256 of the normalized address, with the key prefix). Note the entry also outlives a change of GEO_UNSERVED_CITIES for up to 24 h, which makes provider switches look stale: consider a shorter TTL or a provider tag in the key.",
+  "status": "inprogress",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "gap-025-geo-address-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Cache key is a hash of the normalized address; test that no Valkey key contains the street or number",
+      "done": true
+    },
+    {
+      "step": "Decide and record the TTL/provider-tag question; docs updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; qualification at 100% coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:31:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Split off from gap-025-geo-address-followups.",
+      "rationale": "Not a log line; changes cache keys (a cold cache after deploy), so it deserves its own review."
+    },
+    {
+      "timestamp": "2026-12-25T10:31:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Plain SHA-256 (hex) of the normalized address, not an HMAC.",
+      "rationale": "Cached value is one bit and Valkey is internal and password-protected; an HMAC needs a new secret/config in every environment and rotation would cold-start the cache. Rejected HMAC for the demo threat model; residual risk (guessing from a street list by someone with Valkey access) documented in ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2026-12-25T10:31:41Z",
+      "recorded_by": "task-worker",
+      "decision": "TTL cut from 24 h to 1 h, plus a key version segment (v2); no provider tag.",
+      "rationale": "Qualification does not know which provider (geo-address or mock-gis) answers, so a tag would need new config; a shorter TTL bounds staleness after a provider or GEO_UNSERVED_CITIES change. Version segment lets old-scheme entries be ignored and retired at once. Old plaintext keys are not migrated and expire within 24 h."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-qualification-gis-cache-key-pii",
+    "pr_number": 735,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/735",
+    "pushed_at": "2026-12-25T10:37:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T10:42:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/735",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "cached_gis_client.go cacheKey: a field containing 0x1f collides across the field boundary (Zip \"x\\x1fy\",City \"z\",Street \"w\",Number \"v\" == Zip \"x\",City \"y\",Street \"z\",Number \"w\\x1fv\"), so the comment 'the unit separator keeps a+bc and ab+c apart' and the test claim are false for the PR's own scheme and one address can get another's cached answer. Length-prefix every field (or reject/strip control characters) and add a test with a 0x1f-bearing pair.",
+        "file": "services/qualification/internal/adapter/rpc/cached_gis_client.go",
+        "line": null
+      },
+      {
+        "summary": "cached_gis_client.go cacheKey normalization lower-cases all four fields, but mock_clients.go:20 (MockGISClient) compares City == \"Berlin\" case-sensitively, so 'berlin' and 'Berlin' now share one cache entry while the mock answers them differently: a cached answer can belong to another address (the old plaintext key was case-sensitive, so this is a regression introduced by the PR). Either make MockGISClient case-insensitive/trimmed like geo-address (and check cmd/mock-gis) or stop lower-casing the city differently than the provider; add a test that two spellings the provider distinguishes do not share an entry (or that mock and cache agree).",
+        "file": "services/qualification/internal/adapter/rpc/cached_gis_client.go",
+        "line": null
+      },
+      {
+        "summary": "services/qualification/docs/ARCHITECTURE.md section 1.4: add the operator one-liner that purges old plaintext keys (valkey-cli --scan --pattern '<prefix>gis:polygon:*' and delete all not matching ':v2:'). Then delete task/gap-025-qualification-gis-cache-key-pii-followups.json (all three items folded in).",
+        "file": "services/qualification/docs/ARCHITECTURE.md",
+        "line": null
+      }
+    ],
+    "notes": "Qualification -race 100% all packages; gofmt/vet/golangci-lint/check-modules-standalone clean; mutation (key reverted to plaintext) fails TestCachedGISClient_KeyIsHashedNormalizedAddress; own compose smoke: 3 checks (one a spelling variant) gave one v2 hashed key, TTL ~3600, 2 cache hits, no street/number in logs. SHA-256 and 1 h TTL decisions recorded and documented with residual risk; old plaintext keys: rollout note judged sufficient. Non-blocking findings in gap-025-qualification-gis-cache-key-pii-followups: 0x1f separator collision, normalization wider than GIS, purge one-liner. pr-decision override: the accept's own non-blocking findings are small defects in what this PR introduced (false separator claim, cache can return another address's answer under the mock, doc gap) and per policy are folded into the PR. Fresh -race -cover on services/qualification was 100% everywhere; no other issue found."
+  },
+  "stage": "needs_work"
+}
