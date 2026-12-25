@@ -68,7 +68,7 @@
       "rationale": "A POST on an unauthenticated API would let anyone push configuration to a network. 8097-8101 are taken (8098 by rating, 8101 by resource-inventory). definitions.json and db-init.sql were edited mid-array; the only exact-set test affected was services/service-catalog's TestDefinitionsDeclareTheEventsExchange (updated); pkg/rabbitmq/topologytest recordedSeams gained the new service."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-activation-and-test",
     "pr_number": 772,
