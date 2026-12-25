@@ -1,22 +1,31 @@
 {
   "title": "Make TestPendingReplyLookup_UsesThePartialIndex deterministic",
   "description": "services/order-management/internal/adapter/repository/postgres_repo_test.go TestPendingReplyLookup_UsesThePartialIndex asserts an EXPLAIN plan contains idx_outbox_pending_saga. It passes on a fresh database but fails when the package runs repeatedly (go test -count=5 ./internal/adapter/repository/) on origin/main as well as on the gap-025-service-order-state-to-order-management branch: after earlier tests have inserted outbox rows the planner picks idx_outbox_status (Index Scan, cost 8.17) instead of the partial index. It is a pre-existing flake of the plan assertion (found while validating PR #747), not caused by that PR's migration.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/order-management",
   "depends_on": [],
   "checklist": [
     {
       "step": "Reproduce: go test -race -count=5 ./internal/adapter/repository/ in services/order-management fails the test on origin/main (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal)",
-      "done": false
+      "done": true
     },
     {
       "step": "Make the assertion independent of table statistics and leftover rows (for example run it in a transaction on an emptied or private table, or assert the index definition and predicate instead of the chosen plan, or disable the competing index with SET LOCAL), keeping a check that the lookup predicate can use idx_outbox_pending_saga",
-      "done": false
+      "done": true
     },
     {
       "step": "go test -race -count=10 of the test and of the whole package passes; coverage stays 100%",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T13:42:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The test now runs inside a rolled-back transaction that drops every other secondary index on outbox_events (all but the pkey and idx_outbox_pending_saga), sets enable_seqscan = off, and asserts the EXPLAIN plan names idx_outbox_pending_saga.",
+      "rationale": "With no competing index and no seq scan, the planner's choice no longer depends on statistics or rows left by other tests, yet it still picks the partial index only if the index exists and its predicate/columns fit the lookup. Verified by mutating migration 000003 (predicate PENDING -> OTHER): test fails; reverted. Rejected: SET LOCAL alone (planner still picks idx_outbox_status, the original flake); a per-test database or DELETE + ANALYZE (heavier, and tiny-table costs can still favour other plans); asserting only pg_get_indexdef (does not prove the planner can use it for the lookup)."
     }
   ]
 }

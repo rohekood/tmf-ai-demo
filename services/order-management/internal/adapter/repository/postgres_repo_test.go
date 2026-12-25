@@ -382,17 +382,36 @@ func TestCancelOrder_FailureLeavesNothingBehind(t *testing.T) {
 	}
 }
 
+// errRollback aborts a test transaction on purpose so its DDL never reaches the shared database.
+var errRollback = errors.New("rollback test transaction")
+
+// The planner's choice between idx_outbox_pending_saga and idx_outbox_status depends on table
+// statistics and on rows other tests left behind, so the plan itself is not asserted as-is. Inside a
+// rolled-back transaction every other secondary index on outbox_events is dropped and seq scans are
+// disabled: the planner can then only pick idx_outbox_pending_saga, and does so exactly when the
+// index exists and its predicate and columns match the lookup.
 func TestPendingReplyLookup_UsesThePartialIndex(t *testing.T) {
 	db := setupDB(t)
 	var plan []string
-	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
-		// Force the planner off a seq scan: the table is empty, so only the index's existence and
-		// applicability to the lookup predicate are under test.
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var others []string
+		if err := tx.Raw(`SELECT indexname FROM pg_indexes WHERE tablename = 'outbox_events' AND indexname <> 'idx_outbox_pending_saga' AND indexname NOT LIKE '%_pkey'`).Scan(&others).Error; err != nil {
+			return err
+		}
+		for _, name := range others {
+			if err := tx.Exec(`DROP INDEX "` + name + `"`).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Exec("SET LOCAL enable_seqscan = off").Error; err != nil {
 			return err
 		}
-		return tx.Raw(`EXPLAIN SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&plan).Error
-	}))
+		if err := tx.Raw(`EXPLAIN SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&plan).Error; err != nil {
+			return err
+		}
+		return errRollback
+	})
+	require.ErrorIs(t, err, errRollback)
 	assert.Contains(t, strings.Join(plan, "\n"), "idx_outbox_pending_saga")
 }
 
