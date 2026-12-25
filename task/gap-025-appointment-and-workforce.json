@@ -73,5 +73,11 @@
       "rationale": "No customer address or name may be logged; ids (customer, order, place) are stored but never names or street text."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-and-workforce",
+    "pr_number": 722,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/722",
+    "pushed_at": "2026-12-25T07:27:44Z"
+  }
 }
