@@ -9,10 +9,12 @@ import (
 )
 
 // Appointment statuses (TMF646). A booking is confirmed at once; completing its work order
-// completes it.
+// completes it; cancelling it frees the slot (the partial unique index of migration 000004 only
+// covers the statuses other than cancelled).
 const (
 	AppointmentConfirmed = "confirmed"
 	AppointmentCompleted = "completed"
+	AppointmentCancelled = "cancelled"
 )
 
 // Work order states (TMF697). A new work order is acknowledged.
@@ -20,6 +22,8 @@ const (
 	WorkAcknowledged = "acknowledged"
 	WorkInProgress   = "inProgress"
 	WorkCompleted    = "completed"
+	// WorkCancelled is set only by cancelling the appointment, never by PATCHing the work order.
+	WorkCancelled = "cancelled"
 )
 
 // WorkTypeInstallation is the only work type of the first slice: the field installation.
@@ -31,6 +35,11 @@ const (
 	EvtAppointmentBooked  = "evt.appointment.booked"
 	EvtWorkOrderCreated   = "evt.workorder.created"
 	EvtWorkOrderCompleted = "evt.workorder.completed"
+
+	EvtAppointmentCancelled   = "evt.appointment.cancelled"
+	EvtAppointmentRescheduled = "evt.appointment.rescheduled"
+	EvtWorkOrderCancelled     = "evt.workorder.cancelled"
+	EvtWorkOrderRescheduled   = "evt.workorder.rescheduled"
 )
 
 // Errors the repository and use cases report; the HTTP adapter maps each to a status.
@@ -40,7 +49,7 @@ var (
 	// not): somebody else got it first.
 	ErrSlotUnavailable = errors.New("the time slot is no longer available")
 	// ErrInvalidTransition is a work order state change the lifecycle does not allow.
-	ErrInvalidTransition = errors.New("the work order state change is not allowed")
+	ErrInvalidTransition = errors.New("the change is not allowed in the current state")
 )
 
 // ValidationError reports input that breaks a rule of the model; Message names the field.
@@ -114,8 +123,8 @@ func (w WorkOrder) Transition(target string, now time.Time) (WorkOrder, bool, er
 	if w.State == target {
 		return w, false, nil
 	}
-	if w.State == WorkCompleted {
-		return w, false, fmt.Errorf("%w: a completed work order cannot become %s", ErrInvalidTransition, target)
+	if w.State == WorkCompleted || w.State == WorkCancelled {
+		return w, false, fmt.Errorf("%w: a %s work order cannot become %s", ErrInvalidTransition, w.State, target)
 	}
 	if target == WorkCompleted && w.State != WorkInProgress {
 		return w, false, fmt.Errorf("%w: a work order in state %s must be %s before it is %s",
@@ -127,4 +136,30 @@ func (w WorkOrder) Transition(target string, now time.Time) (WorkOrder, bool, er
 		w.CompletedAt = &now
 	}
 	return w, true, nil
+}
+
+// Cancel returns the work order cancelled at now, and whether anything changed. Cancelling a
+// cancelled work order is a no-op (so cancelling twice publishes one event); a completed one is
+// done and cannot be cancelled. A job in progress may be cancelled (the visit is called off).
+func (w WorkOrder) Cancel(now time.Time) (WorkOrder, bool, error) {
+	switch w.State {
+	case WorkCancelled:
+		return w, false, nil
+	case WorkCompleted:
+		return w, false, fmt.Errorf("%w: a completed work order cannot be cancelled", ErrInvalidTransition)
+	}
+	w.State = WorkCancelled
+	w.UpdatedAt = now
+	return w, true, nil
+}
+
+// Reschedule returns the work order moved to the technician and slot. Only a work order nobody has
+// started (acknowledged) moves: a job in progress, done or cancelled stays where it is.
+func (w WorkOrder) Reschedule(technicianID string, start, end, now time.Time) (WorkOrder, error) {
+	if w.State != WorkAcknowledged {
+		return w, fmt.Errorf("%w: a %s work order cannot be rescheduled, only an %s one",
+			ErrInvalidTransition, w.State, WorkAcknowledged)
+	}
+	w.TechnicianID, w.ScheduledStart, w.ScheduledEnd, w.UpdatedAt = technicianID, start, end, now
+	return w, nil
 }

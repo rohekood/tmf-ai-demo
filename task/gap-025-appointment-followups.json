@@ -1,7 +1,7 @@
 {
   "title": "Appointment and work order follow-ups: cancel, reschedule, per-technician availability",
   "description": "The first slice has a computed calendar (weekdays, four 2h slots), two seeded technicians, no cancel or reschedule, and holds a slot for ever once booked. Add appointment cancel/reschedule (freeing the slot and cancelling the work order, with events), technician shifts and coverage areas, and a work order start/assign flow. See services/appointment/docs/ARCHITECTURE.md s.6.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -10,21 +10,41 @@
   "checklist": [
     {
       "step": "Decide the cancel model (status plus partial unique index) and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "Cancel and reschedule with events, tests first, concurrency test kept",
-      "done": false
+      "done": true
     },
     {
-      "step": "Per-technician availability replaces the fixed calendar",
+      "step": "Moved to gap-025-appointment-technician-availability: per-technician availability (shifts, coverage areas) replaces the fixed calendar, and the work order start/assign flow",
       "done": false
     },
     {
       "step": "Docs and docs/ANALYSIS.md updated; harness:run-checks and coverage pass",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T11:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel model: status 'cancelled' on appointment and work order, and the booking guard becomes the partial unique index UNIQUE (technician_id, slot_start) WHERE status <> 'cancelled' (migration 000004).",
+      "rationale": "The row stays as history and audit and the slot is free the instant it is cancelled, while the database still decides every race (booking, reschedule, both). Rejected: deleting the rows (loses the history the orders and events refer to) and keeping the plain unique key with a release flag (a second writer on the cancelled row and a window where the slot is both free and held). Completed appointments keep holding their slot."
+    },
+    {
+      "timestamp": "2026-12-25T11:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel and reschedule are PATCHes of the appointment (status cancelled; validFor plus optional technician party). Cancel is allowed from acknowledged and inProgress work orders, refused (409) once completed, and idempotent. Reschedule keeps the ids, moves technician and slot on both rows, only while the work order is acknowledged, and a move to the held slot is a no-op without events. Events on ex.domain.workforce: evt.appointment.cancelled/rescheduled and evt.workorder.cancelled/rescheduled, once each, in the transaction of the change.",
+      "rationale": "TMF646 defines PATCH for this; DELETE was rejected because it erases history; a work order PATCH to cancelled was rejected so the appointment stays the single entry point. Cancel, reschedule and completion lock the work order row first (FOR UPDATE) and then touch the appointment, so they serialise per appointment without deadlock. No new consumer, so no definitions.json or recordedSeams change (pkg untouched, keeping clear of #737)."
+    },
+    {
+      "timestamp": "2026-12-25T11:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Split: per-technician availability (shifts, coverage areas) and the work order start/assign flow are moved to the new task gap-025-appointment-technician-availability; this PR delivers cancel and reschedule.",
+      "rationale": "Availability needs new tables, a place-to-area resolution, a per-technician rewrite of search and booking and an admin API, and assign needs the same technician model: a second change as large as this one. Putting it in one PR would not be reviewable. Start already exists (PATCH workOrder inProgress), so only assign moves. The checklist line says so honestly instead of being ticked."
+    }
+  ],
+  "stage": "implementing"
 }
