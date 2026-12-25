@@ -1,7 +1,7 @@
 {
   "title": "Appointment Management and Work Force Management (TMF646, TMF697)",
   "description": "New, grouped (technician scheduling and work orders, docs/ANALYSIS.md s.2.1 TMF646 and s.2.5 TMF697). First slice: offer and book an installation slot during ordering and create the field work order from it. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "skill": "harness:spec-review",
@@ -12,28 +12,66 @@
   "checklist": [
     {
       "step": "TMF646 slot search and booking without double booking",
-      "done": false
+      "done": true
     },
     {
       "step": "Booked appointment creates a work order (TMF697) and a completion event",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "One service (services/appointment) hosts both TMF646 and TMF697.",
+      "rationale": "A work order exists only because a booking created it; the booking, work order and events commit in one transaction. Rejected two services: it needs a cross-service saga for no benefit in a first slice."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Double booking is prevented by UNIQUE (technician_id, slot_start); the use case inserts and maps the unique violation to 409, trying the next technician when none was requested.",
+      "rationale": "A read-then-write check races under replicas. Rejected an exclusion constraint on ranges and advisory locks: slots are a fixed grid, so a plain unique key is enough and simplest."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Slots are a computed calendar rule (weekdays, four 2h windows from 08:00 UTC, 14-day horizon), two seeded technicians.",
+      "rationale": "Keeps the slice small; per-technician availability is a follow-up (gap-025-appointment-followups)."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Completion is triggered by PATCH {state: completed} on the work order, publishing evt.workorder.completed to ex.domain.workforce; a new exchange with q.workforce.completed (and DLX/DLQ) is bound to it.",
+      "rationale": "No field system exists. A new exchange avoids changing the exact-binding assertion in service-catalog's topology test on ex.domain.service. A bound queue makes the event observable; the fulfilment consumer will take it over."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Ordering-flow/UI integration, chart, API auth and cancel/reschedule are not done; follow-up tasks gap-025-appointment-order-integration, -chart, -api-auth, -followups created.",
+      "rationale": "Offering a slot at checkout needs BFF, UI and a saga consumer: too large to half-wire, and services/demo-ui is in flight in another task. The chart is a shared area and gitops is on hold."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Logs and events carry only opaque ids; the request log omits the query string and bodies.",
+      "rationale": "No customer address or name may be logged; ids (customer, order, place) are stored but never names or street text."
+    }
+  ],
+  "stage": "implementing"
 }
