@@ -139,3 +139,19 @@ func TestWorkOrder_Reschedule(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrInvalidTransition, state)
 	}
 }
+
+func TestWorkOrder_Assign(t *testing.T) {
+	later := t0.Add(time.Hour)
+	got, err := domain.WorkOrder{State: domain.WorkAcknowledged, TechnicianID: "TECH-001"}.Assign("TECH-002", later)
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", got.TechnicianID)
+	assert.Equal(t, later, got.UpdatedAt)
+	assert.Equal(t, domain.WorkAcknowledged, got.State)
+
+	for _, state := range []string{domain.WorkInProgress, domain.WorkCompleted, domain.WorkCancelled} {
+		w := domain.WorkOrder{State: state, TechnicianID: "TECH-001"}
+		got, err := w.Assign("TECH-002", later)
+		assert.ErrorIs(t, err, domain.ErrInvalidTransition, state)
+		assert.Equal(t, w, got, "a refused assignment changes nothing")
+	}
+}

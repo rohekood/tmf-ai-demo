@@ -49,11 +49,13 @@ type fakeService struct {
 	gotBooking ports.BookingRequest
 	gotID      string
 	gotState   string
-	gotAppts   ports.AppointmentFilter
-	gotWos     ports.WorkOrderFilter
-	gotUser    string
-	gotResched ports.RescheduleRequest
-	cancelled  bool
+	// gotAssigned is the technician AssignTechnician was asked for.
+	gotAssigned string
+	gotAppts    ports.AppointmentFilter
+	gotWos      ports.WorkOrderFilter
+	gotUser     string
+	gotResched  ports.RescheduleRequest
+	cancelled   bool
 
 	techs   []domain.Technician
 	tech    *domain.Technician
@@ -92,6 +94,11 @@ func (f *fakeService) ListWorkOrders(_ context.Context, fl ports.WorkOrderFilter
 
 func (f *fakeService) ChangeWorkOrderState(_ context.Context, id, state string) (*domain.WorkOrder, error) {
 	f.gotID, f.gotState = id, state
+	return f.wo, f.err
+}
+
+func (f *fakeService) AssignTechnician(_ context.Context, id, technicianID string) (*domain.WorkOrder, error) {
+	f.gotID, f.gotAssigned = id, technicianID
 	return f.wo, f.err
 }
 
@@ -329,6 +336,59 @@ func TestPatchWorkOrder(t *testing.T) {
 	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222", `{`, "Content-Type", "application/json"), 400, "badRequest")
 	assertError(t, serve(t, &fakeService{err: domain.ErrInvalidTransition}, http.MethodPatch, woPath+"/22222222-2222-4222-8222-222222222222",
 		`{"state":"inProgress"}`, "Content-Type", "application/json"), 409, "conflict")
+}
+
+func TestPatchWorkOrder_AssignsATechnician(t *testing.T) {
+	const id = "22222222-2222-4222-8222-222222222222"
+	moved := sampleWO()
+	moved.TechnicianID = "TECH-002"
+	svc := &fakeService{wo: moved}
+	ct := []string{"Content-Type", "application/merge-patch+json"}
+
+	rec := serve(t, svc, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, id, svc.gotID)
+	assert.Equal(t, "TECH-002", svc.gotAssigned)
+	assert.Empty(t, svc.gotState, "the state path was not taken")
+	assert.Contains(t, rec.Body.String(), `"id":"TECH-002","role":"technician"`)
+
+	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/"+id,
+		`{"state":"inProgress","relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"id":"CUST-1","role":"customer"}]}`, ct...), 400, "invalidBody")
+
+	// Ambiguous input is refused, not resolved: nothing reaches the service.
+	untouched := &fakeService{wo: moved}
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"TECH-001","role":"technician"},{"id":"TECH-002","role":"technician"}]}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"CUST-1","role":"customer"},{"id":"TECH-002","role":"technician"}]}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"},{"id":"CUST-1","role":"customer"}]}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"role":"technician"}]}`, ct...), 400, "invalidBody")
+	for _, body := range []string{
+		`{"relatedParty":[{"role":"technician"},{"id":"TECH-002","role":"technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"},{"role":"technician"}]}`,
+		`{"relatedParty":[{"role":"technician"},{"role":"technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"},null]}`,
+		`{"relatedParty":[null,{"id":"TECH-002","role":"technician"}]}`,
+		`{"relatedParty":[null]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":"Technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002","role":" technician"}]}`,
+		`{"relatedParty":[{"id":"TECH-002"}]}`,
+		`{"relatedParty":[]}`,
+		`{"relatedParty":null}`,
+		`{"relatedParty":[]  ,"state":""}`,
+	} {
+		assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id, body, ct...), 400, "invalidBody")
+	}
+	assert.Empty(t, untouched.gotID, "the service was not called")
+	for status, err := range map[int]error{409: domain.ErrSlotUnavailable, 400: domain.Invalid("x"), 404: domain.ErrNotFound} {
+		rec := serve(t, &fakeService{err: err}, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...)
+		assert.Equal(t, status, rec.Code)
+	}
+	assertError(t, serve(t, &fakeService{err: domain.ErrInvalidTransition}, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...), 409, "conflict")
 }
 
 func TestPatchAppointment_Cancel(t *testing.T) {
