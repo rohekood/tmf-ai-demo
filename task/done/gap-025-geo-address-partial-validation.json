@@ -82,5 +82,10 @@
       }
     ],
     "notes": "geo-address 100% with -race (-count=1, integration included); vet linux/darwin/windows, gofmt, golangci-lint, build, check-modules-standalone clean; mutations (partial rule: whole-street exemption forced off, ordering: sort removed, parity filter flipped) each killed by a test, reverted. No consumer besides the REST handler calls Validate (qualification uses the RabbitMQ check path, unchanged), so no consumer treats partial as error. Migration 000005: up adds NOT NULL jsonb defaults '[]' (existing rows fine), down deletes partial rows before restoring the two-value check, verified in a rolled-back transaction against the live schema. Smoke in isolated compose project rev757gap025: partial with and without provideAlternative, non-numeric number, range odd/even filtering (7, 20, 100; even-only 1-1 range skipped), range from 0, whole-street and unknown street (success, registered), numbered (success), case/blank variants, GET of stored partial/success; logs carry no address and no errors; project and images removed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T15:39:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran geo-address go test -race -count=1 -cover (all packages 100%, integration included); vet linux/darwin/windows, gofmt, golangci-lint (0 issues), check-modules-standalone, board validator clean; merge-tree vs origin/main clean. Skimmed full diff (domain partial.go, usecase Validate, handler/dto, repository Ranges, migration 000005 up/down). Gazetteer schema (000003) allows number_from=0, so follow-up 1 is real but minor: 0 is a usable number that resubmits as success, consistent with the gazetteer; stays follow-up. Follow-ups 2 and 3 are tracked in gap-025-geo-address-partial-validation-followups; no blocking item missed."
   }
 }
