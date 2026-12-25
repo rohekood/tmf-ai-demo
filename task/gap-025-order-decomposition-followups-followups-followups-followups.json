@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #715 (https://github.com/rohekood/tmf-ai-demo/pull/715) of task gap-025-order-decomposition-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition",
+  "depends_on": [
+    "gap-025-order-decomposition-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "heldLog.published(topic) forgets every error class of the topic, so one persistently failing row (for example a per-message nack) interleaved with successful publishes of the same routing key logs 'Failed to publish event' again every 10s retry cycle, defeating the limit. Forget only the unroutable stream on success (or only streams older than the last failure), and test a success interleaved with a failing row.",
+      "done": false
+    },
+    {
+      "step": "A (topic, class) stream that stops being seen without a later successful publish of that topic (its rows were deleted or published under another class) stays in heldLog.keys forever with up to 2048 remembered ids. Bounded by topics x classes, but expire windows idle for more than a few intervals, and say so in the heldLog doc.",
+      "done": false
+    }
+  ]
+}

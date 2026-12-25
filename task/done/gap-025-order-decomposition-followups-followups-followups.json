@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-followups-followups review",
   "description": "Non-blocking findings from the review of PR #710 (https://github.com/rohekood/tmf-ai-demo/pull/710) of task gap-025-order-decomposition-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T05:30:43Z",
@@ -35,5 +34,12 @@
     "pr_number": 715,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
     "pushed_at": "2026-12-25T05:31:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T05:41:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "order-decomposition: go test -race all packages pass, 100% statements every package; gofmt, go vet, golangci-lint (all modules), check-modules-standalone pass. Limiter is used only from the single relay goroutine (no shared state), so no lock is needed. Compose smoke (postgres, rabbitmq, service-catalog, order-decomposition; broker stopped ~75s with 5 due rows): 2 'Failed to publish event' lines (first, then at ~63s with failed_rows 5, oldest_failed_age 1m3s) instead of about 35; after the broker restarted the 5 rows became PUBLISHED. Non-blocking findings tracked in gap-025-order-decomposition-followups-followups-followups-followups."
   }
 }
