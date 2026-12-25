@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 9801e90b): diff since 07122137 is only the docker-compose.yml appointment comment (now states inProgress then completed) plus task JSON. docker compose config -q passes; appointment tests -race 100% coverage; 0 commits behind origin/main, merge-tree clean. All earlier verification (checks, own compose smoke) stands."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T09:56:21Z",
+    "verdict": "merge",
+    "notes": "reviewed_at 2026-12-25T09:53:32Z is a valid RFC3339 timestamp. Read full diff (completion only from inProgress, canonical-UUID check before DB, spec gaps documented in ARCHITECTURE.md, compose comment fixed). Re-ran go test -race -count=1 -cover in services/appointment (100% every package), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, docker compose config, board validator (clean); 0 commits behind origin/main, merge-tree clean. Own compose smoke (unique project, container-renaming override in .smoke/): book, second booking same slot 409, acknowledged->completed 409, inProgress 200, completed 200, repeat completed 200 no-op, exactly 1 message on q.workforce.completed (dlq 0), upper-case work order and appointment ids 404. Compose project removed with down -v."
   }
 }
