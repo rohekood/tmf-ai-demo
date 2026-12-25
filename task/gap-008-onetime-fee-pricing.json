@@ -78,11 +78,24 @@
     }
   ],
   "skill": "harness:spec-review",
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-008-onetime-fee-pricing",
     "pr_number": 698,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/698",
     "pushed_at": "2026-12-25T00:51:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T00:55:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/698",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "A one-time fee in another currency (or zero, or with an empty currency) now fails the whole cart with ErrMixedCurrency. Before this PR such an offering was priceable (the fee was dropped), so this is a regression. Drop the fee with a WARN and price the recurring part instead; update the decision, docs and test.",
+        "file": "services/pricing/internal/core/domain/pricing.go",
+        "line": 371
+      }
+    ],
+    "notes": "Coverage 100% for pricing and shopping-cart, standalone modules, gofmt/vet/lint and the real-broker tests pass. Migration, order-safe upsert, rounding and docs are correct. The fee x quantity reading is accepted and tracked in gap-008-onetime-fee-pricing-followups."
   }
 }

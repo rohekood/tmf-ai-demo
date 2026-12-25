@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-pricing review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-pricing (PR #698).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pricing, services/product-catalog-management, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-pricing"
+  ],
+  "checklist": [
+    {
+      "step": "Confirm with the owner that the install fee is charged per unit (fee x quantity, e.g. 2 lines of the same broadband offering = 2 installs); the pricing decision assumes yes. If it is once per cart line, change Calculate and the docs.",
+      "done": false
+    }
+  ]
+}
