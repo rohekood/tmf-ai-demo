@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T05:30:43Z",
@@ -29,5 +29,11 @@
       "decision": "Generalised heldLog to a limiter keyed by (routing key, error class) used by both the unroutable warning and the generic publish failure error; the failure is classified nacked/timeout/canceled/error. Row dedup kept as an id set capped at 2048 per window (overflow counted without remembering) instead of a bare count.",
       "rationale": "A bare counter counts attempts, not rows: each row is retried every 10s, so ~6 times per 60s window, which would change the held_rows semantics. Deriving first-seen from next_attempt_at mixes the DB and app clocks and undercounts rows held just before a window edge. The set is bounded by claim rate (10 rows/500ms poll, about 1200 per minute), and the cap makes the bound explicit. Rejected: logging once per batch (would need a second mechanism and still log every 10s during an outage); keying the class by full error text (varying messages would defeat the limit)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-followups-followups-followups",
+    "pr_number": 715,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
+    "pushed_at": "2026-12-25T05:31:10Z"
+  }
 }
