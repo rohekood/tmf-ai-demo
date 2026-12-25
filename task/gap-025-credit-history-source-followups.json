@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:37:48Z",
@@ -21,5 +21,11 @@
       "decision": "The success line prints the stored defaults, arrears and since from the upsert's RETURNING (psql -qAt, parsed as defaults|arrears|since); an empty result is an error.",
       "rationale": "The output always matches the database. Rejected: printing '0 (new row)' because it needs a second query or insert/update detection and still would not show kept values on an existing row."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-history-source-followups",
+    "pr_number": 712,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/712",
+    "pushed_at": "2026-12-25T04:40:00Z"
+  }
 }
