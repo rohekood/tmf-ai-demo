@@ -74,5 +74,11 @@
       "rationale": "AI ranking needs a provider/model decision (recommended option recorded in the new task, no external call added); the other two are separate features; auth cannot be built before the scope model exists."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-recommendation-followups",
+    "pr_number": 749,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/749",
+    "pushed_at": "2026-12-25T13:43:23Z"
+  }
 }
