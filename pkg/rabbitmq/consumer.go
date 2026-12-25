@@ -102,7 +102,8 @@ func WithDeadLetterExchange(name string) ConsumerOption {
 // exchange. ctx carries what a handler's ctx carries (user id, correlation id, routing key) and the
 // per-message timeout; err is the last handler error. A hook is for a best-effort side effect (for
 // example telling the user the command failed): it cannot change the outcome, the message is
-// dead-lettered either way, and a hook that blocks delays the consumer, so keep it short.
+// dead-lettered either way, and a hook that blocks delays the consumer, so keep it short. A panic in
+// the hook is recovered and logged, and the message is still rejected.
 type DeadLetterHook func(ctx context.Context, routingKey string, payload []byte, err error)
 
 // WithDeadLetterHook registers a DeadLetterHook for every message the consumer dead-letters.
@@ -388,6 +389,12 @@ func (c *rabbitConsumer) runDeadLetterHook(d amqp.Delivery, err error) {
 	if c.deadLetterHook == nil {
 		return
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("Dead-letter hook panicked, continuing to reject the message",
+				"routingKey", d.RoutingKey, "panic", r, "queue", c.queueName)
+		}
+	}()
 	ctx, cancel := c.deliveryContext(d)
 	defer cancel()
 	c.deadLetterHook(ctx, d.RoutingKey, d.Body, err)

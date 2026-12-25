@@ -85,5 +85,5 @@
     ],
     "notes": "go test -race pkg, shopping-cart, bff all 100% coverage; UI tests 100% on changed files, tsc clean; gofmt, vet, golangci-lint, check-modules-standalone pass; trust: X-User-ID set by BFF from verified JWT sub, hub routes only on it; hook runs once per dead-lettered delivery, before Nack, no change for consumers without it. Non-blocking findings tracked in the -followups task. Smoke covered by broker chain tests (real RabbitMQ) and worker's compose smoke. PR-decision override: the reviewer filed the unrecovered hook panic as non-blocking, but it is a defect this PR introduces in shared pkg code and the fix is small, so it must be fixed in this PR, not deferred."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

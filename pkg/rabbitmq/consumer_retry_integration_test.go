@@ -482,3 +482,30 @@ func TestConsumer_DeadLetterHookRunsOnceAfterTheRetries(t *testing.T) {
 	assert.Equal(t, 5, calls.count(), "1 ok + 4 attempts of the failing message")
 	assert.Empty(t, hookCalls, "the hook runs once, and not for the message that succeeded")
 }
+
+// A dead-letter hook that panics must not crash the consumer: the message is still rejected to
+// the dead-letter queue and the next message is processed.
+func TestConsumer_PanickingDeadLetterHookIsRecovered(t *testing.T) {
+	handled := make(chan string, 4)
+	_, ex, q := startConsumer(t, "evt.hookpanic", func(_ context.Context, p []byte) error {
+		if string(p) == "bad" {
+			return rabbitmq.Permanent(assert.AnError)
+		}
+		handled <- string(p)
+		return nil
+	}, rabbitmq.WithRetryBackoff(testBackoff),
+		rabbitmq.WithDeadLetterHook(func(context.Context, string, []byte, error) {
+			panic("hook boom")
+		}))
+	_, ch := rawChannel(t)
+
+	publishRaw(t, ch, ex, "evt.hookpanic", amqp.Publishing{Body: []byte(`bad`)})
+	assert.Equal(t, `bad`, string(awaitDLQ(t, ch, q).Body))
+	publishRaw(t, ch, ex, "evt.hookpanic", amqp.Publishing{Body: []byte(`next`)})
+	select {
+	case got := <-handled:
+		assert.Equal(t, "next", got)
+	case <-time.After(waitFor):
+		t.Fatal("consumer did not process the message after the hook panicked")
+	}
+}
