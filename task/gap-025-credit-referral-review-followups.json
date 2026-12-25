@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review: review expiry and operator visibility",
   "description": "Known limits of the first slice of the credit referral review (docs/design/04_order_capture_saga.md s.7): a HELD saga waits for a person indefinitely (the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews), the operator is not told that an order is held (it is visible only in the TMF622 read API and the saga status), and the review records no reviewer beyond the broker user.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, services/order-management",
   "depends_on": [
@@ -14,23 +14,23 @@
     },
     {
       "step": "Tell the operator when an order is held: publish a notification event (or log line with the order id, customer and reasons at a level an alert can match) and document how an operator finds held orders without the saga id",
-      "done": false
+      "done": true
     },
     {
       "step": "Let the customer on the checkout page reach their held order again after leaving it (the saga id is in the URL only; the cart is kept while HELD): decide whether a held order shows on /api/me/orders or the cart page",
-      "done": false
+      "done": true
     },
     {
       "step": "Update gap-025-quote-ui-decision (owned by another task; its checklist must not be edited from here): its item names the saga refusal reason CREDIT_REFERRED, which no longer exists. A referred accepted quote now starts a HELD saga under the quote id (order held, no FAILED saga), so the quote UI must show 'under review' following that saga (HELD, history credit-review-held) instead of a refusal, and the 'can a referred customer retry' question is answered by this task; record that on that task through its owner or a new task",
-      "done": false
+      "done": true
     },
     {
       "step": "The order status page shows the generic 'Order processing failed' for a saga that ended FAILED on a review conflict (history credit-review-conflict, the order was cancelled meanwhile); show a specific message (the order is no longer under review; check your orders) the way credit-review-rejected gets 'not approved', with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "The saga status API (BFF /api/orders/saga/{id}) returns no failure reason for any FAILED saga (CREDIT_REVIEW_REJECTED and CREDIT_REVIEW_CONFLICT only appear in history and the status event); decide whether to expose it, and if so update the UI to use it instead of matching history events",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -39,6 +39,39 @@
       "recorded_by": "task-worker",
       "decision": "Created as a follow-up of gap-025-credit-referral-review.",
       "rationale": "Known limits of the first slice, split out so that task stays reviewable."
+    },
+    {
+      "timestamp": "2026-12-25T06:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Operator notification is a WARN log record, not a new event: message 'Credit referral: order held, operator review needed' (domain.OperatorReviewLogMessage) with sagaId, orderId, customerId and reasons, written by POCV when the saga becomes HELD. The customer id is read from the cart snapshot in the saga payload (the saga's customer column is never filled by the checkout; found in the compose smoke).",
+      "rationale": "Nothing consumes an operator event yet and a new routing key would need a contract, definitions and gitops sync; a stable log message an alert can match is what the checklist allows. Rejected: an evt.* event (no consumer, contract cost) and logging in Order Management (it has no customer or saga). Operators find held orders without a saga id from that line's orderId or by scanning Order Management's list for state held (there is no state filter; adding one touches the use case, port and repository and is not needed here)."
+    },
+    {
+      "timestamp": "2026-12-25T06:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The customer reaches a held order again through the cart, with no new endpoint: the cart is kept while the saga is HELD and holds the cart's single active slot, so Proceed to Checkout folds into the held saga as an alias and the status page shows HELD. Verified on compose (a second submit for the cart under a new saga id resolved to the held saga and its order). A 'my orders' list is not built.",
+      "rationale": "The existing alias folding already gives the customer the same held order; /api/me/orders has only get-by-id, and a list needs a new Order Management query, a BFF route and a UI page, a separate feature. Rejected: a BFF lookup of the latest saga by cart (a new RPC and endpoint for what checkout already does)."
+    },
+    {
+      "timestamp": "2026-12-25T06:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga status API exposes failureReason for FAILED sagas, derived on read from the newest history entry that has a reason (SagaInstance.MarshalJSON), not stored; the order status page uses it (CREDIT_REVIEW_REJECTED -> 'not approved', CREDIT_REVIEW_CONFLICT -> 'no longer under review', anything else generic) instead of matching history events. Access is unchanged: the BFF forwards POCV's answer for any saga id (it does not check the owner today), so no new scoping is added here.",
+      "rationale": "Deriving needs no migration and covers sagas that failed earlier (quote handover refusals expose their reason too). Rejected: a stored column or a field on the status event only (misses existing sagas and the polling path). Owner scoping of the saga query is a separate gap and was not changed."
+    },
+    {
+      "timestamp": "2026-12-25T06:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The review SLA and its expiry are not decided or implemented: recorded as a blocking question with a recommendation. gap-025-quote-ui-decision is not edited; follow-up task gap-025-quote-ui-credit-referred-held carries its stale CREDIT_REFERRED item.",
+      "rationale": "How long a customer's order may wait and whether it is then reminded, auto-rejected or cancelled is a business-policy choice (customer experience versus operator load) the task and docs give no basis for. The owner rule forbids editing another task's checklist, so a new task depending on it records the correction."
+    }
+  ],
+  "stage": "implementing",
+  "questions": [
+    {
+      "timestamp": "2026-12-25T06:26:13Z",
+      "raised_by": "task-worker",
+      "question": "What is the review SLA for a held credit-referral order, and what happens when it passes?",
+      "context": "A HELD saga waits for a person indefinitely: the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews. Options: (A) reminder only: after N hours with no decision, log a WARN (and later publish an event) for the operator, the order stays held; (B) auto-reject after M days: reject the held order (held -> rejected, saga FAILED with CREDIT_REVIEW_REJECTED or a new reason CREDIT_REVIEW_EXPIRED) so the cart is freed and the customer told; (C) auto-cancel. Recommendation: (A)+(B): a reminder after 4 working hours and an automatic reject with a distinct reason CREDIT_REVIEW_EXPIRED after 3 days, because a customer cannot wait indefinitely but a person should get the first chance. Needs from the owner: N and M, and whether expiry may reject without a person. Not implemented; the other checklist items are done."
     }
   ]
 }

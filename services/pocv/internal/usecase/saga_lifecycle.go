@@ -672,8 +672,27 @@ func (u *sagaUseCase) handleOrderHeld(ctx context.Context, saga *domain.SagaInst
 	saga.OrderID = &orderID
 	saga.UpdatedAt = time.Now().UTC()
 	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "credit-review-held", "orderId": orderID})
-	slog.InfoContext(ctx, "Order held for credit review; saga waits for the operator", "sagaId", saga.ID, "orderId", orderID)
+	notifyOperator(ctx, saga, orderID)
 	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+}
+
+// notifyOperator tells the operator an order waits for their review: a WARN record (a level an alert
+// can match) with domain.OperatorReviewLogMessage, the saga and order ids, the customer and the
+// referral's reason codes. The saga keeps the customer and the reasons in its cart payload.
+func notifyOperator(ctx context.Context, saga *domain.SagaInstance, orderID string) {
+	var cart struct {
+		CustomerID     string `json:"customerId"`
+		CreditReferral struct {
+			Reasons []string `json:"reasons"`
+		} `json:"creditReferral"`
+	}
+	_ = json.Unmarshal(saga.Payload, &cart)
+	// The customer is on the cart snapshot (the saga's own customer column is not filled by the checkout).
+	customerID := cart.CustomerID
+	if customerID == "" && saga.CustomerID != nil {
+		customerID = *saga.CustomerID
+	}
+	slog.WarnContext(ctx, domain.OperatorReviewLogMessage, "sagaId", saga.ID, "orderId", orderID, "customerId", customerID, "reasons", cart.CreditReferral.Reasons)
 }
 
 // HandleOrderReviewed applies the operator's decision on a HELD saga's order, as Order Management

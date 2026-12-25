@@ -123,6 +123,13 @@ payload for the saga query); nothing is reserved or charged yet.
   cart's active slot forever. Any other combination (a saga that is no longer `HELD`, another order, an unknown decision or
   result) is logged and ignored.
 * A resumed saga that fails (inventory failed, payment declined) or times out also queues `cmd.order.management.cancel` for its order.
+* **Operator notification.** When a saga becomes `HELD`, pocv writes one WARN log record with the message
+  `Credit referral: order held, operator review needed` (`domain.OperatorReviewLogMessage`) and the attributes `sagaId`,
+  `orderId`, `customerId` and `reasons`. An alert or a log search matches that message; the `orderId` is what
+  `scripts/review-held-order.sh` takes.
+* **Failure reason.** `query.pocv.saga.get` returns `failureReason` for a `FAILED` saga: the reason of the newest history entry
+  that has one (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, a refused quote handover's reason). It is derived on
+  read (`SagaInstance.MarshalJSON`), not stored, and omitted for any other status or when no entry names a reason.
 
 Full design, sequence and idempotency rules: `docs/design/04_order_capture_saga.md` s.7.
 
