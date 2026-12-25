@@ -1,7 +1,7 @@
 {
   "title": "Request resource allocation from the fulfilment flow instead of mock-inventory",
   "description": "services/resource-allocation is standalone in its first slice: cmd.resource.order.create / cmd.resource.order.cancel (ex.domain.resource -> q.resource.allocation) allocate and release a port, VLAN id and ONT per RFS and answer evt.resource.order.completed|failed|cancelled, but nobody sends them. The checkout saga still reserves through cmd.inventory.resource.reserve / .release answered by mock-inventory (services/qualification/cmd/mock-inventory), which is keyed by cart, not by RFS, and Order Decomposition publishes cmd.service.order.create that no service consumes yet (gap-025-service-ordering-management). Decide where the allocation is requested (the saga's inventory step, a consumer of the decomposition's service order, or Service Ordering Management once it exists) and record it as a decision; wire it with the idempotency key externalId (the RFS or service order item id), consume evt.resource.order.completed/failed for the answer, release with cmd.resource.order.cancel on compensation, and retire the allocation half of mock-inventory (keep the qualification capacity query it answers until Resource Inventory TMF639 replaces it). See services/resource-allocation/docs/ARCHITECTURE.md and docs/interfaces/resource-allocation.json.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering, services/resource-allocation, services/qualification, scripts/rabbitmq",
   "depends_on": [
@@ -27,11 +27,11 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-checkout-capacity-hold: mock-inventory no longer answers reserve/release (it is the checkout's cart-keyed capacity hold, so retiring it needs a real replacement; the qualification capacity query stays)",
+      "step": "Moved, not implemented here \u2014 gap-025-checkout-capacity-hold: mock-inventory no longer answers reserve/release (it is the checkout's cart-keyed capacity hold, so retiring it needs a real replacement; the qualification capacity query stays)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-service-order-fulfilment-timeout: a timeout for a service order whose resource answer never comes, and the product order cancel reaching the service order",
+      "step": "Moved, not implemented here \u2014 gap-025-service-order-fulfilment-timeout: a timeout for a service order whose resource answer never comes, and the product order cancel reaching the service order",
       "done": true
     },
     {
@@ -78,11 +78,28 @@
       "rationale": "The test failed on origin/main already (service-catalog is unchanged by this PR): the service-ordering and order-management slices added those bindings to definitions.json without updating it. This PR edits definitions.json and the coordinator asked to fold the fix in. Rejected: loosening the assertion (it deliberately pins every binding). This PR's own bindings are on ex.domain.resource, which that test does not cover."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-allocation-saga",
     "pr_number": 750,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/750",
     "pushed_at": "2026-12-25T13:49:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T14:21:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/750",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the worker unit test does not assert the mandatory flag of the resource route (the broker-backed end-to-end test does); tracked in gap-025-resource-allocation-saga-followups",
+        "file": "services/service-ordering/internal/adapter/worker/outbox_worker_test.go",
+        "line": 401
+      },
+      {
+        "summary": "Non-blocking: gitops topology items for q.service.ordering.resource to be carried by gap-025-service-ordering-chart; check-rabbitmq-gitops-sync not runnable without a gitops checkout",
+        "file": "scripts/rabbitmq/definitions.json",
+        "line": 2015
+      }
+    ],
+    "notes": "Coverage 100% with -race on service-ordering, service-catalog and order-management (fresh run); go fmt/vet/build, golangci-lint (changed modules), helm lint, shellcheck, check-modules-standalone pass; topology/definitions tests pass in every module that reads definitions.json. Mutations fail the gated race tests: removing the order row lock (FindOrder forUpdate=false) fails both race tests (one after its 30s bound), dropping the re-cancel of a late completed fails the race tests and unit tests. Race tests use gates with bounded waits. Unroutable mandatory publish keeps the row pending and retried, proved by the real-broker TestRun_ResourceAllocationEndToEnd. Migration 000004 meets POSTGRES_STANDARDS (audit trigger, timestamps, FKs, down). Residual risk (checkout can pass with empty pools, paid order without service) documented honestly; the two split tasks have real checklists. Smoke in an isolated compose project (rabbitmq, postgres, resource-allocation, service-ordering): 9 RFS_GPON orders, 8 completed and the 9th failed with 'resource allocation failed: no free resource of RS_PORT in the pool', pools 8/8 allocated, 9 creates published, no errors or panics. Branch is 2 commits behind origin/main (unrelated areas), merges cleanly."
   }
 }
