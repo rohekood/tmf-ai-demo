@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-followups (PR #752).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a concurrency test for RecordSendFailure (N goroutines or two transactions failing the same message at once ends with attempts == ceiling and state failed, never above): the single UPDATE is atomic by construction and mutation-tested sequentially, but no test runs it concurrently",
+      "done": false
+    },
+    {
+      "step": "notify: when a concurrent consumer already completed or failed the message, RecordSendFailure returns domain.ErrNotFound, which sendFailed returns as a plain (retried) error; treat it as 'already settled' (return nil after a re-read) so the delivery is acked instead of retried",
+      "done": false
+    },
+    {
+      "step": "Reflow the over-long comment line in docker-compose.yml (customer-engagement service, 'completed, on hold, cancelled or not approved notification per type through the mock log channel ...')",
+      "done": false
+    },
+    {
+      "step": "Add a use-case test that a held (and a rejected) event for an order with no stored message and no customerId is acknowledged (nil) and writes nothing, named after the 'inert until gap-025-order-management-customer-id-on-order-events' consequence, so the test fails loudly when that task makes it work",
+      "done": false
+    },
+    {
+      "step": "services/service-catalog TestDefinitionsDeclareTheEventsExchange fails on main as well as on this branch (ex.domain.service bindings gained q.order.management.fulfilment and q.service.ordering); PR #750 touches that test, so confirm it is fixed there and no other topology test lags definitions.json",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement: UI and BFF integration, a real channel, more notification triggers",
   "description": "The first slice of services/customer-engagement (gap-025-customer-engagement) sends order-created and order-completed notifications through a mock log channel and accrues loyalty points per completed order; it deliberately stops there. Open items: (1) BFF and demo-ui: show the customer's notifications and points balance (the BFF proxies GET communicationMessage?receiver.id= and loyaltyAccount?relatedParty.id= for the signed-in customer only, so it needs gap-025-customer-engagement-api-auth or the BFF's own authorisation first). (2) A real channel (e-mail or SMS): the service holds only the opaque customer id, so the channel resolves the contact from Customer Management at send time (query.customer.get), never stores it and never logs it; send through the transactional outbox or a send-state machine so a crash between send and mark cannot send twice, and add a failed message state with a retry ceiling. (3) Points: gross instead of net (needs the tax rate in evt.order.management.completed or the order's cartTotalPrice), a ledger read API (loyaltyTransaction), redemption and expiry, and reversal when an order is cancelled after completion. (4) More triggers: held, cancelled and rejected orders (evt.order.management.held, .cancelled, .reviewed), and the appointment booking and completion events (ex.domain.workforce). (5) An operator re-send of a message left in state initial.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement, services/demo-ui",
   "depends_on": [
@@ -9,19 +9,19 @@
   ],
   "checklist": [
     {
-      "step": "Moved, not implemented here — gap-025-customer-engagement-bff-ui: BFF endpoints and demo-ui view of the customer's notifications and points, authorised per customer (needs gap-025-customer-engagement-api-auth first)",
+      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-bff-ui: BFF endpoints and demo-ui view of the customer's notifications and points, authorised per customer (needs gap-025-customer-engagement-api-auth first)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-customer-engagement-real-channel: real channel resolving the contact at send time (nothing stored or logged), with at-most-once send protection. The failed state with a retry ceiling is done here (domain.MaxSendAttempts = 3, migration 000003, TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling)",
+      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-real-channel: real channel resolving the contact at send time (nothing stored or logged), with at-most-once send protection. The failed state with a retry ceiling is done here (domain.MaxSendAttempts = 3, migration 000003, TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-customer-engagement-resend: operator re-send of a message left initial or failed (a write on an unauthenticated API: needs gap-025-customer-engagement-api-auth first)",
+      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-resend: operator re-send of a message left initial or failed (a write on an unauthenticated API: needs gap-025-customer-engagement-api-auth first)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-customer-engagement-points: points gross basis, ledger read API, redemption/expiry and reversal",
+      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-points: points gross basis, ledger read API, redemption/expiry and reversal",
       "done": true
     },
     {
@@ -29,7 +29,7 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-customer-engagement-appointment-notifications: notifications for appointment booking and completion",
+      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-appointment-notifications: notifications for appointment booking and completion",
       "done": true
     },
     {
@@ -84,11 +84,17 @@
       "rationale": "The additive bindings change the queue's binding list recorded in gap-025-customer-engagement-chart (created and completed only); that task's checklist is not mine to edit, so the service docs say to run scripts/check-rabbitmq-gitops-sync.sh when the gitops items exist. tmf-gitops work is on hold."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-followups",
     "pr_number": 752,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/752",
     "pushed_at": "2026-12-25T14:21:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T14:32:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/752",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg and customer-engagement 100% with -race; repo-wide fmt, vet, build, shellcheck, helm lint, check-modules-standalone pass; lint 0 issues on pkg and customer-engagement; RecordSendFailure mutation-proven (state guard, ceiling, counter); smoke in isolated compose: cancelled and held paths delivered, held/rejected without customerId or earlier message logged (order id only), acked, queue and DLQ at 0. Held/rejected are inert in practice until gap-025-order-management-customer-id-on-order-events, and the PR says so (ANALYSIS row, ARCHITECTURE s.2, decision). Pre-existing: service-catalog TestDefinitionsDeclareTheEventsExchange fails on main too (PR #750 fixes). PR #750 merges cleanly with this branch (git merge-tree). Non-blocking findings in gap-025-customer-engagement-followups-followups."
   }
 }
