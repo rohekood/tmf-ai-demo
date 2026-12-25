@@ -32,5 +32,11 @@
       "rationale": "A timed route delay would make the screenshot race the response; a held-open request is deterministic and is the smoke's established way to show a loading state. role=status implies aria-live=polite (QualifyPage already relies on this and its test asserts no aria-live), so dropping it keeps one convention; keeping it was rejected as noise. Screenshots were viewed: the live region shows 'Loading your order summary…' and 'The order summary is not available right now. Your order is placed; keep the order ID above.' with the order ID visible, contrast 7.34:1."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-ui-followups-followups",
+    "pr_number": 731,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/731",
+    "pushed_at": "2026-12-25T10:09:39Z"
+  }
 }
