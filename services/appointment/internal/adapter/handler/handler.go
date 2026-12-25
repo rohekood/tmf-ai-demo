@@ -151,8 +151,8 @@ func (h *Handler) listWorkOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if apptID := q.Get("appointment.id"); apptID != "" {
-		if _, err := uuid.Parse(apptID); err != nil {
-			writeError(w, http.StatusBadRequest, "badRequest", "appointment.id must be a UUID")
+		if !isCanonicalUUID(apptID) {
+			writeError(w, http.StatusBadRequest, "badRequest", "appointment.id must be a canonical UUID")
 			return
 		}
 	}
@@ -197,12 +197,20 @@ func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromWorkOrder(wo))
 }
 
-// pathID returns the {id} path value when it is a UUID. Appointments and work orders are keyed by
-// UUID, so any other id names nothing: it answers 404 without reaching the database (which would
-// fail the uuid column cast and log an error), as the agreement service does.
+// isCanonicalUUID reports whether s is a UUID in its canonical form: 36 characters, lower-case
+// hex with hyphens. uuid.Parse alone also accepts 32-hex, braced, urn:uuid and upper-case forms.
+func isCanonicalUUID(s string) bool {
+	u, err := uuid.Parse(s)
+	return err == nil && u.String() == s
+}
+
+// pathID returns the {id} path value when it is a canonical UUID. Appointments and work orders are
+// keyed by UUID (the service hands out canonical ones), so any other spelling names nothing: it
+// answers 404 without reaching the database (which would fail the uuid column cast and log an
+// error), as the agreement service does.
 func pathID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
-	if _, err := uuid.Parse(id); err != nil {
+	if !isCanonicalUUID(id) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 		return "", false
 	}

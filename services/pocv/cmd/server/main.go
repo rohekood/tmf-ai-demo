@@ -8,9 +8,9 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
-	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
 	"tmf/services/pocv/internal/app"
 )
@@ -58,11 +58,11 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	// SAGA_TIMEOUT / SAGA_TIMEOUT_INTERVAL are Go durations ("5m", "30s"); an
 	// invalid or non-positive value is rejected at startup rather than ignored.
 	var err error
-	if cfg.SagaTimeout, err = durationEnv(getenv, "SAGA_TIMEOUT", cfg.SagaTimeout); err != nil {
+	if cfg.SagaTimeout, err = envconfig.PositiveDuration("SAGA_TIMEOUT", getenv("SAGA_TIMEOUT"), cfg.SagaTimeout, "5m"); err != nil {
 		logger.Error("POCV Service failed", "error", err)
 		return err
 	}
-	if cfg.TimeoutInterval, err = durationEnv(getenv, "SAGA_TIMEOUT_INTERVAL", cfg.TimeoutInterval); err != nil {
+	if cfg.TimeoutInterval, err = envconfig.PositiveDuration("SAGA_TIMEOUT_INTERVAL", getenv("SAGA_TIMEOUT_INTERVAL"), cfg.TimeoutInterval, "30s"); err != nil {
 		logger.Error("POCV Service failed", "error", err)
 		return err
 	}
@@ -93,17 +93,4 @@ func intEnv(getenv func(string) string, name string, def int) (int, error) {
 		return 0, fmt.Errorf("%s=%q: want a positive integer such as 3", name, v)
 	}
 	return n, nil
-}
-
-// durationEnv reads a positive Go duration from the environment, def when unset.
-func durationEnv(getenv func(string) string, name string, def time.Duration) (time.Duration, error) {
-	v := getenv(name)
-	if v == "" {
-		return def, nil
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("%s=%q: want a positive duration such as 5m", name, v)
-	}
-	return d, nil
 }

@@ -464,7 +464,7 @@ services:
   appointment:
     # TMF646 Appointment Management and TMF697 Work Order, first slice: search the free time slots,
     # book one (a technician is never booked twice in a slot: 409), and the booking creates the
-    # field work order; PATCH {"state":"completed"} on the work order publishes the completion.
+    # field work order; PATCHing the work order to inProgress and then completed publishes the completion.
     #   POST http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/appointment/v4/searchTimeSlot
     #   POST http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/appointment/v4/appointment
     #   GET/PATCH http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/workOrderManagement/v4/workOrder

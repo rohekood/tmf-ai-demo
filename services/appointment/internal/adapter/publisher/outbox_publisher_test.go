@@ -69,6 +69,10 @@ func TestBookAndComplete_EachWritesItsOutboxRowsWithTheUserAndCorrelation(t *tes
 		"technicianId":"TECH-001","scheduledStartDateTime":"2026-12-29T10:00:00Z","scheduledEndDateTime":"2026-12-29T12:00:00Z",
 		"productOrderId":"ord-1"}}`, string(rows[1].Payload))
 
+	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+	require.ErrorIs(t, err, domain.ErrInvalidTransition, "an unstarted work order cannot complete")
+	require.Len(t, f.outbox(t), 2, "a refused completion records no event")
+
 	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 	require.Len(t, f.outbox(t), 2, "starting the job records no event")
@@ -219,6 +223,8 @@ func TestConcurrentBookings_NeverDoubleBookATechnician(t *testing.T) {
 func TestConcurrentCompletions_RecordOneEvent(t *testing.T) {
 	f := newFlow(t)
 	_, w, err := f.uc.Book(userCtx(), ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	_, err = f.uc.ChangeWorkOrderState(userCtx(), w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 
 	errs := make(chan error, 4)

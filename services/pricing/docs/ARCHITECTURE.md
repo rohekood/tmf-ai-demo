@@ -161,7 +161,8 @@ for a demo-scale, short-lived state; such a cart is priced at its next change (a
 version and republishes the event), as before. A cart can be recovered by hand by editing it.
 
 **Pruning.** A pending cart still unpriced after `PRICING_PENDING_CART_TTL` (a Go duration, default
-`720h`, 30 days) since it was last written is abandoned: `PendingCartPruner` deletes such rows once
+`720h`, 30 days; unset or empty is the default, a value that is not a positive duration stops the service
+at startup with `invalid PRICING_PENDING_CART_TTL ...`, via `pkg/envconfig`) since it was last written is abandoned: `PendingCartPruner` deletes such rows once
 at start and then every hour. A cart that changes is rewritten with a fresh timestamp and one that
 is priced is deleted at once, so the prune only ever removes rows nothing will complete.
 

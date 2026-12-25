@@ -68,7 +68,8 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
   (one per order item: `id` is the order item's id, `productOffering` the offering id) carries
   them; an order without items yields one item that carries only the terms.
 * **Validity**: `validFor` runs from creation for `AGREEMENT_VALIDITY` (Go duration, default
-  `720h`). It can only be signed or declined within it (409 `agreementExpired` after).
+  `720h`; unset or empty is the default, a value that is not a positive duration such as `0s`, `-5h` or
+  `forever` stops the service at startup with `invalid AGREEMENT_VALIDITY ...`, via `pkg/envconfig`). It can only be signed or declined within it (409 `agreementExpired` after).
 * **Signature state** (`agreementAuthorization[0].state`): `awaiting` -> `signed` | `declined`, once.
   The TMF651 `status` is derived, not stored: `inProgress` while awaiting, `approved` when signed,
   `rejected` when declined. Answering the same way again is a 200 that changes nothing (the first

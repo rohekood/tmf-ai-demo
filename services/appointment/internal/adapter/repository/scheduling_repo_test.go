@@ -203,7 +203,9 @@ func TestWorkOrders_UpdateListLock(t *testing.T) {
 	require.NoError(t, run(t, db, func(ctx context.Context) error {
 		locked, err := repo.LockWorkOrder(ctx, w1.ID)
 		require.NoError(t, err)
-		upd, _, err := locked.Transition(domain.WorkCompleted, done)
+		started, _, err := locked.Transition(domain.WorkInProgress, done)
+		require.NoError(t, err)
+		upd, _, err := started.Transition(domain.WorkCompleted, done)
 		require.NoError(t, err)
 		return repo.UpdateWorkOrder(ctx, &upd)
 	}))
