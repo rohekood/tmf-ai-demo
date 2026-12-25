@@ -80,5 +80,11 @@
       "rationale": "Another task's checklist is not this task's to edit. The service docs (s.6) record the gap and that the admin writes belong in the auth task, restricted to an operator role."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-followups",
+    "pr_number": 743,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/743",
+    "pushed_at": "2026-12-25T12:13:20Z"
+  }
 }
