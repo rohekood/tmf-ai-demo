@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework 1 verified: the interface doc and ARCHITECTURE.md now say older orders may lack itemPrice on a fee-less item and the read passes items through without adding it (accurate vs rest_handler.go out.Items = cart.Items). Handler test adds a legacy item without itemPrice, asserted absent in struct and raw JSON. Mutation (handler re-marshals items adding empty itemPrice) fails the test; reverted. Diff since the needs_work verdict is only docs, the test, and the deleted followups task (no remaining references). order-management go test -race -cover 100% in every package, gofmt/vet/golangci-lint clean, check-modules-standalone clean, branch contains origin/main. No visible surface (docs and tests only), no smoke run. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:49:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-management go test -race -count=1 -cover ./... (100% every package), gofmt, go vet, golangci-lint (clean), check-modules-standalone (clean), board validator (no violations). Read full diff: docs accurate vs CartItem.MarshalJSON (itemPrice always emitted, recurring first, oneTime only with fee) and rest_handler.go out.Items = cart.Items pass-through; handler test asserts legacy item has no itemPrice in struct and raw JSON. Deleted followups-followups task is only mentioned in a decision text, no depends_on references. Branch contains origin/main (0 behind). No visible surface, no smoke."
   }
 }
