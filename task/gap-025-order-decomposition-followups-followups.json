@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:26:01Z",
@@ -43,5 +43,11 @@
       "decision": "Smoke inserted 12 PENDING cmd.service.order.create rows directly into outbox_events instead of publishing orders through the saga; the minimal compose project was rabbitmq, postgres, service-catalog, order-decomposition.",
       "rationale": "The behaviour under test is the relay, which reads only outbox_events; the full order flow needs the whole stack and a seeded catalog and adds nothing to the check."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-followups-followups",
+    "pr_number": 710,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/710",
+    "pushed_at": "2026-12-25T04:26:34Z"
+  }
 }
