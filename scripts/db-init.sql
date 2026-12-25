@@ -12,6 +12,7 @@ CREATE DATABASE tmf_agreement_db;
 CREATE DATABASE tmf_account_payment_db;
 CREATE DATABASE tmf_order_decomposition_db;
 CREATE DATABASE tmf_credit_check_db;
+CREATE DATABASE tmf_configurator_db;
 CREATE DATABASE tmf_appointment_db;
 CREATE DATABASE tmf_assurance_db;
 CREATE DATABASE tmf_customer_engagement_db;

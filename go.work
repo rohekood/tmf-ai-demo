@@ -17,6 +17,7 @@ use (
 	./services/pocv
 	./services/pricing
 	./services/product-catalog-management
+	./services/product-configurator
 	./services/product-inventory
 	./services/qualification
 	./services/quote
