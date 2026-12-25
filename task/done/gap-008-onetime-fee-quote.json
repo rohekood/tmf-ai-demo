@@ -1,7 +1,7 @@
 {
   "title": "Quote: carry the one-time fee next to the recurring total (TMF648)",
   "description": "services/quote prices a quote with totalPrice. Where the quote carries prices from the cart/Pricing, carry the one-time fee as its own oneTime price next to the recurring total, and hand it over unchanged when a quote is accepted into an order (gap-025-quote-accepted-order-handover). If the quote carries no prices of this kind, close this task by recording that as a decision and checking the box. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/quote, docs/interfaces",
   "depends_on": [
@@ -52,22 +52,16 @@
     "pushed_at": "2026-12-25T02:21:19Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T02:27:09Z",
+    "reviewed_at": "2026-12-25T02:35:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/703",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Non-blocking: the REST create description in docs/interfaces/quote.json does not say the install fee is not charged yet (only services/quote/docs/ARCHITECTURE.md s.1.1 says so, and the evt.quote.accepted description only says charging is for the consumer to add). Folded into this PR by pr-decision (see next comment).",
-        "file": "docs/interfaces/quote.json",
-        "line": 0
-      },
-      {
-        "summary": "Required (was filed as a follow-up, folded here like the README caveat on #701): in docs/interfaces/quote.json say in the description of POST /tmf-api/quoteManagement/v4/quote and in the description of evt.quote.accepted that the one-time fee is shown but not yet charged (services/pocv still charges totals.gross, the recurring gross) until gap-008-onetime-fee-quote-pocv-handover lands. The pocv-handover task (when it is picked up) removes that sentence. No other findings: tests, coverage, checks and diff all hold.",
+        "summary": "Round 1 verified: POST quote and evt.quote.accepted descriptions in docs/interfaces/quote.json say the fee is shown but not yet charged (pocv still charges totals.gross) until gap-008-onetime-fee-quote-pocv-handover lands; JSON valid; the follow-up task has a checklist item to remove the sentence. No blocking findings.",
         "file": "docs/interfaces/quote.json",
         "line": 0
       }
     ],
-    "notes": "Quote 100% per package, pocv tests pass (11 ok, lenient json.Unmarshal so additive fields are safe), gofmt/vet/lint/build clean, check-modules-standalone OK. Compose smoke (rabbitmq+postgres+quote): fee cart gives total + oneTime in quoteTotalPrice and unit-fee oneTime item price; accept publishes items[].oneTime and totals.oneTime in the outbox; repriced cart without fee and a no-fee cart give no oneTime entries. Unit vs line: item oneTime is the net fee of one unit (like unitPrice), totals are taken from the cart as published, never recomputed, so no quote-side rounding drift. Staged rollout judged acceptable: pocv still charges totals.gross (recurring) until gap-008-onetime-fee-quote-pocv-handover; the customer is under-charged, not over-charged, and the fee is shown as a separate line. Migration 000004 test now migrates to version 4 instead of Up, so the 000004 down/up round trip is intact; 000005 has its own round trip. pr-decision override: accept withdrawn only to fold the one tiny doc follow-up (docs/interfaces/quote.json caveat) into this PR instead of a separate task; follow-up file removed. Everything else independently re-verified (quote 100%, pocv ok, gofmt/vet/lint, check-modules-standalone)."
-  },
-  "stage": "in_review"
+    "notes": "Re-review after docs-only rework. services/quote tests pass, JSON valid, only this PR's own task files touched vs origin/main. Earlier review (coverage, checks, smoke, diff) stands."
+  }
 }
