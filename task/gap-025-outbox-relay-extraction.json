@@ -1,0 +1,25 @@
+{
+  "title": "Extract the outbox relay into pkg/outbox",
+  "description": "Eight identical copies of the outbox relay exist (order-management, order-decomposition, pocv, pricing, product-catalog-management, quote, service-catalog, shopping-cart worker/outbox_worker.go); pkg/outbox has only the Pruner. Split from gap-025-order-decomposition-followups. Start only after gap-025-credit-referral-review (PR #700) merges: it changes order-management and pocv. Note order-decomposition's copy now publishes mandatory (WithMandatory, ErrUnroutable keeps the row PENDING); the shared relay needs that as an option.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "pkg/outbox, services/*",
+  "depends_on": [
+    "gap-025-order-decomposition-followups",
+    "gap-025-credit-referral-review"
+  ],
+  "checklist": [
+    {
+      "step": "Shared relay in pkg/outbox, generic over the outbox table, with an option to publish mandatory and hold ErrUnroutable rows PENDING; tests at 100%",
+      "done": false
+    },
+    {
+      "step": "Delete the eight worker/outbox_worker.go copies and switch each service to the shared relay; per-service behaviour tests still pass",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; check-modules-standalone passes; touched modules at 100% coverage",
+      "done": false
+    }
+  ]
+}

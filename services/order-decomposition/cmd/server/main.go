@@ -12,11 +12,11 @@ import (
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-decomposition/internal/adapter/handler"
-	"tmf/services/order-decomposition/internal/adapter/health"
 	"tmf/services/order-decomposition/internal/adapter/repository"
 	"tmf/services/order-decomposition/internal/adapter/worker"
 	"tmf/services/order-decomposition/internal/core/domain"
@@ -186,7 +186,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// The probes: /healthz is liveness, /readyz and /health report the database and the
 	// supervisor's current broker connection. The service has no other HTTP surface.
-	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}

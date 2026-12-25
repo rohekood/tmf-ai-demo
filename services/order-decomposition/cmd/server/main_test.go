@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
-	"tmf/services/order-decomposition/internal/adapter/health"
 	"tmf/services/order-decomposition/internal/adapter/worker"
 	"tmf/services/order-decomposition/internal/core/domain"
 
@@ -754,4 +754,73 @@ func TestRun_DeadLettersAnUndecomposableOrder(t *testing.T) {
 			return false
 		}
 	}, 30*time.Second, 100*time.Millisecond, "the invalid event was not dead-lettered")
+}
+
+// TestRun_HoldsTheCommandUntilAQueueIsBound: until Service Ordering Management binds a queue to
+// cmd.service.order.create on ex.domain.service the broker has nowhere to route the command. The
+// relay publishes it mandatory, so the outbox row stays PENDING (it is not marked PUBLISHED and
+// lost) and the command is delivered once a queue is bound.
+func TestRun_HoldsTheCommandUntilAQueueIsBound(t *testing.T) {
+	dbURL := newDatabase(t, "decomposition_hold")
+	orderID, sagaID, customer := uuid.NewString(), uuid.NewString(), "cust-"+uuid.NewString()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.service", "topic", true, false, false, false, nil))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	count := func(status string) int64 {
+		var n int64
+		// The table does not exist until the service has migrated: count that as none.
+		_ = db.Table("outbox_events").Where("topic = ? AND status = ?", domain.TopicServiceOrderCreate, status).Count(&n).Error
+		return n
+	}
+
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(context.Background(), "ex.domain.order", prabbit.EvtOrderManagementCompleted, fiberOrder(orderID, sagaID, customer))
+		return count("PENDING") == 1
+	}, 30*time.Second, 200*time.Millisecond, "the command was not stored in the outbox")
+	// Several relay polls (every 500ms) pass with no queue bound: the row must stay PENDING.
+	time.Sleep(3 * time.Second)
+	assert.EqualValues(t, 1, count("PENDING"))
+	assert.EqualValues(t, 0, count("PUBLISHED"), "the command was dropped by the broker and marked published")
+
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, domain.TopicServiceOrderCreate, "ex.domain.service", false, nil))
+	msgs, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+	select {
+	case msg := <-msgs:
+		assert.Contains(t, string(msg.Body), orderID)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the held command was not delivered once a queue was bound")
+	}
+	require.Eventually(t, func() bool { return count("PUBLISHED") == 1 }, 10*time.Second, 100*time.Millisecond)
+	assert.EqualValues(t, 0, count("PENDING"))
 }
