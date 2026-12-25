@@ -1,7 +1,7 @@
 {
   "title": "Order Management: carry customerId on the held, reviewed and cancelled events",
   "description": "Customer Engagement (gap-025-customer-engagement-followups) notifies the customer of held, cancelled and rejected orders, but evt.order.management.held, .reviewed and .cancelled carry no customerId (docs/interfaces/order-management.json). It resolves the customer from the order's earlier message, which does not exist for a held order (the created reply is never published for it), so held and rejected orders cannot be notified until the events carry the customer. Add customerId additively to the three events (the order has it), update docs/interfaces/order-management.json and the contract tests. Consumers ignore unknown fields (POCV reads sagaId and orderId).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/order-management, docs/interfaces",
   "skill": "service-architecture-review",
@@ -38,17 +38,10 @@
     "pushed_at": "2026-12-25T15:00:54Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T15:07:19Z",
+    "reviewed_at": "2026-12-25T15:23:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/755",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Doc drift introduced by this PR (the payloads changed, three docs still describe the old ones). Fold the two reviewer follow-ups into this PR: (1) services/pocv/docs/ARCHITECTURE.md lines 35-36: add customerId to the held and reviewed payload cells; (2) docs/design/04_order_capture_saga.md lines 135, 195, 198: add customerId to the cancelled, held and reviewed payloads in the sequence diagrams (POCV ignores it); (3) services/customer-engagement/docs/ARCHITECTURE.md lines 48-50: drop '(optional)' on customerId for held, cancelled, reviewed and note Order Management always publishes it (empty when the order has none) with the stored-message lookup only a fallback for older events. Then delete task/gap-025-order-management-customer-id-on-order-events-followups.json (emptied), re-grep for evt.order.management.(held|reviewed|cancelled) payload descriptions in *.md, and re-run the board validator.",
-        "file": null,
-        "line": null
-      }
-    ],
-    "notes": "pr-decision override: code, tests (100% -race on both services), gofmt/vet/golangci-lint, check-modules-standalone and merge-tree all re-verified fine; blocking only on the doc drift the PR itself introduced, which is a few lines and belongs in this PR rather than a follow-up task. Coverage 100% (-race) on order-management and customer-engagement; repo-wide gofmt, vet, build, golangci-lint (0 issues), shellcheck, helm lint, check-modules-standalone pass (ui lint/build not run: no UI change, no node_modules). CancelOrder keeps the conditional UPDATE (row lock) and reads the order back in the same tx before writing the outbox row; already_cancelled and not_found are answered (customerId of the stored order / empty). Mutation (drop customerId from held, from reviewed+cancelled) fails TestHeldAndReviewedMatchTheDocumentedContract and 2 more tests. customerId is an opaque UUID, no new logging in order-management. Smoke in isolated compose project: held, reviewed(rejected), cancelled (already_cancelled, not_found with empty customerId) events carry customerId and customer-engagement sent orderHeld and orderRejected; no errors in logs. Merges cleanly with origin/main. Two doc follow-ups filed."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (41498a88, origin/main merged, 0 behind). Round-1 docs verified against code (order.go payloads: held {sagaId, orderId, customerId, reasons}, reviewed {sagaId, orderId, customerId, decision, result, reason?}, cancelled {sagaId, orderId, customerId, result}): pocv ARCHITECTURE rows, 04_order_capture_saga diagrams, order-management ARCHITECTURE, customer-engagement ARCHITECTURE (no longer optional, fallback explained), ANALYSIS row all match. go test -race -count=1 -cover ./... in order-management and customer-engagement: all packages 100%. Remaining stale descriptions (pocv ARCHITECTURE line 258, four code comments) filed as non-blocking follow-ups."
+  }
 }
