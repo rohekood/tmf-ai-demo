@@ -138,5 +138,10 @@
       }
     ],
     "notes": "Round 1 verified: coverage 100% -race all packages; wait/retire tests -count=10 -race pass; waitSQL mutation fails 3/3 and was reverted; gofmt, vet, golangci-lint, check-modules-standalone, board validator clean; origin/main already merged."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T12:36:30Z",
+    "verdict": "merge",
+    "notes": "Read the round-1 diff: warn-on-crossing only (no-op retire and add on a low pool quiet, recovery re-arms), down-migration note in SQL and ARCHITECTURE.md, waitUntilBlocked polls pg_stat_activity (no fixed sleeps left), retire-behind-uncommitted-allocation test (commit and rollback), waitSQL retired-row test. Re-ran go test -race -count=1 -cover ./... in services/resource-allocation (100% all packages), repository wait/retire tests -count=5 -race, capacity alert tests -count=5 -race, gofmt, go vet, golangci-lint, check-modules-standalone, board validator (no violations); merge-tree against origin/main clean. The three reviewer follow-ups are minor; a hung waiter is bounded by go test -timeout and the 10s waitUntilBlocked deadline, so no CI hang."
   }
 }
