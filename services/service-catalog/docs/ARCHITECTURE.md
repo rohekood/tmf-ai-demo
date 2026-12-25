@@ -103,6 +103,14 @@ PostgreSQL through GORM; the schema is owned by SQL migrations, embedded in the 
   s.5.2 step 4 as data (task `gap-025-order-decomposition-rfs-cpe-rule`). `RFS_CPE` has no
   dependency: an RFS linked straight to an offering decomposes to one item. Idempotent, and not
   audited (both triggers are switched off for the statements), like 000002 and 000005.
+  Its down undoes only what the up added: it removes the seeded `PO_WIFI6_ROUTER` link, and deletes
+  `RFS_CPE` only while the row is still exactly as seeded and no other offering links to it and no
+  relationship uses it; a spec edited, extended or used since stays (the up is `ON CONFLICT DO
+  NOTHING`, so a pre-existing `RFS_CPE` is not ours to drop), and an admin-added link is never lost
+  to the cascade. 000005's down drops the table it created and so every link in it (it created the
+  table; a down of a creating migration reverts the feature). A down emits no outbox event, as no
+  migration does: order decomposition's replica of the links is not told, so a rollback needs a
+  resync of the replica (or the offering is relinked through the API).
 * `000003_audit`: the `audit.logged_actions` table and trigger on both tables
   (`docs/architecture/POSTGRES_STANDARDS.md` s.5).
 * `000004_outbox_events`: the transactional outbox (section 6). It has no audit trigger, on purpose.

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-rfs-cpe-rule review",
   "description": "Non-blocking findings from the review of PR #706 (https://github.com/rohekood/tmf-ai-demo/pull/706), parent task gap-025-order-decomposition-rfs-cpe-rule.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Migration 000006 down deletes the whole RFS_CPE specification, which cascades to every link added to it after the seed (verified: an admin-added PO_ADMIN_ADDED link is dropped) and removes an RFS_CPE that existed before the migration (the up uses ON CONFLICT DO NOTHING). Narrow the down (delete the spec only when no other offering is linked, or document the loss in the migration and docs/ARCHITECTURE.md); 000005's down has the same shape for its table, so decide once for both",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T06:04:21Z",
+      "recorded_by": "task-worker",
+      "decision": "000006 down removes the seeded PO_WIFI6_ROUTER link and deletes RFS_CPE only if the row is exactly as seeded and has no other offering link and no relationship from/to it. 000005 down is left as DROP TABLE, documented in a comment and in the service-catalog ARCHITECTURE.md. A down emits no events, so order decomposition's replica is not updated; documented.",
+      "rationale": "Rejected: leaving the spec in place always (leaves seed litter, a later up is still fine but down is no longer a revert); deleting only when unlinked (still drops a modified or pre-existing RFS_CPE). 000005 created its table, so dropping it is a true revert, unlike 000006 whose spec may pre-exist (ON CONFLICT DO NOTHING). A pre-existing RFS_CPE identical to the seed is indistinguishable and is deleted; accepted."
     }
   ]
 }
