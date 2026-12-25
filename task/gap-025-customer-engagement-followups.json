@@ -84,5 +84,11 @@
       "rationale": "The additive bindings change the queue's binding list recorded in gap-025-customer-engagement-chart (created and completed only); that task's checklist is not mine to edit, so the service docs say to run scripts/check-rabbitmq-gitops-sync.sh when the gitops items exist. tmf-gitops work is on hold."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-followups",
+    "pr_number": 752,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/752",
+    "pushed_at": "2026-12-25T14:21:07Z"
+  }
 }
