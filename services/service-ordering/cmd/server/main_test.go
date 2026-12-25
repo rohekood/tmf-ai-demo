@@ -280,6 +280,22 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.resource")
 	})
 
+	t.Run("create activation result consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.service.ordering.activation" {
+				return nil, errors.New("channel refused")
+			}
+			return orig(conn, ex, queue, opts...)
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.activation")
+	})
+
 	t.Run("create cancel consumer", func(t *testing.T) {
 		orig := newConsumerFunc
 		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
@@ -297,8 +313,9 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	})
 
 	t.Run("subscribe to the product order cancel", func(t *testing.T) {
-		// Subscribes are counted across the consumers: the command, the two answers, then the cancel.
-		calls, failOn := 0, 4
+		// Subscribes are counted across the consumers: the command, the two answers, the two
+		// activation results, then the cancel.
+		calls, failOn := 0, 6
 		orig := newConsumerFunc
 		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
 			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
@@ -309,6 +326,20 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.cancel to evt.order.management.cancelled")
+	})
+
+	t.Run("subscribe to an activation result", func(t *testing.T) {
+		calls, failOn := 0, 4
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.activation to evt.service.activation.")
 	})
 
 	t.Run("subscribe to an answer", func(t *testing.T) {
@@ -662,7 +693,7 @@ func purgeSharedQueues(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq"} {
+		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq", "q.service.ordering.activation", "q.service.ordering.activation.dlq"} {
 			ch, err := conn.Channel()
 			if err != nil {
 				return
@@ -939,7 +970,53 @@ func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 	assert.Equal(t, id+":i1.3", c.ResourceOrder.ExternalID)
 	assert.Equal(t, "resource allocation failed: no free resource of RS_ONT in the pool", c.CancellationReason)
 
-	// A second order whose only service completes.
+	// Service Activation's command queue (the test plays it): the activation commands are mandatory
+	// and arrive here once the last resource order of an order is allocated.
+	aq, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(aq.Name, "cmd.service.activation.create", "ex.domain.service", false, nil))
+	acts, err := ch.Consume(aq.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+	type activationCmd struct {
+		ExternalID           string `json:"externalId"`
+		ServiceOrderID       string `json:"serviceOrderId"`
+		ItemID               string `json:"itemId"`
+		ServiceSpecification struct {
+			ID string `json:"id"`
+		} `json:"serviceSpecification"`
+	}
+	nextActivation := func() activationCmd {
+		t.Helper()
+		select {
+		case d := <-acts:
+			assert.Equal(t, "cmd.service.activation.create", d.RoutingKey)
+			var c activationCmd
+			require.NoError(t, json.Unmarshal(d.Body, &c))
+			return c
+		case <-time.After(30 * time.Second):
+			t.Fatal("no activation command within 30s")
+			return activationCmd{}
+		}
+	}
+	activationResult := func(key string, c activationCmd, reason string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"serviceActivation": map[string]any{
+			"id": uuid.NewString(), "externalId": c.ExternalID, "serviceOrderId": c.ServiceOrderID, "itemId": c.ItemID, "reason": reason}})
+		require.NoError(t, err)
+		publish("ex.domain.service", key, body)
+	}
+	orderState := func(orderID string) (string, string) {
+		var row struct{ State, Reason string }
+		require.NoError(t, db.Raw("SELECT state, reason FROM service_orders WHERE id = ?", orderID).Scan(&row).Error)
+		return row.State, row.Reason
+	}
+	waitOrder := func(orderID, want, reason string) {
+		t.Helper()
+		require.Eventually(t, func() bool { s, r := orderState(orderID); return s == want && r == reason }, 30*time.Second, 50*time.Millisecond,
+			"service order did not reach %s %q", want, reason)
+	}
+
+	// A second order whose only service is allocated, activated and tested: it completes only then.
 	ext2 := "po-" + uuid.NewString()
 	order2, err := json.Marshal(map[string]any{"externalId": ext2, "serviceOrderItem": []map[string]any{rfs("i1.2")}})
 	require.NoError(t, err)
@@ -950,6 +1027,15 @@ func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 	require.NoError(t, db.Raw("SELECT id FROM service_orders WHERE external_id = ?", ext2).Scan(&id2).Error)
 	require.Equal(t, id2+":i1.2", c.ExternalID)
 	answer("evt.resource.order.completed", c.ExternalID, "")
+	act2 := nextActivation()
+	assert.Equal(t, id2+":i1.2", act2.ExternalID)
+	assert.Equal(t, id2, act2.ServiceOrderID)
+	assert.Equal(t, "RFS_GPON", act2.ServiceSpecification.ID)
+	waitOrder(id2, "inProgress", "")
+	// A result nobody here asked for changes nothing; the real one completes the order, once.
+	activationResult("evt.service.activation.completed", activationCmd{ExternalID: "somebody-elses"}, "")
+	activationResult("evt.service.activation.completed", act2, "")
+	activationResult("evt.service.activation.completed", act2, "")
 	require.Eventually(t, func() bool {
 		resp, err := http.Get(base + "/tmf-api/serviceOrdering/v4/serviceOrder/" + id2)
 		if err != nil {
@@ -959,6 +1045,30 @@ func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 		var o struct{ State string }
 		return json.NewDecoder(resp.Body).Decode(&o) == nil && o.State == "completed"
 	}, 30*time.Second, 50*time.Millisecond)
+
+	// A third order whose activation fails: the order fails with the reason and gives its resources back.
+	ext3 := "po-" + uuid.NewString()
+	order3, err := json.Marshal(map[string]any{"externalId": ext3, "serviceOrderItem": []map[string]any{rfs("i1.2")}})
+	require.NoError(t, err)
+	publish("ex.domain.service", "cmd.service.order.create", order3)
+	key, c = next()
+	assert.Equal(t, "cmd.resource.order.create", key)
+	var id3 string
+	require.NoError(t, db.Raw("SELECT id FROM service_orders WHERE external_id = ?", ext3).Scan(&id3).Error)
+	answer("evt.resource.order.completed", c.ExternalID, "")
+	act3 := nextActivation()
+	activationResult("evt.service.activation.failed", act3, "post-activation test failed: no sync")
+	waitOrder(id3, "failed", "service activation failed: post-activation test failed: no sync")
+	key, c = next()
+	assert.Equal(t, "cmd.resource.order.cancel", key)
+	assert.Equal(t, id3+":i1.2", c.ResourceOrder.ExternalID)
+
+	// A malformed activation result is dead-lettered like a malformed answer.
+	publish("ex.domain.service", "evt.service.activation.failed", []byte("not json"))
+	require.Eventually(t, func() bool {
+		dlq, err := ch.QueueDeclarePassive("q.service.ordering.activation.dlq", true, false, false, false, nil)
+		return err == nil && dlq.Messages == 1
+	}, 60*time.Second, 200*time.Millisecond)
 
 	// A malformed answer is dead-lettered, not retried forever.
 	publish("ex.domain.resource", "evt.resource.order.completed", []byte("not json"))

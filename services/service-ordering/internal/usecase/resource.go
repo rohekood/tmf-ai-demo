@@ -69,8 +69,9 @@ func (s *Service) releaseResources(ctx context.Context, serviceOrderID, reason s
 // it, in one transaction under the service order's row lock (so the answers of its several
 // resource orders, and a REST state change, take turns):
 //
-//   - completed: the request is completed; when every request of the order is, the order
-//     completes (activation will take over that last step: gap-025-service-ordering-activation).
+//   - completed: the request is completed; when every request of the order is, the order stays
+//     inProgress and asks Service Activation to configure and test each RFS item
+//     (startActivation, activation.go): only the activation results complete the order.
 //   - failed: the request is failed and the order fails with the reason, which releases every
 //     other request (releaseResources).
 //   - An answer of an order this service did not ask for (Resource Allocation serves REST callers
@@ -135,7 +136,7 @@ func (s *Service) applyCompleted(ctx context.Context, order domain.Order, reqs [
 			return nil
 		}
 	}
-	return s.move(ctx, order, domain.StateCompleted, "")
+	return s.startActivation(ctx, order)
 }
 
 func (s *Service) applyFailed(ctx context.Context, order domain.Order, req *domain.ResourceRequest, a domain.ResourceAnswer) error {
@@ -157,7 +158,7 @@ func (s *Service) applyFailed(ctx context.Context, order domain.Order, req *doma
 
 // move takes the locked order to the state to unless it has left inProgress already (a REST
 // cancel or failure got there first: its releases were queued with it), announces it and, for a
-// failure, releases the resources of the other requests.
+// failure, gives back the work of the other requests (giveBack).
 func (s *Service) move(ctx context.Context, order domain.Order, to, reason string) error {
 	if order.State != domain.StateInProgress {
 		return nil
@@ -172,7 +173,16 @@ func (s *Service) move(ctx context.Context, order domain.Order, to, reason strin
 	slog.InfoContext(ctx, "service order state changed", "serviceOrderId", order.ID, "externalId", order.ExternalID,
 		"from", domain.StateInProgress, "to", order.State)
 	if to == domain.StateFailed {
-		return s.releaseResources(ctx, order.ID, reason)
+		return s.giveBack(ctx, order.ID, reason)
 	}
 	return nil
+}
+
+// giveBack undoes what a failed or cancelled order still has under way: its resources are released
+// and its activations that wait for a result are cancelled, so a result that arrives later is ignored.
+func (s *Service) giveBack(ctx context.Context, serviceOrderID, reason string) error {
+	if err := s.releaseResources(ctx, serviceOrderID, reason); err != nil {
+		return err
+	}
+	return s.cancelActivations(ctx, serviceOrderID)
 }

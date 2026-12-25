@@ -143,6 +143,7 @@ func TestRace_ALateAnswerAgainstTheTimeoutFindsTheOrderFailedAndReleasesAgain(t 
 }
 
 func TestRace_TheAnswerHoldingTheOrderMakesTheTimeoutSkipItWithoutWaiting(t *testing.T) {
+	// (the answer is the last resource order's: it starts the activation, which gets its own budget)
 	g := newGate()
 	t.Cleanup(g.open)
 	db := newDB(t)
@@ -174,7 +175,8 @@ func TestRace_TheAnswerHoldingTheOrderMakesTheTimeoutSkipItWithoutWaiting(t *tes
 
 	assert.Equal(t, 0, collect(t, g, tick, 1)[0], "nothing was timed out")
 	require.NoError(t, collect(t, g, answer, 1)[0])
-	assert.Equal(t, domain.StateCompleted, f.order(t, o.ID).State, "the answer won")
+	assert.Equal(t, domain.StateInProgress, f.order(t, o.ID).State, "the answer won: the activation is under way")
+	assert.Equal(t, domain.ActivationRequested, f.activations(t, o.ID)[0].State)
 	assert.Empty(t, f.commandsOf(t, domain.CmdResourceOrderCancel))
 	assert.Zero(t, f.countState(t, "failed"))
 }

@@ -8,8 +8,9 @@ facing service (RFS) is **configured on the network** and **tested**; only a pas
 service works.
 
 This is the **first slice**: one command per RFS item, a **mock NMS** behind a port, the post-activation
-test, the result published through the transactional outbox, and a read-only API. It is **not wired into
-fulfilment yet** (section 6). Hexagonal layout like the other Postgres services (`internal/core`,
+test, the result published through the transactional outbox, and a read-only API. It is **wired into
+fulfilment** (section 6): Service Ordering sends the command after resource allocation and completes the
+service order only on a passing result. Hexagonal layout like the other Postgres services (`internal/core`,
 `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, embedded golang-migrate migrations.
 
 ```
@@ -84,14 +85,12 @@ characteristics**. Contract: `docs/interfaces/service-activation.json`, pinned b
 `internal/adapter/handler/handler_test.go`.
 
 * **Two routing keys, like Resource Allocation's answers**, so a consumer binds the outcome it acts on.
-* **Not published mandatory**: with no queue bound (today nothing consumes it) the broker drops the event; the
-  activation and its test stay readable over REST. The wiring task makes its consumer's queue part of the
-  definitions.
-* **Failures reach fallout through the service order**: this service does not open a ticket itself. The
-  failed result is what Service Ordering will turn into a failed service order (with the `reason`), and a
-  failed service order already opens an Assurance trouble ticket (`services/assurance`). That link is
-  `gap-025-service-ordering-activation`; until then a failed activation is visible only in this service's
-  event and API.
+* **Not published mandatory**: with no queue bound the broker drops the event; the activation and its test
+  stay readable over REST. Service Ordering's queue `q.service.ordering.activation` is bound to both keys in
+  `scripts/rabbitmq/definitions.json` (section 6).
+* **Failures reach fallout through the service order**: this service does not open a ticket itself. Service
+  Ordering turns the failed result into a failed service order (with the `reason`), and a failed service order
+  opens an Assurance trouble ticket (`services/assurance`) and is recorded as fallout by Order Management.
 
 ## 5. REST API (`internal/adapter/handler`), read only
 Unauthenticated until `gap-025-service-activation-api-auth` (`TODO` at the route mount in `cmd/server/main.go`).
@@ -107,21 +106,22 @@ configuration to a network): rejected for this slice.
 UUID is a 404. The state vocabularies are the ones named above, a first-slice mapping documented here.
 `X-User-ID` is the acting user the audit trigger records (the system user for a command).
 
-## 6. Not wired into fulfilment yet: "Moved, not implemented here"
-The checklist item "the post-activation test result gates service order completion" is **not built in this
-task**. Today `services/service-ordering` completes a service order when the last resource allocation
-answer arrives. Inserting activation means that service must send `cmd.service.activation.create` for each
-RFS item after allocation, hold the order `inProgress` until every result is in, complete it only on
-passing results and fail it (with the reason) on a failed one. That changes its state-machine
-use cases, the fulfilment-timeout monitor (`gap-025-service-order-fulfilment-timeout`, which times out
-only an order waiting for a resource answer), the cancel paths (`gap-025-service-order-cancel-on-product-order-cancel`,
-`cancelServiceOrder`: a cancel must also stop or undo an activation), the events Order Management, Service
-Inventory and Assurance consume, and needs its own deterministic race tests (an activation result against a
-cancel and against the timeout, in both orders, like `internal/adapter/publisher/cancel_test.go` there).
-Doing it in the same change as a new service was judged too large to review and to prove safe, so the
-service and its contract are delivered first and the wiring is `gap-025-service-ordering-activation`
-(recorded in the task's decisions). What exists to wire against: the command, the two result events and
-the mandatory-free relay on `ex.domain.service`.
+## 6. Wired into fulfilment (`gap-025-service-ordering-activation`)
+`services/service-ordering` sends `cmd.service.activation.create` for each resource facing item when the last
+resource order of a service order is allocated (mandatory publish on `ex.domain.service`, so it waits in
+its outbox until `q.service.activation` is bound), keeps the order `inProgress`, and consumes the two results
+from its own queue `q.service.ordering.activation` (bound on `ex.domain.service` to `evt.service.activation.completed`
+and `.failed`, dead-letter chain `q.service.ordering.activation.dlx` -> `.dlq`). The order completes only when every
+activation passed and fails with `service activation failed: <reason>` on the first failed one; the fulfilment
+timeout and both cancel paths (REST and the product order cancel) cover an order waiting for results, and a result
+that arrives after the order gave up on it is ignored (Service Ordering's ARCHITECTURE.md s.9, "Completion").
+Two consequences for this service:
+* **There is no cancel command**: an activation that is under way when its order is cancelled or times out still
+  finishes and publishes its result; Service Ordering ignores it. A configuration that was applied and tested
+  stays on the network (deactivation is `gap-025-service-activation-followups`); Service Ordering logs that case at Warn.
+* The command's `externalId` is the same `<service order id>:<item id>` as the item's resource order; its
+  characteristics are the item's (names over 128 characters are left out by the sender, so the command is never
+  dead-lettered for them).
 
 ## 7. Persistence and operations
 * Table `activations` (audit trigger `audit.logged_actions`) and `outbox_events` (not audited); migrations

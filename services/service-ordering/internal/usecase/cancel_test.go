@@ -61,11 +61,15 @@ func TestCancelForProductOrder_ARedeliveryChangesNothing(t *testing.T) {
 }
 
 func TestCancelForProductOrder_AFinalOrderStaysAsItIs(t *testing.T) {
-	// The only answer of the order's only resource order completes or fails the order.
-	for state, answered := range map[string]string{domain.StateCompleted: domain.RequestCompleted, domain.StateFailed: domain.RequestFailed} {
+	// The activation passes (completed) or the only resource order fails (failed).
+	for _, state := range []string{domain.StateCompleted, domain.StateFailed} {
 		t.Run(state, func(t *testing.T) {
 			svc, repo, pub, o := started(t, 1)
-			require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, answered, "")))
+			if state == domain.StateCompleted {
+				activated(t, svc, repo, o.ID)
+			} else {
+				require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, domain.RequestFailed, "")))
+			}
 			require.Equal(t, state, repo.orders[o.ID].State)
 			events, commands := len(pub.events), len(pub.commands)
 
@@ -115,8 +119,8 @@ func TestCancelForProductOrder_Failures(t *testing.T) {
 }
 
 func TestCancelForProductOrder_AFinalOrderThatCannotBeReadForTheLogIsRetried(t *testing.T) {
-	svc, repo, _, _ := started(t, 1)
-	require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, domain.RequestCompleted, "")))
+	svc, repo, _, o := started(t, 1)
+	activated(t, svc, repo, o.ID)
 	repo.findCalls, repo.findErrFrom = 0, 2 // the cancel's own read works, the one for the log fails
 
 	assert.ErrorIs(t, svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom)

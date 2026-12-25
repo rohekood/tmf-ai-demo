@@ -1,0 +1,123 @@
+{
+  "title": "Gate service order completion on the post-activation test (Service Ordering to Service Activation)",
+  "description": "Moved, not implemented in gap-025-service-activation-and-test: services/service-activation exists (cmd.service.activation.create in, evt.service.activation.completed|failed out, docs/interfaces/service-activation.json) but services/service-ordering still completes a service order when the last resource allocation answer arrives. Wire it: after the last allocation answer send one cmd.service.activation.create per RFS item (externalId = <service order id>:<item id>, through the outbox) and keep the order inProgress; consume the results from a new queue (with dead-letter chain in scripts/rabbitmq/definitions.json and a topology test); complete the order only when every result is completed, fail it with the result's reason on the first failed one (a failed service order already opens an Assurance trouble ticket and is recorded as fallout by Order Management). Cover the fulfilment-timeout monitor (an order waiting for activation results must time out too), the cancel paths (cancelServiceOrder, product order cancel) and late results, with deterministic race tests at the row lock like internal/adapter/publisher/cancel_test.go and timeout_test.go. Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) and update docs, docs/ANALYSIS.md and the compose smoke (pass: order completes; SERVICE_ACTIVATION_MOCK_FAIL_APPLY/_FAIL_TEST: order failed).",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-activation-and-test",
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the state-machine shape (an activation step inside inProgress, a request table or a column) and record it",
+      "done": true
+    },
+    {
+      "step": "Tests for: activation command after the last allocation answer; completion only on passing results; failure on a refused or failed result with the reason (written together with the code, not before it: shown to fail against the old behaviour by mutation, see the tests-first decision)",
+      "done": true
+    },
+    {
+      "step": "Fulfilment timeout and cancel paths cover an order waiting for activation; late result after cancel or timeout is ignored; deterministic race tests in both orders",
+      "done": true
+    },
+    {
+      "step": "Queue, bindings and dead-letter chain for the results in definitions.json with a topology test; every definitions-reading topology test passes",
+      "done": true
+    },
+    {
+      "step": "Order Management, Service Inventory and Assurance consumers checked against the new event timing; docs updated",
+      "done": true
+    },
+    {
+      "step": "Compose smoke: a passing activation completes the service order, a configured failure fails it and opens a ticket; 100% coverage of touched files; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "State machine: the order states are unchanged; activation is a sub-step of inProgress kept in a new table activation_requests (one row per resource facing item, requested|completed|failed|cancelled, keyed <service order id>:<item id>), created in the transaction of the last resource allocation answer together with one cmd.service.activation.create per row.",
+      "rationale": "Rejected: a new order state 'activating' (not a TMF641 state, changes the transition table and every consumer of evt.service.order.state.changed for a distinction the request tables carry exactly) and a column on resource_requests (two remote conversations in one row, and RFS items such as RFS_CPE have no resource request but must still be configured). Order Management, Service Inventory and Assurance act only on state, which is unchanged, so they need no change; only the timing of completed moves."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Which items are activated: every resource facing item (type ResourceFacingServiceSpecification, or an untyped item whose specification needs resources), including RFS_CPE which needs no resource order; the CFS is not. An order with no resource requests (REST-driven or only RFS_CPE) still does not start fulfilment, as before.",
+      "rationale": "The task says one command per RFS item. Starting fulfilment for orders without resource-needing items would widen scope and change which orders leave acknowledged; rejected."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "No switch for activation: it is always on once fulfilment started. SERVICE_ORDERING_RESOURCE_ALLOCATION=false stays because the docs justify it (manual REST driving) and such an order has no requests at all.",
+      "rationale": "A switch that completes an order that was never tested would keep the old wrong meaning of completed. Rejected: SERVICE_ORDERING_ACTIVATION=false."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Timeout: one setting (SERVICE_ORDERING_FULFILMENT_TIMEOUT); an order waiting for activation results times out measured from the activation request's created_at, reason 'fulfilment timed out: service activation gave no result within <limit>'.",
+      "rationale": "Measuring from started_at would fail an order that spent 29 of 30 minutes allocating a minute into its activation; a second setting adds a knob for a step that normally takes seconds. Candidate query: inProgress since before the cutoff and (a requested resource order, or an activation requested since before the cutoff)."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel and failure of an order give back both kinds of work (giveBack: release resources and mark waiting activations cancelled) in the same transaction; a result for a cancelled activation is ignored, a late completed one is logged at Warn because the applied configuration stays on the network.",
+      "rationale": "Service Activation has no cancel or deactivation command, so nothing can be sent to stop or undo an activation; ignoring the result is the only consistent behaviour, deactivation remains in gap-025-service-activation-followups. Rejected: reviving the order or completing it on a late result."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Characteristic names over 128 characters (Service Activation's limit, while an order item allows 256) are left out of cmd.service.activation.create.",
+      "rationale": "Sending them would dead-letter the command and the order would wait for a result that never comes until the timeout; dropping one over-long name is the lesser harm. Rejected: failing the order at creation (changes validation of an unrelated path)."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Result queue q.service.ordering.activation with dead-letter exchange/queue .dlx/.dlq bound on ex.domain.service to evt.service.activation.completed and .failed; cmd.service.activation.* is routed mandatory (WithRoute to ex.domain.service) so the command waits in the outbox until Service Activation's queue is bound. Exact-set topology test of service-catalog updated; every definitions-reading topology test run and passing; tests/e2e does not contain the service-ordering flow (not run).",
+      "rationale": "Same pattern as the resource answer and cancel queues; a separate queue per consumer, as the repository does everywhere."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Management docs: one sentence in services/order-management/docs/ARCHITECTURE.md corrected (completed no longer means 'resources allocated'); no code touched.",
+      "rationale": "The statement became false with this change; docs only, minimal, to avoid conflict with PR #774."
+    },
+    {
+      "timestamp": "2026-12-25T21:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests-first evidence: the tests were written together with the code, not strictly before it; instead the new tests were shown to fail against the old behaviour by mutation (restoring 'complete the order on the last allocation answer' makes the usecase tests fail, e.g. TestApplyActivationResult_CompletesTheOrderOnlyWhenEveryActivationPassed and TestApplyResourceAnswer_CompletedStartsTheActivationWhenEveryRequestIsCompleted).",
+      "rationale": "Recorded so the checklist item is not read as a strict red-green history."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-activation",
+    "pr_number": 777,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/777",
+    "pushed_at": "2026-12-25T21:18:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T21:42:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/777",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: no deterministic race test for two activation results racing (completed vs failed; the last two completed); correct by construction (same FOR UPDATE order lock, results re-listed after the lock) but unpinned. Tracked in gap-025-service-ordering-activation-followups.",
+        "file": "services/service-ordering/internal/adapter/publisher/activation_test.go",
+        "line": 175
+      },
+      {
+        "summary": "Non-blocking: a late completed activation after failure/cancel leaves its configuration on the network (documented, Warn log, deactivation pending in gap-025-service-activation-followups); the follow-up must also make Service Ordering send the deactivation. Tracked.",
+        "file": "services/service-ordering/internal/usecase/activation.go",
+        "line": 112
+      }
+    ],
+    "notes": "Full review: service-ordering 100% (-race) all packages; vet/lint/gofmt/build/shellcheck/helm lint/check-modules-standalone clean; all definitions-reading topology tests pass (order-management and mock-billing failed once under machine load and passed alone). Mutation: FindOrder lock off in ApplyActivationResult makes the cancel-vs-result and timeout-vs-result race tests fail. Isolated compose smoke (project rev777): pass completes (GPON+CPE both activated); FAIL_TEST and FAIL_APPLY fail the order with the reason, Assurance opens a fulfilmentFallout ticket for each, the resource pools show only the passed order allocated (failed orders released, resource-inventory retire path via evt.resource.order.cancelled unchanged). Tests-first: honestly disclosed (decision and PR body), proven by mutation; the checklist step wording was corrected by the reviewer. Branch is one commit behind main (#774) and merges cleanly."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T21:47:33Z",
+    "verdict": "merge",
+    "notes": "Re-ran: service-ordering go test -race -count=1 -cover ./... all packages 100%; definitions-reading topology tests (pkg/rabbitmq, service-ordering, service-catalog, service-activation cmd/server) pass; gofmt, vet, golangci-lint (3 modules) clean; check-modules-standalone ok; board validator clean; merge-tree vs origin/main 44346d9e clean; diff origin/main...HEAD is only this PR's intent. Mutations (reverted): FindOrder lock off in ApplyActivationResult, and ListActivations moved before the lock, both fail the cancel-vs-result and timeout-vs-result race tests, so lock and re-list-under-lock are pinned. Skimmed ApplyActivationResult/activationCompleted: act points into the re-listed slice so the completion gate sees the updated state. Tests-first wording: honestly disclosed (decision + PR body), proven by mutation; acceptable. Two-activation race tests (completed vs failed, last two completed) are not pinned directly: judged non-blocking because the mechanism they exercise is pinned by the mutations above; tracked in gap-025-service-ordering-activation-followups (first checklist item, open)."
+  }
+}

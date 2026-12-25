@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "ordering_topology")})) }()
 
-	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(4, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.cancel")
+	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.activation", "q.service.ordering.cancel")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -241,4 +241,80 @@ func TestDefinitionsBindTheProductOrderCancel(t *testing.T) {
 	}
 	assert.Equal(t, map[string]string{cancelQueue + ".dlx": "fanout", orderExchange: "topic"}, found,
 		"both exchanges are declared exactly once")
+}
+
+// The results of Service Activation arrive on a queue of their own, bound to the two events this
+// service acts on and nothing else, on the service exchange they are published to; like the others
+// it dead-letters to its own exchange and queue. The command this service sends is bound to Service
+// Activation's queue (published mandatory, so an unbound key is retried, not dropped).
+func TestDefinitionsBindTheActivationResults(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source          string `json:"source"`
+			Destination     string `json:"destination"`
+			DestinationType string `json:"destination_type"`
+			Key             string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.service.ordering.activation", activationResultQueue)
+	fed := map[string]bool{}
+	var commandKeys []string
+	dead := false
+	for _, b := range defs.Bindings {
+		if b.Destination == activationResultQueue {
+			assert.Equal(t, "queue", b.DestinationType)
+			fed[b.Source+" : "+b.Key] = true
+		}
+		if b.Source == serviceExchange && b.Destination == "q.service.activation" {
+			commandKeys = append(commandKeys, b.Key)
+		}
+		dead = dead || (b.Source == activationResultQueue+".dlx" && b.Destination == activationResultQueue+".dlq" && b.Key == "" && b.DestinationType == "queue")
+	}
+	assert.Equal(t, map[string]bool{
+		"ex.domain.service : evt.service.activation.completed": true,
+		"ex.domain.service : evt.service.activation.failed":    true,
+	}, fed, "bound to the two results and nothing else")
+	assert.Equal(t, []string{"cmd.service.activation.create"}, commandKeys, "the command this service sends is bound to Service Activation's queue")
+	for _, k := range commandKeys {
+		assert.True(t, strings.HasPrefix(k, activationCommandPrefix), k)
+	}
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == activationResultQueue || q.Name == activationResultQueue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, activationResultQueue)
+	assert.Equal(t, activationResultQueue+".dlx", queues[activationResultQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, activationResultQueue+".dlq")
+
+	found := map[string]string{}
+	for _, e := range defs.Exchanges {
+		if e.Name == activationResultQueue+".dlx" {
+			found[e.Name] += e.Type
+			assert.True(t, e.Durable, e.Name)
+			assert.False(t, e.AutoDelete, e.Name)
+		}
+	}
+	assert.Equal(t, map[string]string{activationResultQueue + ".dlx": "fanout"}, found, "declared exactly once")
 }
