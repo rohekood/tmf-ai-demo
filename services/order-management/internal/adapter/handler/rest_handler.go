@@ -49,8 +49,11 @@ type productOrder struct {
 	CartID     string          `json:"cartId,omitempty"`
 	Party      []relatedParty  `json:"relatedParty,omitempty"`
 	Items      json.RawMessage `json:"productOrderItem,omitempty"`
-	Notes      []note          `json:"note,omitempty"`
-	Type       string          `json:"@type"`
+	// TotalPrice is the cart's total price list, only for an order with a one-time fee: the
+	// recurring total first, then the oneTime one (docs/interfaces/order-management.json).
+	TotalPrice []json.RawMessage `json:"orderTotalPrice,omitempty"`
+	Notes      []note            `json:"note,omitempty"`
+	Type       string            `json:"@type"`
 }
 
 // note is a TMF622 Note: why a held order is held.
@@ -75,13 +78,15 @@ func fromDomain(o domain.ProductOrder) productOrder {
 	// The command was parsed as a JSON object when it was accepted, so this cannot fail on a
 	// stored cart; an order stored without items simply has none.
 	var cart struct {
-		Items          json.RawMessage `json:"items"`
+		Items          json.RawMessage   `json:"items"`
+		CartTotalPrice []json.RawMessage `json:"cartTotalPrice"`
 		CreditReferral struct {
 			Reasons []string `json:"reasons"`
 		} `json:"creditReferral"`
 	}
 	_ = json.Unmarshal(o.Cart, &cart)
 	out.Items = cart.Items
+	out.TotalPrice = orderTotalPrice(cart.CartTotalPrice)
 	if o.State == domain.StateHeld {
 		text := "Held for credit review"
 		if len(cart.CreditReferral.Reasons) > 0 {
@@ -90,6 +95,22 @@ func fromDomain(o domain.ProductOrder) productOrder {
 		out.Notes = []note{{Author: "credit-check", Text: text}}
 	}
 	return out
+}
+
+// orderTotalPrice is the order's total price list: the cart's cartTotalPrice entries as they are
+// (recurring first) when one of them is a oneTime fee, otherwise none, so the read of an order
+// without a fee is what it was before fees existed.
+func orderTotalPrice(entries []json.RawMessage) []json.RawMessage {
+	for _, e := range entries {
+		var p struct {
+			PriceType string `json:"priceType"`
+		}
+		_ = json.Unmarshal(e, &p) // an entry that is not an object has no price type
+		if p.PriceType == "oneTime" {
+			return entries
+		}
+	}
+	return nil
 }
 
 func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
