@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: no permanent failed order after a SKIP LOCKED false exhaustion",
   "description": "services/resource-allocation allocates with FOR UPDATE SKIP LOCKED, so a request can be refused as exhausted while a concurrent request that later rolls back holds the last free resource; the refused request is then stored as a failed order, permanent for its externalId. This must be fixed before the saga is wired (gap-025-resource-allocation-saga). Either retry the allocation once after the contending transaction ends, or let a failed order's externalId be re-requested; record the choice as a decision. See services/resource-allocation/docs/ARCHITECTURE.md s.7 and s.8.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -42,7 +42,6 @@
       "rationale": "Read pkg/rabbitmq/consumer.go process(): Retry wraps invoke with a fresh 30s deliveryContext per attempt, message unacked throughout, no dead-letter hook set by this service. Rejected: changing the shared consumer or lowering the budget; the contention is rare and the reviewer asked for a docs fix."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-allocation-exhaustion-retry",
     "pr_number": 740,
@@ -50,16 +49,10 @@
     "pushed_at": "2026-12-25T11:29:46Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T11:46:23Z",
+    "reviewed_at": "2026-12-25T11:51:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/740",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "ARCHITECTURE.md s.3 head-of-line bullet says a waiting handler holds deliveries 'up to the budget (and at most the 30s timeout)'. Wrong: the consumer's process() retries the handler in-process 3 times (fresh 30s context per attempt, fresh 20s CreateOrder budget per attempt) with the message unacked, so a contended delivery holds the replica's prefetched deliveries for up to ~83.5s (4 x 20s + 3.5s backoff). Fix that sentence and state in the time-bound bullet that 20s < 30s is per attempt, not per delivery.",
-        "file": "services/resource-allocation/docs/ARCHITECTURE.md",
-        "line": 128
-      }
-    ],
-    "notes": "Verified OK: 100% coverage -race; race/contention/deadlock tests -count=10 -race; mutation removing the lock_timeout restore fails TestAllocate_LockTimeoutIsPutBackAfterTheWait (reverted); gofmt/vet/lint/build/check-modules-standalone/board validator clean; followups file deleted; handler 503/Retry-After/contended correct; budget logic correct (real ErrPoolExhausted still fails the order, expiring delivery ctx not relabelled, no attempt after budget); lock_timeout bounded and restored tx-locally. Branch is 1 commit behind origin/main (#738) with a clean merge. No smoke run: no new visible surface."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review: head-of-line doc fix verified against pkg/rabbitmq/consumer.go process()/invoke()/deliveryContext and retry.go: 3 re-attempts (4 invocations), backoff 0.5+1+2s, fresh 30s deliveryContext per invoke, fresh 20s budget per CreateOrder (allocation.go context.WithTimeout), message acked/nacked only after Retry returns, no dead-letter hook set in cmd/server/main.go: 4x20+3.5=83.5s correct. Rest of ARCHITECTURE.md (s.3 time-bound, s.7 contention) consistently distinguishes per attempt vs per delivery. Diff since last verdict is docs + task JSON + main merge only. merge-tree vs origin/main clean; resource-allocation go test -race -count=1 -cover 100% all packages; check-modules-standalone clean; board validator clean. No smoke run: no new visible surface. No non-blocking findings."
   }
 }
