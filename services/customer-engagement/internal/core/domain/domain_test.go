@@ -92,7 +92,7 @@ func TestPointsRule(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			points, basis, currency, err := domain.PointsRule(json.RawMessage(tt.items))
+			points, basis, currency, err := domain.PointsRule(json.RawMessage(tt.items), false)
 			require.NoError(t, err)
 			assert.Equal(t, tt.points, points)
 			assert.Equal(t, tt.basis, basis)
@@ -111,10 +111,40 @@ func TestPointsRule_RefusesWhatCanNeverBeProcessed(t *testing.T) {
 		"price text":        `[{"unitAmount": "cheap"}]`,
 		"out of range":      `[{"unitAmount": 1e30}]`,
 		"over the cap":      `[{"unitAmount": 1000000000001}]`,
+		"tax rate text":     `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": "x"}]}]`,
+		"negative tax rate": `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": -0.1}]}]`,
+		"tax rate above 1":  `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": 1.1}]}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, _, err := domain.PointsRule(json.RawMessage(items))
+			_, _, _, err := domain.PointsRule(json.RawMessage(items), true)
 			assert.ErrorIs(t, err, domain.ErrInvalidEvent)
 		})
 	}
+}
+
+func TestPointsRule_GrossAddsTheItemsTaxRate(t *testing.T) {
+	const items = `[{"quantity": 2, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 49.99, "taxRate": 0.2}]},
+		{"unitAmount": 10, "currency": "EUR"},
+		{"itemPrice": [{"priceType": "recurring", "unitPrice": 5, "taxRate": null}]}]`
+	points, basis, _, err := domain.PointsRule(json.RawMessage(items), true)
+	require.NoError(t, err)
+	assert.Equal(t, int64(134), points, "2 x 49.99 x 1.2 = 119.976, plus the untaxed 10 and 5")
+	assert.Equal(t, "134.98", basis)
+
+	points, basis, _, err = domain.PointsRule(json.RawMessage(items), false)
+	require.NoError(t, err)
+	assert.Equal(t, int64(114), points, "net ignores the tax rate")
+	assert.Equal(t, "114.98", basis)
+
+	_, _, _, err = domain.PointsRule(json.RawMessage(`[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": 7}]}]`), false)
+	assert.NoError(t, err, "net never reads the tax rate")
+}
+
+func TestRules_ExpiresAt(t *testing.T) {
+	at := time.Date(2026, 1, 31, 10, 0, 0, 0, time.FixedZone("x", 3600))
+	assert.Nil(t, domain.Rules{}.ExpiresAt(at), "the default: points never expire")
+	assert.Nil(t, domain.Rules{ExpiryDays: -1}.ExpiresAt(at))
+	got := domain.Rules{ExpiryDays: 365}.ExpiresAt(at)
+	require.NotNil(t, got)
+	assert.Equal(t, time.Date(2027, 1, 31, 9, 0, 0, 0, time.UTC), *got)
 }

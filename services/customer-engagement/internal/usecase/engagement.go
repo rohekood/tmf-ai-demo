@@ -17,12 +17,23 @@ type Service struct {
 	repo    ports.Repository
 	tm      ports.TransactionManager
 	channel ports.Channel
+	rules   domain.Rules
 	now     func() time.Time
 }
 
+// Option tunes the service.
+type Option func(*Service)
+
+// WithRules sets the points rules (the zero value is the default: net basis, no expiry).
+func WithRules(r domain.Rules) Option { return func(s *Service) { s.rules = r } }
+
 // New returns the service over its repository, transaction manager and notification channel.
-func New(repo ports.Repository, tm ports.TransactionManager, channel ports.Channel) *Service {
-	return &Service{repo: repo, tm: tm, channel: channel, now: time.Now}
+func New(repo ports.Repository, tm ports.TransactionManager, channel ports.Channel, opts ...Option) *Service {
+	s := &Service{repo: repo, tm: tm, channel: channel, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 var _ ports.Engagement = (*Service)(nil)
@@ -43,7 +54,7 @@ func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error
 	if skip {
 		return err
 	}
-	points, basis, currency, err := domain.PointsRule(e.Items)
+	points, basis, currency, err := domain.PointsRule(e.Items, s.rules.Gross)
 	if err != nil {
 		return err
 	}
@@ -51,6 +62,7 @@ func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error
 		ID: uuid.NewString(), CustomerID: e.CustomerID, OrderID: e.OrderID,
 		Points: points, Basis: basis, Currency: currency, CreatedAt: s.now().UTC(),
 	}
+	a.ExpiresAt = s.rules.ExpiresAt(a.CreatedAt)
 	var accrued bool
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
 		accrued, err = s.repo.Accrue(ctx, a, uuid.NewString())
@@ -75,10 +87,20 @@ func (s *Service) OrderHeld(ctx context.Context, e domain.OrderEvent) error {
 	return s.notify(ctx, domain.TypeOrderHeld, e)
 }
 
-// OrderCancelled notifies the customer when the cancel command cancelled the order. A repeated
-// cancel (already_cancelled) or one for an unknown order (not_found) changes nothing for the
-// customer, so it sends nothing.
+// OrderCancelled reverses the order's loyalty points and notifies the customer when the cancel
+// command cancelled the order. The reversal also runs for already_cancelled (idempotent per
+// order, and the safety net for a cancelled event that was lost); an unknown order (not_found)
+// changes nothing, and neither a repeated cancel nor an unknown order sends a notification.
 func (s *Service) OrderCancelled(ctx context.Context, e domain.OrderEvent) error {
+	if e.Result != domain.ResultCancelled && e.Result != domain.ResultAlreadyCancelled {
+		return nil
+	}
+	if err := e.Validate(); err != nil {
+		return err
+	}
+	if err := s.reversePoints(ctx, e.OrderID); err != nil {
+		return err
+	}
 	if e.Result != domain.ResultCancelled {
 		return nil
 	}
@@ -87,6 +109,80 @@ func (s *Service) OrderCancelled(ctx context.Context, e domain.OrderEvent) error
 		return err
 	}
 	return s.notify(ctx, domain.TypeOrderCancelled, e)
+}
+
+// reversePoints takes back what of the order's points is still unspent, once per order. An order
+// that never accrued (cancelled before it completed) has none to reverse.
+func (s *Service) reversePoints(ctx context.Context, orderID string) error {
+	var rev domain.Reversal
+	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
+		rev, err = s.repo.Reverse(ctx, orderID, uuid.NewString(), s.now().UTC())
+		return err
+	}); err != nil {
+		return err
+	}
+	switch {
+	case !rev.Found:
+		slog.InfoContext(ctx, "cancelled order has no loyalty points to reverse", "orderId", orderID)
+	case !rev.Applied:
+		slog.InfoContext(ctx, "loyalty points already reversed for the order", "orderId", orderID)
+	default:
+		slog.InfoContext(ctx, "loyalty points reversed", "orderId", orderID, "points", rev.Points)
+	}
+	return nil
+}
+
+// Redeem spends points of the customer under reference, once per reference: a repeat (a
+// redelivered command, a retried request) spends nothing more and succeeds. The balance never goes
+// negative: more than the unexpired, unreversed points left is domain.ErrInsufficientPoints.
+func (s *Service) Redeem(ctx context.Context, customerID string, points int64, reference string) error {
+	if !domain.ValidCustomerID(customerID) || points <= 0 || reference == "" || len(reference) > domain.MaxReferenceLen {
+		return domain.ErrInvalidRequest
+	}
+	var applied bool
+	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
+		applied, err = s.repo.Redeem(ctx, uuid.NewString(), customerID, points, reference, s.now().UTC())
+		return err
+	}); err != nil {
+		return err
+	}
+	if !applied {
+		slog.InfoContext(ctx, "loyalty redemption already applied", "customerId", customerID, "reference", reference)
+	}
+	return nil
+}
+
+// expireBatch is how many due lots one sweep step reads.
+const expireBatch = 100
+
+// ExpirePoints forfeits the unspent points of every accrual whose expiry has passed, each in its
+// own transaction (one lot's failure does not undo the others'), and returns the points taken. A
+// lot that was spent, reversed or expired meanwhile takes nothing.
+func (s *Service) ExpirePoints(ctx context.Context) (int64, error) {
+	var total int64
+	for {
+		at := s.now().UTC()
+		lots, err := s.repo.DueLots(ctx, at, expireBatch)
+		if err != nil {
+			return total, err
+		}
+		var taken int64
+		for _, lot := range lots {
+			var points int64
+			if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
+				points, err = s.repo.Expire(ctx, lot.ID, uuid.NewString(), at)
+				return err
+			}); err != nil {
+				return total, err
+			}
+			taken += points
+		}
+		total += taken
+		// A full batch may hide more; a batch that took nothing would only repeat itself.
+		if len(lots) < expireBatch || taken == 0 {
+			return total, nil
+		}
+	}
 }
 
 // OrderReviewed notifies the customer of a rejected review. An approval resumes the order, whose
@@ -194,4 +290,18 @@ func (s *Service) ListAccounts(ctx context.Context, customerID string) ([]domain
 		return nil, domain.ErrInvalidRequest
 	}
 	return s.repo.ListAccounts(ctx, customerID)
+}
+
+func (s *Service) ListTransactions(ctx context.Context, customerID string, offset, limit int) ([]domain.Transaction, int64, error) {
+	if !domain.ValidCustomerID(customerID) {
+		return nil, 0, domain.ErrInvalidRequest
+	}
+	return s.repo.ListTransactions(ctx, customerID, offset, limit)
+}
+
+func (s *Service) GetTransaction(ctx context.Context, id string) (domain.Transaction, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.Transaction{}, domain.ErrNotFound
+	}
+	return s.repo.GetTransaction(ctx, id)
 }

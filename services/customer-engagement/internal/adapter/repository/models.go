@@ -61,6 +61,39 @@ func (m AccountModel) toDomain() domain.LoyaltyAccount {
 	}
 }
 
+// TransactionModel is the loyalty_transactions row (the ledger; an accrual is also a lot whose
+// Remaining points are still unspent). Seq orders entries created in the same instant.
+type TransactionModel struct {
+	ID         string `gorm:"primaryKey;type:uuid"`
+	Seq        int64  `gorm:"->"`
+	CustomerID string
+	Type       string
+	Points     int64
+	Remaining  int64
+	OrderID    *string `gorm:"type:uuid"`
+	Reference  *string
+	ExpiresAt  *time.Time
+	CreatedAt  time.Time
+}
+
+// TableName is the table of the model.
+func (TransactionModel) TableName() string { return "loyalty_transactions" }
+
+func (m TransactionModel) toDomain() domain.Transaction {
+	out := domain.Transaction{ID: m.ID, CustomerID: m.CustomerID, Type: m.Type, Points: m.Points, CreatedAt: m.CreatedAt.UTC()}
+	if m.OrderID != nil {
+		out.OrderID = *m.OrderID
+	}
+	if m.Reference != nil {
+		out.Reference = *m.Reference
+	}
+	if m.ExpiresAt != nil {
+		t := m.ExpiresAt.UTC()
+		out.ExpiresAt = &t
+	}
+	return out
+}
+
 // AccrualModel is the loyalty_accruals row.
 type AccrualModel struct {
 	ID         string `gorm:"primaryKey;type:uuid"`

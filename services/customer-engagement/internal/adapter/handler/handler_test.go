@@ -24,6 +24,7 @@ type fakeSvc struct {
 	err                                           error
 	messages                                      []domain.Message
 	accounts                                      []domain.LoyaltyAccount
+	txs                                           []domain.Transaction
 	gotCustomer                                   string
 	gotOffset, gotLim                             int
 }
@@ -77,14 +78,35 @@ func (f *fakeSvc) ListAccounts(_ context.Context, c string) ([]domain.LoyaltyAcc
 	return f.accounts, f.err
 }
 
+func (f *fakeSvc) ListTransactions(_ context.Context, c string, offset, limit int) ([]domain.Transaction, int64, error) {
+	f.gotCustomer, f.gotOffset, f.gotLim = c, offset, limit
+	return f.txs, 7, f.err
+}
+
+func (f *fakeSvc) GetTransaction(context.Context, string) (domain.Transaction, error) {
+	if f.err != nil {
+		return domain.Transaction{}, f.err
+	}
+	return f.txs[0], nil
+}
+
+func (f *fakeSvc) Redeem(context.Context, string, int64, string) error { return f.err }
+
+func (f *fakeSvc) ExpirePoints(context.Context) (int64, error) { return 0, f.err }
+
 var t0 = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 
 func newSvc() *fakeSvc {
-	sent := t0.Add(time.Second)
+	sent, exp := t0.Add(time.Second), t0.AddDate(1, 0, 0)
 	return &fakeSvc{
 		messages: []domain.Message{{ID: "m-1", Type: domain.TypeOrderCompleted, ChannelType: "log", State: domain.StateCompleted,
 			Subject: "s", Content: "c", CustomerID: "cust-1", OrderID: "o-1", CreatedAt: t0, SendTime: &sent},
 			{ID: "m-2", Type: domain.TypeOrderCreated, ChannelType: "log", State: domain.StateInitial, CustomerID: "cust-1", OrderID: "o-1", CreatedAt: t0}},
+		txs: []domain.Transaction{
+			{ID: "t-2", CustomerID: "cust-1", Type: domain.TxReversal, Points: -99, OrderID: "o-1", CreatedAt: t0.Add(time.Hour)},
+			{ID: "t-1", CustomerID: "cust-1", Type: domain.TxAccrual, Points: 99, OrderID: "o-1", ExpiresAt: &exp, CreatedAt: t0},
+			{ID: "t-3", CustomerID: "cust-1", Type: domain.TxRedemption, Points: -5, Reference: "r-1", CreatedAt: t0},
+		},
 		accounts: []domain.LoyaltyAccount{{ID: "a-1", CustomerID: "cust-1", Balance: 99, CreatedAt: t0, UpdatedAt: t0}},
 	}
 }
@@ -174,6 +196,57 @@ func TestListAccounts_ByRelatedParty(t *testing.T) {
 	assert.Equal(t, "1", rec.Header().Get("X-Total-Count"))
 	assert.Equal(t, "cust-1", svc.gotCustomer)
 	assert.Contains(t, rec.Body.String(), `"amount":99`)
+}
+
+func TestListTransactions_IsTheCustomersLedger(t *testing.T) {
+	svc := newSvc()
+	rec := get(serve(svc), handler.TransactionPath+"?relatedParty.id=cust-1&offset=2&limit=3")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "7", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, "cust-1", svc.gotCustomer)
+	assert.Equal(t, 2, svc.gotOffset)
+	assert.Equal(t, 3, svc.gotLim)
+	var out []map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.Len(t, out, 3)
+	assert.Equal(t, "LoyaltyTransaction", out[0]["@type"])
+	assert.Equal(t, "reversal", out[0]["transactionType"])
+	assert.Equal(t, map[string]any{"amount": float64(-99), "unit": "point"}, out[0]["points"], "points are signed")
+	assert.Equal(t, handler.TransactionPath+"/t-2", out[0]["href"])
+	assert.Equal(t, []any{map[string]any{"id": "cust-1", "role": "customer", "@referredType": "Customer"}}, out[0]["relatedParty"])
+	assert.Equal(t, []any{map[string]any{"name": "orderId", "value": "o-1"}}, out[0]["characteristic"])
+	assert.Equal(t, "2026-12-25T11:00:00Z", out[0]["date"])
+	assert.NotContains(t, out[0], "expirationDate")
+	assert.Equal(t, "2027-12-25T10:00:00Z", out[1]["expirationDate"])
+	assert.Equal(t, []any{map[string]any{"name": "reference", "value": "r-1"}}, out[2]["characteristic"])
+
+	svc.txs = nil
+	empty := get(serve(svc), handler.TransactionPath+"?relatedParty.id=cust-1")
+	assert.JSONEq(t, "[]", empty.Body.String())
+	assert.Equal(t, 100, svc.gotLim, "default paging")
+}
+
+func TestGetTransaction(t *testing.T) {
+	svc := newSvc()
+	rec := get(serve(svc), handler.TransactionPath+"/t-2")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"id":"t-2"`)
+}
+
+func TestLedgerFailuresAndBadInput(t *testing.T) {
+	svc := newSvc()
+	for _, q := range []string{"offset=-1", "limit=0", "limit=501", "limit=x"} {
+		assert.Equal(t, http.StatusBadRequest, get(serve(svc), handler.TransactionPath+"?relatedParty.id=c&"+q).Code, q)
+	}
+	svc.err = domain.ErrInvalidRequest
+	assert.Equal(t, http.StatusBadRequest, get(serve(svc), handler.TransactionPath).Code, "a customer is required")
+	svc.err = domain.ErrNotFound
+	assert.Equal(t, http.StatusNotFound, get(serve(svc), handler.TransactionPath+"/x").Code)
+	svc.err = errors.New("secret")
+	rec := get(serve(svc), handler.TransactionPath+"?relatedParty.id=c")
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "secret")
 }
 
 func TestFailuresMapToStatuses(t *testing.T) {

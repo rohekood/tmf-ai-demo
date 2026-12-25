@@ -20,7 +20,62 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrInvalidEvent   = errors.New("invalid event")
 	ErrInvalidRequest = errors.New("invalid request")
+	// ErrInsufficientPoints is a redemption of more points than the customer's balance (or than
+	// the points still unexpired and unreversed): the balance never goes negative.
+	ErrInsufficientPoints = errors.New("insufficient points")
 )
+
+// Ledger transaction types (TMF658 loyaltyTransaction). Points are signed: an accrual adds, every
+// other type takes points away.
+const (
+	TxAccrual    = "accrual"
+	TxReversal   = "reversal"
+	TxRedemption = "redemption"
+	TxExpiry     = "expiry"
+)
+
+// Transaction is one entry of a customer's points ledger. OrderID is set for an accrual and for
+// the reversal and expiry of that order's points; Reference is the caller's key of a redemption
+// (unique per customer, so a repeated redemption is applied once).
+type Transaction struct {
+	ID         string
+	CustomerID string
+	Type       string
+	// Points is signed: positive for an accrual, negative for the others.
+	Points    int64
+	OrderID   string
+	Reference string
+	// ExpiresAt is when an accrual's unspent points expire; nil when they never do.
+	ExpiresAt *time.Time
+	CreatedAt time.Time
+}
+
+// Rules are the owner-tunable points rules; the zero value is the documented default.
+type Rules struct {
+	// Gross earns on the recurring gross amount (net plus the item's taxRate) instead of net.
+	Gross bool
+	// ExpiryDays is how many days after the accrual its unspent points expire; 0: never.
+	ExpiryDays int
+}
+
+// ExpiresAt is when points accrued at t expire under the rules, nil when they never do.
+func (r Rules) ExpiresAt(t time.Time) *time.Time {
+	if r.ExpiryDays <= 0 {
+		return nil
+	}
+	e := t.UTC().AddDate(0, 0, r.ExpiryDays)
+	return &e
+}
+
+// Reversal is what reversing an order's points did.
+type Reversal struct {
+	// Found is false when the order never accrued points (it was cancelled before completion).
+	Found bool
+	// Applied is false when the reversal was already recorded (a redelivery).
+	Applied bool
+	// Points is what was taken back: the points of the order still unspent.
+	Points int64
+}
 
 // Notification types: one message of each type per order, whatever the number of deliveries.
 const (
@@ -45,10 +100,11 @@ const MaxSendAttempts = 3
 
 // Outcomes of Order Management's replies that this service acts on.
 const (
-	ResultCancelled      = "cancelled"
-	ResultApplied        = "applied"
-	ResultAlreadyApplied = "already_applied"
-	DecisionRejected     = "rejected"
+	ResultCancelled        = "cancelled"
+	ResultAlreadyCancelled = "already_cancelled"
+	ResultApplied          = "applied"
+	ResultAlreadyApplied   = "already_applied"
+	DecisionRejected       = "rejected"
 )
 
 // ChannelLog is the messageType of the mock channel, which only writes a redacted line to the log.
@@ -56,6 +112,9 @@ const ChannelLog = "log"
 
 // maxCustomerIDLen bounds the opaque customer id read from an event or a query string.
 const maxCustomerIDLen = 128
+
+// MaxReferenceLen bounds the caller's key of a redemption.
+const MaxReferenceLen = 128
 
 // maxPoints bounds what one order can accrue: a larger basis is a malformed price, not an order.
 const maxPoints = 1_000_000_000_000
@@ -117,6 +176,8 @@ type Accrual struct {
 	Currency string
 	// CreatedAt is when the order's points were accrued.
 	CreatedAt time.Time
+	// ExpiresAt is when the unspent points expire, nil when they never do.
+	ExpiresAt *time.Time
 }
 
 // OrderEvent is what Customer Engagement reads from the order events: created (no items),
@@ -152,9 +213,10 @@ func ValidCustomerID(id string) bool { return id != "" && len(id) <= maxCustomer
 // price times the quantity), rounded down. A one-time fee earns nothing.
 //
 // The recurring unit price is the itemPrice entry of priceType recurring, else unitAmount; an item
-// without either adds nothing, an item without a quantity counts once. Net, not gross, because the
-// completed event carries the items' net prices and no tax rate.
-func PointsRule(items json.RawMessage) (points int64, basis, currency string, err error) {
+// without either adds nothing, an item without a quantity counts once. With gross, an item's
+// recurring entry that carries a taxRate (a fraction from 0 to 1) counts unit x (1 + taxRate); an
+// item without one counts its net price, as the unitAmount fallback does.
+func PointsRule(items json.RawMessage, gross bool) (points int64, basis, currency string, err error) {
 	var list []struct {
 		Quantity   *json.Number `json:"quantity"`
 		UnitAmount *json.Number `json:"unitAmount"`
@@ -162,6 +224,7 @@ func PointsRule(items json.RawMessage) (points int64, basis, currency string, er
 		ItemPrice  []struct {
 			PriceType string       `json:"priceType"`
 			UnitPrice *json.Number `json:"unitPrice"`
+			TaxRate   *json.Number `json:"taxRate"`
 		} `json:"itemPrice"`
 	}
 	if len(items) > 0 {
@@ -171,10 +234,10 @@ func PointsRule(items json.RawMessage) (points int64, basis, currency string, er
 	}
 	total := new(big.Rat)
 	for _, it := range list {
-		price := it.UnitAmount
+		price, taxRate := it.UnitAmount, (*json.Number)(nil)
 		for _, p := range it.ItemPrice {
 			if strings.EqualFold(p.PriceType, "recurring") && p.UnitPrice != nil {
-				price = p.UnitPrice
+				price, taxRate = p.UnitPrice, p.TaxRate
 				break
 			}
 		}
@@ -192,6 +255,13 @@ func PointsRule(items json.RawMessage) (points int64, basis, currency string, er
 		unit, ok := new(big.Rat).SetString(price.String())
 		if !ok || unit.Sign() < 0 {
 			return 0, "", "", fmt.Errorf("%w: an item has an invalid price", ErrInvalidEvent)
+		}
+		if gross && taxRate != nil {
+			rate, ok := new(big.Rat).SetString(taxRate.String())
+			if !ok || rate.Sign() < 0 || rate.Cmp(big.NewRat(1, 1)) > 0 {
+				return 0, "", "", fmt.Errorf("%w: an item has an invalid taxRate", ErrInvalidEvent)
+			}
+			unit.Mul(unit, rate.Add(rate, big.NewRat(1, 1)))
 		}
 		total.Add(total, unit.Mul(unit, qty))
 		if currency == "" {

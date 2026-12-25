@@ -17,6 +17,8 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/services/customer-engagement/internal/core/domain"
+	"tmf/services/customer-engagement/internal/core/ports"
 
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -453,6 +455,157 @@ func TestRun_EndToEnd(t *testing.T) {
 	var otherCustomer []map[string]any
 	getJSON("/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=someone-else", &otherCustomer)
 	assert.Empty(t, otherCustomer)
+
+	// The ledger and the reversal. A second order completes (10 points), then is cancelled after
+	// completion: its points are taken back once, however often the cancel is delivered, and a
+	// repeated cancel (already_cancelled) takes nothing more.
+	order2 := uuid.NewString()
+	completed2 := map[string]any{"sagaId": sagaID, "orderId": order2, "customerId": customer,
+		"items": []map[string]any{{"id": "i1", "unitAmount": 10, "currency": "EUR"}}}
+	ledger := func() []map[string]any {
+		var out []map[string]any
+		getJSON("/tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id="+customer, &out)
+		return out
+	}
+	balance := func() float64 {
+		return accounts()[0]["balance"].(map[string]any)["amount"].(float64)
+	}
+	require.Eventually(t, func() bool {
+		publish("evt.order.management.completed", completed2)
+		return balance() == 119
+	}, 30*time.Second, 500*time.Millisecond, "the second order did not accrue")
+	require.Len(t, ledger(), 2)
+
+	cancel2 := map[string]any{"sagaId": sagaID, "orderId": order2, "customerId": customer, "result": "cancelled"}
+	require.Eventually(t, func() bool {
+		publish("evt.order.management.cancelled", cancel2)
+		return balance() == 109
+	}, 30*time.Second, 500*time.Millisecond, "the cancelled order's points were not reversed")
+	for i := 0; i < 3; i++ {
+		publish("evt.order.management.cancelled", cancel2)
+		publish("evt.order.management.cancelled", map[string]any{"orderId": order2, "result": "already_cancelled"})
+	}
+	time.Sleep(2 * time.Second)
+	assert.EqualValues(t, 109, balance(), "reversed once")
+	entries := ledger()
+	require.Len(t, entries, 3, "two accruals and one reversal")
+	assert.Equal(t, "reversal", entries[0]["transactionType"], "newest first")
+	assert.Equal(t, map[string]any{"amount": float64(-10), "unit": "point"}, entries[0]["points"])
+}
+
+func TestRulesFromEnv(t *testing.T) {
+	env := func(basis, days string) func(string) string {
+		return func(k string) string {
+			switch k {
+			case "LOYALTY_POINTS_BASIS":
+				return basis
+			case "LOYALTY_POINTS_EXPIRY_DAYS":
+				return days
+			}
+			return ""
+		}
+	}
+	for name, tc := range map[string]struct {
+		basis, days string
+		want        domain.Rules
+	}{
+		"defaults":     {"", "", domain.Rules{}},
+		"explicit net": {"net", "0", domain.Rules{}},
+		"gross":        {"gross", "", domain.Rules{Gross: true}},
+		"expiry":       {"net", "365", domain.Rules{ExpiryDays: 365}},
+		"the maximum":  {"gross", "3650", domain.Rules{Gross: true, ExpiryDays: 3650}},
+	} {
+		got, err := rulesFromEnv(env(tc.basis, tc.days))
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, got, name)
+	}
+	for name, tc := range map[string]struct{ basis, days, msg string }{
+		"unknown basis": {"brut", "", "LOYALTY_POINTS_BASIS"},
+		"text days":     {"", "soon", "LOYALTY_POINTS_EXPIRY_DAYS"},
+		"negative days": {"", "-1", "LOYALTY_POINTS_EXPIRY_DAYS"},
+		"too many days": {"", "3651", "LOYALTY_POINTS_EXPIRY_DAYS"},
+	} {
+		_, err := rulesFromEnv(env(tc.basis, tc.days))
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), tc.msg, name)
+	}
+
+	err := run(context.Background(), envWith(map[string]string{"LOYALTY_POINTS_BASIS": "brut"}))
+	assert.ErrorContains(t, err, "LOYALTY_POINTS_BASIS must be net or gross", "a bad rule stops the start")
+}
+
+// sweeper is an Engagement whose only working method is ExpirePoints.
+type sweeper struct {
+	ports.Engagement
+	calls atomic.Int64
+	err   error
+	took  int64
+}
+
+func (s *sweeper) ExpirePoints(context.Context) (int64, error) {
+	s.calls.Add(1)
+	return s.took, s.err
+}
+
+func TestSweepExpiry_RunsEveryIntervalUntilCancelledAndSurvivesFailures(t *testing.T) {
+	for name, sw := range map[string]*sweeper{
+		"points taken": {took: 5}, "nothing due": {}, "a failing sweep": {err: errors.New("db down")},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { sweepExpiry(ctx, sw, 5*time.Millisecond); close(done) }()
+		require.Eventually(t, func() bool { return sw.calls.Load() >= 3 }, 10*time.Second, 5*time.Millisecond, name)
+		cancel()
+		<-done
+	}
+}
+
+func TestRun_StartsNoExpirySweepWithoutAnExpiryPeriod(t *testing.T) {
+	var started atomic.Int64
+	old := startSweep
+	startSweep = func(context.Context, ports.Engagement, time.Duration) { started.Add(1) }
+	defer func() { startSweep = old }()
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_nosweep"), "HTTP_PORT": testProbePort}))
+	}()
+	waitProbe(t, probePort(), "/readyz", http.StatusOK)
+	cancel()
+	require.NoError(t, <-done)
+	assert.Zero(t, started.Load(), "points never expire by default: nothing to sweep")
+}
+
+func TestRun_ExpiresPointsWhenAnExpiryPeriodIsConfigured(t *testing.T) {
+	old := expirySweepInterval
+	expirySweepInterval = 20 * time.Millisecond
+	defer func() { expirySweepInterval = old }()
+	dbURL := newDatabase(t, "engagement_expiry")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort, "LOYALTY_POINTS_EXPIRY_DAYS": "30"}))
+	}()
+	port := probePort()
+	waitProbe(t, port, "/readyz", http.StatusOK)
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	require.NoError(t, db.Exec(`INSERT INTO loyalty_accounts (id, customer_id, balance) VALUES (?, 'c-exp', 12)`, uuid.NewString()).Error)
+	require.NoError(t, db.Exec(`INSERT INTO loyalty_transactions (id, customer_id, type, points, remaining, order_id, expires_at, created_at)
+		VALUES (?, 'c-exp', 'accrual', 12, 12, ?, now() - interval '1 day', now() - interval '31 days')`, uuid.NewString(), uuid.NewString()).Error)
+
+	require.Eventually(t, func() bool {
+		var balance int64
+		return db.Raw(`SELECT balance FROM loyalty_accounts WHERE customer_id = 'c-exp'`).Scan(&balance).Error == nil && balance == 0
+	}, 30*time.Second, 50*time.Millisecond, "the sweep did not expire the due points")
+	cancel()
+	require.NoError(t, <-done)
 }
 
 // The production failure: the broker drops the service's connections while it runs. The consumer

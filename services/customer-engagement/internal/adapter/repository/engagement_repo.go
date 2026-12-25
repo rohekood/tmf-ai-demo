@@ -142,6 +142,13 @@ func (r *Repo) Accrue(ctx context.Context, a domain.Accrual, accountID string) (
 	if res.RowsAffected == 0 {
 		return false, nil
 	}
+	lot := TransactionModel{
+		ID: a.ID, CustomerID: a.CustomerID, Type: domain.TxAccrual, Points: a.Points, Remaining: a.Points,
+		OrderID: &a.OrderID, ExpiresAt: a.ExpiresAt, CreatedAt: a.CreatedAt,
+	}
+	if err := tx.Create(&lot).Error; err != nil {
+		return false, err
+	}
 	account := AccountModel{ID: accountID, CustomerID: a.CustomerID, Balance: a.Points, CreatedAt: a.CreatedAt, UpdatedAt: a.CreatedAt}
 	err = tx.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "customer_id"}},
@@ -173,4 +180,177 @@ func (r *Repo) ListAccounts(ctx context.Context, customerID string) ([]domain.Lo
 		out[i] = m.toDomain()
 	}
 	return out, nil
+}
+
+// lockAccount takes the customer's account row for the rest of the transaction, which serializes
+// every change of that customer's points (accrual, reversal, redemption, expiry) and so makes
+// each one's reading of the lots and the balance exact. domain.ErrNotFound without an account.
+func lockAccount(tx *gorm.DB, customerID string) (AccountModel, error) {
+	var a AccountModel
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&a, "customer_id = ?", customerID).Error
+	return a, notFound(err)
+}
+
+// debit takes points off the account's balance; the table's CHECK (balance >= 0) is the last
+// guard behind the callers' own, which only ever take what the lots still hold.
+func debit(tx *gorm.DB, accountID string, points int64, at time.Time) error {
+	return tx.Model(&AccountModel{}).Where("id = ?", accountID).
+		Updates(map[string]any{"balance": gorm.Expr("balance - ?", points), "updated_at": at}).Error
+}
+
+// Reverse takes back what of the order's accrued points is still unspent and records it as the
+// order's one reversal (id). Points already redeemed or expired are not clawed back, so the
+// balance cannot go negative; a second reversal of the order changes nothing.
+func (r *Repo) Reverse(ctx context.Context, orderID, id string, at time.Time) (domain.Reversal, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Reversal{}, err
+	}
+	var lot TransactionModel
+	if err := tx.First(&lot, "order_id = ? AND type = ?", orderID, domain.TxAccrual).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.Reversal{}, nil
+		}
+		return domain.Reversal{}, err
+	}
+	account, err := lockAccount(tx, lot.CustomerID)
+	if err != nil {
+		return domain.Reversal{}, err
+	}
+	// Re-read under the account lock: a redemption may have spent some of the lot meanwhile.
+	if err := tx.First(&lot, "id = ?", lot.ID).Error; err != nil {
+		return domain.Reversal{}, err
+	}
+	row := TransactionModel{ID: id, CustomerID: lot.CustomerID, Type: domain.TxReversal, Points: -lot.Remaining, OrderID: &orderID, CreatedAt: at}
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	if res.Error != nil {
+		return domain.Reversal{}, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.Reversal{Found: true}, nil
+	}
+	if err := tx.Model(&TransactionModel{}).Where("id = ?", lot.ID).Update("remaining", 0).Error; err != nil {
+		return domain.Reversal{}, err
+	}
+	return domain.Reversal{Found: true, Applied: true, Points: lot.Remaining}, debit(tx, account.ID, lot.Remaining, at)
+}
+
+// Redeem spends points of the customer, soonest-expiring lot first, skipping lots already past
+// their expiry at at. A reference already redeemed changes nothing and reports false. Asking for
+// more than the unexpired points left is domain.ErrInsufficientPoints, and nothing changes.
+func (r *Repo) Redeem(ctx context.Context, id, customerID string, points int64, reference string, at time.Time) (bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	account, err := lockAccount(tx, customerID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, domain.ErrInsufficientPoints
+	}
+	if err != nil {
+		return false, err
+	}
+	row := TransactionModel{ID: id, CustomerID: customerID, Type: domain.TxRedemption, Points: -points, Reference: &reference, CreatedAt: at}
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return false, nil
+	}
+	var lots []TransactionModel
+	// No row lock of its own: the account lock above already serializes every change of the lots.
+	if err := tx.
+		Where("customer_id = ? AND type = ? AND remaining > 0 AND (expires_at IS NULL OR expires_at > ?)", customerID, domain.TxAccrual, at).
+		Order("expires_at NULLS LAST, created_at, seq").Find(&lots).Error; err != nil {
+		return false, err
+	}
+	need := points
+	for _, lot := range lots {
+		if need == 0 {
+			break
+		}
+		take := min(need, lot.Remaining)
+		if err := tx.Model(&TransactionModel{}).Where("id = ?", lot.ID).Update("remaining", gorm.Expr("remaining - ?", take)).Error; err != nil {
+			return false, err
+		}
+		need -= take
+	}
+	if need > 0 {
+		return false, domain.ErrInsufficientPoints
+	}
+	return true, debit(tx, account.ID, points, at)
+}
+
+// DueLots returns up to limit accruals whose unspent points had expired by at, oldest first.
+func (r *Repo) DueLots(ctx context.Context, at time.Time, limit int) ([]domain.Transaction, error) {
+	var rows []TransactionModel
+	if err := GetTx(ctx, r.db).Where("type = ? AND remaining > 0 AND expires_at <= ?", domain.TxAccrual, at).
+		Order("expires_at, seq").Limit(limit).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Transaction, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+// Expire forfeits the unspent points of the accrual lotID if they expired by at, as the order's
+// one expiry (id), and reports how many points it took; 0 when nothing was due (already spent,
+// reversed or expired, or not yet due).
+func (r *Repo) Expire(ctx context.Context, lotID, id string, at time.Time) (int64, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var lot TransactionModel
+	if err := tx.First(&lot, "id = ? AND type = ?", lotID, domain.TxAccrual).Error; err != nil {
+		return 0, notFound(err)
+	}
+	account, err := lockAccount(tx, lot.CustomerID)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.First(&lot, "id = ?", lotID).Error; err != nil {
+		return 0, err
+	}
+	if lot.Remaining == 0 || lot.ExpiresAt == nil || lot.ExpiresAt.After(at) {
+		return 0, nil
+	}
+	row := TransactionModel{ID: id, CustomerID: lot.CustomerID, Type: domain.TxExpiry, Points: -lot.Remaining, OrderID: lot.OrderID, CreatedAt: at}
+	if err := tx.Create(&row).Error; err != nil {
+		return 0, err
+	}
+	if err := tx.Model(&TransactionModel{}).Where("id = ?", lot.ID).Update("remaining", 0).Error; err != nil {
+		return 0, err
+	}
+	return lot.Remaining, debit(tx, account.ID, lot.Remaining, at)
+}
+
+// ListTransactions returns a page of the customer's ledger, newest first, and its total.
+func (r *Repo) ListTransactions(ctx context.Context, customerID string, offset, limit int) ([]domain.Transaction, int64, error) {
+	q := GetTx(ctx, r.db).Model(&TransactionModel{}).Where("customer_id = ?", customerID)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []TransactionModel
+	if err := q.Order("created_at DESC, seq DESC").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]domain.Transaction, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, total, nil
+}
+
+// GetTransaction returns one ledger entry or domain.ErrNotFound.
+func (r *Repo) GetTransaction(ctx context.Context, id string) (domain.Transaction, error) {
+	var m TransactionModel
+	if err := GetTx(ctx, r.db).First(&m, "id = ?", id).Error; err != nil {
+		return domain.Transaction{}, notFound(err)
+	}
+	return m.toDomain(), nil
 }

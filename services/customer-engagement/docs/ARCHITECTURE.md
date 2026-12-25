@@ -19,7 +19,7 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
                  evt.order.management.completed -> q.customer.engagement -> points accrued, then
                                                                             notification "orderCompleted"
                  evt.order.management.held      -> q.customer.engagement -> notification "orderHeld"
-                 evt.order.management.cancelled -> q.customer.engagement -> "orderCancelled" (result cancelled)
+                 evt.order.management.cancelled -> q.customer.engagement -> unspent points reversed, then "orderCancelled" (result cancelled)
                  evt.order.management.reviewed  -> q.customer.engagement -> "orderRejected" (decision rejected)
                  (dead letters: q.customer.engagement.dlx -> q.customer.engagement.dlq)
 ```
@@ -34,7 +34,12 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
   the real channel (follow-up) resolves the contact from Customer Management when it sends.
 * **LoyaltyAccount** (TMF658): one per customer, `balance` in points (`unit: point`). Created by the
   customer's first accrual.
-* **Accrual**: the ledger row of one order: points, the basis they were computed from and its currency.
+* **Accrual**: the audit row of one order: points, the basis they were computed from and its currency.
+* **Transaction** (TMF658 `loyaltyTransaction`): one entry of the customer's points ledger, with
+  signed points: an `accrual` adds; a `reversal`, a `redemption` and an `expiry` take away. The
+  balance is always the sum of the customer's transactions. An accrual is also a **lot**: its
+  `remaining` points are what is still unspent, which is what a reversal takes back, a redemption
+  spends and an expiry forfeits.
 
 ## 2. Events consumed (`internal/adapter/handler`, `cmd/server`)
 One queue, `q.customer.engagement`, bound to `ex.domain.order` for the five keys; contract in
@@ -46,7 +51,7 @@ transient failure three times, then the broker redelivers; a permanent failure i
 | `evt.order.management.created` | `orderId`, `customerId` | one `orderCreated` message, sent through the channel |
 | `evt.order.management.completed` | `orderId`, `customerId`, `items` | points accrued (section 4), then one `orderCompleted` message |
 | `evt.order.management.held` | `orderId`, `customerId` | one `orderHeld` message |
-| `evt.order.management.cancelled` | `orderId`, `result`, `customerId` | one `orderCancelled` message when `result` is `cancelled`; `already_cancelled`, `not_found` and any other result send nothing |
+| `evt.order.management.cancelled` | `orderId`, `result`, `customerId` | the order's unspent points reversed (section 4.3) when `result` is `cancelled` or `already_cancelled`, then one `orderCancelled` message when `result` is `cancelled`; `not_found` and any other result do nothing |
 | `evt.order.management.reviewed` | `orderId`, `decision`, `result`, `customerId` | one `orderRejected` message when `decision` is `rejected` and `result` is `applied` or `already_applied`; an approval (the order resumes and its completion notifies) and a `conflict` send nothing |
 
 **Customer of a held, cancelled or reviewed event.** These three events carry the order's
@@ -99,6 +104,10 @@ replicas:
   `TestRecordSendFailure_CountsAndFailsAtTheCeiling`.
 * For a completed order the points are accrued **before** the notification, so a retried
   notification never touches the balance.
+* The reversal of an order's points is `UNIQUE (order_id, type)` on the ledger (one reversal per
+  order); every change of a customer's points (accrual, reversal, redemption, expiry) first takes
+  the customer's `loyalty_accounts` row `FOR UPDATE`, so they are serialized per customer and each
+  one reads the lots and the balance exactly. A redemption is `UNIQUE (customer_id, reference)`.
 
 Tests: `TestAccrue_ConcurrentRedeliveriesCreditOnce`, `TestCreateMessage_ConcurrentDuplicatesInsertOne`
 (8 racers: one winner), `TestOrderCompleted_AccruesPointsAndNotifiesOncePerOrder`, and
@@ -110,12 +119,55 @@ is the sum over the order's items of the recurring unit price times the quantity
 * The unit price is the `itemPrice` entry of `priceType` `recurring`, else `unitAmount` (docs/interfaces/shopping-cart.json);
   an item with neither adds nothing, an item without `quantity` counts once.
 * A one-time fee (install fee) earns nothing: it is not the customer's commitment.
-* **Net, not gross**: the completed event carries the items' net prices and no tax rate, and the
-  rule must not call back. Gross is a follow-up (needs the tax rate or `cartTotalPrice` in the event).
+* **Net or gross** (`LOYALTY_POINTS_BASIS`, default `net`). The completed event already carries
+  what gross needs: the recurring `itemPrice` entry's `taxRate` (a fraction, nullable; Pricing's
+  answer, which Rating reads too), so **no Order Management contract change** was made. With
+  `gross` an item counts `unitPrice x (1 + taxRate)`; an item whose entry has no `taxRate` (or
+  that is priced by `unitAmount` only) counts its net price; a `taxRate` outside 0..1 is an
+  invalid event. Which basis the programme earns on is the owner's call
+  (`questions` of `gap-025-customer-engagement-points`); the default stays net, the rule this
+  service shipped with, so no balance changes unless the owner flips it. A change applies to
+  later orders only (an accrual is never recomputed).
 * No currency conversion: points are currency-agnostic; the basis and the first item's currency
   are kept on the accrual for audit. An order under one currency unit earns 0 points and still
   records its accrual (so it is not re-evaluated).
 * Example: 2 x 49.99 + 10.00 (EUR, plus a 99 one-time fee) = 109.98 -> **109 points**.
+
+### 4.1 Ledger and lots
+Every accrual writes a ledger entry (`loyalty_transactions`, type `accrual`, `remaining` = its
+points, `expires_at` when an expiry period is configured) in the same transaction as the account
+credit. The migration backfilled the accruals of before the ledger as never-expiring lots with
+their original ids.
+
+### 4.2 Redemption and expiry (mechanism only; the rule values are the owner's)
+* **Redemption** (`Engagement.Redeem(customer, points, reference)`): spends points soonest-expiring
+  lot first (never-expiring lots last), skipping lots already past `expires_at`. More than the
+  unexpired points left is `ErrInsufficientPoints` and **nothing changes** (the whole
+  transaction rolls back), so the balance never goes negative; the table also has
+  `CHECK (balance >= 0)` as the last guard. The `reference` makes a redemption idempotent per
+  customer: a repeat spends nothing more and is not an error, even when the balance would no
+  longer cover it. What a point is worth in money, and whether the demo redeems at all, is
+  undecided, so redemption is **not on the REST API** (it would be a write on an unauthenticated
+  API; `gap-025-customer-engagement-api-auth` first) and nothing calls it yet.
+* **Expiry** (`LOYALTY_POINTS_EXPIRY_DAYS`, default `0`: points never expire): an accrual's
+  `expires_at` is its date plus that many days, fixed at accrual time. A sweeper started by the
+  service (only when the period is above 0, every hour) forfeits the unspent points of each lot
+  past its date, one transaction per lot, as one `expiry` entry per order. A lot that was spent,
+  reversed or expired meanwhile takes nothing.
+
+### 4.3 Reversal of a cancelled order
+A completed order can be cancelled (TMF622 `cancelProductOrder`, `evt.order.management.cancelled`
+with `result` `cancelled`). The service then takes back **what of the order's points is still
+unspent**: points the customer already redeemed or that expired are not clawed back, so the
+balance cannot go negative (the alternative, a negative balance or a debt, was rejected: the
+account is never overdrawn). The reversal is one `reversal` entry per order (zero points when
+everything was spent), idempotent under redelivery and under concurrent deliveries. It also runs
+for `already_cancelled`, which is harmless (idempotent) and repairs a lost first event. A cancel
+of an order that never accrued (cancelled before completion, e.g. the saga-timeout compensation)
+finds no lot and does nothing. It needs no new queue or binding: `q.customer.engagement` is
+already bound to `evt.order.management.cancelled` in `scripts/rabbitmq/definitions.json` (the
+notification), so `TestDefinitionsBindTheEngagementFlow` is unchanged; the reversal runs before the
+notification, so a retried notification never reverses twice.
 
 ## 5. REST API (`internal/adapter/handler`)
 | Method and path | Meaning |
@@ -124,6 +176,8 @@ is the sum over the order's items of the recurring unit price times the quantity
 | `GET /tmf-api/communicationManagement/v4/communicationMessage/{id}` | one message (404 for an unknown or non-UUID id) |
 | `GET /tmf-api/loyaltyManagement/v4/loyaltyAccount?relatedParty.id=<customer>` | TMF658 list: the customer's account, `[]` before the first completed order; `relatedParty.id` is required |
 | `GET /tmf-api/loyaltyManagement/v4/loyaltyAccount/{id}` | one account with `balance: {amount, unit: "point"}` |
+| `GET /tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id=<customer>` | TMF658 ledger of the customer, newest first (`created_at DESC`, then insertion order); `relatedParty.id` is **required**, `offset`/`limit` (default 100, max 500), `X-Total-Count`. Each entry: `transactionType` (`accrual`, `reversal`, `redemption`, `expiry`), signed `points: {amount, unit: "point"}`, `characteristic` (`orderId`, `reference`), `expirationDate` on an accrual that can expire, `date` |
+| `GET /tmf-api/loyaltyManagement/v4/loyaltyTransaction/{id}` | one entry (404 for an unknown or non-UUID id) |
 
 There is no unfiltered listing. Errors use the TMF envelope `{code, reason, message, status}`; an
 unexpected error is a 500 whose cause is logged, never sent. Probes on the same port: `/healthz`
@@ -131,7 +185,7 @@ unexpected error is a 500 whose cause is logged, never sent. Probes on the same 
 connection and consumer).
 
 ## 6. Persistence (`internal/adapter/repository`)
-PostgreSQL (`tmf_customer_engagement_db`), migrations embedded in the binary, GORM, all three tables
+PostgreSQL (`tmf_customer_engagement_db`), migrations embedded in the binary, GORM, all four tables
 audited (`audit_trigger`; the acting user is set per transaction by `TransactionManager.Run`, the
 system user `system.customer-engagement` when the event carries none; writes take `WriteTx`, so a
 write outside a transaction is refused, pinned by a source scan and a runtime test).
@@ -145,7 +199,8 @@ HTTP request logs carry method, path, status and correlation id, **never the que
 
 ## 8. Operations
 Environment: `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080), the `DB_*` pool
-settings of `pkg/dbpool`. Compose: service `customer-engagement`, port
+settings of `pkg/dbpool`, `LOYALTY_POINTS_BASIS` (`net` default | `gross`) and
+`LOYALTY_POINTS_EXPIRY_DAYS` (0-3650, default 0: never); a bad value stops the start. Compose: service `customer-engagement`, port
 `${CUSTOMER_ENGAGEMENT_PORT:-8094}`, database from `scripts/db-init.sql`. The broker topology is in
 `scripts/rabbitmq/definitions.json` (queue, dead-letter exchange and queue, six bindings; pinned
 by `TestDefinitionsBindTheEngagementFlow`); the tmf-gitops mirror is recorded in
@@ -158,6 +213,9 @@ bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exis
 * BFF and demo-ui view: `gap-025-customer-engagement-bff-ui`.
 * A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
   the operator re-send of a `failed` or `initial` message: `gap-025-customer-engagement-resend`.
-* Gross points basis, a ledger API, redemption, expiry and reversal:
-  `gap-025-customer-engagement-points`.
+* The owner's points rules (gross or net, the expiry period, whether and how points are redeemed
+  and what they are worth): the values are configuration with the defaults above; a redemption
+  entry point on the API needs `gap-025-customer-engagement-api-auth` and the points-to-money rule.
+* Rating's charges and the payment of a cancelled order are not reversed here
+  (`gap-025-product-order-cancel-followups`).
 * Appointment notifications: `gap-025-customer-engagement-appointment-notifications`.

@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement points: gross basis, ledger read API, redemption, expiry and reversal",
   "description": "Split from gap-025-customer-engagement-followups. Open items of the loyalty half: (1) gross instead of net (needs the tax rate in evt.order.management.completed or the order's cartTotalPrice; an Order Management contract change); (2) a ledger read API (TMF658 loyaltyTransaction, over loyalty_accruals); (3) redemption and expiry of points; (4) reversal of the points when an order is cancelled after completion (evt.order.management.cancelled arrives for a completed order only as a compensation; decide whether that can happen first). Each is a decision before it is code.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement, services/order-management",
   "skill": "service-architecture-review",
@@ -11,25 +11,64 @@
   "checklist": [
     {
       "step": "Decide and record gross vs net, redemption and expiry rules, and whether a completed order can be cancelled",
-      "done": false
+      "done": true
     },
     {
       "step": "Ledger read API (loyaltyTransaction) per customer, newest first, paged",
-      "done": false
+      "done": true
     },
     {
       "step": "Redemption and expiry with a balance that never goes negative (concurrency test)",
-      "done": false
+      "done": true
     },
     {
       "step": "Reversal of an order's points on cancellation after completion, idempotent per order",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first, 100% coverage of touched files; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "questions": [],
-  "decisions": []
+  "questions": [
+    {
+      "timestamp": "2026-12-25T19:25:54Z",
+      "raised_by": "task-worker",
+      "question": "What are the loyalty programme's rule values: (a) earn on net or gross amount, (b) how many days until unspent points expire (or never), (c) does the demo redeem points at all, and if so what is a point worth in money and which flow (checkout discount?) calls it?",
+      "context": "All four are implemented as configuration with the behaviour-preserving defaults net / never expire / no redemption caller: LOYALTY_POINTS_BASIS (net|gross), LOYALTY_POINTS_EXPIRY_DAYS (0 = never), Engagement.Redeem (not on the API). Nothing in docs/ANALYSIS.md or the plan states them. Answering sets the compose/chart values and decides whether a redemption endpoint (after gap-025-customer-engagement-api-auth) or checkout integration is a follow-up task."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T19:25:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Points basis stays net by default; gross is implemented as configuration (LOYALTY_POINTS_BASIS=gross) from the taxRate the completed event already carries. No Order Management contract change.",
+      "rationale": "The completed event's recurring itemPrice entry carries taxRate (Pricing's answer, as Rating reads it), so gross needs nothing new; an item without one counts net. Which basis the programme earns on is a product rule with no answer in the docs, whose only stated rule is net; switching silently would change what customers earn. Rejected: defaulting to gross (invents a rule); adding cartTotalPrice to the event (a contract change for no gain); recomputing past accruals (balances must not move)."
+    },
+    {
+      "timestamp": "2026-12-25T19:25:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Reversal rides the existing q.customer.engagement binding of evt.order.management.cancelled; no new queue and no definitions.json change. It takes back only the order's still-unspent points and also runs for already_cancelled.",
+      "rationale": "The queue is already bound to that key for the cancelled notification and the topology test pins the exact set, so a second binding would be a duplicate. Points already redeemed or expired are not clawed back, which keeps the balance non-negative (rejected: negative balance / debt, which would break the never-negative rule). Running it for already_cancelled is idempotent and repairs a lost first event. Reversal precedes the notification so a notification retry never reverses twice. An order that never accrued finds no lot and does nothing."
+    },
+    {
+      "timestamp": "2026-12-25T19:25:54Z",
+      "recorded_by": "task-worker",
+      "decision": "The ledger is a new table loyalty_transactions (signed points, accrual rows are lots with a remaining balance and optional expires_at) beside loyalty_accruals, backfilled from it; all changes of a customer's points take the account row FOR UPDATE first.",
+      "rationale": "One serialization point per customer makes redemption, reversal and expiry exact without retry loops, and the balance is always the sum of the ledger (asserted in tests). Rejected: reusing loyalty_accruals for every type (its name, per-order unique key and non-negative CHECK do not fit); FIFO without lots (cannot expire or reverse per order); optimistic retries (non-deterministic)."
+    },
+    {
+      "timestamp": "2026-12-25T19:25:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Redemption and expiry are built as mechanism with configuration and safe defaults, not exposed as a REST write: Engagement.Redeem(customer, points, reference) is idempotent per reference and refuses overdraw; expiry is LOYALTY_POINTS_EXPIRY_DAYS (default 0 = never) with an hourly sweeper started only when set.",
+      "rationale": "No document gives a points-to-money value, an expiry period or says the demo redeems at all, so defaults change nothing (points never expire, nothing calls Redeem). A POST on the unauthenticated API would be a write anyone can call (gap-025-customer-engagement-api-auth first). The rule values are raised as a question rather than invented."
+    },
+    {
+      "timestamp": "2026-12-25T19:25:54Z",
+      "recorded_by": "task-worker",
+      "decision": "The ledger API is GET loyaltyTransaction?relatedParty.id= (required, 400 without) and /{id}, newest first by created_at then insertion order, offset/limit paging with X-Total-Count, read-only and unauthenticated like the rest.",
+      "rationale": "Mirrors the existing communicationMessage list (same paging and total header). A stable second sort key (identity column seq) keeps pages deterministic for entries created in the same instant."
+    }
+  ],
+  "stage": "implementing"
 }
