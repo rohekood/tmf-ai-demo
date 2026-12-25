@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (41498a88, origin/main merged, 0 behind). Round-1 docs verified against code (order.go payloads: held {sagaId, orderId, customerId, reasons}, reviewed {sagaId, orderId, customerId, decision, result, reason?}, cancelled {sagaId, orderId, customerId, result}): pocv ARCHITECTURE rows, 04_order_capture_saga diagrams, order-management ARCHITECTURE, customer-engagement ARCHITECTURE (no longer optional, fallback explained), ANALYSIS row all match. go test -race -count=1 -cover ./... in order-management and customer-engagement: all packages 100%. Remaining stale descriptions (pocv ARCHITECTURE line 258, four code comments) filed as non-blocking follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T15:26:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover ./... in services/order-management and services/customer-engagement (all packages 100%); gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator (641 files) clean; merge-tree vs origin/main clean, 0 behind. Round-1 docs diff checked against order.go payload builders (held, reviewed, cancelled all carry customerId): docs match. Remaining stale sentence in pocv ARCHITECTURE and four code comments are non-behavioural (POCV ignores the field) and tracked in the followups task; not worth another round."
   }
 }
