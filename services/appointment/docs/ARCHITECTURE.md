@@ -7,8 +7,9 @@ s.2.1 and s.2.5; owner answer D to Q1 on `gap-025-order-to-cash-scope`). One ser
 APIs: a work order exists only because an appointment booked it, and the booking, the work order
 and their events must commit together, which one database gives for free.
 
-This is the **first slice plus cancel and reschedule** (`gap-025-appointment-followups`): search the
-free slots, book one without ever double-booking a technician, get the work order the booking
+This is the **first slice plus cancel, reschedule and per-technician availability**
+(`gap-025-appointment-followups`, `gap-025-appointment-technician-availability`): search the
+free slots (those a technician on shift in the area can take), book one without ever double-booking a technician, get the work order the booking
 creates, complete it (which publishes the completion event), and cancel or reschedule the
 appointment. Nothing calls it yet from the ordering flow (section 6).
 
@@ -20,8 +21,13 @@ follow-up `gap-025-appointment-api-auth`. Southbound: events through the transac
   stored: every weekday (Monday to Friday), four two-hour windows from 08:00 UTC, for 14 days from
   now (`DefaultCalendar`). A slot in the past, off the grid, on a weekend or beyond the horizon is
   not bookable.
-* **Technician**: `id`, `name`. Seeded by migration `000001`: `TECH-001`, `TECH-002`. A slot is
-  free while at least one technician holds no appointment in it.
+* **Technician**: `id`, `name`, weekly **shifts** and **coverage areas**. Seeded by migration `000001`
+  (`TECH-001`, `TECH-002`), which `000005` gives Monday to Friday 08:00-16:00 UTC shifts and the
+  coverage area `*` (everywhere), so nothing changes until an operator edits them. A slot is free
+  for a technician when it lies inside one of their shifts, they cover the requested place and
+  they hold no live appointment in it (section 6, "Technician availability"). The calendar stays
+  the outer limit: shifts narrow the grid, they cannot add slots to it.
+* **Place** (`city`, `postcode`): the coarse area a search or booking names. Never a street address.
 * **Appointment** (TMF646): a technician, one slot, a `status` (`confirmed` at booking,
   `completed` once the work order completes, `cancelled` when cancelled) and the opaque references `customerId`, `orderId`
   (the product order) and `placeId` (the geographic address id). **The service stores and logs no
@@ -36,10 +42,13 @@ follow-up `gap-025-appointment-api-auth`. Southbound: events through the transac
 ## 2. REST API (`internal/adapter/handler`)
 | Method and path | Meaning |
 | --- | --- |
-| `POST /tmf-api/appointment/v4/searchTimeSlot` | TMF646 SearchTimeSlot. Body `requestedTimeSlot[0].validFor {startDateTime, endDateTime}` (both optional: default now to the 14-day horizon; only the first requested slot is searched). Answers 201 with `availableTimeSlot[].validFor`: the slots with a free technician, in time order. Stateless: the search is not stored. |
-| `POST /tmf-api/appointment/v4/appointment` | Books `validFor` (must be exactly one offered slot, 400 otherwise). Optional `relatedParty` with role `technician` (a specific one) and `customer`, `relatedEntity` with role `productOrder`, `relatedPlace.id`. 201 with the appointment (status `confirmed`, `relatedEntity` role `workOrder` pointing at the work order). **409** when the slot is no longer available. |
-| `PATCH /tmf-api/appointment/v4/appointment/{id}` | `application/merge-patch+json` (or JSON). **Cancel**: `{"status":"cancelled"}`. **Reschedule**: `{"validFor":{startDateTime,endDateTime}}` (exactly one offered slot, optional `relatedParty` role `technician` to ask for one). 200 with the appointment. Both at once, any other status or an empty patch: 400; a slot taken meanwhile, a completed appointment, a started (inProgress) or cancelled one that is rescheduled: **409**. Repeating a cancel is a 200 that changes and publishes nothing. |
+| `POST /tmf-api/appointment/v4/searchTimeSlot` | TMF646 SearchTimeSlot. Body `requestedTimeSlot[0].validFor {startDateTime, endDateTime}` (both optional: default now to the 14-day horizon; only the first requested slot is searched) and optionally `relatedPlace {city, postcode}` (extension attributes: only slots a technician covering that city or postcode can take; without them no area is considered). Answers 201 with `availableTimeSlot[].validFor`: the slots with a free technician (on shift, covering the place, not booked), in time order. Stateless: the search is not stored. |
+| `POST /tmf-api/appointment/v4/appointment` | Books `validFor` (must be exactly one offered slot, 400 otherwise). Optional `relatedParty` with role `technician` (a specific one) and `customer`, `relatedEntity` with role `productOrder`, `relatedPlace.id` (the opaque address id, stored, never decoded) and `relatedPlace.city`/`postcode` (the area the technician must cover; stored on the appointment). 201 with the appointment (status `confirmed`, `relatedEntity` role `workOrder` pointing at the work order). **400** when no technician is on shift and covering the place in that slot (it was never offered); **409** when the slot is no longer available, or the requested technician cannot take it (off shift or not covering the place). |
+| `PATCH /tmf-api/appointment/v4/appointment/{id}` | `application/merge-patch+json` (or JSON). **Cancel**: `{"status":"cancelled"}`. **Reschedule**: `{"validFor":{startDateTime,endDateTime}}` (exactly one offered slot, optional `relatedParty` role `technician` to ask for one; the technician must be on shift in the new slot and cover the place the appointment was booked for). 200 with the appointment. Both at once, any other status or an empty patch: 400; a slot taken meanwhile, a completed appointment, a started (inProgress) or cancelled one that is rescheduled: **409**. Repeating a cancel is a 200 that changes and publishes nothing. |
 | `GET /tmf-api/appointment/v4/appointment[/{id}]` | Read; list filters `relatedEntity.id` (product order id) and `status`, `offset`/`limit` (default 100, max 500), `X-Total-Count`. |
+| `GET /tmf-api/workOrderManagement/v4/technician[/{id}]` | **Admin extension, not TMF** (TMF697 has no technician resource, TMF646 no shifts or areas). List (`X-Total-Count`) and read technicians as `{id, name, shift: [{dayOfWeek, startTime, endTime}], coverageArea: [..]}`. |
+| `POST /tmf-api/workOrderManagement/v4/technician` | Creates a technician with the client's `id` (letters, digits, `.`, `_`, `-`, at most 32 characters), `name`, `shift` and `coverageArea`. 201; **409** when the id exists; 400 for invalid input. |
+| `PUT /tmf-api/workOrderManagement/v4/technician/{id}` | **Replaces** name, shifts and coverage areas (a full replace, not a merge patch: no read-modify-write window). 200; 404 for an unknown id. There is no DELETE (appointments reference technicians); an empty `shift` list takes a technician out of every offer. |
 | `GET /tmf-api/workOrderManagement/v4/workOrder[/{id}]` | Read; list filters `state`, `appointment.id`, `relatedEntity.id`. |
 | `PATCH /tmf-api/workOrderManagement/v4/workOrder/{id}` | `{"state": "inProgress" \| "completed"}` (merge-patch or JSON). **This is how completion is triggered in the first slice**: the field app, or an operator, completes the job. Completing it also completes the appointment and publishes `evt.workorder.completed`. A work order must be `inProgress` before it completes (409 otherwise). |
 
@@ -54,6 +63,12 @@ then send two PATCHes with `Content-Type: application/merge-patch+json`:
 `{"state":"inProgress"}` and `{"state":"completed"}`. Both work at any time, including before the
 slot starts, so a freshly booked demo appointment can be driven to completion at once.
 
+`shift` entries are weekly recurring windows: `dayOfWeek` `monday` to `sunday` (any case), `startTime` and
+`endTime` as `HH:MM` in UTC (`24:00` allowed as an end); overlapping or touching windows of a day are
+merged. `coverageArea` entries are a city, a postcode or `*`, compared lower-case without white space.
+**The technician API has no authentication yet** (like the rest of the service): it lets anyone who
+reaches the port change who is offered, so it must not be exposed before `gap-025-appointment-api-auth`.
+
 Errors use the TMF error envelope `{code, reason, message, status}`; an unexpected error is a 500
 whose cause is logged, never sent. `X-User-ID` and `X-Correlation-ID` are carried into the audit
 trigger and the events (`handler.Middleware`).
@@ -61,7 +76,7 @@ trigger and the events (`handler.Middleware`).
 ## 3. Persistence (`internal/adapter/repository`)
 PostgreSQL (`tmf_appointment_db`), migrations embedded in the binary (`migrations/`), GORM,
 audited tables (`audit_trigger`, acting user set per transaction by `TransactionManager.Run`,
-`docs/architecture/POSTGRES_STANDARDS.md`): `technicians`, `appointments`, `work_orders`, and the
+`docs/architecture/POSTGRES_STANDARDS.md`): `technicians`, `technician_shifts`, `technician_areas`, `appointments`, `work_orders`, and the
 un-audited `outbox_events`.
 
 **Double booking is prevented by the database.** `appointments` has the partial unique index
@@ -138,10 +153,9 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
 ## 6. Decisions of the first slice
 * **One service for TMF646 and TMF697**, see the overview. Splitting later means moving the
   `work_orders` table and the completion path behind an event.
-* **Slots are a calendar rule, not data.** No technician shifts, regions, skills, travel time or
-  holidays; the unit of booking is the slot start, so the database constraint is a plain unique
-  key. Per-technician availability and coverage areas are still a follow-up
-  (`gap-025-appointment-technician-availability`, split off `gap-025-appointment-followups`, see below).
+* **Slots are a calendar rule, not data.** No skills, travel time or holidays; the unit of booking
+  is the slot start, so the database constraint is a unique key on (technician, slot start).
+  Per-technician shifts and coverage areas narrow the grid, see "Technician availability" below.
 * **Completion trigger: a REST call** (`PATCH` of the work order state), not an event from a field
   system, which does not exist yet. The event it publishes is the contract a real field system or
   the fulfilment step will use.
@@ -193,13 +207,51 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   ids are stable, so consumers of `evt.appointment.rescheduled` update their view of the same appointment. Cancel and reschedule
   are `PATCH`es of the appointment (TMF646), not endpoints on the work order, which stays
   read/start/complete only (`PATCH workOrder {state: cancelled}` is a 400).
-* **Split: per-technician availability and the work order start/assign flow moved to
-  `gap-025-appointment-technician-availability`.** Shifts and coverage areas need new tables
-  (shifts per technician and weekday, coverage by place), a way to resolve `placeId` (an opaque geo-address
-  id) to an area, a rewrite of slot search and booking to be per technician, and an admin API; the
-  start/assign flow needs the same technician model. That is a second reviewable change of the same size
-  as cancel and reschedule, so it is its own task (`searchTimeSlot` and `Book` keep using the fixed
-  calendar until then).
+* **Technician availability (`gap-025-appointment-technician-availability`).**
+  * *Shift model: weekly recurring windows (UTC), not dated shifts.* Table `technician_shifts`
+    (technician, weekday, start and end minute). Rejected: dated shifts (a row per technician and
+    day: the 14-day horizon would need a generator or constant upkeep, and the demo has no roster
+    to import), and holiday or leave calendars (nothing asks for them; a dated exception table can
+    be added beside the weekly windows later). Time zones: UTC like the calendar, so a "08:00" shift
+    is 08:00 UTC. A slot is within a shift when it starts at or after the window start and ends at or
+    before its end, on the weekday of its start; adjacent windows are merged on write so a slot may
+    span them.
+  * *Area model: a coverage area is a city or a postcode (or `*`), matched against the `city` and
+    `postcode` the request names.* Table `technician_areas`. **`placeId` is not resolved.** Address
+    ids from `geo-address` are sealed opaque tokens that only that service opens; decrypting one here
+    would couple this service to its key and put the street address into it, so the id stays an
+    opaque reference. The caller (the order integration, `gap-025-appointment-order-integration`)
+    already has the address and sends `relatedPlace.city`/`postcode` next to the id; that is the
+    "city or postcode from the request" first slice. Rejected: a place-to-area lookup table (needs
+    the same data source, which does not exist), geo polygons or distance (no coordinates in the
+    request). A request that names no city or postcode considers no area (any technician on shift),
+    which keeps today's callers working; a named place must be covered. The appointment stores the
+    city and postcode it was booked for (coarse, no street, never logged) so a reschedule picks
+    from the same area.
+  * *Search and booking.* `SearchTimeSlots` counts, per calendar slot, the technicians who can take it
+    (`Technician.CanTake`: on shift and covering the place) and are not booked. `Book` and
+    `Reschedule` try only those technicians, in id order (the current one first on a reschedule). A
+    slot no technician could take is a 400 (not offered); a requested technician who cannot take it is
+    a 409. **The booking unique index is unchanged and still decides every race**: availability is a
+    read before the write, the same as "is the slot on the calendar" always was, and only narrows the
+    candidates. A shift edited between the read and the insert is therefore not guarded (the visit
+    is booked under the shifts the request saw); existing appointments keep their technician when
+    shifts change. `TestConcurrentBookings_InAnAreaOneTechnicianCoversAdmitExactlyOne` (8 racers, one
+    covering technician: one winner) and the existing reschedule/booking race tests are kept.
+  * *Admin API.* `/technician` under the TMF697 root (section 2): documented extension, replace
+    semantics (`PUT`), writes in one transaction with the technician row locked first
+    (`UpdateTechnician`, `FOR UPDATE`) so concurrent replacements serialise instead of colliding on
+    the keys of the rows they delete and insert (`TestTechnicians_ConcurrentReplacementsSerialiseOnTheTechnicianRow`).
+    No events: nothing consumes availability changes. **Unauthenticated**, see section 2.
+  * *Migration `000005`* seeds the two demo technicians with Monday to Friday 08:00-16:00 and `*`;
+    its down migration drops the shift and area tables and the place columns (lossy).
+* **Split: the work order assign/reassign flow moved to `gap-025-appointment-workorder-assign`.**
+  Delivering shifts, areas, the admin API and the per-technician search, booking and reschedule is
+  already a full reviewable change. Assign and reassign change the technician of a live work order
+  and appointment, which has to keep the "no double booking" guarantee (the lock order work order
+  first, the unique index deciding the race against a booking, a deterministic race test with
+  `WithAfterLockHook`) and add events; it builds on `CanTake` and `candidates` from this change and
+  is its own task. Until then a visit moves technician only through a reschedule.
 * **Not wired into the ordering flow or the demo UI.** Offering a slot during checkout needs a
   BFF endpoint, a checkout step and UI, and a consumer that turns `evt.order.management.completed`
   into a booking; that is `gap-025-appointment-order-integration`, deliberately not half-wired

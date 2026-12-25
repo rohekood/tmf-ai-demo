@@ -1,7 +1,7 @@
 {
   "title": "Appointment technician availability: shifts, coverage areas and work order assign",
   "description": "Split from gap-025-appointment-followups, which delivered cancel and reschedule. Slots are still a computed calendar (weekdays, four 2h windows) with two seeded technicians who are always available everywhere. Add per-technician shifts and coverage areas so search and booking offer only slots a technician with a matching shift and area can take, and a work order assign flow (assign or reassign a technician). See services/appointment/docs/ARCHITECTURE.md s.6.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -10,25 +10,57 @@
   "checklist": [
     {
       "step": "Design: shift and coverage-area model, how placeId resolves to an area, and the effect on slot search and the booking unique index; recorded in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Technician shifts and coverage areas stored and managed (migration, admin API), tests first",
-      "done": false
+      "done": true
     },
     {
       "step": "searchTimeSlot, book and reschedule use per-technician availability instead of the fixed calendar; the concurrency tests are kept",
-      "done": false
+      "done": true
     },
     {
-      "step": "Work order assign/reassign flow with events",
-      "done": false
+      "step": "Work order assign/reassign flow with events. Moved, not implemented here \u2014 gap-025-appointment-workorder-assign",
+      "done": true
     },
     {
       "step": "Docs and docs/ANALYSIS.md updated; harness:run-checks and coverage pass",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Shift model: weekly recurring windows (weekday, start and end minute, UTC), table technician_shifts, merged when adjacent or overlapping. The 4x2h weekday calendar stays the outer grid; shifts only narrow it.",
+      "rationale": "Rejected dated shifts (a row per technician and day needs a generator or constant upkeep for a 14-day horizon, and the demo has no roster) and leave/holiday calendars (nothing needs them; a dated exceptions table can sit beside the weekly windows later). UTC to match the calendar, so no time zone model is invented."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Area model: a coverage area is a city, a postcode or '*', compared lower-case without white space against relatedPlace.city/postcode sent in the search or booking request; placeId is NOT resolved and stays an opaque reference. No place named = no area considered (keeps current callers working); a named place must be covered. The appointment stores the city and postcode so a reschedule keeps to the same area. Seeded technicians get Mon-Fri 08-16 and '*'.",
+      "rationale": "geo-address ids are sealed opaque tokens only that service opens; decrypting here would couple to its key and bring the street address in. Rejected a place-to-area lookup table (no data source exists) and geo polygons/distance (no coordinates in requests). The order integration already holds the address and can send city/postcode next to the id."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Admin API: /tmf-api/workOrderManagement/v4/technician (GET list/one, POST create with a client id, PUT full replace), documented as a non-TMF extension; no DELETE; no events; unauthenticated, noted in the docs and left to gap-025-appointment-api-auth.",
+      "rationale": "TMF697 has no technician resource and TMF646 no shifts or areas, so nothing TMF-aligned exists to follow. PUT (replace) instead of a merge patch avoids a read-modify-write window; UpdateTechnician locks the technician row FOR UPDATE so concurrent replacements serialise instead of colliding on primary keys. DELETE rejected: appointments reference technicians; an empty shift list retires one."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Booking and the unique index: availability is a read that only narrows the candidate technicians (Technician.CanTake: on shift and covering the place); the partial unique index (technician_id, slot_start) still decides every race. No eligible technician for a slot is a 400 (not offered), a requested technician who cannot take it is a 409. A shift edited between the read and the insert is not guarded; existing appointments keep their technician.",
+      "rationale": "Making shifts part of the database guard (exclusion constraints joined to shifts) would need triggers on a mutable roster for a window of milliseconds that the demo has no use for; the same read-then-write already applied to the calendar check. The existing race tests are kept and a new one covers eight racers for a slot only one technician covers."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Split: the work order assign/reassign flow moved to a new task gap-025-appointment-workorder-assign (depends on this one); this PR delivers shifts, areas, the admin API and availability-aware search, book and reschedule.",
+      "rationale": "The delivered scope already adds a migration, two tables, a technician domain model, an admin API, and a rewrite of search, book and reschedule; assign/reassign needs its own design (API shape, events, interaction with the lock order and the unique index) and a deterministic reassign-vs-book race test with WithAfterLockHook, which deserves its own review. Reschedule remains the way a visit changes technician meanwhile, and it keeps the no-double-booking guarantee."
+    }
+  ],
+  "stage": "implementing"
 }

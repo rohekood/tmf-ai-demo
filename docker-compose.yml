@@ -468,6 +468,7 @@ services:
     #   POST http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/appointment/v4/searchTimeSlot
     #   POST http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/appointment/v4/appointment
     #   GET/PATCH http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/workOrderManagement/v4/workOrder
+    #   GET/POST/PUT http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/workOrderManagement/v4/technician (shifts and coverage areas)
     # Publishes evt.appointment.booked, evt.workorder.created and evt.workorder.completed to
     # ex.domain.workforce through its transactional outbox (q.workforce.completed is bound to the
     # completion event). The database comes from scripts/db-init.sql, which only runs on a fresh

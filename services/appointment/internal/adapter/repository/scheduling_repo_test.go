@@ -25,7 +25,11 @@ func TestMigrate_SeedsTheTechniciansAndIsIdempotent(t *testing.T) {
 
 	techs, err := repository.NewRepo(openDB(t, url)).ListTechnicians(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, []domain.Technician{{ID: "TECH-001", Name: "Field technician 1"}, {ID: "TECH-002", Name: "Field technician 2"}}, techs)
+	crew := func(id, name string) domain.Technician {
+		return domain.Technician{ID: id, Name: name, Shifts: domain.WorkWeek(8, 16), Areas: []string{domain.AnyArea}}
+	}
+	assert.Equal(t, []domain.Technician{crew("TECH-001", "Field technician 1"), crew("TECH-002", "Field technician 2")}, techs,
+		"the seeded crew works Monday to Friday 08-16 UTC everywhere")
 
 	assert.ErrorContains(t, repository.Migrate("postgres://nobody@127.0.0.1:1/none?sslmode=disable"), "failed to initialize migrations")
 	restore := repository.SetNewSource(func() (source.Driver, error) { return nil, errors.New("no files") })
@@ -42,9 +46,9 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -4))
+	require.NoError(t, repository.Steps(url, -5))
 	var n int64
-	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('technicians', 'appointments', 'work_orders', 'outbox_events')`).Scan(&n).Error)
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('technicians', 'technician_shifts', 'technician_areas', 'appointments', 'work_orders', 'outbox_events')`).Scan(&n).Error)
 	assert.Zero(t, n)
 	require.NoError(t, repository.Migrate(url))
 }
@@ -266,6 +270,41 @@ func TestRepositoryReportsStorageFailuresUnchanged(t *testing.T) {
 		{"get technician", "query", techs, func(r *repository.Repo, ctx context.Context) error {
 			_, err := r.GetTechnician(ctx, "TECH-001")
 			return err
+		}},
+		{"list technician shifts", "query", "technician_shifts", func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.ListTechnicians(ctx)
+			return err
+		}},
+		{"list technician areas", "query", "technician_areas", func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.ListTechnicians(ctx)
+			return err
+		}},
+		{"create technician", "create", techs, func(r *repository.Repo, ctx context.Context) error {
+			return r.CreateTechnician(ctx, &domain.Technician{ID: "T9", Name: "n"})
+		}},
+		{"create technician shifts", "create", "technician_shifts", func(r *repository.Repo, ctx context.Context) error {
+			return r.CreateTechnician(ctx, &domain.Technician{ID: "T9", Name: "n", Shifts: domain.WorkWeek(8, 16)})
+		}},
+		{"create technician areas", "create", "technician_areas", func(r *repository.Repo, ctx context.Context) error {
+			return r.CreateTechnician(ctx, &domain.Technician{ID: "T9", Name: "n", Areas: []string{"*"}})
+		}},
+		{"lock technician", "query", techs, func(r *repository.Repo, ctx context.Context) error {
+			return r.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n"})
+		}},
+		{"rename technician", "update", techs, func(r *repository.Repo, ctx context.Context) error {
+			return r.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n"})
+		}},
+		{"delete technician shifts", "delete", "technician_shifts", func(r *repository.Repo, ctx context.Context) error {
+			return r.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n"})
+		}},
+		{"delete technician areas", "delete", "technician_areas", func(r *repository.Repo, ctx context.Context) error {
+			return r.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n"})
+		}},
+		{"replace technician shifts", "create", "technician_shifts", func(r *repository.Repo, ctx context.Context) error {
+			return r.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n", Shifts: domain.WorkWeek(8, 16)})
+		}},
+		{"replace technician areas", "create", "technician_areas", func(r *repository.Repo, ctx context.Context) error {
+			return r.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n", Areas: []string{"x"}})
 		}},
 		{"booked slots", "query", apps, func(r *repository.Repo, ctx context.Context) error {
 			_, err := r.BookedSlots(ctx, slot, slot.Add(time.Hour))

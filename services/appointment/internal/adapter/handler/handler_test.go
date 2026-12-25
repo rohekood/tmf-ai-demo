@@ -54,6 +54,10 @@ type fakeService struct {
 	gotUser    string
 	gotResched ports.RescheduleRequest
 	cancelled  bool
+
+	techs   []domain.Technician
+	tech    *domain.Technician
+	gotTech domain.Technician
 }
 
 func (f *fakeService) SearchTimeSlots(_ context.Context, r ports.SearchRequest) ([]ports.AvailableSlot, error) {
@@ -481,4 +485,23 @@ func TestMalformedIDs_AreRefusedBeforeTheService(t *testing.T) {
 	assert.Empty(t, svc.gotID, "the service was never called")
 	assert.Empty(t, svc.gotState)
 	assert.Equal(t, ports.WorkOrderFilter{}, svc.gotWos)
+}
+
+func (f *fakeService) ListTechnicians(context.Context) ([]domain.Technician, error) {
+	return f.techs, f.err
+}
+
+func (f *fakeService) GetTechnician(_ context.Context, id string) (*domain.Technician, error) {
+	f.gotID = id
+	return f.tech, f.err
+}
+
+func (f *fakeService) CreateTechnician(_ context.Context, t domain.Technician) (*domain.Technician, error) {
+	f.gotTech = t
+	return f.tech, f.err
+}
+
+func (f *fakeService) UpdateTechnician(_ context.Context, t domain.Technician) (*domain.Technician, error) {
+	f.gotTech = t
+	return f.tech, f.err
 }
