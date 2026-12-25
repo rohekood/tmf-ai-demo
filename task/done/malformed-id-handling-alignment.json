@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified: agreement id/order_id uuid columns, customer_id varchar; service-catalog ids text slugs (CFS_HSI etc.). GetAgreement/SignAgreement called only from the REST handler (SignAgreement calls GetAgreement internally), so guard removal is safe. Mutation (drop pathID on get) fails TestRest_MalformedPathIDIsA404BeforeTheUseCase. PATCH checks id before body decode (garbage id + bad body = 404). No other agreement route/filter takes a uuid unchecked. 100% race coverage in agreement, service-catalog, geo-address; fmt/vet/lint, check-modules-standalone clean; branch up to date with origin/main. Own smoke on compose: canonical GET/PATCH 200; short, 32-hex, garbage, unknown, trailing path 404; productOrder.id junk/upper-case 400; engagedParty.id free text 200; logs clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:21:24Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in agreement, service-catalog, geo-address (all 100%); gofmt, vet, golangci-lint, check-modules-standalone, board validator clean; branch up to date with origin/main. Read full diff; grep confirms GetAgreement/SignAgreement only called from REST handler (SignAgreement calls GetAgreement internally). Ran TestRest_MalformedPathIDIsA404BeforeTheUseCase alone: passes. Review posted as PR review on #732."
   }
 }
