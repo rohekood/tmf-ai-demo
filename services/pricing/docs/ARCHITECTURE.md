@@ -42,8 +42,17 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
     amount = no fee), written with the row and ordered by `lastUpdate` like it; a newer event
     without a one-time price clears the fee. The replica is fed by Pricing's own consumer of
     `evt.catalog.offering.*`, so the catalog service needs no change. An offering with only a
-    one-time price keeps today's behaviour: that price is the unit price and there is no fee. A
-    fee of zero (or one that rounds to zero cents) is no fee.
+    one-time price keeps today's behaviour: that price is the unit price and there is no fee. Today a
+    device sold outright is therefore a recurring amount: it sits in the cart's recurring total (the
+    demo-ui shows it under "Total per month"), the credit check receives it as `monthlyAmount` and
+    billing treats it as recurring; the saga captures that recurring gross once at checkout only because
+    bills do not exist yet. This is deliberate for now (decision on
+    `pricing-one-time-only-offering-fee-vs-unit-price`): pricing it as a fee would give the cart a recurring total of 0, and the saga charges the recurring gross only, so
+    account-payment (amount must be greater than zero) would decline a device-only checkout; the
+    credit check (`monthlyAmount`) and the demo-ui ("Total per month") would also show 0. Until the
+    fee is charged (`gap-008-onetime-fee-payment`), a device sold outright must be modelled as a
+    recurring price plus a one_time fee, like the seed's Wifi 6 Router. The switch is the follow-up
+    `pricing-one-time-only-offering-as-fee`. A fee of zero (or one that rounds to zero cents) is no fee.
   * **Amounts.** Fee of a line = `round2(round2(fee) x quantity)`; no tier discount and no
     campaign ever applies to it. A fee that is zero, rounds to zero, has an empty
     currency or is not in the cart's currency (Pricing never converts) is dropped, with a WARN

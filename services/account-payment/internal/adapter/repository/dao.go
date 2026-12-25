@@ -9,6 +9,7 @@ type AccountTable struct {
 	Name        string `gorm:"not null"`
 	Description string `gorm:"not null"`
 	State       string `gorm:"not null"`
+	NameDerived bool   `gorm:"not null"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }

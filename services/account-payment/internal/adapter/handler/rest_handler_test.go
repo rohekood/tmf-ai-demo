@@ -42,6 +42,12 @@ func (s *stub) CreateAccount(_ context.Context, customerID, name, description st
 
 func (s *stub) EnsureAccount(context.Context, string, string) (bool, error) { return false, s.err }
 
+func (s *stub) SyncCustomer(context.Context, string, string, string) (bool, error) {
+	return false, s.err
+}
+
+func (s *stub) CloseCustomerAccount(context.Context, string) (bool, error) { return false, s.err }
+
 func (s *stub) GetAccount(context.Context, string) (domain.Account, error) { return s.account, s.err }
 
 func (s *stub) ListAccounts(_ context.Context, customerID string, offset, limit int) ([]domain.Account, error) {
@@ -272,6 +278,7 @@ func TestCapturePaymentUseCaseFailures(t *testing.T) {
 	}{
 		"invalid (also a missing key)": {errors.Join(domain.ErrInvalid), http.StatusBadRequest, "badRequest"},
 		"unknown account":              {domain.ErrUnknownAccount, http.StatusUnprocessableEntity, "unknownAccount"},
+		"account not active":           {domain.ErrAccountNotActive, http.StatusUnprocessableEntity, "accountNotActive"},
 		"key reused":                   {domain.ErrKeyReused, http.StatusUnprocessableEntity, "idempotencyKeyReused"},
 		"gateway":                      {errors.New("payment gateway: down"), http.StatusInternalServerError, "internalError"},
 		"timed out waiting":            {fmt.Errorf("db payment lock failed: %w", context.DeadlineExceeded), http.StatusServiceUnavailable, "unavailable"},

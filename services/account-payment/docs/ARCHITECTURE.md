@@ -29,7 +29,8 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
   customer is 409 `accountExists` (the insert is `ON CONFLICT DO NOTHING`, so concurrent creates store
   one). Not an idempotent create: a client that wants the existing account reads it with the
   `relatedParty.id` filter.
-* The state is `active`; no currency is stored on the account (a payment carries its own `unit`).
+* The state is `active` when the account is created and then follows the customer (`inactive` when
+  it is suspended, `closed` when it is closed or deleted; see "Following the customer" below); no currency is stored on the account (a payment carries its own `unit`).
 * **How an account is created (decision).** Two ways, one result: explicitly by POST, and from
   `evt.customer.created` (next section), so every customer gets an account without a caller asking
   (the saga's payment step, `gap-025-account-payment-saga-payment-step`, needs one). Rejected:
@@ -41,8 +42,8 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
 * **Contract.** Customer Management writes the event to its transactional outbox with the customer
   entity as the body and relays it to exchange `customer.events` (topic; `scripts/rabbitmq/definitions.json` forwards `evt.customer.#` from it to `tmf.events`, which party-management and pricing bind, see the note below), routing key `evt.customer.created`
   (`services/customer-management/internal/transport/rabbitmq`, `handlers.go`; it also publishes
-  `evt.customer.updated`, `stateChange` and `deleted`, which this service does not consume: there is no
-  account update or close). Only `id` and `name` are read; the rest is ignored (documented in
+  `evt.customer.updated` and `deleted`, consumed as described under "Following the customer", and
+  declares `stateChange` without publishing it). Only `id` and `name` are read; the rest is ignored (documented in
   `docs/interfaces/account-payment.json`).
 * **Topology.** Queue `q.account.payment` bound to `customer.events` with that key, `x-dead-letter-exchange`
   `q.account.payment.dlx` (fanout) to `q.account.payment.dlq`, in `scripts/rabbitmq/definitions.json`;
@@ -63,6 +64,40 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
   `active`, no description, and **no currency**: the account stores none (a payment carries its own
   `unit`) and the customer entity has none to give, so inventing one (EUR) would be a guess. The
   customer's status is not looked at (a created customer gets its account).
+### Following the customer (`evt.customer.updated`, `stateChange`, `deleted`)
+* **Contract (checked in customer-management).** It publishes `evt.customer.updated` with the full
+  customer entity (`id`, `name`, `status` Active/Suspended/Closed, ...) for every update, a status
+  change included (there is no other way to change a status over its RPC), and `evt.customer.deleted`
+  with `{"id"}`. `evt.customer.stateChange` is declared in its constants but never published, so no
+  real event carries it today; it is consumed all the same (same handler as `updated`, entity body) so
+  that publishing it later needs no change here. All four keys are bound from `customer.events` to
+  `q.account.payment` in `definitions.json`; `cmd/server/topology_test.go` checks that every key the
+  service subscribes to routes to the queue there.
+* **Which name is renamed (decision).** `billing_accounts.name_derived` (migration 000003) is true while
+  the service made the name up (from an event, or the default of a POST without a name) and false when a
+  client chose it with POST. A customer rename renames only a derived account, to the same
+  `Billing account of <name>` the created event would give; a chosen name is never touched. Rejected:
+  comparing the current name with a name computed from the old customer name (the event does not carry
+  the old name, and a customer renamed twice would stop matching), and renaming every account (it would
+  overwrite a name somebody chose). Accounts that existed before the migration are derived when their name
+  starts with `Billing account of `. A customer update without a name keeps the name.
+* **Which state (decision).** TMF666 `BillingAccount.state` is a lifecycle: Active -> `active`,
+  Suspended -> `inactive`, Closed -> `closed`; a deleted customer's account is `closed`. The account is
+  never deleted: payments reference it (`payments.account_id` is a foreign key) and must stay readable.
+  An Active status reactivates an `inactive` account, but `closed` is terminal: a late or redelivered Active or Suspended update never reopens an account closed by the customer's deletion or a Closed status (the write is `WHERE state <> 'closed'`; closing is unconditional). Rejected: letting Active reopen a closed account (an old event would undo a deletion); deleting the
+  account with its customer (loses payment history), and a `suspended` state (not a TMF666 value; the
+  account is `inactive`). Any other status string is dead-lettered as malformed.
+* **Idempotent, no lost updates.** Rename and state change are each one conditional `UPDATE` (the rename
+  `WHERE name_derived AND name <> $new`, the state `WHERE state <> $new`, plus `AND state <> 'closed'` unless it closes) writing only its own column, so
+  a redelivery, two replicas, and a rename racing a state change are no-ops or independent writes, and
+  there is no read-modify-write. A customer without an account (a customer that predates this service,
+  or an event before the created event is processed) is acknowledged and ignored.
+* **Malformed events** (not JSON, a field of the wrong type, a blank id, an unknown status) are
+  dead-lettered (`rabbitmq.Permanent`); a database failure is retried like the created event.
+* **Not done:** event ordering is not enforced beyond closed being terminal (an old `updated`
+  redelivered after a newer one can move an `active`/`inactive` account back; the events carry no
+  version).
+
 * **One event, three consumers.** Customer Management publishes to `customer.events` only. This
   service binds that exchange directly; party-management (`party.events`) and pricing
   (`q.pricing.customer.sync`) bind `tmf.events`, which receives `evt.customer.#` through the
@@ -115,13 +150,16 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
   * A gateway error stores nothing (500), so the retry with the same key asks the gateway again.
   * The header is required: missing or malformed (1-255 visible ASCII characters) is 400. An unknown or
     non-UUID account is 422 `unknownAccount`.
+  * A new key on an `inactive` or `closed` account is 422 `accountNotActive` and asks the gateway nothing
+    (422, like `unknownAccount`: the body names an account that cannot take the charge). A key that
+    already captured is still replayed (200) after the account closed: it is the stored result, not a new charge.
 * Both writes are audited (`audit.logged_actions`, triggers on `billing_accounts` and `payments`) as
   `system.account-payment`: the REST API carries no identity yet.
 
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
-`notFound`, 409 `accountExists`, 422 `unknownAccount` / `idempotencyKeyReused`, 500 `internalError`.
+`notFound`, 409 `accountExists`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused`, 500 `internalError`.
 
 **No authentication yet.** No backend service validates a JWT, so, like Agreement and Quote, the API is
 published on `127.0.0.1` in the compose stack only and must not be exposed beyond the cluster; since it
@@ -132,9 +170,8 @@ customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the 
 ## 4. Operation
 * `DB_URL` (required), `RABBITMQ_URL` (default `amqp://guest:guest@localhost:5672/`),
   `HTTP_PORT` (default 8080; the API and the probes `/healthz`, `/readyz`, `/health` share it;
-  readiness reports the database and the supervisor's current broker connection, not whether the
-  consumer is subscribed: the consumer-health reporting of `pkg/health` `.WithConsumers` is adopted
-  when it lands), and the `DB_*` pool settings of `pkg/dbpool`.
+  readiness is `pkg/health` with `.WithConsumers(sup.ConsumersHealthy)`: it reports the database, the
+  supervisor's current broker connection and that the `q.account.payment` consumer is subscribed), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_account_payment_db` (`scripts/db-init.sql`, fresh volume only), host port
   `ACCOUNT_PAYMENT_PORT` (default 8089; 8088 is the demo UI).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-account-payment-chart`,
