@@ -52,5 +52,11 @@
       "rationale": "rabbitmq.IsPermanent already treats JSON decoding errors as permanent, so the wrapper would be an equivalent mutant no test can distinguish (found by mutation run); the test asserts IsPermanent."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-inventory-followups",
+    "pr_number": 775,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/775",
+    "pushed_at": "2026-12-25T20:28:23Z"
+  }
 }
