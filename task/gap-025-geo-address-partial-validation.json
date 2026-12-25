@@ -60,5 +60,11 @@
       "rationale": "The stored validation must reflect partial and alternatives; the success/address_id constraint still holds because partial has no address id."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-partial-validation",
+    "pr_number": 757,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/757",
+    "pushed_at": "2026-12-25T15:33:54Z"
+  }
 }
