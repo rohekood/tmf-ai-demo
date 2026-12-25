@@ -113,11 +113,24 @@
       "rationale": "Shared areas stay additive so parallel tasks (pricing, account-payment) do not conflict."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-credit-referral-review",
     "pr_number": 700,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/700",
     "pushed_at": "2026-12-25T01:46:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T02:09:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/700",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "BLOCKING (security): the client-supplied creditReferral is not dropped. Checkout deletes only the exact key 'creditReferral' from the body map, but POCV decodes cmd.order.checkout.submit with encoding/json, which matches field names case-insensitively. A body {\"cartId\":..,\"CreditReferral\":{\"reasons\":[\"FORGED\"]}} survives, reaches POCV and holds the customer's own approved order, and the forged text is stored and shown to the operator as a note authored by 'credit-check'. Reproduced in compose (cart total 0, credit-check approved, saga HELD, note 'Held for credit review: FORGED_REASON'). Fix: strip every key that case-folds to creditReferral (or build the command from an allow-list of fields) and add a BFF test with 'CreditReferral', 'CREDITREFERRAL'; consider decoding strictly in POCV too.",
+        "file": "services/demo-ui/bff/internal/transport/http/order_handlers.go",
+        "line": 418
+      }
+    ],
+    "notes": "Everything else verified: Go coverage gate passed 100% for all modules (order-management, pocv, BFF included); UI 100% (1838 tests) via node_modules/.bin/vitest because 'yarn vitest' cannot find the script in this environment (no yarn install state), so scripts/coverage-gate.sh ui fails here for environmental reasons only; tsc clean; eslint clean except the jsx-a11y rules, which could not run (main checkout node_modules lacks eslint-plugin-jsx-a11y); gofmt, vet, golangci-lint, check-modules-standalone, topology tests (in go test), shellcheck and the script test pass. Compose smoke: referral held, approve -> completed (order completed), repeat approve/approve-after-reject are no-ops, reject -> saga FAILED CREDIT_REVIEW_REJECTED (order rejected), reject-then-approve conflict, concurrent approve+reject decided by the first, resumed saga with payment declined cancels the order, no pocv errors. HELD is not in MonitoredStatuses (test present). Non-blocking findings tracked in gap-025-credit-referral-review-followups (quote-ui-decision update, saga stuck HELD on a conflict answer)."
   }
 }
