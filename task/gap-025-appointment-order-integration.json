@@ -60,5 +60,11 @@
       "rationale": "Same enforcement-point pattern as GET /api/me/orders/{id}. A database unique index per order would change services/appointment's schema for a rare race and is listed as a follow-up item."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-order-integration",
+    "pr_number": 774,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/774",
+    "pushed_at": "2026-12-25T20:00:58Z"
+  }
 }
