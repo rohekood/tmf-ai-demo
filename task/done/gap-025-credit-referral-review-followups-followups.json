@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1: all four round-1 items verified. Full go test -race -count=1 -cover pocv and demo-ui/bff: every package 100 percent. Mutex removal in callerCustomerCache.put is caught by TestCallerCustomerCache_ConcurrentGetPutEvict (DATA RACE under -race; reverted). Test fills past 1024 with expiry, overwrite of shared key. compensationTimeout FAILED event carries reason (test: declined, not tried, no history). PAYMENT_NOT_ATTEMPTED: own code, own text without payment details, no internal detail (cart total not mentioned numerically), docs/types/saga.json/tests updated. Backward compatible: sagas/events without reason keep the generic page (test), unknown codes fall to the generic message, reason omitted from event when history has none. Screenshots viewed: payment-failed shows \"Your payment could not be completed ... Check your payment details, then try again\" with Modify Cart; not-attempted shows \"We could not process your order ... Review your cart, then try again\", Nothing was charged, no payment details text. UI lint, lint:classes, build, coverage-gate ui (100), gofmt, vet, golangci-lint (pocv, bff), check-modules-standalone pass; merge-tree vs origin/main clean. No new non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T12:15:27Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover pocv and demo-ui/bff (all packages 100%), gofmt, vet, golangci-lint (pocv, bff), check-modules-standalone, UI lint, lint:classes, build, coverage-gate ui (100%), board validator; merge-tree vs origin/main clean. Read round-1 diff: compensationTimeout FAILED event carries reason (test), PAYMENT_NOT_ATTEMPTED code with own text and compensate(reason), saga.json/design 04/ARCHITECTURE updated, cache issuer/30s docs, concurrent cache race test passes under -race. Viewed not-attempted screenshot: no payment-details text, says nothing was charged."
   }
 }
