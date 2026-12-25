@@ -35,6 +35,18 @@
     {
       "step": "Service docs and docs/ANALYSIS.md row updated; harness:run-checks and coverage pass",
       "done": false
+    },
+    {
+      "step": "From the gap-025-resource-allocation review: a permanent failed order after a SKIP LOCKED false exhaustion (a competing transaction that later rolls back holds the last free resource, the request is stored failed for its externalId) must be resolved before the saga is wired (gap-025-resource-allocation-saga): retry the allocation once after the contending transaction ends, or let a failed order's externalId be re-requested; test it with a multi-item racer that rolls back",
+      "done": false
+    },
+    {
+      "step": "From the review: replace the TMF691 naming of the pool API in this service's code comments (handler.go, domain.go, the migration, docker-compose.yml, docs/interfaces/resource-allocation.json and the docs/ANALYSIS.md rows) with TMF685 Resource Pool Management, keeping the note that ANALYSIS.md used the wrong number",
+      "done": false
+    },
+    {
+      "step": "From the review: the outbox relay and pruner in internal/adapter/worker are copied from services/appointment; switch to the shared package when gap-025-outbox-relay-extraction lands and delete the copy",
+      "done": false
     }
   ],
   "questions": [],
