@@ -63,5 +63,10 @@
       }
     ],
     "notes": "Re-review after docs-only rework. services/quote tests pass, JSON valid, only this PR's own task files touched vs origin/main. Earlier review (coverage, checks, smoke, diff) stands."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T02:36:13Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check: read rework diff (quote.json both descriptions say fee shown but not yet charged, pocv-handover task has removal checklist item), JSON valid, quote module go test ./... all 100% coverage, contract tests (TestOneTimeFeeMatchesTheCartContract etc.) pass, board validator clean (542 files), branch 0 behind origin/main."
   }
 }
