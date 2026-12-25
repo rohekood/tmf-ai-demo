@@ -1,0 +1,22 @@
+{
+  "title": "Wire the BFF chart to Order Management (and Product Inventory) for the order read",
+  "description": "The demo-ui BFF reads orders (GET /api/me/orders/{id}, used by the order confirmation page) through ORDER_MANAGEMENT_URL, and products through PRODUCT_INVENTORY_URL, but releases/charts/bff sets neither, so a Helm-deployed demo shows 'The order summary is not available right now'. Split out of gap-008-onetime-fee-ui-followups-followups because releases/charts has no order-management chart yet (gap-002-order-management-chart adds it).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts/bff",
+  "depends_on": [
+    "gap-002-order-management-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/bff: ORDER_MANAGEMENT_URL env (values-driven, defaulting to the order-management Service name and port from its chart) in the deployment, and egress to order-management in the networkpolicy; helm lint and helm template (checked for the env var and the egress rule) pass",
+      "done": false
+    },
+    {
+      "step": "If releases/charts/product-inventory exists by then (gap-025-product-inventory-chart), wire PRODUCT_INVENTORY_URL and its egress the same way; otherwise record in a decision that it waits for that chart and add a follow-up depending on it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

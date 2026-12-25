@@ -14,7 +14,7 @@ export default function OrderConfirmationPage() {
     // cart: the cart expires after 24h, the order is always there, so a reload or a later visit
     // still shows the summary.
     const { data: cart, isError, isLoading } = useOrder(orderId);
-    // One polite live region, in the DOM from the first render, so a screen reader announces its
+    // One polite live region (role=status implies aria-live=polite), in the DOM from the first render, so a screen reader announces its
     // text changes (loading, then the unavailable note) once each; it is empty when there is nothing to say.
     const status = isLoading
         ? 'Loading your order summary…'
@@ -51,7 +51,7 @@ export default function OrderConfirmationPage() {
                 </div>
             )}
 
-            <p className="field-hint" role="status" aria-live="polite" data-testid="order-summary-status">
+            <p className="field-hint" role="status" data-testid="order-summary-status">
                 {status}
             </p>
 

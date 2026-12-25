@@ -80,7 +80,8 @@ describe('OrderConfirmationPage', () => {
             </MemoryRouter>
         );
         const region = screen.getByRole('status');
-        expect(region).toHaveAttribute('aria-live', 'polite');
+        // role=status already implies aria-live=polite.
+        expect(region).not.toHaveAttribute('aria-live');
         expect(region).toHaveTextContent('Loading');
 
         vi.mocked(api.useOrder).mockReturnValue({ isError: true } as unknown as ReturnType<typeof api.useOrder>);
