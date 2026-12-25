@@ -1,0 +1,81 @@
+{
+  "title": "Quote contract test: the cart always publishes itemPrice",
+  "description": "main went red: services/quote TestOneTimeFeeMatchesTheCartContract grepped the shopping-cart source for `json:\"itemPrice,omitempty\"`, but PR #713 (gap-008-onetime-fee-cart-followups) made CartItem always emit itemPrice (recurring first) through a custom MarshalJSON, so the pinned text was stale. Make the test assert the real contract (itemPrice always published, never omitempty; documented in docs/interfaces/shopping-cart.json), fix the stale quote.json wording, and make sure the quote's own parsing handles itemPrice present, absent (old snapshots), null and empty.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/quote, docs/interfaces",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "TestOneTimeFeeMatchesTheCartContract asserts itemPrice is published without omitempty and reads the cart's contract document (docs/interfaces/shopping-cart.json) instead of the stale expectation; quote does not import shopping-cart",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/quote.json says itemPrice is always present (oneTime entry only with a fee)",
+      "done": true
+    },
+    {
+      "step": "A domain test covers ParsePricedCart with itemPrice absent, null and empty (no fee)",
+      "done": true
+    },
+    {
+      "step": "No other test in the repo asserts the old itemPrice omitempty shape (grep)",
+      "done": true
+    },
+    {
+      "step": "services/quote tests pass with -race at 100% coverage; gofmt, go vet, golangci-lint, check-modules-standalone and the board validator pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:51:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep reading the cart's source/contract files from the quote contract test (no import), and assert itemPrice as `json:\"itemPrice\"` present and `itemPrice,omitempty` absent, plus the shopping-cart.json contract entry 'always present'.",
+      "rationale": "Quote must not import shopping-cart (check-modules-standalone), so marshalling a real CartItem from the quote module is impossible. The cart's own cart_item_contract_test already pins CartItem's marshalled shape to docs/interfaces/shopping-cart.json, so asserting the doc transitively asserts behaviour. Rejected: a new quote->cart module dependency (breaks the standalone guard); duplicating the cart marshal in quote (drifts silently)."
+    },
+    {
+      "timestamp": "2026-12-25T08:51:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Why #713 did not catch it: no CI workflow runs the quote module at all, and the per-service workflows are path-filtered.",
+      "rationale": ".github/workflows has CI for customer-management, demo-ui, party-management, pocv, product-catalog-management, qualification and shopping-cart only; none for services/quote, and none runs scripts/coverage-gate.sh across all modules. #713 touched shopping-cart, pocv, order-management and docs, so only those jobs ran (its checks were just CodeQL plus whatever those jobs ran); quote's cross-module source-grep test never executed. The pr-review gate is the only place that runs all modules; a cross-module contract test living in a module with no CI is invisible to PRs that change the other side. Follow-up worth filing: a quote CI workflow (a humanMergePaths change, so left to a human) or an all-modules gate in CI."
+    },
+    {
+      "timestamp": "2026-12-25T08:51:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Old-snapshot handling needed no code change; added a test only.",
+      "rationale": "ParsePricedCart already decodes itemPrice as an optional slice and resets OneTime to nil, so absent/null/empty all mean no fee and the always-present recurring-only entry is ignored; the new test pins this."
+    },
+    {
+      "timestamp": "2026-12-25T09:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "TestOneTimeFeeMatchesTheCartContract is now structural: cart.go is parsed with go/parser (const PriceTypeOneTime value, json tags via reflect.StructTag.Lookup on the CartTotalPrice/ItemPrice fields), and every item of the shopping-cart.json query.cart.get example must carry an itemPrice list with a recurring priceType first and a oneTime second.",
+      "rationale": "Replaces the doc-prose and gofmt-alignment greps; quote still does not import shopping-cart (only the source file is parsed). Mutations: itemPrice,omitempty in cart.go FAILS the test; rewording the doc \"_\" text and reformatting (4-space JSON, un-aligned const) do NOT fail it. All mutations reverted. Rejected: keeping Contains greps (brittle to wording/gofmt)."
+    },
+    {
+      "timestamp": "2026-12-25T09:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 2: the contract test now asserts, for every example item of shopping-cart.json query.cart.get, that itemPrice is a non-empty list with the recurring entry first; the oneTime entry is asserted only on items with a second entry; at least one example item must carry a oneTime entry.",
+      "rationale": "Per the contract the oneTime entry exists only on items with a fee, so requiring it on every item was brittle. Mutations run: appending a correct fee-less (recurring only) item to the doc example PASSES; rewording the doc '_' text PASSES; itemPrice,omitempty in shopping-cart cart.go FAILS (no omitempty assertion). All mutations reverted (git status clean apart from the test). Rejected: keeping len>=2 on every item (fails on valid docs)."
+    }
+  ],
+  "git": {
+    "branch": "task/quote-cart-contract-test-itemprice",
+    "pr_number": 726,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/726",
+    "pushed_at": "2026-12-25T08:52:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T09:38:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/726",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review of cb253550. Diff since the last verdict is only the contract_test.go change (recurring entry first and non-empty on every example item; oneTime only where a second entry exists; at least one item must carry oneTime) plus the task JSON. Mutations run and reverted: fee-less item appended to the doc example passes; rewording the doc text passes; itemPrice,omitempty in cart.go fails; removing the oneTime entry from every example item fails (at least-one guard). services/quote -race 100% in all packages, gofmt, vet, golangci-lint, check-modules-standalone pass; HEAD is 0 commits behind origin/main. Round 1 items stay fixed. The follow-up (CI gap) is tracked in quote-cart-contract-test-itemprice-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T09:41:21Z",
+    "verdict": "merge",
+    "notes": "Re-ran: mutation (omitempty on cart ItemPrice tag) fails TestOneTimeFeeMatchesTheCartContract, reverted; go test -race -count=1 -cover ./... in services/quote all 100%; gofmt, go vet, golangci-lint clean; check-modules-standalone ok; board validator clean; branch up to date with origin/main; go.work.sum not in diff. Read contract_test.go: AST const + reflect.StructTag tag checks, doc example parsed structurally, oneTime only where present with at least one item having it. Follow-up task for the CI gap exists."
+  }
+}

@@ -156,6 +156,21 @@ func TestParsePricedCart_WithoutAFeeThereIsNoOneTimePrice(t *testing.T) {
 	assert.Nil(t, c.Items[0].OneTime)
 }
 
+func TestParsePricedCart_ItemPriceAbsentNullOrEmptyIsNoFee(t *testing.T) {
+	for name, item := range map[string]string{
+		"absent (an old snapshot)": `{"id":"i"}`,
+		"null":                     `{"id":"i","itemPrice":null}`,
+		"empty":                    `{"id":"i","itemPrice":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, err := domain.ParsePricedCart([]byte(`{"id":"c","items":[` + item + `]}`))
+
+			require.NoError(t, err)
+			assert.Nil(t, c.Items[0].OneTime)
+		})
+	}
+}
+
 func TestAcceptedEvent_CarriesTheOneTimeFeeAdditively(t *testing.T) {
 	q := domain.Quote{
 		ID: "q1", Items: []domain.Item{{ID: "i", Quantity: 2, UnitAmount: 5, Currency: "EUR",
