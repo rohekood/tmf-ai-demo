@@ -55,5 +55,11 @@
       "rationale": "Both are narrowing/clarity choices consistent with the existing code; they are the only two mutants that survive and both are equivalent."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-inventory-lifecycle",
+    "pr_number": 781,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/781",
+    "pushed_at": "2026-12-25T22:17:46Z"
+  }
 }
