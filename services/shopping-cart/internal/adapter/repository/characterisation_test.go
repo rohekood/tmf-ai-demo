@@ -29,11 +29,15 @@ func TestCharacterisation_SchemaColumns(t *testing.T) {
 			"total_price_currency:character:YES", "valid_for_end:timestamp without time zone:YES",
 			"created_at:timestamp without time zone:YES", "updated_at:timestamp without time zone:YES",
 			"total_net_amount:numeric:NO", "total_tax_amount:numeric:NO", "tax_rate:numeric:NO", // 000004
+			"total_one_time_amount:numeric:NO", "total_one_time_net_amount:numeric:NO", // 000005
+			"total_one_time_tax_amount:numeric:NO", "one_time_tax_rate:numeric:NO",
 		},
 		"cart_items": {
 			"id:uuid:NO", "cart_id:uuid:NO", "offering_id:uuid:NO", "quantity:integer:NO",
 			"product_config:jsonb:YES", "unit_amount:numeric:YES", "currency:character:YES",
 			"created_at:timestamp without time zone:YES",
+			"one_time_unit_amount:numeric:NO", "one_time_tax_rate:numeric:NO", // 000005
+			"one_time_net_amount:numeric:NO", "one_time_tax_amount:numeric:NO",
 		},
 		"outbox_events": {
 			"id:uuid:NO", "topic:character varying:NO", "payload:jsonb:NO",

@@ -80,12 +80,32 @@ type UpdateCartPriceCommand struct {
 	Tax        float64
 	TaxRate    float64
 	Currency   string
+	// OneTime is the total of the one-time fees; nil when no item has one (the cart then has none).
+	OneTime *OneTimeTotal
+}
+
+// OneTimeTotal is totalPrice.oneTime of cmd.cart.price.update.
+type OneTimeTotal struct {
+	Total   float64 // gross
+	Net     float64
+	Tax     float64
+	TaxRate float64
 }
 
 type ItemPriceDTO struct {
 	ItemID     string
 	UnitAmount float64
 	Currency   string
+	// OneTime is the item's one-time fee; nil when the offering has none.
+	OneTime *OneTimeItemPrice
+}
+
+// OneTimeItemPrice is itemPrices[].oneTime of cmd.cart.price.update.
+type OneTimeItemPrice struct {
+	UnitAmount float64 // net fee of one unit
+	TaxRate    float64
+	NetAmount  float64 // UnitAmount x quantity
+	TaxAmount  float64
 }
 
 // Secondary Port (Repository)

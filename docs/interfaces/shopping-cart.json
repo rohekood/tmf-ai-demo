@@ -10,5 +10,70 @@
       "message": "string (English text of the reason; the UI renders its own copy by reason and falls back to this)",
       "failedAt": "RFC 3339 timestamp"
     }
+  },
+  "query.cart.get": {
+    "description": "Reply of services/shopping-cart to query.cart.get / query.cart.session.get (the BFF's GET /api/cart/{cartId}) and the payload of evt.cart.session.updated and evt.cart.session.priced (the whole cart). The flat fields (totalPriceAmount, totalNetAmount, totalTaxAmount, taxRate, totalPriceCurrency; per item unitAmount, currency and price) are the RECURRING price and never include a one-time fee, so a consumer that ignores cartTotalPrice and itemPrice (BFF, UI, POCV, quote) keeps working. cartTotalPrice and itemPrice (TMF663) are additive price lists: cartTotalPrice always has the recurring entry first and a oneTime entry only when the cart has a one-time fee; itemPrice is present only on an item that has a fee (recurring entry, then oneTime), so an item without a fee has exactly the shape docs/interfaces/inventory.json documents (an install fee, decided 2026-12-24: a separate price, VAT applies to it, tier discount and campaigns do not, charged once with the first bill). A cart or item without a fee has no oneTime entry; a cart repriced without a fee loses it.",
+    "payload": {
+      "id": "uuid",
+      "customerId": "uuid",
+      "status": "string (Active | Pricing | Closed)",
+      "version": "int",
+      "totalPriceAmount": "decimal (recurring gross)",
+      "totalNetAmount": "decimal",
+      "totalTaxAmount": "decimal",
+      "taxRate": "decimal",
+      "totalPriceCurrency": "string",
+      "cartTotalPrice": [
+        {
+          "_": "recurring total, always first; mirrors the flat fields",
+          "priceType": "string (recurring)",
+          "amount": "decimal (gross)",
+          "netAmount": "decimal",
+          "taxAmount": "decimal",
+          "taxRate": "decimal",
+          "currency": "string"
+        },
+        {
+          "_": "optional, present only when the cart has a fee: the total of the one-time fees as Pricing answered it (totalPrice.oneTime of cmd.cart.price.update)",
+          "priceType": "string (oneTime)",
+          "amount": "decimal (gross)",
+          "netAmount": "decimal",
+          "taxAmount": "decimal",
+          "taxRate": "decimal",
+          "currency": "string (the cart's currency)"
+        }
+      ],
+      "items": [
+        {
+          "id": "uuid",
+          "cartId": "uuid",
+          "offeringId": "uuid",
+          "quantity": "int",
+          "unitAmount": "decimal (recurring, net)",
+          "currency": "string",
+          "price": {
+            "amount": "decimal (recurring, same as unitAmount)",
+            "currency": "string"
+          },
+          "itemPrice": [
+            {
+              "_": "present only on an item with a fee; recurring price first",
+              "priceType": "string (recurring)",
+              "unitPrice": "decimal (net)",
+              "currency": "string"
+            },
+            {
+              "_": "the fee of an item that has one (itemPrices[].oneTime of cmd.cart.price.update)",
+              "priceType": "string (oneTime)",
+              "unitPrice": "decimal (net fee of one unit)",
+              "currency": "string",
+              "taxRate": "decimal",
+              "netAmount": "decimal (unitPrice x quantity)",
+              "taxAmount": "decimal"
+            }
+          ]
+        }
+      ]
+    }
   }
 }

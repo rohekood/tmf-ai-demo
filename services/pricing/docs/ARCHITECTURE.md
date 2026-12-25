@@ -56,11 +56,11 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
     taxAmount}` and `totalPrice.oneTime` `{priceType, amount (gross), netAmount, taxAmount,
     taxRate, currency}`, both omitted without a fee; schema in `docs/interfaces/pricing.json`.
     Everything outside `oneTime` is recurring-only (the fee is never in `unitPrice` or
-    `totalPrice.amount`), so the fields are additive: the cart decodes the answer with plain
-    `json.Unmarshal` and ignores them until `gap-008-onetime-fee-cart` reads them (pinned by a test
-    in the cart's handler).
+    `totalPrice.amount`), so the fields are additive; the cart decodes the answer with plain
+    `json.Unmarshal` and stores them (delivered by `gap-008-onetime-fee-cart`, pinned by a test in
+    the cart's handler).
   * It is **charged once, with the first bill**; that is for the order, quote and billing tasks
-    (`gap-008-onetime-fee-cart`, `-order`, `-quote`, `-payment`, `-ui`, `-seed`), not for Pricing.
+    (`-order`, `-quote`, `-payment`, `-ui`, `-seed`; the cart is delivered), not for Pricing.
 * **Campaigns** (`gap-023-pricing-campaigns`): each campaign of the `campaigns` replica that
   applies at the time of pricing is a named discount (the campaign's `name`) after the tier
   discount. A campaign is `discountPercent` (above 0, at most 100) off the list price of the

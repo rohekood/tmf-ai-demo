@@ -98,7 +98,7 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 
 // priceUpdateMessage is the cmd.cart.price.update payload the Pricing service sends
 // (docs/design/03_cart_pricing_flow.md s.3.3). Discounts, which Pricing lists to explain a unit
-// price, are not read: the cart stores the resulting unit price.
+// price, are not read: the cart stores the resulting unit price and the oneTime fee beside it.
 type priceUpdateMessage struct {
 	CartID     string `json:"cartId"`
 	ForVersion int    `json:"forVersion"`
@@ -106,6 +106,12 @@ type priceUpdateMessage struct {
 		ItemID    string  `json:"itemId"`
 		UnitPrice float64 `json:"unitPrice"`
 		Currency  string  `json:"currency"`
+		OneTime   *struct {
+			UnitPrice float64 `json:"unitPrice"`
+			TaxRate   float64 `json:"taxRate"`
+			NetAmount float64 `json:"netAmount"`
+			TaxAmount float64 `json:"taxAmount"`
+		} `json:"oneTime"`
 	} `json:"itemPrices"`
 	// TotalPrice.Amount is the GROSS total (net + VAT); NetAmount, TaxAmount and TaxRate explain it.
 	TotalPrice struct {
@@ -114,6 +120,13 @@ type priceUpdateMessage struct {
 		TaxAmount float64 `json:"taxAmount"`
 		TaxRate   float64 `json:"taxRate"`
 		Currency  string  `json:"currency"`
+		// OneTime is the total of the one-time fees (an install fee): absent when no item has one.
+		OneTime *struct {
+			Amount    float64 `json:"amount"`
+			NetAmount float64 `json:"netAmount"`
+			TaxAmount float64 `json:"taxAmount"`
+			TaxRate   float64 `json:"taxRate"`
+		} `json:"oneTime"`
 	} `json:"totalPrice"`
 }
 
@@ -139,8 +152,15 @@ func (h *CartHandler) HandleUpdatePrice(ctx context.Context, payload []byte) err
 		TaxRate:    msg.TotalPrice.TaxRate,
 		Currency:   msg.TotalPrice.Currency,
 	}
+	if o := msg.TotalPrice.OneTime; o != nil {
+		cmd.OneTime = &ports.OneTimeTotal{Total: o.Amount, Net: o.NetAmount, Tax: o.TaxAmount, TaxRate: o.TaxRate}
+	}
 	for _, p := range msg.ItemPrices {
-		cmd.Items = append(cmd.Items, ports.ItemPriceDTO{ItemID: p.ItemID, UnitAmount: p.UnitPrice, Currency: p.Currency})
+		dto := ports.ItemPriceDTO{ItemID: p.ItemID, UnitAmount: p.UnitPrice, Currency: p.Currency}
+		if o := p.OneTime; o != nil {
+			dto.OneTime = &ports.OneTimeItemPrice{UnitAmount: o.UnitPrice, TaxRate: o.TaxRate, NetAmount: o.NetAmount, TaxAmount: o.TaxAmount}
+		}
+		cmd.Items = append(cmd.Items, dto)
 	}
 	return h.priceUC.UpdatePrice(ctx, cmd)
 }
