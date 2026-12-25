@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-account-payment-saga-payment-step review",
+  "description": "Non-blocking findings from the review of PR #723 (https://github.com/rohekood/tmf-ai-demo/pull/723), parent task gap-025-account-payment-saga-payment-step.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/account-payment",
+  "depends_on": [
+    "gap-025-account-payment-saga-payment-step"
+  ],
+  "checklist": [
+    {
+      "step": "AuthorizeSagaPayment holds two DB connections per command: the saga lock's transaction (WithPaymentLock in usecase/saga.go) and the capture's own lock transaction, which postgres_repo.WithPaymentLock opens on r.db rather than on the outer transaction. With a small pool (DB_MAX_OPEN_CONNS minimum is 2) a saga command plus a concurrent REST capture can each hold one connection and wait for a second. Run the capture on the saga's transaction (reuse the outer tx and take only the capture lock on it), or document and enforce a pool of at least 3, with a test",
+      "done": false
+    },
+    {
+      "step": "Add a Helm-level or umbrella note to releases/README.md (not only the account-payment values.yaml and docs/design/04_order_capture_saga.md s.4.2a) that sagaPayment.enabled and the mock-billing chart are mutually exclusive and that the cluster topology (q.account.payment.saga and its dead-letter chain) must exist before enabling it; gap-025-account-payment-saga-cluster-enable carries the actual enablement",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

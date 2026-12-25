@@ -1,7 +1,7 @@
 {
   "title": "Replace the saga's mock-billing payment step with Payment Management",
   "description": "The checkout saga (services/pocv) still authorises payments through mock-billing over RabbitMQ (cmd.payment.transaction.authorize, evt.payment.transaction.authorized/declined, cmd.payment.void; docs/interfaces/billing.json). services/account-payment (gap-025-account-and-payment-management) now captures payments over REST against a mock gateway with an idempotency key, but nothing calls it. Decide and implement how the saga's PAYMENT step uses it: the customer's billing account must exist (see gap-025-account-payment-customer-created-consumer), the saga id is the natural idempotency key, a decline maps to the saga's existing decline path, and the timeout compensation (cmd.payment.void) needs a void/refund operation that the first slice does not have. gap-003-mock-billing-deployable keeps the mock meanwhile. Edits services/pocv, which was out of scope of the first slice.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/account-payment, services/pocv, docs/interfaces",
   "depends_on": [
@@ -58,11 +58,17 @@
       "rationale": "Both providers bound to the same keys would answer every command twice; the cluster (gitops on hold, not touched) still runs the mock and lacks the new queue, so the chart default must be off. Rejected: removing mock-billing (its e2e tests and chart exist and other tasks use it) and leaving both bound."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-account-payment-saga-payment-step",
     "pr_number": 723,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/723",
     "pushed_at": "2026-12-25T07:49:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T08:04:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/723",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% on account-payment and pocv; gofmt/vet/golangci-lint, pkg/rabbitmq guards and topologytest, helm lint, shellcheck, check-modules-standalone pass; branch is one commit behind main (#722) but merges cleanly and the guards pass on the merge. tests/e2e TestE2ESuite Test1 fails identically on clean origin/main (acknowledged vs completed), pre-existing, tracked by e2e-order-state-completed-after-saga. Compose smoke via the BFF: approved -> COMPLETED with one captured payment of the recurring gross 37.08 (108.90 one-time fee not charged); 1051.89 -> declined AmountAboveThreshold, saga FAILED at PAYMENT; order-management down -> TIMED_OUT and payment voided. Non-blocking findings in gap-025-account-payment-saga-payment-step-followups."
   }
 }
