@@ -24,8 +24,8 @@ const cart = {
     oneTime: fee,
 };
 
-function renderPage(data?: unknown, isError = false) {
-    vi.mocked(api.useOrder).mockReturnValue({ data, isError } as unknown as ReturnType<typeof api.useOrder>);
+function renderPage(data?: unknown, isError = false, isLoading = false) {
+    vi.mocked(api.useOrder).mockReturnValue({ data, isError, isLoading } as unknown as ReturnType<typeof api.useOrder>);
     return render(
         <MemoryRouter initialEntries={['/order/confirmation/ord-1']}>
             <Routes>
@@ -47,7 +47,7 @@ describe('OrderConfirmationPage', () => {
         const link = screen.getByRole('link', { name: /Check availability for another address/i });
         expect(link).toHaveAttribute('href', '/order/qualify');
         expect(screen.queryByTestId('order-summary')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('order-summary-unavailable')).not.toBeInTheDocument();
+        expect(screen.getByTestId('order-summary-status')).toBeEmptyDOMElement();
     });
 
     it('reads the order by its id from the route, not the cart', () => {
@@ -57,9 +57,48 @@ describe('OrderConfirmationPage', () => {
 
     it('says the summary is unavailable, and keeps the order id, when the order cannot be read', () => {
         renderPage(undefined, true);
-        expect(screen.getByTestId('order-summary-unavailable')).toHaveTextContent(/order summary is not available/i);
+        expect(screen.getByRole('status')).toHaveTextContent(/order summary is not available/i);
         expect(screen.getByText('ord-1')).toBeInTheDocument();
         expect(screen.queryByTestId('order-summary')).not.toBeInTheDocument();
+    });
+
+    it('shows a loading line, and no summary or error note, while the order is being read', () => {
+        renderPage(undefined, false, true);
+        expect(screen.getByRole('status')).toHaveTextContent('Loading your order summary');
+        expect(screen.queryByTestId('order-summary')).not.toBeInTheDocument();
+        expect(screen.queryByText(/not available/i)).not.toBeInTheDocument();
+        expect(screen.getByText('ord-1')).toBeInTheDocument();
+    });
+
+    it('keeps the same live region from first render and only changes its text on error', () => {
+        vi.mocked(api.useOrder).mockReturnValue({ isLoading: true } as unknown as ReturnType<typeof api.useOrder>);
+        const { rerender } = render(
+            <MemoryRouter initialEntries={['/order/confirmation/ord-1']}>
+                <Routes>
+                    <Route path="/order/confirmation/:orderId" element={<OrderConfirmationPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+        const region = screen.getByRole('status');
+        expect(region).toHaveAttribute('aria-live', 'polite');
+        expect(region).toHaveTextContent('Loading');
+
+        vi.mocked(api.useOrder).mockReturnValue({ isError: true } as unknown as ReturnType<typeof api.useOrder>);
+        rerender(
+            <MemoryRouter initialEntries={['/order/confirmation/ord-1']}>
+                <Routes>
+                    <Route path="/order/confirmation/:orderId" element={<OrderConfirmationPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+        expect(screen.getAllByRole('status')).toHaveLength(1);
+        expect(screen.getByRole('status')).toBe(region);
+        expect(region).toHaveTextContent(/order summary is not available/i);
+    });
+
+    it('has an empty live region once the order has loaded', () => {
+        renderPage(cart);
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
     it('shows the items, the total per month and the one-time fee as its own line', () => {

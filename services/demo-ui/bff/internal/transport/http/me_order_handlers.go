@@ -57,10 +57,13 @@ func (h *MeOrderHandler) RegisterRoutes(mux *http.ServeMux) {
 
 // Get answers GET /api/me/orders/{id} with the order, or 404 when it is missing or not the caller's.
 func (h *MeOrderHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !requireUUID(w, "id", id) {
+	// uuid.Parse also accepts 32-hex, braced and urn:uuid forms: forward only the canonical form.
+	parsed, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeBadRequest(w, "id must be a UUID")
 		return
 	}
+	id := parsed.String()
 	customerID, found, ok := h.me.resolveCallerCustomerID(w, r)
 	if !ok {
 		return

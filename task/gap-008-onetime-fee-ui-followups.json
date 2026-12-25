@@ -30,15 +30,15 @@
     },
     {
       "step": "OrderConfirmationPage: add a loading state while useOrder is loading (e.g. a status/skeleton line), with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "OrderConfirmationPage: render a live region (role=\"status\" / aria-live=\"polite\") in the DOM from the first render, empty or with the loading text, whose text changes to the order-summary-unavailable note on error (not inserted only after load), with tests asserting the region exists before the error and its text changes",
-      "done": false
+      "done": true
     },
     {
       "step": "MeOrderHandler.Get (me_order_handlers.go:~58): forward the canonical uuid.String() of the parsed id to Order Management instead of the client's raw form (uuid.Parse accepts 32-hex, braced, urn:uuid), with a test that a non-canonical form reaches upstream as the canonical path",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -72,6 +72,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 4: smoke/run.mjs order-onetime-fee no longer mocks the cart at all: it mocks the productOrder read (orderReply helper, shaped like the order-management REST reply), and the scenario reloads the confirmation to prove the summary survives. An unmocked cart read would fail the run, so the page cannot silently fall back to the cart. order-no-fee and the plain confirmation scenarios got productOrder mocks too.",
       "rationale": "The task allowed either mocking the Active cart or switching to the productOrder read; the latter matches the new behaviour and removes the wrong Closed assumption instead of correcting it. Verified on a compose stack: after the order the real cart is still Active (same totals)."
+    },
+    {
+      "timestamp": "2026-12-25T06:00:07Z",
+      "recorded_by": "task-worker",
+      "decision": "OrderConfirmationPage uses one always-rendered <p role=status aria-live=polite data-testid=order-summary-status> whose text is the loading line, the unavailable note, or empty; the BFF parses the path id with uuid.Parse inline and forwards parsed.String().",
+      "rationale": "A single persistent region is announced once per text change (no duplicate regions or announcements) and exists before the error resolves. Rejected: separate loading and error elements (the error one would be inserted late, the pattern the review flagged) and changing requireUUID's signature (shared by other handlers)."
     }
   ],
   "git": {
@@ -103,5 +109,5 @@
     ],
     "notes": "BFF 100% coverage, gofmt/vet/golangci-lint clean; demo-ui vitest 1872 pass, tsc, yarn lint, build ok; check-modules-standalone ok. Own compose smoke (project rev716, torn down): owner 200 with recurring+oneTime orderTotalPrice and item fee, other user 404, anonymous 401, bad token 401, bad id 400, encoded-slash path 400, query/header customer overrides ignored (404), no-hyphen id owner 200 / other 404. Security: customer id only from verified email claim, exact role+id match, no Authorization/headers/query forwarded, non-200 upstream bodies not relayed (502 with correlation id), 10s timeout, 8MiB cap. Chart: no order-management chart exists in releases/charts, so nothing to wire there; tracked as follow-up. Non-blocking findings in gap-008-onetime-fee-ui-followups-followups. | pr-decision override: the diff still has no loading state on OrderConfirmationPage (only isError), the role=status note is inserted only after load, and the handler forwards the raw path id; these small defects are introduced by this PR and are folded in rather than deferred. Follow-up (a) (bff chart ORDER_MANAGEMENT_URL + networkpolicy) stays in the follow-ups file."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

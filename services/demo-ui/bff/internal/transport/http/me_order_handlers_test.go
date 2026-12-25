@@ -37,6 +37,20 @@ func TestMeOrders_OwnerReadsTheOrder(t *testing.T) {
 	}
 }
 
+func TestMeOrders_NonCanonicalIdsReachUpstreamCanonical(t *testing.T) {
+	want := "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID
+	hex := strings.ReplaceAll(orderID, "-", "")
+	for name, raw := range map[string]string{
+		"32 hex": hex, "urn": "urn:uuid:" + orderID, "braced": "%7B" + orderID + "%7D", "upper": strings.ToUpper(orderID),
+	} {
+		om := newInventoryStub(t, 200, ownedOrder)
+		rr := callProducts(orderMux(t, readyCustomer(), om.srv.URL), "/api/me/orders/"+raw, "user@example.com")
+		if rr.Code != 200 || len(om.got) != 1 || om.got[0] != want {
+			t.Errorf("%s: got %d, upstream %v, want %s", name, rr.Code, om.got, want)
+		}
+	}
+}
+
 func TestMeOrders_AnotherCustomersOrderIs404(t *testing.T) {
 	// The caller is cust-1; the order belongs to cust-2 (or has no customer, or only a non-customer party).
 	for name, body := range map[string]string{
