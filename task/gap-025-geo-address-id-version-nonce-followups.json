@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-id-version-nonce review",
+  "description": "Non-blocking findings from the review of gap-025-geo-address-id-version-nonce (PR #733).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-id-version-nonce"
+  ],
+  "checklist": [
+    {
+      "step": "Sharpen the wording of the nonce rule (idVersion comment in idcodec.go and services/geo-address/docs/ARCHITECTURE.md; best done with gap-025-geo-address-id-version-nonce-bump): a nonce repeated under the same GCM key with different additional data (the version byte) is worse than 'weakened protection': two tags over the same nonce expose the GHASH key and allow forgeries, so state that the new version must not repeat (key, nonce) at all",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
