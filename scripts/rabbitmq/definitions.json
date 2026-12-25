@@ -265,6 +265,33 @@
       "arguments": {}
     },
     {
+      "name": "ex.domain.assurance",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.assurance.service.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.assurance.order.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "ex.domain.service",
       "vhost": "/",
       "type": "topic",
@@ -1071,6 +1098,38 @@
     },
     {
       "name": "q.resource.allocation.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.assurance.service",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.assurance.service.dlx"
+      }
+    },
+    {
+      "name": "q.assurance.service.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.assurance.order",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.assurance.order.dlx"
+      }
+    },
+    {
+      "name": "q.assurance.order.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2090,6 +2149,38 @@
       "source": "q.resource.checkout.dlx",
       "vhost": "/",
       "destination": "q.resource.checkout.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.assurance.service",
+      "destination_type": "queue",
+      "routing_key": "evt.service.order.state.changed",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.assurance.order",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.held",
+      "arguments": {}
+    },
+    {
+      "source": "q.assurance.service.dlx",
+      "vhost": "/",
+      "destination": "q.assurance.service.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.assurance.order.dlx",
+      "vhost": "/",
+      "destination": "q.assurance.order.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

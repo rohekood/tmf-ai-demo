@@ -30,7 +30,7 @@ This document serves as the canonical technical specification for the Fiber Inte
 | Order Decomposition | `gap-025-order-decomposition` |
 | Service Order | Exists, first slice: `services/service-ordering` |
 | Resource Allocation | `gap-025-resource-allocation` |
-| SLA logic, Trouble Ticket creation on failure | `gap-025-assurance-sla-and-fallout` |
+| SLA logic, Trouble Ticket creation on failure | Trouble ticket on failure: `services/assurance` (`gap-025-assurance-sla-and-fallout`); SLA logic: `gap-025-assurance-sla-clock` |
 | Rating | `gap-025-rating` |
 | Invoicing | `gap-025-invoicing` |
 | Payment Capture | `gap-025-account-and-payment-management` |
