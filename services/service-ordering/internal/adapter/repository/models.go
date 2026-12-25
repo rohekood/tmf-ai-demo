@@ -159,3 +159,13 @@ func (m ResourceRequestModel) toDomain() (domain.ResourceRequest, error) {
 		State: m.State, Reason: m.Reason, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
 	}, nil
 }
+
+// ProductCancelModel is the cancelled_product_orders row: a product order cancel that found no
+// service order.
+type ProductCancelModel struct {
+	ExternalID  string `gorm:"primaryKey"`
+	CancelledAt time.Time
+}
+
+// TableName is the table of the model.
+func (ProductCancelModel) TableName() string { return "cancelled_product_orders" }

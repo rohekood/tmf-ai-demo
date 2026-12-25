@@ -1,0 +1,30 @@
+{
+  "title": "Service Inventory: terminate the services of a cancelled order",
+  "description": "The first slice of services/service-inventory (gap-025-service-inventory-management) only creates active services when a service order completes. A completed service order is final in Service Ordering, so a later product order cancel or a decommission has no effect on the inventory. Define and implement how services reach state terminated (a product order cancel event, evt.order.management.cancelled, matched on the stored product_order_id, and/or a service order delete action), with an idempotent state update, an audit entry and the state filter already served by the read API. Coordinate with gap-025-service-activation-and-test for the other lifecycle states (inactive, designed, reserved).",
+  "area": "services/service-inventory",
+  "depends_on": [
+    "gap-025-service-inventory-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: which event or action terminates a service, and what a cancel after completion means for the product order",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; the update is idempotent and mutation-proven",
+      "done": false
+    },
+    {
+      "step": "Queue, dead-letter chain and bindings added to scripts/rabbitmq/definitions.json with topology tests in every module that pins the exchange",
+      "done": false
+    },
+    {
+      "step": "Service docs, interface doc and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

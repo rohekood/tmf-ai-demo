@@ -1,0 +1,47 @@
+// Package usecase implements the Service Inventory use cases.
+package usecase
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"tmf/services/service-inventory/internal/core/domain"
+	"tmf/services/service-inventory/internal/core/ports"
+)
+
+type serviceUseCase struct {
+	repo ports.Repository
+	now  func() time.Time
+}
+
+// NewServiceUseCase returns the service use case over its repository.
+func NewServiceUseCase(repo ports.Repository) ports.ServiceUseCase {
+	return &serviceUseCase{repo: repo, now: time.Now}
+}
+
+func (u *serviceUseCase) ServiceOrderStateChanged(ctx context.Context, evt domain.ServiceOrderEvent) error {
+	if !evt.Completed() {
+		return nil
+	}
+	if err := evt.Validate(); err != nil {
+		return err
+	}
+	services, err := domain.ServicesOf(evt, u.now())
+	if err != nil {
+		return err
+	}
+	return u.repo.CreateServices(ctx, services)
+}
+
+func (u *serviceUseCase) GetService(ctx context.Context, id string) (domain.Service, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.Service{}, domain.ErrNotFound
+	}
+	return u.repo.GetService(ctx, id)
+}
+
+func (u *serviceUseCase) ListServices(ctx context.Context, f domain.Filter, offset, limit int) ([]domain.Service, int, error) {
+	return u.repo.ListServices(ctx, f, offset, limit)
+}
