@@ -14,6 +14,9 @@ type catalogSync struct {
 	store  ports.CatalogStore
 	source ports.CatalogSource
 	now    func() time.Time
+	// missing holds the replica specifications the previous resync's listing lacked: only a
+	// second consecutive absence is taken for a delete.
+	missing map[string]struct{}
 }
 
 // NewCatalogSyncUseCase returns the use case that replicates the service catalog into store:
@@ -55,5 +58,53 @@ func (u *catalogSync) EnsureLoaded(ctx context.Context) error {
 		return err
 	}
 	slog.Info("service catalog replica loaded", "specifications", len(specs))
+	return nil
+}
+
+// Resync reconciles the replica with the catalog's complete listing (the REST client fails
+// unless it paged to X-Total-Count). Updates are applied as events are, so an old listing never
+// regresses a newer event. A specification the listing lacks cannot be told from one created
+// after the listing was cut, or skipped by a page that shifted while it was read, so it is
+// tombstoned only when the previous resync's listing lacked it too, never from an empty listing
+// (a broken catalog), and at the replica's own lastUpdate: a newer event still revives it.
+func (u *catalogSync) Resync(ctx context.Context) error {
+	current, err := u.store.LoadCatalog(ctx)
+	if err != nil {
+		return err
+	}
+	if !current.Ready {
+		return u.EnsureLoaded(ctx)
+	}
+	specs, err := u.source.ListSpecifications(ctx)
+	if err != nil {
+		return fmt.Errorf("service catalog unreachable: %w", err)
+	}
+	listed := make(map[string]struct{}, len(specs))
+	for _, s := range specs {
+		listed[s.ID] = struct{}{}
+		if err := u.store.UpsertSpecification(ctx, s); err != nil {
+			return err
+		}
+	}
+	if len(specs) == 0 {
+		slog.Warn("service catalog listed no specification: replica kept as it is")
+		u.missing = nil
+		return nil
+	}
+	missing := map[string]struct{}{}
+	for _, s := range current.Specifications() {
+		if _, ok := listed[s.ID]; ok {
+			continue
+		}
+		if _, seen := u.missing[s.ID]; !seen {
+			missing[s.ID] = struct{}{}
+			continue
+		}
+		if err := u.store.RemoveSpecification(ctx, s.ID, s.LastUpdate); err != nil {
+			return err
+		}
+		slog.Warn("service catalog replica: specification gone from the catalog, tombstoned", "id", s.ID)
+	}
+	u.missing = missing
 	return nil
 }

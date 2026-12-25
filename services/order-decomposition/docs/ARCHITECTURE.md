@@ -90,6 +90,22 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   SERVICE_CATALOG_URL/tmf-api/serviceCatalogManagement/v4/serviceSpecification`, paged, by
   `adapter/catalogclient`) on startup when `catalog_replica_state` is empty, and not again once
   marked loaded (a catalog that was reachable once is not needed again).
+* **The replica is resynced periodically over REST** (`CatalogSyncUseCase.Resync`, every
+  `ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL`, default `10m`, `resyncCatalog` in `cmd/server`), so a
+  specification event that was lost (purged queue, an event published while no queue was bound) or
+  dead-lettered heals itself instead of leaving a stale rule until the table is cleared by hand. It
+  reuses the same paged listing as the startup load (which fails unless it reached `X-Total-Count`)
+  and applies every listed specification through the same ordered upsert, so an old listing never
+  regresses a newer event. A REST list cannot show a **delete whose event was lost** (the
+  specification is simply absent), so absence is acted on with care: a replica specification is
+  tombstoned only when it is missing from **two consecutive** complete listings (the first absence
+  may be a specification created after the listing was cut, or one skipped by a page that shifted
+  while it was read; the counter is in memory, a restart restarts it), **never from an empty
+  listing** (a broken catalog, not an emptied one) and with `deletedAt` = the replica's own
+  `lastUpdate`, so any newer event still revives it. Rejected: tombstoning on one absence (a shifted
+  page would delete a live rule, and a tombstone at `lastUpdate` is not undone by an equal-time
+  upsert), a clock-based grace period (needs the two services' clocks to agree), and a full replace
+  of the table (it would race the events). A failed pass is logged and retried at the next tick.
 * **An unreachable catalog is retried, not dead-lettered.** Until the first load succeeds the
   replica is empty, and "empty" must not read as "no rule" (the order's services would be silently
   dropped and stored as unmapped for good). `Decompose` then returns `ErrCatalogNotLoaded`, a
@@ -112,8 +128,10 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
      destination queue = the consumer queue). It is a shovel: a message leaves the DLQ only after the
      consumer queue confirmed it (atomic per message), and headers and body are kept as they are. If it is
      interrupted, what was not yet confirmed is still in the DLQ. It needs the `rabbitmq_shovel` and
-     `rabbitmq_shovel_management` plugins (`rabbitmq-plugins enable rabbitmq_shovel
-     rabbitmq_shovel_management`, no restart); the compose image does not enable them.
+     `rabbitmq_shovel_management` plugins: **already enabled in the compose image**
+     (`scripts/rabbitmq/Dockerfile`). On other brokers run `rabbitmq-plugins enable rabbitmq_shovel
+     rabbitmq_shovel_management` (no restart). The gitops broker does not enable them yet (follow-up task
+     `raise-gitops-rabbitmq-shovel-plugins`, on hold with the gitops work).
   2. **Same thing from the CLI: a dynamic shovel** (what the UI creates; it deletes itself once the
      messages present at the start are moved, and can be re-issued safely):
      `rabbitmqctl set_parameter shovel replay-dlq '{"src-protocol":"amqp091","src-uri":"amqp:///%2F","src-queue":"q.order.decomposition.dlq","dest-protocol":"amqp091","dest-uri":"amqp:///%2F","dest-queue":"q.order.decomposition","src-delete-after":"queue-length","ack-mode":"on-confirm"}'`
@@ -206,7 +224,9 @@ Queues, dead-letter exchanges/queues and bindings (`q.order.decomposition` and `
 ## 2. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; `/healthz`, `/readyz`, `/health`),
   `SERVICE_CATALOG_URL` (scheme and host of the service catalog's REST API, for the one initial load of
-  the replica; default `http://localhost:8083`, compose sets `http://service-catalog:8080`),
+  the replica and its periodic resync; default `http://localhost:8083`, compose sets
+  `http://service-catalog:8080`), `ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL` (a positive duration,
+  default `10m`),
   `ORDER_DECOMPOSITION_OUTBOX_RETENTION` (published outbox rows
   are pruned after it, default `168h`), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_order_decomposition_db` (`scripts/db-init.sql`, fresh volume only), host

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -568,12 +569,21 @@ func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
 }
 
 type fakeLoader struct {
-	failures int
-	calls    int
+	failures  int
+	calls     int
+	resyncs   atomic.Int32
+	resyncErr error
 }
 
 func (f *fakeLoader) SpecificationChanged(context.Context, domain.ServiceSpec) error { return nil }
 func (f *fakeLoader) SpecificationDeleted(context.Context, string, time.Time) error  { return nil }
+func (f *fakeLoader) Resync(context.Context) error {
+	f.resyncs.Add(1)
+	if f.resyncErr != nil {
+		return f.resyncErr
+	}
+	return nil
+}
 func (f *fakeLoader) EnsureLoaded(context.Context) error {
 	f.calls++
 	if f.calls <= f.failures {
@@ -1094,4 +1104,94 @@ func TestRun_AnUnreachableCatalogDelaysOrdersInsteadOfLosingThem(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the order was not decomposed once the catalog became reachable")
 	}
+}
+
+func TestResyncCatalog_ResyncsEveryIntervalAndSurvivesAFailedPass(t *testing.T) {
+	uc := &fakeLoader{resyncErr: errors.New("catalog unreachable")}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); resyncCatalog(ctx, uc, 5*time.Millisecond) }()
+
+	require.Eventually(t, func() bool { return uc.resyncs.Load() >= 3 }, 10*time.Second, 5*time.Millisecond,
+		"a failed pass must not end the loop")
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("resyncCatalog kept running after its context ended")
+	}
+}
+
+func TestRun_RejectsAnInvalidCatalogResyncInterval(t *testing.T) {
+	for _, v := range []string{"soon", "0s", "-1m"} {
+		err := run(context.Background(), func(k string) string {
+			if k == "ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL" {
+				return v
+			}
+			return testEnv(k)
+		})
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "invalid ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL")
+	}
+}
+
+// A specification update whose event was lost is healed by the periodic resync, and a
+// specification deleted from the catalog with its event lost is tombstoned once two consecutive
+// listings lack it.
+func TestRun_TheResyncHealsALostSpecificationUpdateAndDelete(t *testing.T) {
+	var body atomic.Value
+	body.Store(seededCatalog)
+	var total atomic.Int32
+	total.Store(3)
+	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Total-Count", strconv.Itoa(int(total.Load())))
+		_, _ = w.Write([]byte(body.Load().(string)))
+	}))
+	defer catalog.Close()
+	dbURL := newDatabase(t, "decomposition_resync")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		case "SERVICE_CATALOG_URL":
+			return catalog.URL
+		case "ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL":
+			return "300ms"
+		}
+		return testEnv(k)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	count := func(where string) int64 {
+		var n int64
+		_ = db.Table("catalog_service_specifications").Where(where).Count(&n).Error
+		return n
+	}
+	require.Eventually(t, func() bool { return count("deleted_at IS NULL") == 3 }, 30*time.Second, 100*time.Millisecond)
+
+	// The catalog changes with no event: CFS_HSI gets a new offering, RFS_CPE is deleted.
+	changed := strings.Replace(seededCatalog, `{"id":"PO_FIBER_SERVICE"}`, `{"id":"PO_FIBER_SERVICE"},{"id":"PO_NEW_FIBER"}`, 1)
+	changed = strings.Replace(changed, `"lastUpdate":"2026-12-24T09:00:00Z",
+  "serviceSpecCharacteristic":[{"name":"ProfileID"}`, `"lastUpdate":"2026-12-25T10:00:00Z",
+  "serviceSpecCharacteristic":[{"name":"ProfileID"}`, 1)
+	changed = changed[:strings.Index(changed, ` {"id":"RFS_CPE"`)]
+	changed = strings.TrimRight(strings.TrimSpace(changed), ",") + "]"
+	body.Store(changed)
+	total.Store(2)
+
+	require.Eventually(t, func() bool {
+		return count("id = 'CFS_HSI' AND offerings ? 'PO_NEW_FIBER'") == 1 && count("id = 'RFS_CPE' AND deleted_at IS NOT NULL") == 1
+	}, 30*time.Second, 100*time.Millisecond, "the resync did not heal the replica")
 }

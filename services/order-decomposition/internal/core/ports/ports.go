@@ -60,4 +60,10 @@ type CatalogSyncUseCase interface {
 	// nothing when the replica was loaded before. An unreachable catalog is returned as an
 	// error: the caller retries.
 	EnsureLoaded(ctx context.Context) error
+	// Resync reconciles the replica with the catalog's REST listing, to heal a specification
+	// event that was lost (purged queue) or dead-lettered: it upserts every listed
+	// specification (ordered by lastUpdate, so it never regresses a newer event) and tombstones
+	// a replica specification that two consecutive complete, non-empty listings both lack. On
+	// an unloaded replica it does the initial load instead.
+	Resync(ctx context.Context) error
 }

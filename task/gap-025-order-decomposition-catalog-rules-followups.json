@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-catalog-rules review",
   "description": "Non-blocking findings from the review of gap-025-order-decomposition-catalog-rules (PR #704).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "Reconcile the catalog replica after the first load: it is loaded over REST once and then follows events only, so a lost or dead-lettered specification event (purged queue, DLQ) leaves a stale rule until the replica table is cleared by hand. Decide and implement a periodic or on-demand REST resync (the lastUpdate/tombstone ordering already makes it safe) with a test, or record the decision to accept the gap",
-      "done": false
+      "done": true
     },
     {
       "step": "Record in services/service-catalog/docs/ARCHITECTURE.md that PATCH/POST of productOffering now steers order decomposition while the service-catalog write API is still unauthenticated (gap-010-backend-scope-enforcement): no new hole (same network-policy trust as other writes), but the link is a more sensitive write; make sure gap-010 covers service-catalog writes",
-      "done": false
+      "done": true
     },
     {
       "step": "Decision note: one specification per offering (offering_id primary key, 409 on a second link) is acceptable for TMF633 (an offering maps to one CFS) but forbids an offering delivered by two CFSs; revisit if a bundle offering needs more than one CFS",
-      "done": false
+      "done": true
     },
     {
-      "step": "Enable rabbitmq_shovel and rabbitmq_shovel_management in the RabbitMQ image (compose Dockerfile enabled_plugins) and in the gitops broker so the DLQ replay runbook's primary path (UI Move messages / shovel) works without a manual rabbitmq-plugins enable; gitops part waits until tmf-gitops work resumes",
-      "done": false
+      "step": "Enable rabbitmq_shovel and rabbitmq_shovel_management in the RabbitMQ image (compose Dockerfile enabled_plugins) and in the gitops broker so the DLQ replay runbook's primary path (UI Move messages / shovel) works without a manual rabbitmq-plugins enable; gitops part waits until tmf-gitops work resumes (gitops part split to raise-gitops-rabbitmq-shovel-plugins, on hold; compose part done and verified)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T04:58:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Periodic REST resync of the catalog replica every ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL (default 10m), reusing the startup loader's paged listing; upserts ordered by lastUpdate. A replica specification absent from the listing is tombstoned (at its own lastUpdate) only when absent from two consecutive non-empty complete listings.",
+      "rationale": "A REST list cannot show a delete whose event was lost, so absence is ambiguous: a spec created after the listing was cut, or skipped by a shifted page, also looks absent. Two consecutive absences make that vanishingly unlikely; an empty listing never deletes (broken catalog). Rejected: tombstone on one absence (a shifted page would delete a live rule; a tombstone at lastUpdate is not undone by an equal-time upsert), a clock-based grace (needs the two services' clocks to agree), replacing the table (races events), and an on-demand-only resync (nobody triggers it when an event is silently lost). Counter is in memory: a restart only delays a tombstone by one more pass."
+    },
+    {
+      "timestamp": "2026-12-25T04:58:16Z",
+      "recorded_by": "task-worker",
+      "decision": "One specification per offering stays (offering_id primary key, 409 on a second link); recorded in service-catalog ARCHITECTURE section 6.",
+      "rationale": "An offering maps to one CFS in TMF633, and one rule per offering keeps decomposition unambiguous. Revisit (key (offering_id, specification_id), several rules) if a bundle offering needs more than one CFS; until then a bundle is one CFS depending on several RFSs. Rejected: allowing many now (no consumer needs it, RuleFor would change shape)."
+    },
+    {
+      "timestamp": "2026-12-25T04:58:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Enabled the shovel plugins in the compose image with RUN rabbitmq-plugins --offline enable in scripts/rabbitmq/Dockerfile rather than an enabled_plugins file; split the gitops part to follow-up raise-gitops-rabbitmq-shovel-plugins; created service-catalog-write-api-authentication instead of editing gap-010-backend-scope-enforcement.",
+      "rationale": "--offline keeps the management plugin the base image enabled, whereas a hand-written enabled_plugins would have to repeat the base list and could drift. Verified in a compose broker (rabbitmq-plugins list -E shows rabbitmq_shovel and rabbitmq_shovel_management). gap-010-backend-scope-enforcement lists customer-management, party-management and consumers but not the service-catalog REST API, and the owner rule forbids editing another task's checklist, so a follow-up depends on it. tmf-gitops untouched (on hold)."
     }
   ]
 }

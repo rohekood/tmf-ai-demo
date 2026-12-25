@@ -128,3 +128,10 @@ func TestSpecDocument_ToSpecRejectsWhatCannotBeStored(t *testing.T) {
 	_, err := good.ToSpec()
 	assert.NoError(t, err)
 }
+
+func TestCatalog_SpecificationsAreListedById(t *testing.T) {
+	c := domain.NewCatalog(true, []domain.ServiceSpec{{ID: "b"}, {ID: "a"}})
+
+	assert.Equal(t, []domain.ServiceSpec{{ID: "a"}, {ID: "b"}}, c.Specifications())
+	assert.Empty(t, domain.NewCatalog(true, nil).Specifications())
+}

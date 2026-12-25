@@ -224,6 +224,24 @@ caches the catalog (order decomposition, later) needs no call back. This is the 
   link is validated against the specifications it names. Cost: an offering id is a plain string the
   service cannot check against the product catalog (no service reads it synchronously), so a link to
   an offering that does not exist just never matches.
+* **One specification per offering (decision, `gap-025-order-decomposition-catalog-rules-followups`).**
+  `service_specification_offerings.offering_id` is the primary key and a second link is a 409. That
+  is acceptable for TMF633, where a product offering maps to one CFS (the CFS names the RFSs under it
+  by `dependency`), and it keeps the decomposition rule unambiguous. The cost: an offering delivered
+  by two CFSs cannot be expressed. Revisit if a bundle offering needs more than one CFS (then the key
+  becomes `(offering_id, specification_id)` and `RuleFor` in order decomposition returns several
+  rules); until then a bundle is modelled as one CFS that depends on several RFSs.
+* **`productOffering` steers order decomposition while the write API is unauthenticated.** A POST or
+  PATCH of `productOffering` now decides which services an order is decomposed into, so the link is a
+  more sensitive write than the others. The write API is still unauthenticated (like every
+  backend, until `gap-010-backend-scope-enforcement`, which names customer-management,
+  party-management and the command/query consumers, not this REST API; the follow-up
+  `service-catalog-write-api-authentication` covers it) and is reachable only inside the cluster
+  (network policy trust, `127.0.0.1` in compose). That is the same trust as before: whoever could
+  write a specification could already change what the catalog says, so there is **no new hole**, only
+  a higher value of one that exists. Order decomposition follows the change by event and by its
+  periodic REST resync (`ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL`), so a bad link takes effect
+  within seconds and is undone the same way.
 * **The seeded specifications emit no events; a consumer that caches the catalog loads it over
   REST first.** `CFS_HSI` and `RFS_GPON` come from migration 000002, which writes rows directly and
   publishes nothing, so a consumer that only listens to `ex.domain.service` never learns them. Such
