@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition review",
   "description": "Non-blocking findings from the review of PR #685 (https://github.com/rohekood/tmf-ai-demo/pull/685) of task gap-025-order-decomposition.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T02:02:00Z",
@@ -45,5 +44,12 @@
     "pr_number": 702,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/702",
     "pushed_at": "2026-12-25T02:02:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T02:05:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/702",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "order-decomposition 100% coverage incl. real-broker TestRun_HoldsTheCommandUntilAQueueIsBound; pkg untouched (WithMandatory existing, matches return to publish by unique MessageId, return handled before ack result); gofmt/vet/golangci-lint/check-modules-standalone pass. The service has a single routing key so a held row cannot block another topic today. Non-blocking: warn log per held row per poll, and batch starvation if other topics are added; tracked in gap-025-order-decomposition-followups-followups."
   }
 }
