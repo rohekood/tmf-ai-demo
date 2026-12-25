@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-followups review",
   "description": "Non-blocking findings from the review of PR #702 (https://github.com/rohekood/tmf-ai-demo/pull/702) of task gap-025-order-decomposition-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:26:01Z",
@@ -49,5 +48,12 @@
     "pr_number": 710,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/710",
     "pushed_at": "2026-12-25T04:26:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T04:32:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/710",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "go test -race -count=1 ./... in services/order-decomposition: 100% in every package. gofmt, go vet, golangci-lint (0 issues), check-modules-standalone clean. Claim: FOR UPDATE SKIP LOCKED in one tx, the backoff UPDATE and the PUBLISHED mark are in that same tx, so replicas take disjoint rows and a rolled-back batch also rolls back backoffs (row retried, at-least-once as before). Ordering: the only relayed key is cmd.service.order.create, one row per orderId, and failed rows were already skipped (continue) before, so no per-aggregate ordering guarantee changes. Migration 000004 up/down/up verified on a populated table (12 rows stay due, idempotent, index created and dropped). Limiter used only from the single polling goroutine (race detector clean); memory bounded per routing key plus distinct held ids per minute. Compose smoke (project rv710; rabbitmq, postgres, service-catalog, order-decomposition): 12 rows held with no queue bound gave 2 warnings in 75s (held_rows 1 then 12, oldest_held_age 2m3s); after binding a queue all 12 were PUBLISHED within ~4s, queue holds 12, no panics; project torn down with -v. Merge-tree with origin/main is clean; PR for fiber-offering-seed-link is not open yet, a conflict is possible in services/order-decomposition/docs/ARCHITECTURE.md and docs/interfaces/order-decomposition.json. Non-blocking findings tracked in gap-025-order-decomposition-followups-followups-followups."
   }
 }
