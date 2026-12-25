@@ -19,6 +19,10 @@
     {
       "step": "Decision note: one specification per offering (offering_id primary key, 409 on a second link) is acceptable for TMF633 (an offering maps to one CFS) but forbids an offering delivered by two CFSs; revisit if a bundle offering needs more than one CFS",
       "done": false
+    },
+    {
+      "step": "Enable rabbitmq_shovel and rabbitmq_shovel_management in the RabbitMQ image (compose Dockerfile enabled_plugins) and in the gitops broker so the DLQ replay runbook's primary path (UI Move messages / shovel) works without a manual rabbitmq-plugins enable; gitops part waits until tmf-gitops work resumes",
+      "done": false
     }
   ]
 }

@@ -95,18 +95,18 @@
     "pushed_at": "2026-12-25T03:12:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T03:14:53Z",
+    "reviewed_at": "2026-12-25T03:23:48Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/704",
     "verdict": "needs_work",
     "comments": [
       {
+        "summary": "services/order-decomposition/docs/ARCHITECTURE.md:128-132 rabbitmqadmin fallback, step 3: the check-then-purge is not atomic. A message dead-lettered after the 'dlq-check.json' comparison and before `rabbitmqadmin purge` is purged without ever being replayed. Add one sentence making the precondition explicit: run this path only while the DLQ is quiet (stop or scale to zero the consumer, or fix the cause first so nothing new is dead-lettered), and do the check and purge back to back.",
         "file": "services/order-decomposition/docs/ARCHITECTURE.md",
-        "line": 103,
-        "summary": "services/order-decomposition/docs/ARCHITECTURE.md:103-105 'Replaying the dead letters': `rabbitmqadmin get ... ackmode=ack_requeue_false` removes the messages from the DLQ before they are republished, so an operator following the runbook can lose the orders it exists to recover. Required: (1) make the management UI 'Move messages' (or a shovel), which is atomic per message, the primary path; (2) for the rabbitmqadmin path, save the get output to a file first, or inspect with ack_requeue_true and purge only after the publish succeeded; (3) state the commands are rabbitmqadmin v1 as shipped in the rabbitmq:3.12-management image; (4) remove the 'Runbook hardening' item from task/gap-025-order-decomposition-catalog-rules-followups.json; (5) add a one-line decisions entry for the replay route (default exchange to the consumer's own queue, not ex.domain.*, so other bound queues get no duplicate) and remove that item from the follow-ups file too.",
+        "line": 128,
         "severity": "blocking"
       }
     ],
-    "notes": "Rework round 1 re-review. DLQ replay runbook (services/order-decomposition/docs/ARCHITECTURE.md, 'Replaying the dead letters') verified by running it against the compose broker (project gap025rv2, rabbitmq 3.12 image with definitions.json, torn down with -v): published an order-completed event on ex.domain.order and a specification.updated event on ex.domain.service, rejected both without requeue so they dead-lettered to q.order.decomposition.dlq and q.order.decomposition.catalog.dlq; `rabbitmqadmin get queue=<dlq> ackmode=ack_requeue_false count=100` returned them, `rabbitmqadmin publish exchange=amq.default routing_key=<consumer queue> payload=...` put each back on its own queue only, and `get` on q.order.decomposition / q.order.decomposition.catalog returned them (DLQs empty afterwards). Replay through the default exchange is the better choice: the same domain-exchange publish also lands in q.agreement, q.pocv.saga and q.product.inventory, so ex.domain.* replay would duplicate for them; the doc states the ex.domain.* alternative and its cost. No decisions entry was recorded for this choice (the doc carries the rationale; judged acceptable). Main merged cleanly. go test -count=1 -cover ./... 100% in every package of order-decomposition and service-catalog; gofmt, go vet and golangci-lint clean. Two small non-blocking findings added to the follow-ups task. PR-decision override: the reviewer filed the destructive-get defect as a non-blocking follow-up, but it is a defect in the runbook this PR adds and a few lines to fix; fold it. Tests (100%), gofmt, vet, merge state (0 behind origin/main) re-run and fine."
+    "notes": "Round 2 re-review. Only docs and task JSON changed since 1649b303 (git diff --stat: ARCHITECTURE.md, task files), so tests/coverage not re-run (100% at 1649b303). Primary path reproduced on a fresh compose broker (project gap025rv3, torn down with -v; .smoke/r3-runbook-shovel.log): enabled rabbitmq_shovel + rabbitmq_shovel_management, put 3 persistent messages with a header on q.order.decomposition.dlq, set the runbook's shovel JSON (src-delete-after queue-length, ack-mode on-confirm, default-exchange-style dest-queue): DLQ 3 -> 0, consumer queue 0 -> 3, bodies, delivery_mode and headers kept, shovel removed itself (list_parameters empty). JSON is correct. Everything else in the requirement is met: UI Move messages/shovel primary, rabbitmqadmin never acks first (ack_requeue_true, publish, verify, purge), v1 / 3.12 stated, decisions entry present, shovel enable command given. Only gap is the quiet-DLQ caveat above. Shovel plugins not enabled in the image: tracked as a follow-up (out of scope, gitops on hold)."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
