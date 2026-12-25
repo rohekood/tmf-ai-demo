@@ -183,7 +183,7 @@ func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Tim
 // maxAttempts re-sends were made it queues cmd.inventory.resource.release again
 // (idempotent for the provider) and bumps compensation_attempts and updated_at in
 // the same transaction, so the next attempt waits a full timeout. At the limit the
-// saga is marked FAILED and a status event published so the cart slot is freed
+// saga is marked FAILED and a status event (with the failure reason, if the history has one) published so the cart slot is freed
 // and the UI shows it.
 func (m *TimeoutMonitor) compensationTimeout(ctx context.Context, saga *domain.SagaInstance) error {
 	saga.UpdatedAt = m.now().UTC()
@@ -192,7 +192,13 @@ func (m *TimeoutMonitor) compensationTimeout(ctx context.Context, saga *domain.S
 		slog.ErrorContext(ctx, "Compensation timed out; saga failed, inventory release unconfirmed",
 			"sagaId", saga.ID, "cartId", saga.CartID, "userId", saga.UserID,
 			"reason", "CompensationTimedOut", "attempts", saga.CompensationAttempts)
-		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+		// The FAILED event carries the reason the compensation was started for, as
+		// HandleInventoryReleased does.
+		var opts []func(map[string]any)
+		if reason := saga.FailureReason(); reason != "" {
+			opts = append(opts, withReason(reason, nil))
+		}
+		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, opts...)})
 	}
 	saga.CompensationAttempts++
 	cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": "CompensationRetry", "attempt": saga.CompensationAttempts})
