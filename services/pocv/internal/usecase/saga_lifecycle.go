@@ -492,7 +492,7 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 		// command (InvalidAmount), so fail the PAYMENT step here and compensate (release the
 		// reserved inventory) without sending it. Zero is a legal free cart and is sent.
 		slog.ErrorContext(ctx, "Cart has no valid totalPriceAmount (or is still being priced); failing the payment step and compensating", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
-		return u.compensate(ctx, saga, domain.FailurePaymentNotAttempted)
+		return u.compensate(ctx, saga, domain.FailurePaymentNotAttempted, "")
 	}
 	// The amount is the recurring gross only (the one-time fee is not added: gap-008-onetime-fee-payment),
 	// in whole cents: the provider never rounds an amount, and a float sum can carry noise.
@@ -589,11 +589,16 @@ func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.
 	return u.repo.Update(ctx, saga, events)
 }
 
-func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, replyPaymentDeclined, nil, u.handlePaymentDeclined, nil)
+// HandlePaymentDeclined fails the PAYMENT step of the saga. reason is the decline reason of the
+// provider's reply; one that is missing or not code-shaped is dropped (see
+// domain.NormalizeDeclineReason) and the saga fails PAYMENT_FAILED all the same.
+func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID, reason string) error {
+	return u.inLockedTx(ctx, sagaID, replyPaymentDeclined, nil, func(ctx context.Context, saga *domain.SagaInstance) error {
+		return u.handlePaymentDeclined(ctx, saga, reason)
+	}, nil)
 }
 
-func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.SagaInstance) error {
+func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.SagaInstance, declineReason string) error {
 	if !awaitingStep(saga, domain.StepPayment) {
 		// A redelivery (already COMPENSATING) or a late reply (already FAILED):
 		// neither may move the saga back or queue a second release.
@@ -601,17 +606,22 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 		return nil // Idempotency
 	}
 
-	return u.compensate(ctx, saga, domain.FailurePaymentFailed)
+	return u.compensate(ctx, saga, domain.FailurePaymentFailed, domain.NormalizeDeclineReason(declineReason))
 }
 
 // compensate fails the saga's PAYMENT step (reason: FailurePaymentFailed for a decline,
-// FailurePaymentNotAttempted for a cart total that cannot be charged)
+// FailurePaymentNotAttempted for a cart total that cannot be charged; declineReason is the
+// provider's decline code, recorded in the history next to it, empty when there is none)
 // and starts the compensation: the saga becomes COMPENSATING and the reserved inventory is released.
 // HandleInventoryReleased then ends it FAILED. The saga stays at its current step.
-func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance, reason string) error {
+func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance, reason, declineReason string) error {
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
-	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "payment-failed", "reason": reason})
+	entry := map[string]any{"at": saga.UpdatedAt, "event": "payment-failed", "reason": reason}
+	if declineReason != "" {
+		entry["declineReason"] = declineReason
+	}
+	saga.History = appendHistory(saga.History, entry)
 
 	// Compensation: Release Inventory
 	cmdPayload := map[string]any{
@@ -644,11 +654,7 @@ func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
 	// The reason the compensation was started for (history), so the FAILED event carries it too.
-	var opts []func(map[string]any)
-	if reason := saga.FailureReason(); reason != "" {
-		opts = append(opts, withReason(reason, nil))
-	}
-	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, opts...)})
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, failedWithReason(saga)...)})
 }
 
 // HandleOrderCreated completes the saga with the order Order Management created
@@ -901,6 +907,21 @@ func statusEvent(ctx context.Context, saga *domain.SagaInstance, opts ...func(ma
 	}
 	body, _ := json.Marshal(payload)
 	return newOutboxEvent(ctx, rabbitmq.EvtOrderSagaStatusChanged, body, saga.UserID)
+}
+
+// failedWithReason is the status event options of a saga that just ended FAILED: its failure reason
+// (from the history) and, for a declined payment, the decline code as detail.declineReason. None for a
+// history that names no reason.
+func failedWithReason(saga *domain.SagaInstance) []func(map[string]any) {
+	reason := saga.FailureReason()
+	if reason == "" {
+		return nil
+	}
+	var detail map[string]any
+	if decline := saga.DeclineReason(); decline != "" {
+		detail = map[string]any{"declineReason": decline}
+	}
+	return []func(map[string]any){withReason(reason, detail)}
 }
 
 func withReason(reason string, detail map[string]any) func(map[string]any) {

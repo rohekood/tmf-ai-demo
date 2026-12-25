@@ -51,6 +51,56 @@ function UnderReviewNotice({ reasons, orderId }: { reasons: string[]; orderId?: 
     );
 }
 
+const NO_CHARGE_FIGURED_OUT =
+    'We could not work out what to charge for this order, so it was cancelled and the reservation released. Nothing was charged. Review your cart, then try again.';
+
+/**
+ * Customer wording per payment decline code (the saga's `declineReason`, docs/interfaces/saga.json). Only the
+ * code picks the text: nothing from the provider is shown (no account ids, limits or internal names). A code
+ * that is missing or not listed (an old saga, a new provider code, IdempotencyKeyReused, InvalidRequest) gets
+ * the generic payment text. A decline captures nothing, so every text says nothing was charged.
+ */
+const DECLINE_TEXT = new Map<string, { title: string; body: string }>(Object.entries({
+    AmountAboveThreshold: {
+        title: 'Your payment could not be completed',
+        body: 'This order is above what we can take as a single payment, so it was cancelled and the reservation released. Nothing was charged. Review your cart, then try again or contact support.',
+    },
+    PaymentMethodDeclined: {
+        title: 'Your payment method was declined',
+        body: 'Your payment method did not accept the payment, so the order was cancelled and the reservation released. Nothing was charged. Try another payment method.',
+    },
+    BillingAccountNotFound: {
+        title: 'We could not find a billing account',
+        body: 'There is no billing account to take payment from, so the order was cancelled and the reservation released. Nothing was charged. Contact support to set up billing, then try again.',
+    },
+    BillingAccountNotActive: {
+        title: 'Your billing account is not active',
+        body: 'We cannot take payment from your billing account right now, so the order was cancelled and the reservation released. Nothing was charged. Contact support, then try again.',
+    },
+    InvalidAmount: {
+        title: 'We could not process your order',
+        body: NO_CHARGE_FIGURED_OUT,
+    },
+    SagaVoided: {
+        title: 'Your order had already been cancelled',
+        body: 'This order was cancelled before the payment was processed, so nothing was charged. Check your orders before trying again.',
+    },
+}));
+
+const GENERIC_DECLINE_TEXT = {
+    title: 'Your payment could not be completed',
+    body: 'We could not take payment for this order, so it was cancelled and the reservation released. Nothing was charged. Check your payment details, then try again.',
+};
+
+function PaymentDeclinedAlert({ declineReason }: { declineReason?: string }) {
+    const text = DECLINE_TEXT.get(declineReason ?? '') ?? GENERIC_DECLINE_TEXT;
+    return (
+        <TerminalAlert title={text.title}>
+            <p>{text.body}</p>
+        </TerminalAlert>
+    );
+}
+
 export default function OrderStatusPage() {
     const { sagaId } = useParams<{ sagaId: string }>();
     const navigate = useNavigate();
@@ -159,12 +209,10 @@ export default function OrderStatusPage() {
                             <p>We could not reserve everything in your order. Nothing was charged. Review your cart, then try again.</p>
                         </TerminalAlert>
                     ) : statusData.failureReason === 'PAYMENT_FAILED' ? (
-                        <TerminalAlert title="Your payment could not be completed">
-                            <p>We could not take payment for this order, so it was cancelled and the reservation released. Nothing was charged. Check your payment details, then try again.</p>
-                        </TerminalAlert>
+                        <PaymentDeclinedAlert declineReason={statusData.declineReason} />
                     ) : statusData.failureReason === 'PAYMENT_NOT_ATTEMPTED' ? (
                         <TerminalAlert title="We could not process your order">
-                            <p>We could not work out what to charge for this order, so it was cancelled and the reservation released. Nothing was charged. Review your cart, then try again.</p>
+                            <p>{NO_CHARGE_FIGURED_OUT}</p>
                         </TerminalAlert>
                     ) : (
                         <TerminalAlert title="Order processing failed" />

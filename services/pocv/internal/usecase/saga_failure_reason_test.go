@@ -58,7 +58,7 @@ func TestPaymentDeclinedRecordsReasonAndFailedEventCarriesIt(t *testing.T) {
 	saga := &domain.SagaInstance{ID: "s1", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepPayment}
 	repo, events := failureReasonRepo(saga)
 	uc := NewSagaUseCase(repo, repo, nil)
-	if err := uc.HandlePaymentDeclined(context.Background(), "s1"); err != nil {
+	if err := uc.HandlePaymentDeclined(context.Background(), "s1", ""); err != nil {
 		t.Fatal(err)
 	}
 	if saga.Status != domain.SagaStatusCompensating {
@@ -87,5 +87,63 @@ func TestInventoryReleasedWithoutReasonOmitsIt(t *testing.T) {
 	}
 	if _, ok := statusEventReason(t, *events); ok {
 		t.Error("no history reason: the event must carry none")
+	}
+}
+
+// statusEventDetail is the detail object of the first saga status event.
+func statusEventDetail(t *testing.T, events []domain.OutboxEvent) map[string]any {
+	t.Helper()
+	for _, e := range events {
+		if e.Topic != rabbitmq.EvtOrderSagaStatusChanged {
+			continue
+		}
+		var p map[string]any
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		d, _ := p["detail"].(map[string]any)
+		return d
+	}
+	t.Fatal("no status event")
+	return nil
+}
+
+func TestPaymentDeclinedRecordsTheDeclineReasonAndTheFailedEventCarriesIt(t *testing.T) {
+	cases := map[string]struct {
+		reason string
+		want   string
+	}{
+		"threshold": {"AmountAboveThreshold", "AmountAboveThreshold"},
+		"missing":   {"BillingAccountNotFound", "BillingAccountNotFound"},
+		"empty":     {"", ""},
+		"free text": {"account acct-42 is above 1000", ""},
+		"padded":    {" InvalidAmount ", "InvalidAmount"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			saga := &domain.SagaInstance{ID: "s1", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepPayment}
+			repo, events := failureReasonRepo(saga)
+			uc := NewSagaUseCase(repo, repo, nil)
+			if err := uc.HandlePaymentDeclined(context.Background(), "s1", tc.reason); err != nil {
+				t.Fatal(err)
+			}
+			if err := uc.HandleInventoryReleased(context.Background(), "s1"); err != nil {
+				t.Fatal(err)
+			}
+			// failureReason stays the stable PAYMENT_FAILED whatever the provider said.
+			if got := saga.FailureReason(); got != domain.FailurePaymentFailed {
+				t.Errorf("failureReason = %q", got)
+			}
+			if got := saga.DeclineReason(); got != tc.want {
+				t.Errorf("declineReason = %q, want %q", got, tc.want)
+			}
+			if r, _ := statusEventReason(t, *events); r != domain.FailurePaymentFailed {
+				t.Errorf("FAILED event reason = %q", r)
+			}
+			d := statusEventDetail(t, *events)
+			if tc.want == "" && d != nil || tc.want != "" && d["declineReason"] != tc.want {
+				t.Errorf("FAILED event detail = %v, want declineReason %q", d, tc.want)
+			}
+		})
 	}
 }

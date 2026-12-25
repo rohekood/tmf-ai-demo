@@ -15,7 +15,7 @@ type mockSagaUseCase struct {
 	handleInventoryReserved func(ctx context.Context, sagaID string) error
 	handleInventoryFailed   func(ctx context.Context, sagaID string) error
 	handlePaymentAuthorized func(ctx context.Context, sagaID string) error
-	handlePaymentDeclined   func(ctx context.Context, sagaID string) error
+	handlePaymentDeclined   func(ctx context.Context, sagaID, reason string) error
 	handleInventoryReleased func(ctx context.Context, sagaID string) error
 	handleOrderCreated      func(ctx context.Context, sagaID, orderID string) error
 	startReferredSaga       func(ctx context.Context, cartID, sagaID string, ref domain.CreditReferral) error
@@ -63,9 +63,9 @@ func (m *mockSagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID st
 	return nil
 }
 
-func (m *mockSagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) error {
+func (m *mockSagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID, reason string) error {
 	if m.handlePaymentDeclined != nil {
-		return m.handlePaymentDeclined(ctx, sagaID)
+		return m.handlePaymentDeclined(ctx, sagaID, reason)
 	}
 	return nil
 }
@@ -271,17 +271,22 @@ func TestHandlePaymentDeclined(t *testing.T) {
 		payload     []byte
 		mockErr     error
 		expectError bool
+		wantReason  string
 	}{
-		{"Success", []byte(`{"sagaId": "s1"}`), nil, false},
-		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
-		{"UnmarshalError", []byte(`invalid`), nil, true},
-		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), true},
+		{"Success", []byte(`{"sagaId": "s1"}`), nil, false, ""},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false, ""},
+		{"ReasonIsPassedOn", []byte(`{"sagaId": "s1", "reason": "AmountAboveThreshold"}`), nil, false, "AmountAboveThreshold"},
+		{"UnmarshalError", []byte(`invalid`), nil, true, ""},
+		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), true, ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			uc := &mockSagaUseCase{
-				handlePaymentDeclined: func(ctx context.Context, sagaID string) error {
+				handlePaymentDeclined: func(ctx context.Context, sagaID, reason string) error {
+					if sagaID != "s1" || reason != tt.wantReason {
+						t.Errorf("use case got sagaId %q reason %q, want s1 %q", sagaID, reason, tt.wantReason)
+					}
 					return tt.mockErr
 				},
 			}

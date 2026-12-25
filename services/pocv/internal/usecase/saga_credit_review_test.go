@@ -467,7 +467,7 @@ func TestResumedSagaFailuresCancelItsOrder(t *testing.T) {
 		step domain.SagaStep
 		run  func(u interface {
 			HandleInventoryFailed(context.Context, string) error
-			HandlePaymentDeclined(context.Context, string) error
+			HandlePaymentDeclined(context.Context, string, string) error
 			HandleInventoryReserved(context.Context, string) error
 		}) error
 		reason string
@@ -475,17 +475,17 @@ func TestResumedSagaFailuresCancelItsOrder(t *testing.T) {
 	}{
 		"inventory failed": {domain.StepInventory, func(u interface {
 			HandleInventoryFailed(context.Context, string) error
-			HandlePaymentDeclined(context.Context, string) error
+			HandlePaymentDeclined(context.Context, string, string) error
 			HandleInventoryReserved(context.Context, string) error
 		}) error {
 			return u.HandleInventoryFailed(context.Background(), "saga-1")
 		}, "InventoryFailed", domain.SagaStatusFailed},
 		"payment declined": {domain.StepPayment, func(u interface {
 			HandleInventoryFailed(context.Context, string) error
-			HandlePaymentDeclined(context.Context, string) error
+			HandlePaymentDeclined(context.Context, string, string) error
 			HandleInventoryReserved(context.Context, string) error
 		}) error {
-			return u.HandlePaymentDeclined(context.Background(), "saga-1")
+			return u.HandlePaymentDeclined(context.Background(), "saga-1", "")
 		}, "PaymentDeclined", domain.SagaStatusCompensating},
 	}
 	for name, tc := range cases {
@@ -521,7 +521,7 @@ func TestResumedSagaFailuresCancelItsOrder(t *testing.T) {
 
 	t.Run("an order of a saga with none is never cancelled (the ordinary checkout)", func(t *testing.T) {
 		repo, _, events := reviewRepo(heldSaga(domain.StepPayment))
-		if err := NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(context.Background(), "saga-1"); err != nil {
+		if err := NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(context.Background(), "saga-1", ""); err != nil {
 			t.Fatal(err)
 		}
 		for _, e := range *events {

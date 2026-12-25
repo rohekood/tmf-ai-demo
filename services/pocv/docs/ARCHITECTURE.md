@@ -130,6 +130,10 @@ payload for the saga query); nothing is reserved or charged yet.
 * **Failure reason.** `query.pocv.saga.get` returns `failureReason` for a `FAILED` saga: the reason of the newest history entry
   that has one (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE` from history `inventory-failed`, `PAYMENT_FAILED` (a decline) or `PAYMENT_NOT_ATTEMPTED` (an unusable cart total, nothing sent) from history `payment-failed`, a refused quote handover's reason; a timed-out saga is `TIMED_OUT` and has none). It is derived on
   read (`SagaInstance.MarshalJSON`), not stored, and omitted for any other status or when no entry names a reason.
+* **Decline reason.** `HandlePaymentDeclined` reads `reason` of `evt.payment.transaction.declined` (`domain.NormalizeDeclineReason`: a
+  code of letters and digits, at most 64; anything else is dropped) and stores it as `declineReason` in the `payment-failed` history entry,
+  next to `reason: PAYMENT_FAILED`, which stays the coarse failure code. `query.pocv.saga.get` returns it as `declineReason` for a `FAILED` saga
+  (derived on read like `failureReason`; an older saga has none) and the `FAILED` status event as `detail.declineReason`. The order status page words it (design 04 s.7).
 
 Full design, sequence and idempotency rules: `docs/design/04_order_capture_saga.md` s.7.
 

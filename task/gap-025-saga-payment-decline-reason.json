@@ -1,7 +1,7 @@
 {
   "title": "Record the payment decline reason on the saga",
   "description": "Account Payment declines with reasons (BillingAccountNotFound, BillingAccountNotActive, AmountAboveThreshold, InvalidAmount, SagaVoided...) but pocv's evt.payment.transaction.declined handler reads only sagaId, so the saga fails with a generic PaymentDeclined and failureReason null. Read the reason, keep it in the saga history and expose it as failureReason through query.pocv.saga.get so the order page can say why. Product call on wording may need the owner.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, services/demo-ui",
   "depends_on": [
@@ -9,10 +9,46 @@
   ],
   "checklist": [
     {
-      "step": "Implemented with tests, run-checks and coverage green",
-      "done": false
+      "step": "pocv reads the decline reason, keeps it in the saga history, exposes it (query + FAILED event), unknown/missing keeps PAYMENT_FAILED; tests first, 100% -race",
+      "done": true
+    },
+    {
+      "step": "Order status page words each decline code neutrally (no internal detail); UI lint, lint:classes, build, ui coverage 100%",
+      "done": true
+    },
+    {
+      "step": "BFF forwards declineReason (contract fixture + test), bff 100%",
+      "done": true
+    },
+    {
+      "step": "Smoke: AmountAboveThreshold, BillingAccountNotActive, BillingAccountNotFound, closed account through compose + BFF; order status page screenshots inspected",
+      "done": true
+    },
+    {
+      "step": "Docs: saga.json, billing.json, design 04, pocv ARCHITECTURE, ANALYSIS_ORDERING; run-checks, check-modules-standalone, board validator",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T12:58:37Z",
+      "recorded_by": "task-worker",
+      "decision": "The decline code is a separate field declineReason (history entry payment-failed, query.pocv.saga.get, FAILED event detail.declineReason); failureReason stays the coarse stable PAYMENT_FAILED.",
+      "rationale": "Builds on the PAYMENT_FAILED mechanism of #739 without changing what existing consumers (UI, timeout monitor, event consumers) read. Rejected: specific failureReason codes per decline (would make every new provider code a new failure code and break consumers that match PAYMENT_FAILED)."
+    },
+    {
+      "timestamp": "2026-12-25T12:58:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Only a code-shaped reason (letters/digits, max 64) is kept; missing, empty or free text is dropped and the saga fails PAYMENT_FAILED with no declineReason. Unknown but code-shaped codes are stored and exposed; the UI falls back to the generic payment text for them.",
+      "rationale": "Nothing but a code can reach history, events or the wire, so provider free text or internal detail never leaks. Rejected: an allowlist in pocv (a new provider code would need a pocv release to be recorded). Old sagas simply have no declineReason."
+    },
+    {
+      "timestamp": "2026-12-25T12:58:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer wording per code (OrderStatusPage DECLINE_TEXT): AmountAboveThreshold 'above what we can take as a single payment'; PaymentMethodDeclined 'try another payment method'; BillingAccountNotFound/NotActive 'contact support'; InvalidAmount reuses the could-not-work-out-what-to-charge text; SagaVoided 'cancelled before the payment was processed'. InvalidRequest, IdempotencyKeyReused, unknown and missing codes get the generic payment text. Every text says nothing was charged and shows no account id, threshold or internal name.",
+      "rationale": "Wording is the owner's product call; neutral and honest wording chosen so it does not block, and the table is one place to adjust. Rejected: showing the threshold amount (internal limit), exposing the raw code."
+    }
+  ],
+  "stage": "implementing"
 }

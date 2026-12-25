@@ -220,6 +220,39 @@ describe('OrderStatusPage', () => {
         expect(alert).not.toHaveTextContent('Order processing failed');
     });
 
+    it.each([
+        ['AmountAboveThreshold', 'Your payment could not be completed', /above what we can take as a single payment/],
+        ['PaymentMethodDeclined', 'Your payment method was declined', /Try another payment method/],
+        ['BillingAccountNotFound', 'We could not find a billing account', /Contact support to set up billing/],
+        ['BillingAccountNotActive', 'Your billing account is not active', /Contact support/],
+        ['InvalidAmount', 'We could not process your order', /work out what to charge/],
+        ['SagaVoided', 'Your order had already been cancelled', /cancelled before the payment was processed/],
+    ])('says why for the %s decline, without internal detail', (declineReason, title, body) => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_FAILED', declineReason }, isLoading: false, error: null });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(title);
+        expect(alert).toHaveTextContent(body);
+        expect(alert).toHaveTextContent(/nothing was charged/i);
+        expect(alert).not.toHaveTextContent(declineReason);
+        expect(alert).not.toHaveTextContent(/1000|threshold|acct|account id/i);
+        expect(alert).not.toHaveTextContent('Order processing failed');
+    });
+
+    it.each(['IdempotencyKeyReused', 'InvalidRequest', 'SomethingNew', 'constructor', ''])(
+        'keeps the generic payment text for the unlisted decline reason "%s"',
+        (declineReason) => {
+            renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_FAILED', declineReason }, isLoading: false, error: null });
+            const alert = screen.getByRole('alert');
+            expect(alert).toHaveTextContent('Your payment could not be completed');
+            expect(alert).toHaveTextContent(/Check your payment details/);
+        },
+    );
+
+    it('ignores a decline reason on a saga that did not fail on its payment', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'INVENTORY', failureReason: 'INVENTORY_UNAVAILABLE', declineReason: 'SagaVoided' }, isLoading: false, error: null });
+        expect(screen.getByRole('alert')).toHaveTextContent('An item in your order is not available');
+    });
+
     it('does not tell the customer to check payment details when no payment was attempted', () => {
         renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_NOT_ATTEMPTED' }, isLoading: false, error: null });
         const alert = screen.getByRole('alert');

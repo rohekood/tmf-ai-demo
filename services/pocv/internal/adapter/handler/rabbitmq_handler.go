@@ -144,13 +144,14 @@ func (h *RabbitMQHandler) HandlePaymentAuthorized(ctx context.Context, payload [
 func (h *RabbitMQHandler) HandlePaymentDeclined(ctx context.Context, payload []byte) error {
 	type PaymentDeclinedEvent struct {
 		SagaID string `json:"sagaId"`
+		Reason string `json:"reason"`
 	}
 	var evt PaymentDeclinedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
 		return malformed("payment declined event", err)
 	}
 
-	if err := h.useCase.HandlePaymentDeclined(ctx, evt.SagaID); err != nil {
+	if err := h.useCase.HandlePaymentDeclined(ctx, evt.SagaID, evt.Reason); err != nil {
 		return err
 	}
 	return nil

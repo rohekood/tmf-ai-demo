@@ -61,7 +61,7 @@ type SagaUseCase interface {
 	HandleInventoryReserved(ctx context.Context, sagaID string) error
 	HandleInventoryFailed(ctx context.Context, sagaID string) error
 	HandlePaymentAuthorized(ctx context.Context, sagaID string) error
-	HandlePaymentDeclined(ctx context.Context, sagaID string) error
+	HandlePaymentDeclined(ctx context.Context, sagaID, reason string) error
 	HandleInventoryReleased(ctx context.Context, sagaID string) error
 	HandleOrderCreated(ctx context.Context, sagaID, orderID string) error
 	GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error)

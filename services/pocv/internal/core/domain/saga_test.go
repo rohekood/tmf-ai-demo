@@ -135,10 +135,17 @@ func TestSagaInstance_MarshalJSON_UnmarshalsBackWithoutTheDerivedField(t *testin
 	}
 }
 
-// The rejected-review fixture is shared with the BFF forwarding test and the UI: POCV must produce
+// The failed-saga fixtures (a rejected review, a declined payment) are shared with the BFF forwarding test and the UI: POCV must produce
 // exactly this body (failureReason included) for the saga it describes.
-func TestSagaInstance_MarshalJSON_MatchesTheRejectedSagaContractFixture(t *testing.T) {
-	fixture, err := os.ReadFile("../../../../demo-ui/docs/contracts/saga-status-failed-rejected.json")
+func TestSagaInstance_MarshalJSON_MatchesTheFailedSagaContractFixtures(t *testing.T) {
+	for _, name := range []string{"saga-status-failed-rejected.json", "saga-status-failed-payment-declined.json"} {
+		t.Run(name, func(t *testing.T) { checkFailedSagaFixture(t, "../../../../demo-ui/docs/contracts/"+name) })
+	}
+}
+
+func checkFailedSagaFixture(t *testing.T, path string) {
+	t.Helper()
+	fixture, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,5 +162,62 @@ func TestSagaInstance_MarshalJSON_MatchesTheRejectedSagaContractFixture(t *testi
 	_ = json.Unmarshal(fixture, &wantMap)
 	if !reflect.DeepEqual(gotMap, wantMap) {
 		t.Errorf("POCV body differs from the fixture\n got: %s\nwant: %s", got, fixture)
+	}
+}
+
+func TestSagaInstance_MarshalJSON_ExposesTheDeclineReasonOfAFailedSaga(t *testing.T) {
+	cases := map[string]struct {
+		status  SagaStatus
+		history string
+		want    string
+	}{
+		"declined":              {SagaStatusFailed, `[{"event":"payment-failed","reason":"PAYMENT_FAILED","declineReason":"AmountAboveThreshold"}]`, "AmountAboveThreshold"},
+		"old saga, no decline":  {SagaStatusFailed, `[{"event":"payment-failed","reason":"PAYMENT_FAILED"}]`, ""},
+		"newest wins":           {SagaStatusFailed, `[{"declineReason":"A"},{"event":"x"},{"declineReason":"B"}]`, "B"},
+		"non-string":            {SagaStatusFailed, `[{"declineReason":3}]`, ""},
+		"not an array":          {SagaStatusFailed, `{"declineReason":"X"}`, ""},
+		"no history":            {SagaStatusFailed, ``, ""},
+		"still compensating":    {SagaStatusCompensating, `[{"declineReason":"X"}]`, ""},
+		"timed out is not fail": {SagaStatusTimedOut, `[{"declineReason":"X"}]`, ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := SagaInstance{ID: "s1", Status: tc.status}
+			if tc.history != "" {
+				s.History = json.RawMessage(tc.history)
+			}
+			if got := s.DeclineReason(); got != tc.want {
+				t.Errorf("DeclineReason() = %q, want %q", got, tc.want)
+			}
+			raw, err := json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			_ = json.Unmarshal(raw, &got)
+			v, has := got["declineReason"]
+			if tc.want == "" && has || tc.want != "" && v != tc.want {
+				t.Errorf("declineReason = %v (present %v), want %q in %s", v, has, tc.want, raw)
+			}
+		})
+	}
+}
+
+func TestNormalizeDeclineReason(t *testing.T) {
+	cases := map[string]string{
+		"AmountAboveThreshold":     "AmountAboveThreshold",
+		"  BillingAccountNotFound": "BillingAccountNotFound",
+		"":                         "",
+		"   ":                      "",
+		"account acct-42 is over":  "",
+		"acct-42":                  "",
+		"1Bad":                     "",
+		strings.Repeat("A", 64):    strings.Repeat("A", 64),
+		strings.Repeat("A", 65):    "",
+	}
+	for in, want := range cases {
+		if got := NormalizeDeclineReason(in); got != want {
+			t.Errorf("NormalizeDeclineReason(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
