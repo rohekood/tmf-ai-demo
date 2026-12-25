@@ -1,7 +1,7 @@
 {
   "title": "geo-address: bind the id version to the SIV nonce before a second id version exists",
   "description": "Note from the pr-decision on PR #725 (gap-025-geo-address-followups), recorded for whoever introduces the next id format. In services/geo-address/internal/core/domain/idcodec.go the synthetic-IV nonce is an HMAC (key derived with label geo-address/id/siv) over the plaintext address only. The version byte is bound to the seal as GCM additional data but is NOT covered by the nonce HMAC. Today that is harmless because there is one version (idVersion = 1). A future id version must therefore either derive a new SIV key (a new derive label per version) or include the version byte in the nonce HMAC input; otherwise two versions would produce the same nonce for the same plaintext under the same key, which with different additional data or a different layout weakens the nonce-misuse protection the SIV construction gives. Do this together with the version bump, not before; until then the only work is to keep the note next to idVersion and in services/geo-address/docs/ARCHITECTURE.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -13,7 +13,7 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-geo-address-id-version-nonce-bump (no second id version exists yet; it must be done together with the version bump)",
+      "step": "Moved, not implemented here \u2014 gap-025-geo-address-id-version-nonce-bump (no second id version exists yet; it must be done together with the version bump)",
       "done": true
     },
     {
@@ -37,17 +37,10 @@
     "pushed_at": "2026-12-25T10:31:30Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T10:28:30Z",
+    "reviewed_at": "2026-12-25T10:32:57Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/733",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: idcodec.go idVersion comment ('weakens the nonce-misuse protection') and ARCHITECTURE.md ('two versions would share a nonce') understate the risk. A repeated (key, nonce) under AES-GCM with different AAD (the version byte) exposes the GHASH key and allows forgery. Reword both to state that a (key, nonce) pair must never repeat across id versions because GCM nonce reuse leaks the GHASH key and enables forgery; keep the remedy. Then delete task/gap-025-geo-address-id-version-nonce-followups.json (redundant).",
-        "file": "services/geo-address/internal/core/domain/idcodec.go",
-        "line": null
-      }
-    ],
-    "notes": "Docs/comment-only change, head 0f17747b, 0 behind origin/main. Verified against idcodec.go: nonce = HMAC(sivKey label geo-address/id/siv, marshalled address) truncated to 12 bytes, version byte not in the input; version byte is GCM AAD; Decode opens with the nonce stored in the id (sealed[1:1+n]) and never recomputes it, so the worker's claim holds and option (a) would not break issued ids but would change every deterministic id on deploy; not changing v1 now is sound. The rule (new SIV key label per version, or version byte in the nonce HMAC input) is sufficient to give distinct nonces per version. Follow-up gap-025-geo-address-id-version-nonce-bump is well formed (depends_on this task, failing-test-first checklist, honest still-version-1 clause). 100% statements with -race in all 6 geo-address packages; gofmt, go vet, golangci-lint (0 issues) clean; check-modules-standalone passes. No visible surface, smoke not applicable. One non-blocking wording point tracked in gap-025-geo-address-id-version-nonce-followups. | pr-decision override: the 'one non-blocking wording point' is blocking for a security rule whose sole purpose is to warn the next implementer; folded into this PR per orchestrator policy, so the follow-up task is to be removed in the same round."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1, head 5fdb338a. idcodec.go idVersion comment and ARCHITECTURE.md id-format bullet now state that a (key, nonce) pair must never repeat across id versions because AES-GCM nonce reuse (here with different additional data) leaks the GHASH authentication key and enables forgery; remedy (new SIV key label per version or version byte in the nonce HMAC input) unchanged and correct. Wording is accurate and not overclaimed. The XOR-of-plaintexts leak is omitted, which is fine because same-plaintext reuse makes it trivially zero. gap-025-geo-address-id-version-nonce-followups deleted and unreferenced outside this task's review history. The -bump task description states the same consequence. Diff since the last verdict is only these changes plus the main merge. geo-address go test -race -count=1 -cover 100% in all 6 packages; gofmt, vet, golangci-lint (0 issues) clean; check-modules-standalone passes; merge with origin/main is clean (1 behind, unrelated). No visible surface, smoke not applicable. No non-blocking findings."
+  }
 }
