@@ -70,6 +70,43 @@ var ErrInvalidCommand = errors.New("invalid order command")
 // ErrNotFound is returned when no order has the requested id.
 var ErrNotFound = errors.New("order not found")
 
+// ErrNotCancellable is returned (wrapped, with the reason) when a cancel request names an order
+// that is in a state, or has a fulfilment, that a cancel does not apply to: nothing changes.
+var ErrNotCancellable = errors.New("order cannot be cancelled")
+
+// CancelRequest is the cancel of a product order asked for over the API (TMF622 cancelProductOrder):
+// the order and the requester's reason. Unlike CancelCommand (the saga's compensation, which has a
+// saga and cancels whatever it names) it only applies to an order in a state RequestCancel allows.
+type CancelRequest struct {
+	OrderID string
+	Reason  string
+}
+
+// RequestCancel decides what a cancel request does to order, the rule of the product order cancel:
+//
+//   - a cancelled order stays cancelled (CancelResultAlreadyCancelled, idempotent);
+//   - a completed order, that is one whose checkout saga completed (payment authorised, inventory
+//     reserved, evt.order.management.completed published, so decomposition is or will be under
+//     way), is cancelled (CancelResultCancelled) unless its service order completed: once the
+//     resources are allocated (installed) the cancel is a return, which is not built;
+//   - any other order is ErrNotCancellable: acknowledged and inProgress orders are still inside the
+//     checkout saga, which a cancel would not stop (payment and inventory would be left behind), a
+//     held order is decided by the review (reject), a rejected order is final.
+func RequestCancel(order ProductOrder) (string, error) {
+	switch order.State {
+	case StateCancelled:
+		return CancelResultAlreadyCancelled, nil
+	case StateCompleted:
+		if f := order.Fulfilment; f != nil && f.State == FulfilmentCompleted {
+			return "", fmt.Errorf("%w: its service order is completed (the resources are allocated), a return is not supported", ErrNotCancellable)
+		}
+		return CancelResultCancelled, nil
+	case StateHeld:
+		return "", fmt.Errorf("%w: it is held for credit review, reject it with the review instead", ErrNotCancellable)
+	}
+	return "", fmt.Errorf("%w: it is %s, only a completed order can be cancelled", ErrNotCancellable, order.State)
+}
+
 // CreateCommand is cmd.order.management.create: the cart payload the saga carries plus its sagaId.
 type CreateCommand struct {
 	SagaID     string

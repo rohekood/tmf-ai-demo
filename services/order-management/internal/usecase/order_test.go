@@ -54,6 +54,23 @@ type fakeRepo struct {
 	fulfilCmds   []domain.FulfilmentCommand
 	fulfilAt     []time.Time
 	fulfilEvents []domain.OutboxEvent
+
+	requestErr    error
+	requestResult string
+	requestOrder  domain.ProductOrder
+	requestedIDs  []string
+	requestedAt   []time.Time
+	requestEvents []domain.OutboxEvent
+}
+
+func (f *fakeRepo) RequestCancel(_ context.Context, id string, at time.Time, answer func(domain.ProductOrder, string) domain.OutboxEvent) (string, error) {
+	if f.requestErr != nil {
+		return "", f.requestErr
+	}
+	f.requestedIDs = append(f.requestedIDs, id)
+	f.requestedAt = append(f.requestedAt, at)
+	f.requestEvents = append(f.requestEvents, answer(f.requestOrder, f.requestResult))
+	return f.requestResult, nil
 }
 
 func (f *fakeRepo) RecordFulfilment(_ context.Context, cmd domain.FulfilmentCommand, at time.Time, changed func(domain.ProductOrder, string) domain.OutboxEvent) (string, error) {
@@ -525,4 +542,54 @@ func TestFulfilmentChangedMatchesTheDocumentedContract(t *testing.T) {
 		keys = append(keys, k)
 	}
 	assert.ElementsMatch(t, documented, keys)
+}
+
+func TestRequestCancel_QueuesTheCancelledEventWithTheOrdersOwnSagaAndCustomer(t *testing.T) {
+	for _, result := range []string{domain.CancelResultCancelled, domain.CancelResultAlreadyCancelled} {
+		order := domain.ProductOrder{ID: uuid.NewString(), SagaID: uuid.NewString(), CustomerID: "cust-1"}
+		repo := &fakeRepo{requestResult: result, requestOrder: order}
+		uc := NewOrderUseCase(repo)
+		now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.FixedZone("x", 7200))
+		uc.(*orderUseCase).now = func() time.Time { return now }
+
+		got, err := uc.RequestCancel(context.Background(), domain.CancelRequest{OrderID: order.ID, Reason: "moved house"})
+
+		require.NoError(t, err)
+		assert.Equal(t, result, got)
+		assert.Equal(t, []string{order.ID}, repo.requestedIDs)
+		assert.Equal(t, []time.Time{now}, repo.requestedAt)
+		require.Len(t, repo.requestEvents, 1)
+		evt := repo.requestEvents[0]
+		assert.Equal(t, rabbitmq.EvtOrderManagementCancelled, evt.Topic)
+		assert.Equal(t, domain.OutboxStatusPending, evt.Status)
+		assert.Equal(t, now.UTC(), evt.CreatedAt)
+		assert.NotEmpty(t, evt.ID)
+		assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`","customerId":"cust-1","result":"`+result+`","reason":"moved house"}`, string(evt.Payload))
+	}
+}
+
+func TestRequestCancel_TheReasonIsAbsentWhenNoneWasGiven(t *testing.T) {
+	order := domain.ProductOrder{ID: uuid.NewString(), SagaID: uuid.NewString(), CustomerID: "c"}
+	repo := &fakeRepo{requestResult: domain.CancelResultCancelled, requestOrder: order}
+
+	_, err := NewOrderUseCase(repo).RequestCancel(context.Background(), domain.CancelRequest{OrderID: order.ID})
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`","customerId":"c","result":"cancelled"}`, string(repo.requestEvents[0].Payload))
+}
+
+func TestRequestCancel_ANonUUIDIdNamesNoOrderAndReachesNoRepository(t *testing.T) {
+	repo := &fakeRepo{}
+
+	_, err := NewOrderUseCase(repo).RequestCancel(context.Background(), domain.CancelRequest{OrderID: "nope"})
+
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Empty(t, repo.requestedIDs)
+}
+
+func TestRequestCancel_PassesTheRepositoryFailuresOn(t *testing.T) {
+	for _, want := range []error{domain.ErrNotFound, domain.ErrNotCancellable, errors.New("db down")} {
+		_, err := NewOrderUseCase(&fakeRepo{requestErr: want}).RequestCancel(context.Background(), domain.CancelRequest{OrderID: uuid.NewString()})
+		require.ErrorIs(t, err, want)
+	}
 }

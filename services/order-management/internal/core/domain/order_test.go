@@ -169,3 +169,39 @@ func TestApplyFulfilment(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestCancel_OnlyACompletedOrderWithoutACompletedServiceOrderIsCancelled(t *testing.T) {
+	fulfilmentIn := func(state string) *domain.Fulfilment {
+		return &domain.Fulfilment{ServiceOrderID: uuid.NewString(), State: state}
+	}
+	tests := []struct {
+		name   string
+		order  domain.ProductOrder
+		result string
+		why    string
+	}{
+		{"completed, no service order yet", domain.ProductOrder{State: domain.StateCompleted}, domain.CancelResultCancelled, ""},
+		{"completed, service order acknowledged", domain.ProductOrder{State: domain.StateCompleted, Fulfilment: fulfilmentIn(domain.FulfilmentAcknowledged)}, domain.CancelResultCancelled, ""},
+		{"completed, service order in progress", domain.ProductOrder{State: domain.StateCompleted, Fulfilment: fulfilmentIn(domain.FulfilmentInProgress)}, domain.CancelResultCancelled, ""},
+		{"completed, service order failed", domain.ProductOrder{State: domain.StateCompleted, Fulfilment: fulfilmentIn(domain.FulfilmentFailed)}, domain.CancelResultCancelled, ""},
+		{"cancelled", domain.ProductOrder{State: domain.StateCancelled}, domain.CancelResultAlreadyCancelled, ""},
+		{"completed, service order completed", domain.ProductOrder{State: domain.StateCompleted, Fulfilment: fulfilmentIn(domain.FulfilmentCompleted)}, "", "its service order is completed"},
+		{"held", domain.ProductOrder{State: domain.StateHeld}, "", "held for credit review"},
+		{"acknowledged", domain.ProductOrder{State: domain.StateAcknowledged}, "", "it is acknowledged"},
+		{"inProgress", domain.ProductOrder{State: domain.StateInProgress}, "", "it is inProgress"},
+		{"rejected", domain.ProductOrder{State: domain.StateRejected}, "", "it is rejected"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := domain.RequestCancel(tc.order)
+
+			assert.Equal(t, tc.result, result)
+			if tc.why == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, domain.ErrNotCancellable)
+			assert.Contains(t, err.Error(), tc.why)
+		})
+	}
+}

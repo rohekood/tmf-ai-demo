@@ -1007,3 +1007,180 @@ func TestFulfilmentColumns_AreConstrained(t *testing.T) {
 	unknown := db.Exec(`UPDATE product_orders SET fulfilment_service_order_id = ?, fulfilment_state = 'held', fulfilment_at = now() WHERE id = ?`, uuid.NewString(), order.ID).Error
 	assert.ErrorContains(t, unknown, "product_orders_fulfilment_state_valid")
 }
+
+// requestCancelEvent builds the event like the use case: the order's own saga and customer.
+func requestCancelEvent(o domain.ProductOrder, result string) domain.OutboxEvent {
+	payload, _ := json.Marshal(map[string]string{"sagaId": o.SagaID, "orderId": o.ID, "customerId": o.CustomerID, "result": result})
+	return domain.OutboxEvent{ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCancelled, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
+}
+
+func completedOrder(t *testing.T, db *gorm.DB) (ports.Repository, domain.ProductOrder) {
+	t.Helper()
+	repo, order := storedOrder(t, db)
+	_, err := repo.CompleteOrder(context.Background(), order.ID, t0, completedEvent(order.SagaID, order.ID))
+	require.NoError(t, err)
+	return repo, order
+}
+
+func TestRequestCancel_CancelsACompletedOrderOnceAndQueuesTheEventInTheSameTransaction(t *testing.T) {
+	db := setupDB(t)
+	repo, order := completedOrder(t, db)
+	ctx := context.WithValue(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1"), rabbitmq.ContextKeyCorrelationID, "corr-1")
+
+	first, err := repo.RequestCancel(ctx, order.ID, t0.Add(time.Hour), requestCancelEvent)
+	require.NoError(t, err)
+	var firstUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&firstUpdate).Error)
+	second, err := repo.RequestCancel(ctx, order.ID, t0.Add(2*time.Hour), requestCancelEvent)
+	require.NoError(t, err)
+
+	assert.Equal(t, domain.CancelResultCancelled, first)
+	assert.Equal(t, domain.CancelResultAlreadyCancelled, second)
+	got, err := repo.GetOrder(ctx, order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCancelled, got.State)
+	assert.True(t, firstUpdate.Equal(t0.Add(time.Hour)), "updated_at is the time the caller passed")
+	var secondUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&secondUpdate).Error)
+	assert.True(t, firstUpdate.Equal(secondUpdate), "a repeat changes nothing")
+
+	assert.Equal(t, []string{"cancelled", "already_cancelled"}, answers(t, db, order.SagaID))
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("topic = ? AND payload->>'sagaId' = ?", rabbitmq.EvtOrderManagementCancelled, order.SagaID).Find(&rows).Error)
+	for _, r := range rows {
+		assert.JSONEq(t, `{"user":"auth0|u1","X-User-ID":"auth0|u1","X-Correlation-ID":"corr-1"}`, string(r.Headers))
+		assert.Contains(t, string(r.Payload), `"customerId": "`+order.CustomerID+`"`)
+	}
+	var auditUser string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'U' AND new_data->>'state' = 'cancelled' AND new_data->>'id' = ?`, order.ID).Scan(&auditUser).Error)
+	assert.Equal(t, "auth0|u1", auditUser)
+}
+
+func TestRequestCancel_AServiceOrderThatIsNotCompletedDoesNotHoldTheCancelBack(t *testing.T) {
+	for _, state := range []string{"acknowledged", "inProgress", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			db := setupDB(t)
+			repo, order := completedOrder(t, db)
+			_, err := repo.RecordFulfilment(context.Background(), fulfilCmd(order, uuid.NewString(), state, t0.Add(time.Minute)), t0, fulfilChanged)
+			require.NoError(t, err)
+
+			result, err := repo.RequestCancel(context.Background(), order.ID, t0, requestCancelEvent)
+
+			require.NoError(t, err)
+			assert.Equal(t, domain.CancelResultCancelled, result)
+		})
+	}
+}
+
+func TestRequestCancel_RefusesWhatItDoesNotApplyToAndChangesAndQueuesNothing(t *testing.T) {
+	setups := map[string]func(t *testing.T, db *gorm.DB) (ports.Repository, domain.ProductOrder){
+		"acknowledged": func(t *testing.T, db *gorm.DB) (ports.Repository, domain.ProductOrder) { return storedOrder(t, db) },
+		"held": func(t *testing.T, db *gorm.DB) (ports.Repository, domain.ProductOrder) {
+			repo := repository.NewRepository(db)
+			o := domain.NewHeldOrder(domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: uuid.NewString(), CartID: "c", CustomerID: "u", Cart: []byte(`{}`)}}, t0)
+			_, err := repo.CreateOrder(context.Background(), o, eventFor)
+			require.NoError(t, err)
+			return repo, o
+		},
+		"completed service order": func(t *testing.T, db *gorm.DB) (ports.Repository, domain.ProductOrder) {
+			repo, order := completedOrder(t, db)
+			_, err := repo.RecordFulfilment(context.Background(), fulfilCmd(order, uuid.NewString(), "completed", t0.Add(time.Minute)), t0, fulfilChanged)
+			require.NoError(t, err)
+			return repo, order
+		},
+	}
+	for name, setup := range setups {
+		t.Run(name, func(t *testing.T) {
+			db := setupDB(t)
+			repo, order := setup(t, db)
+			var before string
+			require.NoError(t, db.Raw(`SELECT state FROM product_orders WHERE id = ?`, order.ID).Scan(&before).Error)
+
+			_, err := repo.RequestCancel(context.Background(), order.ID, t0, requestCancelEvent)
+
+			require.ErrorIs(t, err, domain.ErrNotCancellable)
+			var after string
+			require.NoError(t, db.Raw(`SELECT state FROM product_orders WHERE id = ?`, order.ID).Scan(&after).Error)
+			assert.Equal(t, before, after)
+			assert.Empty(t, answers(t, db, order.SagaID))
+		})
+	}
+}
+
+func TestRequestCancel_AnUnknownOrderIsNotFoundAndQueuesNothing(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	var queued int64
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("topic = ?", rabbitmq.EvtOrderManagementCancelled).Count(&queued).Error)
+
+	_, err := repo.RequestCancel(context.Background(), uuid.NewString(), t0, requestCancelEvent)
+
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	var after int64
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("topic = ?", rabbitmq.EvtOrderManagementCancelled).Count(&after).Error)
+	assert.Equal(t, queued, after)
+}
+
+// The first cancel is held inside its transaction, after it moved the order and under its row lock;
+// the second starts only then and waits for the lock, so it reads the order as the first left it.
+// Without the lock it would read the order completed and answer cancelled a second time.
+func TestRequestCancel_ASecondCancelWaitsForTheFirstAndAnswersAlreadyCancelled(t *testing.T) {
+	db := setupDB(t)
+	repo, order := completedOrder(t, db)
+	held, release := make(chan struct{}), make(chan struct{})
+	results := make(chan string, 2)
+	go func() {
+		r, err := repo.RequestCancel(context.Background(), order.ID, t0, func(o domain.ProductOrder, result string) domain.OutboxEvent {
+			close(held)
+			<-release
+			return requestCancelEvent(o, result)
+		})
+		assert.NoError(t, err)
+		results <- r
+	}()
+	<-held
+	go func() {
+		r, err := repo.RequestCancel(context.Background(), order.ID, t0, requestCancelEvent)
+		assert.NoError(t, err)
+		results <- r
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		require.NoError(t, db.Raw("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting).Error)
+		return waiting == 1
+	}, 10*time.Second, 5*time.Millisecond, "the second cancel waits for the first one's lock")
+	close(release)
+
+	first, second := <-results, <-results
+	assert.Equal(t, []string{"cancelled", "already_cancelled"}, []string{first, second})
+	assert.Equal(t, []string{"cancelled", "already_cancelled"}, answers(t, db, order.SagaID))
+}
+
+func TestRequestCancel_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"user setting", "raw", "set_config"},
+		{"lookup", "query", "product_orders"},
+		{"update", "update", "product_orders"},
+		{"outbox insert", "create", "outbox_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo, order := completedOrder(t, db)
+			failWhen(t, db, tc.kind, tc.needle)
+
+			_, err := repo.RequestCancel(context.Background(), order.ID, t0, requestCancelEvent)
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db request cancel failed")
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			var state string
+			require.NoError(t, clean.Raw(`SELECT state FROM product_orders WHERE id = ?`, order.ID).Scan(&state).Error)
+			assert.Equal(t, domain.StateCompleted, state)
+			assert.Empty(t, answers(t, clean, order.SagaID))
+		})
+	}
+}

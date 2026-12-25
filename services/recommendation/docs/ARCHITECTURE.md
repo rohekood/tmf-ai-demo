@@ -90,7 +90,7 @@ Errors are the TMF error body `{code, reason, message, status}`:
   something unusable. The detail is logged, never returned.
 
 The resource is not stored, so there is no `GET` and no `href`. `queryServiceRecommendation` is not
-implemented. The API is unauthenticated and cluster-internal like the other order-to-cash services
+implemented (s.8). The API is unauthenticated and cluster-internal like the other order-to-cash services
 (platform-wide scope enforcement is `gap-010-backend-scope-enforcement`).
 
 ## 4. Logging and privacy
@@ -117,7 +117,7 @@ the service yet (`gap-025-recommendation-bff-integration`).
 TMF680 gaps against the standard:
 * The query resource is not stored: the 201 has no `href`, there is no `GET` of it and no
   `Location` header.
-* `queryServiceRecommendation` is not implemented (`gap-025-recommendation-service-query`).
+* `queryServiceRecommendation` is **deliberately not implemented** (decision of `gap-025-recommendation-service-query`, s.8).
 * The customer is the `relatedParty` with role `customer`, else (fallback) the first party
   without a role; a party with another role is never taken.
 * `limit` and the item's `priority`, `reasonCode`, `reason`, `recommendationType` and
@@ -145,3 +145,24 @@ table kept in Policy Management or configuration (the rules are code), authentic
 * **Logging**: a customer id that does not exist is an expected `NOT_FOUND` reply of
   Customer Management's `query.customer.get`; it is logged there at Info, not Error, so a
   recommendation for an unknown id does not raise error alerts.
+
+## 8. Decision: queryServiceRecommendation is out of scope
+The service recommends **product offerings** only. TMF680's second operation, recommending
+service specifications, is not built, for these reasons:
+* **No consumer and no rules.** No document says who would ask for a service recommendation or by
+  which rules; a rule set would be invented.
+* **Specifications are not sold.** A CFS/RFS (for example `RFS_GPON`) is a technical definition
+  behind an offering (the `productOffering` link in Service Catalog). Recommending the offering,
+  as `queryProductRecommendation` does, already leads to its specifications through order
+  decomposition.
+* **No clean address-level contract.** What is serviceable at an address is answered per session
+  by Qualification (`query.qual.session.get` needs an existing session) and by GIS
+  (`query.gis.geography.check`); reading either would couple this stateless service to the
+  qualification flow.
+* Rejected: recommending Active specifications the customer does not hold (no service holdings
+  to read, invented rule), and an endpoint that always answers an empty list (a false claim of
+  TMF680 conformance).
+
+Revisit when an owner names a consumer and rules and Qualification exposes an address-level
+serviceability query; the read side would then be Service Catalog's
+`GET /tmf-api/serviceCatalogManagement/v4/serviceSpecification`.

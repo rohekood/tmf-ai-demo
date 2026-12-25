@@ -52,6 +52,10 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 	var order domain.Order
 	var created bool
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		// Takes turns with the cancel of the product order, which may have no order row to lock yet.
+		if err := s.repo.LockExternalID(ctx, r.ExternalID); err != nil {
+			return err
+		}
 		var err error
 		order, created, err = s.repo.CreateOrder(ctx, domain.NewOrder(r, s.now()))
 		if err != nil || !created {
@@ -59,6 +63,13 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 		}
 		if err := s.pub.PublishStateChanged(ctx, order, ""); err != nil {
 			return err
+		}
+		cancelled, err := s.repo.ProductCancelled(ctx, order.ExternalID)
+		if err != nil {
+			return err
+		}
+		if cancelled {
+			return s.cancelStillborn(ctx, &order)
 		}
 		if !s.allocate {
 			return nil
@@ -75,6 +86,19 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 		slog.InfoContext(ctx, "service order already stored for the external id", "serviceOrderId", order.ID, "externalId", order.ExternalID, "state", order.State)
 	}
 	return order, created, nil
+}
+
+// cancelStillborn cancels the order just stored for a product order that was cancelled before the
+// order existed (CancelForProductOrder recorded it): it is announced acknowledged and then
+// cancelled, and asks Resource Allocation for nothing, so there is nothing to release.
+func (s *Service) cancelStillborn(ctx context.Context, order *domain.Order) error {
+	// An acknowledged order can always be cancelled, so the transition cannot be refused.
+	_, _ = order.Transition(domain.StateCancelled, domain.CancellationReasonProductOrder, s.now())
+	if err := s.repo.SaveTransition(ctx, *order); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "service order cancelled at creation: its product order was cancelled first", "serviceOrderId", order.ID, "externalId", order.ExternalID)
+	return s.pub.PublishStateChanged(ctx, *order, domain.StateAcknowledged)
 }
 
 // Transition moves the order, under its row lock so two requests take turns, and records the
