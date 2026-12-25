@@ -20,7 +20,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "questions": [],
   "decisions": [
     {
@@ -30,11 +30,17 @@
       "rationale": "(1) No consumer and no rule set: no doc (ANALYSIS, ANALYSIS_BROADBAND, design/*) says who would ask for a service recommendation, for what, or by which rules; inventing a rule set would be a guess, not a decision. (2) A service specification (CFS/RFS, e.g. RFS_GPON) is a technical definition, not something sold: customers buy product offerings, and the offering to specification link lives in service-catalog (productOffering on the spec, read by order decomposition), so a customer-facing recommendation of a specification is already answered by queryProductRecommendation (the offering is recommended, its CFS/RFS follow by decomposition). (3) The data the description hints at, what is serviceable at an address, has no clean read contract: qualification answers per session (query.qual.session.get needs an existing session) and the address check lives in GIS (query.gis.geography.check); using either would couple this stateless service to qualification's flow, and qualification is being edited by another in-flight task. (4) Service-catalog's read API (GET /serviceSpecification) is usable but with no rules it would only echo the catalog. Rejected: recommending Active/Launched CFS specs the customer does not hold (no service inventory to read holdings from, and rule invented); an address-qualification driven recommendation (no contract, see 3); a stub endpoint returning an empty list (a false TMF680 conformance claim). Revisit when an owner defines a consumer and rules (for example a technician or channel tool that picks a service per qualified address) and qualification exposes an address-level serviceability query."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-recommendation-service-query",
     "pr_number": 770,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/770",
     "pushed_at": "2026-12-25T18:58:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T18:58:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/770",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/decision-only; diff touches no code. Reasons verified: no consumer/rule set in ANALYSIS, ANALYSIS_BROADBAND, design docs or demo-ui; query.qual.session.get is session-based, query.gis.geography.check exists in GIS mock; service-catalog has productOffering on specs and GET serviceSpecification. Checklist allows the not-in-scope outcome and is honestly marked; decision recorded; ARCHITECTURE s.6/s.8 and ANALYSIS row consistent. Branch merges cleanly with origin/main. No non-blocking findings."
   }
 }
