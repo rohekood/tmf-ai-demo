@@ -28,18 +28,6 @@
       "done": false
     },
     {
-      "step": "Review PR 724 finding: offering price edge cases in services/recommendation (adapter/rpc price(), domain.Recommend): an offering with no price reads as 0 EUR-less and is ranked cheapest (a free starter offer) and never up-sold, and offerings in different currencies are compared by raw value; skip unpriced access offerings (or record a decision) and compare only offerings in one currency; add tests",
-      "done": false
-    },
-    {
-      "step": "Review PR 724 finding: customer tier is matched case-sensitively (Premium, VIP); pricing uses the same exact values, but a tier written 'premium' silently gets the next-tier rule; fold case (or share the tier constants with pricing) and test",
-      "done": false
-    },
-    {
-      "step": "Review PR 724 finding: TMF680 gaps to record in services/recommendation/docs/ARCHITECTURE.md s.6 if not there: no href or GET of the query resource, no Location header on the 201, no queryServiceRecommendation, relatedParty role fallback to the first unroled party, recommendationItem.priority/reasonCode/recurringPrice are extensions",
-      "done": false
-    },
-    {
       "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
       "done": false
     }
