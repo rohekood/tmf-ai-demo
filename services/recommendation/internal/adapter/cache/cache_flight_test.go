@@ -195,3 +195,70 @@ func TestFollowersGetPrivateCopies(t *testing.T) {
 	l.offers[0].Categories[0] = "x"
 	assert.Equal(t, []string{"tv"}, f.offers[0].Categories)
 }
+
+// panicky panics on its first call (after announcing itself and waiting for go), then serves.
+type panicky struct {
+	mu      sync.Mutex
+	calls   int
+	entered chan struct{}
+	proceed chan struct{}
+}
+
+func (p *panicky) Offerings(context.Context) ([]domain.Offering, error) {
+	p.mu.Lock()
+	p.calls++
+	first := p.calls == 1
+	p.mu.Unlock()
+	if first {
+		p.entered <- struct{}{}
+		<-p.proceed
+		panic("catalog exploded")
+	}
+	return []domain.Offering{{ID: "ok"}}, nil
+}
+
+func TestPanickingCatalogDoesNotWedgeFollowersOrLaterCallers(t *testing.T) {
+	src := &panicky{entered: make(chan struct{}, 1), proceed: make(chan struct{})}
+	waiting := make(chan struct{}, 10)
+	c := NewCatalog(src, time.Minute, time.Now).(*Catalog)
+	c.waiting = func() { waiting <- struct{}{} }
+
+	recovered := make(chan any, 1)
+	go func() {
+		defer func() { recovered <- recover() }()
+		_, _ = c.Offerings(context.Background())
+	}()
+	recv(t, src.entered)
+
+	follower := make(chan out, 1)
+	go func() {
+		o, err := c.Offerings(context.Background())
+		follower <- out{o, err}
+	}()
+	recv(t, waiting)
+
+	close(src.proceed)
+	assert.Equal(t, "catalog exploded", recv(t, recovered)) // the panic reaches the caller
+	o := recv(t, follower)                                  // the waiting follower re-led
+	require.NoError(t, o.err)
+	assert.Equal(t, "ok", o.offers[0].ID)
+
+	c.Invalidate()
+	later := make(chan out, 1)
+	go func() {
+		o, err := c.Offerings(context.Background())
+		later <- out{o, err}
+	}()
+	o = recv(t, later) // a later caller is not wedged
+	require.NoError(t, o.err)
+	assert.Equal(t, "ok", o.offers[0].ID)
+}
+
+func TestPanickedFlightStoresNothing(t *testing.T) {
+	src := &panicky{entered: make(chan struct{}, 1), proceed: make(chan struct{})}
+	close(src.proceed)
+	c := NewCatalog(src, time.Minute, time.Now).(*Catalog)
+	require.Panics(t, func() { _, _ = c.Offerings(context.Background()) })
+	assert.False(t, c.valid)
+	assert.Nil(t, c.flight)
+}

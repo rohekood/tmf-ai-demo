@@ -26,6 +26,9 @@ import (
 // while waiting. If the leader's own ctx is cancelled the flight is abandoned: its error is
 // not shared, and the live followers read again (one of them leads a new flight).
 //
+// If the read panics, the flight is abandoned the same way (nothing is stored, the followers
+// read again) and the panic propagates to the leader's caller.
+//
 // Offerings are copied deeply (Categories included) when stored and when returned, so callers
 // may modify what they get.
 type Catalog struct {
@@ -96,7 +99,21 @@ func (c *Catalog) Offerings(ctx context.Context) ([]domain.Offering, error) {
 
 // lead reads the catalog for the flight f and publishes the result to its followers.
 func (c *Catalog) lead(ctx context.Context, f *flight, gen int) ([]domain.Offering, error) {
+	returned := false
+	defer func() {
+		if returned {
+			return
+		}
+		// next.Offerings panicked: abandon the flight (nothing is stored) so the cache is not
+		// wedged and live followers re-lead; the panic goes on to the caller.
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.flight = nil
+		f.abandoned = true
+		close(f.done)
+	}()
 	offers, err := c.next.Offerings(ctx)
+	returned = true
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

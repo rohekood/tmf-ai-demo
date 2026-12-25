@@ -78,6 +78,12 @@
       "recorded_by": "task-worker",
       "decision": "Hand-written single flight in the cache; a leader whose own ctx was cancelled abandons the flight (error not shared) and live followers re-lead; other leader errors are shared with followers. Categories deep-copied on store and return.",
       "rationale": "Rejected detaching the leader from its ctx with a timeout (the cache does not know the RPC timeout, and it would run an RPC no caller wants) and rejected golang.org/x/sync (new dependency for ~40 lines; it shares a cancelled leader's error). An Invalidate during a flight bumps a generation so the stale read is not stored. Rejected a read-only contract on ports.Catalog (not enforceable)."
+    },
+    {
+      "timestamp": "2026-12-25T14:01:10Z",
+      "recorded_by": "task-worker",
+      "decision": "A panicking catalog read abandons the flight (flight cleared, abandoned set, done closed in a defer), stores nothing and leaves the existing cache entry untouched; the panic propagates.",
+      "rationale": "Fixes the wedge regression. Rejected recovering and converting the panic to an error: it would hide a bug and change the caller contract."
     }
   ],
   "git": {
@@ -99,5 +105,5 @@
     ],
     "notes": "Re-review after rework round 1. Both pr-decision findings resolved: cache.go is now a ctx-aware single flight (lock-free followers, shared leader result incl. error, own-ctx honoured, cancelled leader abandons flight and live followers re-lead, Invalidate bumps a generation so a stale in-flight read is not stored) and Categories are deep-copied on store and every return. Verified: recommendation go test -race 100% on every package; cache -race -count=20 pass; gofmt, go vet, golangci-lint clean; check-modules-standalone pass; merge-tree vs origin/main clean. Mutations (reverted, tree clean): sharing a cancelled leader's error fails TestCancelledLeaderDoesNotPoisonLiveFollowers at its 3s bound; holding the lock across the RPC fails the flight tests at the 3s bound (bounded failure, acceptable). Concurrency review: only one flight at a time (c.flight cleared only after the RPC returns) so no two leaders; a leader whose ctx is cancelled after a successful RPC stores and shares the good result (correct); the waiting test hook is a no-op func in production. Two non-blocking findings tracked in gap-025-recommendation-followups-followups: a panicking leader wedges the cache (flight never cleared, every later caller waits until its own ctx ends), and callers arriving after Invalidate join an older in-flight read. || PR decision override: accepted verdict does not hold. The panic-wedge finding (non-blocking in the review) is a regression this PR introduces (previous code used defer Unlock) with a tiny fix, so it is folded into this PR rather than a follow-up. The Invalidate-joins-older-flight finding is a design choice and stays a follow-up. Re-ran: recommendation go test -race -cover 100% all packages, cache -race -count=10 pass, merge-tree clean."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
