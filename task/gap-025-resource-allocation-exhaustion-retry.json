@@ -30,5 +30,11 @@
       "rationale": "A permanent false failed for an externalId is the harm, so a request must not be given a verdict while a contender may still free the resource. Rejected: letting a failed externalId be re-requested (the saga cannot tell false failures from real ones, and a failed event is already emitted for a request that could have been served); one blind retry after a sleep (unbounded contender lifetime, still a possible false verdict); serialising each pool with an advisory lock (drops the SKIP LOCKED concurrency of the design). Deadlocks cannot be avoided by lock order because the contended rows are in one pool, so Postgres deadlock detection picks a victim and the use case retries it; the survivor takes the victim's freed resources. The success path is unchanged (one statement) and a truly empty pool costs one extra count."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-exhaustion-retry",
+    "pr_number": 740,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/740",
+    "pushed_at": "2026-12-25T11:29:46Z"
+  }
 }
