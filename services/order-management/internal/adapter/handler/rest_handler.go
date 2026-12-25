@@ -130,7 +130,9 @@ type productOrder struct {
 	// Fulfilment is the state of the order's service order (Service Ordering), recorded beside the
 	// order's own state; absent until the first report.
 	Fulfilment *fulfilment `json:"fulfilment,omitempty"`
-	Type       string      `json:"@type"`
+	// Installation is the field visit that completed the order's installation; absent until reported.
+	Installation *installation `json:"installation,omitempty"`
+	Type         string        `json:"@type"`
 }
 
 // note is a TMF622 Note: why a held order is held.
@@ -147,6 +149,12 @@ type fulfilment struct {
 	Reason         string    `json:"reason,omitempty"`
 	Fallout        bool      `json:"fallout"`
 	UpdatedAt      time.Time `json:"updatedAt"`
+}
+
+// installation is the product order's installation: the completed work order.
+type installation struct {
+	WorkOrderID string    `json:"workOrderId"`
+	CompletedAt time.Time `json:"completedAt"`
 }
 
 type relatedParty struct {
@@ -192,6 +200,9 @@ func fromDomain(o domain.ProductOrder) productOrder {
 			}
 			out.Notes = append(out.Notes, note{Author: "service-ordering", Text: text})
 		}
+	}
+	if i := o.Installation; i != nil {
+		out.Installation = &installation{WorkOrderID: i.WorkOrderID, CompletedAt: i.CompletedAt}
 	}
 	return out
 }

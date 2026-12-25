@@ -376,10 +376,29 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.order.management.fulfilment")
 	})
 
-	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged, "evt.service.order.state.changed"} {
+	t.Run("create work order consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.workforce.completed" {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.workforce.completed")
+	})
+
+	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged, "evt.service.order.state.changed", "evt.workorder.completed"} {
 		queue := "q.order.management"
-		if i == 5 {
+		switch i {
+		case 5:
 			queue = "q.order.management.fulfilment"
+		case 6:
+			queue = "q.workforce.completed"
 		}
 		t.Run("subscribe "+key, func(t *testing.T) {
 			calls, failOn := 0, i+1
@@ -1263,4 +1282,152 @@ collect:
 		}
 	}
 	assert.Equal(t, []string{"inProgress", "failed"}, states)
+}
+
+// TestRun_RecordsACompletedWorkOrderAsTheOrdersInstallation drives evt.workorder.completed from the
+// workforce exchange through the real wiring: the first completed work order of a product order is
+// recorded (the REST read) beside its unchanged state, delivered more than once or with a second
+// work order it records nothing more, one evt.order.management.installation.completed is queued with
+// the correlation id kept, a visit booked for no product order is ignored and one for an unknown
+// product order is dead-lettered and answers nothing.
+func TestRun_RecordsACompletedWorkOrderAsTheOrdersInstallation(t *testing.T) {
+	dbURL := newDatabase(t, "order_installation_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	for _, key := range []string{prabbit.EvtOrderManagementCreated, "evt.order.management.installation.completed"} {
+		require.NoError(t, ch.QueueBind(q.Name, key, "ex.domain.order", false, nil))
+	}
+	replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderCorrelationID), "corr-install")
+
+	create := map[string]any{"sagaId": uuid.NewString(), "cartId": uuid.NewString(), "customerId": "cust-1", "items": []map[string]any{}}
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+	var orderID string
+	for orderID == "" {
+		select {
+		case <-tick.C:
+			_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+		case d := <-replies:
+			var evt struct {
+				OrderID string `json:"orderId"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			orderID = evt.OrderID
+		case <-timeout:
+			t.Fatal("the service did not answer with evt.order.management.created")
+		}
+	}
+
+	require.Eventually(t, func() bool {
+		c, err := amqp.Dial(testRabbitURL)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = c.Close() }()
+		pch, err := c.Channel()
+		if err != nil {
+			return false
+		}
+		qs, err := pch.QueueDeclarePassive("q.workforce.completed", true, false, false, false, nil)
+		return err == nil && qs.Consumers == 1
+	}, 30*time.Second, 200*time.Millisecond, "the work order queue must have a consumer")
+
+	first, second := uuid.NewString(), uuid.NewString()
+	event := func(wo, order string) map[string]any {
+		body := map[string]any{
+			"id": wo, "state": "completed", "type": "installation", "appointmentId": uuid.NewString(),
+			"technicianId": "TECH-001", "completionDate": "2026-12-03T10:00:00Z",
+		}
+		if order != "" {
+			body["productOrderId"] = order
+		}
+		return map[string]any{"workOrder": body}
+	}
+	for _, m := range []map[string]any{
+		event(uuid.NewString(), uuid.NewString()), // an unknown product order: dead-lettered
+		event(uuid.NewString(), ""),               // booked by hand for no order: ignored
+		event(first, orderID),
+		event(first, orderID),  // redelivered
+		event(second, orderID), // a second visit: the first stands
+	} {
+		require.NoError(t, pub.Publish(pubCtx, "ex.domain.workforce", "evt.workorder.completed", m))
+	}
+
+	url := "http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID
+	var order struct {
+		State        string `json:"state"`
+		Installation *struct {
+			WorkOrderID string `json:"workOrderId"`
+			CompletedAt string `json:"completedAt"`
+		} `json:"installation"`
+	}
+	require.Eventually(t, func() bool {
+		resp, err := http.Get(url)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = resp.Body.Close() }()
+		order.Installation = nil
+		return json.NewDecoder(resp.Body).Decode(&order) == nil && order.Installation != nil
+	}, 30*time.Second, 200*time.Millisecond, "the visit must be recorded")
+	assert.Equal(t, "acknowledged", order.State, "the order's own state is untouched")
+	assert.Equal(t, first, order.Installation.WorkOrderID)
+	assert.Equal(t, "2026-12-03T10:00:00Z", order.Installation.CompletedAt)
+
+	var notified []string
+	deadline := time.After(3 * time.Second)
+collect:
+	for {
+		select {
+		case d := <-replies:
+			if d.RoutingKey != "evt.order.management.installation.completed" {
+				continue
+			}
+			var evt struct {
+				OrderID     string `json:"orderId"`
+				WorkOrderID string `json:"workOrderId"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			assert.Equal(t, orderID, evt.OrderID, "the unknown product order answers nothing")
+			assert.Equal(t, "corr-install", d.Headers[prabbit.HeaderCorrelationID])
+			notified = append(notified, evt.WorkOrderID)
+		case <-deadline:
+			break collect
+		}
+	}
+	assert.Equal(t, []string{first}, notified, "one notification, for the visit that stands")
 }

@@ -186,6 +186,7 @@ func TestRequestCancel_OnlyACompletedOrderWithoutACompletedServiceOrderIsCancell
 		{"completed, service order failed", domain.ProductOrder{State: domain.StateCompleted, Fulfilment: fulfilmentIn(domain.FulfilmentFailed)}, domain.CancelResultCancelled, ""},
 		{"cancelled", domain.ProductOrder{State: domain.StateCancelled}, domain.CancelResultAlreadyCancelled, ""},
 		{"completed, service order completed", domain.ProductOrder{State: domain.StateCompleted, Fulfilment: fulfilmentIn(domain.FulfilmentCompleted)}, "", "its service order is completed"},
+		{"completed, installed by a technician", domain.ProductOrder{State: domain.StateCompleted, Installation: &domain.Installation{WorkOrderID: uuid.NewString()}}, "", "it is installed"},
 		{"held", domain.ProductOrder{State: domain.StateHeld}, "", "held for credit review"},
 		{"acknowledged", domain.ProductOrder{State: domain.StateAcknowledged}, "", "it is acknowledged"},
 		{"inProgress", domain.ProductOrder{State: domain.StateInProgress}, "", "it is inProgress"},
@@ -204,4 +205,37 @@ func TestRequestCancel_OnlyACompletedOrderWithoutACompletedServiceOrderIsCancell
 			assert.Contains(t, err.Error(), tc.why)
 		})
 	}
+}
+
+func TestInstallationCommand_ValidateAndForOrder(t *testing.T) {
+	ok := domain.InstallationCommand{WorkOrderID: uuid.NewString(), OrderID: uuid.NewString(), State: domain.WorkOrderStateCompleted, CompletedAt: time.Now()}
+	require.NoError(t, ok.Validate())
+	assert.True(t, ok.ForOrder())
+
+	for name, mutate := range map[string]func(*domain.InstallationCommand){
+		"work order id": func(c *domain.InstallationCommand) { c.WorkOrderID = "wo-1" },
+		"state":         func(c *domain.InstallationCommand) { c.State = "inProgress" },
+		"no date":       func(c *domain.InstallationCommand) { c.CompletedAt = time.Time{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := ok
+			mutate(&c)
+			assert.ErrorIs(t, c.Validate(), domain.ErrInvalidCommand)
+		})
+	}
+	// A visit booked by hand names no product order (or none of ours): valid, but not for an order.
+	for _, id := range []string{"", "not-a-uuid"} {
+		c := ok
+		c.OrderID = id
+		require.NoError(t, c.Validate())
+		assert.False(t, c.ForOrder(), id)
+	}
+}
+
+func TestApplyInstallation_IdempotentOnTheWorkOrderAndTheFirstVisitStands(t *testing.T) {
+	wo := uuid.NewString()
+	cmd := domain.InstallationCommand{WorkOrderID: wo}
+	assert.Equal(t, domain.InstallationApplied, domain.ApplyInstallation(nil, cmd))
+	assert.Equal(t, domain.InstallationDuplicate, domain.ApplyInstallation(&domain.Installation{WorkOrderID: wo}, cmd))
+	assert.Equal(t, domain.InstallationOther, domain.ApplyInstallation(&domain.Installation{WorkOrderID: uuid.NewString()}, cmd))
 }

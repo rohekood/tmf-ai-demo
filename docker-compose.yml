@@ -117,6 +117,11 @@ services:
       # /api/me/orders/{id} reads the caller's TMF622 order from Order Management (the order
       # confirmation page; the BFF default is off, set ORDER_MANAGEMENT_URL= empty to turn it off here).
       - ORDER_MANAGEMENT_URL=${ORDER_MANAGEMENT_URL-http://order-management:8080}
+      # /api/me/orders/{id}/appointment[/slots] offers the free installation slots and books one for the
+      # caller's own order (the order confirmation page) through Appointment Management; it also needs
+      # ORDER_MANAGEMENT_URL for the ownership check. The BFF default is off, set APPOINTMENT_URL= empty
+      # to turn it off here.
+      - APPOINTMENT_URL=${APPOINTMENT_URL-http://appointment:8080}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -514,7 +519,9 @@ services:
     #   GET/POST/PUT http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/workOrderManagement/v4/technician (shifts and coverage areas)
     # Publishes evt.appointment.booked, evt.workorder.created and evt.workorder.completed to
     # ex.domain.workforce through its transactional outbox (q.workforce.completed is bound to the
-    # completion event). The database comes from scripts/db-init.sql, which only runs on a fresh
+    # completion event, which Order Management consumes: the installation visit of the product order).
+    # The demo BFF offers and books the slots of a customer's own order (APPOINTMENT_URL). The
+    # database comes from scripts/db-init.sql, which only runs on a fresh
     # postgres volume (docker compose down -v, or CREATE DATABASE tmf_appointment_db by hand on an
     # existing one). The API is unauthenticated, like the other first-slice domain services.
     build:

@@ -1,0 +1,81 @@
+{
+  "title": "Offer an installation slot during checkout and fulfil on completion",
+  "description": "First slice of services/appointment is standalone. Integrate it into the ordering flow: a BFF endpoint that searches slots, a checkout step in demo-ui to pick one, booking tied to the product order id, and a consumer of evt.workorder.completed (q.workforce.completed) that advances order fulfilment. Touches services/demo-ui and the order saga: decide the booking moment (at checkout versus after evt.order.management.completed) and record it as a decision. See services/appointment/docs/ARCHITECTURE.md s.4 and s.6.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/demo-ui, services/appointment, services/order-management",
+  "depends_on": [
+    "gap-025-appointment-and-workforce"
+  ],
+  "checklist": [
+    {
+      "step": "Decide when the slot is booked relative to the order saga and record a decision",
+      "done": true
+    },
+    {
+      "step": "BFF endpoints for searchTimeSlot and booking, with tests",
+      "done": true
+    },
+    {
+      "step": "Checkout UI step showing the free slots, with a smoke run and screenshots",
+      "done": true
+    },
+    {
+      "step": "Consumer of evt.workorder.completed on q.workforce.completed (idempotent, with topology test seam)",
+      "done": true
+    },
+    {
+      "step": "Customer addresses and names are never logged",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks, coverage and smoke pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T19:58:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The slot is booked by the customer after the product order exists (order confirmation page), tied to the order id; it is not a hold at checkout and not automatic on evt.order.management.completed.",
+      "rationale": "A hold before payment needs a hold concept the appointment service lacks, has no order id yet, and every abandoned or declined checkout would lock a slot and need a saga compensation; automatic booking from the completed event removes the customer's choice and has nobody to ask when the slot is taken. Cost: a 409 when the slot is taken between search and booking (the UI refreshes the free slots). Cancel release is recorded as a follow-up (gap-025-appointment-order-integration-followups), but a visit that happened blocks the product order cancel."
+    },
+    {
+      "timestamp": "2026-12-25T19:58:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The installation step is optional for every order, customers cannot reschedule in this slice, and slots are shown in UTC.",
+      "rationale": "The catalog has no 'needs installation' rule and the docs do not make a visit mandatory, so the order completes without one. The appointment service can reschedule but the BFF exposes search, read and book only (follow-up). The service has no time zone model, so UTC is shown and labelled instead of silently converting."
+    },
+    {
+      "timestamp": "2026-12-25T19:58:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The evt.workorder.completed consumer lives in Order Management (existing q.workforce.completed, no topology change) and records an installation fact on the product order (migration 6, event evt.order.management.installation.completed) instead of changing the service order.",
+      "rationale": "Advancing the service order from a field event would collide with gap-025-service-ordering-activation (created by PR #772), which changes Service Ordering's completion flow. Moved: gating or advancing the service order by the installation is a followup item. Rejected: a consumer in service-ordering (same conflict) and a new queue (the existing bound queue is exactly this consumer's)."
+    },
+    {
+      "timestamp": "2026-12-25T19:58:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF checks ownership by reading the order from Order Management and requiring the caller's customer relatedParty; the customer id on the booking is the caller's, never from the body; one appointment per order is checked in the BFF only.",
+      "rationale": "Same enforcement-point pattern as GET /api/me/orders/{id}. A database unique index per order would change services/appointment's schema for a rare race and is listed as a follow-up item."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-order-integration",
+    "pr_number": 774,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/774",
+    "pushed_at": "2026-12-25T20:00:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T20:39:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/774",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the three doc findings are fixed and consistent (gating target gap-025-service-ordering-activation in s.1.6, decision and followups item; installed-order cancel 409 in s.1.5 and order-management.json, contradictory Not-decided sentence replaced; cancelled-order-keeps-appointment limitation in s.1.5 and order-management.json). Diff since the reviewed commit is docs/task JSON only plus a clean merge of origin/main ecda82b0. order-management go test -race 100%; customer-engagement, product-inventory, order-decomposition, pocv tests (readers of the interface doc) pass; jq valid; merge-tree vs origin/main clean. gap-025-service-ordering-activation exists only in open PR #772, so the followups item states that dependency. No code changed, so no new smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T20:49:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in order-management and demo-ui/bff (all packages 100%), UI vitest --coverage (1916 pass), order-management topology tests, gofmt/vet/golangci-lint on both modules, check-modules-standalone, board validator. Mutation (owner check removed in me_appointment_handlers.go) killed by TestAppointment_AnotherCustomersOrderIsA404ThatTouchesNothing, reverted. Skimmed diff: BFF ownership 404 / state 409, idempotent consumer under row lock, installed-order cancel 409, no place/name logged. merge-tree vs current origin/main clean."
+  }
+}
