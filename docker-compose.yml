@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, resource-allocation, order-management, order-decomposition, pocv): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, resource-allocation, service-ordering, order-management, order-decomposition, pocv): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -551,6 +551,39 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  service-ordering:
+    # TMF641 Service Ordering Management, first slice: consumes the decomposed service order that
+    # Order Decomposition publishes (cmd.service.order.create, ex.domain.service ->
+    # q.service.ordering), stores it as acknowledged and moves it through the state machine
+    # acknowledged -> inProgress -> completed | failed (or cancelled before it starts). Every state
+    # change is announced as evt.service.order.state.changed through the transactional outbox to
+    # ex.domain.service.
+    #   POST  http://localhost:${SERVICE_ORDERING_PORT:-8096}/tmf-api/serviceOrdering/v4/serviceOrder
+    #   GET   http://localhost:${SERVICE_ORDERING_PORT:-8096}/tmf-api/serviceOrdering/v4/serviceOrder
+    #   PATCH http://localhost:${SERVICE_ORDERING_PORT:-8096}/tmf-api/serviceOrdering/v4/serviceOrder/{id}   {"state":"inProgress"}
+    #   POST  http://localhost:${SERVICE_ORDERING_PORT:-8096}/tmf-api/serviceOrdering/v4/cancelServiceOrder
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_service_ordering_db by hand on an existing
+    # one). The API is unauthenticated, like the other first-slice domain services. Nothing consumes
+    # the state events yet (Order Management: gap-025-service-order-state-to-order-management) and
+    # nothing but REST drives the states yet (fulfilment components: gap-025-resource-allocation-saga,
+    # gap-025-service-activation-and-test).
+    build:
+      context: .
+      dockerfile: services/service-ordering/Dockerfile
+    container_name: tmf-service-ordering
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SERVICE_ORDERING_PORT:-8096}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_ordering_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   order-management:
     # TMF622 Order Management: consumes cmd.order.management.create (ex.domain.order ->
     # q.order.management), stores the ProductOrder and replies evt.order.management.created
@@ -690,8 +723,7 @@ services:
     # and the RFS dependencies; the Fiber 1G bundle: CFS_HSI realised by RFS_GPON; the replica is loaded
     # once from SERVICE_CATALOG_URL and followed by evt.service.specification.*)
     # and publishes the decomposed service order as cmd.service.order.create to ex.domain.service
-    # through its transactional outbox (no queue is bound yet: Service Ordering Management does not
-    # exist). Only the probes are served (/healthz, /readyz). The offerings the product catalog
+    # through its transactional outbox (consumed by service-ordering). Only the probes are served (/healthz, /readyz). The offerings the product catalog
     # generates ids for (Fiber, router) are linked to their specifications in the service catalog by
     # the catalog-seed service, which the replica follows by event: no id is configured here.
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume

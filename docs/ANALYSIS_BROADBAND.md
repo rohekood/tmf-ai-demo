@@ -28,7 +28,7 @@ This document serves as the canonical technical specification for the Fiber Inte
 | Credit Check | Exists (`services/credit-check`); the BFF checkout asks it before submitting the order |
 | Quote | `gap-025-quote-management` |
 | Order Decomposition | `gap-025-order-decomposition` |
-| Service Order | `gap-025-service-ordering-management` |
+| Service Order | Exists, first slice: `services/service-ordering` |
 | Resource Allocation | `gap-025-resource-allocation` |
 | SLA logic, Trouble Ticket creation on failure | `gap-025-assurance-sla-and-fallout` |
 | Rating | `gap-025-rating` |

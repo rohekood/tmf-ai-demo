@@ -1,0 +1,109 @@
+{
+  "title": "Service Ordering Management (TMF641) first slice",
+  "description": "New. docs/ANALYSIS.md s.2.4 SOM and docs/ANALYSIS_BROADBAND.md s.5.2 Service Order. First slice: TMF641 ServiceOrder persisted with its state machine, driven by the decomposition output, reporting state back to Order Management. Activation (gap-025-service-activation-and-test) and resource orders (gap-025-resource-allocation) plug in later; the task is split further if the state machine alone fills one PR. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md. Moved: reporting the service order state back to Order Management (consuming evt.service.order.state.changed there) is not in this slice: it changes when and how the product order completes, so it is gap-025-service-order-state-to-order-management; this slice delivers the producing side (the event).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-ordering",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-order-decomposition",
+    "gap-025-service-catalog-management"
+  ],
+  "checklist": [
+    {
+      "step": "TMF641 ServiceOrder REST API and state machine (acknowledged, inProgress, completed, failed)",
+      "done": true
+    },
+    {
+      "step": "Service order state changes are published as events",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    },
+    {
+      "step": "Tests first: concurrent duplicate create through the real repository and transaction manager (one order, created once, one acknowledged outbox event) and two racing Transition use-case calls (one winner, loser ErrInvalidTransition, one outbox row); TestConcurrentTransitionsTakeTurns negative case uses a deterministic signal (pg_stat_activity Lock wait) with bounded waits, no sleep",
+      "done": true
+    },
+    {
+      "step": "cancelServiceOrder returns a TMF641 task state (done or acknowledged); its href resolves (stored task plus GET routes) or is dropped; interface doc and ARCHITECTURE.md updated; test added",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T12:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The decomposition output reaches the service as the command Order Decomposition already publishes, cmd.service.order.create on ex.domain.service, consumed from a new queue q.service.ordering (dead-letter exchange q.service.ordering.dlx, queue q.service.ordering.dlq) bound in scripts/rabbitmq/definitions.json. The command body is the TMF641 ServiceOrder, the same document as POST serviceOrder; the use case is idempotent on externalId (the product order id); a command that can never be processed is dead-lettered, a database failure is retried.",
+      "rationale": "Needs no change in the decomposition: its relay publishes the command mandatory and holds the row until a queue is bound, so the first deployment delivers what is waiting. Rejected: a second ids-only command (the receiver would call the decomposition back over an HTTP API it does not have), an event published by the decomposition (it would then own the ServiceOrder, which TMF641 gives to SOM), and consuming evt.order.management.completed and decomposing here (duplicates the decomposition). Gitops mirror of the new queues and bindings is recorded in gap-025-service-ordering-chart (tmf-gitops is on hold, no gitops PR)."
+    },
+    {
+      "timestamp": "2026-12-25T12:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "State machine: acknowledged -> inProgress | failed | cancelled, inProgress -> completed | failed; completed, failed and cancelled are final. A request for the state the order is already in is an idempotent no-op (no event); a forbidden move is a 409. Items follow the order's state. Cancel is in (cheap) but only before the start: an in-progress order holds work in the resource and activation domains, which their compensation (not a state flip) must undo. The states are driven over REST only for now (PATCH serviceOrder/{id}, POST cancelServiceOrder); the fulfilment components will call the same Transition use case from their events.",
+      "rationale": "TMF641 states for the first slice, with failed reachable from acknowledged so the service can refuse an order it cannot start. Rejected: auto-starting on creation (claims fulfilment began with nothing doing it), allowing cancel in progress (would leave resources and activated services dangling), per-item state machines (no component reports per item yet), a state-driving command on RabbitMQ (no sender exists and its shape depends on what activation reports)."
+    },
+    {
+      "timestamp": "2026-12-25T12:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "State changes are published as one event, evt.service.order.state.changed, on ex.domain.service through the transactional outbox (written in the transaction of every change, including creation as acknowledged with no previousState), payload {serviceOrder{id, externalId, orderId, sagaId, customerId, state, previousState, reason, dates, serviceOrderItem[...]}}.",
+      "rationale": "One key with the state in the body, as evt.order.saga.status.changed does: a consumer binds once and filters on state, and a new state needs no new routing key, binding or gitops object. Rejected: one routing key per state like resource allocation's (suits its three outcomes, not five states and a growing machine)."
+    },
+    {
+      "timestamp": "2026-12-25T12:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Reporting back to Order Management is split into gap-025-service-order-state-to-order-management; this PR delivers the event with externalId/orderId = the product order id and the sagaId for correlation. Chart and gitops items (gap-025-service-ordering-chart) and API authentication (gap-025-service-ordering-api-auth) are follow-up tasks, like the sibling services; the service is wired into go.work, Dockerfile, docker-compose.yml (port 8096, database in scripts/db-init.sql), definitions.json and the topology seams test.",
+      "rationale": "Order Management completes the product order when the checkout saga reaches COMPLETED, which already triggers Product Inventory, Agreement and the decomposition: mapping service order states to product order states changes that ordering and its consumers, needs a queue, a consumer, a migration and a semantic decision there, so it is more than a small consumer. The tmf-gitops owner paused gitops work, so the topology mirror is recorded, not raised."
+    },
+    {
+      "timestamp": "2026-12-25T12:59:56Z",
+      "recorded_by": "task-worker",
+      "decision": "cancelServiceOrder answers with the TMF641 task state 'done' and drops the task href; the cancel task is not stored and gets no GET routes. The order's cancelled state stays on serviceOrder (href resolves to GET serviceOrder/{id}) and in the state-changed event.",
+      "rationale": "The cancel is applied synchronously in the request (acknowledged -> cancelled in one transaction), so the task is finished when the response is written: 'done', not 'acknowledged'. Rejected: storing the task with GET cancelServiceOrder and /{id}: a table, migration, routes and audit for a record that never changes after creation and duplicates the order's cancellation fields (id equals the order id). Rejected: 'acknowledged' with a stored task, which would suggest later progress that never comes. Docs (interface JSON, ARCHITECTURE.md) and the handler and end-to-end tests updated."
+    },
+    {
+      "timestamp": "2026-12-25T12:59:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Race tests use a gating event publisher plus pg_stat_activity Lock-wait detection instead of timing: the first racer holds its uncommitted transaction at the gate, the others are started, and the test proceeds once the expected number of backends wait on a Lock (or, if the lock is missing, once a second racer reaches the gate).",
+      "rationale": "Mutation-proved: removing FOR UPDATE fails the lock test and the racing-transition test on every run (-count=3, under 1s each); removing ON CONFLICT DO NOTHING fails the duplicate-create test every run. Rejected: sleeps and a start barrier alone, which only sometimes interleave. Every wait is bounded at 30s and opens the gate or releases the held transaction before t.Fatalf."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-management",
+    "pr_number": 744,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/744",
+    "pushed_at": "2026-12-25T12:41:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:05:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/744",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: with ON CONFLICT DO NOTHING removed, TestConcurrentDuplicateCreatesStoreOneOrderAndOneEvent fails only after its 30s bound (a wait times out) rather than on an assertion; correct but slow failure. Recorded in followups.",
+        "file": "services/service-ordering/internal/adapter/publisher/concurrency_test.go",
+        "line": 91
+      }
+    ],
+    "notes": "Re-review after rework round 1. Mutations repeated, -race -count=3 -timeout 2m: FOR UPDATE removed -> TestConcurrentTransitionsTakeTurns and TestRacingTransitionsHaveOneWinnerAndOneEvent fail all 3 runs in about 0.3s; ON CONFLICT DO NOTHING removed -> duplicate-create test (and the repository tests) fail all runs; both reverted, tree clean. Lock-wait detection filters pg_stat_activity on datname = current_database() and every test gets its own CREATE DATABASE, so other packages cannot satisfy it; every wait in the new and changed tests is bounded (30s select/deadline, gate released via t.Cleanup and before t.Fatalf); remaining unbounded <-done in cmd/server tests are pre-existing run-returns-after-cancel waits. cancelServiceOrder now state done with href dropped (href is optional in the TMF641 Entity, the task is not stored; serviceOrder.href still resolves); handler, cmd/server e2e and docs (interface JSON, ARCHITECTURE.md) updated. go test -race -cover: 100.0% every package; race tests -count=10 pass; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone clean; branch contains origin/main, merge-tree clean. pr_decision cleared (none present)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T13:08:36Z",
+    "verdict": "merge",
+    "notes": "Read round-1 diff (race tests with gate + per-database pg_stat_activity Lock-wait detection, all waits bounded to 30s; cancelServiceOrder state done, href dropped, docs/tests updated). Re-ran go test -race -count=1 -cover ./... in services/service-ordering (100% every package), race tests -count=5 pass, gofmt/vet/golangci-lint(0)/build clean, check-modules-standalone ok, board validator clean, merge-tree vs origin/main clean, reviewed_at full RFC3339. ON CONFLICT mutation 30s bounded failure accepted as follow-up (task gap-025-service-ordering-management-followups)."
+  }
+}

@@ -22,6 +22,7 @@ use (
 	./services/recommendation
 	./services/resource-allocation
 	./services/service-catalog
+	./services/service-ordering
 	./services/shopping-cart
 	./tests/e2e
 )
