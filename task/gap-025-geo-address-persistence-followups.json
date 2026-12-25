@@ -11,10 +11,6 @@
     {
       "step": "docs/architecture/POSTGRES_STANDARDS.md s.2 describes a write guard (write_guard_test.go: a write on a bare context must not reach an audited table unattributed); geo-address's Register always sets the audit user in its own transaction, so decide whether a small guard test (every write method on a bare and on a user context asserts the audit row's user) is wanted and add it or record why not",
       "done": false
-    },
-    {
-      "step": "services/geo-address/cmd/server/stdout_linux_test.go is linux-only but main_test.go calls captureStdout unconditionally, so the package's tests do not compile on other platforms (GOOS=darwin go vet: undefined: captureStdout). Make the test portable (e.g. skip via a stub captureStdout in a !linux file that calls t.Skip, or capture through a pipe on os.Stdout swap plus a logger writer) or record that only Linux is supported",
-      "done": false
     }
   ],
   "questions": [],
