@@ -11,10 +11,6 @@
     {
       "step": "Run tests/e2e in CI: no workflow runs it, which is how PR #679 merged with Test1_HappyPath_FiberOrder stale (it asserted acknowledged for the stored order state after the saga completed). Add a job (PR and push to main, container runtime available, TESTCONTAINERS_HOST_OVERRIDE as needed) that runs `go test ./...` in tests/e2e, alongside the all-modules Go CI in ci-quality-gates; the e2e suite takes about 90s",
       "done": false
-    },
-    {
-      "step": "tests/e2e/e2e_test.go Test1_HappyPath_FiberOrder: make the order-state poll failure diagnosable. testify's Eventually message omits the last observed state, and a QueryRow error inside the poll is swallowed (returns false). Keep the last state/error in variables and include them in the failure message (e.g. via a msgAndArgs format or a final assertion), so a stuck order shows 'last state=inProgress' rather than a bare 'Condition never satisfied'",
-      "done": false
     }
   ]
 }
