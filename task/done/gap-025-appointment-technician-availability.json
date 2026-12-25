@@ -1,7 +1,7 @@
 {
   "title": "Appointment technician availability: shifts, coverage areas and work order assign",
   "description": "Split from gap-025-appointment-followups, which delivered cancel and reschedule. Slots are still a computed calendar (weekdays, four 2h windows) with two seeded technicians who are always available everywhere. Add per-technician shifts and coverage areas so search and booking offer only slots a technician with a matching shift and area can take, and a work order assign flow (assign or reassign a technician). See services/appointment/docs/ARCHITECTURE.md s.6.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -21,7 +21,7 @@
       "done": true
     },
     {
-      "step": "Work order assign/reassign flow with events. Moved, not implemented here — gap-025-appointment-workorder-assign",
+      "step": "Work order assign/reassign flow with events. Moved, not implemented here \u2014 gap-025-appointment-workorder-assign",
       "done": true
     },
     {
@@ -87,27 +87,10 @@
     "pushed_at": "2026-12-25T12:03:51Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T12:08:46Z",
+    "reviewed_at": "2026-12-25T12:37:21Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/742",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Coverage bypass (blocking): Technician.Covers (services/appointment/internal/core/domain/availability.go, Covers) returns true for every technician when the place is zero, so a client omitting relatedPlace books outside any technician's coverage. No caller in the repo sends a place today (only docker-compose.yml documents the endpoints; gap-025-appointment-order-integration is not done), so the requirement is: a request (search, book, and reschedule of an appointment stored with no place) that names no city/postcode matches only technicians whose areas include '*'; technicians with only specific areas are never offered or booked without a place. A named place keeps today's rule (city, postcode or '*'). Seeded technicians have '*', so existing callers keep working. Update Covers/doc comments, Place.IsZero usage, the ARCHITECTURE.md API/area text and the area decision (the 'No place named = no area considered' sentence), and add tests: place-less search/book exclude a technician with only a specific area, include a '*' one, and a requested restricted technician without a place is 409; reschedule of a place-less appointment likewise. Keep coverage 100%.",
-        "file": "services/appointment/internal/core/domain/availability.go",
-        "line": null
-      },
-      {
-        "summary": "Unguarded shift edit (blocking, cheap): between the availability read and the insert a shift/area edit is not seen. Book and Reschedule must take the technician row FOR SHARE in the booking transaction (UpdateTechnician already locks FOR UPDATE) and re-check CanTake on the locked row before inserting, mapping failure to domain.ErrSlotUnavailable (409, next candidate when no technician was requested). Add a deterministic test with WithAfterLockHook (shift edited after the read, before the insert) for Book and for Reschedule; update the 'not guarded' sentence in the booking decision and ARCHITECTURE.md. Keep -race -count=5 green and coverage 100%.",
-        "file": "services/appointment/internal/usecase/scheduling.go",
-        "line": null
-      },
-      {
-        "summary": "UTC note (fold): state in the technician API table row of services/appointment/docs/ARCHITECTURE.md (and OpenAPI if present) that shift times are UTC, so local time and DST move the working day twice a year.",
-        "file": "services/appointment/docs/ARCHITECTURE.md",
-        "line": null
-      }
-    ],
-    "notes": "Coverage 100% with -race (appointment module); -count=10 -race on all concurrency/reschedule tests pass; gofmt, vet, golangci-lint, check-modules-standalone clean; no merge conflicts with origin/main. API smoke in a unique compose project (search by city/postcode, 409/400 mappings, reschedule keeps area, no errors or city/postcode in logs); torn down. Non-blocking findings tracked in gap-025-appointment-technician-availability-followups: place-less request skips coverage (documented, but a bypass), unguarded shift edit window (documented), UTC/DST operator note, smoke podman workarounds. Split task checklist is real and the Moved line is honest. OVERRIDDEN by pr-decision: independent re-run is green (go test -race -cover 100% all packages, -count=5 race on usecase/repository/handler, gofmt/vet/golangci-lint, check-modules-standalone, merge-tree clean), but follow-up items 1-3 are gaps in the feature this PR introduces and are folded into it (orchestrator policy: small defects a PR introduces are folded). Item 4 (podman smoke docs) stays in the follow-up task."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (4f3e7f51). Place-less requests match only '*' technicians (Covers; empty area is not a wildcard); area-only technician place-less is 409 on request, never offered. LockTechnicianShared (FOR SHARE) + CanTake re-check in Book and Reschedule; no deadlock cycle: each booking candidate and each reschedule attempt is its own transaction (no FOR SHARE held across technicians); lock order work order, technician, appointment; UpdateTechnician takes only technician FOR UPDATE and its shift/area rows; cancel/complete never take a technician lock. Mutation (FOR SHARE removed) fails TestBook_WaitsForAnOpenShiftEditAndSeesIt on all 3 runs and hangs the repository lock test until timeout; reverted. WithBeforeTechnicianLockHook is not wired outside tests. Coverage 100% all packages (-race); -race -count=10 usecase/publisher and -count=5 repository/handler pass; gofmt, vet, golangci-lint, check-modules-standalone clean; merge-tree with origin/main clean. API smoke in unique compose project: place-less search returned only the '*' crew slots, area-a search added the area-only technician's, area-only technician by id without place 409, place-less 08:00 400, place-less booking on crew 201, area-only with place 201; logs clean (no errors/warnings, no city in logs); torn down. Docs and decisions match the code. No new non-blocking findings; the existing follow-up task keeps the smoke-docs item."
+  }
 }
