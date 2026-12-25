@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Doc corrections verified accurate and complete: ARCHITECTURE.md fails-closed bullet, client.go DefaultTimeout comment and decision 3 now say ~3.5s refused / ~15.5s hanging and that q.cart.commands is one serial consumer per replica so every customer's cart commands are delayed (hence opt-in); no remaining 12s / few-seconds claims. Since the pr-decision commit only the clean merge and a docs/comments/task-JSON commit (3 files). Post-merge: shopping-cart go test -race 100% every package, gofmt/vet clean, check-modules-standalone passes, merge-tree vs origin/main clean. No new smoke (no behaviour change). Circuit breaker / call-outside-transaction / chart value remain in gap-025-cart-calls-configurator-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T22:22:03Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check at e5109a75. Required doc changes verified exact: ARCHITECTURE.md Fails closed bullet and client.go DefaultTimeout comment say ~3.5s refused / ~15.5s hanging, one serial consumer per replica delaying every customer's cart commands, hence opt-in; no leftover 12s or few-seconds claims. Since the override only the main merge plus docs/comment/task JSON changed (3 files). git diff origin/main...HEAD holds only this PR's intent. Re-ran in services/shopping-cart: go test -race -count=1 -cover ./... 100% every package, gofmt, go vet clean; check-modules-standalone passes; board validator clean (688 files); merge-tree vs origin/main (2db3c2df, already an ancestor) clean; review.reviewed_at full RFC3339. No go.work.sum churn."
   }
 }
