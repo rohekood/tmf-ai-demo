@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-followups-followups review",
   "description": "Non-blocking findings from the review of PR #710 (https://github.com/rohekood/tmf-ai-demo/pull/710) of task gap-025-order-decomposition-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition",
   "depends_on": [
@@ -50,24 +50,10 @@
     "pushed_at": "2026-12-25T05:31:10Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T05:41:51Z",
+    "reviewed_at": "2026-12-25T05:58:23Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/order-decomposition/internal/adapter/worker/held_log.go",
-        "line": 78,
-        "comment": "published(topic) deletes every stream of the topic. With a persistently failing row (nack) and a succeeding row on the same routing key, each poll's success wipes the failure stream, so the failure logs again at every retry cycle (about every 10s): the limit this PR adds does not hold. Fix: forget only the succeeded row's id per stream, dropping a stream when empty; add a flapping test.",
-        "summary": "published(topic) wipes all error-class streams on any success: a persistent per-row failure amid successes re-logs every cycle"
-      },
-      {
-        "file": "services/order-decomposition/internal/adapter/worker/held_log.go",
-        "line": 33,
-        "comment": "Streams never seen again without a later success of the topic are never expired (up to topics x classes x 2048 ids). Expire streams idle for more than one window; add a test.",
-        "summary": "Idle (topic, class) streams are never expired"
-      }
-    ],
-    "notes": "order-decomposition: go test -race all packages pass, 100% statements every package; gofmt, go vet, golangci-lint (all modules), check-modules-standalone pass. Limiter is used only from the single relay goroutine (no shared state), so no lock is needed. Compose smoke (postgres, rabbitmq, service-catalog, order-decomposition; broker stopped ~75s with 5 due rows): 2 'Failed to publish event' lines (first, then at ~63s with failed_rows 5, oldest_failed_age 1m3s) instead of about 35; after the broker restarted the 5 rows became PUBLISHED. Non-blocking findings tracked in gap-025-order-decomposition-followups-followups-followups-followups. pr-decision override: the two non-blocking follow-ups are defects in the limiter introduced here and small, so they are folded into this PR (follow-ups task removed). Tests (-race, 100% all packages), gofmt and vet re-ran clean."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review at 34ed4669. go test -race all order-decomposition packages pass, 100% statements; gofmt, go vet, golangci-lint, check-modules-standalone pass; PR mergeable. Flapping case bounded to one log per window (compose: 3 logs in 150s of outage vs one per row per poll); first-occurrence log kept; failing set and window set each capped at 2048 per stream, streams expired after one idle window, a stream failing every 10s poll refreshes lastSeen so it is never dropped; unmatched success only decrements failOver, which at worst delays dropping a stream to idle expiry or re-logs sooner, never silences it; the two changed tests only advance the clock (assertions unchanged). Compose smoke with a bound queue on ex.domain.service: broker stopped 150s with 5 due rows gave 3 error logs; after restart all 5 rows PUBLISHED and 5 messages in the bound queue, no further errors. No non-blocking findings."
+  }
 }
