@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:11:00Z",
@@ -45,5 +45,18 @@
     "pr_number": 709,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/709",
     "pushed_at": "2026-12-25T04:11:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T04:13:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/709",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "A one_time-only offering is priced as the recurring unit price by pricing (pricing.go ListPrice.OneTime doc; rabbitmq_handler.go unitPriceTypes): the router adds 86.90 gross to the monthly total (smoke 61.88+86.90=148.78) and payment would charge it monthly. Seed a recurring rental price plus the one_time fee like Fiber Internet 500 Installed, update tests/docs/decision, re-smoke cart totals.",
+        "file": "scripts/seed/seed-catalog.sh",
+        "line": 185
+      }
+    ],
+    "notes": "shellcheck, seed-catalog.test.sh and board checks fine; idempotency/read-merge-PATCH/409 handling OK."
   }
 }
