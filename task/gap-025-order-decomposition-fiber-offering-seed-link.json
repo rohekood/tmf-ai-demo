@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:34:02Z",
@@ -41,5 +41,11 @@
       "decision": "Compose smoke (project gap025fo, env unset, down -v after; logs in .smoke/, not committed) accepted as the verification of the compose checklist item.",
       "rationale": "Fresh stack: seed run 1 created everything and linked both Fiber ids to CFS_HSI and the router to RFS_CPE; run 2 found everything existing and 'already linked', no PATCH. CFS_HSI productOffering = [PO_FIBER_1G_BUNDLE, PO_FIBER_SERVICE, fiber1000, fiber500]. Cart Fiber 1000 + router checked out (saga COMPLETED): decompositions row CFS_HSI,RFS_GPON,RFS_CPE, unmapped_items []; Fiber 500 Installed order: CFS_HSI,RFS_GPON, unmapped []. order-decomposition was not restarted after the seed. The second seed run via compose run recreated the infra containers, so the decomposition log shows broker/db reconnect errors from that; they are an artifact of the recreate, not of the change."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-fiber-offering-seed-link",
+    "pr_number": 711,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/711",
+    "pushed_at": "2026-12-25T04:35:02Z"
+  }
 }
