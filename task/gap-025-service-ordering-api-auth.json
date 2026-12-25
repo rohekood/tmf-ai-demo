@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Service Ordering API",
+  "description": "The TMF641 serviceOrder (POST, GET, PATCH) and cancelServiceOrder endpoints of services/service-ordering are unauthenticated: anyone who reaches the service can create a service order, move any order through its state machine (start, complete, fail) or cancel it. Add authentication and authorisation (create, PATCH and cancel restricted to the fulfilment service identity or an operator role, reads to operators), following gap-025-appointment-api-auth, gap-025-agreement-read-api-auth, gap-025-account-payment-api-auth and gap-025-resource-allocation-api-auth.",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

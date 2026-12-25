@@ -1,0 +1,48 @@
+// Package ports declares what the use cases need from the outside and what they offer the adapters.
+package ports
+
+import (
+	"context"
+
+	"tmf/services/service-ordering/internal/core/domain"
+)
+
+// Repository stores the service orders. Every write takes the context's transaction
+// (TransactionManager.Run), so the audit trigger records who changed what.
+type Repository interface {
+	// CreateOrder stores the order and its items unless the external id already has an order, and
+	// returns the stored one (the existing order when it was not inserted) with whether it was
+	// inserted.
+	CreateOrder(ctx context.Context, o domain.Order) (stored domain.Order, inserted bool, err error)
+	// FindOrder returns the order by id or external id; forUpdate locks its row until the
+	// transaction ends, so concurrent state changes of it take turns.
+	FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error)
+	// SaveTransition stores the state of o and of its items after domain.Order.Transition.
+	SaveTransition(ctx context.Context, o domain.Order) error
+	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+}
+
+// TransactionManager runs fn in one database transaction.
+type TransactionManager interface {
+	Run(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// EventPublisher records the order events. It must be called inside TransactionManager.Run: the
+// event commits or rolls back with the state change.
+type EventPublisher interface {
+	// PublishStateChanged records evt.service.order.state.changed: o is the order in its new
+	// state, previous the state it left ("" for a new order).
+	PublishStateChanged(ctx context.Context, o domain.Order, previous string) error
+}
+
+// Ordering is what the command handlers and the REST handlers call.
+type Ordering interface {
+	// CreateOrder stores the service order, once per external id: it reports whether the order is
+	// new (false: the stored order of that external id is returned unchanged).
+	CreateOrder(ctx context.Context, r domain.OrderRequest) (order domain.Order, created bool, err error)
+	// Transition moves the order to the requested state; a request for the state it is in is
+	// answered with the order unchanged and announces nothing.
+	Transition(ctx context.Context, r domain.TransitionRequest) (domain.Order, error)
+	GetOrder(ctx context.Context, id string) (domain.Order, error)
+	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+}

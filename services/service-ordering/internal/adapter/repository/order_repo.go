@@ -1,0 +1,147 @@
+// Package repository stores the service orders in PostgreSQL through GORM.
+package repository
+
+import (
+	"context"
+	"errors"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"tmf/services/service-ordering/internal/core/domain"
+	"tmf/services/service-ordering/internal/core/ports"
+)
+
+// Repo implements ports.Repository.
+type Repo struct{ db *gorm.DB }
+
+// NewRepo returns a repository over db.
+func NewRepo(db *gorm.DB) *Repo { return &Repo{db: db} }
+
+var _ ports.Repository = (*Repo)(nil)
+
+// CreateOrder inserts the order and its items unless the external id has an order already (the
+// unique key on external_id), in which case that order is returned. A concurrent insert of the
+// same external id waits for the first transaction, then inserts nothing.
+func (r *Repo) CreateOrder(ctx context.Context, o domain.Order) (domain.Order, bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Order{}, false, err
+	}
+	row := orderModel(o)
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	if res.Error != nil {
+		return domain.Order{}, false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		existing, err := r.FindOrder(ctx, domain.OrderRef{ExternalID: o.ExternalID}, false)
+		return existing, false, err
+	}
+	items := make([]OrderItemModel, len(o.Items))
+	for i, it := range o.Items {
+		items[i] = itemModel(o.ID, i, it)
+	}
+	if err := tx.Create(&items).Error; err != nil {
+		return domain.Order{}, false, err
+	}
+	return o, true, nil
+}
+
+// FindOrder returns the order named by ref with its items in order. forUpdate locks the order's
+// row, so concurrent transitions of it take turns.
+func (r *Repo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
+	q := GetTx(ctx, r.db)
+	if forUpdate {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var m OrderModel
+	var err error
+	if ref.ID != "" {
+		err = q.First(&m, "id = ?", ref.ID).Error
+	} else {
+		err = q.First(&m, "external_id = ?", ref.ExternalID).Error
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Order{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Order{}, err
+	}
+	orders, err := r.withItems(ctx, []OrderModel{m})
+	if err != nil {
+		return domain.Order{}, err
+	}
+	return orders[0], nil
+}
+
+// withItems reads the items of the orders in one query.
+func (r *Repo) withItems(ctx context.Context, rows []OrderModel) ([]domain.Order, error) {
+	ids := make([]string, len(rows))
+	for i, m := range rows {
+		ids[i] = m.ID
+	}
+	var itemRows []OrderItemModel
+	if err := GetTx(ctx, r.db).Where("service_order_id IN ?", ids).Order("service_order_id, position").Find(&itemRows).Error; err != nil {
+		return nil, err
+	}
+	byOrder := make(map[string][]domain.OrderItem, len(rows))
+	for _, ir := range itemRows {
+		it, err := ir.toDomain()
+		if err != nil {
+			return nil, err
+		}
+		byOrder[ir.ServiceOrderID] = append(byOrder[ir.ServiceOrderID], it)
+	}
+	out := make([]domain.Order, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain(byOrder[m.ID])
+	}
+	return out, nil
+}
+
+// SaveTransition stores the state change of o: the order's state, reason and dates, and the state
+// of every item.
+func (r *Repo) SaveTransition(ctx context.Context, o domain.Order) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	res := tx.Model(&OrderModel{}).Where("id = ?", o.ID).Updates(map[string]any{
+		"state": o.State, "reason": o.Reason, "cancellation_reason": o.CancellationReason, "updated_at": o.UpdatedAt,
+		"started_at": o.StartedAt, "completed_at": o.CompletedAt, "cancelled_at": o.CancelledAt,
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return tx.Model(&OrderItemModel{}).Where("service_order_id = ?", o.ID).Update("state", o.State).Error
+}
+
+// ListOrders returns one page of the orders matching the filter, newest first, with the total.
+func (r *Repo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
+	q := GetTx(ctx, r.db).Model(&OrderModel{})
+	if f.ExternalID != "" {
+		q = q.Where("external_id = ?", f.ExternalID)
+	}
+	if f.OrderID != "" {
+		q = q.Where("order_id = ?", f.OrderID)
+	}
+	if f.State != "" {
+		q = q.Where("state = ?", f.State)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []OrderModel
+	if err := q.Order("created_at DESC, id").Offset(f.Offset).Limit(f.Limit).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	if len(rows) == 0 {
+		return []domain.Order{}, total, nil
+	}
+	orders, err := r.withItems(ctx, rows)
+	return orders, total, err
+}
