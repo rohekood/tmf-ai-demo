@@ -1,0 +1,67 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #710 (https://github.com/rohekood/tmf-ai-demo/pull/710) of task gap-025-order-decomposition-followups-followups.",
+  "status": "inprogress",
+  "milestone": "M4",
+  "area": "services/order-decomposition",
+  "depends_on": [
+    "gap-025-order-decomposition-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The generic publish-failure path in the order-decomposition relay (slog.Error 'Failed to publish event') is not rate-limited: during a broker outage it logs one error per due row every 10s (up to batchSize per poll). Rate-limit it like the unroutable warning, or log once per batch with a count.",
+      "done": true
+    },
+    {
+      "step": "heldLog.ids keeps every distinct held row id between two warnings (a set that grows with held rows, up to a minute's worth), while only a count is needed per window; the claim window is at most batchSize rows per 10s, so it is small today, but track just a count plus seen-this-window dedupe bounded by batchSize, or document the bound.",
+      "done": true
+    },
+    {
+      "step": "Document in services/order-decomposition/docs/ARCHITECTURE.md that a broker outage delays every row by the 10s backoff after recovery (already stated for the unbound queue case only), and that two commands for one order are not ordered by the relay (at most one per orderId today).",
+      "done": true
+    },
+    {
+      "step": "heldLog.published(topic) (services/order-decomposition/internal/adapter/worker/held_log.go) forgets every error-class stream of the topic, so a row that keeps failing (e.g. per-message nack) interleaved with successful publishes on the same routing key re-logs 'Failed to publish event' every 10s cycle, defeating the limit. Make success forget only state it resolves: remove the succeeded row's id from each stream of the topic and drop a stream only when its set becomes empty (or an equivalent keeping a persistent per-row failure rate-limited amid successes). Add a test reproducing the flapping case (one row failing each poll, another row of the same topic succeeding) that fails before the fix.",
+      "done": false
+    },
+    {
+      "step": "Expire (topic, class) streams idle for more than one heldLogInterval window (never seen again and no later success), so heldLog.keys stays bounded; test it, and say so in the heldLog doc comment. Keep 100% coverage, gofmt/vet/golangci-lint clean.",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T05:30:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Generalised heldLog to a limiter keyed by (routing key, error class) used by both the unroutable warning and the generic publish failure error; the failure is classified nacked/timeout/canceled/error. Row dedup kept as an id set capped at 2048 per window (overflow counted without remembering) instead of a bare count.",
+      "rationale": "A bare counter counts attempts, not rows: each row is retried every 10s, so ~6 times per 60s window, which would change the held_rows semantics. Deriving first-seen from next_attempt_at mixes the DB and app clocks and undercounts rows held just before a window edge. The set is bounded by claim rate (10 rows/500ms poll, about 1200 per minute), and the cap makes the bound explicit. Rejected: logging once per batch (would need a second mechanism and still log every 10s during an outage); keying the class by full error text (varying messages would defeat the limit)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-followups-followups-followups",
+    "pr_number": 715,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
+    "pushed_at": "2026-12-25T05:31:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T05:41:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/order-decomposition/internal/adapter/worker/held_log.go",
+        "line": 78,
+        "comment": "published(topic) deletes every stream of the topic. With a persistently failing row (nack) and a succeeding row on the same routing key, each poll's success wipes the failure stream, so the failure logs again at every retry cycle (about every 10s): the limit this PR adds does not hold. Fix: forget only the succeeded row's id per stream, dropping a stream when empty; add a flapping test.",
+        "summary": "published(topic) wipes all error-class streams on any success: a persistent per-row failure amid successes re-logs every cycle"
+      },
+      {
+        "file": "services/order-decomposition/internal/adapter/worker/held_log.go",
+        "line": 33,
+        "comment": "Streams never seen again without a later success of the topic are never expired (up to topics x classes x 2048 ids). Expire streams idle for more than one window; add a test.",
+        "summary": "Idle (topic, class) streams are never expired"
+      }
+    ],
+    "notes": "order-decomposition: go test -race all packages pass, 100% statements every package; gofmt, go vet, golangci-lint (all modules), check-modules-standalone pass. Limiter is used only from the single relay goroutine (no shared state), so no lock is needed. Compose smoke (postgres, rabbitmq, service-catalog, order-decomposition; broker stopped ~75s with 5 due rows): 2 'Failed to publish event' lines (first, then at ~63s with failed_rows 5, oldest_failed_age 1m3s) instead of about 35; after the broker restarted the 5 rows became PUBLISHED. Non-blocking findings tracked in gap-025-order-decomposition-followups-followups-followups-followups. pr-decision override: the two non-blocking follow-ups are defects in the limiter introduced here and small, so they are folded into this PR (follow-ups task removed). Tests (-race, 100% all packages), gofmt and vet re-ran clean."
+  },
+  "stage": "needs_work"
+}
