@@ -1,7 +1,7 @@
 {
   "title": "A real credit-history source owned by Credit Check",
   "description": "The checkout credit pre-check (services/demo-ui/bff/internal/transport/http/credit_precheck.go) read defaults in the last 24 months and arrears from two optional customer characteristics (creditDefaultsLast24Months, creditArrearsAmount) because nothing held credit-history data. Owner answer (2026-12-24, option B): Credit Check owns a credit-history store (standing in for an external credit agency) and looks the facts up itself by customerId; the BFF stops assembling credit facts from customer-management; customer data (TMF629) stays free of risk data. Both callers (the BFF pre-check and POCV's quote handover) send only customerId, amount and currency.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/credit-check, services/demo-ui/bff, services/pocv",
   "depends_on": [
@@ -165,7 +165,6 @@
       "rationale": "Review round 2 reproduced a partial re-run resetting the other facts. Rejected: reading the row first in bash (racy, two round trips) and keeping 0 defaults (the bug). Verified against compose Postgres."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-history-source",
     "pr_number": 696,
@@ -173,21 +172,10 @@
     "pushed_at": "2026-12-24T23:59:56Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T00:26:02Z",
+    "reviewed_at": "2026-12-25T00:44:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/696",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Re-running the seed script silently resets defaults and arrears: `seed-credit-history.sh C --defaults 2 --arrears 100` then `seed-credit-history.sh C --arrears 150` leaves defaults_last_24_months=0 (reproduced in compose, .smoke/r2-seed.log). --since was fixed to keep unspecified fields; --defaults and --arrears should work the same way: default them to unset (NULL), insert 0 for a new row, and on conflict COALESCE(EXCLUDED.x, credit_history.x). Update the header/usage text and the offline test (a second run with only --arrears keeps defaults and since).",
-        "file": "scripts/seed/seed-credit-history.sh",
-        "line": 43
-      },
-      {
-        "summary": "The new broker objects (queue q.credit.customer with its q.credit.customer.dlx exchange and q.credit.customer.dlq queue, bindings customer.events -> q.credit.customer for evt.customer.created and evt.customer.updated, dlx -> dlq) are not recorded for tmf-gitops. raise-gitops-credit-check-deployment-items only lists the q.credit.rpc topology, and raise-gitops-credit-check-history-database (created by this task) covers only the database. The Credit Check consumer declares/binds against definitions.json, so without these objects in clusters/dev/release/rabbitmq/credit-check it will not start in the cluster. Add a checklist entry to raise-gitops-credit-check-history-database (a task this PR creates, so not another task's checklist) listing these objects, noting they must match scripts/rabbitmq/definitions.json (verify with scripts/check-rabbitmq-gitops-sync.sh) and must exist before credit-check.enabled=true.",
-        "file": "task/raise-gitops-credit-check-history-database.json",
-        "line": 1
-      }
-    ],
-    "notes": "Round 2 re-review. Passed: 100% coverage credit-check (all packages), pocv and BFF; gofmt, vet, golangci-lint (credit-check, pocv, bff), check-modules-standalone, helm lint, shellcheck (SC2015 fixed; seed scripts clean), topology tests. Smoke on compose (project tmfsmokecrh, rebuilt images, torn down with down -v): (1) customer-management event shape: the outbox publishes the customer entity JSON on customer.events with id, validForStart and createdAt, matching what the consumer parses; a real cmd.customer.onboard (needs an Authorization header on the message) produced evt.customer.created, Credit Check recorded customer_since from createdAt (onboard leaves validForStart as the zero time, which the consumer correctly skips in favour of createdAt). Old validForStart 2020-03-01 via evt.customer.created/updated recorded and an assess RPC returned approved 610 with TENURE_24M; a new customer scored 550 with no reasons. (4) Redelivered/duplicate events and a later date for the same customer left customer_since unchanged (earliest wins); zero validForStart fell back to createdAt; not-JSON, unparseable date and missing id each dead-lettered to q.credit.customer.dlq (permanent, attempts 1) with the main queue at 0; /readyz reports consumers running and goes 503 with the broker down then 200 after recovery. The consumer wiring is in the supervisor so it is rebuilt on reconnect. Both findings are small. Also noted: the compose smoke on this check did not cover the BFF UI path (unchanged since round 0)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 review (after rework round 2, head 5b3f1598). Both round-2 findings fixed and verified. Seed script: in compose (project tmfsmokecrh, postgres only, down -v after) --defaults 2 --arrears 100 then --arrears 150 keeps defaults=2 (2|150.00); --since alone keeps both facts; a new row with only --arrears gets defaults 0; offline test ok. Gitops pointer task now lists the q.credit.customer topology. origin/main merge: no conflicts; definitions.json keeps #694 bindings (no removals vs 447ec5bb) plus this PR; credit-check topology tests pass. 100% coverage credit-check, BFF, pocv; gofmt, vet, golangci-lint, check-modules-standalone, helm lint, shellcheck, board validator pass. Non-blocking: success line prints kept for an omitted option even on a fresh row (stored 0), tracked in the follow-ups task."
   }
 }
