@@ -1,0 +1,45 @@
+{
+  "cmd.resource.order.create": {
+    "description": "Command consumed by services/resource-allocation from q.resource.allocation (bound to ex.domain.resource with this routing key): a TMF652 ResourceOrder asking for one resource per order item from the pools of the resource catalog (TMF634): RS_PORT (an OLT access port), RS_VLAN (a service VLAN id), RS_ONT (an ONT of the stock). The requester is whoever fulfils an RFS (until Service Ordering Management exists, the order decomposition's service order; the checkout saga still reserves through mock-inventory). The order is all or nothing and idempotent on externalId: a repeated command allocates nothing and answers nothing again, so a redelivery is harmless (the order of an externalId that failed stays failed: send a new externalId to retry). The answer is one of evt.resource.order.completed or evt.resource.order.failed below. A command that is not JSON, names no externalId, has no or more than 20 order items, an item action other than add, a duplicate item id or a resourceSpecification that is not in the catalog is dead-lettered (q.resource.allocation.dlq); a database failure is retried with backoff.",
+    "payload": {
+      "externalId": "string, 1-128 characters: the requester's id of the order (an RFS or service order item id)",
+      "orderItem": "[{id?: string, at most 64 characters, unique in the order (the position, 1-based, when absent), action?: 'add' (the default), resource: {resourceSpecification: {id: 'RS_PORT' | 'RS_VLAN' | 'RS_ONT'}}}], 1 to 20 items"
+    }
+  },
+  "cmd.resource.order.cancel": {
+    "description": "Command consumed by services/resource-allocation from q.resource.allocation: the TMF652 CancelResourceOrder that releases the resources of a completed order, which become the next ones handed out. Idempotent: an order that failed or is cancelled already holds nothing and is left as it is, answering nothing. A cancellation of an order that does not exist is logged and dropped (nothing is held for it). A payload naming neither or both of resourceOrder.id and resourceOrder.externalId, an id that is not a canonical (lower-case) UUID, or a reason over 256 characters is dead-lettered (q.resource.allocation.dlq). The answer is evt.resource.order.cancelled.",
+    "payload": {
+      "resourceOrder": "{id: uuid | externalId: string} exactly one of them",
+      "cancellationReason": "string, optional, at most 256 characters"
+    }
+  },
+  "evt.resource.order.completed": {
+    "description": "Published by services/resource-allocation (ex.domain.resource, transactional outbox, at-least-once: consumers must be idempotent on resourceOrder.id) once every item of the order holds a resource. Carries the X-User-ID / X-Correlation-ID of the command or request. No queue is bound to it yet: the consumer is the fulfilment step that asked (gap-025-resource-allocation-saga).",
+    "payload": {
+      "resourceOrder": "{id: uuid, externalId, state: completed, completionDate: RFC 3339, orderItem: [{id, action: add, state: completed, resource: {id: the pool resource's id, name: the port name, VLAN id or ONT serial, resourceSpecification: {id}}}]}"
+    }
+  },
+  "evt.resource.order.failed": {
+    "description": "Published by services/resource-allocation (ex.domain.resource, outbox) when a pool had no free resource: the order holds nothing (every allocation made for it rolled back) and every item is failed; the item that found its pool empty carries the reason. A repeated command of an order that failed records nothing more.",
+    "payload": {
+      "resourceOrder": "{id: uuid, externalId, state: failed, reason: 'no free resource of <specification id> in the pool', orderItem: [{id, action: add, state: failed, reason? (on the item whose pool was empty), resource: {resourceSpecification: {id}}}]}"
+    }
+  },
+  "evt.resource.order.cancelled": {
+    "description": "Published by services/resource-allocation (ex.domain.resource, outbox) when a completed order was cancelled and its resources released. The items keep the resource they held, as history.",
+    "payload": {
+      "resourceOrder": "{id: uuid, externalId, state: cancelled, cancellationReason?, cancellationDate: RFC 3339, orderItem: [{id, action: add, state: cancelled, resource: {id, name, resourceSpecification: {id}}}]}"
+    }
+  },
+  "rest": {
+    "description": "REST API of services/resource-allocation (unauthenticated in the first slice, like the other first-slice domain services): TMF652 resource orders (POST allocates synchronously and answers 201 with the completed or failed order, or 200 with the stored order when the externalId has one already; POST cancelResourceOrder releases, 201 with the CancelResourceOrder; a path id that is not a canonical lower-case UUID is a 404), the TMF634 resource specifications, and the pools (resource pool management, named TMF691 in docs/ANALYSIS.md) with their capacity.",
+    "payload": {
+      "POST /tmf-api/resourceOrderingManagement/v4/resourceOrder": "same body as cmd.resource.order.create",
+      "GET /tmf-api/resourceOrderingManagement/v4/resourceOrder": "?externalId=&state=&offset=&limit=, X-Total-Count",
+      "GET /tmf-api/resourceOrderingManagement/v4/resourceOrder/{id}": "one order",
+      "POST /tmf-api/resourceOrderingManagement/v4/cancelResourceOrder": "same body as cmd.resource.order.cancel",
+      "GET /tmf-api/resourceCatalogManagement/v4/resourceSpecification": "the catalog; /{id} for one",
+      "GET /tmf-api/resourcePoolManagement/v1/pool": "the pools with capacity {total, allocated, available}; /{id} (the specification id) for one"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+// Package ports declares what the use cases need from the outside and what they offer the adapters.
+package ports
+
+import (
+	"context"
+	"time"
+
+	"tmf/services/resource-allocation/internal/core/domain"
+)
+
+// Repository stores the catalog, the pools and the orders. Every write takes the context's
+// transaction (TransactionManager.Run), so the audit trigger records who changed what.
+type Repository interface {
+	ListSpecifications(ctx context.Context) ([]domain.Specification, error)
+	GetSpecification(ctx context.Context, id string) (domain.Specification, error)
+	ListPools(ctx context.Context) ([]domain.Pool, error)
+	GetPool(ctx context.Context, specificationID string) (domain.Pool, error)
+
+	// CreateOrder stores the order and its items unless the external id already has an order, and
+	// returns the stored one (the existing order, with its allocations, when it was not inserted)
+	// with whether it was inserted.
+	CreateOrder(ctx context.Context, o domain.Order) (stored domain.Order, inserted bool, err error)
+	// Allocate takes the first free resource of the specification out of its pool for the order
+	// item, atomically: two concurrent calls never get the same resource. It returns
+	// domain.ErrPoolExhausted when none is free.
+	Allocate(ctx context.Context, itemUID, specificationID string, now time.Time) (domain.Allocation, error)
+	// FindOrder returns the order by id or external id; forUpdate locks its row until the
+	// transaction ends, so concurrent cancellations of it take turns.
+	FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error)
+	// Release stores the cancelled state of o (domain.Order.Cancel) and frees its resources.
+	Release(ctx context.Context, o domain.Order) error
+	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+}
+
+// TransactionManager runs fn in one database transaction.
+type TransactionManager interface {
+	Run(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// EventPublisher records the order events. Every method must be called inside
+// TransactionManager.Run: the event commits or rolls back with the state change.
+type EventPublisher interface {
+	PublishOrderCompleted(ctx context.Context, o domain.Order) error
+	PublishOrderFailed(ctx context.Context, o domain.Order) error
+	PublishOrderCancelled(ctx context.Context, o domain.Order) error
+}
+
+// Allocation is what the event handlers and the REST handlers call.
+type Allocation interface {
+	// CreateOrder allocates the resources of the request, once per external id: it reports whether
+	// the order is new (false: the stored order of that external id is returned unchanged).
+	CreateOrder(ctx context.Context, r domain.OrderRequest) (order domain.Order, created bool, err error)
+	// CancelOrder releases the resources of a completed order; any other order is returned as is.
+	CancelOrder(ctx context.Context, r domain.CancelRequest) (domain.Order, error)
+	GetOrder(ctx context.Context, id string) (domain.Order, error)
+	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+	ListSpecifications(ctx context.Context) ([]domain.Specification, error)
+	GetSpecification(ctx context.Context, id string) (domain.Specification, error)
+	ListPools(ctx context.Context) ([]domain.Pool, error)
+	GetPool(ctx context.Context, specificationID string) (domain.Pool, error)
+}

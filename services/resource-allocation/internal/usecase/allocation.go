@@ -1,0 +1,182 @@
+// Package usecase implements the Resource Allocation use cases.
+package usecase
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"tmf/services/resource-allocation/internal/core/domain"
+	"tmf/services/resource-allocation/internal/core/ports"
+)
+
+// Service implements ports.Allocation.
+type Service struct {
+	repo ports.Repository
+	tm   ports.TransactionManager
+	pub  ports.EventPublisher
+	now  func() time.Time
+}
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithClock replaces the clock, for tests.
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// New returns the service over its repository, transaction manager and event publisher.
+func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
+	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+var _ ports.Allocation = (*Service)(nil)
+
+// CreateOrder allocates one resource per order item, all or nothing, and records the order with
+// its completed (or failed) event in the same transaction. The external id is unique: a repeated
+// request returns the stored order and allocates nothing.
+//
+// When a pool has no free resource the allocations made so far roll back with the transaction and
+// the order is stored in a second one as failed, holding nothing, so a redelivery of the command
+// repeats nothing and the requester learns why from the failed event.
+func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
+	if err := r.Validate(); err != nil {
+		return domain.Order{}, false, err
+	}
+	if err := s.checkSpecifications(ctx, r); err != nil {
+		return domain.Order{}, false, err
+	}
+	now := s.now().UTC()
+	order := domain.NewOrder(r, now)
+	var created bool
+	failedAt := 0
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		stored, inserted, err := s.repo.CreateOrder(ctx, order)
+		if err != nil {
+			return err
+		}
+		order, created = stored, inserted
+		if !inserted {
+			return nil
+		}
+		for i, it := range order.Items {
+			a, err := s.repo.Allocate(ctx, it.UID, it.SpecificationID, now)
+			if err != nil {
+				failedAt = i
+				return err
+			}
+			order.Items[i].Resource = &a
+		}
+		return s.pub.PublishOrderCompleted(ctx, order)
+	})
+	switch {
+	case errors.Is(err, domain.ErrPoolExhausted):
+		return s.recordFailure(ctx, r, failedAt, now)
+	case err != nil:
+		return domain.Order{}, false, err
+	}
+	if created {
+		slog.InfoContext(ctx, "resources allocated", "orderId", order.ID, "externalId", order.ExternalID, "items", len(order.Items))
+	} else {
+		slog.InfoContext(ctx, "resource order already stored for the external id", "orderId", order.ID, "externalId", order.ExternalID, "state", order.State)
+	}
+	return order, created, nil
+}
+
+// checkSpecifications refuses an order item whose specification is not in the catalog.
+func (s *Service) checkSpecifications(ctx context.Context, r domain.OrderRequest) error {
+	specs, err := s.repo.ListSpecifications(ctx)
+	if err != nil {
+		return err
+	}
+	known := make(map[string]bool, len(specs))
+	for _, sp := range specs {
+		known[sp.ID] = true
+	}
+	for _, it := range r.Items {
+		if !known[it.SpecificationID] {
+			return fmt.Errorf("%w: resource specification %q is not in the catalog", domain.ErrInvalidRequest, it.SpecificationID)
+		}
+	}
+	return nil
+}
+
+// recordFailure stores the order as failed (the item at failedAt found its pool empty) with its
+// event. The external id may meanwhile have been stored by a concurrent request: that order wins.
+func (s *Service) recordFailure(ctx context.Context, r domain.OrderRequest, failedAt int, now time.Time) (domain.Order, bool, error) {
+	order := domain.NewOrder(r, now)
+	order.Fail(failedAt, domain.ExhaustedReason(r.Items[failedAt].SpecificationID), now)
+	var created bool
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		stored, inserted, err := s.repo.CreateOrder(ctx, order)
+		if err != nil {
+			return err
+		}
+		order, created = stored, inserted
+		if !inserted {
+			return nil
+		}
+		return s.pub.PublishOrderFailed(ctx, order)
+	})
+	if err != nil {
+		return domain.Order{}, false, err
+	}
+	slog.WarnContext(ctx, "resource order failed: pool exhausted", "orderId", order.ID, "externalId", order.ExternalID, "reason", order.Reason)
+	return order, created, nil
+}
+
+// CancelOrder releases the resources of a completed order and records the cancelled event. An
+// order that is not completed holds nothing (it failed, or was cancelled already), so it is
+// returned unchanged and no event is recorded: the cancellation is idempotent.
+func (s *Service) CancelOrder(ctx context.Context, r domain.CancelRequest) (domain.Order, error) {
+	if err := r.Validate(); err != nil {
+		return domain.Order{}, err
+	}
+	var order domain.Order
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		if order, err = s.repo.FindOrder(ctx, r.Order, true); err != nil {
+			return err
+		}
+		if order.State != domain.StateCompleted {
+			return nil
+		}
+		order.Cancel(r.Reason, s.now())
+		if err := s.repo.Release(ctx, order); err != nil {
+			return err
+		}
+		return s.pub.PublishOrderCancelled(ctx, order)
+	})
+	if err != nil {
+		return domain.Order{}, err
+	}
+	slog.InfoContext(ctx, "resource order cancelled", "orderId", order.ID, "externalId", order.ExternalID, "state", order.State)
+	return order, nil
+}
+
+func (s *Service) GetOrder(ctx context.Context, id string) (domain.Order, error) {
+	return s.repo.FindOrder(ctx, domain.OrderRef{ID: id}, false)
+}
+
+func (s *Service) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
+	return s.repo.ListOrders(ctx, f)
+}
+
+func (s *Service) ListSpecifications(ctx context.Context) ([]domain.Specification, error) {
+	return s.repo.ListSpecifications(ctx)
+}
+
+func (s *Service) GetSpecification(ctx context.Context, id string) (domain.Specification, error) {
+	return s.repo.GetSpecification(ctx, id)
+}
+
+func (s *Service) ListPools(ctx context.Context) ([]domain.Pool, error) { return s.repo.ListPools(ctx) }
+
+func (s *Service) GetPool(ctx context.Context, specificationID string) (domain.Pool, error) {
+	return s.repo.GetPool(ctx, specificationID)
+}

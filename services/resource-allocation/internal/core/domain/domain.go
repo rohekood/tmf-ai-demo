@@ -1,0 +1,254 @@
+// Package domain is the model of Resource Allocation: the resource catalog (TMF634), the pools of
+// allocatable resources (TMF691 as named in docs/ANALYSIS.md) and the resource orders that take a
+// resource out of a pool and give it back (TMF652). It has no dependency on the database, the
+// broker or HTTP.
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+// Errors the adapters map: ErrNotFound is a 404, ErrInvalidRequest a 400 (an invalid command is
+// dead-lettered), ErrPoolExhausted the reason an order fails.
+var (
+	ErrNotFound       = errors.New("not found")
+	ErrInvalidRequest = errors.New("invalid request")
+	ErrPoolExhausted  = errors.New("pool exhausted")
+)
+
+// Routing keys. The commands are consumed from q.resource.allocation (bound to ex.domain.resource
+// in scripts/rabbitmq/definitions.json); the events are published to the same exchange.
+const (
+	CmdResourceOrderCreate    = "cmd.resource.order.create"
+	CmdResourceOrderCancel    = "cmd.resource.order.cancel"
+	EvtResourceOrderCompleted = "evt.resource.order.completed"
+	EvtResourceOrderFailed    = "evt.resource.order.failed"
+	EvtResourceOrderCancelled = "evt.resource.order.cancelled"
+)
+
+// Resource order and order item states (TMF652): an order is completed when every resource was
+// allocated, failed when one could not be (nothing is then held), and cancelled once a completed
+// order gave its resources back.
+const (
+	StateCompleted = "completed"
+	StateFailed    = "failed"
+	StateCancelled = "cancelled"
+)
+
+// ActionAdd is the only order item action of the first slice: allocate a resource. Releasing is
+// the cancellation of the order.
+const ActionAdd = "add"
+
+// Resource types of the catalog.
+const (
+	TypePort = "port"
+	TypeVLAN = "vlan"
+	TypeONT  = "ont"
+)
+
+// Limits of a request: opaque ids are bounded so a hostile client cannot fill the tables.
+const (
+	maxExternalIDLen = 128
+	maxItemIDLen     = 64
+	maxSpecIDLen     = 64
+	maxItems         = 20
+	maxReasonLen     = 256
+)
+
+// Specification is a TMF634 resource specification: a kind of resource the pool holds.
+type Specification struct {
+	ID          string
+	Name        string
+	Type        string
+	Description string
+}
+
+// Pool is the stock of one specification (TMF691): how many resources it holds and how many of
+// them are allocated.
+type Pool struct {
+	SpecificationID string
+	Name            string
+	Type            string
+	Total           int
+	Allocated       int
+}
+
+// Available is the number of resources still free.
+func (p Pool) Available() int { return p.Total - p.Allocated }
+
+// Allocation is the pool resource an order item holds.
+type Allocation struct {
+	// ID is the pool resource's own id, Value its name (a port name, a VLAN id, an ONT serial).
+	ID    string
+	Value string
+}
+
+// OrderItem is one resource an order asks for.
+type OrderItem struct {
+	// UID is the service's own id of the row; ID is the requester's id of the item in its order.
+	UID             string
+	ID              string
+	Action          string
+	SpecificationID string
+	State           string
+	Reason          string
+	// Resource is the allocated resource: set for a completed item and kept, as history, once the
+	// order is cancelled.
+	Resource *Allocation
+}
+
+// Order is a TMF652 resource order. ExternalID is the requester's id of it (an RFS or a service
+// order item): one order per external id, so a repeated command allocates nothing new.
+type Order struct {
+	ID                 string
+	ExternalID         string
+	State              string
+	Reason             string
+	CancellationReason string
+	Items              []OrderItem
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	CompletedAt        *time.Time
+	CancelledAt        *time.Time
+}
+
+// ItemRequest is one requested resource.
+type ItemRequest struct {
+	ID              string
+	Action          string
+	SpecificationID string
+}
+
+// OrderRequest is the command that creates a resource order.
+type OrderRequest struct {
+	ExternalID string
+	Items      []ItemRequest
+}
+
+// Validate refuses a request that can never be processed. An item without id gets its position
+// (1-based) as id, one without action means add; both are filled by NewOrder, not here.
+func (r OrderRequest) Validate() error {
+	if r.ExternalID == "" || utf8.RuneCountInString(r.ExternalID) > maxExternalIDLen {
+		return invalid("externalId is required, at most %d characters", maxExternalIDLen)
+	}
+	if len(r.Items) == 0 || len(r.Items) > maxItems {
+		return invalid("an order needs 1 to %d order items", maxItems)
+	}
+	seen := map[string]bool{}
+	for i, it := range r.Items {
+		id := itemID(it, i)
+		switch {
+		case utf8.RuneCountInString(id) > maxItemIDLen:
+			return invalid("an order item id is at most %d characters", maxItemIDLen)
+		case seen[id]:
+			return invalid("order item id %q is used twice", id)
+		case it.Action != "" && it.Action != ActionAdd:
+			return invalid("order item %q: action %q is not supported (only %q)", id, it.Action, ActionAdd)
+		case it.SpecificationID == "" || utf8.RuneCountInString(it.SpecificationID) > maxSpecIDLen:
+			return invalid("order item %q needs a resourceSpecification id of at most %d characters", id, maxSpecIDLen)
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+func itemID(it ItemRequest, position int) string {
+	if it.ID != "" {
+		return it.ID
+	}
+	return fmt.Sprint(position + 1)
+}
+
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalidRequest, fmt.Sprintf(format, args...))
+}
+
+// NewOrder builds the order of a validated request, every item completed and unallocated: the use
+// case allocates them in the transaction that stores the order, and Fail turns it into a failed
+// order when one cannot be.
+func NewOrder(r OrderRequest, now time.Time) Order {
+	o := Order{
+		ID: uuid.NewString(), ExternalID: r.ExternalID, State: StateCompleted,
+		CreatedAt: now.UTC(), UpdatedAt: now.UTC(), CompletedAt: ptr(now.UTC()),
+	}
+	for i, it := range r.Items {
+		o.Items = append(o.Items, OrderItem{
+			UID: uuid.NewString(), ID: itemID(it, i), Action: ActionAdd,
+			SpecificationID: it.SpecificationID, State: StateCompleted,
+		})
+	}
+	return o
+}
+
+// Fail turns the order into a failed one: the item at index could not be allocated (reason), so
+// the order holds nothing and every item is failed.
+func (o *Order) Fail(index int, reason string, now time.Time) {
+	o.State, o.Reason, o.UpdatedAt, o.CompletedAt = StateFailed, reason, now.UTC(), nil
+	for i := range o.Items {
+		o.Items[i].State, o.Items[i].Resource = StateFailed, nil
+	}
+	o.Items[index].Reason = reason
+}
+
+// Cancel gives the order's resources back: the order and its items become cancelled. The
+// allocations stay on the items as history.
+func (o *Order) Cancel(reason string, now time.Time) {
+	o.State, o.CancellationReason, o.UpdatedAt, o.CancelledAt = StateCancelled, reason, now.UTC(), ptr(now.UTC())
+	for i := range o.Items {
+		o.Items[i].State = StateCancelled
+	}
+}
+
+// OrderRef names an order by its id, or by the requester's external id.
+type OrderRef struct {
+	ID         string
+	ExternalID string
+}
+
+// CancelRequest is the command that cancels a resource order and releases its resources.
+type CancelRequest struct {
+	Order  OrderRef
+	Reason string
+}
+
+// Validate refuses a cancellation that names no order or one by a malformed id.
+func (r CancelRequest) Validate() error {
+	switch {
+	case (r.Order.ID == "") == (r.Order.ExternalID == ""):
+		return invalid("name the order by exactly one of id and externalId")
+	case r.Order.ID != "" && !IsCanonicalUUID(r.Order.ID):
+		return invalid("resourceOrder.id must be a canonical UUID")
+	case utf8.RuneCountInString(r.Order.ExternalID) > maxExternalIDLen:
+		return invalid("externalId is at most %d characters", maxExternalIDLen)
+	case utf8.RuneCountInString(r.Reason) > maxReasonLen:
+		return invalid("cancellationReason is at most %d characters", maxReasonLen)
+	}
+	return nil
+}
+
+// IsCanonicalUUID reports whether s is a UUID in its canonical form: 36 characters, lower-case
+// hex with hyphens. uuid.Parse alone also accepts 32-hex, braced, urn:uuid and upper-case forms.
+func IsCanonicalUUID(s string) bool {
+	u, err := uuid.Parse(s)
+	return err == nil && u.String() == s
+}
+
+// ExhaustedReason is the reason of an order item whose pool has no free resource.
+func ExhaustedReason(specificationID string) string {
+	return "no free resource of " + specificationID + " in the pool"
+}
+
+// OrderFilter selects the orders of a listing; empty fields select everything.
+type OrderFilter struct {
+	ExternalID string
+	State      string
+	Offset     int
+	Limit      int
+}
+
+func ptr[T any](v T) *T { return &v }

@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: resource ordering, pool and catalog (TMF652, TMF691, TMF634)",
   "description": "New, grouped (tiny neighbours of the resource domain, docs/ANALYSIS.md s.2.5; docs/ANALYSIS_BROADBAND.md Resource Allocation). First slice: allocate a port/VLAN/ONT from a pool for an RFS and release it on cancel, with a minimal resource catalog; replaces the allocation part of the inventory mock. Real Resource Inventory (TMF639) replaces mock-inventory as a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/resource-allocation",
   "skill": "harness:spec-review",
@@ -12,28 +12,60 @@
   "checklist": [
     {
       "step": "Decide how allocation is requested (TMF652 ResourceOrder over events) and record a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "Allocate and release a resource from a pool with a concurrency test (no double allocation)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T10:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Allocation is requested with a TMF652 ResourceOrder carried by a command on RabbitMQ: cmd.resource.order.create (externalId + orderItem[].resource.resourceSpecification.id) and cmd.resource.order.cancel on ex.domain.resource -> q.resource.allocation, answered by evt.resource.order.completed / .failed / .cancelled through the transactional outbox; the same use cases are also exposed over REST (POST resourceOrder, POST cancelResourceOrder). Idempotent per externalId (the requester's RFS or service order item id).",
+      "rationale": "Every other fulfilment hop is asynchronous on ex.domain.* and the answer (completed or failed) drives what happens next (activate or compensate), so a command plus an event fits and survives a restart of either side. Rejected: reusing the saga's cmd.inventory.resource.reserve (keyed by cart, no resource type, no RFS, no stored order to cancel, it would keep mock-inventory's shape); REST only (couples the requester's availability to this service and loses the answer for a crashed caller); RabbitMQ RPC (a reply queue per caller for an answer other components will also want as an event). Documented in services/resource-allocation/docs/ARCHITECTURE.md s.1 and docs/interfaces/resource-allocation.json."
+    },
+    {
+      "timestamp": "2026-12-25T10:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga and Order Decomposition are not wired to the new service in this task; wiring is the follow-up gap-025-resource-allocation-saga (depends on gap-025-service-ordering-management). mock-inventory keeps answering the saga's reserve/release.",
+      "rationale": "The saga reserves per cart through cmd.inventory.resource.reserve, a different shape (no RFS, no resource type), and the decomposition's cmd.service.order.create has no consumer yet, so the natural requester (Service Ordering Management, one resource order per RFS item) does not exist. Switching the saga would change checkout behaviour and mock-inventory's capacity query for qualification, not small and safe. Chart and gitops mirror of the topology: gap-025-resource-allocation-chart (gitops is on hold: not touched). API auth: gap-025-resource-allocation-api-auth. Pool administration, delete action, Resource Inventory TMF639 and the SKIP LOCKED edge: gap-025-resource-allocation-followups."
+    },
+    {
+      "timestamp": "2026-12-25T10:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "No double allocation is guaranteed in the database, not only by the code: allocation is one UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING on pool_items, backed by a unique index on pool_items.allocated_item_id, a unique partial index on live (completed) resource_order_items.pool_item_id and a check constraint pairing allocated_item_id and allocated_at. An order is all or nothing: a pool with no free resource rolls the transaction back (releasing the allocations already made) and a second transaction stores the order as failed with its failed event; a database failure is not a failed order and is retried.",
+      "rationale": "Tests: concurrent orders for a pool of 8 (24 racers: exactly 8 complete with 8 distinct resources, 16 fail holding nothing), multi-item racers, one externalId sent 8 times at once, concurrent cancellations, raw repository races and attempts to violate each constraint; run repeatedly under -race. Rejected: SELECT then UPDATE in the application (lost update), advisory locks (extra moving part, no database-level refusal), plain FOR UPDATE (waits and can deadlock for multi-item orders). Known edge recorded in the follow-up: SKIP LOCKED can report a pool empty while a concurrent request that later rolls back holds the last resource."
+    },
+    {
+      "timestamp": "2026-12-25T10:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel is idempotent and releases only a completed order: a failed or already cancelled order is returned unchanged with no event; a cancel command for an unknown order is logged and dropped (REST: 404); a cancel naming no order, both id and externalId, or a non-canonical id is invalid (dead-lettered, REST 400). The order row is locked FOR UPDATE so concurrent cancellations take turns and one event is recorded. A failed order stays failed for its externalId (a retry needs a new externalId; explicit retry is in the follow-up).",
+      "rationale": "Compensation sends cancel after a failed or already-cancelled order and a retried command must not fail or flood the dead-letter queue. Dropping an unknown cancel is safe because nothing is held for it and a retry would create nothing; the alternative (dead-letter) would turn every race into operator noise. Rejected: tombstoning a cancel that arrives before its create (the saga sends cancel only after create on the same exchange and queue, so ordering holds)."
+    },
+    {
+      "timestamp": "2026-12-25T10:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "The pool API is read-only (capacity per specification) under /resourcePoolManagement/v1/pool and named Resource Pool Management: docs/ANALYSIS.md calls it TMF691 but the TM Forum number for Resource Pool Management is TMF685 (TMF691 is Federated ID), so the service does not claim conformance to either. Pools are seeded by migration (8 ports OLT-01/1/n, 8 VLAN ids 100-107, 8 ONTs ONT-000n). The outbox relay and pruner are copied from services/appointment (gap-025-outbox-relay-extraction is not done); path ids that are not canonical lower-case UUIDs answer 404 in the handler; the API is unauthenticated like the other first-slice services.",
+      "rationale": "First slice: allocate and release with a minimal catalog; pool administration is a follow-up. Copying the relay follows appointment and keeps this PR independent of the extraction task. Verification note: golangci-lint, go vet, gofmt, go build for every module, helm lint, check-modules-standalone, check-dockerfile-go-version and go test -race ./rabbitmq/... in pkg pass; the services/demo-ui checks were not run (no UI file touched) and shellcheck is not installed in this environment (no script changed)."
+    }
+  ],
+  "stage": "implementing"
 }
