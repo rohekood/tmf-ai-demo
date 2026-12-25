@@ -62,5 +62,11 @@
       "rationale": "The delivered scope already adds a migration, two tables, a technician domain model, an admin API, and a rewrite of search, book and reschedule; assign/reassign needs its own design (API shape, events, interaction with the lock order and the unique index) and a deterministic reassign-vs-book race test with WithAfterLockHook, which deserves its own review. Reschedule remains the way a visit changes technician meanwhile, and it keeps the no-double-booking guarantee."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-technician-availability",
+    "pr_number": 742,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/742",
+    "pushed_at": "2026-12-25T12:03:51Z"
+  }
 }
