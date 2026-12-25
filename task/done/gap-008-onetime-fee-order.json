@@ -66,5 +66,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 fix verified: orderTotalPrice is the stored cartTotalPrice verbatim whenever the stored cart has a non-empty one, omitted for legacy/empty. go test 100% statement coverage for order-management and pocv; gofmt, vet, golangci-lint clean; merges cleanly with current main. Replaced tests still cover fee, no-fee, legacy, empty and held order; the Postgres repository test proves the cart (oneTime entries) round-trips whole. Passing a malformed cartTotalPrice entry through verbatim is acceptable: the read serves data the service itself stored from a validated cart command. Docs (order-management.json, ARCHITECTURE 2.1, 04 saga) consistent with the code. Verification of the two reads: repo-level Postgres test plus handler tests re-run by the reviewer; worker's compose smoke (.smoke/productOrders-r1.json) inspected, not re-run. One follow-up already open in gap-008-onetime-fee-order-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T03:40:14Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 26b99abc: go test -race -count=1 -cover order-management and pocv all packages 100%; gofmt, vet, golangci-lint clean on both; check-modules-standalone ok; board validator clean (546 files); merges cleanly with origin/main. Own compose smoke on the final head (dev-auth, local issuer): Fiber Internet 500 Installed order shows orderTotalPrice recurring 37.08 + oneTime 108.9 (net 99, VAT 9.9) and item itemPrice[] recurring + oneTime; Fiber Internet 1000 (no fee) order shows a single recurring orderTotalPrice and no itemPrice. Read the diff (rest_handler, handler/pocv/repo tests, docs, followup task for itemPrice consistency): consistent, follow-up exists."
   }
 }
