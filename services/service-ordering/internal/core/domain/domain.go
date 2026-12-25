@@ -33,7 +33,22 @@ const (
 	CmdResourceOrderCancel    = "cmd.resource.order.cancel"
 	EvtResourceOrderCompleted = "evt.resource.order.completed"
 	EvtResourceOrderFailed    = "evt.resource.order.failed"
+
+	// EvtOrderManagementCancelled is the event this service consumes from q.service.ordering.cancel
+	// (bound to ex.domain.order): the product order was cancelled, so is its service order.
+	EvtOrderManagementCancelled = "evt.order.management.cancelled"
 )
+
+// Results of evt.order.management.cancelled (Order Management). Only the first two mean that the
+// product order is cancelled; not_found says there was no such order.
+const (
+	ProductCancelResultCancelled        = "cancelled"
+	ProductCancelResultAlreadyCancelled = "already_cancelled"
+)
+
+// CancellationReasonProductOrder is the cancellation reason of a service order cancelled because
+// its product order was.
+const CancellationReasonProductOrder = "the product order was cancelled"
 
 // ActionAdd is the only service order item action of the first slice.
 const ActionAdd = "add"

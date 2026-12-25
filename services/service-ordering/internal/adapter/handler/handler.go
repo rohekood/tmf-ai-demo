@@ -158,7 +158,7 @@ func writeFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// Events handles the command and the answers of Resource Allocation.
+// Events handles the command, the answers of Resource Allocation and the product order's cancel.
 type Events struct{ svc ports.Ordering }
 
 // NewEvents returns the command handler over svc.
@@ -210,6 +210,34 @@ func (e *Events) handleResource(ctx context.Context, payload []byte, state strin
 	err := e.svc.ApplyResourceAnswer(ctx, domain.ResourceAnswer{
 		ExternalID: in.ResourceOrder.ExternalID, State: state, Reason: in.ResourceOrder.Reason,
 	})
+	if errors.Is(err, domain.ErrInvalidRequest) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
+// productOrderCancelled is the part of evt.order.management.cancelled this service reads
+// (docs/interfaces/order-management.json); customerId and sagaId are not needed.
+type productOrderCancelled struct {
+	OrderID string `json:"orderId"`
+	Result  string `json:"result"`
+}
+
+// HandleProductOrderCancelled handles evt.order.management.cancelled: when the product order is
+// cancelled (result cancelled or already_cancelled; not_found names no order) the service order
+// of it is cancelled too. An event that is not JSON, or says cancelled without naming the order,
+// can never be processed and is dead-lettered; any other failure is returned, so the event is
+// retried (the cancel is idempotent).
+func (e *Events) HandleProductOrderCancelled(ctx context.Context, payload []byte) error {
+	var in productOrderCancelled
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	if in.Result != domain.ProductCancelResultCancelled && in.Result != domain.ProductCancelResultAlreadyCancelled {
+		slog.DebugContext(ctx, "product order cancel event without a cancelled product order, ignored", "orderId", in.OrderID, "result", in.Result)
+		return nil
+	}
+	err := e.svc.CancelForProductOrder(ctx, in.OrderID)
 	if errors.Is(err, domain.ErrInvalidRequest) {
 		return rabbitmq.Permanent(err)
 	}
