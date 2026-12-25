@@ -757,7 +757,7 @@ POCV, BFF and UI tests):
 Response 404: the saga id is unknown (POCV replies {"error":"saga not found"}).
 ```
 
-- The saga id is `id` (not `sagaId`). `failureReason` is the stable reason code of a `FAILED` saga when one was recorded (see `docs/design/04_order_capture_saga.md` s.7); otherwise a failed saga is reported by
+- The saga id is `id` (not `sagaId`). `failureReason` is the stable reason code of a `FAILED` saga when one was recorded (see `docs/design/04_order_capture_saga.md` s.7); with `PAYMENT_FAILED`, `declineReason` is the provider's decline code (for example `AmountAboveThreshold`) when known; otherwise a failed saga is reported by
   `status: "FAILED"` and the `currentStep` it failed at.
 - `orderId` is not known to POCV before Order Management replies: the saga's `ORDER_CREATION` step
   sends `cmd.order.management.create` (the cart plus the `sagaId`), and Order Management answers

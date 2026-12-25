@@ -147,7 +147,7 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 
 	t.Run("release", func(t *testing.T) {
 		repo := &mockSagaRepository{get: inStep(domain.StepPayment, `{}`), update: capture}
-		if err := NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(ctx, "saga-1"); err != nil {
+		if err := NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(ctx, "saga-1", ""); err != nil {
 			t.Fatal(err)
 		}
 		requireContract(t, "inventory.json", eventFor(t, captured, rabbitmq.CmdInventoryResourceRelease), "payload")
@@ -275,7 +275,7 @@ func TestStatusEventsMatchInterfaceContract(t *testing.T) {
 		},
 		"payment declined": func() error {
 			repo := &mockSagaRepository{get: saga(domain.SagaStatusInProgress, domain.StepPayment, paid), update: capture}
-			return NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(ctx, "saga-1")
+			return NewSagaUseCase(repo, repo, nil).HandlePaymentDeclined(ctx, "saga-1", "")
 		},
 		"inventory released": func() error {
 			repo := &mockSagaRepository{get: saga(domain.SagaStatusCompensating, domain.StepPayment, paid), update: capture}

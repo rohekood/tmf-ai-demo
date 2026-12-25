@@ -180,7 +180,7 @@ export type SagaStep = 'INIT' | 'ORDER_HOLD' | 'INVENTORY' | 'PAYMENT' | 'ORDER_
  * s.7): `orderId` is then the held order's id (present before COMPLETED), `payload.creditReferral.reasons` the
  * credit reason codes, and an operator's rejection ends the saga FAILED with `failureReason` `CREDIT_REVIEW_REJECTED`, and a review
  * conflict (the order was cancelled meanwhile) with `CREDIT_REVIEW_CONFLICT`. The other stable codes are
- * `INVENTORY_UNAVAILABLE`, `PAYMENT_FAILED` (a decline; the provider's detail is never exposed) and `PAYMENT_NOT_ATTEMPTED` (an unusable cart total). A
+ * `INVENTORY_UNAVAILABLE`, `PAYMENT_FAILED` (a decline; `declineReason` is then the provider's decline code when known, e.g. `AmountAboveThreshold`; nothing else of the provider's detail is exposed) and `PAYMENT_NOT_ATTEMPTED` (an unusable cart total). A
  * `TIMED_OUT` saga carries none: its status says it.
  */
 export interface SagaStatusResponse {
@@ -190,6 +190,7 @@ export interface SagaStatusResponse {
     currentStep: SagaStep;
     orderId?: string;
     failureReason?: string;
+    declineReason?: string;
     payload?: { creditReferral?: { reasons?: string[] } } | null;
-    history?: { event?: string; reason?: string }[] | null;
+    history?: { event?: string; reason?: string; declineReason?: string }[] | null;
 }

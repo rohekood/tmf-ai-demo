@@ -1030,6 +1030,26 @@ const scenarios = [
             if (!/nothing was charged/i.test(text)) problems.push(`alert must say nothing was charged: ${text}`);
         },
     })),
+    ...[
+        // A PAYMENT_FAILED saga also carries the provider's decline code (declineReason, the shape the BFF returns for a
+        // real decline in compose): the page says why, in neutral words, never the code or anything internal.
+        ['AmountAboveThreshold', 'Your payment could not be completed', /above what we can take as a single payment/],
+        ['BillingAccountNotFound', 'We could not find a billing account', /Contact support to set up billing/],
+        ['BillingAccountNotActive', 'Your billing account is not active', /not take payment from your billing account/],
+        ['PaymentMethodDeclined', 'Your payment method was declined', /Try another payment method/],
+        ['SagaVoided', 'Your order had already been cancelled', /cancelled before the payment was processed/],
+    ].map(([declineReason, title, pattern]) => ({
+        name: `order-status-declined-${declineReason}`, path: `/order/status/saga-${declineReason}`, expect: title,
+        routes: { [`/api/orders/saga/saga-${declineReason}`]: { id: `saga-${declineReason}`, cartId: 'cart-1', status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_FAILED', declineReason } },
+        async check(page, problems, requests, shot) {
+            const alert = page.getByRole('alert');
+            await expectAlertDanger(alert, problems, 'order status terminal alert', shot);
+            const text = (await alert.textContent()) ?? '';
+            if (!pattern.test(text)) problems.push(`decline text unexpected for ${declineReason}: ${text}`);
+            if (!/nothing was charged/i.test(text)) problems.push(`alert must say nothing was charged: ${text}`);
+            if (text.includes(declineReason) || /1000|threshold|PAYMENT_FAILED/i.test(text)) problems.push(`alert leaks internal detail for ${declineReason}: ${text}`);
+        },
+    })),
     {
         // The completed saga redirects to the confirmation, which shows what was ordered from the productOrder.
         name: 'order-onetime-fee', path: '/order/status/saga-fee', expect: 'Order Confirmed!', alsoExpect: 'Fiber Internet 500 Installed',

@@ -1,0 +1,13 @@
+{
+  "title": "Follow-ups from gap-025-saga-payment-decline-reason review",
+  "description": "Non-blocking findings from the review of PR #745 (https://github.com/rohekood/tmf-ai-demo/pull/745), parent task gap-025-saga-payment-decline-reason.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, services/demo-ui",
+  "depends_on": ["gap-025-saga-payment-decline-reason"],
+  "checklist": [
+    {"step": "Add a non-ASCII case (e.g. a unicode letter word, a code with an accent or emoji) to TestNormalizeDeclineReason in services/pocv/internal/core/domain/saga_test.go; the ASCII-only pattern already rejects them, the test only pins it", "done": false},
+    {"step": "Decide whether the BFF should allow-list declineReason (the eight codes of docs/interfaces/billing.json) instead of forwarding any code-shaped string: today a new provider code, even an internal-sounding one, reaches the customer-facing response (the UI shows generic text for it, but the raw value is in the JSON). Record the decision; if allow-listing, drop unknown codes to empty with a contract test", "done": false},
+    {"step": "Owner review of the DECLINE_TEXT wording in OrderStatusPage.tsx (product call): in particular SagaVoided ('Your order had already been cancelled'), which a customer sees only after a timeout race, and BillingAccountNotFound ('Contact support to set up billing')", "done": false}
+  ]
+}
