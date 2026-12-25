@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-cart review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-cart (PR https://github.com/rohekood/tmf-ai-demo/pull/699).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-cart"
+  ],
+  "checklist": [
+    {
+      "step": "Normalise the item price shape: itemPrice[] is present only on an item with a one-time fee, which differs from TMF663 (always a list) and from cartTotalPrice (always present). Once gap-025-credit-referral-review has landed, make itemPrice[] always present (recurring first) and update the key-exact contract in docs/interfaces/inventory.json, services/pocv contract_test.go and the cart's cart_item_contract_test.go together.",
+      "done": false
+    },
+    {
+      "step": "Add a test that runs migration 000005 down and up again on a populated carts/cart_items table (only the up migration is exercised by the repository tests today).",
+      "done": false
+    },
+    {
+      "step": "cmd.cart.price.update handler: when cart-level totalPrice.oneTime is present but no itemPrices[].oneTime (or the reverse), the cart stores an inconsistent pair; reject or log it, with a test.",
+      "done": false
+    }
+  ]
+}

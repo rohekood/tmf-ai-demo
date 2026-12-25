@@ -1,7 +1,7 @@
 {
   "title": "Shopping cart: store and expose the one-time fee next to the recurring total",
   "description": "The cart stores one amount per item and a recurring total. Consume the oneTime price Pricing now answers (gap-008-onetime-fee-pricing): item prices carry the recurring and the oneTime price, cartTotalPrice gets a oneTime entry (net, tax, gross) next to the recurring one, exposed in the TMF663 cart payload. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart, docs/interfaces",
   "depends_on": [
@@ -54,11 +54,17 @@
       "rationale": "Nullable columns or a separate fee table were rejected: a fee must be above zero for Pricing to send it, so 0 is an unambiguous absent, matching how the net/tax columns of 000004 work and keeping the DAO plain."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-onetime-fee-cart",
     "pr_number": 699,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/699",
     "pushed_at": "2026-12-25T01:17:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T01:27:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/699",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Shopping-cart 100% coverage; pocv, quote, product-inventory suites, gofmt, vet, golangci-lint, check-modules-standalone pass. Own compose smoke (rabbitmq, postgres, shopping-cart, pricing; project rv8): fee cart answers cartTotalPrice [recurring 49.60, oneTime 108.90] and itemPrice with oneTime; an offering that lost its fee then re-added gives cartTotalPrice with recurring only. Consumers: no code reads cartTotalPrice/itemPrice (quote's itemPrice is its own type); flat recurring fields unchanged so nothing double-counts. Stale-version guard precedes the fee write and UpdatePrice/AddItem/RemoveItem run under the cart lock; recalculate clears fees. Migration 000005 additive, NOT NULL DEFAULT 0, down drops in reverse. itemPrice-only-with-fee deviation judged acceptable but a smell; normalisation tracked in follow-ups."
   }
 }
