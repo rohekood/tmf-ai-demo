@@ -78,5 +78,11 @@
     }
   ],
   "skill": "harness:spec-review",
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-pricing",
+    "pr_number": 698,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/698",
+    "pushed_at": "2026-12-25T00:51:23Z"
+  }
 }
