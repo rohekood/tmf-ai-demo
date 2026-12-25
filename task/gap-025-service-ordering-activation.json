@@ -1,0 +1,39 @@
+{
+  "title": "Gate service order completion on the post-activation test (Service Ordering to Service Activation)",
+  "description": "Moved, not implemented in gap-025-service-activation-and-test: services/service-activation exists (cmd.service.activation.create in, evt.service.activation.completed|failed out, docs/interfaces/service-activation.json) but services/service-ordering still completes a service order when the last resource allocation answer arrives. Wire it: after the last allocation answer send one cmd.service.activation.create per RFS item (externalId = <service order id>:<item id>, through the outbox) and keep the order inProgress; consume the results from a new queue (with dead-letter chain in scripts/rabbitmq/definitions.json and a topology test); complete the order only when every result is completed, fail it with the result's reason on the first failed one (a failed service order already opens an Assurance trouble ticket and is recorded as fallout by Order Management). Cover the fulfilment-timeout monitor (an order waiting for activation results must time out too), the cancel paths (cancelServiceOrder, product order cancel) and late results, with deterministic race tests at the row lock like internal/adapter/publisher/cancel_test.go and timeout_test.go. Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) and update docs, docs/ANALYSIS.md and the compose smoke (pass: order completes; SERVICE_ACTIVATION_MOCK_FAIL_APPLY/_FAIL_TEST: order failed).",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-activation-and-test",
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the state-machine shape (an activation step inside inProgress, a request table or a column) and record it",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: activation command after the last allocation answer; completion only on passing results; failure on a refused or failed result with the reason",
+      "done": false
+    },
+    {
+      "step": "Fulfilment timeout and cancel paths cover an order waiting for activation; late result after cancel or timeout is ignored; deterministic race tests in both orders",
+      "done": false
+    },
+    {
+      "step": "Queue, bindings and dead-letter chain for the results in definitions.json with a topology test; every definitions-reading topology test passes",
+      "done": false
+    },
+    {
+      "step": "Order Management, Service Inventory and Assurance consumers checked against the new event timing; docs updated",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: a passing activation completes the service order, a configured failure fails it and opens a ticket; 100% coverage of touched files; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

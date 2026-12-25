@@ -23,6 +23,7 @@ use (
 	./services/quote
 	./services/recommendation
 	./services/resource-allocation
+	./services/service-activation
 	./services/service-catalog
 	./services/service-inventory
 	./services/service-ordering

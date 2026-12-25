@@ -1,0 +1,34 @@
+{
+  "cmd.service.activation.create": {
+    "description": "Consumed by services/service-activation from q.service.activation (bound to ex.domain.service with this routing key, dead-letter chain q.service.activation.dlx -> q.service.activation.dlq). Activate one resource facing service (RFS) item of a service order: the service configures it on the network (a mock NMS in the first slice) and runs the post-activation service test, then publishes evt.service.activation.completed or .failed. Idempotent on externalId: a redelivery after the result returns it unchanged and announces nothing again; a command whose network call could not be made is retried with the consumer's backoff. A command that is not JSON or invalid (a missing id, a text over 128 characters, more than 50 characteristics) is dead-lettered. Nothing publishes this command yet: Service Ordering will send it after resource allocation (gap-025-service-ordering-activation).",
+    "payload": {
+      "externalId": "string (required, at most 128 characters): the idempotency key, <service order id>:<item id>",
+      "serviceOrderId": "string (required): the service order the item belongs to",
+      "itemId": "string (required): the service order item",
+      "sagaId": "string (optional)",
+      "serviceSpecification": "{id (required, e.g. RFS_GPON), @referredType?}",
+      "serviceCharacteristic": "[{name, value}] (at most 50): the configuration to apply"
+    }
+  },
+  "evt.service.activation.completed": {
+    "description": "Published by services/service-activation on ex.domain.service through its transactional outbox, once per activation, when the network applied the configuration and the post-activation service test passed. The event is not published mandatory: with no queue bound the broker drops it (the activation and its test stay readable through the REST API). Service Ordering will complete the service order from it (gap-025-service-ordering-activation).",
+    "payload": {
+      "serviceActivation": "{id, externalId, serviceOrderId, itemId, sagaId?, state: completed, configurationRef, serviceTest: {result: passed, detail}, startDate, completionDate}"
+    }
+  },
+  "evt.service.activation.failed": {
+    "description": "Published like evt.service.activation.completed when the activation failed: the network refused the configuration (no serviceTest, nothing applied) or the post-activation test failed (serviceTest.result failed; the configuration is taken back and rolledBack says whether that worked). reason says why (at most 256 characters), for the failed service order and its fallout (Assurance opens a trouble ticket for a failed service order).",
+    "payload": {
+      "serviceActivation": "{id, externalId, serviceOrderId, itemId, sagaId?, state: failed, reason, configurationRef?, rolledBack?, serviceTest?: {result: failed, detail}, startDate, completionDate}"
+    }
+  },
+  "rest": {
+    "description": "Read-only API of services/service-activation (activations are created by the command, never through REST). Unauthenticated until gap-025-service-activation-api-auth. Lists are newest first with offset (>= 0), limit (1-500, default 100), X-Total-Count and X-Result-Count; filters serviceOrderId and state (requested, completed, failed; anything else is 400). An id that is not a canonical lower-case UUID is a 404. TMF640 monitor state: inProgress (requested), done (completed), failed. TMF653 serviceTest: planned until the test ran, then completed (passed) or terminatedWithError (failed), testMeasure [{metricName: result, value, detail}]; its id is the activation's.",
+    "payload": {
+      "GET /tmf-api/serviceActivationAndConfiguration/v4/monitor": "TMF640 monitors: {id, href, externalId, state, reason?, serviceOrderId, itemId, serviceSpecification: {id}, configurationRef?, rolledBack?, serviceTest?: {id, href}, createDate, completionDate?, @type}",
+      "GET /tmf-api/serviceActivationAndConfiguration/v4/monitor/{id}": "one monitor",
+      "GET /tmf-api/serviceTest/v1/serviceTest": "TMF653 service tests: {id, href, name, state, mode: SYSTEM, relatedService: {id}, testMeasure, startDateTime, endDateTime?, @type}",
+      "GET /tmf-api/serviceTest/v1/serviceTest/{id}": "one service test"
+    }
+  }
+}

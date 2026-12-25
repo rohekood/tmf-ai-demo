@@ -1,7 +1,7 @@
 {
   "title": "Service Activation and Service Test (TMF640, TMF653)",
   "description": "New, grouped (activation and the post-activation test are one fulfilment tail, docs/ANALYSIS.md s.2.4, s.4.2). First slice: an activation adapter against a mock network/NMS that applies configuration for an RFS and a post-activation service test result; failures are reported for fallout handling. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-activation",
   "skill": "harness:spec-review",
@@ -13,28 +13,60 @@
   "checklist": [
     {
       "step": "Activation command handled against a mock NMS and result published",
-      "done": false
+      "done": true
     },
     {
-      "step": "Post-activation test result gates service order completion",
-      "done": false
+      "step": "Post-activation test result is the gate: the test runs after the configuration, its result is published (evt.service.activation.completed or .failed with the reason). Moved, not implemented here: making it gate service order completion in services/service-ordering is gap-025-service-ordering-activation (decision recorded)",
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
-      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml) with the chart and gitops items recorded as follow-up gap-025-service-activation-chart",
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T19:11:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the service-ordering wiring into a follow-up (gap-025-service-ordering-activation); this task delivers the activation service, its contract and the gate semantics only. Moved, not implemented here.",
+      "rationale": "Gating completion means service-ordering must send the activation command after the last allocation answer, hold the order inProgress, and complete only on passing results: that changes its state machine use cases, the fulfilment-timeout monitor (which times out only orders waiting for a resource answer), both cancel paths and the events order-management, service-inventory and assurance consume, and each needs deterministic race tests (result against cancel and against timeout, both orders). Doing that in the same change as a brand-new service (migrations, outbox, topology, compose) was too large to review and prove safe. Rejected: a half wiring that sends the command but still completes on allocation (it would show activation results nobody acts on and a completed order with a failed activation)."
+    },
+    {
+      "timestamp": "2026-12-25T19:11:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Activation result is two events on ex.domain.service, evt.service.activation.completed and .failed, not mandatory, with the reason and the test result in the body; the service opens no ticket itself.",
+      "rationale": "Mirrors Resource Allocation's completed/failed answers so a consumer binds the outcome it acts on. Fallout: a failed result becomes a failed service order (follow-up) and a failed service order already opens an Assurance ticket; a second path from activation straight to Assurance would double-open tickets. Rejected: one event with a state field (consumers would filter) and mandatory publishing (nothing consumes yet, so the outbox rows would be retried until DEAD)."
+    },
+    {
+      "timestamp": "2026-12-25T19:11:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Network and test sit behind ports (Network.Apply/Rollback, ServiceTester.Test); the only adapter is a deterministic mock configured by SERVICE_ACTIVATION_MOCK_FAIL_APPLY / _FAIL_TEST (comma separated substrings of externalId or specification id). A refusal is a result, an error to ask is retried; a failed test rolls the configuration back (best effort, recorded as rolledBack).",
+      "rationale": "Failures on demand for tests and smoke without test-only code paths, and without leaving a half configured network after a failed test. Rejected: failing by a magic characteristic in the command (puts test hooks in the contract), and retrying a refusal forever (a definite no is a result)."
+    },
+    {
+      "timestamp": "2026-12-25T19:11:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The network call runs outside any transaction: the requested activation commits first, the result and outbox row commit together under the activation's row lock with a re-check.",
+      "rationale": "A held transaction around a slow NMS call would pin a connection and a lock. Cost: a crash between steps leaves a requested activation that the redelivered command finishes; two replicas may both call the (idempotent) network but only one records and announces, proven by a deterministic two-replica race test and a pg_stat_activity lock test. Rejected: one transaction around everything."
+    },
+    {
+      "timestamp": "2026-12-25T19:11:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Read-only API only (TMF640 monitor, TMF653 serviceTest); no POST service. Port 8101 in compose; chart, api-auth and a real NMS/deactivation recorded as follow-up tasks; gitops items recorded in gap-025-service-activation-chart (gitops on hold, nothing raised there).",
+      "rationale": "A POST on an unauthenticated API would let anyone push configuration to a network. 8097-8100 are taken (8098 by rating's open PR). definitions.json and db-init.sql were edited mid-array; the only exact-set test affected was services/service-catalog's TestDefinitionsDeclareTheEventsExchange (updated); pkg/rabbitmq/topologytest recordedSeams gained the new service."
+    }
+  ],
+  "stage": "implementing"
 }

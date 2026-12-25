@@ -1,0 +1,154 @@
+# Architecture: Service Activation and Test Service
+
+## Overview
+Service Activation and Configuration (TMF640) and Service Test (TMF653) are the tail of fulfilment in
+the order-to-cash scope (`docs/ANALYSIS.md` s.2.4, s.4.2; owner answer D to Q1 on
+`gap-025-order-to-cash-scope`): after the resources of a service order are allocated, each resource
+facing service (RFS) is **configured on the network** and **tested**; only a passing test means the
+service works.
+
+This is the **first slice**: one command per RFS item, a **mock NMS** behind a port, the post-activation
+test, the result published through the transactional outbox, and a read-only API. It is **not wired into
+fulfilment yet** (section 6). Hexagonal layout like the other Postgres services (`internal/core`,
+`internal/usecase`, `internal/adapter`), PostgreSQL via GORM, embedded golang-migrate migrations.
+
+```
+ex.domain.service  cmd.service.activation.create -> q.service.activation -> store (requested)
+                   -> NMS.Apply (outside any transaction) -> service test -> [failed test: NMS.Rollback]
+                   -> result + outbox row (one tx, under the activation's row lock)
+                   (dead letters: q.service.activation.dlx -> q.service.activation.dlq)
+outbox relay       -> ex.domain.service   evt.service.activation.completed | evt.service.activation.failed
+REST (read only)   GET monitor, GET serviceTest
+```
+
+## 1. The command (`cmd.service.activation.create`)
+Published on `ex.domain.service` (the exchange of the service order's commands and events) and consumed
+from `q.service.activation` (dead-letter exchange `q.service.activation.dlx`, queue `q.service.activation.dlq`;
+`scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`). Body and rules:
+`docs/interfaces/service-activation.json`.
+
+* **Idempotent on `externalId`** (`<service order id>:<item id>`, the same key shape as the resource orders): one
+  activation per key (unique column). A redelivery after the result returns the stored activation, asks
+  the network nothing and announces nothing.
+* **Invalid is dead-lettered, transient is retried.** A body that is not JSON or fails
+  `ActivationRequest.Validate` (a missing id, an id over 128 characters, over 50 characteristics) is
+  `rabbitmq.Permanent` and goes to the dead-letter queue. Anything else, the network not answering or a
+  database failure included, is returned and the consumer redelivers with its backoff.
+* One command per **RFS item**. Which items need activation is the sender's decision (the first slice
+  accepts any specification id; the mock configures all of them).
+
+## 2. Flow and the post-activation test (`usecase.Service.Activate`)
+1. Store the activation `requested` (transaction 1).
+2. `Network.Apply` with no transaction open (a real NMS call can be slow, and a held transaction would
+   pin a connection and a row lock for it). The network answers a reference to the configuration, or
+   refuses with an error wrapping `domain.ErrRejected`: that is a **result** (the activation `failed`,
+   reason `activation rejected by the network: <detail>`, nothing applied, no test). Any other error
+   means the network could not be asked: the command is retried and the activation stays `requested`.
+3. `ServiceTester.Test` on the configuration. A test that ran and failed is a result: the configuration
+   is taken back (`Network.Rollback`, best effort: when it fails the error is logged and the result says
+   `rolledBack: false`, so an operator finds the configuration that stays) and the activation `failed`
+   (`post-activation test failed: <detail>`). A test that could not run is retried and does **not** roll
+   back (the outcome is unknown).
+4. Record the result and the outbox row in **one transaction under the activation's row lock**
+   (`FOR UPDATE`, re-checked). Two replicas that handled the same command (a redelivery while the first
+   delivery runs) both configure and test (the network calls are idempotent on the external id) but
+   exactly one records and announces; the other finds the result recorded and returns it.
+   `internal/adapter/publisher/race_test.go` holds the first replica after its test, lets the second
+   finish, and asserts one event and one activation.
+
+**Why not one transaction around all of it:** the network call is outside any database transaction, so
+the requested row is committed first; the cost is that a crash between steps leaves a `requested`
+activation, and the redelivered command finishes it.
+
+## 3. The network port and the mock (`internal/adapter/nms`)
+`ports.Network` (`Apply`, `Rollback`) and `ports.ServiceTester` (`Test`) are the secondary ports. The
+only adapter is `nms.Mock`: **deterministic and configurable, and the service logs that it is a mock at
+startup.** It applies every configuration (reference `mock-nms:<externalId>`, derived from the id so a
+retry gets the same one) and passes every test, except those it is told to fail:
+`SERVICE_ACTIVATION_MOCK_FAIL_APPLY` (refuse the configuration) and `SERVICE_ACTIVATION_MOCK_FAIL_TEST`
+(fail the test) are comma-separated patterns; a command matches when its `externalId` or its
+specification id contains one. Empty (the default) fails nothing. That is how tests and the smoke run
+produce a failure on demand without a code path that exists only for tests.
+
+A real NMS adapter, per-vendor configuration templates and real test probes are not in this slice
+(`gap-025-service-activation-followups`).
+
+## 4. The result event
+`evt.service.activation.completed` (configured and the test passed) or `evt.service.activation.failed`
+(refused, or the test failed), one per activation, written to `outbox_events` in the transaction that
+records the result and relayed to `ex.domain.service` (same relay and pruner as `services/service-ordering`,
+`SERVICE_ACTIVATION_OUTBOX_RETENTION`, default 168h, for published rows). Body
+`{serviceActivation: {id, externalId, serviceOrderId, itemId, sagaId, state, reason, configurationRef,
+rolledBack, serviceTest: {result, detail}, startDate, completionDate}}`: opaque ids and the outcome, **no
+characteristics**. Contract: `docs/interfaces/service-activation.json`, pinned by
+`internal/adapter/handler/handler_test.go`.
+
+* **Two routing keys, like Resource Allocation's answers**, so a consumer binds the outcome it acts on.
+* **Not published mandatory**: with no queue bound (today nothing consumes it) the broker drops the event; the
+  activation and its test stay readable over REST. The wiring task makes its consumer's queue part of the
+  definitions.
+* **Failures reach fallout through the service order**: this service does not open a ticket itself. The
+  failed result is what Service Ordering will turn into a failed service order (with the `reason`), and a
+  failed service order already opens an Assurance trouble ticket (`services/assurance`). That link is
+  `gap-025-service-ordering-activation`; until then a failed activation is visible only in this service's
+  event and API.
+
+## 5. REST API (`internal/adapter/handler`), read only
+Unauthenticated until `gap-025-service-activation-api-auth` (`TODO` at the route mount in `cmd/server/main.go`).
+Activations are created by the command, never by REST (a `POST` would be an unauthenticated way to push
+configuration to a network): rejected for this slice.
+
+| Path | |
+| :--- | :--- |
+| `GET /tmf-api/serviceActivationAndConfiguration/v4/monitor`, `.../monitor/{id}` | TMF640 monitor of each activation command: `state` `inProgress` (requested), `done`, `failed`; filters `serviceOrderId`, `state` (requested, completed, failed) |
+| `GET /tmf-api/serviceTest/v1/serviceTest`, `.../serviceTest/{id}` | TMF653 service test of each activation (its id is the activation's): `planned` until the test ran, then `completed` (passed) or `terminatedWithError`, `testMeasure [{metricName: result, value, detail}]` |
+
+`offset`, `limit` (1-500, default 100), `X-Total-Count`, `X-Result-Count`; an id that is not a canonical
+UUID is a 404. The state vocabularies are the ones named above, a first-slice mapping documented here.
+`X-User-ID` is the acting user the audit trigger records (the system user for a command).
+
+## 6. Not wired into fulfilment yet: "Moved, not implemented here"
+The checklist item "the post-activation test result gates service order completion" is **not built in this
+task**. Today `services/service-ordering` completes a service order when the last resource allocation
+answer arrives. Inserting activation means that service must send `cmd.service.activation.create` for each
+RFS item after allocation, hold the order `inProgress` until every result is in, complete it only on
+passing results and fail it (with the reason) on a failed one. That changes its state-machine
+use cases, the fulfilment-timeout monitor (`gap-025-service-order-fulfilment-timeout`, which times out
+only an order waiting for a resource answer), the cancel paths (`gap-025-service-order-cancel-on-product-order-cancel`,
+`cancelServiceOrder`: a cancel must also stop or undo an activation), the events Order Management, Service
+Inventory and Assurance consume, and needs its own deterministic race tests (an activation result against a
+cancel and against the timeout, in both orders, like `internal/adapter/publisher/cancel_test.go` there).
+Doing it in the same change as a new service was judged too large to review and to prove safe, so the
+service and its contract are delivered first and the wiring is `gap-025-service-ordering-activation`
+(recorded in the task's decisions). What exists to wire against: the command, the two result events and
+the mandatory-free relay on `ex.domain.service`.
+
+## 7. Persistence and operations
+* Table `activations` (audit trigger `audit.logged_actions`) and `outbox_events` (not audited); migrations
+  are embedded and applied at startup.
+* Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
+  `pkg/dbpool`, `SERVICE_ACTIVATION_OUTBOX_RETENTION`, `SERVICE_ACTIVATION_MOCK_FAIL_APPLY`,
+  `SERVICE_ACTIVATION_MOCK_FAIL_TEST`.
+* Probes on the HTTP port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
+  consumer). Shutdown on SIGTERM stops the consumer's reconnection supervisor, the HTTP server and waits for the
+  relay and pruner before the pool and publisher close.
+* Compose: port 8101 (`SERVICE_ACTIVATION_PORT`), database `tmf_service_activation_db` from
+  `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
+* **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
+  and umbrella entry, and the gitops mirror of the topology this service added to
+  `scripts/rabbitmq/definitions.json`: the fanout exchange `q.service.activation.dlx`, the queue
+  `q.service.activation` (`x-dead-letter-exchange: q.service.activation.dlx`), the queue
+  `q.service.activation.dlq`, the bindings `ex.domain.service -> q.service.activation` for
+  `cmd.service.activation.create` and `q.service.activation.dlx -> q.service.activation.dlq`, the database
+  `tmf_service_activation_db` with its role and the secret key. Recorded in `gap-025-service-activation-chart`.
+
+## 8. Tests
+`internal/core/domain` (validation limits, outcomes, truncation), `internal/usecase` (pass, refusal, failed
+test and rollback, a failed rollback, redelivery, retry after an unanswered network, a replica that finishes
+second, every storage failure), `internal/adapter/nms` (the mock's patterns), `internal/adapter/repository`
+and `internal/adapter/publisher` (against PostgreSQL: idempotent create, audit user, locking, the events'
+bodies and identity-only headers, and the deterministic two-replica race), `internal/adapter/worker`
+(the relay), `internal/adapter/handler` (command handler, REST, contract against the interface doc),
+`cmd/server` (`TestRun_EndToEnd` through a real broker: pass, refusal, failed test, duplicate, dead letters;
+startup failures; probes and shutdown; consumer rebuilt after a connection loss; the topology against
+`definitions.json`).

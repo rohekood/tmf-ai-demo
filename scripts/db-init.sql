@@ -19,4 +19,5 @@ CREATE DATABASE tmf_customer_engagement_db;
 CREATE DATABASE tmf_resource_allocation_db;
 CREATE DATABASE tmf_service_ordering_db;
 CREATE DATABASE tmf_service_inventory_db;
+CREATE DATABASE tmf_service_activation_db;
 CREATE DATABASE tmf_geo_address_db;

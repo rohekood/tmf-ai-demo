@@ -346,6 +346,15 @@
       "arguments": {}
     },
     {
+      "name": "q.service.activation.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.agreement.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -915,6 +924,22 @@
     },
     {
       "name": "q.service.inventory.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.activation",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.activation.dlx"
+      }
+    },
+    {
+      "name": "q.service.activation.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1854,6 +1879,22 @@
       "source": "q.service.inventory.dlx",
       "vhost": "/",
       "destination": "q.service.inventory.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.activation",
+      "destination_type": "queue",
+      "routing_key": "cmd.service.activation.create",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.activation.dlx",
+      "vhost": "/",
+      "destination": "q.service.activation.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

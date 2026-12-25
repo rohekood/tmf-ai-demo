@@ -1,0 +1,30 @@
+{
+  "title": "Service Activation: real NMS adapter, deactivation and TMF640 POST service",
+  "description": "Follow-ups of gap-025-service-activation-and-test, whose first slice has only a mock NMS and a read API: (1) a real NMS adapter behind ports.Network/ServiceTester (per-spec configuration templates, real test probes, timeouts and a retry budget so a permanently unreachable NMS fails the activation instead of retrying forever); (2) deactivation (cmd.service.activation.cancel or delete) for a cancelled or terminated service, with a result event, to be driven by service-ordering and service-inventory (gap-025-service-inventory-terminate-on-cancel); (3) the TMF640 POST service/modify for operators, once the API is authenticated (gap-025-service-activation-api-auth); (4) pruning of old activation rows if retention is needed; (5) a consumer-side decision on whether Assurance should also react to evt.service.activation.failed directly.",
+  "area": "services/service-activation",
+  "depends_on": [
+    "gap-025-service-activation-and-test"
+  ],
+  "checklist": [
+    {
+      "step": "Real NMS adapter with retry budget and timeouts, selected by configuration; the mock stays the default for tests",
+      "done": false
+    },
+    {
+      "step": "Deactivation command and result event, idempotent, with docs/interfaces update",
+      "done": false
+    },
+    {
+      "step": "Operator POST/modify after api-auth, if still wanted",
+      "done": false
+    },
+    {
+      "step": "100% coverage of touched files; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

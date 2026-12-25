@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Service Activation: Helm chart, umbrella wiring and gitops items",
+  "description": "services/service-activation exists (gap-025-service-activation-and-test) and runs in docker-compose.yml, but there is no releases/charts/service-activation and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, SERVICE_ACTIVATION_MOCK_FAIL_APPLY/_FAIL_TEST left empty) modelled on releases/charts/service-catalog and enable it in the umbrella (default false until gitops items exist). Record the tmf-gitops items for the topology added to scripts/rabbitmq/definitions.json: fanout exchange q.service.activation.dlx, queue q.service.activation (x-dead-letter-exchange q.service.activation.dlx), queue q.service.activation.dlq, bindings ex.domain.service -> q.service.activation for cmd.service.activation.create and q.service.activation.dlx -> q.service.activation.dlq; plus the database tmf_service_activation_db with its role and the secret key. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-service-activation-and-test"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/service-activation modelled on releases/charts/service-catalog; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: service-activation dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (exchange, two queues, two bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
