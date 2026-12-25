@@ -28,7 +28,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "questions": [],
   "decisions": [
     {
@@ -56,11 +56,17 @@
       "rationale": "The configurator has no chart yet (gap-025-configurator-chart, gitops on hold), so the cluster cart must keep working without it, and a release must not make every add depend on another service. A malformed URL that silently disabled the check would be a fail-open, so it is a startup error. The chart gets no value yet (empty default = off)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-cart-calls-configurator",
     "pr_number": 779,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/779",
     "pushed_at": "2026-12-25T22:03:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T22:12:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/779",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "No blocking findings. shopping-cart go test -race 100% every package; gofmt/vet/golangci-lint/build/shellcheck/helm lint/check-modules-standalone pass; UI vitest ordering 368 pass, yarn lint clean. Fail-closed mutation-proved (4 mutants killed); timeout test asserts. Smoke in an isolated compose project through the dev-auth BFF with a real /ws/events socket: valid add accepted; invalid adds relayed as CONFIGURATION_INVALID with the configurator's readable message (offering names, no internal ids); configurator stopped -> CONFIGURATOR_UNAVAILABLE. The command queue is one serial consumer per replica, so a down configurator delays every customer's cart commands (measured), opt-in and documented as serial on the command queue; tracked with the lock/transaction and chart items in gap-025-cart-calls-configurator-followups. Branch is behind origin/main but merge-tree is clean."
   }
 }
