@@ -64,6 +64,12 @@
       "recorded_by": "task-worker",
       "decision": "mock-billing is kept (code, tests, chart) but opt-in: compose profile mock-billing with SAGA_PAYMENT_CONSUMER=false on account-payment; its q.mock.billing bindings were removed from definitions.json; the account-payment chart gets sagaPayment.enabled default false. The amount stays the recurring gross only (one-time fee not added, shape fits either answer of gap-008-onetime-fee-payment); credit-exempt behaviour untouched.",
       "rationale": "Both providers bound to the same keys would answer every command twice; the cluster (gitops on hold, not touched) still runs the mock and lacks the new queue, so the chart default must be off. Rejected: removing mock-billing (its e2e tests and chart exist and other tasks use it) and leaving both bound."
+    },
+    {
+      "timestamp": "2026-12-25T08:25:58Z",
+      "recorded_by": "task-worker",
+      "decision": "A WithPaymentLock call made inside another one's fn (ctx carries the lock transaction) takes only its advisory lock on the outer transaction and runs fn on the same ctx; locks release when the outer transaction ends.",
+      "rationale": "Fixes the two-connections-per-saga-command pool deadlock while keeping lock order saga, capture, account row. Rejected: a pool-size guard or a semaphore (hides the defect, still two connections), and taking the saga lock on a separate connection (the same exhaustion). Verified by a Postgres test with the pool capped at 3 and 8 concurrent authorisations, captures and voids that deadlocked before the fix. The smoke ran with CREDIT_PRECHECK_ENABLED=false, to keep the smoke on the payment step (the credit pre-check is outside this task)."
     }
   ],
   "git": {
@@ -90,5 +96,5 @@
     ],
     "notes": "Coverage 100% on account-payment and pocv; gofmt/vet/golangci-lint, pkg/rabbitmq guards and topologytest, helm lint, shellcheck, check-modules-standalone pass; branch is one commit behind main (#722) but merges cleanly and the guards pass on the merge. tests/e2e TestE2ESuite Test1 fails identically on clean origin/main (acknowledged vs completed), pre-existing, tracked by e2e-order-state-completed-after-saga. Compose smoke via the BFF: approved -> COMPLETED with one captured payment of the recurring gross 37.08 (108.90 one-time fee not charged); 1051.89 -> declined AmountAboveThreshold, saga FAILED at PAYMENT; order-management down -> TIMED_OUT and payment voided. Non-blocking findings in gap-025-account-payment-saga-payment-step-followups. PR-DECISION OVERRIDE 2026-12-25: reviewer accepted with the two-connection finding as a non-blocking follow-up; verified in code that it is a real deadlock risk in code this PR adds, so the verdict is needs_work. Everything else re-verified: 100% coverage account-payment and pocv with -race, gofmt/vet/golangci-lint, pkg/rabbitmq tests, helm lint, check-modules-standalone, merge clean vs origin/main (one commit behind)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
