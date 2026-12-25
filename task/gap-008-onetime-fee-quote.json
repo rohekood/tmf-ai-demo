@@ -45,5 +45,11 @@
       "rationale": "Owner instruction: do not edit pocv while #700 is open, and never edit another task's checklist, so the pocv side is a new task instead of an item on gap-008-onetime-fee-order. Rejected: a new event or a separate fee message (the fee belongs to the same snapshot, additive fields keep totals.gross and existing consumers working)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-quote",
+    "pr_number": 703,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/703",
+    "pushed_at": "2026-12-25T02:21:19Z"
+  }
 }
