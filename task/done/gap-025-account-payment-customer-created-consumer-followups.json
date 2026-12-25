@@ -1,0 +1,101 @@
+{
+  "title": "Follow-ups from gap-025-account-payment-customer-created-consumer review",
+  "description": "Non-blocking findings and hand-offs from gap-025-account-payment-customer-created-consumer (PR https://github.com/rohekood/tmf-ai-demo/pull/688). Items for other tasks live here, not in those tasks' checklists (owner rule of 2026-12-24: a task never edits another task's checklist).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/account-payment, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-account-payment-customer-created-consumer"
+  ],
+  "checklist": [
+    {
+      "step": "For task gap-025-account-payment-chart-followups: once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges, switch services/account-payment/internal/adapter/health (a copy of agreement's, with the broker connection check) to pkg/health and report consumer health with .WithConsumers(sup.ConsumersHealthy), so readiness also covers the q.account.payment consumer being subscribed, not only an open connection; delete the local copy and its tests (done: services/account-payment now uses pkg/health with .WithConsumers(sup.ConsumersHealthy); the local adapter/health copy and its tests are deleted)",
+      "done": true
+    },
+    {
+      "step": "For task raise-gitops-account-payment-deployment-items: its first item says the service 'needs no RabbitMQ topology and no RABBITMQ_URL', which is now false. The tmf-gitops task must add RABBITMQ_URL to tmf-secrets (the key env.rabbitmq.secretKey of the chart reads), allow broker egress on 5672/5671 when networkPolicy is enabled, and the topology mirroring scripts/rabbitmq/definitions.json: queue q.account.payment (durable, x-dead-letter-exchange q.account.payment.dlx), durable fanout exchange q.account.payment.dlx, durable queue q.account.payment.dlq bound to it, and a binding of exchange customer.events (topic, durable; customer-management's outbox publishes evt.customer.created there, not on tmf.events) to q.account.payment with routing key evt.customer.created; run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift; the chart is deployed with RABBITMQ_PASSIVE_DECLARE=true under env.extra when gitops owns the topology. Apply it when that task is worked (and correct its 'needs no RabbitMQ' wording then) (OPEN, waits for gitops to resume: tmf-gitops is on hold per the owner, 2026-12-24. When that task is worked it must also mirror the three new bindings of customer.events to q.account.payment, routing keys evt.customer.updated, evt.customer.stateChange and evt.customer.deleted, added by this task in scripts/rabbitmq/definitions.json) (handed over: tracked as an item of gap-025-account-payment-customer-created-consumer-followups-followups, which stays open)",
+      "done": true
+    },
+    {
+      "step": "evt.customer.updated, evt.customer.stateChange and evt.customer.deleted are not consumed (documented in docs/interfaces/account-payment.json): the account is not renamed, closed or removed with its customer. Decide and implement once an account update/close exists (rename on a name change; close the account, never delete it, when the customer is deleted, since payments reference it), with a binding, test and topology entry for each event consumed (done: updated and stateChange rename a derived account name and move the state; deleted closes the account; bindings, topology tests, docs and an end-to-end test added; no account PATCH/close endpoint was needed)",
+      "done": true
+    },
+    {
+      "step": "For task gap-025-account-payment-saga-payment-step: accounts created from the customer event carry no currency (a payment carries its own unit), so the saga's payment step must pass the currency on each payment and must not read one from the account; check this when that task is worked (OPEN POINTER ONLY: this task does not edit gap-025-account-payment-saga-payment-step; the check happens when that task is worked) (handed over: tracked as an item of gap-025-account-payment-customer-created-consumer-followups-followups, which stays open)",
+      "done": true
+    },
+    {
+      "step": "Close the capture-state race this PR introduces (round 3, pr-decision): CapturePayment (services/account-payment/internal/usecase/usecase.go:~137) reads the account state with GetAccount BEFORE u.repo.WithPaymentLock and passes acc.State into capture, so a customer deletion landing between the read and the lock lets one new charge through on a closed account. The lock (pg_advisory_xact_lock per account+key, postgres_repo.go:195) does not serialise against the account update. Read the account state inside the locked transaction after the idempotency lookup (and take SELECT ... FOR SHARE on the account row in that same tx so a concurrent close waits until the charge commits), instead of passing a pre-lock value. Add a test that interleaves a close between the existing-account check and the lock via a seam/hook on the repository stub (no sleeps) and asserts ErrAccountNotActive and no gateway call; mutation-check it by restoring the pre-lock read. Keep 100% coverage. (done: no pre-lock read; new port method LockAccount runs SELECT ... FOR SHARE inside the lock transaction after the idempotency lookup; lock order advisory lock then account row, the consumer UPDATE takes only the row, so no cycle; unit test with afterLock hook, real-Postgres test that SetAccountState waits for an in-flight capture; mutation restoring a pre-lock state read fails 'account closed after the request started but before the lock is taken', restored)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "A derived account name is told from a chosen one with a new column billing_accounts.name_derived (migration 000003): true for names made up by the service (created event, or POST without a name), false for a name given to POST. A customer rename renames only derived accounts.",
+      "rationale": "Rejected: recomputing the name from the old customer name (the event has no old name; breaks after two renames) and renaming every account (overwrites a name somebody chose). Existing rows are backfilled as derived when the name starts with 'Billing account of '."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF666 BillingAccount.state follows the customer: Active -> active, Suspended -> inactive, Closed -> closed; a deleted customer's account is closed and never removed. The state column check is widened to these three values.",
+      "rationale": "Payments reference the account (foreign key) and must stay readable, so deleting is out. 'suspended' is not a TMF666 account state, hence inactive. Active reactivates an inactive account but closed is terminal (superseded in rework round 1: Active/Suspended writes are conditional on state <> 'closed'). Capture refusal on a non-active account was first left out and added in rework round 1 (see the later decision)."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer Management publishes evt.customer.created, evt.customer.updated (full customer entity, also for status changes) and evt.customer.deleted ({id}); it declares evt.customer.stateChange but never publishes it. The service still consumes stateChange (same handler as updated) and binds it.",
+      "rationale": "The task asked for it and the binding costs nothing; the docs say plainly that no event carries that key today. Rejected: leaving it out (a later publisher would silently be ignored) ."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Rename and state change are two conditional single-statement UPDATEs (WHERE name_derived AND name <> new; WHERE state <> new) each writing only its own column; no read-modify-write, no event ordering or versioning.",
+      "rationale": "Makes redeliveries, replicas and a rename racing a state change idempotent without a lock. Out-of-order delivery of old updated events is not handled (events carry no version); documented as not done."
+    },
+    {
+      "timestamp": "2026-12-24T23:42:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Event bodies with a wrong-typed field, a blank/over-long id or an unknown status are dead-lettered (rabbitmq.Permanent); a customer without an account is acknowledged and ignored.",
+      "rationale": "Matches the created-event handling; ignoring a missing account avoids dead-lettering customers that predate the service."
+    },
+    {
+      "timestamp": "2026-12-24T23:47:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed is terminal: SetAccountState writes Active/Suspended only WHERE state <> 'closed'; deleted and Closed stay unconditional.",
+      "rationale": "A late or redelivered updated/stateChange event must not undo a deletion. Rejected: event versioning (events carry none) and a read-then-write check in the use case (racy)."
+    },
+    {
+      "timestamp": "2026-12-24T23:47:42Z",
+      "recorded_by": "task-worker",
+      "decision": "CapturePayment refuses a new charge on an inactive or closed account with domain.ErrAccountNotActive, REST 422 accountNotActive (the service already uses 422 for body-named-account problems such as unknownAccount). An idempotent replay (same key, same body) of a payment captured earlier still returns the stored result with 200 and Idempotent-Replayed, even after the account closed.",
+      "rationale": "A replay is not a new charge, and a saga retrying after the close must learn the original outcome. The check sits after the key lookup under the payment lock. Rejected: 409 (reserved here for accountExists) and refusing replays (would hide a payment that was really captured)."
+    },
+    {
+      "timestamp": "2026-12-24T23:56:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Added ports.Repository.LockAccount (SELECT ... FOR SHARE of the account row in the lock transaction) and CapturePayment now only syntax-checks the account id before the lock (a non-UUID is unknownAccount); an account missing under the lock is also unknownAccount.",
+      "rationale": "Rejected making GetAccount lock implicitly inside a transaction (hidden side effect) and rejected FOR UPDATE (would serialise concurrent captures on different keys of one account needlessly). FOR SHARE conflicts with the consumer's UPDATE but not with other captures or the payment insert's FK key-share lock. Lock order advisory then row, and the UPDATE takes no advisory lock, so no deadlock."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-account-payment-customer-created-consumer-followups",
+    "pr_number": 695,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/695",
+    "pushed_at": "2026-12-24T23:43:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T00:00:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/695",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review of the round-2 fix (capture state read under the payment lock). Tests with -race 100.0% in every package; gofmt, vet, golangci-lint clean. (1) The gateway call is inside the lock transaction, so FOR SHARE is held across it and the consumer's state UPDATE waits for the gateway; with the mock this is instant, with a real gateway (no timeout today) the 30s consumer message timeout could turn it into retries and DLQ: recorded as a follow-up, acceptable now. (2) Mutation: reading the account before the lock and using that value in capture fails 'account closed after the request started but before the lock is taken' (afterLock hook, no sleeps); the real-Postgres TestAccountStateChangeWaitsForAnInFlightCapture proves the UPDATE blocks while the share lock is held and the next capture sees closed. (3) Mutation: LockAccount before the idempotency lookup fails TestReplayOfACaptureMadeBeforeTheAccountClosedReturnsTheOriginal. (4) Only WithPaymentLock takes the advisory lock and only LockAccount takes the row lock inside it; SetAccountState/updateAccount take the row only, and the payment insert's FK key-share lock is compatible with FOR SHARE: no cycle. (5) Round-1 checks hold. Compose smoke (postgres, rabbitmq, account-payment; events via the management API): created -> account, new key 201, customer deleted -> account closed, new key 422, replay 200 Idempotent-Replayed. Two non-blocking follow-ups recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T06:23:40Z",
+    "verdict": "merge",
+    "notes": "Independent re-check, user-approved recording. Read full PR diff. Fresh go test -race -count=1 -cover ./... in services/account-payment: 100.0% in every package. gofmt, go vet, golangci-lint (0 issues), go build clean. scripts/check-modules-standalone.sh passes; pkg/rabbitmq guard/topology tests pass; task board validator clean (524 files). Branch is 23 commits behind origin/main: git merge-tree --write-tree origin/main HEAD is clean (exit 0); main's changes since touch no account-payment code (pkg/rabbitmq adds a dead-letter hook and topics, definitions.json adds unrelated bindings), so behaviour is unaffected. Follow-up task for the non-blocking findings exists."
+  }
+}

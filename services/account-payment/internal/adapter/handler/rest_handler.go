@@ -321,6 +321,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "accountExists", err.Error())
 	case errors.Is(err, domain.ErrUnknownAccount):
 		writeError(w, http.StatusUnprocessableEntity, "unknownAccount", err.Error())
+	case errors.Is(err, domain.ErrAccountNotActive):
+		writeError(w, http.StatusUnprocessableEntity, "accountNotActive", err.Error())
 	case errors.Is(err, domain.ErrKeyReused):
 		writeError(w, http.StatusUnprocessableEntity, "idempotencyKeyReused", err.Error())
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
