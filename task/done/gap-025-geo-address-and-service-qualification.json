@@ -1,0 +1,87 @@
+{
+  "title": "Geographic Address Management and Service Qualification (TMF673, TMF645)",
+  "description": "New, grouped (docs/ANALYSIS.md s.2.1 TMF673, s.2.4 TMF645). Today mock-gis answers address and feasibility queries inside the qualification flow. First slice: a real TMF673 address validation service and TMF645 technical feasibility check that qualification calls instead of the mock, keeping the existing qualification contract. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope"
+  ],
+  "checklist": [
+    {
+      "step": "TMF673 address validate/retrieve and TMF645 feasibility check implemented",
+      "done": true
+    },
+    {
+      "step": "Qualification uses the service while the mock stays available for local runs (decision recorded)",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T06:37:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualification is not changed: services/geo-address answers the existing RPC query.gis.geography.check on ex.domain.market (same request, same reply fields inFootprint/zoneId/technology, plus an optional reason). The 'config switch' is which provider runs: compose starts geo-address by default and mock-gis only under --profile mock-gis.",
+      "rationale": "Rejected: a qualification setting that calls geo-address over HTTP (adds a synchronous dependency and a new client to a service whose contract must stay; the platform's inter-service traffic is asynchronous per GENERAL_STANDARDS s.3), and running both providers (each would answer every query). Rejected also binding the new queue to the market exchange in definitions.json: the consumer binds at start, so a broker without geo-address accumulates nothing."
+    },
+    {
+      "timestamp": "2026-12-25T06:37:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The service is stateless: no database. An address id is the base64url-encoded normalized address; retrieve decodes and re-validates it. Footprint = every city except GEO_UNSERVED_CITIES (default Nowhere, what mock-gis refuses); served addresses get ZONE_A/GPON like the mock.",
+      "rationale": "First slice scope. Rejected an in-memory address map (lost on restart, differs per replica) and a Postgres register (migrations, DB provisioning in compose and gitops for no first-slice behaviour). Persistence, a real gazetteer and stored checks are gap-025-geo-address-followups."
+    },
+    {
+      "timestamp": "2026-12-25T06:37:55Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF645 is answered synchronously as a CheckServiceQualification created with state done, one result per item, based on the first place of an item; the serviceSpecification is echoed but does not change feasibility. TMF673 returns 201 with validationResult success|fail for any well-formed request; partial and provideAlternative are not supported.",
+      "rationale": "Feasibility depends only on the address in this slice. Rejected a 422 for invalid addresses: the validation ran, and a failed validation is a normal result in TMF673."
+    },
+    {
+      "timestamp": "2026-12-25T06:37:55Z",
+      "recorded_by": "task-worker",
+      "decision": "An invalid address (missing street or city, malformed zip) is answered to qualification as inFootprint=false with reason INVALID_ADDRESS, so qualification reports it unqualified; it keeps the existing contract and does not get a new error path.",
+      "rationale": "mock-gis treated every address but Nowhere as in the footprint, so qualification had no invalid-address result from the provider; adding a new reply error shape would change the contract the task says to keep."
+    },
+    {
+      "timestamp": "2026-12-25T06:37:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart, umbrella wiring and the gitops RabbitMQ items are the follow-up gap-025-geo-address-chart; compose only in this slice. Added the queue, dead-letter exchange and queue to scripts/rabbitmq/definitions.json and the new consumer to the topologytest recordedSeams list.",
+      "rationale": "Same split as the other first-slice services (e.g. gap-025-agreement-chart): releases/charts/tmf-platform is a shared area and tmf-gitops is on hold."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-and-service-qualification",
+    "pr_number": 720,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/720",
+    "pushed_at": "2026-12-25T06:58:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T07:04:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/720",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review (head d382fe2d). Blocking finding fixed: 404 body is now the fixed 'geographic address not found'. Mutation-verified: restoring the old message fails TestRetrieveUnknown and TestRetrieveUnknownDoesNotEchoTheAddressID; adding a log line with the street in the RPC handler fails TestHandlersNeverLogTheAddress (both reverted, not committed). Logging test swaps slog.Default, restores it in t.Cleanup, is not parallel; no t.Parallel anywhere in geo-address, and rpc_test only reads slog.Default at construction. Diff since last verdict is only this fix plus tests and task JSON. geo-address 100% all packages (-race -count=1), gofmt/vet/golangci-lint clean, pkg/rabbitmq (incl. topologytest) ok, check-modules-standalone ok, merge with origin/main clean. Earlier smoke and non-blocking findings stand; follow-ups tracked in gap-025-geo-address-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T07:09:54Z",
+    "verdict": "merge",
+    "notes": "Round 2 independent confirmation of head f1af8145. Read the full diff. Re-ran: go test -race -count=1 -cover ./... in services/geo-address (100% all 5 packages), gofmt/go vet/golangci-lint clean, go build all modules, pkg/rabbitmq topologytest ok, scripts/check-modules-standalone.sh ok, board validator clean (565 files), branch contains origin/main. Own compose smoke (project pdgap025, torn down with down -v): BFF qualification Berlin Qualified, Nowhere Unqualified, no street Unqualified; GET unknown address id returns 404 with fixed message 'geographic address not found' (no id echoed). Round-1 override (404 echo, log guard test) verified fixed in code and tests."
+  }
+}

@@ -276,8 +276,33 @@ services:
       valkey:
         condition: service_healthy
 
-  # Stand-in GIS provider for qualification scatter-gather (query.gis.geography.check).
+  # Geographic Address service (TMF673 address validation and retrieval, TMF645 technical
+  # feasibility): the GIS provider qualification queries (query.gis.geography.check). Stateless.
+  #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/geographicAddressManagement/v4/geographicAddressValidation
+  #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/serviceQualificationManagement/v4/checkServiceQualification
+  # GEO_UNSERVED_CITIES (comma-separated, default Nowhere) lists the cities outside the footprint.
+  # It replaces mock-gis, which answers the same query: run one of the two, never both
+  # (docker compose stop geo-address && docker compose --profile mock-gis up -d mock-gis).
+  geo-address:
+    build:
+      context: .
+      dockerfile: services/geo-address/Dockerfile
+    container_name: tmf-geo-address
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GEO_ADDRESS_PORT:-8091}:8080"
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # Stand-in GIS provider for qualification scatter-gather (query.gis.geography.check). Off by
+  # default (profile mock-gis): geo-address answers the query. To use the mock instead, stop
+  # geo-address and start this one: both would answer every query otherwise.
   mock-gis:
+    profiles: ["mock-gis"]
     build:
       context: .
       dockerfile: services/qualification/Dockerfile

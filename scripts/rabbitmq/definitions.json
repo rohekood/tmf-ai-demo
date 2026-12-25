@@ -283,6 +283,15 @@
       "arguments": {}
     },
     {
+      "name": "q.geo.address.rpc.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.order.management.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -707,6 +716,22 @@
     },
     {
       "name": "q.credit.rpc.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.geo.address.rpc",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.geo.address.rpc.dlx"
+      }
+    },
+    {
+      "name": "q.geo.address.rpc.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1430,6 +1455,14 @@
       "source": "q.credit.rpc.dlx",
       "vhost": "/",
       "destination": "q.credit.rpc.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.geo.address.rpc.dlx",
+      "vhost": "/",
+      "destination": "q.geo.address.rpc.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

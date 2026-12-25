@@ -1,0 +1,105 @@
+package handler
+
+import "tmf/services/geo-address/internal/core/domain"
+
+// geographicAddress is the TMF673 GeographicAddress resource (the fields this service uses).
+type geographicAddress struct {
+	ID         string `json:"id,omitempty"`
+	Href       string `json:"href,omitempty"`
+	Type       string `json:"@type,omitempty"`
+	StreetName string `json:"streetName"`
+	StreetNr   string `json:"streetNr,omitempty"`
+	City       string `json:"city"`
+	Postcode   string `json:"postcode,omitempty"`
+	Country    string `json:"country,omitempty"`
+}
+
+func (g geographicAddress) domain() domain.Address {
+	return domain.Address{Street: g.StreetName, Number: g.StreetNr, City: g.City, Zip: g.Postcode, Country: g.Country}
+}
+
+func fromDomain(a domain.Address) geographicAddress {
+	return geographicAddress{Type: "GeographicAddress", StreetName: a.Street, StreetNr: a.Number, City: a.City, Postcode: a.Zip, Country: a.Country}
+}
+
+// validationRequest is the body of POST geographicAddressValidation.
+type validationRequest struct {
+	Submitted *geographicAddress `json:"submittedGeographicAddress"`
+}
+
+// validationResponse is the TMF673 GeographicAddressValidation resource. ValidationFailures is
+// an extension: it names the fields that failed, the TMF resource has no place for them.
+type validationResponse struct {
+	ID                 string             `json:"id"`
+	Href               string             `json:"href"`
+	Type               string             `json:"@type"`
+	ValidationState    string             `json:"validationState"`
+	ValidationResult   string             `json:"validationResult"`
+	ValidationDate     string             `json:"validationDate"`
+	Submitted          geographicAddress  `json:"submittedGeographicAddress"`
+	Valid              *geographicAddress `json:"validGeographicAddress,omitempty"`
+	ValidationFailures []domain.Failure   `json:"validationFailures,omitempty"`
+}
+
+// checkRequest is the body of POST checkServiceQualification (TMF645). Only the first place of a
+// item is read; the installation address is the place that matters for feasibility.
+type checkRequest struct {
+	Items []checkItem `json:"serviceQualificationItem"`
+}
+
+type checkItem struct {
+	ID      string       `json:"id"`
+	Service checkService `json:"service"`
+}
+
+type checkService struct {
+	Specification  *ref             `json:"serviceSpecification,omitempty"`
+	Place          []place          `json:"place"`
+	Characteristic []characteristic `json:"serviceCharacteristic,omitempty"`
+}
+
+type ref struct {
+	ID string `json:"id"`
+}
+
+// place is a RelatedPlaceRefOrValue carrying the address by value.
+type place struct {
+	Role string `json:"role,omitempty"`
+	geographicAddress
+}
+
+type characteristic struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// checkResponse is the TMF645 CheckServiceQualification resource.
+type checkResponse struct {
+	ID                         string       `json:"id"`
+	Href                       string       `json:"href"`
+	Type                       string       `json:"@type"`
+	State                      string       `json:"state"`
+	EffectiveQualificationDate string       `json:"effectiveQualificationDate"`
+	Items                      []resultItem `json:"serviceQualificationItem"`
+}
+
+type resultItem struct {
+	ID                  string       `json:"id"`
+	State               string       `json:"state"`
+	QualificationResult string       `json:"qualificationResult"`
+	Unavailability      []reason     `json:"eligibilityUnavailabilityReason,omitempty"`
+	Service             checkService `json:"service"`
+}
+
+type reason struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+// apiError is the TMF error body.
+type apiError struct {
+	Code    string `json:"code"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+	Status  string `json:"status"`
+}
