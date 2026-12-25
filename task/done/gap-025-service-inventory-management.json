@@ -85,5 +85,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100% (-race, all service-inventory packages); repo-wide fmt/vet/lint/build (26 modules), helm-lint, shellcheck, check-modules-standalone and every definitions-reading topology test pass; mutations (ON CONFLICT DO NOTHING off, completed guard removed, add-action guard removed) each fail tests; isolated compose smoke: inProgress/failed create nothing, completed creates one active Service per add item (modify ignored), redelivery adds none, filters/paging/400/404 as documented, non-UUID completed event dead-lettered (1 in dlq). No BFF/gateway route to the service. Merge state: up to date with origin/main; conflicts with PR #765 in docker-compose.yml and the order-management and service-catalog topology_test.go (whoever merges second rebases). Non-blocking findings in gap-025-service-inventory-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T18:31:01Z",
+    "verdict": "merge",
+    "notes": "Re-validated after merge of origin/main f9ccbd41 (#765): diff vs origin/main is only this PR's intent (definitions.json additions only, compose has service-inventory and assurance, go.work adds service-inventory); merge-tree clean vs current origin/main. Fresh go test -race -cover in service-inventory 100% all packages; topology tests pass in assurance, order-management/cmd/server, service-catalog/cmd/server, pkg/rabbitmq/...; gofmt, vet, golangci-lint clean; check-modules-standalone and board validator pass. Mutation (ON CONFLICT DoNothing off) fails repository tests, reverted uncommitted. Non-blocking follow-ups are in the followups task."
   }
 }
