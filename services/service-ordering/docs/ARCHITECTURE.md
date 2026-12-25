@@ -289,6 +289,10 @@ as a REST cancel, `move` and `releaseResources`). Up to 100 orders per tick, old
   `completed` answer finds its request released and queues `cmd.resource.order.cancel` again (the
   table above: it is idempotent on the other side), a late `failed` one changes nothing, and neither
   moves the order. A second tick, or a restart, finds a `failed` order and does nothing.
+* **Age basis: `started_at`.** The age is measured from `started_at`, the instant the order entered
+  `inProgress`, which is also when its resource requests are created and `cmd.resource.order.create`
+  is queued. It is not measured from the delivery of that command, so a backlog on the resource queue
+  (or a redelivery after a long dead-letter replay) counts against the budget.
 * **Safe on several replicas and against an answer: row lock with `SKIP LOCKED`, then re-check.** The
   tick lists candidate ids without a lock; each is then taken in its own transaction with
   `SELECT ... WHERE id = ? AND state = 'inProgress' AND started_at < cutoff FOR UPDATE SKIP LOCKED`

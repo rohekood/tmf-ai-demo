@@ -9,19 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "Document the age basis in service-ordering ARCHITECTURE s.9: the limit runs from the order's startDate (entering inProgress), not from the delivery of cmd.resource.order.create, so a backlog on the resource queue (or a redelivery after a long dead-letter replay) consumes the budget; state whether a replayed create should restart the clock",
-      "done": false
-    },
-    {
       "step": "started_at and the monitor cutoff both come from the Go clock of whichever replica wrote or ran them, not the database now(); note the skew assumption (negligible against 30m) in the architecture doc or move the cutoff to the DB clock, and add a test with two clocks if it is moved",
       "done": false
     },
     {
       "step": "Add a deterministic test that the monitor stops without leaking its goroutine (goleak or a done-channel assertion after context cancel) for FulfilmentMonitor.Run",
-      "done": false
-    },
-    {
-      "step": "Rebase onto main before merge (branch was 3 commits behind origin/main at review: #751, #752, #753; merge is clean)",
       "done": false
     }
   ]

@@ -357,6 +357,7 @@ func TestMain_FatalErrorExitsWithOne(t *testing.T) {
 // processed is dead-lettered.
 func TestRun_EndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "ordering_e2e")
+	purgeSharedQueues(t)
 	probePort := boundProbePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -378,9 +379,8 @@ func TestRun_EndToEnd(t *testing.T) {
 	defer func() { _ = ch.Close() }()
 	// The consumer's queue is declared with the consumer; the events are collected on a queue of
 	// the test's own bound to the exchange the relay publishes to.
-	require.Eventually(t, func() bool {
-		return ch.ExchangeDeclarePassive("ex.domain.service", "topic", true, false, false, false, nil) == nil
-	}, 30*time.Second, 100*time.Millisecond, "the exchange must exist once the service runs")
+	require.Eventually(t, func() bool { return exchangeExists(conn, "ex.domain.service") },
+		30*time.Second, 100*time.Millisecond, "the exchange must exist once the service runs")
 	evq, err := ch.QueueDeclare("", false, true, true, false, nil)
 	require.NoError(t, err)
 	require.NoError(t, ch.QueueBind(evq.Name, "evt.service.order.#", "ex.domain.service", false, nil))
@@ -415,8 +415,7 @@ func TestRun_EndToEnd(t *testing.T) {
 		t.Helper()
 		body, err := json.Marshal(payload)
 		require.NoError(t, err)
-		require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.service", "cmd.service.order.create", false, false,
-			amqp.Publishing{ContentType: "application/json", Body: body}))
+		publishRouted(t, conn, "ex.domain.service", "cmd.service.order.create", body)
 	}
 	send := func(method, path string, body any, out any) int {
 		t.Helper()
@@ -620,11 +619,84 @@ func TestRun_InvalidFulfilmentTimeoutSettings(t *testing.T) {
 	}
 }
 
+// purgeSharedQueues empties the queues the service declares on the shared broker, once the test
+// has stopped it, so a command or answer left over by one test is never consumed by the next.
+// A queue that does not exist is skipped. Each purge uses a fresh channel, because a failed
+// passive declare closes its channel.
+func purgeSharedQueues(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		conn, err := amqp.Dial(testRabbitURL)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq"} {
+			ch, err := conn.Channel()
+			if err != nil {
+				return
+			}
+			if _, err := ch.QueuePurge(name, false); err != nil {
+				_ = ch.Close()
+				continue
+			}
+			_ = ch.Close()
+		}
+	})
+}
+
+// publishRouted publishes the body once it is routed to a queue. The service declares and binds its
+// queue after it starts, so a mandatory publish that comes back unroutable is retried on a fresh
+// channel; once it is accepted it is never sent again.
+func publishRouted(t *testing.T, conn *amqp.Connection, exchange, key string, body []byte) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		ch, err := conn.Channel()
+		if err != nil {
+			return false
+		}
+		defer func() { _ = ch.Close() }()
+		if err := ch.Confirm(false); err != nil {
+			return false
+		}
+		returns := ch.NotifyReturn(make(chan amqp.Return, 1))
+		confirms := ch.NotifyPublish(make(chan amqp.Confirmation, 1))
+		if err := ch.PublishWithContext(context.Background(), exchange, key, true, false,
+			amqp.Publishing{ContentType: "application/json", Body: body}); err != nil {
+			return false
+		}
+		select {
+		case c := <-confirms:
+			// A returned message is delivered before its ack.
+			select {
+			case <-returns:
+				return false
+			default:
+				return c.Ack
+			}
+		case <-time.After(5 * time.Second):
+			return false
+		}
+	}, 30*time.Second, 100*time.Millisecond, "the command was never routed to a queue")
+}
+
+// exchangeExists reports whether the exchange is declared, on a fresh channel because a failed
+// passive declare closes the channel it ran on.
+func exchangeExists(conn *amqp.Connection, name string) bool {
+	ch, err := conn.Channel()
+	if err != nil {
+		return false
+	}
+	defer func() { _ = ch.Close() }()
+	return ch.ExchangeDeclarePassive(name, "topic", true, false, false, false, nil) == nil
+}
+
 // TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered runs the monitor for real: with nobody
 // answering (no queue takes the resource command), the order fails after the configured limit with
 // a reason and its release is queued.
 func TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered(t *testing.T) {
 	dbURL := newDatabase(t, "ordering_timeout")
+	purgeSharedQueues(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -646,9 +718,7 @@ func TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered(t *testing.T) {
 	ch, err := conn.Channel()
 	require.NoError(t, err)
 	defer func() { _ = ch.Close() }()
-	require.Eventually(t, func() bool {
-		return ch.ExchangeDeclarePassive("ex.domain.service", "topic", true, false, false, false, nil) == nil
-	}, 30*time.Second, 100*time.Millisecond)
+	require.Eventually(t, func() bool { return exchangeExists(conn, "ex.domain.service") }, 30*time.Second, 100*time.Millisecond)
 	require.NoError(t, ch.ExchangeDeclare("ex.domain.resource", "topic", true, false, false, false, nil))
 
 	ext := "po-" + uuid.NewString()
@@ -657,9 +727,8 @@ func TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered(t *testing.T) {
 			"service": map[string]any{"serviceSpecification": map[string]any{"id": "RFS_GPON", "@referredType": "ResourceFacingServiceSpecification"}}}}})
 	require.NoError(t, err)
 	var row struct{ State, Reason string }
+	publishRouted(t, conn, "ex.domain.service", "cmd.service.order.create", order)
 	require.Eventually(t, func() bool {
-		require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.service", "cmd.service.order.create", false, false,
-			amqp.Publishing{ContentType: "application/json", Body: order}))
 		_ = db.Raw("SELECT state, reason FROM service_orders WHERE external_id = ?", ext).Scan(&row).Error
 		return row.State == "failed"
 	}, 60*time.Second, 300*time.Millisecond, "the order did not time out")
@@ -708,6 +777,7 @@ func TestRun_StartsTheOutboxPruner(t *testing.T) {
 // redelivered or unknown answer changes nothing.
 func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "ordering_alloc")
+	purgeSharedQueues(t)
 	probePort := boundProbePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -731,9 +801,7 @@ func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 	ch, err := conn.Channel()
 	require.NoError(t, err)
 	defer func() { _ = ch.Close() }()
-	require.Eventually(t, func() bool {
-		return ch.ExchangeDeclarePassive("ex.domain.service", "topic", true, false, false, false, nil) == nil
-	}, 30*time.Second, 100*time.Millisecond)
+	require.Eventually(t, func() bool { return exchangeExists(conn, "ex.domain.service") }, 30*time.Second, 100*time.Millisecond)
 	require.NoError(t, ch.ExchangeDeclare("ex.domain.resource", "topic", true, false, false, false, nil))
 
 	// Nobody takes resource commands yet: the create is returned as unroutable and kept for a retry.
@@ -751,8 +819,8 @@ func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 			amqp.Publishing{ContentType: "application/json", Body: body}))
 	}
 	var id string
+	publishRouted(t, conn, "ex.domain.service", "cmd.service.order.create", order)
 	require.Eventually(t, func() bool {
-		publish("ex.domain.service", "cmd.service.order.create", order)
 		return db.Raw("SELECT id FROM service_orders WHERE external_id = ?", ext).Scan(&id).Error == nil && id != ""
 	}, 30*time.Second, 200*time.Millisecond, "the create command was not consumed")
 	require.Eventually(t, func() bool {
