@@ -27,6 +27,14 @@
     {
       "step": "Failing tests first, 100% coverage of touched files; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
       "done": false
+    },
+    {
+      "step": "Review of gap-025-customer-engagement (PR #729): document in services/customer-engagement/docs/ARCHITECTURE.md s.2 the rollout consequence of the customerId-less drop: evt.order.management.created events already published (or in flight) by an Order Management that predates the customerId change are acknowledged with a warning, so those orders get no order-received notification; the completed event is unaffected. Accepted for the demo; decide whether a one-off backfill is wanted.",
+      "done": false
+    },
+    {
+      "step": "Review of gap-025-customer-engagement (PR #729): the shared consumer logs topic=<first bound topic> for every message of a multi-binding queue (observed: a malformed evt.order.management.completed dead-lettered with topic evt.order.management.created); make the log carry the delivery routing key (pkg/rabbitmq).",
+      "done": false
     }
   ],
   "questions": [],
