@@ -66,5 +66,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Shopping-cart 100% coverage; pocv, quote, product-inventory suites, gofmt, vet, golangci-lint, check-modules-standalone pass. Own compose smoke (rabbitmq, postgres, shopping-cart, pricing; project rv8): fee cart answers cartTotalPrice [recurring 49.60, oneTime 108.90] and itemPrice with oneTime; an offering that lost its fee then re-added gives cartTotalPrice with recurring only. Consumers: no code reads cartTotalPrice/itemPrice (quote's itemPrice is its own type); flat recurring fields unchanged so nothing double-counts. Stale-version guard precedes the fee write and UpdatePrice/AddItem/RemoveItem run under the cart lock; recalculate clears fees. Migration 000005 additive, NOT NULL DEFAULT 0, down drops in reverse. itemPrice-only-with-fee deviation judged acceptable but a smell; normalisation tracked in follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T01:37:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover for shopping-cart (100% every package), pocv, quote, product-inventory (all pass, 100%); gofmt, go vet, golangci-lint on shopping-cart clean; check-modules-standalone passes; board validator clean; branch contains origin/main (no conflicts). Read the full diff: handler, usecase, domain marshalling, migration 000005 match the review. Malformed pricing (total oneTime without item oneTime or the reverse) can only come from a faulty Pricing message, which builds both from one calculation; recalculate clears fees on any item change, so no cart-side path yields a mismatch. Fine as the filed follow-up."
   }
 }
