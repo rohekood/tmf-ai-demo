@@ -51,7 +51,7 @@
       "timestamp": "2026-12-25T19:58:23Z",
       "recorded_by": "task-worker",
       "decision": "The evt.workorder.completed consumer lives in Order Management (existing q.workforce.completed, no topology change) and records an installation fact on the product order (migration 6, event evt.order.management.installation.completed) instead of changing the service order.",
-      "rationale": "Advancing the service order from a field event would collide with gap-025-service-activation-and-test, which changes Service Ordering's completion flow. Moved: gating or advancing the service order by the installation is a followup item. Rejected: a consumer in service-ordering (same conflict) and a new queue (the existing bound queue is exactly this consumer's)."
+      "rationale": "Advancing the service order from a field event would collide with gap-025-service-ordering-activation (created by PR #772), which changes Service Ordering's completion flow. Moved: gating or advancing the service order by the installation is a followup item. Rejected: a consumer in service-ordering (same conflict) and a new queue (the existing bound queue is exactly this consumer's)."
     },
     {
       "timestamp": "2026-12-25T19:58:23Z",

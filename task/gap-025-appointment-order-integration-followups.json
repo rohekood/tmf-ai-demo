@@ -21,7 +21,7 @@
       "done": false
     },
     {
-      "step": "Let the recorded installation gate or advance the service order once gap-025-service-activation-and-test has changed its completion flow",
+      "step": "Let the recorded installation gate or advance the service order once gap-025-service-ordering-activation (created by open PR #772; this item depends on that task) has changed its completion flow",
       "done": false
     }
   ],

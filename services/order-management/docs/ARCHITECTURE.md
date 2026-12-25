@@ -198,14 +198,14 @@ says why), `500`.
 **Which orders (decision, the safe minimal rule, `domain.RequestCancel`).** Under the order's row lock:
 * a `completed` order (the checkout saga finished: payment authorised, inventory reserved, `evt.order.management.completed`
   published, decomposition under way or done) is cancelled, unless its recorded **fulfilment is `completed`** (the service order
-  allocated its resources: installed). A fulfilment that is absent (decomposition has not created the service order yet),
+  allocated its resources) or it has a recorded **installation** (s.1.6). A fulfilment that is absent (decomposition has not created the service order yet),
   `acknowledged`, `inProgress` or `failed` does not hold the cancel back;
 * a `cancelled` order answers `already_cancelled` (idempotent, nothing changes, an event is queued again);
 * everything else is `409`: `acknowledged`/`inProgress` (still inside the saga: a cancel would leave the saga's payment and
   inventory behind and the saga would go on to complete), `held` (decided by the review: reject it), `rejected` (final), and a
-  completed order whose service order completed (that is a return/disconnect, not built).
-Not decided here, left to the owner (nothing silently chosen): whether a customer may cancel after installation or activation,
-cancellation fees, and refunds or voids of the payment the saga authorised. **The cancel does not refund or void the payment**
+  completed order whose service order completed (that is a return/disconnect, not built), and an **installed** order (a completed
+  work order was recorded, s.1.6: "it is installed, a return is not supported").
+Not decided here, left to the owner (nothing silently chosen): cancellation fees, and refunds or voids of the payment the saga authorised. **The cancel does not refund or void the payment**
 (out of scope; the saga's payment stays as it is), and a service order that completes in the instant between the check and
 Service Ordering's handling of the event stays completed while the product order is `cancelled` (Service Ordering leaves a
 final order alone, its s.9): the operator reconciles that case.
@@ -225,7 +225,8 @@ Service Ordering, cancels the service order and releases its resources, and noth
 * it does not void or refund the payment;
 * a product order cancelled while its service order is already completed or failed leaves the service order as it is. **How an
   operator finds that case:** Service Ordering logs at Warn the message `product order cancelled but its service order is final and stays` with the fields `orderId` (the product order),
-  `serviceOrderId` and `state` (the final state).
+  `serviceOrderId` and `state` (the final state);
+* a cancelled product order keeps its technician appointment until an operator cancels it (follow-up: `gap-025-appointment-order-integration-followups`).
 
 **Authentication (decision).** Like the rest of the service the API validates no token: it must stay reachable only inside the
 cluster/compose network (published on `127.0.0.1` in compose), and the BFF is where the caller's rights are checked when it
@@ -252,7 +253,7 @@ and one `evt.order.management.installation.completed {sagaId, orderId, customerI
 * **A visit that happened makes the order not cancellable** (`RequestCancel`: "it is installed, a return is not supported"), like a
   completed service order.
 * **Why no service order state change (decision).** The service order completes when its resources are allocated and its completion will
-  be gated by activation (`gap-025-service-activation-and-test`, which changes Service Ordering's completion flow). Driving that state
+  be gated by the installation (`gap-025-service-ordering-activation`, which changes Service Ordering's completion flow). Driving that state
   machine from a field event here would collide with it, so the visit is recorded and announced and the service order is not touched.
   Moved: letting the installation advance or gate the service order belongs to that task (see `gap-025-appointment-order-integration-followups`).
 
