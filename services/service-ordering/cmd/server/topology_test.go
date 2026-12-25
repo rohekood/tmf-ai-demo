@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "ordering_topology")})) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.service.ordering")
+	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -106,4 +107,72 @@ func TestDefinitionsBindTheOrderingFlow(t *testing.T) {
 	}
 	assert.Equal(t, map[string]string{"q.service.ordering.dlx": "fanout", serviceExchange: "topic"}, found,
 		"both exchanges are declared exactly once")
+}
+
+// The answers of Resource Allocation arrive on a queue of their own, bound to the two events this
+// service acts on and nothing else; like the ordering queue it dead-letters to its own exchange
+// and queue, and the commands it sends are routed by Resource Allocation's queue (the service
+// publishes them mandatory, so an unbound key is retried, not dropped).
+func TestDefinitionsBindTheResourceAnswers(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct{ Name, Type string } `json:"exchanges"`
+		Queues    []struct {
+			Name      string         `json:"name"`
+			Durable   bool           `json:"durable"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source      string `json:"source"`
+			Destination string `json:"destination"`
+			Key         string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.service.ordering.resource", resourceAnswerQueue)
+	assert.Equal(t, "ex.domain.resource", resourceExchange)
+	fed := map[string]bool{}
+	var commandKeys []string
+	for _, b := range defs.Bindings {
+		if b.Destination == resourceAnswerQueue {
+			fed[b.Source+" : "+b.Key] = true
+		}
+		if b.Source == resourceExchange && b.Destination == "q.resource.allocation" {
+			commandKeys = append(commandKeys, b.Key)
+		}
+	}
+	assert.Equal(t, map[string]bool{
+		"ex.domain.resource : evt.resource.order.completed": true,
+		"ex.domain.resource : evt.resource.order.failed":    true,
+	}, fed)
+	assert.ElementsMatch(t, []string{"cmd.resource.order.create", "cmd.resource.order.cancel"}, commandKeys,
+		"every command this service sends is bound to Resource Allocation's queue")
+	for _, k := range commandKeys {
+		assert.True(t, strings.HasPrefix(k, resourceCommandPrefix), k)
+	}
+
+	var dead bool
+	for _, b := range defs.Bindings {
+		dead = dead || (b.Source == resourceAnswerQueue+".dlx" && b.Destination == resourceAnswerQueue+".dlq" && b.Key == "")
+	}
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == resourceAnswerQueue {
+			assert.True(t, q.Durable)
+		}
+	}
+	require.Contains(t, queues, resourceAnswerQueue)
+	assert.Equal(t, resourceAnswerQueue+".dlx", queues[resourceAnswerQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, resourceAnswerQueue+".dlq")
+	var dlx string
+	for _, e := range defs.Exchanges {
+		if e.Name == resourceAnswerQueue+".dlx" {
+			dlx += e.Type
+		}
+	}
+	assert.Equal(t, "fanout", dlx)
 }

@@ -181,7 +181,10 @@ func serveInventory(ch amqpconn.Channel, msgs <-chan amqp.Delivery, logger *slog
 
 // serveReservations answers the order-domain commands until msgsOrder is
 // closed: a reserve command with a reserved event, a release command (the saga's
-// compensation) with a released event. The mock holds no state, so both always succeed.
+// compensation) with a released event. The mock holds no state, so both always succeed: it is the
+// checkout's capacity hold and holds nothing. The real per-RFS allocation is requested after checkout
+// by Service Ordering from services/resource-allocation (gap-025-resource-allocation-saga);
+// replacing this answer is gap-025-checkout-capacity-hold.
 func serveReservations(ch amqpconn.Channel, exchangeOrder string, msgsOrder <-chan amqp.Delivery, logger *slog.Logger) {
 	for d := range msgsOrder {
 		var req struct {

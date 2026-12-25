@@ -122,3 +122,40 @@ func (m OrderItemModel) toDomain() (domain.OrderItem, error) {
 	}
 	return it, nil
 }
+
+// ResourceRequestModel is the resource_requests row.
+type ResourceRequestModel struct {
+	ExternalID     string `gorm:"primaryKey"`
+	ServiceOrderID string `gorm:"type:uuid"`
+	ItemID         string
+	Specifications []byte `gorm:"type:jsonb"`
+	State          string
+	Reason         string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// TableName is the table of the model.
+func (ResourceRequestModel) TableName() string { return "resource_requests" }
+
+func requestModel(r domain.ResourceRequest) ResourceRequestModel {
+	// A slice of plain strings: marshalling cannot fail.
+	specs, _ := json.Marshal(r.Specifications)
+	return ResourceRequestModel{
+		ExternalID: r.ExternalID, ServiceOrderID: r.ServiceOrderID, ItemID: r.ItemID, Specifications: specs,
+		State: r.State, Reason: r.Reason, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}
+}
+
+// toDomain returns the request, or an error when the stored specifications are not a json array of
+// strings (the column is jsonb, but nothing else constrains its shape).
+func (m ResourceRequestModel) toDomain() (domain.ResourceRequest, error) {
+	var specs []string
+	if err := json.Unmarshal(m.Specifications, &specs); err != nil {
+		return domain.ResourceRequest{}, err
+	}
+	return domain.ResourceRequest{
+		ExternalID: m.ExternalID, ServiceOrderID: m.ServiceOrderID, ItemID: m.ItemID, Specifications: specs,
+		State: m.State, Reason: m.Reason, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+	}, nil
+}

@@ -443,6 +443,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.resource.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -1035,6 +1044,22 @@
     },
     {
       "name": "q.service.ordering.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.resource",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.ordering.resource.dlx"
+      }
+    },
+    {
+      "name": "q.service.ordering.resource.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1942,6 +1967,30 @@
       "source": "q.service.ordering.dlx",
       "vhost": "/",
       "destination": "q.service.ordering.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.resource",
+      "vhost": "/",
+      "destination": "q.service.ordering.resource",
+      "destination_type": "queue",
+      "routing_key": "evt.resource.order.completed",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.resource",
+      "vhost": "/",
+      "destination": "q.service.ordering.resource",
+      "destination_type": "queue",
+      "routing_key": "evt.resource.order.failed",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.ordering.resource.dlx",
+      "vhost": "/",
+      "destination": "q.service.ordering.resource.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

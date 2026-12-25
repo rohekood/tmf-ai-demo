@@ -16,6 +16,8 @@ type Service struct {
 	tm   ports.TransactionManager
 	pub  ports.EventPublisher
 	now  func() time.Time
+	// allocate makes a new order start fulfilment by requesting its resources (resource.go).
+	allocate bool
 }
 
 // Option configures a Service.
@@ -23,6 +25,11 @@ type Option func(*Service)
 
 // WithClock replaces the clock, for tests.
 func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// WithResourceAllocation makes CreateOrder start the fulfilment of a new order that has resource
+// facing items: it moves the order to inProgress and requests one resource order per such item
+// from Resource Allocation (resource.go). Without it the states are driven over REST only.
+func WithResourceAllocation(enabled bool) Option { return func(s *Service) { s.allocate = enabled } }
 
 // New returns the service over its repository, transaction manager and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
@@ -50,7 +57,14 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 		if err != nil || !created {
 			return err
 		}
-		return s.pub.PublishStateChanged(ctx, order, "")
+		if err := s.pub.PublishStateChanged(ctx, order, ""); err != nil {
+			return err
+		}
+		if !s.allocate {
+			return nil
+		}
+		order, err = s.startFulfilment(ctx, order)
+		return err
 	})
 	if err != nil {
 		return domain.Order{}, false, err
@@ -85,7 +99,13 @@ func (s *Service) Transition(ctx context.Context, r domain.TransitionRequest) (d
 		if err := s.repo.SaveTransition(ctx, order); err != nil {
 			return err
 		}
-		return s.pub.PublishStateChanged(ctx, order, previous)
+		if err := s.pub.PublishStateChanged(ctx, order, previous); err != nil {
+			return err
+		}
+		if order.State == domain.StateFailed || order.State == domain.StateCancelled {
+			return s.releaseResources(ctx, order.ID, r.Reason)
+		}
+		return nil
 	})
 	if err != nil {
 		return domain.Order{}, err

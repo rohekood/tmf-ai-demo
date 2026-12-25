@@ -4,7 +4,7 @@
 The Checkout process is a **Distributed Transaction** spanning Inventory, Billing, and Ordering. We implement this using the **Saga Pattern** (Orchestration). The `pocv-service` acts as the Saga Orchestrator.
 
 ## 2. The Saga Flow
-Order Management is a real service (`services/order-management`, task `gap-002-order-management-step`, see `docs/ANALYSIS.md` s.2.6), so the Order Mgmt participant below is delivered, not a mock. Inventory is still provided by the mock `mock-inventory` (compose and optional charts). Billing is the real `services/account-payment` (task `gap-025-account-payment-saga-payment-step`, section 4.2a); the stand-in `mock-billing` stays as an opt-in replacement (compose profile `mock-billing`). Real services are targets in the same table.
+Order Management is a real service (`services/order-management`, task `gap-002-order-management-step`, see `docs/ANALYSIS.md` s.2.6), so the Order Mgmt participant below is delivered, not a mock. Inventory is still provided by the mock `mock-inventory` (compose and optional charts), as a **checkout capacity hold** that holds nothing: the real per-RFS allocation is not a saga step (section 2a). Billing is the real `services/account-payment` (task `gap-025-account-payment-saga-payment-step`, section 4.2a); the stand-in `mock-billing` stays as an opt-in replacement (compose profile `mock-billing`). Real services are targets in the same table.
 
 **Goal**: Create Order AND Reserve Port AND Charge Credit Card.
 
@@ -40,6 +40,9 @@ sequenceDiagram
         Note over POCV: Saga Aborted
     end
 ```
+
+### 2a. Resource allocation is fulfilment, not a saga step (decision, gap-025-resource-allocation-saga)
+The ports, VLAN id and ONT of the order are allocated **after** the saga, by Service Ordering: when Order Decomposition's service order is stored, one `cmd.resource.order.create` per RFS item goes to Resource Allocation and its `evt.resource.order.completed|failed` completes or fails the service order (`services/service-ordering/docs/ARCHITECTURE.md` s.9). Why not `cmd.inventory.resource.reserve`: there is no RFS at checkout (the decomposition runs on the completed order), and an allocation that waits for a contended pool (up to 83.5s per delivery) would time the INVENTORY step out and need late-reply compensation. Consequences for this flow: the compensation of section 4.3 releases only the checkout hold, a payment failure never has anything allocated, and an allocation that fails after payment is a service order `failed` (fallout, not a saga compensation: the saga is `COMPLETED`). The hold itself stays cart-keyed and stateless until `gap-025-checkout-capacity-hold`.
 
 ## 3. POCV State Machine (Persistent)
 The Saga State must be persisted to DB to survive crashes.

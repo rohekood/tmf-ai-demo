@@ -44,10 +44,13 @@ same use cases are reachable over REST (`POST /resourceOrder`) for operators and
   answers nothing again.
 * **Rejected: the saga's `cmd.inventory.resource.reserve`** (answered by mock-inventory). It is
   keyed by cart, carries no resource type and no RFS, and has no stored order to cancel. Reusing it
-  would keep the mock's shape. The saga is **not** switched in this slice: it still reserves through
-  mock-inventory, and Order Decomposition's `cmd.service.order.create` has no consumer yet. Wiring
-  the fulfilment flow to this service is `gap-025-resource-allocation-saga` (it depends on Service
-  Ordering Management, which is the natural requester: one resource order per RFS service item).
+  would keep the mock's shape. **The requester is Service Ordering Management**
+  (`gap-025-resource-allocation-saga`, `services/service-ordering/docs/ARCHITECTURE.md` s.9): one
+  resource order per RFS item of a service order, `externalId = <service order id>:<item id>`, sent
+  when the service order is stored, and its `evt.resource.order.completed|failed` answer completes or
+  fails the service order (a failure releases the others with `cmd.resource.order.cancel`). The
+  checkout saga is **not** a requester: it still reserves a capacity hold through mock-inventory,
+  because no RFS exists at checkout.
 * **Rejected: REST only** (a client call per RFS from the requester): it couples the requester's
   availability to this service and loses the answer event for a crashed caller.
 * **Rejected: synchronous request/reply over RabbitMQ (RPC)**: a reply queue per caller for an

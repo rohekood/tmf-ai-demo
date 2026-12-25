@@ -25,9 +25,57 @@ type fakeRepo struct {
 	orders                             map[string]domain.Order
 	createErr, findErr, saveErr, lsErr error
 	locked                             []bool
+	// requests are the resource order requests in creation order; the err fields make one call fail.
+	requests                                         []domain.ResourceRequest
+	reqCreateErr, reqFindErr, reqListErr, reqSaveErr error
 }
 
 func newRepo() *fakeRepo { return &fakeRepo{orders: map[string]domain.Order{}} }
+
+func (r *fakeRepo) CreateRequests(_ context.Context, reqs []domain.ResourceRequest) error {
+	if r.reqCreateErr != nil {
+		return r.reqCreateErr
+	}
+	r.requests = append(r.requests, reqs...)
+	return nil
+}
+
+func (r *fakeRepo) FindRequest(_ context.Context, externalID string) (domain.ResourceRequest, error) {
+	if r.reqFindErr != nil {
+		return domain.ResourceRequest{}, r.reqFindErr
+	}
+	for _, q := range r.requests {
+		if q.ExternalID == externalID {
+			return q, nil
+		}
+	}
+	return domain.ResourceRequest{}, domain.ErrNotFound
+}
+
+func (r *fakeRepo) ListRequests(_ context.Context, serviceOrderID string) ([]domain.ResourceRequest, error) {
+	if r.reqListErr != nil {
+		return nil, r.reqListErr
+	}
+	var out []domain.ResourceRequest
+	for _, q := range r.requests {
+		if q.ServiceOrderID == serviceOrderID {
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) SaveRequest(_ context.Context, q domain.ResourceRequest) error {
+	if r.reqSaveErr != nil {
+		return r.reqSaveErr
+	}
+	for i := range r.requests {
+		if r.requests[i].ExternalID == q.ExternalID {
+			r.requests[i] = q
+		}
+	}
+	return nil
+}
 
 func (r *fakeRepo) CreateOrder(_ context.Context, o domain.Order) (domain.Order, bool, error) {
 	if r.createErr != nil {
@@ -81,13 +129,41 @@ func (m *fakeTM) Run(ctx context.Context, fn func(context.Context) error) error 
 	return fn(ctx)
 }
 
+type command struct {
+	routingKey string
+	request    domain.ResourceRequest
+	reason     string
+}
+
 type fakePub struct {
-	events []published
-	err    error
+	events   []published
+	commands []command
+	err      error
+	// failEvent, when set, is the 1-based number of the only state-changed event that fails with err
+	// (every one fails when it is 0).
+	failEvent int
+	// cmdErr makes the resource commands fail.
+	cmdErr error
+}
+
+func (p *fakePub) command(key string, r domain.ResourceRequest, reason string) error {
+	if p.cmdErr != nil {
+		return p.cmdErr
+	}
+	p.commands = append(p.commands, command{key, r, reason})
+	return nil
+}
+
+func (p *fakePub) PublishResourceCreate(_ context.Context, r domain.ResourceRequest) error {
+	return p.command(domain.CmdResourceOrderCreate, r, "")
+}
+
+func (p *fakePub) PublishResourceCancel(_ context.Context, r domain.ResourceRequest, reason string) error {
+	return p.command(domain.CmdResourceOrderCancel, r, reason)
 }
 
 func (p *fakePub) PublishStateChanged(_ context.Context, o domain.Order, previous string) error {
-	if p.err != nil {
+	if p.err != nil && (p.failEvent == 0 || p.failEvent == len(p.events)+1) {
 		return p.err
 	}
 	p.events = append(p.events, published{o, previous})

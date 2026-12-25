@@ -397,3 +397,25 @@ func TestStart_RelaysReportsAndStops(t *testing.T) {
 	}
 	assert.Equal(t, 1, pub.count())
 }
+
+func TestProcessBatch_RoutedKeysGoToTheirOwnExchange(t *testing.T) {
+	w, pub, db := newWorker(t)
+	w.WithRoute("cmd.resource.", "ex.domain.resource")
+	add(t, db, "evt.service.order.state.changed", repository.StatusPending, "")
+	add(t, db, "cmd.resource.order.create", repository.StatusPending, "")
+	add(t, db, "cmd.resource.order.cancel", repository.StatusPending, "")
+	add(t, db, "cmd.service.order.create", repository.StatusPending, "")
+
+	w.ProcessBatch(context.Background())
+
+	got := map[string]string{}
+	for _, c := range pub.calls {
+		got[c.Key] = c.Exchange
+	}
+	assert.Equal(t, map[string]string{
+		"evt.service.order.state.changed": "ex.domain.workforce",
+		"cmd.resource.order.create":       "ex.domain.resource",
+		"cmd.resource.order.cancel":       "ex.domain.resource",
+		"cmd.service.order.create":        "ex.domain.workforce",
+	}, got, "only the prefix is rerouted")
+}

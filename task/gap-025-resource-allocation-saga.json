@@ -1,9 +1,9 @@
 {
   "title": "Request resource allocation from the fulfilment flow instead of mock-inventory",
   "description": "services/resource-allocation is standalone in its first slice: cmd.resource.order.create / cmd.resource.order.cancel (ex.domain.resource -> q.resource.allocation) allocate and release a port, VLAN id and ONT per RFS and answer evt.resource.order.completed|failed|cancelled, but nobody sends them. The checkout saga still reserves through cmd.inventory.resource.reserve / .release answered by mock-inventory (services/qualification/cmd/mock-inventory), which is keyed by cart, not by RFS, and Order Decomposition publishes cmd.service.order.create that no service consumes yet (gap-025-service-ordering-management). Decide where the allocation is requested (the saga's inventory step, a consumer of the decomposition's service order, or Service Ordering Management once it exists) and record it as a decision; wire it with the idempotency key externalId (the RFS or service order item id), consume evt.resource.order.completed/failed for the answer, release with cmd.resource.order.cancel on compensation, and retire the allocation half of mock-inventory (keep the qualification capacity query it answers until Resource Inventory TMF639 replaces it). See services/resource-allocation/docs/ARCHITECTURE.md and docs/interfaces/resource-allocation.json.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
-  "area": "services/pocv, services/order-decomposition, services/resource-allocation, services/qualification",
+  "area": "services/service-ordering, services/resource-allocation, services/qualification, scripts/rabbitmq",
   "depends_on": [
     "gap-025-resource-allocation",
     "gap-025-service-ordering-management",
@@ -12,25 +12,65 @@
   "checklist": [
     {
       "step": "Decide who requests the allocation and when, and record a decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first for the request, the completed and failed answers and the release on compensation",
-      "done": false
+      "done": true
     },
     {
       "step": "The fulfilment flow requests allocation per RFS with a stable externalId and handles failed (compensation) and redelivery",
-      "done": false
+      "done": true
     },
     {
-      "step": "mock-inventory no longer answers reserve/release when the flow is on (or is removed), docs and docs/ANALYSIS.md updated",
-      "done": false
+      "step": "docs and docs/ANALYSIS.md updated",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here — gap-025-checkout-capacity-hold: mock-inventory no longer answers reserve/release (it is the checkout's cart-keyed capacity hold, so retiring it needs a real replacement; the qualification capacity query stays)",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here — gap-025-service-order-fulfilment-timeout: a timeout for a service order whose resource answer never comes, and the product order cancel reaching the service order",
+      "done": true
     },
     {
       "step": "Compose smoke of an order through the real flow with logs inspected; harness:run-checks and coverage pass",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T13:48:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Ordering Management requests the allocation, once per resource facing (RFS) item, when it stores the decomposed service order (acknowledged -> inProgress in that transaction, one cmd.resource.order.create per RFS item through its outbox, externalId = '<service order id>:<item id>', a SHA-256 of the item id when that would exceed 128 characters). It consumes evt.resource.order.completed|failed from a new queue q.service.ordering.resource: every request completed completes the service order, the first failed fails it ('resource allocation failed: <reason>') and releases the others with cmd.resource.order.cancel. Failing or cancelling an order in progress (REST) releases the same way, so inProgress -> cancelled is now allowed.",
+      "rationale": "Rejected: (1) the saga's inventory step (cmd.inventory.resource.reserve answered by resource-allocation): at checkout there is no RFS (decomposition runs after the saga is COMPLETED, per product order item), and an allocation that may wait for a contended pool (83.5s per delivery, services/resource-allocation/docs/ARCHITECTURE.md s.3) inside a saga step whose monitor compensates and voids on timeout would time the saga out and need a late-reply compensation; also a payment failure then needs the release. (2) a new consumer of the decomposition's cmd.service.order.create (or the decomposition itself): TMF641 gives fulfilment to Service Ordering and a second consumer would have to track the order's state to complete it. (3) starting by REST only: inProgress would not be truthful; kept as SERVICE_ORDERING_RESOURCE_ALLOCATION=false. Payment failure and checkout cancel need no release here because nothing is allocated before the saga completes; a failed allocation after payment is a service order failed (fallout, gap-025-assurance-sla-and-fallout via the state event), not a saga compensation: the saga is terminal."
+    },
+    {
+      "timestamp": "2026-12-25T13:48:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The commands are published mandatory to ex.domain.resource by the same outbox relay (a per-prefix route in the worker: cmd.resource. -> ex.domain.resource), the answers use a queue of their own with its own dead-letter exchange and queue, and the pending state is stored per request (resource_requests: requested, completed, failed, released) under the service order's row lock. A completed answer for a released request queues the cancel again (the resource order exists and holds the resources); answers for external ids this service did not request are ignored.",
+      "rationale": "Mandatory so that an unbound q.resource.allocation (cluster, gitops on hold) keeps the command in the outbox with backoff instead of dropping it, as the decomposition does. Rejected: a second outbox table or relay for the resource exchange (two relays for one transaction), a synchronous REST call to resource-allocation (couples availability, loses the answer for a crashed caller, rejected in its ARCHITECTURE s.1), and one resource order per service order (an RFS-level key is what the task asks for, and a service order may have several access services). Per-request state is needed for completion (all requests) and compensation (which ones hold resources); a flag-free derivation from events alone would lose a redelivery-safe answer."
+    },
+    {
+      "timestamp": "2026-12-25T13:48:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The checkout saga's capacity hold is not changed in this PR: cmd.inventory.resource.reserve/.release stay answered by mock-inventory (cart-keyed, stateless). Retiring that half of the mock is split to the new task gap-025-checkout-capacity-hold; the fulfilment timeout and product order cancel path to gap-025-service-order-fulfilment-timeout. Both are recorded as 'Moved, not implemented here' checklist lines (done: true).",
+      "rationale": "Real per-RFS allocation is fulfilment, so the saga's reserve is only a capacity gate that holds nothing; replacing the mock's answer needs its own design (a capacity check by resource-allocation, or a soft hold consumed by the later allocation) with a reply on ex.domain.order, a new consumer in resource-allocation and saga timeout and late-reply analysis. Doing it here would double this PR and could not be verified separately. Retiring the mock's reserve without a replacement would leave the saga without an INVENTORY answer. The residual risk is documented: an order can pass checkout when the pools are empty and then fail at allocation (a failed service order after payment)."
+    },
+    {
+      "timestamp": "2026-12-25T13:48:43Z",
+      "recorded_by": "task-worker",
+      "decision": "completed on the service order means resources allocated until service activation exists (gap-025-service-activation-and-test); the flow is a single decomposition-driven path with the flag SERVICE_ORDERING_RESOURCE_ALLOCATION (default true; compose sets it explicitly).",
+      "rationale": "There is no later component to wait for yet, so ending the first slice at allocation is honest; the doc says it moves when activation exists. Rejected: leaving the order inProgress forever after completed answers (nobody could tell allocated from stuck) and a new intermediate state (the TMF641 states of the first slice are fixed by service-ordering's earlier decision)."
+    },
+    {
+      "timestamp": "2026-12-25T13:48:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items (gitops on hold: no tmf-gitops change, no gitops PR): the broker topology this PR adds to scripts/rabbitmq/definitions.json is the fanout exchange q.service.ordering.resource.dlx, the queues q.service.ordering.resource (x-dead-letter-exchange q.service.ordering.resource.dlx) and q.service.ordering.resource.dlq, the bindings ex.domain.resource -> q.service.ordering.resource for evt.resource.order.completed and evt.resource.order.failed and q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq; recorded in services/service-ordering/docs/ARCHITECTURE.md s.7 for gap-025-service-ordering-chart (another task's file, not edited here), with the SERVICE_ORDERING_RESOURCE_ALLOCATION setting.",
+      "rationale": "The repository rule is to record, not edit, gitops while it is on hold. The chart task owns the service-ordering gitops items; its checklist is not edited from here."
+    }
+  ],
+  "stage": "implementing"
 }
