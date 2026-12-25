@@ -36,5 +36,11 @@
       "rationale": "Qualification resolves offerings by category id, so the same two categories make it qualifiable and orderable with no other eligibility data. Rejected adding the fee to Fiber Internet 1000: the seed only creates missing entities by name, so an existing environment would never get the change, and other tests and docs rely on that offering's 49.90 single price."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-seed",
+    "pr_number": 701,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/701",
+    "pushed_at": "2026-12-25T01:47:07Z"
+  }
 }
