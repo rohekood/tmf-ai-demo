@@ -11,6 +11,10 @@
     {
       "step": "TMF641 PATCH semantics: PATCH serviceOrder/{id} accepts only {state, reason, cancellationReason} (a body with other TMF641 attributes such as description or requestedStartDate is a 400 'state \"\" is not one an order can be moved to'), and in TMF641 the state is owned by the SOM, not set by the client. Decide whether the PATCH state driver is kept only until the fulfilment components call Transition from their events (then remove it, or restrict it by the gap-025-service-ordering-api-auth role), and whether the mutable TMF641 attributes (description, requestedStartDate, requestedCompletionDate, note) are accepted; record the decision",
       "done": false
+    },
+    {
+      "step": "TestConcurrentDuplicateCreatesStoreOneOrderAndOneEvent fails slowly (waits out its 30s bound) when ON CONFLICT DO NOTHING is dropped; make the failure fast, e.g. stop waiting for the lock count when a racer reports an error early",
+      "done": false
     }
   ],
   "questions": [],
