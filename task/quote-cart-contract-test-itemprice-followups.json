@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from quote-cart-contract-test-itemprice review",
+  "description": "Non-blocking findings from the review of quote-cart-contract-test-itemprice (PR #726, https://github.com/rohekood/tmf-ai-demo/pull/726).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/quote, docs/interfaces",
+  "depends_on": [
+    "quote-cart-contract-test-itemprice"
+  ],
+  "checklist": [
+    {
+      "step": "CI gap that let #713 break main unnoticed: no workflow runs services/quote tests or the all-modules coverage gate (only 7 services have path-filtered CI). Add a workflow that runs go tests for every Go module (or scripts/coverage-gate.sh go) on every PR, not path-filtered, so cross-module contract tests run when the other side changes. Overlaps ci-quality-gates (open): fold into it or sequence after it. Touches .github/workflows (humanMergePaths), so the owner must merge it.",
+      "done": false
+    }
+  ]
+}
