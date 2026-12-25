@@ -24,14 +24,10 @@ func NewRecords(db *gorm.DB) *Records { return &Records{db: db} }
 
 // SaveValidation stores v under a new random id.
 func (r *Records) SaveValidation(ctx context.Context, v domain.Validation) (domain.Validation, error) {
-	failures := v.Failures
-	if failures == nil {
-		failures = []domain.Failure{}
-	}
-	raw, _ := json.Marshal(failures) // a slice of two strings cannot fail to encode
 	v.ID = domain.NewResourceID()
 	row := ValidationTable{
-		ID: v.ID, State: v.State, Result: v.Result, ValidationDate: v.Date, Failures: string(raw),
+		ID: v.ID, State: v.State, Result: v.Result, ValidationDate: v.Date,
+		Failures: encodeList(v.Failures), Missing: encodeList(v.Missing), Alternatives: encodeList(v.Alternatives),
 		Street: v.Submitted.Street, Number: v.Submitted.Number, City: v.Submitted.City, Zip: v.Submitted.Zip, Country: v.Submitted.Country,
 	}
 	if v.AddressID != "" {
@@ -41,6 +37,15 @@ func (r *Records) SaveValidation(ctx context.Context, v domain.Validation) (doma
 		return domain.Validation{}, fmt.Errorf("db save validation failed: %w", err)
 	}
 	return v, nil
+}
+
+// encodeList is the JSON array of a list, [] for none.
+func encodeList[T any](l []T) string {
+	if len(l) == 0 {
+		return "[]"
+	}
+	raw, _ := json.Marshal(l) // strings only: cannot fail to encode
+	return string(raw)
 }
 
 // FindValidation returns the validation; an id that is not a canonical UUID is unknown without
@@ -57,17 +62,27 @@ func (r *Records) FindValidation(ctx context.Context, id string) (domain.Validat
 	if err != nil {
 		return domain.Validation{}, fmt.Errorf("db find validation failed: %w", err)
 	}
-	var failures []domain.Failure
-	if err := json.Unmarshal([]byte(row.Failures), &failures); err != nil {
-		return domain.Validation{}, fmt.Errorf("decode stored failures: %w", err)
-	}
 	v := domain.Validation{
 		ID: row.ID, State: row.State, Result: row.Result, Date: row.ValidationDate.UTC(),
 		Submitted: domain.Address{Street: row.Street, Number: row.Number, City: row.City, Zip: row.Zip, Country: row.Country},
-		Failures:  failures,
+	}
+	for _, c := range []struct {
+		raw  string
+		into any
+		what string
+	}{{row.Failures, &v.Failures, "failures"}, {row.Missing, &v.Missing, "missing fields"}, {row.Alternatives, &v.Alternatives, "alternatives"}} {
+		if err := json.Unmarshal([]byte(c.raw), c.into); err != nil {
+			return domain.Validation{}, fmt.Errorf("decode stored %s: %w", c.what, err)
+		}
 	}
 	if len(v.Failures) == 0 {
 		v.Failures = nil
+	}
+	if len(v.Missing) == 0 {
+		v.Missing = nil
+	}
+	if len(v.Alternatives) == 0 {
+		v.Alternatives = nil
 	}
 	if row.AddressID != nil {
 		v.AddressID = *row.AddressID

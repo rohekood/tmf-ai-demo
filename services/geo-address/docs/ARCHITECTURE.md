@@ -143,10 +143,43 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
   `TestOpenDB_NeverLogsTheAddressOfAFailedCheckOrValidation` and `TestHandlersNeverLogTheAddress`
   (extended to the new paths) pin it.
 
+## 1c. Partial results and provideAlternative (`domain/partial.go`, `usecase.Validate`)
+`POST geographicAddressValidation` answers `success`, `fail` or, new, `partial` (migration 000005:
+`address_validations.result` allows it, plus `missing` and `alternatives` jsonb columns).
+* **What makes a result partial.** The address is well-formed (no failures) **and** has no usable
+  house number (`domain.HouseNumber`: empty, or not starting with a digit) **and** the gazetteer
+  knows its street in its city **and** no entry covers the whole street (every entry is a house
+  number range, so the number decides which applies). `domain.IncompleteNumber` is the rule. The
+  only thing reported missing is the house number: `validationMissing: [{field: "number", reason}]`
+  (an extension like `validationFailures`, same `{field, reason}` shape, in domain field names).
+  Rejected: *missing postcode* (the gazetteer holds no postcodes, so nothing says one is needed or
+  which); *ambiguous street across cities* (the city is required, so street and city name one
+  street); a number outside every range (the gazetteer is coverage, not a postal database: that
+  stays `success`, as before, and qualification decides feasibility).
+* **No gazetteer entries for the street or city**: nothing says what is missing, so the answer is
+  `success` exactly as before the gazetteer, and `provideAlternative` lists nothing. The same
+  holds for a service without a gazetteer. The gazetteer is only asked when the address has no
+  usable number, so a numbered validation costs no extra query.
+* **provideAlternative** (request flag, default false) only has an effect on a partial result:
+  `alternateGeographicAddress` lists the candidates (TMF673 v4 field name), each the submitted
+  address (normalized, zip and country kept) with the **lowest house number of each range** of the
+  street (the first number on the range's side for an odd or even range). Order and bound
+  (`domain.Alternatives`): ascending by number, each number once, **at most
+  `domain.MaxAlternatives` = 5**, independent of the order the gazetteer returns the entries. A
+  failed address is never partial and gets none.
+* **Register ids**: a partial address is not registered and **no id is issued for an alternative**
+  (candidates have no `id` or `href`). The client picks one and submits it as a new validation;
+  that is a `success` and is registered then. Asking for alternatives therefore never writes the
+  register.
+* **Stored validation**: the `GET` of a partial validation returns exactly what was answered,
+  `validationMissing` and the alternatives included (alternatives are addresses: personal data in
+  the same table as the submitted one). A failing gazetteer is a 500 (`internal error`, the
+  driver's message in the log, no address anywhere). The RabbitMQ geography reply is unchanged.
+
 ## 2. REST API (`internal/adapter/handler`)
 | Method and path | Result |
 |-----------------|--------|
-| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying the register `id` and its `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation is stored (section 1b) and carries its `id` (random UUID) and `href` (`.../geographicAddressValidation/{id}`). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body is a 400; a register or store failure is a 500 (`internal error`, nothing about the address in the body or the log). `partial` and `provideAlternative` are not supported yet (`gap-025-geo-address-partial-validation`). |
+| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying the register `id` and its `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation is stored (section 1b) and carries its `id` (random UUID) and `href` (`.../geographicAddressValidation/{id}`). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body is a 400; a register or store failure is a 500 (`internal error`, nothing about the address in the body or the log). `validationResult` can also be `partial` and the body may carry `provideAlternative: true` (section 1c). |
 | `GET /tmf-api/geographicAddressManagement/v4/geographicAddressValidation/{id}` | 200 the stored `GeographicAddressValidation` exactly as answered (`submittedGeographicAddress` normalized, `validGeographicAddress` with the register id and href when it succeeded); 404 for an unknown or malformed id. |
 | `GET /tmf-api/geographicAddressManagement/v4/geographicAddress/{id}` | 200 `GeographicAddress` for a register id (what a successful validation returned, in any replica and after any restart), 404 otherwise; a legacy sealed id also gives 200, under its register id (section 1). |
 | `POST /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 201 `CheckServiceQualification`, state `done`, answered synchronously. Body `{"serviceQualificationItem": [{"id", "service": {"serviceSpecification": {"id"}, "place": [{"role", "streetName", ...}]}}]}` (1 to 20 items, the first `place` of an item is its address). Each item gets `qualificationResult` `qualified` (with `serviceCharacteristic` `zoneId` and `technology`) or `unqualified` (with `eligibilityUnavailabilityReason` `[{code, label}]`, codes `INVALID_ADDRESS` or `OUT_OF_FOOTPRINT`). The reason code `TECHNOLOGY_UNAVAILABLE` is new (section 1b): feasibility now depends on the specification too. Items longer than 200 characters in `id`, `role` or `serviceSpecification.id` are a 400. The check is stored (section 1b) and carries its `id` (random UUID) and `href`. |
@@ -202,7 +235,6 @@ by `golang-migrate` at start; the image copies it next to the binary.
 
 ## 5. Not in this slice
 Moved, not implemented here (each is its own task; the gazetteer, split off `gap-025-geo-address-persistence`, is now in):
-* TMF673 `partial` results and `provideAlternative`: `gap-025-geo-address-partial-validation`.
 * Retention and erasure of registered addresses, stored checks and validations: `gap-025-geo-address-register-retention`.
 * Removing the legacy sealed-id codec: `gap-025-geo-address-legacy-id-retire`.
 * The Helm chart and cluster deployment, with `DB_URL` from a secret and the `dbPool.*` values

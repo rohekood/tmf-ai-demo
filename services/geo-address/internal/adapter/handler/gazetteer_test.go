@@ -31,6 +31,10 @@ func (g streetGazetteer) Lookup(_ context.Context, a domain.Address) (domain.Cov
 	return domain.Coverage{}, false, nil
 }
 
+func (g streetGazetteer) Ranges(context.Context, domain.Address) ([]domain.Range, error) {
+	return nil, g.err
+}
+
 func gazetteerService(g streetGazetteer, strict bool) *usecase.Address {
 	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newMemRegister(), newMemRecords(), nil, usecase.WithGazetteer(g, strict))
 }

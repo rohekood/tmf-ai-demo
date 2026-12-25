@@ -59,14 +59,14 @@ func (h *HTTP) validate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "submittedGeographicAddress is required")
 		return
 	}
-	v, err := h.svc.Validate(r.Context(), req.Submitted.domain())
+	v, err := h.svc.Validate(r.Context(), req.Submitted.domain(), req.ProvideAlternative)
 	if err != nil {
 		internalError(w, "failed to validate address", err)
 		return
 	}
-	rec := domain.Validation{State: domain.StateDone, Result: domain.ResultFail, Date: h.now().UTC(), Submitted: v.Address, Failures: v.Failures}
-	if v.Valid() {
-		rec.Result, rec.AddressID = domain.ResultSuccess, v.ID
+	rec := domain.Validation{
+		State: domain.StateDone, Result: v.Result(), Date: h.now().UTC(), Submitted: v.Address,
+		Failures: v.Failures, Missing: v.Missing, Alternatives: v.Alternatives, AddressID: v.ID,
 	}
 	stored, err := h.svc.SaveValidation(r.Context(), rec)
 	if err != nil {
@@ -99,6 +99,10 @@ func (h *HTTP) validationResource(v domain.Validation) validationResponse {
 	if v.AddressID != "" {
 		valid := h.resource(v.AddressID, v.Submitted)
 		resp.Valid = &valid
+	}
+	resp.ValidationMissing = v.Missing
+	for _, a := range v.Alternatives {
+		resp.Alternates = append(resp.Alternates, fromDomain(a))
 	}
 	return resp
 }

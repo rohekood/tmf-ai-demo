@@ -117,3 +117,34 @@ func TestGazetteerLookupFailureIsReported(t *testing.T) {
 	_, _, err := g.Lookup(cancelled, domain.Address{Street: "Main St", City: "Berlin"})
 	assert.ErrorContains(t, err, "db look up gazetteer failed")
 }
+
+func TestGazetteerRanges(t *testing.T) {
+	db := migratedDB(t, "geo_gazetteer_ranges")
+	g := repository.NewGazetteer(db)
+	entry(t, db, "Berlin", "Main St", 1, 99, "odd", "Z1", "GPON")
+	entry(t, db, "Berlin", "Main St", nil, nil, "all", "Z2", "GPON")
+	entry(t, db, "Berlin", "Main St", 2, 98, "even", "Z3", "GPON")
+	entry(t, db, "Hamburg", "Main St", 1, 10, "all", "Z4", "GPON")
+	entry(t, db, "Berlin", "Side St", 5, 6, "all", "Z5", "GPON")
+
+	got, err := g.Ranges(context.Background(), domain.Address{Street: "  main   st ", City: " BERLIN", Number: "7"})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Range{
+		{From: 1, To: 99, Parity: "odd"}, {Whole: true, Parity: "all"}, {From: 2, To: 98, Parity: "even"},
+	}, got, "the entries of the street in the city, whatever the case and spacing")
+
+	for _, a := range []domain.Address{{Street: "Main St", City: "Munich"}, {Street: "Nowhere St", City: "Berlin"}} {
+		got, err = g.Ranges(context.Background(), a)
+		require.NoError(t, err)
+		assert.Empty(t, got, "no entries")
+	}
+}
+
+func TestGazetteerRangesFailureIsReportedWithoutTheAddress(t *testing.T) {
+	g := repository.NewGazetteer(migratedDB(t, "geo_gazetteer_ranges_failure"))
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := g.Ranges(cancelled, domain.Address{Street: "Secretstrasse", City: "Hiddenstadt"})
+	require.ErrorContains(t, err, "db list gazetteer ranges failed")
+	assert.NotContains(t, err.Error(), "Secretstrasse")
+}

@@ -25,6 +25,8 @@ func fromDomain(a domain.Address) geographicAddress {
 // validationRequest is the body of POST geographicAddressValidation.
 type validationRequest struct {
 	Submitted *geographicAddress `json:"submittedGeographicAddress"`
+	// ProvideAlternative asks a partial answer to list the candidates.
+	ProvideAlternative bool `json:"provideAlternative"`
 }
 
 // validationResponse is the TMF673 GeographicAddressValidation resource, stored, so it has an
@@ -41,6 +43,11 @@ type validationResponse struct {
 	Submitted          geographicAddress  `json:"submittedGeographicAddress"`
 	Valid              *geographicAddress `json:"validGeographicAddress,omitempty"`
 	ValidationFailures []domain.Failure   `json:"validationFailures,omitempty"`
+	// ValidationMissing (an extension, like ValidationFailures) names what a partial address
+	// lacks. Alternates are the candidates of provideAlternative: addresses without id or href,
+	// none is registered until the client submits the one it picks.
+	ValidationMissing []domain.Failure    `json:"validationMissing,omitempty"`
+	Alternates        []geographicAddress `json:"alternateGeographicAddress,omitempty"`
 }
 
 // checkRequest is the body of POST checkServiceQualification (TMF645). Only the first place of a

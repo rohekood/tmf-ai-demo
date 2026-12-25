@@ -50,3 +50,28 @@ func (g *Gazetteer) Lookup(ctx context.Context, a domain.Address) (domain.Covera
 	}
 	return domain.Coverage{Zone: found[0].ZoneID, Technology: found[0].Technology}, true, nil
 }
+
+// rangesSQL lists the entries of a street; the names are compared like in lookupSQL. The limit
+// only guards against a street loaded with absurdly many entries.
+const rangesSQL = `SELECT number_from, number_to, parity FROM gazetteer_ranges
+WHERE city_key = gazetteer_key(?) AND street_key = gazetteer_key(?)
+ORDER BY id LIMIT 1000`
+
+// Ranges returns the entries of the address's street (a whole-street entry has NULL numbers).
+// Like Lookup, a failure carries no parameter.
+func (g *Gazetteer) Ranges(ctx context.Context, a domain.Address) ([]domain.Range, error) {
+	var rows []struct {
+		NumberFrom, NumberTo sql.NullInt32
+		Parity               string
+	}
+	if err := g.db.WithContext(ctx).Raw(rangesSQL, a.City, a.Street).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db list gazetteer ranges failed: %w", err)
+	}
+	out := make([]domain.Range, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, domain.Range{
+			Whole: !r.NumberFrom.Valid, From: int(r.NumberFrom.Int32), To: int(r.NumberTo.Int32), Parity: r.Parity,
+		})
+	}
+	return out, nil
+}

@@ -66,9 +66,9 @@ var ctx = context.Background()
 
 func TestValidateRegistersAValidAddress(t *testing.T) {
 	reg := newRegister()
-	v, err := svc(reg, nil).Validate(ctx, domain.Address{Street: " Main St ", City: "Berlin"})
+	v, err := svc(reg, nil).Validate(ctx, domain.Address{Street: " Main St ", City: "Berlin"}, false)
 	require.NoError(t, err)
-	assert.True(t, v.Valid())
+	assert.Equal(t, domain.ResultSuccess, v.Result())
 	assert.Equal(t, domain.Address{Street: "Main St", City: "Berlin"}, v.Address)
 	assert.True(t, domain.IsAddressID(v.ID))
 
@@ -77,16 +77,16 @@ func TestValidateRegistersAValidAddress(t *testing.T) {
 	assert.Equal(t, v.ID, got.ID)
 	assert.Equal(t, v.Address, got.Address)
 
-	again, err := svc(reg, nil).Validate(ctx, domain.Address{Street: "Main St", City: "Berlin"})
+	again, err := svc(reg, nil).Validate(ctx, domain.Address{Street: "Main St", City: "Berlin"}, false)
 	require.NoError(t, err)
 	assert.Equal(t, v.ID, again.ID, "an address keeps its id")
 }
 
 func TestValidateRefusesAnInvalidAddressWithoutRegisteringIt(t *testing.T) {
 	reg := newRegister()
-	v, err := svc(reg, nil).Validate(ctx, domain.Address{City: "Berlin"})
+	v, err := svc(reg, nil).Validate(ctx, domain.Address{City: "Berlin"}, false)
 	require.NoError(t, err)
-	assert.False(t, v.Valid())
+	assert.Equal(t, domain.ResultFail, v.Result())
 	assert.Empty(t, v.ID)
 	assert.Len(t, v.Failures, 1)
 	assert.Zero(t, reg.calls)
@@ -95,7 +95,7 @@ func TestValidateRefusesAnInvalidAddressWithoutRegisteringIt(t *testing.T) {
 func TestValidateReportsARegisterFailure(t *testing.T) {
 	reg := newRegister()
 	reg.err = errors.New("db down")
-	_, err := svc(reg, nil).Validate(ctx, domain.Address{Street: "S", City: "Berlin"})
+	_, err := svc(reg, nil).Validate(ctx, domain.Address{Street: "S", City: "Berlin"}, false)
 	assert.ErrorContains(t, err, "register address: db down")
 }
 
@@ -133,7 +133,7 @@ func TestRetrieveALegacyIDRegistersItsAddress(t *testing.T) {
 	again, err := svc(reg, testCodec()).Retrieve(ctx, legacy)
 	require.NoError(t, err)
 	assert.Equal(t, got, again)
-	v, err := svc(reg, testCodec()).Validate(ctx, a)
+	v, err := svc(reg, testCodec()).Validate(ctx, a, false)
 	require.NoError(t, err)
 	assert.Equal(t, got.ID, v.ID)
 }
@@ -164,6 +164,16 @@ type fakeGazetteer struct {
 	err      error
 	calls    int
 	last     domain.Address
+	// ranges are the entries Ranges returns per street; rangesErr fails it, rangesCalls counts it.
+	ranges      map[string][]domain.Range
+	rangesErr   error
+	rangesCalls int
+}
+
+func (g *fakeGazetteer) Ranges(_ context.Context, a domain.Address) ([]domain.Range, error) {
+	g.rangesCalls++
+	g.last = a
+	return g.ranges[a.Street], g.rangesErr
 }
 
 func (g *fakeGazetteer) Lookup(_ context.Context, a domain.Address) (domain.Coverage, bool, error) {
@@ -218,4 +228,68 @@ func TestCheckFeasibilityReportsAGazetteerFailure(t *testing.T) {
 	_, f, err := gazetteerSvc(g, false).CheckFeasibility(ctx, domain.Address{Street: "S", City: "Berlin"})
 	assert.ErrorContains(t, err, "look up gazetteer: db down")
 	assert.False(t, f.Feasible)
+}
+
+func rangedGazetteer() *fakeGazetteer {
+	return &fakeGazetteer{ranges: map[string][]domain.Range{
+		"Main St": {{From: 1, To: 99, Parity: "odd"}, {From: 2, To: 98, Parity: "even"}},
+		"Whole":   {{Whole: true, Parity: "all"}, {From: 1, To: 9, Parity: "all"}},
+	}}
+}
+
+func TestValidateIsPartialWithoutAHouseNumberTheGazetteerNeeds(t *testing.T) {
+	reg := newRegister()
+	s := usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, &stubRecords{}, nil, usecase.WithGazetteer(rangedGazetteer(), false))
+	v, err := s.Validate(ctx, domain.Address{Street: " Main St", City: "Berlin", Zip: "10115"}, false)
+	require.NoError(t, err)
+	assert.Equal(t, domain.ResultPartial, v.Result())
+	assert.Equal(t, []domain.Failure{domain.MissingNumber}, v.Missing)
+	assert.Empty(t, v.Alternatives, "alternatives are only listed when asked for")
+	assert.Empty(t, v.ID, "a partial address gets no id")
+	assert.Zero(t, reg.calls, "and is not registered")
+
+	v, err = s.Validate(ctx, domain.Address{Street: "Main St", City: "Berlin", Zip: "10115"}, true)
+	require.NoError(t, err)
+	require.Len(t, v.Alternatives, 2)
+	assert.Equal(t, domain.Address{Street: "Main St", Number: "1", City: "Berlin", Zip: "10115"}, v.Alternatives[0])
+	assert.Equal(t, "2", v.Alternatives[1].Number)
+	assert.Zero(t, reg.calls, "listing alternatives registers none of them")
+}
+
+func TestValidateIsNotPartialWhenNothingIsMissing(t *testing.T) {
+	g := rangedGazetteer()
+	s := usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), &stubRecords{}, nil, usecase.WithGazetteer(g, false))
+	for name, a := range map[string]domain.Address{
+		"numbered":           {Street: "Main St", Number: "7", City: "Berlin"},
+		"whole street entry": {Street: "Whole", City: "Berlin"},
+		"street not in the gazetteer (or no entries for the city)": {Street: "Elsewhere", City: "Munich"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v, err := s.Validate(ctx, a, true)
+			require.NoError(t, err)
+			assert.Equal(t, domain.ResultSuccess, v.Result())
+			assert.Empty(t, v.Alternatives)
+			assert.True(t, domain.IsAddressID(v.ID))
+		})
+	}
+	assert.Equal(t, 2, g.rangesCalls, "a numbered address never asks the gazetteer")
+
+	// A failure of the address wins and asks nothing.
+	g.rangesCalls = 0
+	v, err := s.Validate(ctx, domain.Address{Street: "Main St"}, true)
+	require.NoError(t, err)
+	assert.Equal(t, domain.ResultFail, v.Result())
+	assert.Zero(t, g.rangesCalls)
+
+	// Without a gazetteer there is no partial result.
+	v, err = svc(newRegister(), nil).Validate(ctx, domain.Address{Street: "Main St", City: "Berlin"}, true)
+	require.NoError(t, err)
+	assert.Equal(t, domain.ResultSuccess, v.Result())
+}
+
+func TestValidateReportsAGazetteerFailureWithoutTheAddress(t *testing.T) {
+	g := &fakeGazetteer{rangesErr: errors.New("db down")}
+	s := usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), &stubRecords{}, nil, usecase.WithGazetteer(g, false))
+	_, err := s.Validate(ctx, domain.Address{Street: "Secretstrasse", City: "Hiddenstadt"}, true)
+	assert.EqualError(t, err, "look up gazetteer: db down")
 }

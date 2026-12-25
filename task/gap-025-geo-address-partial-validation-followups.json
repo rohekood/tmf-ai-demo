@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-partial-validation review",
+  "description": "Non-blocking findings from the review of gap-025-geo-address-partial-validation (PR https://github.com/rohekood/tmf-ai-demo/pull/757).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-partial-validation"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record what a range that starts at 0 offers as alternative: today the candidate is house number \"0\" (Zero St 0-4 gives streetNr 0), a number few real streets have; consider starting at 1 or skipping 0, with a test",
+      "done": false
+    },
+    {
+      "step": "The alternatives list only the lowest number of each range and is cut at 5 (MaxAlternatives) with no sign of truncation; a street with more than 5 ranges hides the rest silently. Decide whether to document it in the API doc or signal it, and add a test for the choice",
+      "done": false
+    },
+    {
+      "step": "TMF673 GeographicAddressValidation carries provideAlternative as a resource attribute; the stored and returned resource does not echo it. Decide whether to echo it (needs a column) or document the omission; the repo holds no TMF673 spec file to check field names against (docs/interfaces has no geo-address contract), so consider adding one",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

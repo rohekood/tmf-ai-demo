@@ -31,6 +31,8 @@ type ValidationTable struct {
 	Zip            string
 	Country        string
 	Failures       string `gorm:"type:jsonb"`
+	Missing        string `gorm:"type:jsonb"`
+	Alternatives   string `gorm:"type:jsonb"`
 	AddressID      *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
