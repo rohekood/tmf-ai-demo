@@ -34,7 +34,7 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   (the service catalog's exchange), payload a TMF641 `ServiceOrder` (`externalId` = product order
   id, `serviceOrderItem[]`), through the outbox so it is never lost when the decomposition commits
   and never sent when it rolls back. A command (not an event) because Service Ordering Management
-  (`gap-025-service-ordering-management`, not built) owns creating the ServiceOrder: this service
+  (`services/service-ordering`, `gap-025-service-ordering-management`) owns creating the ServiceOrder: this service
   tells it what to order. When that service exists it binds its own queue to the key. Until then
   the relay publishes the command **mandatory** (`rabbitmq.WithMandatory`): the broker returns it as
   unroutable, the relay logs a warning and leaves the outbox row `PENDING` and retries it after a 10s backoff,

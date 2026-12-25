@@ -1,0 +1,105 @@
+// Package usecase implements the Service Ordering use cases.
+package usecase
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"tmf/services/service-ordering/internal/core/domain"
+	"tmf/services/service-ordering/internal/core/ports"
+)
+
+// Service implements ports.Ordering.
+type Service struct {
+	repo ports.Repository
+	tm   ports.TransactionManager
+	pub  ports.EventPublisher
+	now  func() time.Time
+}
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithClock replaces the clock, for tests.
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// New returns the service over its repository, transaction manager and event publisher.
+func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
+	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+var _ ports.Ordering = (*Service)(nil)
+
+// CreateOrder stores the service order as acknowledged together with its state-changed event, in
+// one transaction. The external id is unique: a repeated request returns the stored order, in
+// whatever state it has reached by then, and records nothing.
+func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
+	if err := r.Validate(); err != nil {
+		return domain.Order{}, false, err
+	}
+	var order domain.Order
+	var created bool
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		order, created, err = s.repo.CreateOrder(ctx, domain.NewOrder(r, s.now()))
+		if err != nil || !created {
+			return err
+		}
+		return s.pub.PublishStateChanged(ctx, order, "")
+	})
+	if err != nil {
+		return domain.Order{}, false, err
+	}
+	if created {
+		slog.InfoContext(ctx, "service order acknowledged", "serviceOrderId", order.ID, "externalId", order.ExternalID, "items", len(order.Items))
+	} else {
+		slog.InfoContext(ctx, "service order already stored for the external id", "serviceOrderId", order.ID, "externalId", order.ExternalID, "state", order.State)
+	}
+	return order, created, nil
+}
+
+// Transition moves the order, under its row lock so two requests take turns, and records the
+// state-changed event in the same transaction. A request for the state the order is in changes
+// and announces nothing (idempotent); one the state machine forbids is domain.ErrInvalidTransition.
+func (s *Service) Transition(ctx context.Context, r domain.TransitionRequest) (domain.Order, error) {
+	if err := r.Validate(); err != nil {
+		return domain.Order{}, err
+	}
+	var order domain.Order
+	var previous string
+	var changed bool
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		if order, err = s.repo.FindOrder(ctx, r.Order, true); err != nil {
+			return err
+		}
+		previous = order.State
+		if changed, err = order.Transition(r.To, r.Reason, s.now()); err != nil || !changed {
+			return err
+		}
+		if err := s.repo.SaveTransition(ctx, order); err != nil {
+			return err
+		}
+		return s.pub.PublishStateChanged(ctx, order, previous)
+	})
+	if err != nil {
+		return domain.Order{}, err
+	}
+	if changed {
+		slog.InfoContext(ctx, "service order state changed", "serviceOrderId", order.ID, "externalId", order.ExternalID, "from", previous, "to", order.State)
+	}
+	return order, nil
+}
+
+func (s *Service) GetOrder(ctx context.Context, id string) (domain.Order, error) {
+	return s.repo.FindOrder(ctx, domain.OrderRef{ID: id}, false)
+}
+
+func (s *Service) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
+	return s.repo.ListOrders(ctx, f)
+}

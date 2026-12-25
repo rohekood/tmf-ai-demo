@@ -1,0 +1,28 @@
+{
+  "cmd.service.order.create": {
+    "description": "Command consumed by services/service-ordering from q.service.ordering (bound to ex.domain.service with this routing key): the decomposed TMF641 ServiceOrder of one product order, published by Order Decomposition (docs/interfaces/order-decomposition.json carries the same body and the decomposition rules). The service stores it as acknowledged and records evt.service.order.state.changed (acknowledged). Idempotent on externalId (the product order id): a repeated command (the relay publishes at-least-once, a replay re-sends) stores and answers nothing again and leaves the order in whatever state it reached. A command that is not JSON, names no externalId, has no or more than 50 service order items, an item without id or with a duplicate id, an action other than add, no serviceSpecification id, a @referredType that is not a service specification type, a relationship other than reliesOn or to an item that is not another item of the order, or text over its length limit is dead-lettered (q.service.ordering.dlq); a database failure is retried with backoff.",
+    "payload": {
+      "externalId": "string, 1-128 characters: the product order id",
+      "orderId": "string, optional, at most 128 characters: the product order id",
+      "sagaId": "string, optional: the checkout saga",
+      "customerId": "string, optional (may be empty)",
+      "serviceOrderItem": "[{id: string, at most 128 characters, unique in the order; action?: 'add' (the default); productOrderItemId?, offeringId?; service: {serviceSpecification: {id, @referredType?: CustomerFacingServiceSpecification | ResourceFacingServiceSpecification}, serviceCharacteristic?: [{name, value}]}; orderItemRelationship?: [{relationshipType: 'reliesOn', orderItem: {id}}]}], 1 to 50 items"
+    }
+  },
+  "evt.service.order.state.changed": {
+    "description": "Published by services/service-ordering (ex.domain.service, transactional outbox, at-least-once: consumers must be idempotent on serviceOrder.id and state) every time a service order enters a state: acknowledged when it is stored (no previousState), then inProgress, completed, failed or cancelled as the state machine moves (acknowledged to inProgress, failed or cancelled; inProgress to completed or failed; completed, failed and cancelled are final). A request for the state an order is in already records nothing. The items carry the state of the order (the first slice has no per-item fulfilment report). Carries the X-User-ID / X-Correlation-ID of the command or request. No queue is bound to it yet: the consumer is Order Management, which will report the fulfilment state of the product order (gap-025-service-order-state-to-order-management); the publisher is not mandatory, so an unrouted event is dropped by the broker.",
+    "payload": {
+      "serviceOrder": "{id: uuid, externalId (the product order id), orderId?, sagaId?, customerId?, state: acknowledged | inProgress | completed | failed | cancelled, previousState? (absent for a new order), reason? (a failed order), cancellationReason?, orderDate: RFC 3339, startDate?, completionDate?, cancellationDate?, serviceOrderItem: [{id, action: add, state, productOrderItemId?, service: {serviceSpecification: {id, @referredType?}}}]}"
+    }
+  },
+  "rest": {
+    "description": "REST API of services/service-ordering (unauthenticated in the first slice, like the other first-slice domain services): TMF641 service orders. POST stores the order (201 with the acknowledged order, or 200 with the stored order when the externalId has one already); PATCH /{id} moves it through the state machine (200; 409 when the machine does not allow the move; the only driver of inProgress, completed and failed until the fulfilment components report); POST cancelServiceOrder cancels an acknowledged order (201 with the CancelServiceOrder task in the TMF641 task state done, because the cancellation is applied in the request itself; the task is not stored, so it has no href and no GET route; serviceOrder.href is the cancelled order, whose state is cancelled; 409 once fulfilment started). A path id that is not a canonical lower-case UUID is a 404.",
+    "payload": {
+      "POST /tmf-api/serviceOrdering/v4/serviceOrder": "same body as cmd.service.order.create",
+      "GET /tmf-api/serviceOrdering/v4/serviceOrder": "?externalId=&orderId=&state=&offset=&limit=, X-Total-Count",
+      "GET /tmf-api/serviceOrdering/v4/serviceOrder/{id}": "one order",
+      "PATCH /tmf-api/serviceOrdering/v4/serviceOrder/{id}": "{state: inProgress | completed | failed | cancelled, reason? (required for failed), cancellationReason?}",
+      "POST /tmf-api/serviceOrdering/v4/cancelServiceOrder": "{serviceOrder: {id | externalId}, cancellationReason?}"
+    }
+  }
+}

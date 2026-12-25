@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Service Ordering: Helm chart, umbrella wiring and gitops items",
+  "description": "services/service-ordering exists (gap-025-service-ordering-management) and runs in docker-compose.yml, but there is no releases/charts/service-ordering and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, SERVICE_ORDERING_OUTBOX_RETENTION) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the fanout exchange q.service.ordering.dlx, queue q.service.ordering (x-dead-letter-exchange q.service.ordering.dlx), queue q.service.ordering.dlq, the bindings ex.domain.service -> q.service.ordering for cmd.service.order.create and q.service.ordering.dlx -> q.service.ordering.dlq (the topic exchange ex.domain.service exists already); plus the database tmf_service_ordering_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. Once this is deployed, order-decomposition's held cmd.service.order.create rows in the cluster are delivered (its relay retries every 10s). tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/service-ordering modelled on releases/charts/service-catalog; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: service-ordering dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (exchange, two queues, dead-letter exchange, two bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

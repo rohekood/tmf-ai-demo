@@ -1,0 +1,34 @@
+{
+  "title": "Report service order state back to Order Management",
+  "description": "Moved from gap-025-service-ordering-management (its description says the service order reports state back to Order Management; the first slice delivers only the producing side). services/service-ordering publishes evt.service.order.state.changed {serviceOrder: {id, externalId (= the product order id), orderId, sagaId, state, previousState, reason, ...}} on ex.domain.service for every state change (acknowledged, inProgress, completed, failed, cancelled), but nothing consumes it. Order Management completes a product order when the checkout saga reaches COMPLETED (docs/design/04_order_capture_saga.md), which already triggers Product Inventory, Agreement and the decomposition, so this is a design change and not a small consumer: decide how the service order's states map onto the product order (a TMF622 inProgress while fulfilment runs and completed only when the service order is? a failed one that raises fallout, gap-025-assurance-sla-and-fallout?), whether the product order's existing completed event keeps its meaning for Product Inventory and the decomposition, then add the queue (definitions.json, gitops items recorded, gitops is on hold), the consumer in services/order-management (idempotent on serviceOrder.id and state, ordered by the event's dates), the migration and the product order notifications, with docs/interfaces/order-management.json and docs/ANALYSIS.md updated.",
+  "area": "services/order-management, services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the mapping of service order states to product order states and what happens to the existing completed trigger, and record it as a decision",
+      "done": false
+    },
+    {
+      "step": "Tests first: the queue and consumer in order-management handle each state, redelivery and out-of-order events; 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Broker topology in scripts/rabbitmq/definitions.json and the gitops items recorded (gitops on hold)",
+      "done": false
+    },
+    {
+      "step": "Docs (order-management ARCHITECTURE, docs/interfaces, docs/ANALYSIS.md) updated; compose smoke of an order through decomposition, service ordering and back with logs inspected",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
