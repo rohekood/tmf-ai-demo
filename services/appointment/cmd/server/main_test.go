@@ -265,6 +265,12 @@ func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
 	}
 	require.NotEmpty(t, workOrderID)
 
+	patchHdr := map[string]string{"Content-Type": "application/merge-patch+json"}
+	code, body = callAs(t, http.MethodPatch, base+orders+"/"+workOrderID, `{"state":"completed"}`, patchHdr)
+	require.Equal(t, http.StatusConflict, code, "an unstarted work order cannot complete: %s", body)
+	code, body = callAs(t, http.MethodPatch, base+orders+"/"+workOrderID, `{"state":"inProgress"}`, patchHdr)
+	require.Equal(t, http.StatusOK, code, body)
+
 	code, body = callAs(t, http.MethodPatch, base+orders+"/"+workOrderID, `{"state":"completed"}`,
 		map[string]string{"X-User-ID": "alice", "X-Correlation-ID": "corr-42", "Content-Type": "application/merge-patch+json"})
 	require.Equal(t, http.StatusOK, code, body)

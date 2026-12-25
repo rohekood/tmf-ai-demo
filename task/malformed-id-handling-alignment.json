@@ -1,0 +1,30 @@
+{
+  "title": "Align malformed-id handling across services (canonical UUID, 404 in the handler)",
+  "description": "services/appointment now answers 404 in the handler for any path id that is not a canonical lower-case hyphenated UUID (decision on gap-025-appointment-and-workforce-followups). service-catalog and geo-address do no UUID id validation at all (a malformed id reaches the database or the use case) and agreement answers 404 in the use case, not the handler. Align them on one rule and record it. Deliberately not done in the appointment task to avoid colliding with in-flight PRs on those services.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-catalog, services/geo-address, services/agreement",
+  "depends_on": [
+    "gap-025-appointment-and-workforce-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the common rule (canonical UUID required, 404 for anything else) and record it as a decision",
+      "done": false
+    },
+    {
+      "step": "service-catalog and geo-address refuse malformed ids in the handler, with tests",
+      "done": false
+    },
+    {
+      "step": "agreement refuses malformed ids in the handler rather than the use case, with tests",
+      "done": false
+    },
+    {
+      "step": "100% coverage and documented API behaviour change in each service's docs",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

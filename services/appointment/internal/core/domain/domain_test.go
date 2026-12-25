@@ -36,9 +36,14 @@ func TestTransition(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, changed, "a repeat is a no-op")
 
-	done, changed, err := ack.Transition(domain.WorkCompleted, later)
+	_, changed, err = ack.Transition(domain.WorkCompleted, later)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "an unstarted work order cannot be completed")
+	assert.Contains(t, err.Error(), "must be inProgress")
+	assert.False(t, changed)
+
+	done, changed, err := prog.Transition(domain.WorkCompleted, later)
 	require.NoError(t, err)
-	assert.True(t, changed, "acknowledged may complete directly")
+	assert.True(t, changed, "inProgress may complete, at any time: there is no not-before-slot-start rule")
 	require.NotNil(t, done.CompletedAt)
 	assert.Equal(t, later, *done.CompletedAt)
 

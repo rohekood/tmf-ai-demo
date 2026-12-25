@@ -103,7 +103,10 @@ type BookedSlot struct {
 
 // Transition returns the work order moved to target at now, and whether anything changed. A
 // repeated move to the current state is a no-op (so completing twice publishes one event); moving
-// back, or to a state the API does not set, is refused.
+// back, or to a state the API does not set, is refused. A work order must be started (inProgress)
+// before it can be completed: a job nobody started is not done. There is deliberately no
+// "not before the slot starts" rule: the demo has no technician app and its slots lie in the
+// future, so such a rule would make completion impossible to drive (see docs/ARCHITECTURE.md).
 func (w WorkOrder) Transition(target string, now time.Time) (WorkOrder, bool, error) {
 	if target != WorkInProgress && target != WorkCompleted {
 		return w, false, Invalid("state must be %s or %s", WorkInProgress, WorkCompleted)
@@ -113,6 +116,10 @@ func (w WorkOrder) Transition(target string, now time.Time) (WorkOrder, bool, er
 	}
 	if w.State == WorkCompleted {
 		return w, false, fmt.Errorf("%w: a completed work order cannot become %s", ErrInvalidTransition, target)
+	}
+	if target == WorkCompleted && w.State != WorkInProgress {
+		return w, false, fmt.Errorf("%w: a work order in state %s must be %s before it is %s",
+			ErrInvalidTransition, w.State, WorkInProgress, WorkCompleted)
 	}
 	w.State = target
 	w.UpdatedAt = now
