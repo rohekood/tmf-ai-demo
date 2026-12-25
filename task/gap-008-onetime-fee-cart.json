@@ -54,5 +54,11 @@
       "rationale": "Nullable columns or a separate fee table were rejected: a fee must be above zero for Pricing to send it, so 0 is an unambiguous absent, matching how the net/tax columns of 000004 work and keeping the DAO plain."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-cart",
+    "pr_number": 699,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/699",
+    "pushed_at": "2026-12-25T01:17:22Z"
+  }
 }
