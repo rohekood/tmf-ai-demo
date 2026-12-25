@@ -91,5 +91,11 @@
       "rationale": "Recorded so the checklist item is not read as a strict red-green history."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-ordering-activation",
+    "pr_number": 777,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/777",
+    "pushed_at": "2026-12-25T21:18:29Z"
+  }
 }
