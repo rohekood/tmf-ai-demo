@@ -46,5 +46,11 @@
       "rationale": "The task says to record the broker topology items and not to edit tmf-gitops. scripts/check-rabbitmq-gitops-sync.sh does not flag the new objects because definitions.json may hold more than gitops and resource-allocation has no gitops folder yet."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-checkout-capacity-hold",
+    "pr_number": 764,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/764",
+    "pushed_at": "2026-12-25T16:01:28Z"
+  }
 }
