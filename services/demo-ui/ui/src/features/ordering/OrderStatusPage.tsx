@@ -154,6 +154,18 @@ export default function OrderStatusPage() {
                         <TerminalAlert title="Your order is no longer under review">
                             <p>The order was cancelled or already decided while it waited for review, so there is nothing left to approve. Nothing was reserved or charged. Check your orders before trying again.</p>
                         </TerminalAlert>
+                    ) : statusData.failureReason === 'INVENTORY_UNAVAILABLE' ? (
+                        <TerminalAlert title="An item in your order is not available">
+                            <p>We could not reserve everything in your order. Nothing was charged. Review your cart, then try again.</p>
+                        </TerminalAlert>
+                    ) : statusData.failureReason === 'PAYMENT_FAILED' ? (
+                        <TerminalAlert title="Your payment could not be completed">
+                            <p>We could not take payment for this order, so it was cancelled and the reservation released. Nothing was charged. Check your payment details, then try again.</p>
+                        </TerminalAlert>
+                    ) : statusData.failureReason === 'PAYMENT_NOT_ATTEMPTED' ? (
+                        <TerminalAlert title="We could not process your order">
+                            <p>We could not work out what to charge for this order, so it was cancelled and the reservation released. Nothing was charged. Review your cart, then try again.</p>
+                        </TerminalAlert>
                     ) : (
                         <TerminalAlert title="Order processing failed" />
                     )

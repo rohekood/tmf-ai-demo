@@ -467,7 +467,8 @@ func (h *OrderHandler) GetSagaStatus(w http.ResponseWriter, r *http.Request) {
 	// outcome (failureReason), so the saga id alone is not a capability. Another customer's saga, one
 	// whose cart snapshot names no customer and a caller with no customer yet all answer 404, like an
 	// unknown id, so the endpoint does not reveal which ids exist.
-	callerID, found, ok := h.me.resolveCallerCustomerID(w, r)
+	// The page polls this every 3 s, so the caller's customer id is reused for a short time.
+	callerID, found, ok := h.me.resolveCallerCustomerIDCached(w, r)
 	if !ok {
 		return
 	}

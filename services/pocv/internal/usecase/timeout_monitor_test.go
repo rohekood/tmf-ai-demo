@@ -469,3 +469,40 @@ func TestTimeoutMonitor_CompensatingRechecksUnderLockAndSurfacesErrors(t *testin
 		}
 	})
 }
+
+// The FAILED event of a compensation that timed out carries the reason the compensation was
+// started for (like the one after a confirmed release); without one in the history it carries none.
+func TestTimeoutMonitor_CompensationTimeoutFailedEventCarriesReason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		history string
+		want    string
+	}{
+		"declined":   {`[{"event":"payment-failed","reason":"PAYMENT_FAILED"}]`, "PAYMENT_FAILED"},
+		"not tried":  {`[{"event":"payment-failed","reason":"PAYMENT_NOT_ATTEMPTED"}]`, "PAYMENT_NOT_ATTEMPTED"},
+		"no history": {``, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clock := &fakeClock{now: t0}
+			s := saga("s", domain.SagaStatusCompensating, domain.StepPayment, t0.Add(-time.Hour))
+			if tc.history != "" {
+				s.History = json.RawMessage(tc.history)
+			}
+			repo := newStateRepo(s)
+			m := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now, WithCompensationMaxAttempts(1))
+			for i := 0; i < 2; i++ { // one re-send, then the limit is reached
+				if n, err := m.Tick(context.Background()); n != 1 || err != nil {
+					t.Fatalf("Tick %d = %d, %v", i, n, err)
+				}
+				clock.now = clock.now.Add(6 * time.Minute)
+			}
+			repo.events = repo.events[1:] // drop the re-sent release: only the FAILED status event is left
+			if repo.sagas["s"].Status != domain.SagaStatusFailed {
+				t.Fatalf("status = %s, want FAILED", repo.sagas["s"].Status)
+			}
+			reason, ok := statusEventReason(t, repo.events)
+			if reason != tc.want || ok != (tc.want != "") {
+				t.Errorf("FAILED event reason = %q (present %v), want %q", reason, ok, tc.want)
+			}
+		})
+	}
+}

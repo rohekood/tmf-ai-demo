@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-followups review",
+  "description": "Non-blocking findings from the review of PR #719 (https://github.com/rohekood/tmf-ai-demo/pull/719), parent task gap-025-credit-referral-review-followups.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/demo-ui, services/pocv",
+  "depends_on": [
+    "gap-025-credit-referral-review-followups"
+  ],
+  "checklist": [
+    {
+      "step": "failureReason is empty for the FAILED paths that record no history reason (inventory failure, payment failure, timeout monitor), so the status page shows the generic message there; decide whether those paths should record a reason code (and extend the page), or document that only credit review and quote handover refusals carry one",
+      "done": true
+    },
+    {
+      "step": "The owner check costs two extra RPCs (party search, customer lookup) on every status poll (every 3 s per open status page); decide whether to cache the caller's customer id per token for a short time or resolve it once, and measure the effect",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T11:20:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Record stable reason codes on the inventory-failure and payment-failure paths (INVENTORY_UNAVAILABLE, PAYMENT_FAILED) in the saga history and on the status events, and extend the status page with a message for each. The timeout monitor gets no code.",
+      "rationale": "The change is contained in pocv's saga handlers plus two page branches. The codes follow the existing UPPER_SNAKE reason style. A TIMED_OUT saga already has its own page text from the status, so a reason would add nothing; the compensation-timeout FAILED keeps the payment reason from the history. Rejected: only documenting that credit/quote carry a reason (customers would keep seeing the generic message on the commonest failures). PAYMENT_FAILED is one code for a decline and for a cart that cannot be charged. Why a decline happened (provider reason) is left to gap-025-saga-payment-decline-reason, which can refine the history entry. Page text never carries internal or provider text."
+    },
+    {
+      "timestamp": "2026-12-25T11:20:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Cache the caller's customer id in the BFF for 30 s, keyed by token subject plus verified email, only for GET /api/orders/saga/{id}; max 1024 entries; only found customers are cached; a request without subject is never cached.",
+      "rationale": "Measured on compose (RabbitMQ exchange counters, 10 polls): an uncached poll costs 3 RPCs (party, customer, saga) = 30 for 10 polls; with the cache 1 + 9 = 12 (cold poll +1 party +1 customer +1 saga, then 0/0/+1 per poll). Key is subject+email (never the raw token), so another subject or a changed email cannot be served another caller's entry; the entry is checked against the saga's customer on every poll, so a hit still cannot show another customer's order. The auth middleware validates the token before the handler, so an expired token never reaches the cache. A customer id changing for a subject is picked up within the 30 s TTL. Not cached: callers without a customer, so provisioning shows at once. Rejected: caching in resolveCallerCustomerID for all endpoints (checkout and cart paths act on the id, so staleness there has a bigger blast radius), and a client-side resolve-once (the BFF must not trust a client-supplied customer)."
+    },
+    {
+      "timestamp": "2026-12-25T11:54:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: compensation-timeout FAILED event now carries the history reason; unusable cart total gets its own code PAYMENT_NOT_ATTEMPTED with its own page text; cache comment and design 04 s.7 state issuer-not-in-key and the 30 s revoked-link window; added a parallel get/put/evict race test.",
+      "rationale": "Emitting the reason (rather than rewording the docs) keeps saga.json true for every FAILED event. A separate code (rather than neutral wording) lets the decline text keep asking for payment details while the not-attempted text sends the customer to their cart without internal detail. Rejected: neutral shared wording, which is vaguer for the common decline case."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-followups-followups",
+    "pr_number": 739,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/739",
+    "pushed_at": "2026-12-25T11:20:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T12:04:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/739",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1: all four round-1 items verified. Full go test -race -count=1 -cover pocv and demo-ui/bff: every package 100 percent. Mutex removal in callerCustomerCache.put is caught by TestCallerCustomerCache_ConcurrentGetPutEvict (DATA RACE under -race; reverted). Test fills past 1024 with expiry, overwrite of shared key. compensationTimeout FAILED event carries reason (test: declined, not tried, no history). PAYMENT_NOT_ATTEMPTED: own code, own text without payment details, no internal detail (cart total not mentioned numerically), docs/types/saga.json/tests updated. Backward compatible: sagas/events without reason keep the generic page (test), unknown codes fall to the generic message, reason omitted from event when history has none. Screenshots viewed: payment-failed shows \"Your payment could not be completed ... Check your payment details, then try again\" with Modify Cart; not-attempted shows \"We could not process your order ... Review your cart, then try again\", Nothing was charged, no payment details text. UI lint, lint:classes, build, coverage-gate ui (100), gofmt, vet, golangci-lint (pocv, bff), check-modules-standalone pass; merge-tree vs origin/main clean. No new non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T12:15:27Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover pocv and demo-ui/bff (all packages 100%), gofmt, vet, golangci-lint (pocv, bff), check-modules-standalone, UI lint, lint:classes, build, coverage-gate ui (100%), board validator; merge-tree vs origin/main clean. Read round-1 diff: compensationTimeout FAILED event carries reason (test), PAYMENT_NOT_ATTEMPTED code with own text and compensate(reason), saga.json/design 04/ARCHITECTURE updated, cache issuer/30s docs, concurrent cache race test passes under -race. Viewed not-attempted screenshot: no payment-details text, says nothing was charged."
+  }
+}
