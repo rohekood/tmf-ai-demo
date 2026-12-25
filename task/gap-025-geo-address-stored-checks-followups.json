@@ -18,10 +18,6 @@
       "done": false
     },
     {
-      "step": "No test proves SaveCheck is atomic: add a repository test where the items insert fails (e.g. a NUL in an item) and assert no service_qualification_checks row remains",
-      "done": false
-    },
-    {
       "step": "List cost: X-Total-Count runs an unbounded count over all matching checks (about 20 ms at 50 000 checks, grows linearly), and the filter index (specification_id, result, check_id) cannot serve a qualificationResult-only filter (seq scan on items). Decide whether to cap or estimate the count and whether to add an (result, check_id) index once volumes are known; record the decision",
       "done": false
     }

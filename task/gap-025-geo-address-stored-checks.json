@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: stored CheckServiceQualification with GET, serviceSpecification filter and restored hrefs",
   "description": "CheckServiceQualification is answered synchronously and not stored, so it has no href and no GET, and the validation resource has no href either (dropped while they dangle). Store both in the register's database (migrations, audit trigger, repository with integration tests), add GET /checkServiceQualification/{id} and a list with filters, evaluate feasibility per serviceSpecification (today the specification is echoed and feasibility depends on the address only), and bring back the href of the check and of the validation (plus GET on the validation). Random opaque ids as for addresses. Moved from gap-025-geo-address-persistence.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -69,8 +69,15 @@
   "review": {
     "reviewed_at": "2026-12-25T15:14:41Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/756",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Full review at 4629b7d8. go test -race 100% in all geo-address packages; GOOS=darwin/windows vet, gofmt, golangci-lint, build, helm lint, shellcheck, check-modules-standalone pass; branch includes origin/main. No consumer of validation ids or the check response outside geo-address (qualification uses only the unchanged, unstored RPC). Mutation-proved TECHNOLOGY_UNAVAILABLE and same-item filter. Smoke in an isolated compose project: create/GET/list/filters/400s/404s, DB down gives 500 and recovers, no address in logs, no orphan rows. Plans use the listing index. 4 non-blocking follow-ups in gap-025-geo-address-stored-checks-followups (retention scope, NUL char 500, atomicity test, count cost)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/geo-address/internal/adapter/repository/records.go",
+        "line": 89,
+        "summary": "SaveCheck atomicity is untested: services/geo-address/internal/adapter/repository/records.go SaveCheck (the check insert and the items insert share one transaction) is new in this PR, yet splitting it into two transactions (check committed, items inserted separately) leaves every repository test green (mutation run by pr-decision). Add a repository integration test where the items insert fails (e.g. a NUL character in an item address or item id, SQLSTATE 22021) and assert SaveCheck returns an error and no service_qualification_checks row (and no items) remains. Prove it by mutation: split the transaction and the test must fail. Keep geo-address at 100% coverage."
+      }
+    ],
+    "notes": "Full review at 4629b7d8. go test -race 100% in all geo-address packages; GOOS=darwin/windows vet, gofmt, golangci-lint, build, helm lint, shellcheck, check-modules-standalone pass; branch includes origin/main. No consumer of validation ids or the check response outside geo-address (qualification uses only the unchanged, unstored RPC). Mutation-proved TECHNOLOGY_UNAVAILABLE and same-item filter. Smoke in an isolated compose project: create/GET/list/filters/400s/404s, DB down gives 500 and recovers, no address in logs, no orphan rows. Plans use the listing index. 4 non-blocking follow-ups in gap-025-geo-address-stored-checks-followups (retention scope, NUL char 500, atomicity test, count cost). pr-decision override: independently re-ran tests (100%), vet darwin/windows, gofmt, golangci-lint, check-modules-standalone, merge-tree clean; all pass. Only the atomicity test follow-up is folded into this task because it covers new transactional code; the other three follow-ups stay in the followups task."
+  },
+  "stage": "needs_work"
 }
