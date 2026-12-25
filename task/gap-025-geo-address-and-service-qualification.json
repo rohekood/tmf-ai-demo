@@ -66,5 +66,11 @@
       "rationale": "Same split as the other first-slice services (e.g. gap-025-agreement-chart): releases/charts/tmf-platform is a shared area and tmf-gitops is on hold."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-and-service-qualification",
+    "pr_number": 720,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/720",
+    "pushed_at": "2026-12-25T06:46:34Z"
+  }
 }
