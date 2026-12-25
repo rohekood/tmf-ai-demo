@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-026-interface-contract-drift-followups-followups: gitops topology for evt.cart.item.add_failed",
+  "description": "The cart add-failure event needs a binding in the cluster broker topology. tmf-gitops is on hold, so this is tracked here.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops rabbitmq",
+  "depends_on": [
+    "gap-026-interface-contract-drift-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "In tmf-gitops (clusters/dev/release/rabbitmq/bff): add a Binding from ex.domain.commerce to queue q.bff.events with routing key evt.cart.item.add_failed (mirrors scripts/rabbitmq/definitions.json), and ensure the bff user may read ex.domain.commerce exchange; needed before this feature works in the cluster (also for exclusive events mode where the app binds it itself)",
+      "done": false
+    },
+    {
+      "step": "Lost evt.cart.item.add_failed when the outbox write fails in the dead-letter hook (only logged, the command is still dead-lettered): decide whether to retry the write briefly or count it in a metric, and document the best-effort guarantee in services/shopping-cart/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "Run `yarn lint` (eslint with jsx-a11y) over services/demo-ui/ui/src/features/ordering/CartAddFailureNotifier.tsx, addFailure.ts, features/events/useEventsWebSocket.ts and main.tsx in an environment with all node_modules (the review sandbox lacked eslint-plugin-jsx-a11y); CI ui-lint covers it",
+      "done": false
+    },
+    {
+      "step": "CartAddFailureNotifier opens its own /ws/events socket besides OrderStatusPage's: consider sharing one socket (context/provider) so a user on the order status page does not hold two connections",
+      "done": false
+    }
+  ]
+}

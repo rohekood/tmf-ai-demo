@@ -141,7 +141,7 @@ func importDefinitions(t *testing.T, c *rabbitContainer.RabbitMQContainer) {
 // only checked, never declared, as in production): an event published on the order
 // exchange with X-User-ID travels q.bff.events -> events consumer -> hub -> the
 // websocket of that user, and reaches no other user. Events outside the narrowed
-// bindings (evt.order.saga.#, evt.qual.#) are never delivered.
+// bindings (evt.order.saga.#, evt.qual.#, evt.cart.item.add_failed) are never delivered.
 func TestRun_EventsChain_BrokerToUserWebSocket(t *testing.T) {
 	c, url := startBroker(t)
 	importDefinitions(t, c)
@@ -203,13 +203,18 @@ func TestRun_EventsChain_BrokerToUserWebSocket(t *testing.T) {
 	// Bound: delivered to alice only (the queue holds them until the consumer starts).
 	publish("ex.domain.order", "evt.order.saga.status.changed", `{"sagaId":"s1","status":"PROCESSING"}`, "user-alice")
 	publish("ex.domain.market", "evt.qual.checked", `{"sessionId":"q1"}`, "user-alice")
+	// A cart add that failed after the 202 reaches the user it came from, and only them; one with
+	// no user is delivered to nobody; other cart events are not bound.
+	publish("ex.domain.commerce", "evt.cart.item.add_failed", `{"cartId":"c1","reason":"PRICE_NOT_SYNCED"}`, "user-alice")
+	publish("ex.domain.commerce", "evt.cart.item.add_failed", `{"cartId":"c2","reason":"PRICE_NOT_SYNCED"}`, "")
+	publish("ex.domain.commerce", "evt.cart.session.updated", `{"cartId":"ignored"}`, "user-alice")
 
 	read := func(conn *websocket.Conn, wait time.Duration) (string, error) {
 		_ = conn.SetReadDeadline(time.Now().Add(wait))
 		_, msg, err := conn.ReadMessage()
 		return string(msg), err
 	}
-	for _, want := range []string{`{"sagaId":"s1","status":"PROCESSING"}`, `{"sessionId":"q1"}`} {
+	for _, want := range []string{`{"sagaId":"s1","status":"PROCESSING"}`, `{"sessionId":"q1"}`, `{"cartId":"c1","reason":"PRICE_NOT_SYNCED"}`} {
 		got, err := read(alice, 30*time.Second)
 		if err != nil || got != want {
 			t.Fatalf("alice received %q, %v; want %q", got, err, want)

@@ -169,6 +169,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Inject repo and pub for RPC
 	h := handler.NewCartHandler(manageUC, priceUC, syncUC, repo, pub)
+	// A cmd.cart.item.add the cart gives up on is reported to its user (evt.cart.item.add_failed).
+	addFailureHook := handler.NewAddFailureHook(usecase.NewReportAddFailureUseCase(repository.NewEventStore(db)))
 
 	// 6. Workers
 	outboxWorker := worker.NewOutboxWorker(db, pub, "ex.domain.commerce")
@@ -185,7 +187,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			}
 		}
 
-		consumer, err := newConsumerFunc(conn, "ex.domain.commerce", "q.cart.commands", rabbitmq.WithMessageTimeout(30*time.Second))
+		consumer, err := newConsumerFunc(conn, "ex.domain.commerce", "q.cart.commands", rabbitmq.WithMessageTimeout(30*time.Second), rabbitmq.WithDeadLetterHook(addFailureHook))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer: %w", err)
 		}

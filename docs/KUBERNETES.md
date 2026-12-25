@@ -247,7 +247,7 @@ replica (far above a demo's tens of users).
     `autoscaling.enabled=true` or `replicaCount` above 1, which keeps the HPA exclusive-only.
     `env.eventsQueueMode: exclusive` is the opt-in that lets the bff scale: each replica declares
     its own exclusive, auto-delete, server-named queue bound to `catalog_events` (`evt.#`),
-    `ex.domain.order` (`evt.order.saga.#`) and `ex.domain.market` (`evt.qual.#`), so every replica
+    `ex.domain.order` (`evt.order.saga.#`), `ex.domain.market` (`evt.qual.#`) and `ex.domain.commerce` (`evt.cart.item.add_failed`), so every replica
     gets every event and `replicaCount`/the HPA can be anything. Covered by a real-broker test with
     two bff consumers and one websocket client each. Switching to exclusive has two preconditions:
     - The RabbitMQ user needs configure/write/read rights to declare a queue and bind it. In the

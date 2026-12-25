@@ -86,7 +86,7 @@ export const useCheckQualification = () => {
 };
 
 // How often a cart in status Pricing is refetched. evt.cart.session.priced does not reach the browser
-// (the BFF's /ws/events binds only catalog, order saga and qualification events), so polling is the way
+// (the BFF's /ws/events binds only catalog, order saga, qualification and cart add-failed events), so polling is the way
 // the pricing state clears. The browser smoke reads this constant from this file's source: keep the
 // `export const CART_PRICING_POLL_INTERVAL_MS = <number>;` form.
 export const CART_PRICING_POLL_INTERVAL_MS = 2000;

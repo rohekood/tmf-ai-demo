@@ -4,7 +4,9 @@ import (
 	"context"
 	"testing"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
+	"tmf/services/shopping-cart/internal/core/ports"
 	"tmf/services/shopping-cart/internal/usecase"
 
 	"github.com/stretchr/testify/assert"
@@ -75,6 +77,8 @@ func TestAddItem_WithQualificationSession(t *testing.T) {
 		// Assert
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "not found in qualification session")
+		assert.ErrorIs(t, err, ports.ErrOfferingNotInSession)
+		assert.True(t, rabbitmq.IsPermanent(err))
 		mockQualClient.AssertExpectations(t)
 		mockSession.AssertExpectations(t)
 	})
@@ -102,6 +106,8 @@ func TestAddItem_WithQualificationSession(t *testing.T) {
 		// Assert
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "not eligible")
+		assert.ErrorIs(t, err, ports.ErrOfferingNotEligible)
+		assert.True(t, rabbitmq.IsPermanent(err))
 		mockQualClient.AssertExpectations(t)
 		mockSession.AssertExpectations(t)
 	})

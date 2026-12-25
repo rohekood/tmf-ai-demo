@@ -37,6 +37,7 @@ Pattern: `<type>.<domain>.<entity>.<action>`
 | `evt.order.management.created` | Event | `OrderCreatedEvt` `{sagaId, orderId}` | Order Mgmt Svc | POCV Svc |
 | `evt.order.management.completed` | Event | `{sagaId, orderId, cartId, customerId, items}` (the order Order Management completed on the saga's `COMPLETED` status) | Order Mgmt Svc | Product Inventory Svc, Agreement Svc |
 | `evt.order.saga.status.changed` | Event | `{sagaId, cartId, status, currentStep, orderId?}` (`status` `FAILED` / `TIMED_OUT` reports a failed checkout) | POCV Svc | BFF (`/ws/events`), Ops, Order Mgmt Svc (`COMPLETED` only) |
+| `evt.cart.item.add_failed` | Event | `{eventType, cartId, offeringId, quantity, reason, message, failedAt}` | Cart Svc (outbox, from the add command consumer's dead-letter hook) | BFF (`/ws/events`, to the command's user only) |
 
 #### Inventory Domain
 | Topic | Type | Payload | Producer | Consumer |
