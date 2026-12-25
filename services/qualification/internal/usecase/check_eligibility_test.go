@@ -68,6 +68,23 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.JSONEq(t, `{"X-Correlation-ID":"test-correlation-id"}`, string(f.store.events[0].Headers))
 	})
 
+	t.Run("Street and house number (personal data) are never logged", func(t *testing.T) {
+		var buf bytes.Buffer
+		f := newFixture(nil)
+		f.uc.logger = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		c := cmd
+		c.Address = domain.Address{Street: "Confidential Allee", Number: "7741", City: "Tech City"}
+		f.gis.On("CheckPolygon", mock.Anything, c.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, c.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+
+		require.NoError(t, f.uc.Execute(context.Background(), c))
+
+		assert.NotEmpty(t, buf.String())
+		assert.NotContains(t, buf.String(), "Confidential")
+		assert.NotContains(t, buf.String(), "7741")
+	})
+
 	t.Run("Pre-generated session id is kept", func(t *testing.T) {
 		f := newFixture(nil)
 		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)

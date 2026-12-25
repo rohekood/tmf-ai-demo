@@ -54,7 +54,7 @@ func NewCheckEligibility(
 }
 
 func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibilityCommand) error {
-	logger := uc.logger.With("correlation_id", cmd.CorrelationID, "address", fmt.Sprintf("%s %s", cmd.Address.Street, cmd.Address.Number))
+	logger := uc.logger.With("correlation_id", cmd.CorrelationID, "city", cmd.Address.City)
 	logger.Info("Starting eligibility check")
 
 	// Create a child context with timeout if not already present (failsafe)

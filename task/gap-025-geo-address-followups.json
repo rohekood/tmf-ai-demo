@@ -1,7 +1,7 @@
 {
-  "title": "Geographic Address follow-ups: persistent addresses, real gazetteer, stored qualification checks",
-  "description": "First slice of services/geo-address (gap-025-geo-address-and-service-qualification) is stateless and rule-based: the address id is the encoded address, the footprint is a list of unserved cities, a CheckServiceQualification is answered synchronously and not stored. Remaining: (1) a Postgres-backed address register and gazetteer (street-level coverage and zone/technology per address instead of the fixed ZONE_A/GPON) with migrations per docs/architecture/POSTGRES_STANDARDS.md; (2) TMF673 `partial` validation results and `provideAlternative`; (3) stored CheckServiceQualification with GET, filtering by serviceSpecification (feasibility per specification rather than per address); (4) authentication of the API, following gap-010-backend-scope-enforcement.",
-  "status": "open",
+  "title": "Geographic Address follow-ups: sealed address ids, single GIS provider, no dangling hrefs",
+  "description": "Review findings on the first slice of services/geo-address (gap-025-geo-address-and-service-qualification). This task does the small, high-value ones: the address id leaked the whole address (now a sealed, opaque id), mock-gis next to geo-address gave a double answer (now guarded), and the validation/check hrefs dangled (dropped, documented). The large items were split off, one task each: gap-025-geo-address-persistence (Postgres register, gazetteer, partial/provideAlternative, stored checks), gap-025-geo-address-api-auth (blocked on gap-010-backend-scope-enforcement), gap-025-qualification-gis-reason (qualification and demo-ui).",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -9,38 +9,70 @@
   ],
   "checklist": [
     {
-      "step": "Guard against the double answer: with both geo-address (default) and mock-gis (--profile mock-gis) running, each gets its own copy of query.gis.geography.check and both reply (verified: 3/3 qualifications still 200, but the first reply wins, so a GEO_UNSERVED_CITIES that differs from the mock makes the answer nondeterministic). Today it is only a compose comment and docs; add a guard (e.g. mock-gis exits or compose refuses when geo-address is up, or a documented single-provider check) with a test",
-      "done": false
+      "step": "Guard against the double answer: geo-address refuses to start while mock-gis consumes q.mock.gis.rpc and exits when it appears (internal/adapter/peerguard, real-broker tests); compose and docs updated",
+      "done": true
     },
     {
-      "step": "Keep the invalid-address reason visible: qualification maps inFootprint=false (reason INVALID_ADDRESS vs OUT_OF_FOOTPRINT) to the constraint 'Address outside service area' for both (verified through the BFF with a missing street); carry the reply's reason into the qualification constraint or document that it is dropped",
-      "done": false
+      "step": "Invalid-address reason: documented as dropped by qualification today; carrying it is split off to gap-025-qualification-gis-reason",
+      "done": true
     },
     {
-      "step": "TMF673/TMF645 hrefs: GeographicAddressValidation and CheckServiceQualification hrefs point at resources that have no GET (the check is not stored, the validation neither), so the hrefs dangle; either add the GETs (with stored checks) or drop the hrefs. Also submittedGeographicAddress is echoed normalized, not as submitted, and validationFailures is a non-TMF extension: record both in the service docs",
-      "done": false
+      "step": "TMF673/TMF645 hrefs: dropped from the validation and check resources (they are not stored); normalized submittedGeographicAddress and the validationFailures extension recorded in the service docs; stored checks with GET are in gap-025-geo-address-persistence",
+      "done": true
     },
     {
-      "step": "Address id leaks the address: the id in GET geographicAddress/{id} is the base64url JSON of the whole address, so street and number (PII) land in access logs and URLs of every proxy, and any client can mint an id without validating. Consider an opaque id (stored register or keyed HMAC) when persistence lands",
-      "done": false
+      "step": "Address id: sealed (AES-256-GCM, keyed by GEO_ADDRESS_ID_KEY, deterministic), no street/number in ids, URLs or logs, forged ids unknown; compatibility break documented",
+      "done": true
     },
     {
-      "step": "API authentication: geo-address REST is unauthenticated (consistent with the other order-to-cash services, published on 127.0.0.1 only in compose); apply gap-010-backend-scope-enforcement when it lands and add a scope check test",
-      "done": false
+      "step": "API authentication: split off to gap-025-geo-address-api-auth (blocked on gap-010-backend-scope-enforcement)",
+      "done": true
     },
     {
-      "step": "Decide and record the scope split of the four items above (one task each if large)",
-      "done": false
+      "step": "Decide and record the scope split (one task each if large)",
+      "done": true
     },
     {
       "step": "Implement the agreed items with tests first; every touched Go file at 100% statement coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; service docs and docs/ANALYSIS.md row updated",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Scope split: this task implements the double-answer guard, the sealed address id and the removal of dangling hrefs. Split off: gap-025-geo-address-persistence (Postgres register/gazetteer, partial, stored checks), gap-025-geo-address-api-auth, gap-025-qualification-gis-reason. The invalid-address reason is documented as dropped meanwhile.",
+      "rationale": "Id and guard are the PII/correctness items and small; auth depends on gap-010 and persistence is a new database, both large; the reason crosses qualification and demo-ui, outside this service. The description's items (1) to (4) are redistributed accordingly."
+    },
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Address id is a sealed token: AES-256-GCM over the address JSON with a synthetic (HMAC of the address) nonce, keys derived by HMAC-SHA-256 from GEO_ADDRESS_ID_KEY; without the variable a random key per process and a warning.",
+      "rationale": "No caller stores the id (qualification, BFF, cart and order pass the address by value), so a break is cheap and is documented (old readable ids give 404). The service is stateless and GET must return the address, so a one-way HMAC cannot work without a store; a stored register needs the Postgres task. Sealing gives the actual protections: nothing readable in URLs/logs, unforgeable, shared by replicas that share the key. Deterministic so one address has one id. Rejected: in-memory/valkey register (loses ids on restart, new dependency), random-nonce AEAD (same address yields many ids), plain HMAC id (not retrievable)."
+    },
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The double answer is guarded at runtime by the service (peerguard: passive queue declare of q.mock.gis.rpc at start and every 5 s), not by compose profiles and not in definitions.json.",
+      "rationale": "Compose profiles cannot express 'default on unless the other is on', and a profile flip would change the documented default; the runtime check also holds in the cluster. definitions.json is untouched (parallel-safety). Cost: with both started, geo-address restart-loops until the mock is stopped, which is loud rather than silent; mock-gis is unchanged. Rejected: changing mock-gis (needs amqpconn and many fakes in qualification) and a symmetric guard, since the stand-in is the opt-in side."
+    },
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Dangling hrefs are dropped from the validation and check resources rather than adding stored GETs; the href of validGeographicAddress stays (GET exists).",
+      "rationale": "Stored checks are the persistence task. href is optional in the TMF schemas and a dangling link misleads clients; no consumer reads them."
+    },
+    {
+      "timestamp": "2026-12-25T08:31:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Also removed street and house number from three qualification log lines (Received Check Command, the per-check logger attribute 'address', and the GIS Cache Hit key); they now log the city only, with tests.",
+      "rationale": "The compose smoke through the BFF showed these leaked the address although geo-address did not; the task's goal (no street/number in any log line) is not met otherwise and the fix is three lines. Not done: the Valkey GIS cache key still holds street and number (24 h TTL, not a log line or id); moving it to a hash is a separate change, noted in the qualification docs."
+    }
+  ],
+  "stage": "implementing"
 }

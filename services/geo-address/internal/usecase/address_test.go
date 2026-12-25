@@ -10,7 +10,17 @@ import (
 	"tmf/services/geo-address/internal/usecase"
 )
 
-func svc() *usecase.Address { return usecase.New(domain.NewFootprint([]string{"Nowhere"})) }
+func testCodec() domain.IDCodec {
+	c, err := domain.NewIDCodec([]byte("test-secret-0123456789"))
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+func svc() *usecase.Address {
+	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec())
+}
 
 func TestValidateGivesAValidAddressItsID(t *testing.T) {
 	v := svc().Validate(domain.Address{Street: " Main St ", City: "Berlin"})

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +22,8 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/services/geo-address/internal/adapter/peerguard"
+	"tmf/services/geo-address/internal/core/domain"
 )
 
 var testRabbitURL string
@@ -341,4 +345,120 @@ func TestRun_AnswersAgainAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+func TestRun_RejectsAWeakIDKey(t *testing.T) {
+	err := run(context.Background(), testEnv(map[string]string{"GEO_ADDRESS_ID_KEY": "short"}))
+	assert.ErrorIs(t, err, domain.ErrWeakIDKey)
+}
+
+func TestNewIDCodec(t *testing.T) {
+	var logs strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+
+	configured, err := newIDCodec("a-configured-secret-key", logger)
+	require.NoError(t, err)
+	again, err := newIDCodec("a-configured-secret-key", logger)
+	require.NoError(t, err)
+	a := domain.Address{Street: "Main St", City: "Berlin"}
+	assert.Equal(t, configured.ID(a), again.ID(a), "a configured key gives the same ids in every process")
+	assert.Empty(t, logs.String())
+
+	ephemeral, err := newIDCodec("", logger)
+	require.NoError(t, err)
+	other, err := newIDCodec("", logger)
+	require.NoError(t, err)
+	assert.NotEqual(t, ephemeral.ID(a), other.ID(a), "without a key every process has its own")
+	assert.Contains(t, logs.String(), "GEO_ADDRESS_ID_KEY is not set")
+	assert.NotContains(t, logs.String(), ephemeral.ID(a))
+}
+
+// The address id is opaque end to end: validated through the real wiring, the id and the href
+// carry no part of the address, and the same id retrieves it.
+func TestRun_IssuesOpaqueAddressIDs(t *testing.T) {
+	port := boundPort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv(map[string]string{"GEO_ADDRESS_ID_KEY": "an-integration-secret"})) }()
+	p := port()
+	waitStatus(t, p, "/readyz", http.StatusOK)
+
+	base := "http://127.0.0.1:" + p + "/tmf-api/geographicAddressManagement/v4/"
+	v := post(t, base+"geographicAddressValidation",
+		`{"submittedGeographicAddress":{"streetName":"Confidential Allee","streetNr":"7741","city":"Berlin"}}`)
+	valid := v["validGeographicAddress"].(map[string]any)
+	href := valid["href"].(string)
+	for _, leak := range []string{"Confidential", "7741", "Berlin"} {
+		assert.NotContains(t, href, leak)
+	}
+	resp, err := http.Get("http://127.0.0.1:" + p + href)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	cancel()
+	require.NoError(t, <-done)
+}
+
+// holdPeerQueue makes the test broker look as if mock-gis were running: a consumer on its queue.
+// It lets go of the queue when the test ends.
+func holdPeerQueue(t *testing.T) (release func()) {
+	t.Helper()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	_, err = ch.QueueDeclare(peerQueue, false, false, false, false, nil)
+	require.NoError(t, err)
+	_, err = ch.Consume(peerQueue, "", true, false, false, false, nil)
+	require.NoError(t, err)
+	var once sync.Once
+	release = func() { once.Do(func() { _ = conn.Close() }) }
+	t.Cleanup(release)
+	return release
+}
+
+// With mock-gis already consuming, the service refuses to start: it would answer every query
+// next to it and the first reply would win.
+func TestRun_RefusesToStartNextToMockGIS(t *testing.T) {
+	holdPeerQueue(t)
+	err := run(context.Background(), testEnv(nil))
+	require.Error(t, err)
+	assert.ErrorIs(t, err, peerguard.ErrPeerActive)
+	assert.Contains(t, err.Error(), peerQueue)
+}
+
+// With mock-gis started after the service, the service stops itself instead of answering twice.
+func TestRun_StopsWhenMockGISAppears(t *testing.T) {
+	old := peerCheckInterval
+	peerCheckInterval = 50 * time.Millisecond
+	t.Cleanup(func() { peerCheckInterval = old })
+	port := boundPort(t)
+	done := make(chan error, 1)
+	go func() { done <- run(context.Background(), testEnv(nil)) }()
+	waitStatus(t, port(), "/readyz", http.StatusOK)
+
+	holdPeerQueue(t)
+	select {
+	case err := <-done:
+		assert.ErrorIs(t, err, peerguard.ErrPeerActive)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the service kept running next to mock-gis")
+	}
+}
+
+// If the startup check cannot reach the broker the service does not run unguarded: it fails and
+// is restarted. Here the connection is closed under the service before the first check.
+func TestRun_FailsWhenThePeerCannotBeChecked(t *testing.T) {
+	orig := newConsumerFunc
+	newConsumerFunc = func(conn *amqp.Connection, _, _ string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+		_ = conn.Close()
+		return fakeConsumer{}, nil
+	}
+	defer func() { newConsumerFunc = orig }()
+
+	err := run(context.Background(), testEnv(nil))
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, peerguard.ErrPeerActive)
+	assert.Contains(t, err.Error(), "failed to open channel")
 }

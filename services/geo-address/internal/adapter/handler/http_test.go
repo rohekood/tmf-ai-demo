@@ -24,10 +24,18 @@ const (
 	checkPath      = "/tmf-api/serviceQualificationManagement/v4/checkServiceQualification"
 )
 
+func testCodec() domain.IDCodec {
+	c, err := domain.NewIDCodec([]byte("test-secret-0123456789"))
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
 func server() http.Handler {
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	handler.NewHTTP(usecase.New(domain.NewFootprint([]string{"Nowhere"})), now, func() string { return "res-1" }).Register(mux)
+	handler.NewHTTP(usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec()), now, func() string { return "res-1" }).Register(mux)
 	return mux
 }
 
@@ -49,10 +57,13 @@ func TestValidateSuccessThenRetrieve(t *testing.T) {
 	assert.Equal(t, "2026-01-02T03:04:05Z", out["validationDate"])
 	assert.Equal(t, "GeographicAddressValidation", out["@type"])
 	assert.Equal(t, "res-1", out["id"])
+	assert.NotContains(t, out, "href", "the validation is not stored, so it has no resource to point at")
 	assert.NotContains(t, out, "validationFailures")
 	valid := out["validGeographicAddress"].(map[string]any)
 	assert.Equal(t, "Main St", valid["streetName"])
 	id := valid["id"].(string)
+	assert.NotContains(t, id+valid["href"].(string), "Main", "the id and the href never carry the street")
+	assert.NotContains(t, id+valid["href"].(string), "Berlin")
 	assert.Equal(t, "/tmf-api/geographicAddressManagement/v4/geographicAddress/"+id, valid["href"])
 
 	rec, got := do(t, http.MethodGet, addressPath+id, "")
@@ -84,7 +95,8 @@ func TestRetrieveUnknown(t *testing.T) {
 	assert.Equal(t, "geographic address not found", out["message"])
 }
 
-// The id is the base64url of the full street address, so the 404 must not echo it back.
+// A readable id (the base64url of the address, which the first version issued) is not accepted
+// any more, and the 404 must not echo what the caller sent.
 func TestRetrieveUnknownDoesNotEchoTheAddressID(t *testing.T) {
 	id := base64.RawURLEncoding.EncodeToString([]byte("Secret Street|42|Berlin|10115|DE"))
 	rec, _ := do(t, http.MethodGet, addressPath+id, "")
@@ -104,6 +116,7 @@ func TestCheckFeasible(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, rec.Code)
 	assert.Equal(t, "done", out["state"])
 	assert.Equal(t, "CheckServiceQualification", out["@type"])
+	assert.NotContains(t, out, "href", "the check is not stored, so it has no resource to point at")
 	assert.Equal(t, "2026-01-02T03:04:05Z", out["effectiveQualificationDate"])
 	got := out["serviceQualificationItem"].([]any)[0].(map[string]any)
 	assert.Equal(t, "qualified", got["qualificationResult"])

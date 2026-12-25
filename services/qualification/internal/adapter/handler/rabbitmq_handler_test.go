@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/core/domain"
@@ -44,6 +46,26 @@ func TestRabbitMQHandler_HandleCheckCommand(t *testing.T) {
 		}
 		if mockUC.cmd.CorrelationID != "test-123" {
 			t.Errorf("expected correlationID test-123, got %s", mockUC.cmd.CorrelationID)
+		}
+	})
+
+	t.Run("Street and house number (personal data) are never logged", func(t *testing.T) {
+		var logs bytes.Buffer
+		h := NewRabbitMQHandler(&mockUseCase{}, slog.New(slog.NewTextHandler(&logs, nil)))
+		payload, _ := json.Marshal(domain.CheckEligibilityCommand{
+			Address: domain.Address{Street: "Confidential Allee", Number: "7741", City: "Berlin"},
+		})
+
+		if err := h.HandleCheckCommand(context.Background(), payload); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(logs.String(), "Berlin") {
+			t.Errorf("expected the city in the log, got %q", logs.String())
+		}
+		for _, leak := range []string{"Confidential", "7741"} {
+			if strings.Contains(logs.String(), leak) {
+				t.Errorf("log leaks %q: %s", leak, logs.String())
+			}
 		}
 	})
 

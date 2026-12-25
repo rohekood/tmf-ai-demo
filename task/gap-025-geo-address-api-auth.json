@@ -1,0 +1,34 @@
+{
+  "title": "Geographic Address API: authentication",
+  "description": "The geo-address REST API (TMF673 validation/retrieval, TMF645 check) is unauthenticated, like the other order-to-cash services, and compose publishes it on 127.0.0.1 only. Split from gap-025-geo-address-followups because it is blocked on the platform-wide mechanism of gap-010-backend-scope-enforcement; inventing a service-local one would diverge. Apply that mechanism, and keep the RabbitMQ geography query (internal, broker-authenticated) out of scope.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-followups",
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Apply the mechanism decided in gap-010-backend-scope-enforcement to the three endpoints; record a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Tests: no token -> 401, wrong scope -> 403, right scope -> success, for each endpoint",
+      "done": false
+    },
+    {
+      "step": "docs updated (services/geo-address/docs/ARCHITECTURE.md s.2, ANALYSIS.md row); harness:run-checks passes; geo-address at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Authentication split off into its own task, blocked on gap-010-backend-scope-enforcement.",
+      "rationale": "Cannot be done before the platform mechanism exists; rejected: a shared-secret header (not scope based, diverges from gap-010)."
+    }
+  ]
+}
