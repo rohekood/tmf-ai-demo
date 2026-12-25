@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -46,11 +46,17 @@
       "rationale": "The task says to record the broker topology items and not to edit tmf-gitops. scripts/check-rabbitmq-gitops-sync.sh does not flag the new objects because definitions.json may hold more than gitops and resource-allocation has no gitops folder yet."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-checkout-capacity-hold",
     "pr_number": 764,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/764",
     "pushed_at": "2026-12-25T16:01:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T16:30:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/764",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: resource-allocation and qualification 100% statement coverage with -race; all 27 test packages reading definitions.json pass; tests/e2e passes (Test1, Test3, Test3b); go vet, build and golangci-lint clean in all 24 modules; gofmt, helm lint, check-helm-charts, check-modules-standalone, shellcheck (all scripts) clean. Mutation: CheckCapacity guard 'free < 1' changed to '< 0' fails TestCheckCapacity (domain and usecase). Saga code read: pocv handles evt.inventory.resource.failed (FAILED, INVENTORY_UNAVAILABLE, no release) and a late reserved/failed for a TIMED_OUT saga is ignored (handleLateReply, no compensation, covered by the timeout's release). Isolated compose smoke (rabbitmq, postgres, pocv, resource-allocation): reserve -> reserved, redelivered reserve answered twice, ONT pool drained -> failed InsufficientCapacity [RS_ONT], release/repeat/unknown release all confirmed, malformed commands dead-lettered to q.resource.checkout.dlq, pool restored -> reserved again; the full saga (refusal before payment, normal checkout) is covered by the e2e run. Chart concern: no default chart deployment relied on mock-inventory answering reserve (umbrella mock-inventory.enabled=false, tmf-gitops has no mock-inventory or resource-allocation release, and the chart-deployed pipeline lacks decomposition/service-ordering/resource-allocation charts anyway); only an explicit --set mock-inventory.enabled=true lost its responder, and that is documented (releases/README, decision 3); judged non-blocking, tracked in the follow-ups. Branch is 2 commits behind origin/main (git merge-tree: merges clean)."
   }
 }
