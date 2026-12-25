@@ -88,8 +88,9 @@ func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromOrder(o))
 }
 
-// cancelOrder is the TMF641 CancelServiceOrder: 201 with the cancellation; 409 once fulfilment
-// started, 404 for an unknown order.
+// cancelOrder is the TMF641 CancelServiceOrder: 201 with the cancellation, which also gives back the
+// resources an order in progress holds; 409 once the order is completed, failed or cancelled, 404
+// for an unknown order.
 func (h *REST) cancelOrder(w http.ResponseWriter, r *http.Request) {
 	var in cancelDTO
 	if !decodeBody(w, r, &in) {
@@ -157,7 +158,7 @@ func writeFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// Events handles the command.
+// Events handles the command and the answers of Resource Allocation.
 type Events struct{ svc ports.Ordering }
 
 // NewEvents returns the command handler over svc.
@@ -173,6 +174,42 @@ func (e *Events) HandleCreate(ctx context.Context, payload []byte) error {
 		return rabbitmq.Permanent(err)
 	}
 	_, _, err := e.svc.CreateOrder(ctx, in.toRequest())
+	if errors.Is(err, domain.ErrInvalidRequest) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
+// resourceAnswer is the part of evt.resource.order.completed and .failed this service reads.
+type resourceAnswer struct {
+	ResourceOrder struct {
+		ExternalID string `json:"externalId"`
+		Reason     string `json:"reason"`
+	} `json:"resourceOrder"`
+}
+
+// HandleResourceCompleted handles evt.resource.order.completed: every item of the resource order
+// holds a resource.
+func (e *Events) HandleResourceCompleted(ctx context.Context, payload []byte) error {
+	return e.handleResource(ctx, payload, domain.RequestCompleted)
+}
+
+// HandleResourceFailed handles evt.resource.order.failed: a pool had no free resource.
+func (e *Events) HandleResourceFailed(ctx context.Context, payload []byte) error {
+	return e.handleResource(ctx, payload, domain.RequestFailed)
+}
+
+// handleResource applies the answer to the service order that asked for it. An event that is not
+// JSON or names no order can never be processed and is dead-lettered; any other failure is
+// returned, so the event is retried (applying an answer is idempotent).
+func (e *Events) handleResource(ctx context.Context, payload []byte, state string) error {
+	var in resourceAnswer
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := e.svc.ApplyResourceAnswer(ctx, domain.ResourceAnswer{
+		ExternalID: in.ResourceOrder.ExternalID, State: state, Reason: in.ResourceOrder.Reason,
+	})
 	if errors.Is(err, domain.ErrInvalidRequest) {
 		return rabbitmq.Permanent(err)
 	}

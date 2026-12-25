@@ -1,6 +1,7 @@
 package publisher
 
 import (
+	"strconv"
 	"time"
 
 	"tmf/services/service-ordering/internal/core/domain"
@@ -61,4 +62,52 @@ func toEvent(o domain.Order, previous string) orderEvent {
 		}
 	}
 	return orderEvent{ServiceOrder: p}
+}
+
+// resourceCreate is cmd.resource.order.create: the TMF652 ResourceOrder (docs/interfaces/resource-allocation.json).
+type resourceCreate struct {
+	ExternalID string         `json:"externalId"`
+	OrderItem  []resourceItem `json:"orderItem"`
+}
+
+type resourceItem struct {
+	ID       string       `json:"id"`
+	Action   string       `json:"action"`
+	Resource resourceSpec `json:"resource"`
+}
+
+type resourceSpec struct {
+	ResourceSpecification specRef `json:"resourceSpecification"`
+}
+
+// resourceCancel is cmd.resource.order.cancel: the TMF652 CancelResourceOrder naming the order by
+// the external id extension.
+type resourceCancel struct {
+	ResourceOrder      resourceOrderRef `json:"resourceOrder"`
+	CancellationReason string           `json:"cancellationReason,omitempty"`
+}
+
+type resourceOrderRef struct {
+	ExternalID string `json:"externalId"`
+}
+
+func toResourceCreate(r domain.ResourceRequest) resourceCreate {
+	c := resourceCreate{ExternalID: r.ExternalID, OrderItem: make([]resourceItem, len(r.Specifications))}
+	for i, spec := range r.Specifications {
+		c.OrderItem[i] = resourceItem{
+			ID: strconv.Itoa(i + 1), Action: domain.ActionAdd,
+			Resource: resourceSpec{ResourceSpecification: specRef{ID: spec}},
+		}
+	}
+	return c
+}
+
+// maxCancellationReasonLen is the longest cancellationReason Resource Allocation accepts.
+const maxCancellationReasonLen = 256
+
+func toResourceCancel(r domain.ResourceRequest, reason string) resourceCancel {
+	if rs := []rune(reason); len(rs) > maxCancellationReasonLen {
+		reason = string(rs[:maxCancellationReasonLen])
+	}
+	return resourceCancel{ResourceOrder: resourceOrderRef{ExternalID: r.ExternalID}, CancellationReason: reason}
 }

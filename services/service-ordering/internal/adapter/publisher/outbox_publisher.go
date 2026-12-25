@@ -27,6 +27,17 @@ func (p *OutboxPublisher) PublishStateChanged(ctx context.Context, o domain.Orde
 	return p.save(ctx, domain.EvtServiceOrderStateChanged, toEvent(o, previous))
 }
 
+// PublishResourceCreate records cmd.resource.order.create, the resource order of one RFS item.
+func (p *OutboxPublisher) PublishResourceCreate(ctx context.Context, r domain.ResourceRequest) error {
+	return p.save(ctx, domain.CmdResourceOrderCreate, toResourceCreate(r))
+}
+
+// PublishResourceCancel records cmd.resource.order.cancel, which gives back what the resource order
+// of r holds.
+func (p *OutboxPublisher) PublishResourceCancel(ctx context.Context, r domain.ResourceRequest, reason string) error {
+	return p.save(ctx, domain.CmdResourceOrderCancel, toResourceCancel(r, reason))
+}
+
 // save writes one row. Only the acting user and the correlation id are stored: the caller's
 // credentials never are (a token at rest in outbox_events could be replayed by anyone with
 // database access while it is valid, GAP-012). The relay re-attaches them as the X-User-ID and

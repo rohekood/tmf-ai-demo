@@ -46,6 +46,14 @@ func (g *gate) PublishStateChanged(ctx context.Context, o domain.Order, previous
 	return g.inner.PublishStateChanged(ctx, o, previous)
 }
 
+func (g *gate) PublishResourceCreate(ctx context.Context, r domain.ResourceRequest) error {
+	return g.inner.PublishResourceCreate(ctx, r)
+}
+
+func (g *gate) PublishResourceCancel(ctx context.Context, r domain.ResourceRequest, reason string) error {
+	return g.inner.PublishResourceCancel(ctx, r, reason)
+}
+
 // open lets every held and future transaction go on; safe to call more than once.
 func (g *gate) open() { g.once.Do(func() { close(g.release) }) }
 

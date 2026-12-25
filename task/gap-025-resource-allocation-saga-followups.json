@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-saga review",
+  "description": "Non-blocking findings from the review of PR #750 (https://github.com/rohekood/tmf-ai-demo/pull/750) of gap-025-resource-allocation-saga.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-resource-allocation-saga"
+  ],
+  "checklist": [
+    {
+      "step": "Unit-test the relay's mandatory route in services/service-ordering/internal/adapter/worker: the fake publisher does not record whether the context is rabbitmq.WithMandatory, so TestProcessBatch_RoutedKeysGoToTheirOwnExchange would still pass if the mandatory marking were dropped (only the broker-backed TestRun_ResourceAllocationEndToEnd catches it); add a test that a cmd.resource.* publish is mandatory, others are not, and that an ErrUnroutable result leaves the row pending with attempts incremented and a backoff (not sent)",
+      "done": false
+    },
+    {
+      "step": "Add the broker topology of this PR (q.service.ordering.resource, its dlx/dlq and the two evt.resource.order.* bindings) to the gitops items of gap-025-service-ordering-chart when tmf-gitops work resumes (scripts/check-rabbitmq-gitops-sync.sh needs a gitops checkout and was not run)",
+      "done": false
+    }
+  ]
+}

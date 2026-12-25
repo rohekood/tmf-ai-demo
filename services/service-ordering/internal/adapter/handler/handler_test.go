@@ -54,6 +54,7 @@ type fakeSvc struct {
 	gotRequest    domain.OrderRequest
 	gotTransition domain.TransitionRequest
 	gotID         string
+	gotAnswer     domain.ResourceAnswer
 	gotFilter     domain.OrderFilter
 }
 
@@ -64,6 +65,10 @@ func (f *fakeSvc) CreateOrder(_ context.Context, r domain.OrderRequest) (domain.
 func (f *fakeSvc) Transition(_ context.Context, r domain.TransitionRequest) (domain.Order, error) {
 	f.gotTransition = r
 	return f.order, f.err
+}
+func (f *fakeSvc) ApplyResourceAnswer(_ context.Context, a domain.ResourceAnswer) error {
+	f.gotAnswer = a
+	return f.err
 }
 func (f *fakeSvc) GetOrder(_ context.Context, id string) (domain.Order, error) {
 	f.gotID = id
@@ -284,6 +289,39 @@ func TestEvents_Create(t *testing.T) {
 	err = ev.HandleCreate(context.Background(), []byte(createBody))
 	assert.ErrorIs(t, err, errBoom)
 	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
+}
+
+// completedEvent and failedEvent are evt.resource.order.completed and .failed as Resource
+// Allocation publishes them (docs/interfaces/resource-allocation.json).
+const completedEvent = `{"resourceOrder":{"id":"3f2b8a52-5c1e-4a0b-9d0a-6a1d2f1c0b11","externalId":"so-1:i1.2","state":"completed",
+	"orderItem":[{"id":"1","action":"add","state":"completed","resource":{"id":"p1","name":"OLT-01/1/1","resourceSpecification":{"id":"RS_PORT"}}}]}}`
+
+const failedEvent = `{"resourceOrder":{"id":"3f2b8a52-5c1e-4a0b-9d0a-6a1d2f1c0b11","externalId":"so-1:i1.2","state":"failed",
+	"reason":"no free resource of RS_ONT in the pool"}}`
+
+func TestEvents_ResourceAnswers(t *testing.T) {
+	ctx := context.Background()
+	svc := &fakeSvc{}
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandleResourceCompleted(ctx, []byte(completedEvent)))
+	assert.Equal(t, domain.ResourceAnswer{ExternalID: "so-1:i1.2", State: domain.RequestCompleted}, svc.gotAnswer)
+
+	require.NoError(t, ev.HandleResourceFailed(ctx, []byte(failedEvent)))
+	assert.Equal(t, domain.ResourceAnswer{ExternalID: "so-1:i1.2", State: domain.RequestFailed, Reason: "no free resource of RS_ONT in the pool"}, svc.gotAnswer)
+
+	for name, h := range map[string]func(context.Context, []byte) error{"completed": ev.HandleResourceCompleted, "failed": ev.HandleResourceFailed} {
+		assert.True(t, rabbitmq.IsPermanent(h(ctx, []byte("not json"))), name+": not JSON is dead-lettered")
+
+		svc.err = domain.ErrInvalidRequest
+		assert.True(t, rabbitmq.IsPermanent(h(ctx, []byte(`{}`))), name+": an event naming no order is dead-lettered")
+
+		svc.err = errBoom
+		err := h(ctx, []byte(completedEvent))
+		assert.ErrorIs(t, err, errBoom)
+		assert.False(t, rabbitmq.IsPermanent(err), name+": any other failure is retried")
+		svc.err = nil
+	}
 }
 
 func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {

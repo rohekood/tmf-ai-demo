@@ -133,6 +133,13 @@ product order (`externalId` = the product order id). Order Management records it
   stored on four nullable columns of `product_orders` (migration 5, all set together or all NULL, CHECK-constrained) and read
   back as `fulfilment {serviceOrderId, state, reason?, fallout, updatedAt}` on `GET .../productOrder`, absent until the
   first report.
+* **What the service order's states mean** (Service Ordering, `gap-025-resource-allocation-saga`): `acknowledged` when stored,
+  `inProgress` once its resource orders were requested from Resource Allocation (a new order with resource facing items is
+  stored and started in one transaction, so its `acknowledged` and `inProgress` events are two events, the first written
+  first), `completed` means **resources allocated** (every resource order answered `completed`; activation and test, not built,
+  will move it later), `failed` is the first failed resource order (reason `resource allocation failed: <reason>`), and
+  `cancelled` can follow `acknowledged` or `inProgress`. All are covered by the rank below: `cancelled` after `inProgress` is a
+  forward move to a final state and is recorded.
 * Each recorded state queues the new product order notification `evt.order.management.fulfilment.changed {sagaId, orderId,
   customerId, state (the order's own), serviceOrderId, fulfilmentState, previousFulfilmentState?, reason?, fallout, date}`
   in the same transaction (exchange `ex.domain.order`). Nothing consumes it yet (POCV's `#` binding discards it); the

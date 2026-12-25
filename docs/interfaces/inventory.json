@@ -13,7 +13,7 @@
     }
   },
   "cmd.inventory.resource.reserve": {
-    "description": "Command to lock a resource for a specific Saga. The demo has no per-port locations on a cart, so the command carries the saga's cart items (each as the shopping-cart service snapshots it, below; itemPrice is the TMF663 price list, always present: the recurring entry first, then a oneTime entry only for an item whose offering has a one-time fee, see docs/interfaces/shopping-cart.json; a provider may ignore it: price and unitAmount stay the recurring price) and the provider decides what to lock (mock-inventory always succeeds). The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
+    "description": "Command to lock a resource for a specific Saga. The demo has no per-port locations on a cart, so the command carries the saga's cart items (each as the shopping-cart service snapshots it, below; itemPrice is the TMF663 price list, always present: the recurring entry first, then a oneTime entry only for an item whose offering has a one-time fee, see docs/interfaces/shopping-cart.json; a provider may ignore it: price and unitAmount stay the recurring price) and the provider decides what to lock (mock-inventory always succeeds: it is a checkout capacity hold that holds nothing; the real per-RFS allocation is requested later by Service Ordering through cmd.resource.order.create, docs/interfaces/resource-allocation.json). The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
     "payload": {
       "sagaId": "uuid",
       "items": [

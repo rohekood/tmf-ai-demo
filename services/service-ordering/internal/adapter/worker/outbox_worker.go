@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -63,6 +64,7 @@ type OutboxWorker struct {
 	db           *gorm.DB
 	publisher    rabbitmq.Publisher
 	exchange     string
+	routes       []route
 	pollInterval time.Duration
 	maxAttempts  int
 	backoff      func(attempts int) time.Duration
@@ -77,6 +79,28 @@ func NewOutboxWorker(db *gorm.DB, pub rabbitmq.Publisher, exchange string) *Outb
 		pollInterval: time.Second, maxAttempts: maxAttempts, backoff: retryBackoff,
 		deadReportInterval: deadReportInterval,
 	}
+}
+
+// route sends the events whose routing key starts with prefix to another exchange.
+type route struct{ prefix, exchange string }
+
+// WithRoute publishes the events whose routing key starts with prefix to exchange instead of the
+// worker's own, mandatory: a command that no queue is bound for fails and is retried with the
+// outbox's backoff, instead of being dropped by the broker, so it is still there once the
+// receiving service's queue exists. It returns w.
+func (w *OutboxWorker) WithRoute(prefix, exchange string) *OutboxWorker {
+	w.routes = append(w.routes, route{prefix, exchange})
+	return w
+}
+
+// destination is the exchange an event is published to and whether the publish is mandatory.
+func (w *OutboxWorker) destination(routingKey string) (exchange string, mandatory bool) {
+	for _, r := range w.routes {
+		if strings.HasPrefix(routingKey, r.prefix) {
+			return r.exchange, true
+		}
+	}
+	return w.exchange, false
 }
 
 // Start polls until ctx is cancelled.
@@ -182,7 +206,12 @@ func publishContext(ctx context.Context, event *repository.OutboxEventModel) con
 // processEvent publishes one claimed event and saves its outcome in tx. It reports false when the
 // batch must stop (shutdown during the publish, or the save failed).
 func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *repository.OutboxEventModel) bool {
-	err := w.publisher.Publish(publishContext(ctx, event), w.exchange, event.RoutingKey, json.RawMessage(event.Payload))
+	pubCtx := publishContext(ctx, event)
+	exchange, mandatory := w.destination(event.RoutingKey)
+	if mandatory {
+		pubCtx = rabbitmq.WithMandatory(pubCtx)
+	}
+	err := w.publisher.Publish(pubCtx, exchange, event.RoutingKey, json.RawMessage(event.Payload))
 	now := time.Now().UTC()
 
 	if err != nil {
