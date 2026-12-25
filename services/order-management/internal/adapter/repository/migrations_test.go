@@ -65,6 +65,8 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, m.Up())
+	require.EqualValues(t, 5, version())
+	require.NoError(t, m.Steps(-1), "000005 down")
 	require.EqualValues(t, 4, version())
 	want := indexDef()
 	assert.Contains(t, want, "(created_at)")
@@ -76,4 +78,36 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	require.NoError(t, m.Steps(1), "000004 up again")
 	assert.EqualValues(t, 4, version())
 	assert.Equal(t, want, indexDef(), "the up migration recreates the same index")
+}
+
+// TestMigration000005_DownThenUpRoundTrip: the fulfilment columns are added by the up migration and
+// dropped by the down one, which leaves the stored orders as they were.
+func TestMigration000005_DownThenUpRoundTrip(t *testing.T) {
+	url := freshDBURL(t, "migration_fulfilment")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+	columns := func() []string {
+		var cols []string
+		require.NoError(t, db.Raw(`SELECT column_name FROM information_schema.columns WHERE table_name = 'product_orders' AND column_name LIKE 'fulfilment_%' ORDER BY 1`).Scan(&cols).Error)
+		return cols
+	}
+
+	require.NoError(t, m.Migrate(4))
+	assert.Empty(t, columns())
+	require.NoError(t, db.Exec(`INSERT INTO product_orders (id, saga_id, cart_id, customer_id, state, cart, created_at, updated_at)
+		VALUES (gen_random_uuid(), gen_random_uuid(), 'c', 'u', 'acknowledged', '{}', now(), now())`).Error)
+
+	require.NoError(t, m.Steps(1), "000005 up")
+	assert.Equal(t, []string{"fulfilment_at", "fulfilment_reason", "fulfilment_service_order_id", "fulfilment_state"}, columns())
+	var withFulfilment int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders WHERE fulfilment_state IS NOT NULL`).Scan(&withFulfilment).Error)
+	assert.Zero(t, withFulfilment, "an existing order has no fulfilment")
+
+	require.NoError(t, m.Steps(-1), "000005 down")
+	assert.Empty(t, columns())
+	var orders int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders`).Scan(&orders).Error)
+	assert.EqualValues(t, 1, orders)
 }

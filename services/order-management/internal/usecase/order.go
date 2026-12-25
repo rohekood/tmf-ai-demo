@@ -162,6 +162,53 @@ func completedEvent(order domain.ProductOrder, now time.Time) domain.OutboxEvent
 	}
 }
 
+func (u *orderUseCase) RecordFulfilment(ctx context.Context, cmd domain.FulfilmentCommand) error {
+	if err := cmd.Validate(); err != nil {
+		return err
+	}
+	now := u.now()
+	result, err := u.repo.RecordFulfilment(ctx, cmd, now, func(o domain.ProductOrder, previous string) domain.OutboxEvent {
+		return fulfilmentChangedEvent(o, previous, now)
+	})
+	if err != nil {
+		return err
+	}
+	switch {
+	case result != domain.FulfilmentApplied:
+		// A redelivery or an event older than what is recorded: the recorded state stands.
+		slog.InfoContext(ctx, "service order state not recorded", "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "state", cmd.State, "result", result)
+	case cmd.State == domain.FulfilmentFailed:
+		// Recorded only: handling the fallout is gap-025-assurance-sla-and-fallout.
+		slog.WarnContext(ctx, "service order failed: product order has fulfilment fallout", "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "reason", cmd.Reason)
+	}
+	return nil
+}
+
+// fulfilmentChangedEvent is evt.order.management.fulfilment.changed, the product order's
+// notification that its fulfilment moved: the order and saga, the product order's own state (which
+// the fulfilment never changes), the service order and its new state, the state it replaced
+// (absent for the first report) and, for a failed service order, fallout: true.
+func fulfilmentChangedEvent(order domain.ProductOrder, previous string, now time.Time) domain.OutboxEvent {
+	f := order.Fulfilment
+	// Marshalling strings, a bool and a time cannot fail.
+	payload, _ := json.Marshal(struct {
+		SagaID          string    `json:"sagaId"`
+		OrderID         string    `json:"orderId"`
+		CustomerID      string    `json:"customerId"`
+		State           string    `json:"state"`
+		ServiceOrderID  string    `json:"serviceOrderId"`
+		FulfilmentState string    `json:"fulfilmentState"`
+		PreviousState   string    `json:"previousFulfilmentState,omitempty"`
+		Reason          string    `json:"reason,omitempty"`
+		Fallout         bool      `json:"fallout"`
+		Date            time.Time `json:"date"`
+	}{order.SagaID, order.ID, order.CustomerID, order.State, f.ServiceOrderID, f.State, previous, f.Reason, f.Fallout(), f.At})
+	return domain.OutboxEvent{
+		ID: uuid.NewString(), Topic: domain.EvtFulfilmentChanged, Payload: payload,
+		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
+	}
+}
+
 func (u *orderUseCase) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.ProductOrder{}, domain.ErrNotFound

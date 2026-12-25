@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/core/domain"
@@ -120,6 +121,49 @@ func (h *OrderHandler) HandleSagaStatusChanged(ctx context.Context, payload []by
 
 // sagaStatusCompleted is the evt.order.saga.status.changed status that completes an order.
 const sagaStatusCompleted = "COMPLETED"
+
+// HandleServiceOrderStateChanged handles evt.service.order.state.changed (docs/interfaces/service-ordering.json,
+// published by Service Ordering to ex.domain.service): the state of the service order whose
+// externalId is the product order id. A payload that can never be processed (not JSON, ids that are not
+// UUIDs, an unknown state, no orderDate, a product order this service does not know) is dead-lettered;
+// any other failure is returned so the message is redelivered (recording is idempotent).
+func (h *OrderHandler) HandleServiceOrderStateChanged(ctx context.Context, payload []byte) error {
+	var evt struct {
+		ServiceOrder struct {
+			ID                 string     `json:"id"`
+			ExternalID         string     `json:"externalId"`
+			State              string     `json:"state"`
+			Reason             string     `json:"reason"`
+			CancellationReason string     `json:"cancellationReason"`
+			OrderDate          time.Time  `json:"orderDate"`
+			StartDate          *time.Time `json:"startDate"`
+			CompletionDate     *time.Time `json:"completionDate"`
+			CancellationDate   *time.Time `json:"cancellationDate"`
+		} `json:"serviceOrder"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	so := evt.ServiceOrder
+	// The event's date is the latest one it carries; the dates a state has are the ones before it.
+	at := so.OrderDate
+	for _, d := range []*time.Time{so.StartDate, so.CompletionDate, so.CancellationDate} {
+		if d != nil && d.After(at) {
+			at = *d
+		}
+	}
+	reason := so.Reason
+	if reason == "" {
+		reason = so.CancellationReason
+	}
+	err := h.uc.RecordFulfilment(ctx, domain.FulfilmentCommand{
+		ServiceOrderID: so.ID, OrderID: so.ExternalID, State: so.State, Reason: reason, At: at,
+	})
+	if errors.Is(err, domain.ErrInvalidCommand) || errors.Is(err, domain.ErrNotFound) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
 
 // HandleCancel handles cmd.order.management.cancel {sagaId, orderId, reason}. A payload that can
 // never be processed (not JSON, sagaId not a UUID) is dead-lettered like a create; any other

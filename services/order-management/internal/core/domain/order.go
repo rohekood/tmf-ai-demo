@@ -175,6 +175,9 @@ type ProductOrder struct {
 	State      string
 	Cart       []byte
 	CreatedAt  time.Time
+	// Fulfilment is the state of the order's service order as Service Ordering reported it; nil
+	// until the first report. It never changes State (see Fulfilment).
+	Fulfilment *Fulfilment
 }
 
 // NewOrder builds the order for a validated command.
@@ -191,4 +194,112 @@ func NewHeldOrder(cmd HoldCommand, now time.Time) ProductOrder {
 	o := NewOrder(cmd.CreateCommand, now)
 	o.State = StateHeld
 	return o
+}
+
+// Service order states as Service Ordering publishes them (TMF641 ServiceOrderStateType), recorded
+// on the product order as its fulfilment state.
+const (
+	FulfilmentAcknowledged = "acknowledged"
+	FulfilmentInProgress   = "inProgress"
+	FulfilmentCompleted    = "completed"
+	FulfilmentFailed       = "failed"
+	FulfilmentCancelled    = "cancelled"
+)
+
+// EvtFulfilmentChanged is the product order notification published when the recorded fulfilment
+// state of an order moves (routing key on ex.domain.order).
+const EvtFulfilmentChanged = "evt.order.management.fulfilment.changed"
+
+// Results of recording a service order state (the outcome of one evt.service.order.state.changed).
+const (
+	// FulfilmentApplied: the state was recorded and the notification queued.
+	FulfilmentApplied = "applied"
+	// FulfilmentDuplicate: this service order is already in that state (a redelivery); nothing changed.
+	FulfilmentDuplicate = "duplicate"
+	// FulfilmentStale: the order is already further on (an older event arrived late), or the event
+	// names another service order than the one recorded; nothing changed.
+	FulfilmentStale = "stale"
+)
+
+// Fulfilment is the fulfilment of a product order: the state of its service order, recorded beside
+// the order's own State and never replacing it. The order's State keeps its meaning (completed:
+// the checkout saga completed, which triggers Product Inventory, Agreement and the decomposition
+// that creates the service order), so the service order's progress cannot hold the flow back.
+type Fulfilment struct {
+	ServiceOrderID string
+	State          string
+	// Reason is the failure reason of a failed service order, or the cancellation reason.
+	Reason string
+	// At is the latest date the recorded event carried (a failed order carries no date of its own,
+	// so its At is that of the state before).
+	At time.Time
+}
+
+// Fallout reports whether the fulfilment failed: the service order failed after the product order
+// was accepted, so the order needs attention (recorded only; the fallout process is
+// gap-025-assurance-sla-and-fallout).
+func (f Fulfilment) Fallout() bool { return f.State == FulfilmentFailed }
+
+// fulfilmentRank orders the service order states along its state machine (acknowledged, then
+// inProgress, then one of the final states: completed, failed, cancelled), 0 for an unknown state.
+func fulfilmentRank(state string) int {
+	switch state {
+	case FulfilmentAcknowledged:
+		return 1
+	case FulfilmentInProgress:
+		return 2
+	case FulfilmentCompleted, FulfilmentFailed, FulfilmentCancelled:
+		return 3
+	}
+	return 0
+}
+
+// FulfilmentCommand is evt.service.order.state.changed: one state of a service order.
+type FulfilmentCommand struct {
+	ServiceOrderID string
+	// OrderID is the service order's externalId: the product order id.
+	OrderID string
+	State   string
+	Reason  string
+	// At is the latest date the event carries.
+	At time.Time
+}
+
+// Validate rejects an event that can never be processed: ids that are not UUIDs (no product order
+// can have such an externalId), a state outside the service order's, or no date.
+func (c FulfilmentCommand) Validate() error {
+	if _, err := uuid.Parse(c.ServiceOrderID); err != nil {
+		return fmt.Errorf("%w: serviceOrder.id %q is not a UUID", ErrInvalidCommand, c.ServiceOrderID)
+	}
+	if _, err := uuid.Parse(c.OrderID); err != nil {
+		return fmt.Errorf("%w: serviceOrder.externalId %q is not a UUID", ErrInvalidCommand, c.OrderID)
+	}
+	if fulfilmentRank(c.State) == 0 {
+		return fmt.Errorf("%w: serviceOrder.state %q is unknown", ErrInvalidCommand, c.State)
+	}
+	if c.At.IsZero() {
+		return fmt.Errorf("%w: serviceOrder.orderDate is missing", ErrInvalidCommand)
+	}
+	return nil
+}
+
+// ApplyFulfilment decides what an event does to the fulfilment recorded so far (nil: none yet).
+// It is idempotent on (service order id, state) and ordered: the service order's states only move
+// forward along its state machine, so an event for a state at or behind the recorded one is not
+// applied (FulfilmentDuplicate for the same state, FulfilmentStale for an older or a conflicting
+// final one) whatever order the events arrive in. The rank, not the dates, decides: a failed
+// service order has no date of its own, so its event could not be told from the in-progress one
+// by date.
+func ApplyFulfilment(current *Fulfilment, c FulfilmentCommand) string {
+	switch {
+	case current == nil:
+		return FulfilmentApplied
+	case current.ServiceOrderID != c.ServiceOrderID:
+		return FulfilmentStale
+	case current.State == c.State:
+		return FulfilmentDuplicate
+	case fulfilmentRank(c.State) > fulfilmentRank(current.State):
+		return FulfilmentApplied
+	}
+	return FulfilmentStale
 }

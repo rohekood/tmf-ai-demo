@@ -53,13 +53,26 @@ type productOrder struct {
 	// when the cart has a fee; absent for an order stored without one (docs/interfaces/order-management.json).
 	TotalPrice []json.RawMessage `json:"orderTotalPrice,omitempty"`
 	Notes      []note            `json:"note,omitempty"`
-	Type       string            `json:"@type"`
+	// Fulfilment is the state of the order's service order (Service Ordering), recorded beside the
+	// order's own state; absent until the first report.
+	Fulfilment *fulfilment `json:"fulfilment,omitempty"`
+	Type       string      `json:"@type"`
 }
 
 // note is a TMF622 Note: why a held order is held.
 type note struct {
 	Author string `json:"author"`
 	Text   string `json:"text"`
+}
+
+// fulfilment is the product order's fulfilment: the service order's state and, for a failed one,
+// the fallout flag (recorded only; handled by gap-025-assurance-sla-and-fallout).
+type fulfilment struct {
+	ServiceOrderID string    `json:"serviceOrderId"`
+	State          string    `json:"state"`
+	Reason         string    `json:"reason,omitempty"`
+	Fallout        bool      `json:"fallout"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type relatedParty struct {
@@ -95,6 +108,16 @@ func fromDomain(o domain.ProductOrder) productOrder {
 			text += ": " + strings.Join(cart.CreditReferral.Reasons, ", ")
 		}
 		out.Notes = []note{{Author: "credit-check", Text: text}}
+	}
+	if f := o.Fulfilment; f != nil {
+		out.Fulfilment = &fulfilment{ServiceOrderID: f.ServiceOrderID, State: f.State, Reason: f.Reason, Fallout: f.Fallout(), UpdatedAt: f.At}
+		if f.Fallout() {
+			text := "Fulfilment failed (fallout)"
+			if f.Reason != "" {
+				text += ": " + f.Reason
+			}
+			out.Notes = append(out.Notes, note{Author: "service-ordering", Text: text})
+		}
 	}
 	return out
 }
