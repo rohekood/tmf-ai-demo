@@ -30,6 +30,9 @@ type OutboxTable struct {
 	// Headers is the JSON object of identity/correlation keys the relay re-attaches (see
 	// outboxHeaders); NULL when the message carried none. Never an Authorization.
 	Headers []byte `gorm:"type:jsonb"`
+	// NextAttemptAt is when the relay may next claim the row; the database default (now()) makes
+	// a new row due at once, and the relay pushes it out when a publish fails (backoff).
+	NextAttemptAt time.Time `gorm:"not null;default:now()"`
 }
 
 // TableName is the outbox table.

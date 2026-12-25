@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-followups review",
   "description": "Non-blocking findings from the review of PR #702 (https://github.com/rohekood/tmf-ai-demo/pull/702) of task gap-025-order-decomposition-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/order-decomposition",
   "depends_on": [
@@ -10,11 +10,38 @@
   "checklist": [
     {
       "step": "Rate-limit the 'No queue bound for outbox event, holding it' warning in the order-decomposition relay: each held row logs every 500ms poll (up to batchSize=10 lines per poll, ~20/s) until Service Ordering Management binds a queue. Log once per row (or per minute) and keep a count or the oldest held age instead.",
-      "done": false
+      "done": true
     },
     {
       "step": "Held rows can starve later rows: the relay claims the oldest batchSize=10 PENDING rows, so 10 or more unroutable rows would occupy every batch and block rows with other routing keys. Harmless today (the service relays only cmd.service.order.create), but if another topic is ever added, either order/skip held rows or back them off; note it for the shared relay in gap-025-outbox-relay-extraction (whose checklist this task does not edit).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T04:26:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Starvation fixed with a next_attempt_at column (migration 000004, TIMESTAMPTZ NOT NULL DEFAULT now(), partial index on PENDING). A failed publish (unroutable or broker error) pushes it 10s ahead; the claim takes only due PENDING rows ordered by next_attempt_at, created_at.",
+      "rationale": "Rejected: ordering/skipping by routing key in the query (needs per-key knowledge of which keys are held, which only the broker knows) and an attempts column with exponential backoff (a bound queue should be served within seconds; a fixed 10s is simpler and enough). Cost: a held command waits up to 10s after a queue is bound. Generic publish errors back off as well since they starve the same way."
+    },
+    {
+      "timestamp": "2026-12-25T04:26:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The warning is rate-limited by a small in-memory per-routing-key limiter (held_log.go): log when a key is first held, then at most once a minute with distinct held_rows and oldest_held_age; a successful publish of the key resets it.",
+      "rationale": "grep of pkg/ found no rate-limited logger pattern (only unrelated rate wording), and the task forbids new dependencies. State is not shared across replicas or restarts: a restart logs once more, acceptable. Used only from the single polling goroutine, so no lock."
+    },
+    {
+      "timestamp": "2026-12-25T04:26:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The shared-relay note is carried by a new follow-up task gap-025-outbox-relay-extraction-hold-backoff instead of editing gap-025-outbox-relay-extraction.",
+      "rationale": "Owner rule: never edit another task's checklist or description."
+    },
+    {
+      "timestamp": "2026-12-25T04:26:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke inserted 12 PENDING cmd.service.order.create rows directly into outbox_events instead of publishing orders through the saga; the minimal compose project was rabbitmq, postgres, service-catalog, order-decomposition.",
+      "rationale": "The behaviour under test is the relay, which reads only outbox_events; the full order flow needs the whole stack and a seeded catalog and adds nothing to the check."
     }
   ]
 }
