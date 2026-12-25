@@ -50,5 +50,10 @@
       }
     ],
     "notes": "Old vs new parsers compared independently on 18 inputs (unset, empty, whitespace, 0, -1s, 30, 1h, 0s, overflow values, +1h, 1.5h, 1H, 1e3s, trailing space): zero differences in accepted or rejected input and in values; only the error text changed (intended, documented in the decision). No other hand-parsed duration env var in services (only pkg/dbpool pool settings, lenient by design). 100% coverage with -race for agreement, pricing, pocv, pkg/envconfig; gofmt, vet, golangci-lint, check-modules-standalone pass. Compose smoke: default (including empty pocv vars) and non-default values start and reach the container env; invalid values exit 1 with the new message for all three services."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:02:39Z",
+    "verdict": "merge",
+    "notes": "Read full diff (agreement, pricing, pocv parse sites, tests, docs). Old parsers (origin/main) are logically identical to envconfig.PositiveDuration; spot-checked \"\" (default), \"0\" (rejected), \"1.5h\" (accepted 1h30m) via scratch test, deleted. Fresh go test -race -count=1 -cover for services/agreement, pricing, pocv and pkg: all 100%. gofmt, go vet, golangci-lint clean; check-modules-standalone and board validator pass. Follow-up task for dbpool durationVar and pocv intEnv exists. No merge conflicts with origin/main (1 commit ahead, clean merge-tree)."
   }
 }
