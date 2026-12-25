@@ -1,7 +1,7 @@
 {
   "title": "Carry the recurring VAT rate on orders started from an accepted quote",
   "description": "services/rating dead-letters an order whose recurring itemPrice entry has no taxRate. Orders started from an accepted quote have none: pocv's AcceptedQuote.CartSnapshot (services/pocv/internal/core/domain/quote.go) builds the recurring entry from the quote item's unit price only, and the quote keeps one tax rate for its totals, not per item. Carry Pricing's per-item rate through the quote (services/quote stores the priced cart snapshot; evt.quote.accepted, docs/interfaces/quote.json) and into the snapshot's recurring entry, additively, so quote-started orders are rated like cart-started ones. Orders of quotes accepted before the rate existed sit in q.rating.dlq; replay cannot fix them (the order carries no rate), an operator rates them by hand.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/quote, services/pocv",
   "depends_on": [
@@ -52,7 +52,6 @@
       "rationale": "A rate different from the default proves the per-item rate travels, rather than a fallback."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-quote-order-tax-rate",
     "pr_number": 780,
@@ -60,16 +59,10 @@
     "pushed_at": "2026-12-25T22:14:42Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T22:27:49Z",
+    "reviewed_at": "2026-12-25T22:43:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/780",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/interfaces/quote.json evt.quote.accepted still says an item without taxRate is dead-lettered by Rating 'to be replayed once the rate is known'. This contradicts the corrected rating doc and the worker's own decision (replay cannot help, an operator rates by hand). Reword to match services/rating/docs/ARCHITECTURE.md. Also the task description's last sentence ('can be replayed once fixed') is the same stale claim.",
-        "file": "docs/interfaces/quote.json",
-        "line": 27
-      }
-    ],
-    "notes": "Everything else passes: quote and pocv 100.0% statements with -race; contract tests of all 10 modules reading quote.json/order-management.json pass; fmt/vet/build/golangci-lint, shellcheck, check-modules-standalone pass; merge-tree vs origin/main clean. (a) Checklist item honestly reworded (no migration, reason given, decision recorded). (b) Mutations killed: dropping omitempty on quote Item.TaxRate, dropping a 0 on parse, dropping a 0 in pocv CartSnapshot, forcing 0 always. (omitempty on pocv QuoteItem is untestable, follow-up.) (e) pocv charges totals.gross (recurring) at checkout for quote orders too, consistent with billing-invoicing's prepaid rule. Smoke (isolated project rev780qtr, unique images, torn down): reduced 0.1 -> net 200/tax 20/gross 220; zero category (real 0) -> accepted event taxRate 0, order itemPrice taxRate 0, charge 150/0/150; standard 0.24 -> 10/2.40/12.40; q.rating.dlq 0 and q.pocv.quote.accepted.dlq 0, no errors in logs. Follow-ups (incl. no real path for pre-change quotes, documented limitation acceptable for now) in task/gap-025-rating-quote-order-tax-rate-followups.json."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 1874f2fc). Blocking finding fixed: quote.json evt.quote.accepted and the task description now say replay cannot help and an operator rates the order by hand; no other replay claim about missing taxRate remains (grep). Diff 1cf23506..HEAD excluding main merge touches only quote.json, quote ARCHITECTURE, pocv QuoteItem tag (omitempty dropped, nil still marshals null and parse handles it), task JSON. quote and pocv go test -race 100.0%; contract tests in all other modules reading docs/interfaces pass; gofmt, vet, check-modules-standalone pass; merge-tree vs origin/main clean. Remaining follow-up (no real path for pre-change quotes) stays in task/gap-025-rating-quote-order-tax-rate-followups.json."
   }
 }
