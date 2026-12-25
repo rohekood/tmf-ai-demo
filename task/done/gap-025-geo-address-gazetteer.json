@@ -76,5 +76,10 @@
       }
     ],
     "notes": "geo-address 100% with -race; mutations of the lookup ORDER BY (narrowest, side over all, id asc/desc) and the odd/even filter (dropped, flipped) are each killed by a test; shellcheck, vet (linux/darwin/windows), lint, build, helm lint, standalone modules and board validator clean; merge with origin/main is conflict-free. Smoke in an isolated compose project: seeded whole street, odd range, 40-60 range, a hostile street name (stored as data, no injection); in-range, odd/even, case/blank variants, 12A, empty number, unlisted street (ZONE_A/GPON), unserved city (OUT_OF_FOOTPRINT) all answered as designed; with Postgres stopped REST returns 500 and the logged error carries no address."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T14:55:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover ./... in services/geo-address (all packages 100%); go vet linux/darwin/windows, gofmt, golangci-lint (0 issues), shellcheck on seed-gazetteer.sh and its test, seed-gazetteer.test.sh, check-modules-standalone, board validator: all clean; merge-tree vs origin/main conflict-free. Read the diff: migration 000003 (generated keys, checks, unique index, audit trigger), lookup SQL (narrowest range, side over all, id; odd/even logic correct), HouseNumber (9-digit bound), seed script (psql variable quoting), CheckFeasibility error paths (error returned, not made-up answer) and logging. Follow-ups judged non-blocking: strict default is a deployment/product question; outage path is a documentation gap; seed audit user matches the existing seed-credit-history.sh precedent (no set_config there either) and POSTGRES_STANDARDS only binds service transaction code; over-long comments are cosmetic."
   }
 }
