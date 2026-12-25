@@ -7,7 +7,7 @@
   ],
   "checklist": [
     {
-      "step": "Decide the timeout, its limit and the product order cancel path, and record them as decisions (the product order cancel implementation: Moved, not implemented here \u2014 gap-025-service-order-cancel-on-product-order-cancel)",
+      "step": "Decide the timeout, its limit and the product order cancel path, and record them as decisions (the product order cancel implementation: Moved, not implemented here — gap-025-service-order-cancel-on-product-order-cancel)",
       "done": true
     },
     {
@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Both flaky-test findings fixed: exchangeExists polls on a fresh channel per attempt and closes it; publishRouted is a single mandatory confirm-mode publish retried only while unroutable, bounded by a 30s Eventually (5s confirm wait per try), channel closed per try; purgeSharedQueues t.Cleanup is registered on all three TestRun_ tests and runs after each test's deferred cancel()+<-done, so run() has fully stopped before the purge (no race with the consumer), with a fresh channel per purge closed each time. Evidence: go test -race -count=5 -run TestRun_ ./cmd/server passed (269s); full cmd/server -race -count=3 passed (174s); all service-ordering packages -race 100.0% statements; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone pass; branch contains origin/main and merges clean. Compose smoke (unique project rev754, own images, resource-allocation stopped, timeout 20s/interval 2s): order went inProgress then failed with reason 'fulfilment timed out: resource allocation gave no answer within 20s', item failed, a release cmd.resource.order.cancel was published; starting resource-allocation afterwards processed the queued create, its late completed answer was logged by service-ordering ('releasing again', order stays failed) and a second cancel was published, resource order ended cancelled; no panics. Stack torn down (down -v, images removed). One new non-blocking hardening item added to gap-025-service-order-fulfilment-timeout-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T15:35:55Z",
+    "verdict": "merge",
+    "notes": "Re-ran after rework round 1: go test -race -count=3 -run TestRun_ ./cmd/server passed; go test -race -count=1 -cover ./... in services/service-ordering all 100.0%; mutation dropping SKIP LOCKED made repository tests fail (reverted); gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator clean; merge-tree vs origin/main (incl. #755) clean. Skimmed full diff (monitor, ExpireStale, lock/re-check query, migration 000005, config parsing, test helpers). Reviewer's publishRouted duplicate / purgeSharedQueues silent-return note is test-helper hardening only (create is idempotent by externalId), correctly left as follow-up."
   }
 }
