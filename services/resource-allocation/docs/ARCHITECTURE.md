@@ -44,7 +44,7 @@ same use cases are reachable over REST (`POST /resourceOrder`) for operators and
 * **Idempotent on `externalId`**: the requester's id of the order (an RFS or service order item
   id). One order per external id (unique key), so a redelivered or duplicated command allocates and
   answers nothing again.
-* **Rejected: the saga's `cmd.inventory.resource.reserve`** (answered by mock-inventory). It is
+* **Rejected: the saga's `cmd.inventory.resource.reserve`** (answered by the retired mock-inventory). It is
   keyed by cart, carries no resource type and no RFS, and has no stored order to cancel. Reusing it
   would keep the mock's shape. **The requester is Service Ordering Management**
   (`gap-025-resource-allocation-saga`, `services/service-ordering/docs/ARCHITECTURE.md` s.9): one
@@ -342,10 +342,47 @@ empty pools and failed at allocation (a paid order without service). This servic
   the compose service needed no new setting. **Chart and gitops (on hold, to do with
   `gap-025-resource-allocation-chart`)**: the service must be deployed wherever the checkout saga
   runs (no responder otherwise: the saga times out at INVENTORY), the broker definitions of the
-  cluster must gain the three entries above, and `mock-inventory` there (if enabled) serves the
-  capacity query only.
+  cluster must gain the three entries above (and the capacity entries of section 11).
 * Tests: `domain.TestCheckCapacity`, `usecase.TestCheckCapacity*`, `handler/checkout_test.go`
   (granted, refused, redelivery, release idempotent, malformed, failures retried),
   `cmd/server` `TestRun_CheckoutCapacityHold` (real broker: granted, refused when the ONT pool is
   drained, granted after stock is added, release confirmed twice, malformed dead-lettered) and
   `TestDefinitionsBindTheCheckoutHold`, and `tests/e2e` `Test3b` (refused before payment through pocv).
+
+## 11. Capacity query for qualification (decision, `gap-025-resource-inventory-followups`)
+Qualification's `rabbitInventoryClient` asks `query.inventory.resource.capacity` on
+`ex.domain.market` (RPC, direct reply-to) with `{locationId, resourceType, requestId}`, today always
+`CABINET_BERLIN_05` / `OLT_PORT`, and reads `free` of the answer. `mock-inventory` answered a constant
+100 free ports; this service now answers from its pools and `mock-inventory` is retired (compose
+service, `cmd/mock-inventory`, `releases/charts/mock-inventory`, the umbrella sub-chart entry). The
+real data is the allocation pool (stock), not `services/resource-inventory` (assignments).
+
+* **A third consumer**, `q.resource.capacity` (bound to `ex.domain.market` for
+  `query.inventory.resource.capacity` only, dead-letter chain `q.resource.capacity.dlx`/`.dlq`,
+  `scripts/rabbitmq/definitions.json`). The handler (`handler/capacity.go`) replies to the delivery's
+  reply-to with its correlation id (`PublishToQueue`, the way credit-check and customer-management
+  answer RPCs) with `{total, used, reserved, free}`, the shape qualification already parses
+  (`docs/interfaces/inventory.json`); qualification's code is unchanged.
+* **Mapping (a deliberate simplification).** The pools have no location: a pool is every resource
+  of one specification. So `locationId` is accepted and ignored, and `resourceType` maps to a
+  specification (`domain.SpecificationForResourceType`): `OLT_PORT` and `GPON_PORT` both to `RS_PORT`.
+  Every cabinet therefore reads the same free-port count of the one access-port pool: when the pool is
+  drained qualification reports no capacity everywhere, and a pool with free ports reports capacity
+  for a cabinet that may physically have none. A real per-location answer needs a location on the
+  pool resources (a pool per cabinet or a location attribute on a pool item), which the demo data and
+  the order items do not carry.
+* **Answer.** `total` = resources in service (retired ones are not stock), `used` = held by an order
+  item, `free` = `total - used`, `reserved` always 0 (the checkout check holds nothing, section 10).
+  A resource type no pool serves, or a pool that does not exist, answers all zero (no capacity), not
+  an error, so qualification reads it as not feasible rather than timing out.
+* **Never waits.** One aggregate read, no lock (like the checkout check): a pool contended by an
+  allocation is not waited for. The answer is a pure function of the pools, so a redelivery answers
+  again. A pool read or publish that fails is retried; a payload that is not JSON, or a query with no
+  reply-to or correlation id (nobody waits), is dead-lettered.
+* **Gitops (on hold, with `gap-025-resource-allocation-chart`)**: the cluster broker definitions gain
+  `q.resource.capacity`, its dlx/dlq and the `ex.domain.market` binding; the `mock-inventory` entries
+  of `gap-028-mock-provider-gitops` are void.
+* Tests: `domain.TestSpecificationForResourceType`, `TestCapacityOf`, `usecase.TestPoolCapacity*`,
+  `handler/capacity_test.go`, `cmd/server` `TestRun_CapacityQueryIsAnsweredFromThePools` (real broker,
+  the qualification RPC client: 8 free, 5 free after an order of 3 ports, 0 free when drained, 0 for an
+  unknown type) and `TestDefinitionsBindTheCapacityQuery`.

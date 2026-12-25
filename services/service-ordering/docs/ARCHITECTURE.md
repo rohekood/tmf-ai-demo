@@ -6,9 +6,9 @@ Service Ordering Management (TMF641) is the service-domain step of the order-to-
 `gap-025-order-to-cash-scope`). Order Decomposition turns an accepted product order into a TMF641
 service order and commands it; this service **owns** that service order from then on: it stores it,
 keeps its state machine, and announces every state. It also **requests the resources** of the order's
-resource facing services from Resource Allocation and is driven by the answers (section 9,
-`gap-025-resource-allocation-saga`); service activation and test is built as a service and plugs in later
-(`gap-025-service-ordering-activation`).
+resource facing services from Resource Allocation and then has each of them **activated and tested** by
+Service Activation (`gap-025-service-ordering-activation`); the order completes only when the post-activation
+tests passed (section 9, "Completion").
 
 This is the **first slice**: the ServiceOrder and its state machine over REST and over the
 decomposition's command, with the state changes as events. Hexagonal layout like the other Postgres
@@ -20,13 +20,17 @@ command.
 ex.domain.service  cmd.service.order.create -> q.service.ordering -> store (acknowledged), start fulfilment: inProgress
                    + one resource request per RFS item + outbox rows (one tx)
                    (dead letters: q.service.ordering.dlx -> q.service.ordering.dlq)
-ex.domain.resource evt.resource.order.completed | .failed -> q.service.ordering.resource -> apply the answer (one tx)
+ex.domain.resource evt.resource.order.completed | .failed -> q.service.ordering.resource -> apply the answer (one tx);
+                   the last completed one queues cmd.service.activation.create per RFS item (stays inProgress)
+ex.domain.service  evt.service.activation.completed | .failed -> q.service.ordering.activation -> apply the result (one tx):
+                   all completed -> order completed; the first failed -> order failed with the reason
                    (dead letters: q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq)
 ex.domain.order    evt.order.management.cancelled -> q.service.ordering.cancel -> cancel the service order of that product order (one tx)
                    (dead letters: q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq)
 REST               POST serviceOrder (the same use case), PATCH serviceOrder/{id} (state), POST cancelServiceOrder
 outbox relay       -> ex.domain.service   evt.service.order.state.changed
                    -> ex.domain.resource  cmd.resource.order.create | cmd.resource.order.cancel (mandatory)
+                   -> ex.domain.service   cmd.service.activation.create (mandatory)
 ```
 
 ## 1. How the decomposition output reaches this service (decision)
@@ -133,7 +137,7 @@ transaction, so it writes two outbox rows (`acknowledged`, then `inProgress`, ea
 insert in that order; the relay publishes oldest first). Order Management does not depend on that order: it ranks
 the states, so an `inProgress` that overtakes `acknowledged` is recorded and the `acknowledged` is then stale. It
 accepts `cancelled` after `inProgress` (both are forward moves, `cancelled` final), and records `completed` as
-"resources allocated" (section 9). Design, rejected alternatives and the new notification `evt.order.management.fulfilment.changed`:
+"the service works": allocated, activated and tested (section 9, "Completion"). Design, rejected alternatives and the new notification `evt.order.management.fulfilment.changed`:
 `services/order-management/docs/ARCHITECTURE.md` s.1.4.
 
 ## 6. REST API (`internal/adapter/handler`)
@@ -151,14 +155,15 @@ consumer). Request bodies are capped at 1 MiB, unknown fields ignored. `X-User-I
 user the audit trigger records (the system user for a command).
 
 ## 7. Persistence and operations
-* Tables: `service_orders`, `service_order_items`, `resource_requests`, `outbox_events`; the first
-  three have the audit trigger (`audit.logged_actions`), the outbox does not. Migrations are embedded and applied at
+* Tables: `service_orders`, `service_order_items`, `resource_requests`, `activation_requests`,
+  `outbox_events`; the first four have the audit trigger (`audit.logged_actions`), the outbox does not. Migrations are embedded and applied at
   startup.
 * Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
   `pkg/dbpool`, `SERVICE_ORDERING_OUTBOX_RETENTION`, `SERVICE_ORDERING_RESOURCE_ALLOCATION` (default
   `true`; `false` leaves a new order `acknowledged` for REST to drive, as before section 9),
   `SERVICE_ORDERING_FULFILMENT_TIMEOUT` (default `30m`) and `SERVICE_ORDERING_FULFILMENT_INTERVAL`
-  (default `30s`), the fulfilment timeout of section 9.
+  (default `30s`), the fulfilment timeout of section 9 (it covers the wait for activation results too).
+  Activation has **no switch**: it is always on after allocation (see "Completion").
 * Compose: port 8096 (`SERVICE_ORDERING_PORT`), database `tmf_service_ordering_db` from
   `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
 * **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
@@ -173,14 +178,20 @@ user the audit trigger records (the system user for a command).
   bindings `ex.domain.resource -> q.service.ordering.resource` for `evt.resource.order.completed` and
   `evt.resource.order.failed` and `q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq`
   (and, from `gap-025-resource-allocation-chart`, Resource Allocation's own `q.resource.allocation`
-  bindings for the two commands, which the relay publishes mandatory), the database `tmf_service_ordering_db` with its role and the
+  bindings for the two commands, which the relay publishes mandatory), **the activation result queue of
+  section 9**: the fanout exchange `q.service.ordering.activation.dlx`, the queues `q.service.ordering.activation`
+  (`x-dead-letter-exchange: q.service.ordering.activation.dlx`) and `q.service.ordering.activation.dlq`, the bindings
+  `ex.domain.service -> q.service.ordering.activation` for `evt.service.activation.completed` and
+  `evt.service.activation.failed` and `q.service.ordering.activation.dlx -> q.service.ordering.activation.dlq`
+  (and Service Activation's own `q.service.activation` binding for `cmd.service.activation.create`, which the relay
+  publishes mandatory), the database `tmf_service_ordering_db` with its role and the
   secret key. They are recorded in that task. Until the cluster runs this service, the decomposition
   there keeps holding its commands (it is unroutable and retried every 10s).
 
 ## 8. Not in this slice
 Per-item states and fulfilment reports, the TMF641 `modify` and `delete` actions, service order
-notifications over the TMF hub, driving the last step from
-activation, authentication, a chart, and undoing a completed service order when its product order is
+notifications over the TMF hub, authentication, a chart, deactivating a
+service whose order was cancelled or timed out after its activation passed (Service Activation has no such command), and undoing a completed service order when its product order is
 cancelled (a return or a `delete`; section 9, "Product order cancel"). The timeout for an order whose resource
 answer never comes is section 9 (`gap-025-service-order-fulfilment-timeout`).
 
@@ -236,7 +247,7 @@ so the answers of its several resource orders and a REST state change take turns
 
 | Answer | Request | Effect |
 | :--- | :--- | :--- |
-| completed | `requested` | `completed`; when every request is, the order is `completed` |
+| completed | `requested` | `completed`; when every request is, the activations are requested and the order stays `inProgress` ("Completion") |
 | completed | `completed` | nothing (redelivery) |
 | completed | `released` | the order failed or was cancelled while the resources were being allocated: they are held now, so `cmd.resource.order.cancel` is queued again |
 | failed | `requested` | `failed`; the order is `failed` with `resource allocation failed: <reason>`, and every other `requested` or `completed` request is released |
@@ -285,8 +296,16 @@ as a REST cancel, `move` and `releaseResources`). Up to 100 orders per tick, old
   the service at startup). Rejected: one limit per resource order (the order is what a customer
   waits on), and measuring from the request's creation (the same instant, the order's `startDate`).
 * **Only an order waiting for an answer is timed out.** An order moved to `inProgress` by hand (REST,
-  or with `SERVICE_ORDERING_RESOURCE_ALLOCATION=false`) has no `requested` resource order and is never
+  or with `SERVICE_ORDERING_RESOURCE_ALLOCATION=false`) has no `requested` resource order or activation and is never
   failed by the monitor: an operator owns it.
+* **An order waiting for activation results times out too (`gap-025-service-ordering-activation`).** The same limit and
+  setting apply, measured from the **activation request's `created_at`** (the allocation may have taken most of the
+  budget; the activation gets its own), and the reason says `fulfilment timed out: service activation gave no result
+  within <limit>`. The candidate query is "inProgress since before the cutoff and (a `requested` resource order, or an
+  activation `requested` since before the cutoff)"; the locked re-check reads both tables again. The failure gives back
+  what is under way like any other (`giveBack`: resources released, waiting activations `cancelled`). Rejected: a second
+  setting for activation (one more knob for a step that is normally seconds) and measuring from `started_at` (an order
+  that spent 29 minutes allocating would fail a minute into its activation).
 * **Idempotent against a late answer.** After the timeout every request is `released`, so a late
   `completed` answer finds its request released and queues `cmd.resource.order.cancel` again (the
   table above: it is idempotent on the other side), a late `failed` one changes nothing, and neither
@@ -328,8 +347,8 @@ resources of a finished order is a return or a `delete`, a later slice; the canc
 acknowledged, never retried: see below); an `orderId` no service order has yet is recorded and honoured by the create (below).
 The cancel, a resource answer, the fulfilment timeout and a REST cancel all take the order's row lock
 and re-check its state: a late `completed` answer after the cancel finds its request released and asks
-for it back again (like after a timeout), an answer that holds the lock first completes the order and
-the cancel then leaves it, and the timeout skips (`SKIP LOCKED`) an order the cancel holds. A payload
+for it back again (like after a timeout), an answer that holds the lock first starts the activation, which the cancel then cancels, and the
+timeout skips (`SKIP LOCKED`) an order the cancel holds. A payload
 that is not JSON, or says `cancelled` without an `orderId`, is dead-lettered (`rabbitmq.Permanent`);
 any other failure is returned and the event is retried.
 
@@ -377,22 +396,73 @@ exchange `q.service.ordering.cancel.dlx`, the queues `q.service.ordering.cancel`
 bindings `ex.domain.order -> q.service.ordering.cancel` for `evt.order.management.cancelled` and
 `q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq` (the exchange `ex.domain.order` exists).
 
-### Completion
-`completed` means **resources allocated**. Service Activation and Test is built as a service
-(`services/service-activation`, `gap-025-service-activation-and-test`) but **not wired in here yet**: it consumes
-`cmd.service.activation.create` and answers `evt.service.activation.completed` / `.failed`, and nothing in this
-service sends the command or consumes the answer. Moved, not implemented here: sending the command after the last
-allocation answer and completing the order only on a passing test result (a new `inProgress` sub-step, the
-fulfilment timeout and the cancel path covering the activation, its race tests) is `gap-025-service-ordering-activation`.
-Until then the first slice's honest end state is this one.
+### Completion: activation and the post-activation test (`gap-025-service-ordering-activation`)
+`completed` means **the service works**: its resources are allocated *and* every resource facing item was
+configured on the network and passed the post-activation test (`services/service-activation`).
+
+**Decision: the state machine stays as it is; activation is a sub-step of `inProgress` kept in its own table.**
+Orders still move `acknowledged -> inProgress -> completed | failed | cancelled` and announce exactly the same
+`evt.service.order.state.changed` (no new state, no changed payload), so Order Management, Service Inventory
+and Assurance need no change. What an `inProgress` order waits for is read from two request tables:
+`resource_requests` (allocation) and, once every resource order is `completed`, `activation_requests`
+(migration 7, audited; one row per RFS item, `requested | completed | failed | cancelled`, unique per
+`(service_order_id, item_id)`, keyed by `external_id = <service order id>:<item id>`, the same shape as the
+resource orders). Rejected: a new order state `activating` (a TMF641 state the vocabulary does not have, a
+change for every consumer and a wider transition table for a distinction the request tables carry exactly),
+and a column on `resource_requests` (two different remote conversations in one row; items that need no
+resource, such as `RFS_CPE`, have no row there but are still configured).
+
+| Step | Effect |
+| :--- | :--- |
+| last `evt.resource.order.completed` | in that transaction, under the order's lock: one `activation_requests` row per **resource facing item** (type `ResourceFacingServiceSpecification`, or an untyped item whose specification needs resources) and one `cmd.service.activation.create` per row through the outbox (`{externalId, serviceOrderId, itemId, sagaId, serviceSpecification, serviceCharacteristic}`, mandatory on `ex.domain.service` so it waits in the outbox until Service Activation's queue is bound); the order stays `inProgress`, nothing is announced. Characteristic names Service Activation would refuse (over 128 characters) are left out, so the command is never dead-lettered for them |
+| `evt.service.activation.completed` | the activation is `completed`; when every one is, the order `completed` (event, `previousState: inProgress`) |
+| `evt.service.activation.failed` | the activation is `failed` and the order `failed` with `service activation failed: <reason>` (at most 256 characters); its resources are released (`cmd.resource.order.cancel`) and the activations still waiting are `cancelled`. A failed service order opens an Assurance ticket and is recorded as fallout by Order Management, so the failed test reaches fallout with no code of its own |
+| result of an activation this service did not ask for | ignored (debug log); a redelivery changes nothing |
+| result of a `cancelled` activation (the order failed, timed out or was cancelled first) | **ignored**: the order is not moved. A late `completed` one is logged at Warn (`the configuration stays on the network`): Service Activation has no deactivation command yet, so an operator finds it by that message (follow-up `gap-025-service-activation-followups`) |
+
+Results are consumed from `q.service.ordering.activation` (dead-letter exchange `q.service.ordering.activation.dlx`,
+queue `.dlq`; bound on `ex.domain.service` for the two result keys; `scripts/rabbitmq/definitions.json`, pinned by
+`cmd/server/topology_test.go`). A body that is not JSON or names no activation is dead-lettered
+(`rabbitmq.Permanent`); any other failure is retried.
+
+**Every writer takes the order's row lock and re-checks.** The result, a resource answer, the fulfilment
+timeout (`SKIP LOCKED`, covering an order that waits for activation as above), a REST `cancelServiceOrder` or
+`PATCH failed` and the product order cancel (`evt.order.management.cancelled`) all go through the same lock, and
+`Transition` and the timeout call `giveBack` (resources released **and** waiting activations cancelled in the
+same transaction). So a late result after a cancel or a timeout finds its activation `cancelled` and does nothing, a
+result that holds the lock first completes the order and a cancel then finds it final (the Warn of
+"Product order cancel"), and a result after a REST `completed` only records the activation. The races are tested
+deterministically in `internal/adapter/publisher/activation_test.go` (and `cancel_test.go` for the allocation answer that
+starts the activation): the result against the product order cancel and against the timeout, in both orders each, with
+the first racer held at the gate under the row lock and the second detected waiting (or skipping) through
+`pg_stat_activity`.
+
+**Consumers of `evt.service.order.state.changed` against the new timing.** The events are unchanged; only *when*
+`completed` arrives moves, from the last allocation answer to the last passing test.
+* **Service Inventory** creates services only on `completed`: they now exist only for a service that passed its test
+  (previously one that was merely allocated), which is the point.
+* **Order Management** records the order's fulfilment from each state; `inProgress` now lasts through activation and
+  `completed` is later. A product order cancel (`cancelProductOrder`) is refused once the fulfilment is `completed`, so
+  the window in which a cancel can still reach the service order is longer, and an activation that is under way is
+  cancelled by it (above).
+* **Assurance** opens its ticket on `failed`, whatever the cause: activation failures and activation timeouts are tickets
+  now (reason `service activation failed: ...` / `fulfilment timed out: service activation gave no result ...`).
+Verified in the compose stack (resource-allocation, service-ordering, service-activation and assurance): an order with a
+GPON item went `inProgress` and `completed` once its activation was `done`; with
+`SERVICE_ACTIVATION_MOCK_FAIL_TEST=FAILTEST` and an item id containing it the order `failed` with the test's reason and
+Assurance opened a `fulfilmentFallout` ticket for it.
+
+**Why no switch.** `SERVICE_ORDERING_RESOURCE_ALLOCATION=false` stays (it is how an operator drives an order by hand over
+REST, and such an order has neither resource nor activation requests). Fulfilment itself, once started, always
+activates: a switch that completes an order that was never tested would only keep the old, wrong meaning of `completed`.
 
 ### The checkout hold is unchanged (decision)
-`cmd.inventory.resource.reserve` / `.release` and `mock-inventory` stay as the checkout's capacity
+`cmd.inventory.resource.reserve` / `.release` (and, then, `mock-inventory`) stay as the checkout's capacity
 hold: it is cart-keyed, stateless and holds nothing, so there is nothing for fulfilment to adopt or
 double count; real allocation is the per-RFS one above. Replacing the mock's answer by a real one
 (a capacity check, or a soft hold with a time limit) is `gap-025-checkout-capacity-hold`. What is
-retired from `mock-inventory` is nothing yet: its qualification capacity query stays until Resource
-Inventory (TMF639).
+retired from `mock-inventory` was nothing yet; it is gone now: Resource Allocation answers the
+qualification capacity query from its pools (`gap-025-resource-inventory-followups`).
 
 ### Tests
 `internal/usecase/resource_test.go` (every row of the table, redelivery, out of order, failed, release
@@ -403,6 +473,14 @@ the order's lock: answer against cancel in both orders, a failure against a sibl
 mandatory publish waiting for a queue and a dead-lettered answer; `TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered`
 runs the monitor for real; `TestRun_CancelsTheServiceOrderOfACancelledProductOrder` consumes the
 product order cancel through the broker, with the redelivery, the other orders and a dead-lettered event).
+
+Activation: `internal/usecase/activation_test.go` (the results, failure with reason, late results after cancel/failure,
+timeout of an order waiting for activation, every failure path), `internal/adapter/repository/activation_repo_test.go`
+(the table, constraints, audit, the candidate query by the activation's age), `internal/adapter/publisher/activation_test.go`
+(command bodies, completion and failure against PostgreSQL, and the six deterministic races above),
+`internal/adapter/handler/handler_test.go` (`TestEvents_ActivationResults`), `cmd/server/main_test.go`
+(`TestRun_ResourceAllocationEndToEnd` plays Service Activation through the broker) and
+`cmd/server/topology_test.go` (`TestDefinitionsBindTheActivationResults`).
 
 The timeout: `internal/usecase/timeout_test.go` (past the limit, not stale, not waiting, held, moved on,
 late answer, failures, batch), `internal/adapter/repository/stale_repo_test.go` (the two queries and
@@ -415,6 +493,6 @@ The product order cancel: `internal/usecase/cancel_test.go` (cancel and release,
 redelivery, completed and failed orders, unknown id, failures), `internal/adapter/handler/handler_test.go`
 (`TestEvents_ProductOrderCancelled`: both results, `not_found`, permanent and retried failures),
 `internal/adapter/publisher/cancel_test.go` (against PostgreSQL, and four deterministic races at the
-row lock: the cancel against a late answer, against the answer that completes the order and against the
+row lock: the cancel against a late answer, against the answer that starts the activation and against the
 timeout, in both orders for the timeout), `cmd/server/topology_test.go` (the queue, bindings and
 dead-letter chain).

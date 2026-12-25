@@ -1,9 +1,10 @@
 {
   "query.inventory.resource.capacity": {
-    "description": "RPC Query to check available ports at a location",
+    "description": "RPC Query (on ex.domain.market, reply on the caller's reply-to with its correlation id) to check available ports. The provider is services/resource-allocation (queue q.resource.capacity), which answers from its allocation pools. The pools have no location, so locationId is accepted and ignored: OLT_PORT and GPON_PORT both read the RS_PORT pool and the answer is the capacity of the whole pool, whatever the location (a deliberate simplification, services/resource-allocation/docs/ARCHITECTURE.md section 11). total is the resources in service (retired ones excluded), used those held by an order item, free = total - used, reserved is always 0 (the checkout check holds nothing). A resourceType no pool serves answers all zero, never an error. The answer is a read of the pools without locks, so a redelivered query is answered again; a payload that is not JSON, or a query without reply-to and correlation id, is dead-lettered.",
     "request": {
-      "locationId": "string (CABINET_ID)",
-      "resourceType": "string (OLT_PORT | GPON_PORT)"
+      "locationId": "string (CABINET_ID; ignored by the provider)",
+      "resourceType": "string (OLT_PORT | GPON_PORT, both answered from RS_PORT)",
+      "requestId": "string (optional, informational)"
     },
     "response": {
       "total": "integer",

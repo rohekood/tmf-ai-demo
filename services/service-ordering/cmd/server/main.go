@@ -48,6 +48,12 @@ const (
 	resourceAnswerQueue = "q.service.ordering.resource"
 	// resourceCommandPrefix is the routing key prefix of the commands sent to Resource Allocation.
 	resourceCommandPrefix = "cmd.resource."
+	// Service Activation takes cmd.service.activation.create on the service exchange and publishes
+	// its results there; activationResultQueue is the queue this service consumes the results from
+	// (scripts/rabbitmq/definitions.json).
+	activationResultQueue = "q.service.ordering.activation"
+	// activationCommandPrefix is the routing key prefix of the command sent to Service Activation.
+	activationCommandPrefix = "cmd.service.activation."
 	// orderExchange is where Order Management publishes evt.order.management.cancelled, and
 	// cancelQueue the queue this service consumes it from (scripts/rabbitmq/definitions.json).
 	orderExchange = "ex.domain.order"
@@ -197,19 +203,38 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", resourceAnswerQueue, key, err)
 			}
 		}
+		results, err := newConsumerFunc(conn, serviceExchange, activationResultQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = answers.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", activationResultQueue, err)
+		}
+		for key, h := range map[string]rabbitmq.ConsumerHandler{
+			domain.EvtServiceActivationCompleted: events.HandleActivationCompleted,
+			domain.EvtServiceActivationFailed:    events.HandleActivationFailed,
+		} {
+			if err := results.Subscribe(key, h); err != nil {
+				_ = results.Close()
+				_ = answers.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", activationResultQueue, key, err)
+			}
+		}
 		cancels, err := newConsumerFunc(conn, orderExchange, cancelQueue, rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {
+			_ = results.Close()
 			_ = answers.Close()
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to create consumer %s: %w", cancelQueue, err)
 		}
 		if err := cancels.Subscribe(domain.EvtOrderManagementCancelled, events.HandleProductOrderCancelled); err != nil {
 			_ = cancels.Close()
+			_ = results.Close()
 			_ = answers.Close()
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", cancelQueue, domain.EvtOrderManagementCancelled, err)
 		}
-		return func() { _ = cancels.Close(); _ = answers.Close(); _ = c.Close() }, nil
+		return func() { _ = cancels.Close(); _ = results.Close(); _ = answers.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
@@ -239,7 +264,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
 	outboxDone, prunerDone, monitorDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	outboxWorker := worker.NewOutboxWorker(db, pub, serviceExchange).WithRoute(resourceCommandPrefix, resourceExchange)
+	outboxWorker := worker.NewOutboxWorker(db, pub, serviceExchange).WithRoute(resourceCommandPrefix, resourceExchange).
+		WithRoute(activationCommandPrefix, serviceExchange)
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(ctx)

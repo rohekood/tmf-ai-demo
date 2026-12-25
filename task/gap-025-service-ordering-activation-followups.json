@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-activation review",
+  "description": "Non-blocking findings from the review of PR #777 (https://github.com/rohekood/tmf-ai-demo/pull/777), parent task gap-025-service-ordering-activation.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-activation"
+  ],
+  "checklist": [
+    {
+      "step": "Deterministic race tests at the order row lock for two activation results: a completed and a failed result of two items arriving together (exactly one outcome, one event, the other activation cancelled), and the last two completed results together (exactly one completion, one state event); today only result vs cancel and result vs timeout are pinned (activation_test.go), both with a single activation",
+      "done": false
+    },
+    {
+      "step": "Late completed result after the order failed, timed out or was cancelled leaves the applied configuration on the network (Warn log only): once gap-025-service-activation-followups adds the deactivation command, make Service Ordering send it for a cancelled activation whose completed result arrives, with a test; link the two tasks",
+      "done": false
+    }
+  ]
+}

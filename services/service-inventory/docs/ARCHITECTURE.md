@@ -18,10 +18,10 @@ ex.domain.service  evt.service.order.state.changed {serviceOrder: {id, orderId, 
 
 * **Only `completed` creates services.** Service Ordering publishes every state change; the
   consumer acknowledges and ignores `acknowledged`, `inProgress`, `failed` and `cancelled`
-  (no service is created for an order that never completed). `completed` currently means the
-  resource orders were allocated, until activation drives the end (`gap-025-service-ordering-activation`),
-  so the services are recorded `active` as of that moment; an activation step may later create them
-  `inactive` and activate them.
+  (no service is created for an order that never completed). `completed` means the
+  resource orders were allocated **and** every RFS item was activated and passed its test
+  (`gap-025-service-ordering-activation`), so the services are recorded `active` as of that moment, never for a
+  service that failed its test.
 * **The event carries what the services need**: the customer (`customerId`, set when the service
   order came from a product order; a service order created over REST may have none: it is still
   accepted, with a WARN carrying the service order id and sagaId, and its services have no owner), the product order id
