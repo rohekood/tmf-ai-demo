@@ -788,7 +788,7 @@ Response 404: the saga id is unknown (POCV replies {"error":"saga not found"}).
 |:----------|:------------|
 | `CheckoutPage` | Summary of cart items, total price, customer info. "Place Order" CTA. |
 | `OrderStepTracker` | Visual step progress: Inventory → Payment → Order Created. Shows current step from saga status. |
-| `OrderConfirmationPage` | Order ID, summary, "Go to Dashboard" button. |
+| `OrderConfirmationPage` | Order ID and the summary (items, monthly total, one-time fee) read from the TMF622 productOrder through `GET /api/me/orders/{id}` (not from the cart, which expires after 24h and is not closed by the order); a short note when the order cannot be read. The BFF relays the order only to its own customer (relatedParty role `customer` == the caller's customer) and answers 404 for anyone else's, an unknown id or a caller with no customer; the route exists when `ORDER_MANAGEMENT_URL` is set (compose sets it). |
 | `SessionExpiryWarning` | Dialog warning if qualification session expired before checkout. |
 | `PaymentDeclinedPanel` | Friendly error with "Update Payment" action (mock: no actual payment form yet). |
 

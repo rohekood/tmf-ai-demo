@@ -114,6 +114,9 @@ services:
       # /api/me/products reads the caller's products from Product Inventory (the BFF default is
       # off; set PRODUCT_INVENTORY_URL= empty to turn it off here).
       - PRODUCT_INVENTORY_URL=${PRODUCT_INVENTORY_URL-http://product-inventory:8080}
+      # /api/me/orders/{id} reads the caller's TMF622 order from Order Management (the order
+      # confirmation page; the BFF default is off, set ORDER_MANAGEMENT_URL= empty to turn it off here).
+      - ORDER_MANAGEMENT_URL=${ORDER_MANAGEMENT_URL-http://order-management:8080}
     depends_on:
       rabbitmq:
         condition: service_healthy

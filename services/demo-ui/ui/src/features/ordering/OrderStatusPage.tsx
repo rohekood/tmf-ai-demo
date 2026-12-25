@@ -82,8 +82,7 @@ export default function OrderStatusPage() {
         if (statusData?.status === 'COMPLETED' && statusData.orderId) {
             // Wait 2 seconds to show the completed state, then redirect
             const t = setTimeout(() => {
-                // The cart the order was placed from rides along so the confirmation can show what was ordered.
-                navigate(`/order/confirmation/${statusData.orderId}`, { state: { cartId: statusData.cartId } });
+                navigate(`/order/confirmation/${statusData.orderId}`);
             }, 2000);
             return () => clearTimeout(t);
         }

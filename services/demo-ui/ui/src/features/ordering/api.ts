@@ -8,6 +8,7 @@ import type {
     AddCartItemResponse,
     Cart,
     CartWire,
+    OrderWire,
     OneTimePrice,
     PriceWire,
     CheckoutRequest,
@@ -83,6 +84,35 @@ export const getCart = async (cartId: string): Promise<Cart | null> => {
     return data ? normalizeCart(data) : null;
 };
 
+/**
+ * Maps a productOrder to the Cart the summary components show: the recurring entry of orderTotalPrice
+ * is the monthly total (gross amount, net, tax, rate) and the oneTime entry the fee. An order stored
+ * without orderTotalPrice shows the sum of its items' prices as the total.
+ */
+export const normalizeOrder = (raw: OrderWire): Cart => {
+    const totals = raw.orderTotalPrice ?? [];
+    const recurring = totals.find((p) => p.priceType === 'recurring');
+    const items = raw.productOrderItem ?? [];
+    return normalizeCart({
+        id: raw.id,
+        totalPriceAmount: recurring
+            ? recurring.amount
+            : items.reduce((sum, i) => sum + (finite(i.price?.amount) ?? 0) * i.quantity, 0),
+        totalNetAmount: recurring?.netAmount,
+        totalTaxAmount: recurring?.taxAmount,
+        taxRate: recurring?.taxRate,
+        totalPriceCurrency: recurring?.currency ?? items[0]?.price?.currency,
+        cartTotalPrice: totals,
+        items,
+    });
+};
+
+/** The caller's own order: the BFF answers 404 for an unknown order and for another customer's. */
+export const getOrder = async (orderId: string): Promise<Cart> => {
+    const { data } = await apiClient.get<OrderWire>(`/api/me/orders/${encodeURIComponent(orderId)}`);
+    return normalizeOrder(data);
+};
+
 export const removeCartItem = async (cartId: string, itemId: string): Promise<void> => {
     await apiClient.delete(`/api/cart/${cartId}/items/${itemId}`);
 };
@@ -143,6 +173,16 @@ export const useCart = (cartId?: string) => {
     }, [refetch]);
     return { ...query, pricingTimedOut: pricing && gaveUp, retryPricing };
 };
+
+export const useOrder = (orderId?: string) =>
+    useQuery({
+        queryKey: ['order', orderId],
+        queryFn: () => getOrder(orderId!),
+        enabled: !!orderId,
+        // An order never changes once placed, and a 404 (not yours / route off) is not worth retrying.
+        retry: (failureCount, error) =>
+            (error as { response?: { status?: number } }).response?.status !== 404 && failureCount < 2,
+    });
 
 export const useAddCartItem = () => {
     return useMutation({

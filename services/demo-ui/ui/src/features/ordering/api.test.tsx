@@ -321,3 +321,70 @@ describe('useCart Pricing poll', () => {
         expect(vi.mocked(apiClient.get).mock.calls.length).toBe(1)
     })
 })
+
+describe('normalizeOrder and getOrder', () => {
+    const fee = { priceType: 'oneTime', amount: 60, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' }
+    const order = {
+        id: 'o1',
+        orderTotalPrice: [
+            { priceType: 'recurring', amount: 95.88, netAmount: 79.9, taxAmount: 15.98, taxRate: 0.2, currency: 'EUR' },
+            fee,
+        ],
+        productOrderItem: [
+            {
+                id: 'i1', offeringId: 'off-1', quantity: 1, price: { amount: 49.95, currency: 'EUR' },
+                itemPrice: [{ priceType: 'oneTime', unitPrice: 50, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' }],
+            },
+        ],
+    }
+
+    it('takes the monthly total from the recurring entry and the fee from the oneTime one', () => {
+        const cart = api.normalizeOrder(order)
+        expect(cart).toMatchObject({
+            id: 'o1', currency: 'EUR', totalPrice: 95.88, netAmount: 79.9, taxAmount: 15.98, taxRate: 0.2,
+            oneTime: { amount: 60, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' },
+        })
+        expect(cart.items[0].oneTime?.amount).toBe(60)
+    })
+
+    it('sums the items when the order has no total price list', () => {
+        const cart = api.normalizeOrder({
+            id: 'o2',
+            productOrderItem: [
+                { id: 'a', offeringId: 'x', quantity: 2, price: { amount: 5, currency: 'EUR' } },
+                { id: 'b', offeringId: 'y', quantity: 1 },
+            ],
+        })
+        expect(cart).toMatchObject({ totalPrice: 10, currency: 'EUR', netAmount: undefined, oneTime: undefined })
+    })
+
+    it('is empty for an order without items or totals', () => {
+        expect(api.normalizeOrder({ id: 'o3' })).toMatchObject({ totalPrice: 0, currency: '', items: [] })
+    })
+
+    it('getOrder reads the owner-checked BFF endpoint with the id escaped', async () => {
+        vi.mocked(apiClient.get).mockResolvedValue({ data: order })
+        await expect(api.getOrder('o 1')).resolves.toMatchObject({ id: 'o1', totalPrice: 95.88 })
+        expect(apiClient.get).toHaveBeenCalledWith('/api/me/orders/o%201')
+    })
+
+    it('useOrder fetches once, does not retry a 404, retries other errors, and stays idle without an id', async () => {
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockRejectedValue({ response: { status: 404 } })
+        const { wrapper } = createQueryWrapper()
+        const missing = renderHook(() => api.useOrder('o9'), { wrapper })
+        await waitFor(() => expect(missing.result.current.isError).toBe(true))
+        expect(apiClient.get).toHaveBeenCalledTimes(1)
+
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ data: order })
+        const { wrapper: wrapper2 } = createQueryWrapper()
+        const flaky = renderHook(() => api.useOrder('o1'), { wrapper: wrapper2 })
+        await waitFor(() => expect(flaky.result.current.data?.id).toBe('o1'), { timeout: 4000 })
+
+        vi.mocked(apiClient.get).mockReset()
+        const { wrapper: wrapper3 } = createQueryWrapper()
+        renderHook(() => api.useOrder(undefined), { wrapper: wrapper3 })
+        expect(apiClient.get).not.toHaveBeenCalled()
+    })
+})
