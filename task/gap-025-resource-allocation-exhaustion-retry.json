@@ -34,9 +34,15 @@
       "recorded_by": "task-worker",
       "decision": "Rework: (a) the whole CreateOrder allocation runs under a total budget, usecase.DefaultContentionBudget = 20s (option WithContentionBudget), as the context of the transactions; the repository bounds each wait's lock_timeout by min(10s, time to the context deadline, at least 1ms) and no new attempt starts once the budget is spent, which is returned as ErrAllocationContended (a real ErrPoolExhausted verdict still stands; an expiring delivery context is not relabelled). (b) lock_timeout is read before and put back right after the wait (set_config back to the previous value). (c) REST maps ErrAllocationContended to 503 with Retry-After: 1 and code contended. (d) ARCHITECTURE.md s.3/s.7 document what callers see: consumer transient path (3 re-attempts, 0.5s doubling backoff, then DLQ), REST 503, the 30s message timeout vs the 20s budget, prefetch head-of-line impact.",
       "rationale": "A budget below the consumer's 30s timeout makes the use case end its own retrying with the transactions rolled back, instead of the delivery context cutting a statement mid-wait; 150s worst case is impossible. Rejected: envconfig settings for contentionTimeout/maxRounds/maxAttempts (more knobs, and any setting can again exceed the 30s consumer timeout; nothing needed tuning). Rejected: resetting lock_timeout only by relying on the tx-local scope (it stayed 10s for later statements of the same transaction, the reviewer's finding). Retry-After 1 because contention clears in milliseconds when it clears at all. The followups task file is deleted: all four items are folded in here."
+    },
+    {
+      "timestamp": "2026-12-25T11:48:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented the head-of-line worst case as 83.5s per delivery (4 x 20s budget + 0.5+1+2s backoff) and the 20s-below-30s margin as per attempt; docs only, pkg/rabbitmq untouched.",
+      "rationale": "Read pkg/rabbitmq/consumer.go process(): Retry wraps invoke with a fresh 30s deliveryContext per attempt, message unacked throughout, no dead-letter hook set by this service. Rejected: changing the shared consumer or lowering the budget; the contention is rare and the reviewer asked for a docs fix."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-allocation-exhaustion-retry",
     "pr_number": 740,

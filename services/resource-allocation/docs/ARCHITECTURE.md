@@ -113,9 +113,10 @@ RETURNING id, value
     20s, `WithContentionBudget`): the budget is the context of the allocation transactions, so a wait
     never outlives it (the repository bounds `lock_timeout` by the context deadline) and no further
     attempt starts once it is spent; that ends as `ErrAllocationContended`. Without it the worst case
-    (10s x 5 rounds x 3 attempts) would be 150s. 20s sits below the 30s per-message timeout of the
-    command consumer (`WithMessageTimeout(30s)`, `cmd/server/main.go`), leaving time to roll back and
-    nack. A budget is a code default, not an environment setting: nothing needed tuning, and a
+    (10s x 5 rounds x 3 attempts) would be 150s. Per attempt (one consumer invocation), 20s sits below the
+    30s per-message timeout of the command consumer (`WithMessageTimeout(30s)`, `cmd/server/main.go`;
+    `pkg/rabbitmq` gives every invocation a fresh 30s context), leaving time to roll back and return
+    the error. Both bounds restart on each consumer re-attempt (see "Head-of-line blocking"). A budget is a code default, not an environment setting: nothing needed tuning, and a
     setting is one more way to exceed the consumer timeout. Rejected: only per-statement constants.
   * *RabbitMQ (`cmd.resource.order.create`).* The handler returns the error, which the consumer
     treats as transient: 3 re-attempts with 0.5s doubling backoff, then dead-letter to
@@ -126,10 +127,15 @@ RETURNING id, value
     `Retry-After: 1` and error code `contended` (the cause is logged, not sent); the same request may
     be repeated.
   * *Head-of-line blocking.* A consumer handler that waits holds one of the replica's prefetched
-    (10) unacked deliveries for up to the budget (and at most the 30s timeout): deliveries are handled
-    one at a time, so the others sit unacked on that replica, which other replicas cannot take. Waits only happen for a pool whose last
-    resources are locked by a concurrent transaction, which is rare and short in practice (the
-    contender ends in milliseconds).
+    (10) unacked deliveries, and neither the 20s budget nor the 30s timeout bounds the whole delivery:
+    `pkg/rabbitmq` `process()` runs the handler under `Retry` (3 re-attempts, 0.5s, 1s, 2s backoff),
+    each re-attempt with a fresh 30s context and each `CreateOrder` with a fresh 20s budget, and the
+    message stays unacked throughout. The worst case for one contended delivery is therefore
+    4 x 20s + 3.5s = 83.5s before it is dead-lettered (the service sets no dead-letter hook). Deliveries
+    are handled one at a time, so the others sit unacked on that replica for that long, and other
+    replicas cannot take them. Waits only happen for a pool whose last resources are locked by a
+    concurrent transaction, which is rare and short in practice (the contender ends in milliseconds),
+    so a delivery rarely contends on more than one attempt.
 * **All or nothing.** A pool with no free resource returns `ErrPoolExhausted`; the transaction rolls
   back every allocation already made for the order, and a second transaction stores the order as
   `failed` with `evt.resource.order.failed`. A database failure is no failed order: the error
@@ -191,7 +197,7 @@ user the audit trigger records (the system user for a command).
   `pkg/dbpool`, `RESOURCE_ALLOCATION_OUTBOX_RETENTION`.
 * Compose: port 8095 (`RESOURCE_ALLOCATION_PORT`), database `tmf_resource_allocation_db` from
   `scripts/db-init.sql`. Chart and gitops mirror of the topology: `gap-025-resource-allocation-chart`.
-* Contention: a request may wait up to `lock_timeout` (10s per wait, 20s per order across attempts) for a
+* Contention: a request may wait up to `lock_timeout` (10s per wait, 20s per `CreateOrder` call across its attempts; the consumer re-attempts the call, so up to 83.5s per delivery, section 3) for a
   concurrent allocation of the same pool that holds its last free resource; there is no setting for
   it. When the budget is spent the command is retried by the consumer (3 re-attempts, then
   `q.resource.allocation.dlq`) and REST answers 503 with `Retry-After` (section 3, "What callers see
