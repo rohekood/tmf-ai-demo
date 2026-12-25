@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address follow-ups: sealed address ids, single GIS provider, no dangling hrefs",
   "description": "Review findings on the first slice of services/geo-address (gap-025-geo-address-and-service-qualification). This task does the small, high-value ones: the address id leaked the whole address (now a sealed, opaque id), mock-gis next to geo-address gave a double answer (now guarded), and the validation/check hrefs dangled (dropped, documented). The large items were split off, one task each: gap-025-geo-address-persistence (Postgres register, gazetteer, partial/provideAlternative, stored checks), gap-025-geo-address-api-auth (blocked on gap-010-backend-scope-enforcement), gap-025-qualification-gis-reason (qualification and demo-ui).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -99,17 +99,10 @@
     "pushed_at": "2026-12-25T08:31:52Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T08:55:13Z",
+    "reviewed_at": "2026-12-25T09:11:51Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/725",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Branch is 2 commits behind origin/main (#723 54044a8e, #724 0d5cf0e2) and does not merge cleanly: git merge-tree reports a content conflict in docs/ANALYSIS.md (docker-compose.yml auto-merges). Merge origin/main, resolve, and re-run tests, checks and the compose smoke on the merged tree.",
-        "file": "docs/ANALYSIS.md",
-        "line": 1
-      }
-    ],
-    "notes": "Everything else verified on head eb4693b5: AAD-drop mutation fails TestDecodeRefusesLegacyAndUnknownVersions and TestDecodeCapsTheIDLengthAtTheBoundary; version-check-drop mutation fails the version_255 case; MaxIDLen 6540 derivation correct (200 runes/field via RuneCountInString, 6-byte JSON escape worst case, 4 fields + zip 10 + 64 overhead) and the cap is checked before base64 decode; compose default key is dev-only and no chart references GEO_ADDRESS_ID_KEY; gofmt/vet clean and 100% -race coverage in geo-address and qualification. Compose smoke not run because the stale base must be merged first."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review on merged head 48bac187 (merge e489b74a): 0 commits behind origin/main. docs/ANALYSIS.md resolution keeps all 30 table rows; main's mock-billing row (opt-in, account-payment) is intact and the geo-address row carries this task's text (sealed ids, mock-gis refusal, follow-up task ids). docker-compose.yml merged cleanly (geo-address key and single-provider comments). Diff vs origin/main is only this task's files (geo-address, qualification, their docs, task JSON, ANALYSIS.md row, compose). golangci-lint 0 issues in geo-address and qualification; gofmt and go vet clean; check-modules-standalone passes; 100% statements with -race in every package of geo-address and qualification. Compose smoke on the merged tree: validate returns a sealed id that survives a geo-address restart; tampered (start, middle, end), truncated, 20000-char and 7000-char, legacy (addr-1, uuid, MQ) ids all 404; qualification through the BFF returns Qualified for Tallinn and Unqualified for Nowhere via geo-address; compose logs of all services contain no street or number and no panics. Previous-pass verification (AAD and version mutations, 6540 cap, dev key) stands. Non-blocking findings already tracked in gap-025-geo-address-followups-followups."
+  }
 }
