@@ -4,10 +4,25 @@
   "status": "open",
   "milestone": "M6",
   "area": "services/assurance",
-  "depends_on": ["gap-025-assurance-sla-and-fallout"],
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
   "checklist": [
-    {"step": "services/assurance/docs/ARCHITECTURE.md s.1 (held order) and docs/interfaces/assurance.json: state in plain words that until gap-025-assurance-resume-held-order lands, resolving a creditReview ticket does NOT approve or reject the held order (the order stays held; the review is still decided with scripts/review-held-order.sh / cmd.order.management.review), and that even afterwards the ticket's resolutionCode, not the resolution itself, drives the review. The current wording ('its resolution is what will drive that command') can be read as already true", "done": true},
-    {"step": "Held-order and failed-service-order ticket descriptions embed the upstream free text (Credit Check reason codes, the service order failure reason) verbatim. They are codes/system text today; when the held event or the failure reason can carry customer text, sanitise or restrict it (add a note to services/assurance/docs/ARCHITECTURE.md s.5 that these two fields are copied from the events)", "done": false},
-    {"step": "tests/e2e (testcontainers suite importing scripts/rabbitmq/definitions.json) was not run in the review of PR #765; run it once on main after the assurance topology lands and record the result", "done": false}
+    {
+      "step": "services/assurance/docs/ARCHITECTURE.md s.1 (held order) and docs/interfaces/assurance.json: state in plain words that until gap-025-assurance-resume-held-order lands, resolving a creditReview ticket does NOT approve or reject the held order (the order stays held; the review is still decided with scripts/review-held-order.sh / cmd.order.management.review), and that even afterwards the ticket's resolutionCode, not the resolution itself, drives the review. The current wording ('its resolution is what will drive that command') can be read as already true",
+      "done": true
+    },
+    {
+      "step": "Held-order and failed-service-order ticket descriptions embed the upstream free text (Credit Check reason codes, the service order failure reason) verbatim. They are codes/system text today; when the held event or the failure reason can carry customer text, sanitise or restrict it (add a note to services/assurance/docs/ARCHITECTURE.md s.5 that these two fields are copied from the events)",
+      "done": false
+    },
+    {
+      "step": "tests/e2e (testcontainers suite importing scripts/rabbitmq/definitions.json) was not run in the review of PR #765; run it once on main after the assurance topology lands and record the result",
+      "done": false
+    },
+    {
+      "step": "Go comments still describe resuming in present tense: services/assurance/cmd/server/main_test.go:662 ('Resolving the ticket resumes the process'), internal/core/domain/domain.go:40-41 and internal/usecase/assurance.go:69 ('has resumed the process already'), internal/adapter/publisher/outbox_publisher_test.go:161; reword to 'signals the resume (no consumer yet)'",
+      "done": false
+    }
   ]
 }

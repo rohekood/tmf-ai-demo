@@ -11,11 +11,11 @@
   ],
   "checklist": [
     {
-      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process: tickets for a failed service order and a held order (order, service order, saga, customer context), evt.troubleticket.resolved published once on resolution; the consumers that act on it are moved, not implemented here — gap-025-assurance-resume-failed-service-order (Service Ordering retry) and gap-025-assurance-resume-held-order (Order Management credit review)",
+      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process: tickets for a failed service order and a held order (order, service order, saga, customer context), evt.troubleticket.resolved published once on resolution; the consumers that act on it are moved, not implemented here \u2014 gap-025-assurance-resume-failed-service-order (Service Ordering retry) and gap-025-assurance-resume-held-order (Order Management credit review)",
       "done": true
     },
     {
-      "step": "SLA clock on a ticket/order with breach event. Moved, not implemented here — gap-025-assurance-sla-clock",
+      "step": "SLA clock on a ticket/order with breach event. Moved, not implemented here \u2014 gap-025-assurance-sla-clock",
       "done": true
     },
     {
@@ -23,7 +23,7 @@
       "done": true
     },
     {
-      "step": "harness:run-checks passes; new service wired per the service template: go.work, Dockerfile, docker-compose.yml, migrations, outbox, definitions.json; the Helm chart is moved, not implemented here — gap-025-assurance-chart (with the tmf-gitops items, gitops is on hold), API auth — gap-025-assurance-api-auth",
+      "step": "harness:run-checks passes; new service wired per the service template: go.work, Dockerfile, docker-compose.yml, migrations, outbox, definitions.json; the Helm chart is moved, not implemented here \u2014 gap-025-assurance-chart (with the tmf-gitops items, gitops is on hold), API auth \u2014 gap-025-assurance-api-auth",
       "done": true
     },
     {
@@ -92,32 +92,17 @@
     "pushed_at": "2026-12-25T16:13:46Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T16:30:35Z",
+    "reviewed_at": "2026-12-25T16:47:45Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/765",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Non-blocking: doc wording in the held-order section can be read as if resolving the ticket already drives the credit review; state explicitly it does not yet (tracked in gap-025-assurance-sla-and-fallout-followups)",
-        "file": "services/assurance/docs/ARCHITECTURE.md",
-        "line": 44
-      },
-      {
-        "summary": "Non-blocking: ticket descriptions copy upstream free-text reasons verbatim (codes today); tracked in followups",
-        "file": "services/assurance/internal/core/domain/domain.go",
-        "line": 240
-      },
-      {
-        "summary": "Note: PR #764 conflicts textually with this PR in scripts/rabbitmq/definitions.json (same insertion anchors at the queues and bindings arrays); whichever merges second needs a keep-both rebase. #763 merges cleanly. origin/main merges cleanly.",
+        "summary": "Blocking: PR does not merge with origin/main. Commit 66ea41c2 merged origin/main at #763 (a8dcc7af); #764 (c0c26ec0, mock-inventory checkout capacity hold) has since landed and conflicts textually in scripts/rabbitmq/definitions.json (git merge-tree: CONFLICT; q.resource.checkout objects of #764 are absent from the branch, 0 matches). Merge origin/main again and resolve keeping both #764's q.resource.checkout objects and this PR's assurance objects; keep the JSON valid and re-run all definitions-reading topology tests (pkg/rabbitmq, pkg/rabbitmq/topologytest, every services/*/cmd/server, bff, pocv, customer-management postgres) and tests/e2e if feasible.",
         "file": "scripts/rabbitmq/definitions.json",
-        "line": 1085
-      },
-      {
-        "summary": "Blocking (pr-decision override): the PR's own docs describe resolving a creditReview ticket as what 'will drive' the held order's credit review, readable as already true; an operator could believe resolving the ticket approves/rejects the order, which does not happen until gap-025-assurance-resume-held-order. Fold the held-order docs fix into this PR (reviewer deferred it to gap-025-assurance-sla-and-fallout-followups, but this PR introduces the misleading wording, so it must not land). Wherever the creditReview ticket or evt.troubleticket.resolved is described, say plainly that resolving the ticket does NOT approve or reject the held order: nothing consumes the event yet, the order stays held, and the operator still decides via Order Management's credit review (scripts/review-held-order.sh / cmd.order.management.review) until gap-025-assurance-resume-held-order lands; and that afterwards the ticket's resolutionCode drives the review. Places: (a) services/assurance/docs/ARCHITECTURE.md line 46 ('its resolution is what will drive that command') and the section 3 heading/intro ('Resolution resumes the process') and the orderHeld table row, so section 3 reads as the designed target, not current behaviour; (b) docs/ANALYSIS.md Trouble Ticket row (line 87: 'a held order's credit review is decided by ...' -> state the order is not approved/rejected by resolving the ticket today); (c) docs/interfaces/assurance.json evt.order.management.held (creditReview ticket) and evt.troubleticket.resolved (orderHeld) descriptions; also check docs/interfaces/order-management.json and services/order-management/docs/ARCHITECTURE.md edits for the same ambiguity. Then remove that step from the followups task if it becomes done.",
-        "file": "services/assurance/docs/ARCHITECTURE.md",
-        "line": 46
+        "line": 1
       }
     ],
-    "notes": "Coverage 100% (-race) on all assurance packages; go vet/gofmt/golangci-lint/shellcheck/helm lint/build/check-modules-standalone/check-dockerfile-go-version pass; all definitions.json-reading tests across modules pass; mutation-proved idempotency (no ON CONFLICT DO NOTHING) and the single resolved event (no row lock, no changed-guard) are each killed by tests; compose smoke (isolated project): failed service order twice -> one ticket and one created event, non-failed state ignored, held order twice -> one ticket, resolve -> one evt.troubleticket.resolved, repeat resolve 200 no new event, reopen 409, no errors in logs, DLQs empty. API unauthenticated with no ingress: compose port bound to 127.0.0.1 only, no BFF/nginx route, same precedent as service-ordering, resource-allocation, recommendation (each documents unauthenticated + a follow-up auth task). tests/e2e not run (tracked in followups). PR-DECISION OVERRIDE: independent re-run confirmed coverage 100% (-race), topology tests (order-management, service-catalog, pkg/rabbitmq), gofmt/vet/golangci-lint, check-modules-standalone, merge-tree clean vs origin/main; the code is sound. Verdict changed to needs_work only for the misleading held-order doc wording this PR introduces (cheap to fix, not worth landing and following up). Follow-ups (verbatim upstream reason text in ticket descriptions; tests/e2e on main after topology lands) stay in the followups task."
+    "notes": "Docs fix verified: ARCHITECTURE.md (sections 2, 3, decision table, orderHeld/serviceOrderFailed rows), docs/ANALYSIS.md Trouble Ticket row, docs/interfaces/assurance.json (evt.order.management.held, evt.troubleticket.resolved), docker-compose comments all now say plainly that resolving a ticket does not approve/reject/retry today, that nothing consumes the event, and name gap-025-assurance-resume-held-order / gap-025-assurance-resume-failed-service-order. Re-run on current head: services/assurance go test -race -count=1 -cover ./... 100.0% in every package, golangci-lint 0 issues, definitions.json valid JSON, pkg/rabbitmq, topologytest, account-payment, agreement, appointment topology tests pass (the rest of the cross-module sweep was stopped because the merge must be redone anyway and results would be stale). Only blocker is the stale merge with main (#764). No code changed by the merge, so no new smoke. Non-blocking nits recorded in gap-025-assurance-sla-and-fallout-followups."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
