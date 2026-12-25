@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: persistent register, gazetteer, partial validation and stored qualification checks",
   "description": "Remaining big slice of services/geo-address after gap-025-geo-address-followups: (1) a Postgres-backed address register and gazetteer (street-level coverage and zone/technology per address instead of the fixed ZONE_A/GPON) with migrations per docs/architecture/POSTGRES_STANDARDS.md; with a stored register the address id can become a one-way random id (today it is a sealed, reversible token, see the service docs); (2) TMF673 `partial` validation results and `provideAlternative`; (3) stored CheckServiceQualification with GET, filtering by serviceSpecification (feasibility per specification rather than per address), which also brings back the `href` of the check and of the validation (dropped while they dangle).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -83,17 +83,10 @@
     "pushed_at": "2026-12-25T14:12:38Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T14:25:25Z",
+    "reviewed_at": "2026-12-25T14:33:33Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/751",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/geo-address/cmd/server/main_test.go",
-        "line": 637,
-        "summary": "Fold in the cross-platform test break this PR introduced: services/geo-address/cmd/server/stdout_linux_test.go is linux-only but cmd/server/main_test.go:637 calls captureStdout unconditionally, so `GOOS=darwin go vet ./...` and `GOOS=windows go vet ./...` in services/geo-address fail with 'undefined: captureStdout'. Every other module vets clean for darwin (customer-management, product-catalog-management and qualification fail only for windows, pre-existing), so geo-address is the one module this PR newly breaks. Fix: add a stdout_other_test.go with `//go:build !linux` whose captureStdout calls t.Skip (or make the capture portable), keeping 100% coverage on linux; verify with GOOS=darwin go vet ./... and GOOS=windows go vet ./... in services/geo-address. The write-guard test question stays in gap-025-geo-address-persistence-followups."
-      }
-    ],
-    "notes": "Round 2. Both round-1 blockers fixed. (1) openDB opens the pool with logger.Discard; TestOpenDB_NeverLogsTheAddressOfAFailedWrite redirects fd 1 (restored in a defer, serial tests, passes with -race); mutation logger.Default makes it fail with the street and city in stdout (reverted). No other log path can print an address: slog goes to stdout as JSON from handlers that log only errors without parameters, migrations log nothing of their own, readyz only pings, pgx errors carry no parameters and the only unique key is the fingerprint hash. (2) task/gap-025-geo-address-chart.json is identical to origin/main; new task gap-025-geo-address-chart-database is well-formed. 100% coverage on all geo-address packages with -race; gofmt, vet, golangci-lint, check-modules-standalone pass; origin/main is merged into the branch. Non-blocking, tracked in gap-025-geo-address-persistence-followups: the linux-only stdout test makes the package's tests not compile on other OSes, and the write-guard test question. PR decision override: the cross-platform compile break is a small defect this PR introduced, so it is folded in rather than left as a follow-up; the rest of the PR re-verified (coverage 100% with -race, gofmt/vet/lint, standalone modules, chart task file unchanged vs origin/main, merge-tree clean)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Cross-platform finding fixed: stdout_other_test.go (//go:build !linux) defines captureStdout(t *testing.T, _ func()) string with the same signature as stdout_linux_test.go and calls t.Skip. GOOS=darwin and GOOS=windows go vet ./... in services/geo-address pass. On linux TestOpenDB_NeverLogsTheAddressOfAFailedWrite runs and passes (-v, not skipped). go test -race -count=1 -cover ./...: 100% on all geo-address packages. gofmt, golangci-lint (0 issues), check-modules-standalone pass. origin/main (moved) merged into the branch, no conflicts, no geo-address overlap. Non-blocking write-guard test question stays in gap-025-geo-address-persistence-followups."
+  }
 }
