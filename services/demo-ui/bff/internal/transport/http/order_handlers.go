@@ -457,6 +457,11 @@ func (h *OrderHandler) GetSagaStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Saga ID is required", http.StatusBadRequest)
 		return
 	}
+	// POCV queries the id as a uuid column, so anything else would only make it log an error on
+	// every poll; refuse it here before any lookup.
+	if !requireUUID(w, "sagaId", sagaId) {
+		return
+	}
 
 	// A saga is readable by the customer it was started for: its status carries the credit review
 	// outcome (failureReason), so the saga id alone is not a capability. Another customer's saga, one

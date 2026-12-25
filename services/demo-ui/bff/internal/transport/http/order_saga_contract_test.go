@@ -119,7 +119,7 @@ func TestOrderHandler_GetSagaStatus_IsReadableOnlyByTheSagasCustomer(t *testing.
 			mux := http.NewServeMux()
 			NewOrderHandler(client).RegisterRoutes(mux)
 
-			w := serveAsCaller(mux, "GET", "/api/orders/saga/s1", "")
+			w := serveAsCaller(mux, "GET", "/api/orders/saga/11111111-1111-4111-8111-111111111111", "")
 
 			if w.Code != tc.wantCode || strings.Contains(w.Body.String(), "CREDIT_REVIEW_REJECTED") != tc.wantLeak {
 				t.Errorf("status %d body %s", w.Code, w.Body)
@@ -145,7 +145,7 @@ func TestOrderHandler_GetSagaStatus_RequiresAVerifiedCaller(t *testing.T) {
 	mux := http.NewServeMux()
 	NewOrderHandler(&MockRPCClient{}).RegisterRoutes(mux)
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/orders/saga/s1", nil))
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/orders/saga/11111111-1111-4111-8111-111111111111", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("status %d, want 401", w.Code)
 	}

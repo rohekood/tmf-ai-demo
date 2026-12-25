@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "BFF GET /api/orders/saga/{sagaId} forwards any string to POCV: a non-UUID id (found in the compose smoke: 'null') makes POCV log 'Failed to get saga' at ERROR (invalid input syntax for type uuid) on every poll. Validate sagaId with requireUUID (400) before the owner check, like the checkout route does for cartId, with a test",
-      "done": false
-    },
-    {
       "step": "failureReason is empty for the FAILED paths that record no history reason (inventory failure, payment failure, timeout monitor), so the status page shows the generic message there; decide whether those paths should record a reason code (and extend the page), or document that only credit review and quote handover refusals carry one",
       "done": false
     },

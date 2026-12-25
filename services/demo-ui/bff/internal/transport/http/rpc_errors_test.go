@@ -70,7 +70,7 @@ func TestHandlers_RPCFailuresDoNotLeakInternals(t *testing.T) {
 		{"POST", "/api/qualification/check", `{"address":{"street":"Main St"},"customerId":"c1"}`},
 		{"GET", "/api/qualification/session/s1", ""}, {"POST", "/api/cart/items", `{"cartId":"11111111-1111-4111-8111-111111111111","offeringId":"o1","quantity":1}`},
 		{"GET", "/api/cart/11111111-1111-4111-8111-111111111111", ""}, {"DELETE", "/api/cart/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222", ""},
-		{"POST", "/api/orders/checkout", `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cu1"}`}, {"GET", "/api/orders/saga/s1", ""},
+		{"POST", "/api/orders/checkout", `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cu1"}`}, {"GET", "/api/orders/saga/11111111-1111-4111-8111-111111111111", ""},
 	}
 	for _, rt := range routes {
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {

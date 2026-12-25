@@ -95,6 +95,8 @@ describe('ordering hooks', () => {
         expect(api.shouldRetrySagaStatus(3, { response: { status: 500 } })).toBe(false)
         expect(api.shouldRetrySagaStatus(1, new Error('network'))).toBe(true)
         expect(api.shouldRetrySagaStatus(3, new Error('network'))).toBe(false)
+        // A refused (non-uuid) saga id is not retried.
+        expect(api.shouldRetrySagaStatus(0, { response: { status: 400 } })).toBe(false)
     })
 })
 
