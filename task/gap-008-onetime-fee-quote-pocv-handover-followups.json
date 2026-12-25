@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-quote-pocv-handover-followups",
+    "pr_number": 734,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/734",
+    "pushed_at": "2026-12-25T10:27:26Z"
+  }
 }
