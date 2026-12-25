@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T13:42:17Z",
@@ -27,5 +27,11 @@
       "decision": "The test now runs inside a rolled-back transaction that drops every other secondary index on outbox_events (all but the pkey and idx_outbox_pending_saga), sets enable_seqscan = off, and asserts the EXPLAIN plan names idx_outbox_pending_saga.",
       "rationale": "With no competing index and no seq scan, the planner's choice no longer depends on statistics or rows left by other tests, yet it still picks the partial index only if the index exists and its predicate/columns fit the lookup. Verified by mutating migration 000003 (predicate PENDING -> OTHER): test fails; reverted. Rejected: SET LOCAL alone (planner still picks idx_outbox_status, the original flake); a per-test database or DELETE + ANALYZE (heavier, and tiny-table costs can still favour other plans); asserting only pg_get_indexdef (does not prove the planner can use it for the lookup)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/pending-reply-index-test-flaky",
+    "pr_number": 748,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/748",
+    "pushed_at": "2026-12-25T13:44:00Z"
+  }
 }
