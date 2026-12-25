@@ -1,0 +1,46 @@
+{
+  "title": "Recommendation follow-ups: AI ranking, catalog caching, service recommendations, auth",
+  "description": "Follow-ups of the first slice (services/recommendation, docs/ARCHITECTURE.md s.6): (1) AI-driven ranking of the rule candidates (ANALYSIS s.2.1 names AI-driven offers); the rules stay the candidate generator and the guard rails. (2) Every request reads the whole catalog over RPC: cache it with a short TTL or consume catalog events. (3) queryServiceRecommendation. (4) API authentication once gap-010-backend-scope-enforcement defines the scope. (5) Campaigns and promotions as rule inputs once a producing promotion service exists.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and implement the AI ranking behind a port, with the rule output as fallback; tests for both paths",
+      "done": false
+    },
+    {
+      "step": "Catalog read cached or event-fed, with invalidation tested",
+      "done": false
+    },
+    {
+      "step": "queryServiceRecommendation (or a recorded decision not to)",
+      "done": false
+    },
+    {
+      "step": "Authentication per gap-010-backend-scope-enforcement",
+      "done": false
+    },
+    {
+      "step": "Review PR 724 finding: customer-management logs two ERROR lines (Failed to get customer, rpc request failed) for every query.customer.get that finds no customer, which is an expected NOT_FOUND reply; log it at Info/Warn (services/customer-management/internal/transport/rabbitmq/error_reply.go and the get use case) so callers such as recommendation cannot fill error dashboards with 404s; test the level",
+      "done": false
+    },
+    {
+      "step": "Review PR 724 finding: a priced offering whose price unit (currency) is empty is its own currency group; it sorts before every real currency in the starter/device lists and wins 'first currency alphabetically' for a holder. Decide (skip offerings without a currency, or rank them last) and test it (services/recommendation/internal/core/domain/domain.go currencyKey/byPrice/addPrice)",
+      "done": false
+    },
+    {
+      "step": "Review PR 724 finding: 'first currency alphabetically' for a customer holding access in several currencies is arbitrary (documented and deterministic); consider the currency of the dearest or most recent held offering, or the customer's billing currency once Customer Management exposes one",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}

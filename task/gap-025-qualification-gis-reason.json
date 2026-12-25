@@ -1,0 +1,33 @@
+{
+  "title": "Qualification: carry the GIS reason (INVALID_ADDRESS vs OUT_OF_FOOTPRINT) into the constraint",
+  "description": "geo-address answers query.gis.geography.check with inFootprint=false plus a reason (INVALID_ADDRESS or OUT_OF_FOOTPRINT), but services/qualification (rpc.GISClient returns a bool) drops it: both show as the constraint 'Address outside service area' (verified through the BFF with a missing street). Let the GIS client return the reason, and map INVALID_ADDRESS to its own constraint and message in the qualification result and the demo-ui QualifyPage, with mock-gis (no reason) still mapping to outside service area. Touches qualification ports/usecase/domain/session, the HTTP API shape and demo-ui.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/qualification, services/demo-ui",
+  "depends_on": [
+    "gap-025-geo-address-followups"
+  ],
+  "checklist": [
+    {
+      "step": "GISClient returns the reason; qualification maps INVALID_ADDRESS to a distinct constraint, other/empty reason to 'Address outside service area'; tests first",
+      "done": false
+    },
+    {
+      "step": "BFF/demo-ui show the distinct message; UI tests",
+      "done": false
+    },
+    {
+      "step": "docs (qualification ARCHITECTURE constraint table, ANALYSIS_ORDERING) updated; harness:run-checks, 100% coverage on touched modules, compose smoke through the BFF with a missing street and with city Nowhere",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Carrying the reason is split off; until then it is documented as dropped.",
+      "rationale": "It crosses qualification's port, use case, API and the UI (several modules at 100% coverage) and is not a geo-address change; rejected: folding the reason into the existing constraint text (still a contract change)."
+    }
+  ]
+}

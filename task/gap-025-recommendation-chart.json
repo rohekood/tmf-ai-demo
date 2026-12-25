@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Recommendation: Helm chart, umbrella wiring and gitops items",
+  "description": "services/recommendation exists (gap-025-recommendation-management) and runs in docker-compose.yml, but there is no releases/charts/recommendation and the tmf-platform umbrella does not know it. The service is stateless: add the chart (image, RABBITMQ_URL from the secret, PRODUCT_INVENTORY_URL, probes on /healthz and /readyz), enable it in the umbrella (default false until gitops items exist). It declares no queue, but it needs RabbitMQ permissions to publish to catalog_events and customer.events and use direct reply-to; record the gitops items. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/recommendation modelled on a stateless chart (geo-address when it exists, else service-catalog without the database); helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: recommendation dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (RabbitMQ user permissions for the RPC queries and direct reply-to; or PR opened once gitops work resumes)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}

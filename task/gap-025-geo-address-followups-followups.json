@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-followups review",
+  "description": "Non-blocking findings from the review of PR #725 (gap-025-geo-address-followups) that stay out of it: chart key handling and the guard restart-loop backlog. The compose dev key, id version prefix and length cap were folded into the parent task; the equality leak is already documented.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Geo-address Helm chart (gap-025-geo-address-chart; no chart exists yet): require GEO_ADDRESS_ID_KEY from a Secret (fail the render if empty), run replicas that share it; consider refusing to start without a key when APP_ENV=production. (The compose dev default moved into gap-025-geo-address-followups.)",
+      "done": false
+    },
+    {
+      "step": "Restart loop backlog: while geo-address is down because mock-gis runs (restart loop), q.geo.address.rpc keeps receiving every query.gis.geography.check copy and nothing consumes it; the queue has no x-message-ttl/max-length (scripts/rabbitmq/definitions.json), so stale queries pile up and are answered in a burst when the guard clears. Add a TTL (RPC callers time out anyway) or purge, keeping the gitops definitions in sync (scripts/check-rabbitmq-gitops-sync.sh), and document the backlog in services/geo-address/docs/ARCHITECTURE.md",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -1,0 +1,37 @@
+{
+  "title": "Geographic Address: persistent register, gazetteer, partial validation and stored qualification checks",
+  "description": "Remaining big slice of services/geo-address after gap-025-geo-address-followups: (1) a Postgres-backed address register and gazetteer (street-level coverage and zone/technology per address instead of the fixed ZONE_A/GPON) with migrations per docs/architecture/POSTGRES_STANDARDS.md; with a stored register the address id can become a one-way random id (today it is a sealed, reversible token, see the service docs); (2) TMF673 `partial` validation results and `provideAlternative`; (3) stored CheckServiceQualification with GET, filtering by serviceSpecification (feasibility per specification rather than per address), which also brings back the `href` of the check and of the validation (dropped while they dangle).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Postgres schema and migrations (POSTGRES_STANDARDS), address register and gazetteer repositories with integration tests",
+      "done": false
+    },
+    {
+      "step": "Random opaque address ids stored in the register, replacing the sealed token (decide the migration for ids issued so far)",
+      "done": false
+    },
+    {
+      "step": "TMF673 partial results and provideAlternative; stored CheckServiceQualification with GET and serviceSpecification filter; hrefs restored",
+      "done": false
+    },
+    {
+      "step": "docs, docs/ANALYSIS.md row and chart (database settings) updated; harness:run-checks passes; geo-address at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:20:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Persistence, gazetteer, partial validation and stored checks split off into their own task.",
+      "rationale": "They are one coherent large slice (new database, migrations, chart changes) and were already listed in the parent description; the small items stayed in gap-025-geo-address-followups."
+    }
+  ]
+}

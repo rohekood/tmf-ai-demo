@@ -32,6 +32,6 @@ func (h *RabbitMQHandler) HandleCheckCommand(ctx context.Context, payload []byte
 		cmd.CorrelationID = val
 	}
 
-	h.logger.Info("Received Check Command", "address_street", cmd.Address.Street, "address_city", cmd.Address.City)
+	h.logger.Info("Received Check Command", "address_city", cmd.Address.City)
 	return h.useCase.Execute(ctx, cmd)
 }

@@ -57,7 +57,7 @@ func (h *HTTP) validate(w http.ResponseWriter, r *http.Request) {
 	v := h.svc.Validate(req.Submitted.domain())
 	id := h.newID()
 	resp := validationResponse{
-		ID: id, Href: addressBase + "/geographicAddressValidation/" + id, Type: "GeographicAddressValidation",
+		ID: id, Type: "GeographicAddressValidation",
 		ValidationState: itemStateDone, ValidationResult: "fail", ValidationDate: h.now().UTC().Format(dateLayout),
 		Submitted: fromDomain(v.Address), ValidationFailures: v.Failures,
 	}
@@ -104,7 +104,7 @@ func (h *HTTP) check(w http.ResponseWriter, r *http.Request) {
 	}
 	id := h.newID()
 	writeJSON(w, http.StatusCreated, checkResponse{
-		ID: id, Href: qualifyBase + "/checkServiceQualification/" + id, Type: "CheckServiceQualification",
+		ID: id, Type: "CheckServiceQualification",
 		State: itemStateDone, EffectiveQualificationDate: h.now().UTC().Format(dateLayout), Items: items,
 	})
 }

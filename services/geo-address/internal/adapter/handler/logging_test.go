@@ -2,7 +2,7 @@ package handler_test
 
 import (
 	"bytes"
-	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +19,7 @@ import (
 )
 
 // An address is personal data: nothing the handlers log may carry the street, the house number
-// or the address id (the base64url of the full address). This test is not parallel because it
+// or the address id (sealed, but still not something to log). This test is not parallel because it
 // swaps the default logger the HTTP handler writes to.
 func TestHandlersNeverLogTheAddress(t *testing.T) {
 	var buf bytes.Buffer
@@ -29,16 +29,23 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	const street, number = "Confidential Allee", "7741"
-	id := base64.RawURLEncoding.EncodeToString([]byte(street + "|" + number))
 	validBody := `{"submittedGeographicAddress":{"streetName":"` + street + `","streetNr":"` + number + `","city":"Berlin","postcode":"10115","country":"DE"}}`
 
 	// HTTP: valid, invalid, malformed, unknown id, and an answer that cannot be written.
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	handler.NewHTTP(usecase.New(domain.NewFootprint([]string{"Nowhere"})), now, func() string { return "res-1" }).Register(mux)
+	handler.NewHTTP(usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec()), now, func() string { return "res-1" }).Register(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(validBody)))
 	require.Equal(t, http.StatusCreated, rec.Code)
+	var issued struct {
+		Valid struct {
+			ID string `json:"id"`
+		} `json:"validGeographicAddress"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &issued))
+	id := issued.Valid.ID
+	require.NotEmpty(t, id)
 	for _, r := range []*http.Request{
 		httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(`{"submittedGeographicAddress":{"streetName":"`+street+`","streetNr":"`+number+`","postcode":"!"}}`)),
 		httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(`{"streetName":"`+street)),
@@ -50,7 +57,7 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 
 	// RPC: in footprint, out of footprint, invalid, malformed.
 	pub := &fakePublisher{}
-	rpc := handler.NewRPC(usecase.New(domain.NewFootprint([]string{"Nowhere"})), pub, log)
+	rpc := handler.NewRPC(usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec()), pub, log)
 	for _, payload := range []string{
 		`{"address":{"street":"` + street + `","number":"` + number + `","city":"Berlin","zip":"10115"}}`,
 		`{"address":{"street":"` + street + `","number":"` + number + `","city":"Nowhere"}}`,

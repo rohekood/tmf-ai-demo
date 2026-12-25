@@ -22,6 +22,7 @@ import (
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/geo-address/internal/adapter/handler"
+	"tmf/services/geo-address/internal/adapter/peerguard"
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/usecase"
 )
@@ -33,10 +34,12 @@ const (
 )
 
 // The exchange and queue of the geography query (provisioned in scripts/rabbitmq/definitions.json).
-// mock-gis answers the same query on its own queue; run one of the two, not both.
+// mock-gis answers the same query on its own queue; run one of the two, not both: the service
+// refuses to run while mock-gis consumes peerQueue (see peerguard).
 const (
 	marketExchange = "ex.domain.market"
 	rpcQueue       = "q.geo.address.rpc"
+	peerQueue      = "q.mock.gis.rpc"
 )
 
 // defaultUnservedCities is what GEO_UNSERVED_CITIES defaults to: the city mock-gis refuses, so
@@ -53,6 +56,8 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
+	// peerCheckInterval is how often the service looks for another GIS provider after startup.
+	peerCheckInterval = 5 * time.Second
 	// listen binds the HTTP server; tests wrap it to learn the port the kernel assigned.
 	listen = health.Listen
 	// now and newID are the clock and the id source of the API resources.
@@ -82,8 +87,10 @@ func main() {
 }
 
 // run wires the service and blocks until ctx is cancelled. Configuration: RABBITMQ_URL, HTTP_PORT
-// (default 8080) and GEO_UNSERVED_CITIES, a comma-separated list of cities outside the footprint
-// (default "Nowhere", the city mock-gis refuses).
+// (default 8080), GEO_UNSERVED_CITIES, a comma-separated list of cities outside the footprint
+// (default "Nowhere", the city mock-gis refuses), and GEO_ADDRESS_ID_KEY, the secret (at least
+// 16 bytes) the address ids are sealed with. Without a key the service makes one up at every
+// start: ids then do not outlive the process and are not shared by replicas.
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -102,7 +109,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if unserved == "" {
 		unserved = defaultUnservedCities
 	}
-	svc := usecase.New(domain.NewFootprint(strings.Split(unserved, ",")))
+	ids, err := newIDCodec(getEnv("GEO_ADDRESS_ID_KEY"), logger)
+	if err != nil {
+		return err
+	}
+	svc := usecase.New(domain.NewFootprint(strings.Split(unserved, ",")), ids)
 
 	pub, err := newPublisher(rabbitURL)
 	if err != nil {
@@ -136,6 +147,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = sup.Close() }()
 
+	// Another GIS provider on the same query would answer it too, and the first reply wins: refuse
+	// to run next to one, now and whenever it shows up later.
+	if err := peerguard.Check(sup.Conn(), peerQueue); err != nil {
+		return err
+	}
+	guardCtx, stopGuard := context.WithCancel(ctx)
+	defer stopGuard()
+	peerFound := make(chan error, 1)
+	go peerguard.Watch(guardCtx, sup.Conn, peerQueue, peerCheckInterval, func(err error) { peerFound <- err; stopGuard() })
+
 	// One HTTP server: the REST API and the probes. The service has no database, so readiness
 	// is the broker connection and the consumer.
 	mux := http.NewServeMux()
@@ -151,7 +172,24 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer srv.Close()
 
 	slog.Info("Geographic Address Service Started", "addr", srv.Addr())
-	<-ctx.Done()
+	<-guardCtx.Done()
+	select {
+	case err := <-peerFound:
+		return err
+	default:
+	}
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// newIDCodec builds the address id codec from the configured secret, or from a random one when
+// none is configured.
+func newIDCodec(key string, logger *slog.Logger) (domain.IDCodec, error) {
+	if key != "" {
+		return domain.NewIDCodec([]byte(key))
+	}
+	logger.Warn("GEO_ADDRESS_ID_KEY is not set: address ids are valid only for this process")
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // never fails on supported platforms
+	return domain.NewIDCodec(b)
 }

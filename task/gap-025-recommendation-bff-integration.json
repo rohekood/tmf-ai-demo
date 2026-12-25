@@ -1,0 +1,30 @@
+{
+  "title": "Show recommendations in the demo UI through the BFF",
+  "description": "services/recommendation answers POST /tmf-api/recommendationManagement/v4/queryProductRecommendation (gap-025-recommendation-management) but nothing calls it. Add a BFF route for the logged-in customer (the customer id comes from the session, never from the request) and show the up-sell and cross-sell offers in the demo UI (for example on the account or products page and in the cart), with an add-to-cart action. The BFF treats a 502 or a timeout as 'no recommendations', not as a page error.",
+  "milestone": "M6",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "BFF route GET /api/me/recommendations calling the Recommendation service for the session customer; failure degrades to an empty list",
+      "done": false
+    },
+    {
+      "step": "Demo UI shows the recommended offers with their reason and an add-to-cart action",
+      "done": false
+    },
+    {
+      "step": "Tests first, every touched file at 100% coverage (scripts/coverage-gate.sh all)",
+      "done": false
+    },
+    {
+      "step": "Smoke run with the playwright skill: screenshots of the recommendations for a customer with and without products, console clean",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}
