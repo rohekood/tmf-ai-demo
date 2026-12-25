@@ -179,9 +179,12 @@ new one** may be bought together (`internal/adapter/configurator`, `usecase.With
   price of that: the lock is held for the HTTP call (timeout 3s).
 * **Fails closed.** Only a 200 with `state: "valid"` adds the item. A transport error, the 3s timeout,
   a 5xx (502 when the catalog is down), an unreadable body or an unknown `state` is `ErrConfiguratorUnavailable`:
-  retryable (the consumer's bounded backoff, so about 12s on a down configurator, serially on the
-  command queue), then dead-lettered. A 4xx is permanent (the same request is rejected again).
-  Nothing is ever added on a guess.
+  retryable (the consumer's bounded backoff), then dead-lettered. Measured cost per add: about 3.5s
+  when the connection is refused, about 15.5s when the configurator hangs (3s timeout x 4 attempts
+  plus backoff). `q.cart.commands` is one serial consumer per replica, so a down or hanging
+  configurator delays every customer's cart commands (adds, removes, ...) on that replica, not just
+  the failing add; this is why the check is opt-in. A 4xx is permanent (the same request is rejected
+  again). Nothing is ever added on a guess.
 * **Reaches the user through the existing add-failure path.** A `state: "invalid"` answer is
   `ErrConfigurationInvalid` (permanent: dead-lettered at once) carrying the violations; the
   dead-letter hook reports `evt.cart.item.add_failed` with reason `CONFIGURATION_INVALID` and

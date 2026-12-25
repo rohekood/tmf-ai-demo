@@ -47,7 +47,7 @@
       "timestamp": "2026-12-25T22:03:02Z",
       "recorded_by": "task-worker",
       "decision": "Fail closed: only a 200 with state valid adds the item. Transport error, 3s timeout, 5xx, unreadable body and unknown state are retryable no-verdict errors (bounded retry then dead-letter, add refused); a 4xx is permanent; a refusal is permanent.",
-      "rationale": "A purchase gate must never accept on a guess. Retrying a down configurator is cheap and rides out a restart, but the serial command queue stalls about 12s per add while it is down (documented). Rejected: dead-lettering no-verdict at once (a restart would refuse every add), fail open (never)."
+      "rationale": "A purchase gate must never accept on a guess. Retrying a down configurator is cheap and rides out a restart, but the serial command queue (one consumer per replica, so every customer's cart commands on it) stalls about 3.5s per add when the connection is refused and about 15.5s when the configurator hangs (3s timeout x 4 attempts + backoff) while it is down (documented). Rejected: dead-lettering no-verdict at once (a restart would refuse every add), fail open (never)."
     },
     {
       "timestamp": "2026-12-25T22:03:02Z",
@@ -75,5 +75,5 @@
     ],
     "notes": "No blocking findings. shopping-cart go test -race 100% every package; gofmt/vet/golangci-lint/build/shellcheck/helm lint/check-modules-standalone pass; UI vitest ordering 368 pass, yarn lint clean. Fail-closed mutation-proved (4 mutants killed); timeout test asserts. Smoke in an isolated compose project through the dev-auth BFF with a real /ws/events socket: valid add accepted; invalid adds relayed as CONFIGURATION_INVALID with the configurator's readable message (offering names, no internal ids); configurator stopped -> CONFIGURATOR_UNAVAILABLE. The command queue is one serial consumer per replica, so a down configurator delays every customer's cart commands (measured), opt-in and documented as serial on the command queue; tracked with the lock/transaction and chart items in gap-025-cart-calls-configurator-followups. Branch is behind origin/main but merge-tree is clean. OVERRIDE by pr-decision: the accept is withdrawn because the docs shipped by this PR state a wrong delay and omit that a down configurator stalls all customers; the reviewer recorded the doc correction as a follow-up ('until then correct docs') but a known-false claim should not merge. Code, tests (100%), lint, merge-tree and a 5xx mutant were re-verified and are fine."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

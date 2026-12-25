@@ -20,7 +20,9 @@ import (
 const checkPath = "/tmf-api/productConfigurationManagement/v4/checkProductConfiguration"
 
 // DefaultTimeout bounds one check. The consumer retries a missing verdict a few times, serially, so
-// the timeout is short: a down configurator holds the cart command queue for a few seconds per add.
+// the timeout is short: a down configurator holds the cart command queue for about 3.5s per add when
+// refused and about 15.5s when hanging (3s x 4 attempts plus backoff). The queue is one serial
+// consumer per replica, so every customer's cart commands on that replica wait, not only the add.
 const DefaultTimeout = 3 * time.Second
 
 // maxResponseBytes bounds how much of an answer is read.
