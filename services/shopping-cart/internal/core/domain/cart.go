@@ -40,13 +40,16 @@ const (
 )
 
 type CartItem struct {
-	ID            string            `json:"id"`
-	CartID        string            `json:"cartId"`
-	OfferingID    string            `json:"offeringId"`
-	Quantity      int               `json:"quantity"`
-	UnitPrice     float64           `json:"unitPrice"`
-	UnitAmount    float64           `json:"unitAmount"`
-	Currency      string            `json:"currency"`
+	ID         string  `json:"id"`
+	CartID     string  `json:"cartId"`
+	OfferingID string  `json:"offeringId"`
+	Quantity   int     `json:"quantity"`
+	UnitPrice  float64 `json:"unitPrice"`
+	UnitAmount float64 `json:"unitAmount"`
+	Currency   string  `json:"currency"`
+	// TaxRate is the VAT rate (a fraction) Pricing answered for the recurring UnitAmount; exposed
+	// as the taxRate of the recurring itemPrice entry (see MarshalJSON), which Rating reads.
+	TaxRate       float64           `json:"-"`
 	ProductConfig map[string]string `json:"productConfig"`
 	// The item's one-time fee (an install fee) as Pricing answered it, next to the recurring
 	// UnitAmount; all zero when the offering has none. In Currency. Exposed as the oneTime entry
@@ -97,7 +100,7 @@ func (c Cart) MarshalJSON() ([]byte, error) {
 func (c CartItem) MarshalJSON() ([]byte, error) {
 	type Alias CartItem
 	itemPrice := []map[string]any{
-		{"priceType": PriceTypeRecurring, "unitPrice": c.UnitAmount, "currency": c.Currency},
+		{"priceType": PriceTypeRecurring, "unitPrice": c.UnitAmount, "currency": c.Currency, "taxRate": c.TaxRate},
 	}
 	if c.HasOneTime() {
 		itemPrice = append(itemPrice, map[string]any{

@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Rating: Helm chart, umbrella wiring and gitops items",
+  "description": "services/rating exists (gap-025-rating) and runs in docker-compose.yml (service rating, port 8098), but there is no releases/charts/rating and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: queue q.rating (x-dead-letter-exchange q.rating.dlx), the fanout exchange q.rating.dlx, queue q.rating.dlq, the binding ex.domain.order -> q.rating for evt.order.management.completed and q.rating.dlx -> q.rating.dlq; plus the database tmf_rating_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository. Also deploy shopping-cart's migration 000006 (cart_items.tax_rate) before Rating is enabled: it carries the recurring VAT rate Rating reads.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-rating"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/rating modelled on releases/charts/service-catalog; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: rating dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (queue, dead-letter exchange and queue, two bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

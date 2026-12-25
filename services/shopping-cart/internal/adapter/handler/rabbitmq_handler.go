@@ -106,6 +106,7 @@ type priceUpdateMessage struct {
 		ItemID    string  `json:"itemId"`
 		UnitPrice float64 `json:"unitPrice"`
 		Currency  string  `json:"currency"`
+		TaxRate   float64 `json:"taxRate"`
 		OneTime   *struct {
 			UnitPrice float64 `json:"unitPrice"`
 			TaxRate   float64 `json:"taxRate"`
@@ -156,7 +157,7 @@ func (h *CartHandler) HandleUpdatePrice(ctx context.Context, payload []byte) err
 		cmd.OneTime = &ports.OneTimeTotal{Total: o.Amount, Net: o.NetAmount, Tax: o.TaxAmount, TaxRate: o.TaxRate}
 	}
 	for _, p := range msg.ItemPrices {
-		dto := ports.ItemPriceDTO{ItemID: p.ItemID, UnitAmount: p.UnitPrice, Currency: p.Currency}
+		dto := ports.ItemPriceDTO{ItemID: p.ItemID, UnitAmount: p.UnitPrice, Currency: p.Currency, TaxRate: p.TaxRate}
 		if o := p.OneTime; o != nil {
 			dto.OneTime = &ports.OneTimeItemPrice{UnitAmount: o.UnitPrice, TaxRate: o.TaxRate, NetAmount: o.NetAmount, TaxAmount: o.TaxAmount}
 		}

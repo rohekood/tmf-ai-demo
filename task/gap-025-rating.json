@@ -1,7 +1,7 @@
 {
   "title": "Rating of ordered products and usage",
   "description": "New. docs/ANALYSIS_BROADBAND.md s.1.1 (Billing: Rating). First slice: recurring and one-time charges from product inventory/order events rated against the Pricing service into charge records on the billing account; usage rating (TMF635) is a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/rating",
   "skill": "harness:spec-review",
@@ -14,28 +14,84 @@
   "checklist": [
     {
       "step": "Recurring and one-time charges rated from an order event into persisted charge records",
-      "done": false
+      "done": true
     },
     {
       "step": "Rating is idempotent per order item",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
-      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, db-init.sql, definitions.json, topology seam list); the chart is split as gap-025-rating-chart (gitops items recorded there)",
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Rate from evt.order.management.completed, reading each item's itemPrice (Pricing's answer as the cart stored it); no RPC to Pricing and no price logic in Rating.",
+      "rationale": "Pricing is pure EDA with no RPC (services/pricing/docs/ARCHITECTURE.md), its answer already travels on the order's items (itemPrice: unit price after tier discount and campaigns, VAT rate, fee net and tax). Rejected: a new Pricing query (a second source of price state to keep consistent, and today's price would differ from the price the customer was quoted and ordered at); a price/tax table in Rating (duplicates Pricing). Rejected evt.order.management.created (no items) and the held event (not a sold order). Product Inventory consumes the same completed event."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Additive change to shopping-cart: Pricing's per-item recurring taxRate is stored (cart_items.tax_rate, migration 000006) and published as taxRate on the recurring itemPrice entry.",
+      "rationale": "The recurring entry carried no VAT rate (only the fee did), so VAT of a recurring charge was not derivable from the order event; the catalog tax category's rate lives only in Pricing, which already answers it per item (itemPrices[].taxRate) and the cart dropped it. Rejected: re-resolving the rate in Rating (duplicates Pricing's tax table), using the cart's total taxRate (wrong for mixed rates), recording recurring charges without VAT (wrong money). Existing consumers read priceType and unitPrice only. Carts priced before the migration show taxRate 0 until repriced (documented)."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Recurring tax is round(net x rate) per line, net = unit x quantity; the fee's net and tax are taken as Pricing answered them (taxAmount authoritative); a price of zero is no charge; an order is rated whole or dead-lettered.",
+      "rationale": "Pricing sends no recurring line net or tax, so per-line rounding half away from zero is the only derivable rule; a cart's tax (per rate over summed nets) can differ by a cent from the sum of the lines (documented). Zero-amount lines are noise and a DB check requires net > 0. Dead-lettering a whole malformed order beats half rating it: a redelivery after a fix then completes it. Rejected silently treating a missing recurring taxRate as 0: wrong money without a trace."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The billing account is named by the customer id (charges.customer_id, billingAccount.id).",
+      "rationale": "Account Payment keeps exactly one billing account per customer (customer_id unique) in its own database; Rating must not read it, and a lookup call would add a dependency for no information. Rejected storing Account Payment's account uuid (needs a synchronous call or a replica)."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency key is (order_id, item_key, type) with ON CONFLICT (order_id, item_key, type) DO NOTHING; item_key is the item id, else '#<position>'.",
+      "rationale": "Order items carry an optional id; the completed event is documented as idempotent on (orderId, item id). A position fallback is stable because the order's items never change. The first record is never replaced. Mutation-proven: dropping DoNothing, narrowing the conflict target or the unique key, the duplicate-item guard, rounding, the gross sum and the quantity multiplication each fail a test."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "One-time fee per unit vs per cart line, and its collection before bills exist, are NOT decided here: Rating records whatever Pricing returns (netAmount = unitPrice x quantity today) as a separate oneTime charge, billed=false, with its own VAT and no discount.",
+      "rationale": "Open owner decisions on gap-008-onetime-fee-payment: if the fee becomes per cart line, Pricing's netAmount changes and Rating follows with no code change (it stores the answered net and tax); no payment or billing behaviour is added. The dependency is recorded in services/rating/docs/ARCHITECTURE.md s.1."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "No outbox and no charge-created event in this slice; no chart in this PR.",
+      "rationale": "Nothing consumes charges yet (gap-025-invoicing is open); an outbox adds a migration, a relay and an exchange binding with no reader, so it waits for its first consumer (gap-025-rating-charge-created-event). The chart is not small (chart, umbrella wiring, gitops items for a queue, DLX, bindings and database; tmf-gitops is on hold), so it is split as gap-025-rating-chart with the gitops items listed."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Quote-started orders are not rated yet: their recurring itemPrice entry has no taxRate and the event is dead-lettered.",
+      "rationale": "pocv's CartSnapshot builds the entry from the quote item's unit price and the quote stores one rate for its totals; carrying a per-item rate through quote and pocv is a separate change in services that another task may touch (gap-025-rating-quote-order-tax-rate). Visible in q.rating.dlq and replayable."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose host port 8098, database tmf_rating_db, queue q.rating.",
+      "rationale": "8097 is taken by services/assurance and 8099 by the configurator on their open PR branches. scripts/rabbitmq/definitions.json was edited additively next to the customer-engagement entries."
+    }
+  ],
+  "stage": "implementing"
 }

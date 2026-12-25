@@ -208,7 +208,7 @@ func TestPostgresRepo_OneTimeFeeRoundTrip(t *testing.T) {
 		TotalPriceAmount: 99.2, TotalNetAmount: 80, TotalTaxAmount: 19.2, TaxRate: 0.24, TotalPriceCurrency: "EUR",
 		OneTimeAmount: 217.8, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8, OneTimeTaxRate: 0.1,
 		ValidForEnd: time.Now().UTC().Add(time.Hour),
-		Items: []domain.CartItem{{ID: itemID, CartID: cartID, OfferingID: uuid.New().String(), Quantity: 2, UnitAmount: 40, Currency: "EUR",
+		Items: []domain.CartItem{{ID: itemID, CartID: cartID, OfferingID: uuid.New().String(), Quantity: 2, UnitAmount: 40, Currency: "EUR", TaxRate: 0.24,
 			OneTimeUnitAmount: 99, OneTimeTaxRate: 0.1, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8}},
 	}
 	require.NoError(t, repo.Save(ctx, cart, nil))
@@ -219,6 +219,7 @@ func TestPostgresRepo_OneTimeFeeRoundTrip(t *testing.T) {
 	assert.Equal(t, 198.0, got.OneTimeNetAmount)
 	assert.Equal(t, 19.8, got.OneTimeTaxAmount)
 	assert.Equal(t, 0.1, got.OneTimeTaxRate)
+	assert.Equal(t, 0.24, got.Items[0].TaxRate)
 	assert.Equal(t, 99.0, got.Items[0].OneTimeUnitAmount)
 	assert.Equal(t, 0.1, got.Items[0].OneTimeTaxRate)
 	assert.Equal(t, 198.0, got.Items[0].OneTimeNetAmount)

@@ -35,7 +35,7 @@
               "priceType": "string (recurring | oneTime; the recurring entry is first, a oneTime entry only with a fee)",
               "unitPrice": "decimal (net)",
               "currency": "string (EUR)",
-              "taxRate?": "decimal (oneTime entry only)",
+              "taxRate": "decimal (the VAT rate of the price: of the unit price for the recurring entry, of the fee for the oneTime entry; a fraction, 0.2 is 20%)",
               "netAmount?": "decimal (oneTime entry only: unitPrice x quantity)",
               "taxAmount?": "decimal (oneTime entry only)"
             }

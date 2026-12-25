@@ -65,7 +65,7 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 			CartID: "cart-1", ForVersion: 1,
 			Total: 99.2, Net: 80, Tax: 19.2, TaxRate: 0.24, Currency: "EUR",
 			Items: []ports.ItemPriceDTO{
-				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR",
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR", TaxRate: 0.24,
 					OneTime: &ports.OneTimeItemPrice{UnitAmount: 99, TaxRate: 0.1, NetAmount: 198, TaxAmount: 19.8}},
 				{ItemID: "item-2", UnitAmount: 0, Currency: "EUR"},
 			},
@@ -85,6 +85,7 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 		assert.Equal(t, 198.0, cart.OneTimeNetAmount)
 		assert.Equal(t, 19.8, cart.OneTimeTaxAmount)
 		assert.Equal(t, 0.1, cart.OneTimeTaxRate)
+		assert.Equal(t, 0.24, cart.Items[0].TaxRate, "the recurring VAT rate Pricing answered is kept on the item")
 		assert.Equal(t, 99.0, cart.Items[0].OneTimeUnitAmount)
 		assert.Equal(t, 0.1, cart.Items[0].OneTimeTaxRate)
 		assert.Equal(t, 198.0, cart.Items[0].OneTimeNetAmount)

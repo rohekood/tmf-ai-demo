@@ -1,0 +1,30 @@
+{
+  "title": "Usage rating (TMF635) in Rating",
+  "description": "The second slice split off gap-025-rating (docs/ANALYSIS_BROADBAND.md s.1.1 Billing: Rating): rate usage (TMF635 Usage Management) into charge records on the billing account, next to the recurring and one-time charges services/rating already writes. Needs a usage source (none exists: a mediation/usage event or a usage API) and the catalog's usage prices (Pricing replicates them but never uses them as a unit price: services/pricing/docs/ARCHITECTURE.md s.2), so the first step decides where usage comes from and who prices a usage unit (Pricing owns prices and VAT: extend its contract, do not copy the price logic into Rating). Idempotent per usage record by a unique key, like the order charges.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the usage source and who prices a usage unit (Pricing contract extension, no duplicated price logic)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; usage charges persisted idempotently per usage record; touched Go files at 100% coverage",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/rating/docs/ARCHITECTURE.md) and the docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; compose smoke shows usage rated once and a redelivery adds nothing",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

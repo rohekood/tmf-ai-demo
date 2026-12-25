@@ -60,7 +60,8 @@
               "_": "always present, first in the list",
               "priceType": "string (recurring)",
               "unitPrice": "decimal (net)",
-              "currency": "string"
+              "currency": "string",
+              "taxRate": "decimal (the VAT rate Pricing answered for the unit price, a fraction; read by services/rating to add VAT to the recurring charge; 0 for an item priced before gap-025-rating)"
             },
             {
               "_": "the fee of an item that has one (itemPrices[].oneTime of cmd.cart.price.update)",

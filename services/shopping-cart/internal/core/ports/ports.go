@@ -96,6 +96,8 @@ type ItemPriceDTO struct {
 	ItemID     string
 	UnitAmount float64
 	Currency   string
+	// TaxRate is the VAT rate of the recurring unit price (itemPrices[].taxRate).
+	TaxRate float64
 	// OneTime is the item's one-time fee; nil when the offering has none.
 	OneTime *OneTimeItemPrice
 }
