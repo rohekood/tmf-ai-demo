@@ -1,7 +1,7 @@
 {
   "title": "Demo seed: a Wifi 6 router offering linked to RFS_CPE",
   "description": "Follow-up of gap-025-order-decomposition-rfs-cpe-rule. The service catalog links PO_WIFI6_ROUTER to RFS_CPE, but scripts/seed/seed-catalog.sh creates no router offering and the product catalog generates the ids of offerings created through its API (DECOMPOSITION_FIBER_OFFERING_IDS exists for that reason and links to CFS_HSI only), so the real demo flow cannot order the router and have it decomposed to RFS_CPE. Decide how the router offering reaches RFS_CPE: the seed creates the offering and links its generated id with PATCH /serviceSpecification/RFS_CPE (productOffering), or an offering-link env like DECOMPOSITION_FIBER_OFFERING_IDS for RFS_CPE.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "scripts/seed, services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:11:00Z",
@@ -53,16 +52,10 @@
     "pushed_at": "2026-12-25T04:11:47Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T04:13:06Z",
+    "reviewed_at": "2026-12-25T04:21:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/709",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "A one_time-only offering is priced as the recurring unit price by pricing (pricing.go ListPrice.OneTime doc; rabbitmq_handler.go unitPriceTypes): the router adds 86.90 gross to the monthly total (smoke 61.88+86.90=148.78) and payment would charge it monthly. Seed a recurring rental price plus the one_time fee like Fiber Internet 500 Installed, update tests/docs/decision, re-smoke cart totals.",
-        "file": "scripts/seed/seed-catalog.sh",
-        "line": 185
-      }
-    ],
-    "notes": "shellcheck, seed-catalog.test.sh and board checks fine; idempotency/read-merge-PATCH/409 handling OK. Addressed in rework round 1."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 blocking finding fixed: router seeded as recurring 4.90 EUR rental + one_time 79 fee. Own compose smoke (project gap025rs3, down -v after): cart recurring 67.95 gross/54.80 net, oneTime 86.90, router itemPrice recurring 4.9 + oneTime 79, saga COMPLETED. 67.95 vs per-line 67.956 is pricing existing sum-then-round (PR touches no pricing code). shellcheck, seed-catalog.test.sh ok; branch up to date with main. Follow-up pricing-one-time-only-offering-fee-vs-unit-price filed."
   }
 }
