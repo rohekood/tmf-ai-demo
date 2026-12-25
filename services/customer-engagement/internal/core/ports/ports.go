@@ -20,7 +20,7 @@ type Repository interface {
 	// the count reaches ceiling; it returns the message's state afterwards.
 	RecordSendFailure(ctx context.Context, id string, ceiling int) (state string, err error)
 	// OrderCustomer returns the customer of the order from any message already stored for it, or
-	// "" when the service has none (events other than created and completed carry no customerId).
+	// "" when the service has none (an event without a customerId, e.g. from an older Order Management, leaves the lookup to this).
 	OrderCustomer(ctx context.Context, orderID string) (string, error)
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
 	// ListMessages returns the customer's messages, newest first, and their total.

@@ -1,0 +1,52 @@
+{
+  "title": "Order Management: carry customerId on the held, reviewed and cancelled events",
+  "description": "Customer Engagement (gap-025-customer-engagement-followups) notifies the customer of held, cancelled and rejected orders, but evt.order.management.held, .reviewed and .cancelled carry no customerId (docs/interfaces/order-management.json). It resolves the customer from the order's earlier message, which does not exist for a held order (the created reply is never published for it), so held and rejected orders cannot be notified until the events carry the customer. Add customerId additively to the three events (the order has it), update docs/interfaces/order-management.json and the contract tests. Consumers ignore unknown fields (POCV reads sagaId and orderId).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/order-management, docs/interfaces",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customerId added to evt.order.management.held, .reviewed and .cancelled payloads (empty when the order has none), with tests first",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/order-management.json payloads and descriptions updated; contract tests updated",
+      "done": true
+    },
+    {
+      "step": "Compose smoke: a referred checkout notifies the customer that the order is held, and a rejected review that it was not approved; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T15:00:26Z",
+      "recorded_by": "task-worker",
+      "decision": "customerId is always present in the three payloads (empty string when the order has none or, for cancelled, the order is unknown); the repository's CancelOrder answer callback now receives the stored order (zero order for not_found), like ReviewOrder.",
+      "rationale": "Matches how created/completed already publish customerId, so consumers see one shape. Rejected: omitting the key when empty (two shapes, and the contract tests compare documented to published keys) and carrying customerId on cmd.order.management.cancel (POCV does not know it for every path; the stored order is authoritative). Customer Engagement already prefers the payload's customerId and falls back to its stored message, so older events still work. Consumers checked: POCV, e2e, BFF decode into structs without DisallowUnknownFields."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-management-customer-id-on-order-events",
+    "pr_number": 755,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/755",
+    "pushed_at": "2026-12-25T15:00:54Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T15:23:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/755",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (41498a88, origin/main merged, 0 behind). Round-1 docs verified against code (order.go payloads: held {sagaId, orderId, customerId, reasons}, reviewed {sagaId, orderId, customerId, decision, result, reason?}, cancelled {sagaId, orderId, customerId, result}): pocv ARCHITECTURE rows, 04_order_capture_saga diagrams, order-management ARCHITECTURE, customer-engagement ARCHITECTURE (no longer optional, fallback explained), ANALYSIS row all match. go test -race -count=1 -cover ./... in order-management and customer-engagement: all packages 100%. Remaining stale descriptions (pocv ARCHITECTURE line 258, four code comments) filed as non-blocking follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T15:26:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover ./... in services/order-management and services/customer-engagement (all packages 100%); gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator (641 files) clean; merge-tree vs origin/main clean, 0 behind. Round-1 docs diff checked against order.go payload builders (held, reviewed, cancelled all carry customerId): docs match. Remaining stale sentence in pocv ARCHITECTURE and four code comments are non-behavioural (POCV ignores the field) and tracked in the followups task; not worth another round."
+  }
+}

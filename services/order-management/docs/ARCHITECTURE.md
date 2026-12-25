@@ -12,13 +12,13 @@ migrations, transactional outbox.
 
 ```
 ex.domain.order  cmd.order.management.hold    -> q.order.management  -> store ProductOrder held (referred checkout, 1.3)
-                 evt.order.management.held    <- outbox {sagaId, orderId, reasons}
+                 evt.order.management.held    <- outbox {sagaId, orderId, customerId, reasons}
                  cmd.order.management.review  -> q.order.management  -> approve (held -> inProgress) / reject (held -> rejected)
-                 evt.order.management.reviewed <- outbox {sagaId, orderId, decision, result, reason?}
+                 evt.order.management.reviewed <- outbox {sagaId, orderId, customerId, decision, result, reason?}
                  cmd.order.management.create  -> q.order.management  -> store ProductOrder
                  evt.order.management.created <- outbox {sagaId, orderId, customerId}  (consumed by POCV's q.pocv.saga and Customer Engagement's q.customer.engagement)
                  cmd.order.management.cancel  -> q.order.management  -> cancel the ProductOrder
-                 evt.order.management.cancelled <- outbox {sagaId, orderId, result}
+                 evt.order.management.cancelled <- outbox {sagaId, orderId, customerId, result}
                  evt.order.saga.status.changed (COMPLETED) -> q.order.management -> complete the ProductOrder
                  evt.order.management.completed <- outbox {sagaId, orderId, cartId, customerId, items}
 ex.domain.service evt.service.order.state.changed -> q.order.management.fulfilment -> record the fulfilment on the ProductOrder (1.4)
@@ -55,7 +55,7 @@ commands share it, through one consumer with one handler per routing key.
 ### 1.1 Cancel (`cmd.order.management.cancel`)
 POCV queues `{sagaId, orderId, reason}` when `evt.order.management.created` arrives for a saga that
 already `TIMED_OUT` (`services/pocv/docs/ARCHITECTURE.md` s.6.2). The order's state becomes
-`cancelled` (terminal) and `evt.order.management.cancelled {sagaId, orderId, result}` is queued in
+`cancelled` (terminal) and `evt.order.management.cancelled {sagaId, orderId, customerId, result}` is queued in
 the same transaction, in **every** case:
 * `cancelled`: the order existed and was not cancelled; one conditional `UPDATE ... WHERE state <>
   'cancelled'` decides it atomically, so concurrent cancels cannot both answer `cancelled`.
@@ -102,13 +102,13 @@ The credit referral review (`gap-025-credit-referral-review`, `docs/design/04_or
 checkout whose credit check was referred POCV sends `cmd.order.management.hold` (the cart payload, `sagaId`, and
 `creditReferral {reasons}`) instead of `create`, before anything is reserved or charged:
 * The order is stored in TMF622 state **`held`** (acknowledged by the saga and held in the same transaction), idempotent per
-  `sagaId` exactly like `create`, and `evt.order.management.held {sagaId, orderId, reasons}` is queued. A held order is not
+  `sagaId` exactly like `create`, and `evt.order.management.held {sagaId, orderId, customerId, reasons}` is queued. A held order is not
   fulfilled: `evt.order.management.completed` is only published after the saga completes it. The reasons stay in the stored
   cart payload and are shown by the read API as a TMF622 `note` (`Held for credit review: ARREARS`).
 * `cmd.order.management.review {orderId, decision: approved|rejected, reason?}` (published by `scripts/review-held-order.sh`;
   no HTTP write API until the backends validate the JWT, `gap-010`): under the order's row lock `domain.Review` moves
   `held -> inProgress` (approved) or `held -> rejected` (rejected, terminal) and **every** review is answered with
-  `evt.order.management.reviewed {sagaId, orderId, decision, result, reason?}` in the same transaction. `result`:
+  `evt.order.management.reviewed {sagaId, orderId, customerId, decision, result, reason?}` in the same transaction. `result`:
   `applied` (the order moved), `already_applied` (the decision was taken before, also an approval of an order that went on
   to complete: nothing changes, the answer is repeated), `conflict` (the opposite decision, or an order that was never
   held: nothing changes). Concurrent decisions cannot both apply. An unknown orderId, a non-UUID orderId, a decision other than

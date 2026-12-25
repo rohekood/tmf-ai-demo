@@ -29,10 +29,11 @@
     }
   },
   "evt.order.management.held": {
-    "description": "Reply to cmd.order.management.hold. POCV moves a saga that is waiting at ORDER_HOLD to status HELD and records orderId; for a TIMED_OUT saga it queues cmd.order.management.cancel instead. Replies missing the sagaId, or with a non-UUID orderId, are dropped by POCV. Also consumed by services/customer-engagement from q.customer.engagement (bound to ex.domain.order): one order-on-hold notification per order. The event carries no customerId yet, so the notification is only sent when the payload has one (gap-025-order-management-customer-id-on-order-events adds it, additively).",
+    "description": "Reply to cmd.order.management.hold. POCV moves a saga that is waiting at ORDER_HOLD to status HELD and records orderId; for a TIMED_OUT saga it queues cmd.order.management.cancel instead. Replies missing the sagaId, or with a non-UUID orderId, are dropped by POCV. Also consumed by services/customer-engagement from q.customer.engagement (bound to ex.domain.order): one order-on-hold notification per order. The customer is the payload's customerId (the held order's own, empty when the cart had none, in which case no notification is sent): the order's created reply is never published for a held order, so there is no earlier message to resolve it from. customerId was added additively; POCV reads sagaId and orderId only.",
     "payload": {
       "sagaId": "uuid (echoed from the command)",
       "orderId": "uuid",
+      "customerId": "string (the order's customer, from the cart; empty when it has none)",
       "reasons": "[string] (the referral reason codes)"
     }
   },
@@ -45,10 +46,11 @@
     }
   },
   "evt.order.management.reviewed": {
-    "description": "Answer to cmd.order.management.review, always published once the command is processed, through the transactional outbox. POCV acts on it for a saga that is HELD: result applied or already_applied with decision approved resumes the saga (inventory, then payment; the order exists, so no order is created), with decision rejected fails it (FAILED, history credit-review-rejected). A conflict is only logged. Also consumed by services/customer-engagement from q.customer.engagement: decision rejected with result applied or already_applied sends one order-not-approved notification per order (the customer is the payload's customerId when present, else that of the order's earlier message); an approval or a conflict sends nothing.",
+    "description": "Answer to cmd.order.management.review, always published once the command is processed, through the transactional outbox. POCV acts on it for a saga that is HELD: result applied or already_applied with decision approved resumes the saga (inventory, then payment; the order exists, so no order is created), with decision rejected fails it (FAILED, history credit-review-rejected). A conflict is only logged. Also consumed by services/customer-engagement from q.customer.engagement: decision rejected with result applied or already_applied sends one order-not-approved notification per order (the customer is the payload's customerId when present, else that of the order's earlier message; customerId is always published, empty when the order has none); an approval or a conflict sends nothing.",
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",
+      "customerId": "string (the order's customer; empty when it has none)",
       "decision": "string: approved | rejected",
       "result": "string: applied (the held order moved) | already_applied (the decision had been taken) | conflict (the order is in a state the decision does not apply to)",
       "reason?": "string (the operator's note)"
@@ -63,10 +65,11 @@
     }
   },
   "evt.order.management.cancelled": {
-    "description": "Reply to cmd.order.management.cancel, always published once the command is processed. Published through Order Management's transactional outbox with the command's sagaId and orderId echoed. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded (Debug log); it is for operators and audit. Also consumed by services/customer-engagement from q.customer.engagement: result cancelled sends one order-cancelled notification per order (the customer is the payload's customerId when present, else that of the order's earlier message, e.g. its order-received notification); already_cancelled and not_found send nothing.",
+    "description": "Reply to cmd.order.management.cancel, always published once the command is processed. Published through Order Management's transactional outbox with the command's sagaId and orderId echoed. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded (Debug log); it is for operators and audit. Also consumed by services/customer-engagement from q.customer.engagement: result cancelled sends one order-cancelled notification per order (the customer is the payload's customerId when present, else that of the order's earlier message, e.g. its order-received notification; customerId is always published, empty when the order has none or is unknown); already_cancelled and not_found send nothing.",
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",
+      "customerId": "string (the order's customer, read from the stored order; empty when it has none and for not_found)",
       "result": "string: cancelled (the order existed and is now cancelled) | already_cancelled (redelivered cancel, nothing changed) | not_found (no such order, nothing to cancel)"
     }
   },

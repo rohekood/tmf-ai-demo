@@ -82,7 +82,7 @@ func TestCancelAnswerMatchesTheDocumentedContract(t *testing.T) {
 	for k := range iface[rabbitmq.EvtOrderManagementCancelled].Payload {
 		documented = append(documented, k)
 	}
-	assert.ElementsMatch(t, []string{"sagaId", "orderId", "result"}, documented)
+	assert.ElementsMatch(t, []string{"sagaId", "orderId", "customerId", "result"}, documented)
 	for _, result := range []string{domain.CancelResultCancelled, domain.CancelResultAlreadyCancelled, domain.CancelResultNotFound} {
 		assert.Contains(t, iface[rabbitmq.EvtOrderManagementCancelled].Payload["result"], result)
 	}

@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-order-management-customer-id-on-order-events review",
+  "description": "Non-blocking findings from the review of gap-025-order-management-customer-id-on-order-events (PR #755, https://github.com/rohekood/tmf-ai-demo/pull/755): stale payload descriptions of the held, reviewed and cancelled events that still omit customerId.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/order-management, docs/interfaces",
+  "depends_on": [
+    "gap-025-order-management-customer-id-on-order-events"
+  ],
+  "checklist": [
+    {
+      "step": "services/pocv/docs/ARCHITECTURE.md line 258: the cancelled payload reads {sagaId, orderId, result}; add customerId (pocv still discards the event)",
+      "done": false
+    },
+    {
+      "step": "Comments of the same payloads: services/pocv/internal/adapter/handler/rabbitmq_handler.go lines 198 and 215 (HandleOrderHeld, HandleOrderReviewed: say pocv reads only the listed fields, or add customerId) and services/order-management/cmd/server/main_test.go lines 657 and 980 (add customerId)",
+      "done": false
+    }
+  ]
+}

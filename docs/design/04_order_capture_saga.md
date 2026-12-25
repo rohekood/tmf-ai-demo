@@ -132,7 +132,7 @@ sequenceDiagram
     participant Bill as Billing
     POM-->>POCV: evt.order.management.created {sagaId, orderId}
     POCV->>POM: cmd.order.management.cancel {sagaId, orderId, reason: SagaTimedOut}
-    POM-->>POCV: evt.order.management.cancelled {sagaId, orderId, result} (no pocv handler; discarded)
+    POM-->>POCV: evt.order.management.cancelled {sagaId, orderId, customerId, result} (no pocv handler; discarded)
     Bill-->>POCV: evt.payment.transaction.authorized {sagaId}
     POCV->>Bill: cmd.payment.void {sagaId, reason: SagaTimedOut}
     Bill-->>POCV: evt.payment.voided {sagaId, result} (no pocv handler; discarded)
@@ -192,10 +192,10 @@ sequenceDiagram
 
     Note over POCV: start: IN_PROGRESS at ORDER_HOLD
     POCV->>POM: cmd.order.management.hold (cart + sagaId + creditReferral)
-    POM-->>POCV: evt.order.management.held {sagaId, orderId, reasons}  (order: acknowledged -> held)
+    POM-->>POCV: evt.order.management.held {sagaId, orderId, customerId, reasons}  (order: acknowledged -> held)
     Note over POCV: HELD (waits for a person, never times out)
     Op->>POM: cmd.order.management.review {orderId, decision}
-    POM-->>POCV: evt.order.management.reviewed {sagaId, orderId, decision, result}
+    POM-->>POCV: evt.order.management.reviewed {sagaId, orderId, customerId, decision, result}
     alt approved
         Note over POM: held -> inProgress
         Note over POCV: IN_PROGRESS at INVENTORY (resume)

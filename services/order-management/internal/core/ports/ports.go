@@ -15,11 +15,11 @@ type Repository interface {
 	// the new one, or the existing one on a redelivery (the reply is repeated, at-least-once, unless an earlier reply for the saga is still unpublished).
 	CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error)
 	// CancelOrder cancels the order with the id and in the same transaction queues the outbox
-	// event built by answer for the result: CancelResultCancelled (it was not cancelled and is
-	// now), CancelResultAlreadyCancelled (nothing changed) or CancelResultNotFound (no such
-	// order). The event is queued in every case and the call is idempotent. at is the cancel time
+	// event built by answer for the stored order and the result: CancelResultCancelled (it was not
+	// cancelled and is now), CancelResultAlreadyCancelled (nothing changed) or CancelResultNotFound
+	// (no such order, answered with the zero order). The event is queued in every case and the call is idempotent. at is the cancel time
 	// stamped on the order (updated_at), so it agrees with the clock behind the event.
-	CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(result string) domain.OutboxEvent) error
+	CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) error
 	// CompleteOrder completes the acknowledged order with the id and in the same transaction
 	// queues the outbox event built by completed for it (from the stored order, which carries the
 	// customer and the items). It returns domain.CompleteResultCompleted for that transition,
@@ -57,14 +57,14 @@ type OrderUseCase interface {
 	// evt.order.management.created {sagaId, orderId, customerId}.
 	CreateOrder(ctx context.Context, cmd domain.CreateCommand) error
 	// HoldOrder handles cmd.order.management.hold: it stores the order in state held (idempotent
-	// per sagaId, like CreateOrder) and queues evt.order.management.held {sagaId, orderId, reasons}.
+	// per sagaId, like CreateOrder) and queues evt.order.management.held {sagaId, orderId, customerId, reasons}.
 	HoldOrder(ctx context.Context, cmd domain.HoldCommand) error
 	// ReviewOrder handles cmd.order.management.review: it approves (held -> inProgress) or rejects
 	// (held -> rejected) the order idempotently and queues evt.order.management.reviewed
-	// {sagaId, orderId, decision, result, reason?}. An unknown order is domain.ErrNotFound.
+	// {sagaId, orderId, customerId, decision, result, reason?}. An unknown order is domain.ErrNotFound.
 	ReviewOrder(ctx context.Context, cmd domain.ReviewCommand) error
 	// CancelOrder handles cmd.order.management.cancel: it cancels the order idempotently and
-	// queues evt.order.management.cancelled {sagaId, orderId, result}.
+	// queues evt.order.management.cancelled {sagaId, orderId, customerId, result}.
 	CancelOrder(ctx context.Context, cmd domain.CancelCommand) error
 	// CompleteOrder handles evt.order.saga.status.changed with status COMPLETED: it completes the
 	// order idempotently and queues evt.order.management.completed {sagaId, orderId, cartId,
