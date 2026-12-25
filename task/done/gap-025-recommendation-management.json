@@ -1,7 +1,7 @@
 {
   "title": "Recommendation Management (TMF680)",
   "description": "New. docs/ANALYSIS.md s.2.1 TMF680 and BROADBAND (Market: Recommender rules). First slice: rule-based up-sell/cross-sell offers from catalog and customer data; AI-driven ranking is a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/recommendation",
   "skill": "harness:spec-review",
@@ -72,11 +72,17 @@
       "rationale": "Reaching 100% statement coverage of main needs the real constructor's success path; a fake AMQP server was rejected as heavier than one container."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-recommendation-management",
     "pr_number": 724,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/724",
     "pushed_at": "2026-12-25T08:02:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T08:33:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/724",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: services/recommendation tests -race 100.0% per package, coverage-gate go 100.0% for recommendation, gofmt/vet/golangci-lint/build clean, check-modules-standalone, check-dockerfile-go-version, shellcheck OK; merge into origin/main is clean. Own compose smoke (project rv724, curl from a container on the network, .smoke/review-smoke.log): starter access, next-tier up-sell, VIP top-tier, device cross-sell, terminated product not held, 621 products paged (page 2 needed), both tiers held -> router only, top tier + router -> empty, Suspended -> empty, retired offering never offered, limit, 404, 400 (bad id, empty parties, bad json, limit 21), 502 with product-inventory down and with customer-management down; logs free of panics. Non-blocking findings tracked in gap-025-recommendation-followups: customer-management logs ERROR for every not-found query.customer.get (confirmed: 2 ERROR lines per 404); unpriced/mixed-currency offerings; case-sensitive tier; TMF680 gaps. Unrelated: services/quote TestOneTimeFeeMatchesTheCartContract fails in this tree (PR touches neither quote nor shopping-cart)."
   }
 }
