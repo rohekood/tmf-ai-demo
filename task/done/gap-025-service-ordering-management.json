@@ -1,7 +1,7 @@
 {
   "title": "Service Ordering Management (TMF641) first slice",
   "description": "New. docs/ANALYSIS.md s.2.4 SOM and docs/ANALYSIS_BROADBAND.md s.5.2 Service Order. First slice: TMF641 ServiceOrder persisted with its state machine, driven by the decomposition output, reporting state back to Order Management. Activation (gap-025-service-activation-and-test) and resource orders (gap-025-resource-allocation) plug in later; the task is split further if the state machine alone fills one PR. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md. Moved: reporting the service order state back to Order Management (consuming evt.service.order.state.changed there) is not in this slice: it changes when and how the product order completes, so it is gap-025-service-order-state-to-order-management; this slice delivers the producing side (the event).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-ordering",
   "skill": "harness:spec-review",
@@ -62,11 +62,33 @@
       "rationale": "Order Management completes the product order when the checkout saga reaches COMPLETED, which already triggers Product Inventory, Agreement and the decomposition: mapping service order states to product order states changes that ordering and its consumers, needs a queue, a consumer, a migration and a semantic decision there, so it is more than a small consumer. The tmf-gitops owner paused gitops work, so the topology mirror is recorded, not raised."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-ordering-management",
     "pr_number": 744,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/744",
     "pushed_at": "2026-12-25T12:41:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T12:49:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/744",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: no suite test for concurrent duplicate create nor for two racing Transition calls (one winner, one event); the repository lock test waits on a 300ms sleep. Verified by compose smoke only (16 concurrent duplicates -> one order and one event; 5 completed vs 5 failed racing -> one 200, one event). Tracked in gap-025-service-ordering-management-followups.",
+        "file": "services/service-ordering/internal/adapter/repository/order_repo_test.go",
+        "line": 139
+      },
+      {
+        "summary": "Non-blocking: cancelServiceOrder response state is 'cancelled' (not a TMF641 task state: acknowledged, terminatedWithError, inProgress, done) and its href has no GET route. Tracked in followups.",
+        "file": "services/service-ordering/internal/adapter/handler/dto.go",
+        "line": 0
+      },
+      {
+        "summary": "Non-blocking: PATCH serviceOrder/{id} accepts only state/reason (other TMF641 attributes give a 400) and lets the client set the state; documented decision, tracked in followups.",
+        "file": "services/service-ordering/internal/adapter/handler/dto.go",
+        "line": 0
+      }
+    ],
+    "notes": "Full review run in the task worktree. go test -race with coverage on services/service-ordering: 100.0% every package; -race -count=10 on internal/... passes; pkg/rabbitmq (incl. topologytest seams) passes; check-modules-standalone passes; gofmt, go vet, go build and golangci-lint clean on all modules; helm lint clean; shellcheck not installed (no shell script changed), ui checks not run (no ui change). scripts/check-rabbitmq-gitops-sync.sh against the tmf-gitops checkout: output identical with origin/main definitions and with the PR's (drift is pre-existing, nothing for service-ordering since gitops has no folder for it), so no new drift; the chart follow-up records the mirror. Moved note: honest and in the description (reporting back to Order Management is not in the slice; the first sentence of the description still lists it, with the Moved sentence at its end), the new task gap-025-service-order-state-to-order-management carries the mapping decision, consumer, queue, migration, docs and smoke. Smoke: compose project with unique names, decomposition -> service-ordering path, 16 concurrent duplicates (10 commands, 6 REST) -> one order and one acknowledged event, racing PATCHes -> one wins, one event, 409s for the loser, edge cases (acknowledged/bogus state, bad JSON, malformed/upper-case id, unknown order, empty cancel, bad limit) give 400/404, DLQ and queue empty, service logs free of errors; stack removed with down -v and the review images deleted. Branch is one commit behind origin/main (resource-allocation PR #743), merge is clean."
   }
 }
