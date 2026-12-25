@@ -1,7 +1,7 @@
 {
   "title": "Resource Inventory (TMF639) service for allocated resources",
   "description": "Split from gap-025-resource-allocation-followups (5). services/resource-allocation allocates a port, a VLAN id or an ONT, but nothing records what is installed and in service: the capacity query of mock-inventory is still what the saga reads. Build the Resource Inventory (TMF639) as a real service (or as a component of services/resource-allocation, decide in the task) where allocated resources become inventory resources with a lifecycle (reserved, installed, in service, retired), fed by evt.resource.order.completed and .cancelled. Large: a new bounded context, its API, its events and its chart, so it is its own task. Depends on the saga wiring, which defines who consumes the resource order events.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-allocation, services/resource-inventory",
   "depends_on": [
@@ -11,21 +11,59 @@
   "checklist": [
     {
       "step": "Decide the placement (own service or inside resource-allocation), the lifecycle and the TMF639 subset, and record a decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Inventory resources created from evt.resource.order.completed and released on .cancelled, idempotent per event, with tests first",
-      "done": false
+      "done": true
     },
     {
-      "step": "TMF639 read API with tests; replaces the capacity query of mock-inventory for the resource domain",
-      "done": false
+      "step": "TMF639 read API with tests; replaces the capacity query of mock-inventory for the resource domain. Moved, not implemented here: the read API is done; answering qualification's capacity query from the allocation pools is gap-025-resource-inventory-followups (see decisions)",
+      "done": true
     },
     {
       "step": "Docs, docs/ANALYSIS.md row and docs/interfaces updated; harness:run-checks and coverage pass; check-modules-standalone passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T19:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Placement: its own service services/resource-inventory (port 8101, database tmf_resource_inventory_db, queue q.resource.inventory), not a component of services/resource-allocation.",
+      "rationale": "Allocation owns the pools and the no-double-allocation proof; inventory records assignments and a lifecycle that later events (activation) will move, and follows the Product/Service Inventory pattern of an event-fed read model with its own database. Rejected: inside resource-allocation (one transaction could write the row, but the lifecycle would grow in the service whose hot path is the allocation statement, and the event seam the task names would be internal). Cost: one more deployable and eventual consistency; nothing reads the inventory in the allocation path."
+    },
+    {
+      "timestamp": "2026-12-25T19:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Lifecycle reserved -> installed -> inService -> retired; only reserved (on evt.resource.order.completed) and retired (on .cancelled, from any state) are produced in this slice. retired is the end of the inventory record of an allocation, kept as history with endOperatingDate, not a deletion.",
+      "rationale": "installed and inService need an activation event that does not exist (gap-025-service-activation-and-test); they exist as states and filter values (database check constraint included). Rejected: a separate released state (the task names four states) and deleting the rows on cancel (loses history)."
+    },
+    {
+      "timestamp": "2026-12-25T19:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF639 subset: read only, GET list (filters lifecycleState, resourceSpecification.id, name, externalId; offset/limit; X-Total-Count) and GET by id; resourceStatus/usageState derived from the authoritative lifecycleState extension.",
+      "rationale": "Resources exist only as the result of a resource order, so no POST/PATCH/DELETE; the TMF value sets have no installed or retired, so the mapping (standby, suspended) is documented rather than overloading resourceStatus. Present-but-empty and unknown filter values are 400, never 'no filter'. Rejected: relatedParty (the events carry no customer), hub notifications, field selection."
+    },
+    {
+      "timestamp": "2026-12-25T19:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency and ordering: unique (resource_order_id, resource_order_item_id) with ON CONFLICT DO NOTHING; the cancel inserts the event's resources already retired before retiring the order's rows, in one transaction.",
+      "rationale": "Makes a cancellation that overtakes its completion leave retired resources the late completion cannot revive, and a repeat retires nothing (first retirement time kept). Rejected: dropping a cancel for an unknown order (a later completion would stay reserved forever) and a partial unique index on the pool resource id (an out-of-order completion of a re-allocation of the same pool resource would then fail forever and dead-letter)."
+    },
+    {
+      "timestamp": "2026-12-25T19:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Replacing mock-inventory's capacity query is moved to gap-025-resource-inventory-followups, not implemented here.",
+      "rationale": "The real data for qualification's 'free ports' is the allocation pool, not the inventory, which records assignments. Answering it needs a new RPC responder in resource-allocation (queue, binding, reply handling, location-to-specification mapping that does not exist) plus qualification and mock-inventory changes: more than a small switch. Only the stale mock-inventory comment was updated."
+    },
+    {
+      "timestamp": "2026-12-25T19:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "gitops items recorded, not edited (tmf-gitops is on hold): fanout exchange q.resource.inventory.dlx, queue q.resource.inventory (x-dead-letter-exchange q.resource.inventory.dlx), queue q.resource.inventory.dlq, bindings ex.domain.resource -> q.resource.inventory for evt.resource.order.completed and .cancelled, q.resource.inventory.dlx -> q.resource.inventory.dlq, database tmf_resource_inventory_db with role and secret key.",
+      "rationale": "Recorded in task gap-025-resource-inventory-chart together with the Helm chart and umbrella wiring; api-auth is gap-025-resource-inventory-api-auth (TODO in cmd/server/main.go)."
+    }
+  ],
+  "stage": "implementing"
 }
