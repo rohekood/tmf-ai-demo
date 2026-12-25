@@ -116,13 +116,13 @@ installed="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .pay
 [ "$(jq -c '[.productOfferingPrice[] | select(.priceType == "one_time") | [.price.value, .price.unit, .tax]]' <<<"$installed")" = '[[99,"EUR",[{"taxCategory":"reduced"}]]]' ] || fail "installed one_time fee: $installed"
 [ "$(jq -c '[.productOfferingPrice[].id] | unique | length' <<<"$installed")" = 2 ] || fail "installed price ids not distinct: $installed"
 
-# --- the router offering: a one_time priced, taxed Device in its own category, linked to
+# --- the router offering: a Device with a recurring rental and a taxed one_time fee in its own category, linked to
 # RFS_CPE with the existing PO_WIFI6_ROUTER link kept (the PATCH replaces the whole list) ---
 router="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .payload | fromjson | select(.name == "Wifi 6 Router")' "$STUB_DIR/published")"
 [ -n "$router" ] || fail "router offering not created"
 [ "$(jq -c '.categoryIds' <<<"$router")" = '["devices-id"]' ] || fail "router categoryIds: $router"
 [ "$(jq -r '[.isSellable, .lifecycleStatus] | join(",")' <<<"$router")" = 'true,Active' ] || fail "router not Active+sellable: $router"
-[ "$(jq -c '[.productOfferingPrice[] | [.priceType, .price.value, .price.unit, .tax]]' <<<"$router")" = '[["one_time",79,"EUR",[{"taxCategory":"reduced"}]]]' ] || fail "router price: $router"
+[ "$(jq -c '[.productOfferingPrice[] | [.priceType, .price.value, .price.unit, .tax]]' <<<"$router")" = '[["recurring",4.9,"EUR",null],["one_time",79,"EUR",[{"taxCategory":"reduced"}]]]' ] || fail "router price: $router"
 expect create 'linked offering offering-id to RFS_CPE'
 [ "$(wc -l <"$STUB_DIR/patched")" = 1 ] || fail "router link: expected one PATCH: $(cat "$STUB_DIR/patched")"
 [ "$(jq -c . "$STUB_DIR/patched")" = '{"productOffering":[{"id":"PO_WIFI6_ROUTER"},{"id":"offering-id"}]}' ] || fail "router link body: $(cat "$STUB_DIR/patched")"

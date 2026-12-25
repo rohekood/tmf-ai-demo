@@ -10,8 +10,10 @@
 # (qualification resolves the category name it is given, "Fiber" by default, to that id), and
 # "Fiber Internet 500 Installed" (own specification, same categories): 29.90 EUR/month plus a
 # one_time 99.00 EUR install fee with tax category "reduced".
-# Also "Wifi 6 Router" (category "Devices", own specification): a single one_time 79.00 EUR
-# price with tax category "reduced". The product catalog generates its id, so the seed links
+# Also "Wifi 6 Router" (category "Devices", own specification): a recurring 4.90 EUR/month
+# rental plus a one_time 79.00 EUR fee with tax category "reduced" (like the installed offering:
+# pricing reads a one_time-only offering as its recurring unit price, so a recurring price is
+# needed for the fee not to land in the monthly total). The product catalog generates its id, so the seed links
 # it to the service catalog's RFS_CPE (PATCH /serviceSpecification/RFS_CPE, productOffering):
 # an order for the router then decomposes to an RFS_CPE service order item (order
 # decomposition reads the offering to service link from the service catalog). The PATCH
@@ -165,7 +167,7 @@ installed_body="$(jq -nc --arg spec "$installed_spec_id" --arg cat "$category_id
 }')"
 installed_offering_id="$(ensure offering query.catalog.offering.list cmd.catalog.offering.create "Fiber Internet 500 Installed" "$installed_body")"
 
-# A router offering: a Device sold once (one_time price, no recurring one), in its own category so
+# A router offering: a Device rented monthly plus a one-time fee, in its own category so
 # qualification (which resolves the "Fiber" category) does not offer it as an access line.
 devices_id="$(ensure category query.catalog.category.list cmd.catalog.category.create Devices \
   '{"name":"Devices","description":"Customer premises equipment","isRoot":true,"lifecycleStatus":"Active"}')"
@@ -181,7 +183,10 @@ router_body="$(jq -nc --arg spec "$router_spec_id" --arg cat "$devices_id" '{
   lifecycleStatus: "Active",
   productSpecId: $spec,
   categoryIds: [$cat],
-  productOfferingPrice: [{id: "wifi6-router-once", priceType: "one_time", price: {value: 79, unit: "EUR"}, tax: [{taxCategory: "reduced"}]}]
+  productOfferingPrice: [
+    {id: "wifi6-router-rental", priceType: "recurring", unitOfMeasure: "month", price: {value: 4.9, unit: "EUR"}},
+    {id: "wifi6-router-fee", priceType: "one_time", price: {value: 79, unit: "EUR"}, tax: [{taxCategory: "reduced"}]}
+  ]
 }')"
 router_offering_id="$(ensure offering query.catalog.offering.list cmd.catalog.offering.create "Wifi 6 Router" "$router_body")"
 
