@@ -18,6 +18,7 @@ type MessageModel struct {
 	OrderID     string `gorm:"type:uuid"`
 	CreatedAt   time.Time
 	SendTime    *time.Time
+	Attempts    int
 }
 
 // TableName is the table of the model.
@@ -26,14 +27,14 @@ func (MessageModel) TableName() string { return "communication_messages" }
 func messageModel(m domain.Message) MessageModel {
 	return MessageModel{
 		ID: m.ID, Type: m.Type, ChannelType: m.ChannelType, State: m.State, Subject: m.Subject,
-		Content: m.Content, CustomerID: m.CustomerID, OrderID: m.OrderID, CreatedAt: m.CreatedAt, SendTime: m.SendTime,
+		Content: m.Content, CustomerID: m.CustomerID, OrderID: m.OrderID, CreatedAt: m.CreatedAt, SendTime: m.SendTime, Attempts: m.Attempts,
 	}
 }
 
 func (m MessageModel) toDomain() domain.Message {
 	out := domain.Message{
 		ID: m.ID, Type: m.Type, ChannelType: m.ChannelType, State: m.State, Subject: m.Subject,
-		Content: m.Content, CustomerID: m.CustomerID, OrderID: m.OrderID, CreatedAt: m.CreatedAt.UTC(),
+		Content: m.Content, CustomerID: m.CustomerID, OrderID: m.OrderID, CreatedAt: m.CreatedAt.UTC(), Attempts: m.Attempts,
 	}
 	if m.SendTime != nil {
 		t := m.SendTime.UTC()

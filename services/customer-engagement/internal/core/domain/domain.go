@@ -26,12 +26,29 @@ var (
 const (
 	TypeOrderCreated   = "orderCreated"
 	TypeOrderCompleted = "orderCompleted"
+	TypeOrderHeld      = "orderHeld"
+	TypeOrderCancelled = "orderCancelled"
+	TypeOrderRejected  = "orderRejected"
 )
 
-// Message states (TMF681 state): a message is initial until the channel took it, then completed.
+// Message states (TMF681 state): a message is initial until the channel took it, then completed;
+// one the channel refused MaxSendAttempts times is failed and is not sent again by an event.
 const (
 	StateInitial   = "initial"
 	StateCompleted = "completed"
+	StateFailed    = "failed"
+)
+
+// MaxSendAttempts is the ceiling of failed channel sends after which a message becomes failed.
+// The shared consumer retries a failing handler three times, so one delivery reaches it exactly.
+const MaxSendAttempts = 3
+
+// Outcomes of Order Management's replies that this service acts on.
+const (
+	ResultCancelled      = "cancelled"
+	ResultApplied        = "applied"
+	ResultAlreadyApplied = "already_applied"
+	DecisionRejected     = "rejected"
 )
 
 // ChannelLog is the messageType of the mock channel, which only writes a redacted line to the log.
@@ -57,13 +74,22 @@ type Message struct {
 	OrderID     string
 	CreatedAt   time.Time
 	SendTime    *time.Time
+	// Attempts is the number of channel sends that failed.
+	Attempts int
 }
 
 // NewMessage builds the (not yet sent) notification of type for the order.
 func NewMessage(typ, customerID, orderID string, now time.Time) Message {
 	subject, content := "Order received", "Your order "+orderID+" has been received."
-	if typ == TypeOrderCompleted {
+	switch typ {
+	case TypeOrderCompleted:
 		subject, content = "Order completed", "Your order "+orderID+" is completed."
+	case TypeOrderHeld:
+		subject, content = "Order on hold", "Your order "+orderID+" is on hold until it has been reviewed."
+	case TypeOrderCancelled:
+		subject, content = "Order cancelled", "Your order "+orderID+" has been cancelled."
+	case TypeOrderRejected:
+		subject, content = "Order not approved", "Your order "+orderID+" was not approved."
 	}
 	return Message{
 		ID: uuid.NewString(), Type: typ, ChannelType: ChannelLog, State: StateInitial,
@@ -93,12 +119,17 @@ type Accrual struct {
 	CreatedAt time.Time
 }
 
-// OrderEvent is what Customer Engagement reads from evt.order.management.created (no items) and
-// evt.order.management.completed (with the cart's items).
+// OrderEvent is what Customer Engagement reads from the order events: created (no items),
+// completed (with the cart's items), held, cancelled (Result) and reviewed (Decision, Result).
+// Only created and completed are known to carry a customerId; for the others it is optional and
+// the use case resolves it from the order's earlier messages.
 type OrderEvent struct {
 	OrderID    string
 	CustomerID string
 	Items      json.RawMessage
+	// Result and Decision are the outcome fields of evt.order.management.cancelled / .reviewed.
+	Result   string
+	Decision string
 }
 
 // Validate refuses an event that can never be processed: an orderId that is no UUID or a

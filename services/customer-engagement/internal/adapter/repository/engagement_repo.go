@@ -60,6 +60,42 @@ func (r *Repo) MarkMessageSent(ctx context.Context, id string, sentAt time.Time)
 		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt}).Error
 }
 
+// RecordSendFailure adds one to the message's failed sends and moves it to failed when the count
+// reaches ceiling, in one statement; it returns the state afterwards.
+func (r *Repo) RecordSendFailure(ctx context.Context, id string, ceiling int) (string, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return "", err
+	}
+	var m MessageModel
+	res := tx.Model(&m).Clauses(clause.Returning{Columns: []clause.Column{{Name: "state"}}}).
+		Where("id = ? AND state = ?", id, domain.StateInitial).
+		Updates(map[string]any{
+			"attempts": gorm.Expr("attempts + 1"),
+			"state":    gorm.Expr("CASE WHEN attempts + 1 >= ? THEN ? ELSE state END", ceiling, domain.StateFailed),
+		})
+	if res.Error != nil {
+		return "", res.Error
+	}
+	if res.RowsAffected == 0 {
+		return "", domain.ErrNotFound
+	}
+	return m.State, nil
+}
+
+// OrderCustomer returns the customer of any message stored for the order, "" when there is none.
+func (r *Repo) OrderCustomer(ctx context.Context, orderID string) (string, error) {
+	var ids []string
+	if err := GetTx(ctx, r.db).Model(&MessageModel{}).Where("order_id = ?", orderID).
+		Order("created_at").Limit(1).Pluck("customer_id", &ids).Error; err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		return "", nil
+	}
+	return ids[0], nil
+}
+
 // GetMessage returns one message or domain.ErrNotFound.
 func (r *Repo) GetMessage(ctx context.Context, id string) (domain.Message, error) {
 	var m MessageModel

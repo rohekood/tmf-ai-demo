@@ -1,0 +1,31 @@
+{
+  "title": "Customer Engagement: a real e-mail or SMS channel",
+  "description": "Split from gap-025-customer-engagement-followups, which delivered the failed message state (a send that failed domain.MaxSendAttempts times becomes failed). The service holds only the opaque customer id, so a real channel resolves the contact from Customer Management at send time (query.customer.get), never stores it and never logs it (also not in an error cause: the use case deliberately does not log the channel's error, the channel logs its own redacted cause). Send through the transactional outbox or a send-state machine (a 'sending' state claimed before the call) so a crash between the send and the mark cannot send twice. Needs a provider decision (e-mail vs SMS, which provider or a stub of it) before it is built.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement, services/customer-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide channel and provider; record the decision",
+      "done": false
+    },
+    {
+      "step": "Channel resolving the contact at send time; nothing stored or logged (pinned by a test that greps the logs and the database)",
+      "done": false
+    },
+    {
+      "step": "At-most-once send protection across a crash between send and mark (outbox or claimed 'sending' state), proven with a crash-injection test",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -28,6 +28,8 @@ type fakeRepo struct {
 	getErr    error
 	listErr   error
 	marked    []string
+	failErr   error
+	lookupErr error
 }
 
 func newFakeRepo() *fakeRepo { return &fakeRepo{balances: map[string]int64{}} }
@@ -57,6 +59,34 @@ func (f *fakeRepo) MarkMessageSent(_ context.Context, id string, at time.Time) e
 	}
 	f.marked = append(f.marked, id)
 	return nil
+}
+
+func (f *fakeRepo) RecordSendFailure(_ context.Context, id string, ceiling int) (string, error) {
+	if f.failErr != nil {
+		return "", f.failErr
+	}
+	for i := range f.messages {
+		if f.messages[i].ID == id {
+			f.messages[i].Attempts++
+			if f.messages[i].Attempts >= ceiling {
+				f.messages[i].State = domain.StateFailed
+			}
+			return f.messages[i].State, nil
+		}
+	}
+	return "", domain.ErrNotFound
+}
+
+func (f *fakeRepo) OrderCustomer(_ context.Context, orderID string) (string, error) {
+	if f.lookupErr != nil {
+		return "", f.lookupErr
+	}
+	for _, m := range f.messages {
+		if m.OrderID == orderID {
+			return m.CustomerID, nil
+		}
+	}
+	return "", nil
 }
 
 func (f *fakeRepo) GetMessage(context.Context, string) (domain.Message, error) {
@@ -305,4 +335,127 @@ func TestReads(t *testing.T) {
 	repo.getErr = errors.New("db")
 	_, err = s.GetMessage(ctx, id)
 	assert.EqualError(t, err, "db")
+}
+
+// A message the channel keeps refusing is retried (the error is returned, so the event is retried
+// and redelivered) until the ceiling, then it is failed, the event is acknowledged and no later
+// delivery sends it.
+func TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling(t *testing.T) {
+	s, repo, ch := setup()
+	logs := captureLog(t)
+	e := event("")
+	ch.err = errors.New("channel down for jane@example.com")
+
+	for i := 1; i < domain.MaxSendAttempts; i++ {
+		require.Error(t, s.OrderCreated(context.Background(), e), "attempt %d is retried", i)
+		assert.Equal(t, domain.StateInitial, repo.messages[0].State)
+		assert.Equal(t, i, repo.messages[0].Attempts)
+	}
+	require.NoError(t, s.OrderCreated(context.Background(), e), "the last attempt gives up and acknowledges")
+	assert.Equal(t, domain.StateFailed, repo.messages[0].State)
+	assert.Equal(t, domain.MaxSendAttempts, repo.messages[0].Attempts)
+	assert.Contains(t, logs.String(), "left for an operator")
+	assert.NotContains(t, logs.String(), "jane@example.com", "the channel's cause may hold the contact: not logged here")
+
+	ch.err = nil
+	require.NoError(t, s.OrderCreated(context.Background(), e), "a redelivery")
+	assert.Empty(t, ch.sent, "a failed message is not sent by an event")
+	assert.Equal(t, domain.StateFailed, repo.messages[0].State)
+}
+
+func TestNotify_CountingAFailureCanItselfFail(t *testing.T) {
+	s, repo, ch := setup()
+	ch.err = errors.New("channel down")
+	repo.failErr = errors.New("db")
+	assert.EqualError(t, s.OrderCreated(context.Background(), event("")), "db")
+}
+
+func TestOrderHeld_NotifiesOncePerOrder(t *testing.T) {
+	s, repo, ch := setup()
+	e := event("")
+	require.NoError(t, s.OrderHeld(context.Background(), e))
+	require.NoError(t, s.OrderHeld(context.Background(), e))
+	require.Len(t, ch.sent, 1)
+	assert.Equal(t, domain.TypeOrderHeld, ch.sent[0].Type)
+	assert.Equal(t, "cust-1", repo.messages[0].CustomerID)
+}
+
+func TestCustomerIsResolvedFromTheOrdersEarlierMessage(t *testing.T) {
+	ctx := context.Background()
+	t.Run("cancelled", func(t *testing.T) {
+		s, _, ch := setup()
+		e := event("")
+		require.NoError(t, s.OrderCreated(ctx, e))
+		bare := domain.OrderEvent{OrderID: e.OrderID, Result: domain.ResultCancelled}
+		require.NoError(t, s.OrderCancelled(ctx, bare))
+		require.NoError(t, s.OrderCancelled(ctx, bare), "a redelivery")
+		require.Len(t, ch.sent, 2)
+		assert.Equal(t, domain.TypeOrderCancelled, ch.sent[1].Type)
+		assert.Equal(t, "cust-1", ch.sent[1].CustomerID)
+	})
+	t.Run("rejected after held", func(t *testing.T) {
+		s, _, ch := setup()
+		e := event("")
+		require.NoError(t, s.OrderHeld(ctx, e))
+		for _, result := range []string{domain.ResultApplied, domain.ResultAlreadyApplied} {
+			require.NoError(t, s.OrderReviewed(ctx, domain.OrderEvent{OrderID: e.OrderID, Decision: domain.DecisionRejected, Result: result}))
+		}
+		require.Len(t, ch.sent, 2, "held, then one rejection however often it is reported")
+		assert.Equal(t, domain.TypeOrderRejected, ch.sent[1].Type)
+	})
+	t.Run("an event's own customerId is not looked up", func(t *testing.T) {
+		s, repo, ch := setup()
+		repo.lookupErr = errors.New("not called")
+		e := event("")
+		require.NoError(t, s.OrderCancelled(ctx, domain.OrderEvent{OrderID: e.OrderID, CustomerID: "c-9", Result: domain.ResultCancelled}))
+		assert.Equal(t, "c-9", ch.sent[0].CustomerID)
+	})
+}
+
+func TestOrderOutcomes_ThatChangeNothingForTheCustomerSendNothing(t *testing.T) {
+	s, repo, ch := setup()
+	ctx := context.Background()
+	id := uuid.NewString()
+	for _, r := range []string{"already_cancelled", "not_found", ""} {
+		require.NoError(t, s.OrderCancelled(ctx, domain.OrderEvent{OrderID: id, CustomerID: "c", Result: r}))
+	}
+	for _, e := range []domain.OrderEvent{
+		{Decision: "approved", Result: "applied"}, {Decision: "approved", Result: "already_applied"},
+		{Decision: "rejected", Result: "conflict"}, {Decision: "rejected"}, {},
+	} {
+		e.OrderID, e.CustomerID = id, "c"
+		require.NoError(t, s.OrderReviewed(ctx, e))
+	}
+	assert.Empty(t, repo.messages)
+	assert.Empty(t, ch.sent)
+}
+
+func TestHeldCancelledAndReviewedAreTriaged(t *testing.T) {
+	ctx := context.Background()
+	logs := captureLog(t)
+	s, repo, ch := setup()
+	unknown := domain.OrderEvent{OrderID: uuid.NewString()}
+
+	held := unknown
+	assert.NoError(t, s.OrderHeld(ctx, held))
+	cancelled := unknown
+	cancelled.Result = domain.ResultCancelled
+	assert.NoError(t, s.OrderCancelled(ctx, cancelled))
+	rejected := unknown
+	rejected.Decision, rejected.Result = domain.DecisionRejected, domain.ResultApplied
+	assert.NoError(t, s.OrderReviewed(ctx, rejected))
+	assert.Empty(t, repo.messages)
+	assert.Empty(t, ch.sent)
+	for _, what := range []string{"order held", "order cancelled", "order rejected"} {
+		assert.Contains(t, logs.String(), what+" event without a customerId")
+	}
+
+	bad := domain.OrderEvent{OrderID: "nope", Result: domain.ResultCancelled}
+	assert.ErrorIs(t, s.OrderHeld(ctx, bad), domain.ErrInvalidEvent)
+	assert.ErrorIs(t, s.OrderCancelled(ctx, bad), domain.ErrInvalidEvent)
+	bad.Decision, bad.Result = domain.DecisionRejected, domain.ResultApplied
+	assert.ErrorIs(t, s.OrderReviewed(ctx, bad), domain.ErrInvalidEvent)
+
+	repo.lookupErr = errors.New("db")
+	assert.EqualError(t, s.OrderHeld(ctx, unknown), "db", "a failed lookup is retried, not dropped")
 }

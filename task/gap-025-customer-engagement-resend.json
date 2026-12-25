@@ -1,0 +1,28 @@
+{
+  "title": "Customer Engagement: operator re-send of a message left initial or failed",
+  "description": "Split from gap-025-customer-engagement-followups. A message the channel refused is failed (and one whose mark-as-sent never happened stays initial); only an operator can send it again. Add an operator-only action (a TMF681-style action on the message, e.g. POST .../communicationMessage/{id}/resend) that puts a failed or initial message back through the channel and resets its attempts. It is a write on an API that is unauthenticated today, so it must not ship before gap-025-customer-engagement-api-auth gives the service an operator role.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth",
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Operator-only resend endpoint: refused for anyone without the operator role, 404 for an unknown id, a no-op for a completed message",
+      "done": false
+    },
+    {
+      "step": "Re-send resets attempts and sends once; a second concurrent resend sends once (proven by a race test)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

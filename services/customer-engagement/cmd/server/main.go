@@ -31,7 +31,7 @@ const (
 	// connectionName is the name the service's connection shows in the broker's management UI.
 	connectionName = "tmf-customer-engagement"
 	// orderExchange is the exchange Order Management publishes its events to, and engagementQueue
-	// the queue bound to its created and completed events (scripts/rabbitmq/definitions.json).
+	// the queue bound to its created, completed, held, cancelled and reviewed events (scripts/rabbitmq/definitions.json).
 	orderExchange   = "ex.domain.order"
 	engagementQueue = "q.customer.engagement"
 )
@@ -115,6 +115,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		}{
 			{rabbitmq.EvtOrderManagementCreated, events.HandleOrderCreated},
 			{rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted},
+			{rabbitmq.EvtOrderManagementHeld, events.HandleOrderHeld},
+			{rabbitmq.EvtOrderManagementCancelled, events.HandleOrderCancelled},
+			{rabbitmq.EvtOrderManagementReviewed, events.HandleOrderReviewed},
 		} {
 			if err := c.Subscribe(sub.key, sub.h); err != nil {
 				_ = c.Close()
