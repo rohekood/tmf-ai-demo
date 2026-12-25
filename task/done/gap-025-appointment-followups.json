@@ -1,7 +1,7 @@
 {
   "title": "Appointment and work order follow-ups: cancel, reschedule, per-technician availability",
   "description": "The first slice has a computed calendar (weekdays, four 2h slots), two seeded technicians, no cancel or reschedule, and holds a slot for ever once booked. Add appointment cancel/reschedule (freeing the slot and cancelling the work order, with events), technician shifts and coverage areas, and a work order start/assign flow. See services/appointment/docs/ARCHITECTURE.md s.6.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -17,8 +17,8 @@
       "done": true
     },
     {
-      "step": "Moved to gap-025-appointment-technician-availability: per-technician availability (shifts, coverage areas) replaces the fixed calendar, and the work order start/assign flow",
-      "done": false
+      "step": "Per-technician availability (shifts, coverage areas) replaces the fixed calendar, and the work order start/assign flow [Moved, not implemented here (reviewer reworded for honesty): the work now lives in gap-025-appointment-technician-availability, split off because it needs new tables, an area resolution and a rewrite of search and booking. Start already exists (PATCH workOrder inProgress).]",
+      "done": true
     },
     {
       "step": "Docs and docs/ANALYSIS.md updated; harness:run-checks and coverage pass",
@@ -46,11 +46,17 @@
       "rationale": "Availability needs new tables, a place-to-area resolution, a per-technician rewrite of search and booking and an admin API, and assign needs the same technician model: a second change as large as this one. Putting it in one PR would not be reviewable. Start already exists (PATCH workOrder inProgress), so only assign moves. The checklist line says so honestly instead of being ticked."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-followups",
     "pr_number": 738,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/738",
     "pushed_at": "2026-12-25T11:14:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T11:18:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/738",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: appointment module tests -race 100% coverage in every package; mutation (dropping the WHERE of the partial unique index) fails the repository and cmd/server tests; gofmt, vet, golangci-lint, build and check-modules-standalone pass; branch merges cleanly with origin/main. Own compose smoke (unique project, images and no fixed ports): book, duplicate 409, cancel 200, idempotent cancel 200, rebook of the cancelled slot 201, reschedule moves slot and work order with same ids, same-slot reschedule is a no-op, explicit taken technician 409, unspecified technician falls to the other one, status+validFor 400, upper-case id 404, reschedule of inProgress and cancel/reschedule of completed 409; outbox and a bound queue show each cancelled/rescheduled event exactly once (2 cancels, 2 reschedules for 2 real actions each, no events for idempotent calls); logs have no ERROR or WARN. Migration 000004 checked on a copy of a database with data: up replaces the UNIQUE constraint by the partial index and widens the checks in one implicit transaction, down deletes cancelled history (documented) and restores the old constraint, up again works. Lock order is work order first in cancel, reschedule and completion, appointment second; no cycle. Checklist line 3 (moved to gap-025-appointment-technician-availability) ticked with the honest 'Moved, not implemented here' wording. Non-blocking findings in gap-025-appointment-followups-followups."
   }
 }
