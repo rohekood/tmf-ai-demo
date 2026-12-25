@@ -241,6 +241,18 @@ func TestGet_ByID(t *testing.T) {
 	assert.Equal(t, "CFS_HSI", decode(t, rec)["id"])
 }
 
+// Specification ids are opaque text (the seeded ones are the slugs CFS_HSI, RFS_GPON, RFS_CPE;
+// the server assigns UUIDs to new ones), so the handler applies no UUID rule: whatever the path
+// holds reaches the use case verbatim and the use case answers unknown ids with 404.
+func TestGet_AnyIDIsPassedVerbatimAndAnUnknownOneIs404(t *testing.T) {
+	for _, id := range []string{"RFS_CPE", "0B9A3F5E-6C1D-4E0A-8F2B-7D4C1A9E5B30", "0b9a3f5e6c1d4e0a8f2b7d4c1a9e5b30"} {
+		svc := &fakeService{err: domain.ErrNotFound}
+		rec := serve(t, svc, http.MethodGet, base+"/"+id, "")
+		assertError(t, rec, http.StatusNotFound, "notFound")
+		assert.Equal(t, id, svc.gotID)
+	}
+}
+
 func TestList_PassesFiltersAndPagingAndSetsCountHeaders(t *testing.T) {
 	svc := &fakeService{specs: []*domain.ServiceSpecification{sample()}, total: 7}
 

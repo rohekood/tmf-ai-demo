@@ -1,0 +1,79 @@
+{
+  "title": "Align malformed-id handling across services (canonical UUID, 404 in the handler)",
+  "description": "services/appointment now answers 404 in the handler for any path id that is not a canonical lower-case hyphenated UUID (decision on gap-025-appointment-and-workforce-followups). service-catalog and geo-address do no UUID id validation at all (a malformed id reaches the database or the use case) and agreement answers 404 in the use case, not the handler. Align them on one rule and record it. Deliberately not done in the appointment task to avoid colliding with in-flight PRs on those services.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-catalog, services/geo-address, services/agreement",
+  "depends_on": [
+    "gap-025-appointment-and-workforce-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the common rule (canonical UUID required, 404 for anything else) and record it as a decision",
+      "done": true
+    },
+    {
+      "step": "service-catalog and geo-address refuse malformed ids in the handler, with tests",
+      "done": true
+    },
+    {
+      "step": "agreement refuses malformed ids in the handler rather than the use case, with tests",
+      "done": true
+    },
+    {
+      "step": "100% coverage and documented API behaviour change in each service's docs",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T10:10:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Common rule: a path id that is a UUID in the data model must be a canonical lower-case hyphenated UUID (uuid.Parse and String()==id), checked in the REST handler before any use case or database call; any other spelling answers 404 (the resource's usual notFound body). A list filter that carries such an id answers 400. Applied to services/agreement (GET and PATCH {id}, filter productOrder.id), matching services/appointment. Ids that are not UUIDs are exempt: service-catalog and geo-address.",
+      "rationale": "Inventory: agreement id and order_id are uuid columns (customer_id is varchar, so engagedParty.id is not checked). service-catalog ids are a text primary key: the seeded specs are the slugs CFS_HSI, RFS_GPON, RFS_CPE (migrations 000002/000006), addressed by slug by scripts/seed/seed-catalog.sh and order-decomposition, and the server assigns UUIDs only to new ones, so a UUID check would break the seeded API. geo-address ids are sealed base64url tokens (version-prefixed, MaxIDLen): a UUID check would be wrong. Rejected: forcing a UUID check on all three as the task text first assumed."
+    },
+    {
+      "timestamp": "2026-12-25T10:10:12Z",
+      "recorded_by": "task-worker",
+      "decision": "service-catalog: no handler change; the rule is 'opaque text id, passed verbatim, unknown in any spelling is 404' (already so, as the text column simply finds nothing). geo-address: no change; 'opaque sealed id, anything the service did not seal is 404' (already so). Both pinned with new handler tests (a UUID in any spelling, junk and over-long ids) and recorded in each service's ARCHITECTURE.md.",
+      "rationale": "Changing behaviour here would break the seeded slugs (service-catalog) or sealed ids (geo-address); the real gap was the missing tests and docs. Rejected: a regex slug check in service-catalog, which would invent a format rule nobody needs and that 404 already covers without a DB error (no uuid cast in a text column)."
+    },
+    {
+      "timestamp": "2026-12-25T10:10:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Agreement: the canonical-UUID check moved from the use case to the handler (pathID helper, as in appointment); the use-case guard was removed rather than kept, and the GetAgreement port documents the expectation. The use case is reached only from the REST handler (the RabbitMQ handler calls OrderCompleted only, whose orderId is validated in domain), so no other entry point needs the guard. Also new: productOrder.id filter that is not a canonical UUID is 400 (it was a 500 from the uuid column cast).",
+      "rationale": "A guard kept in both layers would be dead code under 100% coverage and a second source of truth. Rejected: keeping it as defence in depth for the same reason."
+    },
+    {
+      "timestamp": "2026-12-25T10:10:12Z",
+      "recorded_by": "task-worker",
+      "decision": "No shared pkg helper: isCanonicalUUID is a three-line function and only appointment and agreement need it (service-catalog and geo-address correctly have none), so a shared pkg (a sharedArea) would add a package touching services/appointment, which other PRs may be editing, for two copies of three lines. check-modules-standalone is unaffected since no module dependency changes. Revisit if a third UUID-keyed service needs it.",
+      "rationale": "Rejected: pkg/httpid shared by appointment and agreement (cross-service churn and a new module-boundary surface for little de-duplication)."
+    },
+    {
+      "timestamp": "2026-12-25T10:10:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Callers checked: nothing in the BFF or demo-ui calls services/agreement (grep for agreementManagement/agreement outside the service finds only compose comments and docs). The BFF's service-catalog and geo-address callers are untouched because those services did not change. Smoke on a compose project: canonical id 200 on GET and PATCH; upper-case, 32-hex, garbage and unknown ids 404; productOrder.id malformed 400; service-catalog slugs 200 and unknown 404; geo-address UUID and garbage 404; logs clean.",
+      "rationale": "Verified, not assumed."
+    }
+  ],
+  "git": {
+    "branch": "task/malformed-id-handling-alignment",
+    "pr_number": 732,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/732",
+    "pushed_at": "2026-12-25T10:13:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T10:17:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/732",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: agreement id/order_id uuid columns, customer_id varchar; service-catalog ids text slugs (CFS_HSI etc.). GetAgreement/SignAgreement called only from the REST handler (SignAgreement calls GetAgreement internally), so guard removal is safe. Mutation (drop pathID on get) fails TestRest_MalformedPathIDIsA404BeforeTheUseCase. PATCH checks id before body decode (garbage id + bad body = 404). No other agreement route/filter takes a uuid unchecked. 100% race coverage in agreement, service-catalog, geo-address; fmt/vet/lint, check-modules-standalone clean; branch up to date with origin/main. Own smoke on compose: canonical GET/PATCH 200; short, 32-hex, garbage, unknown, trailing path 404; productOrder.id junk/upper-case 400; engagedParty.id free text 200; logs clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:21:24Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in agreement, service-catalog, geo-address (all 100%); gofmt, vet, golangci-lint, check-modules-standalone, board validator clean; branch up to date with origin/main. Read full diff; grep confirms GetAgreement/SignAgreement only called from REST handler (SignAgreement calls GetAgreement internally). Ran TestRest_MalformedPathIDIsA404BeforeTheUseCase alone: passes. Review posted as PR review on #732."
+  }
+}

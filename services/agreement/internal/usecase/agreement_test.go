@@ -106,9 +106,6 @@ func TestGetAgreement(t *testing.T) {
 	repo := &fakeRepo{agreement: domain.Agreement{ID: "p"}}
 	uc := NewAgreementUseCase(repo, validity)
 
-	_, err := uc.GetAgreement(context.Background(), "not-a-uuid")
-	assert.True(t, errors.Is(err, domain.ErrNotFound), "a non-UUID id never reaches the database")
-
 	p, err := uc.GetAgreement(context.Background(), uuid.NewString())
 	require.NoError(t, err)
 	assert.Equal(t, "p", p.ID)
@@ -154,7 +151,7 @@ func TestSignAgreement(t *testing.T) {
 		assert.Empty(t, repo.saved)
 	})
 	t.Run("unknown agreement", func(t *testing.T) {
-		_, err := newUC(&fakeRepo{}).SignAgreement(context.Background(), "nope", "signed", "")
+		_, err := newUC(&fakeRepo{getErr: domain.ErrNotFound}).SignAgreement(context.Background(), id, "signed", "")
 		assert.True(t, errors.Is(err, domain.ErrNotFound))
 	})
 	t.Run("answered concurrently", func(t *testing.T) {

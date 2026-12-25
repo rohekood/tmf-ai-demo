@@ -1,0 +1,22 @@
+{
+  "title": "geo-address: bind the id version to the SIV nonce when the second id version is added",
+  "description": "Follow-up of gap-025-geo-address-id-version-nonce. Trigger: whoever bumps idVersion in services/geo-address/internal/core/domain/idcodec.go (currently 1) does this in the same change. The SIV nonce is an HMAC over the plaintext address only and does not cover the version byte, so a new version must derive a new SIV key (new label) or include the version byte in the nonce HMAC input, else two versions share a nonce for the same plaintext under the same key. A (key, nonce) pair must never repeat across id versions: AES-GCM nonce reuse (here with different additional data) leaks the GHASH authentication key and enables forgery. If idVersion is still 1 when this task is picked up, there is nothing to do: record a decision and leave the task for the version bump.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-id-version-nonce"
+  ],
+  "checklist": [
+    {
+      "step": "A failing test first proving two id versions never share a nonce for the same plaintext, then the derivation change; tamper tests still fail closed; 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

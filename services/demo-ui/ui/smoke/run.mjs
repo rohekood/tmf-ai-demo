@@ -1037,6 +1037,41 @@ const scenarios = [
         },
     },
     {
+        // The order read is held open (stall = a delay that never ends): the confirmation shows the order ID at once
+        // and the role=status live region says the summary is loading; no summary, no unavailable note.
+        name: 'order-confirmation-loading', path: '/order/confirmation/ord-slow', expect: 'Order Confirmed!',
+        stall: ['/api/me/orders/ord-slow'],
+        async check(page, problems, requests, shot) {
+            // The page has other role=status regions (the sidebar's API status): pick this page's by test id and role.
+            const status = page.getByTestId('order-summary-status');
+            if (await status.getAttribute('role') !== 'status') { problems.push('the order summary note is not a role=status live region'); return; }
+            await status.filter({ hasText: 'Loading your order summary…' }).waitFor({ timeout: 5_000 });
+            if (!(await status.isVisible())) problems.push('the loading live region is not visible');
+            if (await page.getByTestId('order-summary').count()) problems.push('a summary is shown while the order is loading');
+            if (await page.getByText(/not available/i).count()) problems.push('the unavailable note is shown while loading');
+            if (await status.getAttribute('aria-live') !== null) problems.push('the role=status paragraph repeats aria-live');
+            await shot('order-confirmation-loading-check');
+        },
+    },
+    {
+        // The order read fails (500, after the query's retries): the same live region now says the summary is not
+        // available, while the order ID stays on screen.
+        name: 'order-confirmation-summary-unavailable', path: '/order/confirmation/ord-gone', expect: 'Order Confirmed!',
+        alsoExpect: 'The order summary is not available right now.', failing: ['/api/me/orders/ord-gone'],
+        async check(page, problems, requests, shot) {
+            // The page has other role=status regions (the sidebar's API status): pick this page's by test id and role.
+            const status = page.getByTestId('order-summary-status');
+            if (await status.getAttribute('role') !== 'status') { problems.push('the order summary note is not a role=status live region'); return; }
+            const text = plainSpaces((await status.textContent()) ?? '');
+            if (text !== 'The order summary is not available right now. Your order is placed; keep the order ID above.') problems.push(`unexpected live region text: ${text}`);
+            if (!(await status.isVisible())) problems.push('the unavailable live region is not visible');
+            if (await page.getByTestId('order-summary').count()) problems.push('a summary is shown although the order read failed');
+            if (!(await page.getByText('ord-gone').first().isVisible())) problems.push('the order ID is not shown');
+            await expectContrast(status, problems, 'order-summary unavailable note');
+            await shot('order-confirmation-summary-unavailable-check');
+        },
+    },
+    {
         // No fee: the same confirmation with no fee line at all.
         name: 'order-no-fee', path: '/order/status/saga-nofee', expect: 'Order Confirmed!', alsoExpect: 'Fibre 500',
         routes: {

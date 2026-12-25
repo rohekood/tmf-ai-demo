@@ -9,7 +9,7 @@
     }
   },
   "GET /tmf-api/agreementManagement/v4/agreement": {
-    "description": "TMF651 Agreement collection (there is no POST or DELETE: an agreement exists as the result of an order). Newest first; offset (>= 0), limit (1-500, default 100), X-Result-Count header. engagedParty.id=<customerId> lists one customer's agreements, productOrder.id=<orderId> the agreement of one order. No authentication yet (gap-025-agreement-read-api-auth).",
+    "description": "TMF651 Agreement collection (there is no POST or DELETE: an agreement exists as the result of an order). Newest first; offset (>= 0), limit (1-500, default 100), X-Result-Count header. engagedParty.id=<customerId> lists one customer's agreements, productOrder.id=<orderId> the agreement of one order (400 unless it is a canonical lower-case hyphenated UUID). No authentication yet (gap-025-agreement-read-api-auth).",
     "response": {
       "id": "uuid",
       "href": "string",
@@ -27,9 +27,9 @@
     }
   },
   "GET /tmf-api/agreementManagement/v4/agreement/{id}": {
-    "description": "One agreement; an unknown or non-UUID id is 404 {code, reason}."
+    "description": "One agreement; an unknown id is 404 {code, reason}, and so is any id that is not a canonical (lower-case, hyphenated) UUID, answered by the handler before the use case."
   },
   "PATCH /tmf-api/agreementManagement/v4/agreement/{id}": {
-    "description": "The customer's answer: {\"agreementAuthorization\":[{\"state\":\"signed\"|\"declined\",\"signatureRepresentation\":\"digital\"|\"written\"}]} (representation optional, default digital); any other field or shape is 400. awaiting -> signed | declined, once: the same answer again is 200 and changes nothing, the other answer is 409 invalidTransition, an answer after validFor.endDateTime is 409 agreementExpired. Signing sets status approved, declining rejected."
+    "description": "The customer's answer: {\"agreementAuthorization\":[{\"state\":\"signed\"|\"declined\",\"signatureRepresentation\":\"digital\"|\"written\"}]} (representation optional, default digital); any other field or shape is 400; a path id that is not a canonical UUID is 404. awaiting -> signed | declined, once: the same answer again is 200 and changes nothing, the other answer is 409 invalidTransition, an answer after validFor.endDateTime is 409 agreementExpired. Signing sets status approved, declining rejected."
   }
 }

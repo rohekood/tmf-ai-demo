@@ -35,14 +35,21 @@ rule-based and stateless.
   (which had no version byte), is unknown (404), and so is an id longer than `MaxIDLen`
   (6540 characters, a little above the longest id a valid address can have, 6528: every field at 200 runes that JSON
   escapes to six bytes), which is refused before any base64 or AES work. A new format takes the
-  next version number. The id is deterministic (the GCM nonce is an HMAC of the
+  next version number, and that version must derive a new SIV key or include the version byte
+  in the nonce HMAC input (today the HMAC covers only the address, so two versions would share a
+  nonce for the same address). A (key, nonce) pair must never repeat across versions: AES-GCM
+  nonce reuse, here with different additional data, leaks the GHASH authentication key and
+  enables forgery. The id is deterministic (the GCM nonce is an HMAC of the
   address, a synthetic IV), so one address always has one id and the id reveals only that
   equality. Consequences: street and number (personal data) never appear in URLs, access logs or
   proxies, whatever those record; nobody without the secret can read an id or mint one for an
   address that was not validated (a forged, altered, truncated or foreign id fails
   authentication and is unknown, 404); replicas with the same secret retrieve each other's ids.
   Only the holder of the secret can recover the address (the service itself does, on GET): the id
-  is opaque, not one-way. A one-way id needs a stored register (`gap-025-geo-address-persistence`).
+  is opaque, not one-way. **Malformed ids**: the id is not a UUID, so the platform's canonical-UUID
+  path rule (appointment, agreement) does not apply here; the rule is "opaque id, anything that is
+  not an id this service sealed is 404" (a UUID in any spelling included), with no database or
+  use case work beyond the codec's own checks. A one-way id needs a stored register (`gap-025-geo-address-persistence`).
   **Compatibility**: the first version issued the plain base64url JSON of the address as id;
   those ids are no longer accepted (404). Nothing stores them: qualification, the BFF and the
   cart and order snapshots pass the address by value (`query.gis.geography.check`, `place`) and

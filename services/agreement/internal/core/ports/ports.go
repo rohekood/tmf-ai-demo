@@ -34,6 +34,8 @@ type AgreementUseCase interface {
 	// OrderCompleted handles evt.order.management.completed: it creates the order's
 	// agreement (idempotent per order). domain.ErrInvalidEvent marks an event that can never succeed.
 	OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error
+	// GetAgreement returns the agreement, or domain.ErrNotFound. The id is expected to be a
+	// canonical UUID: the REST handler refuses any other spelling before calling.
 	GetAgreement(ctx context.Context, id string) (domain.Agreement, error)
 	ListAgreements(ctx context.Context, f Filter, offset, limit int) ([]domain.Agreement, error)
 	// SignAgreement answers the agreement: state signed or declined, representation digital or
