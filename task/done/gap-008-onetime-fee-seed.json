@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (docs only). README caveat sentence present; qualification ARCHITECTURE 5.3 re-wrap verified whitespace-identical to the previous commit; follow-up task gap-008-onetime-fee-seed-readme-caveat depends on ui/order/payment; only that and this task differ from origin/main on the board. seed-catalog.test.sh ok, shellcheck clean. Earlier code review (idempotency, live seed run, price read-back) stands."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T01:52:44Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check: read rework diff (README caveat sentence, ARCHITECTURE 5.3 re-wrap, followup task gap-008-onetime-fee-seed-readme-caveat depending on ui/order/payment which exist). seed-catalog.test.sh ok, shellcheck 0.10.0 clean, board validator clean (538 files). Only this task and the new followup differ from origin/main on the board. Branch 0 behind origin/main, merge-tree clean."
   }
 }
