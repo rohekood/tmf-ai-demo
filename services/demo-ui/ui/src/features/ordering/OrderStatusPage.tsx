@@ -88,8 +88,6 @@ export default function OrderStatusPage() {
         }
     }, [statusData, navigate]);
 
-    // An operator's rejection of the held order ends the saga FAILED with this entry in its history.
-    const rejectedByReview = !!statusData?.history?.some((h) => h.event === 'credit-review-rejected');
 
     // The BFF accepts the checkout before POCV has created the saga, so the first polls
     // 404 and are retried (api.ts); say so instead of showing a blank loader.
@@ -148,9 +146,13 @@ export default function OrderStatusPage() {
                 )}
 
                 {statusData?.status === 'FAILED' && (
-                    rejectedByReview ? (
+                    statusData.failureReason === 'CREDIT_REVIEW_REJECTED' ? (
                         <TerminalAlert title="Your order was not approved">
                             <p>After reviewing your account we could not approve this order. Nothing was reserved or charged.</p>
+                        </TerminalAlert>
+                    ) : statusData.failureReason === 'CREDIT_REVIEW_CONFLICT' ? (
+                        <TerminalAlert title="Your order is no longer under review">
+                            <p>The order was cancelled or already decided while it waited for review, so there is nothing left to approve. Nothing was reserved or charged. Check your orders before trying again.</p>
                         </TerminalAlert>
                     ) : (
                         <TerminalAlert title="Order processing failed" />

@@ -1,0 +1,16 @@
+{
+  "id": "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a33",
+  "cartId": "cart-1",
+  "customerId": "cust-1",
+  "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a44",
+  "currentStep": "ORDER_HOLD",
+  "status": "FAILED",
+  "failureReason": "CREDIT_REVIEW_REJECTED",
+  "payload": { "items": [], "creditReferral": { "reasons": ["ARREARS_LIMIT_EXCEEDED"] } },
+  "history": [
+    { "at": "2026-01-01T00:01:00Z", "event": "credit-review-held", "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a44" },
+    { "at": "2026-01-01T00:05:00Z", "event": "credit-review-rejected", "reason": "CREDIT_REVIEW_REJECTED", "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a44" }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "updatedAt": "2026-01-01T00:05:00Z"
+}

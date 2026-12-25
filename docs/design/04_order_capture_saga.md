@@ -231,6 +231,24 @@ sequenceDiagram
     "Your order is under review", the reasons in plain words and the held order's id, refreshed by the saga's status events
     over `/ws/events` (polling is the fallback). On approval it continues like any order to the confirmation page; on
     rejection it says the order was not approved after review.
-*   **Known limits.** No review expiry (a held order waits until decided), no reviewer identity beyond the broker user, no
-    notification to the operator beyond the held order being visible (`state: held` with a `note` in the TMF622 read API).
-
+*   **Telling the operator.** When the saga becomes `HELD`, POCV writes a WARN log record with the message
+    `Credit referral: order held, operator review needed` and the attributes `sagaId`, `orderId`, `customerId` and `reasons`
+    (the credit reason codes). That line is the notification: match it in the log stack to alert. Without any alerting an
+    operator finds held orders without the saga id in two ways: the log line above carries the `orderId`, and Order Management's
+    list (`GET /tmf-api/productOrderingManagement/v4/productOrder`, paged; there is no `state` filter yet, so pick
+    the entries with `state: held`; each carries a `note` with the reasons). Either way the operator decides
+    with `scripts/review-held-order.sh <orderId> approve|reject`. No notification event is published: nothing consumes one
+    yet, and a log line costs no contract.
+*   **Why a saga FAILED.** `query.pocv.saga.get` (BFF `GET /api/orders/saga/{id}`) carries `failureReason` for a `FAILED`
+    saga (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, or the refusal reason of a quote handover), derived from the
+    newest history entry that has a reason. The order status page reads it (not the history) to say "not approved" for a
+    rejection and "no longer under review" for a conflict; any other failure keeps the generic message. The BFF answers
+    only the customer the saga was started for (the caller's customer, resolved from the verified token, must equal
+    `payload.customerId` of the saga's cart snapshot); another customer's saga, a saga whose snapshot names no customer and a caller
+    with no customer yet all get 404, like an unknown id, so a saga id is not a capability to learn a credit outcome.
+*   **Reaching the held order again.** The checkout page URL carries the saga id, but the customer does not need it: the
+    cart is kept while the saga is `HELD` and holds the cart's single active slot, so "Proceed to Checkout" on the cart
+    again folds into the held saga (an alias) and lands on the same status page showing `HELD` and the held order's id. No
+    "my orders" list exists in the BFF (only `GET /api/me/orders/{id}`), and building one is a separate feature.
+*   **Known limits.** No review expiry or SLA (a held order waits until decided: the business policy is an open question on
+    `gap-025-credit-referral-review-sla`), no reviewer identity beyond the broker user.
