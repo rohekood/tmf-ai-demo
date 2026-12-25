@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: stored CheckServiceQualification with GET, serviceSpecification filter and restored hrefs",
   "description": "CheckServiceQualification is answered synchronously and not stored, so it has no href and no GET, and the validation resource has no href either (dropped while they dangle). Store both in the register's database (migrations, audit trigger, repository with integration tests), add GET /checkServiceQualification/{id} and a list with filters, evaluate feasibility per serviceSpecification (today the specification is echoed and feasibility depends on the address only), and bring back the href of the check and of the validation (plus GET on the validation). Random opaque ids as for addresses. Moved from gap-025-geo-address-persistence.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -60,11 +60,17 @@
       "rationale": "A varchar(200) column would make the storage of a failed validation for being too long itself fail."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-stored-checks",
     "pr_number": 756,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/756",
     "pushed_at": "2026-12-25T15:09:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T15:14:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/756",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review at 4629b7d8. go test -race 100% in all geo-address packages; GOOS=darwin/windows vet, gofmt, golangci-lint, build, helm lint, shellcheck, check-modules-standalone pass; branch includes origin/main. No consumer of validation ids or the check response outside geo-address (qualification uses only the unchanged, unstored RPC). Mutation-proved TECHNOLOGY_UNAVAILABLE and same-item filter. Smoke in an isolated compose project: create/GET/list/filters/400s/404s, DB down gives 500 and recovers, no address in logs, no orphan rows. Plans use the listing index. 4 non-blocking follow-ups in gap-025-geo-address-stored-checks-followups (retention scope, NUL char 500, atomicity test, count cost)."
   }
 }

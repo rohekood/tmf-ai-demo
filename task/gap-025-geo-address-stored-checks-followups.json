@@ -1,0 +1,31 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-stored-checks review",
+  "description": "Non-blocking findings from the review of PR #756 (https://github.com/rohekood/tmf-ai-demo/pull/756) of gap-025-geo-address-stored-checks.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-stored-checks",
+    "gap-025-geo-address-register-retention"
+  ],
+  "checklist": [
+    {
+      "step": "Retention: gap-025-geo-address-register-retention (title, description and checklist) names only the address register, but stored checks and validations now hold addresses too and grow with every unauthenticated POST. Its policy must cover address_validations, service_qualification_checks, service_qualification_items (items cascade from checks; validations.address_id is not a foreign key) and their audit.logged_actions copies, plus an erasure path for them. Extend that task's scope when it is picked up (this task does not edit it) and add tests that pruning removes check items and validations",
+      "done": false
+    },
+    {
+      "step": "A NUL character (\\u0000) in a submitted address makes Postgres reject the text (SQLSTATE 22021): POST checkServiceQualification and geographicAddressValidation answer 500 (the check row is rolled back, no orphan items; the failure already occurred in the gazetteer lookup and register insert before this PR). Reject control characters in the address fields and ids with 400 (or strip them in Normalize) and test it",
+      "done": false
+    },
+    {
+      "step": "No test proves SaveCheck is atomic: add a repository test where the items insert fails (e.g. a NUL in an item) and assert no service_qualification_checks row remains",
+      "done": false
+    },
+    {
+      "step": "List cost: X-Total-Count runs an unbounded count over all matching checks (about 20 ms at 50 000 checks, grows linearly), and the filter index (specification_id, result, check_id) cannot serve a qualificationResult-only filter (seq scan on items). Decide whether to cap or estimate the count and whether to add an (result, check_id) index once volumes are known; record the decision",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
