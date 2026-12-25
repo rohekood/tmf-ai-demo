@@ -64,5 +64,11 @@
       "rationale": "Closing it would need Service Ordering to answer the cancel back (a new event and a reconciliation); out of scope, documented in order-management s.1.5 for the operator."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-order-cancel",
+    "pr_number": 769,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/769",
+    "pushed_at": "2026-12-25T18:03:31Z"
+  }
 }
