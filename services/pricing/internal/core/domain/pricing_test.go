@@ -480,10 +480,43 @@ func TestCalculate_NoOneTimeFeeMeansNoOneTimeEntry(t *testing.T) {
 	assert.Nil(t, got.Items[1].OneTime)
 }
 
-// The fee's currency is the cart's currency: Pricing never converts.
-func TestCalculate_OneTimeFeeInAnotherCurrencyIsMixedCurrency(t *testing.T) {
-	_, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "usd", Quantity: 1}), feePrices, domain.TierStandard, nil, now, domain.FlatTax(0))
-	assert.ErrorIs(t, err, domain.ErrMixedCurrency)
+// The fee's currency is the cart's currency: Pricing never converts, so a fee that cannot be
+// totalled with the cart is dropped (with a WARN) and the recurring part is priced as before.
+// A fee that is zero, rounds to zero or has no currency is dropped without ever failing the cart.
+func TestCalculate_AnUnusableOneTimeFeeIsDroppedAndTheRecurringPartStillPrices(t *testing.T) {
+	cases := map[string]*domain.OneTimeFee{
+		"other currency":    {Amount: 10, Currency: "USD"},
+		"empty currency":    {Amount: 10, Currency: ""},
+		"zero":              {Amount: 0, Currency: "EUR"},
+		"zero other cur":    {Amount: 0, Currency: "USD"},
+		"zero empty cur":    {Amount: 0, Currency: ""},
+		"rounds to zero":    {Amount: 0.004, Currency: "EUR"},
+		"rounds to zero ex": {Amount: 0.004, Currency: "USD"},
+	}
+	for name, fee := range cases {
+		t.Run(name, func(t *testing.T) {
+			prices := map[string]domain.ListPrice{"o": {OfferingID: "o", Amount: 20, Currency: "EUR", OneTime: fee}}
+			got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o", Quantity: 2}), prices, domain.TierStandard, nil, now, domain.FlatTax(0.1))
+			require.NoError(t, err)
+			assert.InDelta(t, 20, got.Items[0].UnitPrice, 1e-9)
+			assert.InDelta(t, 40, got.NetAmount, 1e-9)
+			assert.InDelta(t, 4, got.TaxAmount, 1e-9)
+			assert.InDelta(t, 44, got.TotalAmount, 1e-9)
+			assert.Nil(t, got.Items[0].OneTime)
+			assert.Nil(t, got.OneTime)
+		})
+	}
+}
+
+func TestCalculate_DroppingAFeeInAnotherCurrencyKeepsTheOtherLinesFee(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "usd", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "fiber", Quantity: 1},
+	), feePrices, domain.TierStandard, nil, now, domain.FlatTax(0))
+	require.NoError(t, err)
+	assert.Nil(t, got.Items[0].OneTime)
+	require.NotNil(t, got.Items[1].OneTime)
+	assert.InDelta(t, 99, got.OneTime.NetAmount, 1e-9)
 }
 
 // A fee that rounds to zero cents is no fee.

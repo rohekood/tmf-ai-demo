@@ -12,7 +12,7 @@
           "taxRate": "decimal (VAT rate of the recurring price's tax category, a fraction)",
           "discounts": "[{name: string, amount: decimal (negative)}], omitted when none; explains unitPrice",
           "oneTime": {
-            "_": "optional: the offering's one-time fee (an install fee) next to its recurring price. Present only when the offering has a recurring price and a one_time price with an amount above zero; an offering with only a one_time price has it as unitPrice and no oneTime. Never discounted by the customer tier or a campaign.",
+            "_": "optional: the offering's one-time fee (an install fee) next to its recurring price. Present only when the offering has a recurring price and a one_time price with an amount above zero; an offering with only a one_time price has it as unitPrice and no oneTime. Never discounted by the customer tier or a campaign. A fee that is zero, rounds to zero, has an empty currency or is in another currency than the cart is dropped (WARN logged) and the item is priced without oneTime; it never fails the cart.",
             "priceType": "string (always \"oneTime\")",
             "unitPrice": "decimal (net fee of one unit)",
             "currency": "string (always the cart's currency)",

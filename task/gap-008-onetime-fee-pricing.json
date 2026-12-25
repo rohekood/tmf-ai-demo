@@ -49,8 +49,8 @@
     {
       "timestamp": "2026-12-25T00:38:06Z",
       "recorded_by": "task-worker",
-      "decision": "An offering with only a one_time price keeps today's behaviour: it is the unit price and there is no oneTime fee. A fee of zero or one that rounds to zero cents is no fee. A fee whose currency differs from the cart currency makes the cart ErrMixedCurrency (no answer).",
-      "rationale": "Keeps the answer identical for existing offerings; never converts currencies, consistent with the recurring rule. Rejected: silently dropping a fee in another currency (a guess) or giving the fee its own currency in the total (a cart total in two currencies has no single amount for the order)."
+      "decision": "An offering with only a one_time price keeps today's behaviour: it is the unit price and there is no oneTime fee. A fee of zero or one that rounds to zero cents is no fee. A fee with an empty currency or a currency other than the cart's is dropped with a WARN (offering id, both currencies) and the recurring part is priced as before; the checks are ordered so a zero fee is dropped silently first and a fee never fails the cart (round 1 rework: failing the cart was a regression).",
+      "rationale": "Keeps the answer identical for existing offerings; never converts currencies, consistent with the recurring rule. Rejected: failing the cart with ErrMixedCurrency (regression: such carts priced before, the fee was dropped), dropping silently (hides lost revenue), converting, or giving the fee its own currency in the total (a cart total in two currencies has no single amount for the order)."
     },
     {
       "timestamp": "2026-12-25T00:38:06Z",
@@ -78,7 +78,7 @@
     }
   ],
   "skill": "harness:spec-review",
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-onetime-fee-pricing",
     "pr_number": 698,

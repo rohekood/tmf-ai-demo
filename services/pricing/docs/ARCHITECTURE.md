@@ -45,8 +45,10 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
     one-time price keeps today's behaviour: that price is the unit price and there is no fee. A
     fee of zero (or one that rounds to zero cents) is no fee.
   * **Amounts.** Fee of a line = `round2(round2(fee) x quantity)`; no tier discount and no
-    campaign ever applies to it. It must be in the cart's currency, else the cart is
-    `ErrMixedCurrency` (no answer, as for mixed recurring currencies).
+    campaign ever applies to it. A fee that is zero, rounds to zero, has an empty
+    currency or is not in the cart's currency (Pricing never converts) is dropped, with a WARN
+    (offering id and both currencies) for the last two, and the recurring part is priced as
+    before: a fee never fails a cart.
   * **VAT** at the rate of the *fee price's* tax category (its own `tax[].taxCategory`, the same
     `PRICING_TAX_RATES` table and region rule as section 2 "Tax"), not the recurring price's. The
     fee tax is computed per rate on the fee nets, separately from the recurring tax.

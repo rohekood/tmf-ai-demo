@@ -5,6 +5,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"sort"
 	"strconv"
@@ -337,7 +338,8 @@ func round2(v float64) float64 { return math.Round(v*100*(1+1e-12)) / 100 }
 // An offering's one-time fee (ListPrice.OneTime) is priced next to that, never into it: it is
 // not discounted by the tier or a campaign, is taxed at the rate of the fee's own tax category,
 // and is totalled in PriceUpdate.OneTime (fee x quantity per line, rounded like every amount).
-// It must be in the cart's currency, else the cart is ErrMixedCurrency.
+// A fee that is zero, rounds to zero, has no currency or is not in the cart's currency is dropped
+// (with a WARN for the last two) and the recurring part is priced as before; Pricing never converts.
 func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaigns []Campaign, now time.Time, tax TaxTable) (PriceUpdate, error) {
 	rate := TierDiscount(tier)
 	update := PriceUpdate{CartID: s.CartID, ForVersion: s.Version}
@@ -368,16 +370,19 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaign
 			}
 		}
 		if fee := list.OneTime; fee != nil {
-			if fee.Currency != update.Currency {
-				return PriceUpdate{}, ErrMixedCurrency
-			}
 			// The fee is its own price: no tier discount, no campaign, the tax rate of its own category.
+			// A fee of zero (or that rounds to zero cents) is no fee; one that cannot be totalled with
+			// the cart (no currency, or not the cart's) is dropped with a warning: it never fails the cart.
 			if unit := round2(fee.Amount); unit > 0 {
-				line := round2(unit * float64(item.Quantity))
-				feeRate := tax.Rate(fee.TaxCategory, s.Region)
-				price.OneTime = &OneTimePrice{UnitPrice: unit, Currency: fee.Currency, TaxRate: feeRate, NetAmount: line, TaxAmount: round2(line * feeRate)}
-				feeTotal += line
-				feeNetByRate[feeRate] += line
+				if fee.Currency != update.Currency {
+					slog.Warn("dropping one-time fee not in the cart currency", "offeringId", item.OfferingID, "feeCurrency", fee.Currency, "cartCurrency", update.Currency)
+				} else {
+					line := round2(unit * float64(item.Quantity))
+					feeRate := tax.Rate(fee.TaxCategory, s.Region)
+					price.OneTime = &OneTimePrice{UnitPrice: unit, Currency: fee.Currency, TaxRate: feeRate, NetAmount: line, TaxAmount: round2(line * feeRate)}
+					feeTotal += line
+					feeNetByRate[feeRate] += line
+				}
 			}
 		}
 		update.Items = append(update.Items, price)
