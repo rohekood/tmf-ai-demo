@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: pool management, Resource Inventory split and refinements",
   "description": "Open points left by the first slice of services/resource-allocation (see its docs/ARCHITECTURE.md s.7 and s.8): (1) the pools are seeded by migration (8 ports, 8 VLAN ids, 8 ONTs); add pool administration (add and retire pool resources, a retired resource is never handed out, capacity alerting) as the TMF685 write side; (2) the TMF652 delete action (release one item of an order) and the partial cancellation of an order item; (3) the SKIP LOCKED false exhaustion moved to gap-025-resource-allocation-exhaustion-retry; (4) a failed order stays failed for its externalId: decide an explicit retry (a re-request of a failed externalId when the pool has stock again) and record it; (5) the Resource Inventory (TMF639) real service that replaces the capacity query of mock-inventory: allocated resources become inventory resources with a lifecycle (installed, in service).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -80,11 +80,17 @@
       "rationale": "Another task's checklist is not this task's to edit. The service docs (s.6) record the gap and that the admin writes belong in the auth task, restricted to an operator role."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-allocation-followups",
     "pr_number": 743,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/743",
     "pushed_at": "2026-12-25T12:13:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T12:18:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/743",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: resource-allocation go test -race 100% all packages (TESTCONTAINERS_HOST_OVERRIDE set); repository allocate/retire/add tests -race -count=10 pass; gofmt, go vet, golangci-lint 0 issues; check-modules-standalone clean; merge-tree vs origin/main has no conflicts. (a) Release only clears allocated_item_id, retired_at stays and every allocation/free-count/wait statement filters retired_at IS NULL, so a held-then-retired resource does not return to free (TestRetirePoolResource_AHeldResource...); re-add is a single INSERT ON CONFLICT DO UPDATE ... WHERE retired_at IS NOT NULL, row-locked against allocation, and re-adding a still-held value keeps it allocated. (b) Retire-vs-allocate wait tests commit and roll back, outcomes deterministic (sleep only widens the window), 10x race clean. (c) Warning fires once per pool per completed order, not on failed orders; with a low pool it is one per order, judged non-blocking, tracked. (d) Down path restores the old index and drops the column; works but silently re-frees retired resources, tracked. (e) Admin routes unauthenticated: new task gap-025-resource-allocation-admin-api-auth (depends on gap-025-resource-allocation-api-auth, not edited). (f) delete-action, resource-inventory and outbox-relay-switch tasks exist with real checklists; outbox-relay-extraction indeed does not list resource-allocation; the worker copy exists; retry rejection rationale (would rewrite a published failed answer, new externalId retries) is sound. Smoke: reviewed the worker's .smoke artifacts (drive.out, ra.log): add/409/404/400, retire idempotent, malformed id 404, retired port never handed out across 10 orders, pool low true at exhaustion, 2 low warnings, no errors or panics; I did not rerun compose. Follow-ups tracked in gap-025-resource-allocation-followups-followups."
   }
 }
