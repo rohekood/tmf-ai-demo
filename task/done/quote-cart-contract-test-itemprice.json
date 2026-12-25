@@ -1,7 +1,7 @@
 {
   "title": "Quote contract test: the cart always publishes itemPrice",
   "description": "main went red: services/quote TestOneTimeFeeMatchesTheCartContract grepped the shopping-cart source for `json:\"itemPrice,omitempty\"`, but PR #713 (gap-008-onetime-fee-cart-followups) made CartItem always emit itemPrice (recurring first) through a custom MarshalJSON, so the pinned text was stale. Make the test assert the real contract (itemPrice always published, never omitempty; documented in docs/interfaces/shopping-cart.json), fix the stale quote.json wording, and make sure the quote's own parsing handles itemPrice present, absent (old snapshots), null and empty.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/quote, docs/interfaces",
   "depends_on": [],
@@ -67,17 +67,10 @@
     "pushed_at": "2026-12-25T08:52:43Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T09:34:21Z",
+    "reviewed_at": "2026-12-25T09:38:54Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/726",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking (small): TestOneTimeFeeMatchesTheCartContract requires a oneTime entry on EVERY item of the shopping-cart.json query.cart.get example (len(itemPrice) >= 2 and itemPrice[1] oneTime per item). Per the contract the oneTime entry exists only on an item with a fee, so adding a correct fee-less item to the doc example fails the test (verified: appended an item with only the recurring entry -> 'item 1: the recurring and the oneTime entry' fails). Same brittleness class as round 1. Required: for every item assert itemPrice is a present non-empty list with a recurring first entry; assert oneTime only on items that have a second entry (it must be the oneTime type), and that at least one example item has a oneTime entry. Re-run the omitempty mutation.",
-        "file": "services/quote/internal/usecase/contract_test.go",
-        "line": 157
-      }
-    ],
-    "notes": "Round 1 items fixed: cart.go parsed with go/parser, tags via reflect.StructTag.Lookup, const from the AST. Mutations repeated: itemPrice,omitempty in cart.go fails; rewording the doc text and 4-space reformatting pass; fee-less extra item in the doc example FAILS (the finding). Otherwise green: services/quote -race 100% all packages, gofmt, vet, golangci-lint, check-modules-standalone, tests/e2e on the merged tree, origin/main is an ancestor of HEAD. Follow-up file unchanged (CI gap item)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review of cb253550. Diff since the last verdict is only the contract_test.go change (recurring entry first and non-empty on every example item; oneTime only where a second entry exists; at least one item must carry oneTime) plus the task JSON. Mutations run and reverted: fee-less item appended to the doc example passes; rewording the doc text passes; itemPrice,omitempty in cart.go fails; removing the oneTime entry from every example item fails (at least-one guard). services/quote -race 100% in all packages, gofmt, vet, golangci-lint, check-modules-standalone pass; HEAD is 0 commits behind origin/main. Round 1 items stay fixed. The follow-up (CI gap) is tracked in quote-cart-contract-test-itemprice-followups."
+  }
 }
