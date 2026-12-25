@@ -1,6 +1,6 @@
 {
   "title": "Recommendation follow-ups: AI ranking, catalog caching, service recommendations, auth",
-  "description": "Follow-ups of the first slice (services/recommendation, docs/ARCHITECTURE.md s.6): (1) AI-driven ranking of the rule candidates (ANALYSIS s.2.1 names AI-driven offers); the rules stay the candidate generator and the guard rails. (2) Every request reads the whole catalog over RPC: cache it with a short TTL or consume catalog events. (3) queryServiceRecommendation. (4) API authentication once gap-010-backend-scope-enforcement defines the scope. (5) Campaigns and promotions as rule inputs once a producing promotion service exists.",
+  "description": "Follow-ups of the first slice (services/recommendation, docs/ARCHITECTURE.md s.6). Done here: catalog read cached with a short TTL, the empty-currency rule, the multi-currency holder decision, and customer-management logging an expected NOT_FOUND at Info. Moved to their own tasks: AI ranking (gap-025-recommendation-ai-ranking), queryServiceRecommendation (gap-025-recommendation-service-query), authentication (gap-025-recommendation-api-auth). Still open, no task yet because it has no producer: campaigns and promotions as rule inputs once a promotion service exists.",
   "milestone": "M6",
   "area": "services/recommendation",
   "depends_on": [
@@ -8,39 +8,71 @@
   ],
   "checklist": [
     {
-      "step": "Decide and implement the AI ranking behind a port, with the rule output as fallback; tests for both paths",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
+      "done": true
     },
     {
-      "step": "Catalog read cached or event-fed, with invalidation tested",
-      "done": false
+      "step": "Catalog read cached with a 30s TTL (CATALOG_CACHE_TTL, 0 disables; services/recommendation/internal/adapter/cache), invalidation by age and Invalidate tested, failed reads never cached",
+      "done": true
     },
     {
-      "step": "queryServiceRecommendation (or a recorded decision not to)",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
+      "done": true
     },
     {
-      "step": "Authentication per gap-010-backend-scope-enforcement",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
+      "done": true
     },
     {
-      "step": "Review PR 724 finding: customer-management logs two ERROR lines (Failed to get customer, rpc request failed) for every query.customer.get that finds no customer, which is an expected NOT_FOUND reply; log it at Info/Warn (services/customer-management/internal/transport/rabbitmq/error_reply.go and the get use case) so callers such as recommendation cannot fill error dashboards with 404s; test the level",
-      "done": false
+      "step": "Review PR 724 finding: customer-management logs two ERROR lines (Failed to get customer, rpc request failed) for every query.customer.get that finds no customer, which is an expected NOT_FOUND reply; log it at Info/Warn (services/customer-management/internal/transport/rabbitmq/error_reply.go and the get use case) so callers such as recommendation cannot fill error dashboards with 404s; test the level (done: NOT_FOUND logged at Info in rpc_handler.go and logAndReply, other errors stay at Error; TestGetCustomer_NotFoundIsNotLoggedAsError)",
+      "done": true
     },
     {
-      "step": "Review PR 724 finding: a priced offering whose price unit (currency) is empty is its own currency group; it sorts before every real currency in the starter/device lists and wins 'first currency alphabetically' for a holder. Decide (skip offerings without a currency, or rank them last) and test it (services/recommendation/internal/core/domain/domain.go currencyKey/byPrice/addPrice)",
-      "done": false
+      "step": "Review PR 724 finding: a priced offering whose price unit (currency) is empty is its own currency group; it sorts before every real currency in the starter/device lists and wins 'first currency alphabetically' for a holder. Decide (skip offerings without a currency, or rank them last) and test it (services/recommendation/internal/core/domain/domain.go currencyKey/byPrice/addPrice) (done: decided to skip, an offering with a price but no currency is treated as unpriced via Offering.hasPrice; TestOfferingWithoutCurrencyIsTreatedAsUnpriced)",
+      "done": true
     },
     {
-      "step": "Review PR 724 finding: 'first currency alphabetically' for a customer holding access in several currencies is arbitrary (documented and deterministic); consider the currency of the dearest or most recent held offering, or the customer's billing currency once Customer Management exposes one",
-      "done": false
+      "step": "Review PR 724 finding: 'first currency alphabetically' for a customer holding access in several currencies is arbitrary (documented and deterministic); consider the currency of the dearest or most recent held offering, or the customer's billing currency once Customer Management exposes one (done as a decision: the documented deterministic rule is kept, see decisions)",
+      "done": true
     },
     {
       "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog read cached in a decorator (adapter/cache) with a 30s TTL (CATALOG_CACHE_TTL, 0 disables); invalidation by age plus an Invalidate method; failed reads never cached.",
+      "rationale": "Event-fed rejected: needs a queue/consumer in a service that declares none (and RabbitMQ permissions in gitops, on hold). Seconds of staleness are acceptable for offers. A stale-on-error fallback was rejected: a recommendation from unknown-age data hides outages."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "An offering with a price but no currency is treated as unpriced (skipped as candidate and as up-sell baseline; a held one still counts as held).",
+      "rationale": "Rank-last rejected: a price without a unit cannot be compared with anything, so recommending it last still presents an unrankable price."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Multi-currency holder: keep the documented deterministic rule (first currency alphabetically); no code change.",
+      "rationale": "The dearest held offering cannot be chosen across currencies, the held products carry no purchase date here, and the customer's billing currency does not exist in Customer Management yet; revisit when it does."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management logs an expected NOT_FOUND at Info (both the use-case line and logAndReply), everything else stays Error. logAndReply applies this to every handler, not only query.customer.get.",
+      "rationale": "A NOT_FOUND is the caller's 404 for any handler; Warn rejected because dashboards alert on warnings too."
+    },
+    {
+      "timestamp": "2026-12-25T13:37:41Z",
+      "recorded_by": "task-worker",
+      "decision": "AI ranking, queryServiceRecommendation and authentication are split into gap-025-recommendation-ai-ranking, gap-025-recommendation-service-query and gap-025-recommendation-api-auth (the last depends on the open gap-010-backend-scope-enforcement).",
+      "rationale": "AI ranking needs a provider/model decision (recommended option recorded in the new task, no external call added); the other two are separate features; auth cannot be built before the scope model exists."
+    }
+  ],
+  "stage": "implementing"
 }

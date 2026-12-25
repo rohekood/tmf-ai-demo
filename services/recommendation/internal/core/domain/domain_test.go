@@ -221,3 +221,26 @@ func TestTierMatchIsCaseInsensitiveAndReasonUsesTheCanonicalName(t *testing.T) {
 	items := domain.Recommend(domain.Input{Customer: active("standard"), Owned: []string{"fiber-500"}, Catalog: catalog}, 1)
 	assert.Equal(t, domain.RuleNextTier, items[0].Rule)
 }
+
+// A price without a currency cannot be compared with any other: the offering is treated as
+// unpriced. It is never recommended (it would otherwise sort before every real currency) and a
+// held one gives no up-sell baseline (it would otherwise win "first currency alphabetically").
+func TestOfferingWithoutCurrencyIsTreatedAsUnpriced(t *testing.T) {
+	noCur := func(id string, price float64, cat string) domain.Offering {
+		return domain.Offering{ID: id, Categories: []string{cat}, Recurring: price, Currency: "", Priced: true, Available: true}
+	}
+	blank := noCur("blank-line", 1, "Fiber")
+	blank.Currency = "  "
+	cat := append([]domain.Offering{noCur("nocur-line", 1, "Fiber"), blank, noCur("nocur-router", 1, "Devices")}, catalog...)
+
+	acq := domain.Recommend(domain.Input{Customer: active("Standard"), Catalog: cat}, 10)
+	assert.Equal(t, []string{"fiber-500", "fiber-1000", "fiber-2500"}, ids(acq))
+	items := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"fiber-500"}, Catalog: cat}, 10)
+	assert.Equal(t, []string{"fiber-1000", "router", "router-pro"}, ids(items))
+
+	// Held without a currency: counts as held access, but is not the baseline even next to a priced one.
+	held := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"nocur-line", "fiber-1000"}, Catalog: cat}, 1)
+	assert.Equal(t, []string{"fiber-2500"}, ids(held))
+	only := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"nocur-line"}, Catalog: cat}, 10)
+	assert.Equal(t, []string{"router", "router-pro"}, ids(only))
+}

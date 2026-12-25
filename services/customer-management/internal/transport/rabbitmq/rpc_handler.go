@@ -47,7 +47,12 @@ func (h *RPCHandler) HandleGetCustomer(ctx context.Context, payload []byte) erro
 	// Get customer from repository
 	customer, err := h.repo.GetCustomer(ctx, req.CustomerID)
 	if err != nil {
-		h.logger.ErrorContext(ctx, "Failed to get customer", "customerId", req.CustomerID, "error", err)
+		// An unknown customer is an expected answer (callers probe ids), not a service fault.
+		level := slog.LevelError
+		if errors.Is(err, domain.ErrNotFound) {
+			level = slog.LevelInfo
+		}
+		h.logger.Log(ctx, level, "Failed to get customer", "customerId", req.CustomerID, "error", err)
 		// Reply with error to avoid client timeout
 		return h.replyError(ctx, err)
 	}

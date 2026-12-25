@@ -5,7 +5,7 @@ The Recommendation service answers one question about a customer: **which offers
 front of them** (TMF680 Recommendation Management, `docs/ANALYSIS.md` s.2.1 and s.2.6;
 `docs/ANALYSIS_BROADBAND.md` s.1.1, "Recommender rules"; owner answer D to Q1 on
 `gap-025-order-to-cash-scope`). This is the **first slice**: rule-based up-sell and cross-sell. AI
-ranking is a later split (`gap-025-recommendation-followups`).
+ranking is a later split (`gap-025-recommendation-ai-ranking`).
 
 * **Stateless and read-only.** No database, no events published, no RabbitMQ queue or binding of
   its own (nothing added to `scripts/rabbitmq/definitions.json`). A recommendation is computed per
@@ -22,14 +22,15 @@ ranking is a later split (`gap-025-recommendation-followups`).
 | Category names | Product Catalog | RPC `query.catalog.category.list` on `catalog_events` |
 | Offerings the customer holds | Product Inventory | `GET /tmf-api/productInventory/v4/product?relatedParty.id=<customer>` (all pages; a `terminated` or `cancelled` product does not count) |
 
-The RPC client uses the broker's direct reply-to, so no reply queue is declared. Each query has a
+The catalog read (offerings and categories together) is cached for `CATALOG_CACHE_TTL` (s.7); the
+customer and the holdings are read on every request. The RPC client uses the broker's direct reply-to, so no reply queue is declared. Each query has a
 5 s timeout (the inventory call too). The customer is read first, so an unknown customer fails
 before anything else is read. **Any failed read fails the request** (502): offering an acquisition
 to a customer whose holdings could not be read would be a wrong answer, not a partial one.
 
 An offering is **available** when it is `Active`, sellable and inside its `validFor` period.
 Its price is the first `recurring` price (else the first price, as Pricing reads a one-time-only
-offering). An offering with no price at all is **unpriced** (`Offering.Priced` false), which is not
+offering). An offering with no price at all, or a price without a currency, is **unpriced** (`Offering.Priced` false), which is not
 the same as a price of 0. Categories are matched by name, case-insensitively.
 
 ## 2. Rules (`internal/core/domain`)
@@ -105,6 +106,7 @@ Hexagonal: `internal/core/domain` (the rules, pure), `internal/core/ports`, `int
 |----------|---------|---------|
 | `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672/` | broker for the catalog and customer queries |
 | `PRODUCT_INVENTORY_URL` | `http://localhost:8085` | Product Inventory base URL (compose sets `http://product-inventory:8080`) |
+| `CATALOG_CACHE_TTL` | `30s` | how long one catalog read is reused (Go duration; `0` disables the cache) |
 | `HTTP_PORT` | `8080` | API and probes (`/healthz`, `/readyz`, `/health`); readiness is the broker connection |
 
 Compose: service `recommendation`, host port `${RECOMMENDATION_PORT:-8093}`. The Helm chart and
@@ -115,14 +117,31 @@ the service yet (`gap-025-recommendation-bff-integration`).
 TMF680 gaps against the standard:
 * The query resource is not stored: the 201 has no `href`, there is no `GET` of it and no
   `Location` header.
-* `queryServiceRecommendation` is not implemented (`gap-025-recommendation-followups`).
+* `queryServiceRecommendation` is not implemented (`gap-025-recommendation-service-query`).
 * The customer is the `relatedParty` with role `customer`, else (fallback) the first party
   without a role; a party with another role is never taken.
 * `limit` and the item's `priority`, `reasonCode`, `reason`, `recommendationType` and
   `recurringPrice` are extensions of the standard schema.
 
-Also out:
-AI or learned ranking, per-customer history and behaviour signals, promotions and campaigns as
-inputs, a rules table kept in Policy Management or configuration (the rules are code), caching of
-the catalog read (every request reads it), `queryServiceRecommendation`, authentication.
-Follow-ups: `gap-025-recommendation-followups`.
+Also out: AI or learned ranking (`gap-025-recommendation-ai-ranking`), per-customer history and
+behaviour signals, promotions and campaigns as inputs (no producing service exists), a rules
+table kept in Policy Management or configuration (the rules are code), authentication
+(`gap-025-recommendation-api-auth`, after `gap-010-backend-scope-enforcement`).
+
+## 7. Decisions of the follow-up slice
+* **Catalog cache** (`internal/adapter/cache`): the catalog read is kept for `CATALOG_CACHE_TTL`
+  (default `30s`; `0` reads on every request). Invalidation is by age, so a price or lifecycle
+  change shows after at most the TTL; a failed read is never cached (the caller sees the error
+  and the stale entry is dropped); concurrent requests on an expired entry share one read. Event
+  feeding (`catalog_events`) was rejected: it needs a queue and a consumer for a service that
+  declares none, and a bounded staleness of seconds is acceptable for an offer list.
+* **Offering with a price but no currency** is treated as unpriced: never recommended and never
+  an up-sell baseline (a held one still counts as held). Ranking it last was rejected: its price
+  cannot be compared with any other, so there is no honest place for it in the list.
+* **Customer holding access in several currencies**: the documented rule is kept (the first
+  currency alphabetically, deterministic). "The dearest" cannot be decided across currencies
+  and the held products carry no purchase date here; the customer's billing currency is the
+  better answer once Customer Management exposes one.
+* **Logging**: a customer id that does not exist is an expected `NOT_FOUND` reply of
+  Customer Management's `query.customer.get`; it is logged there at Info, not Error, so a
+  recommendation for an unknown id does not raise error alerts.

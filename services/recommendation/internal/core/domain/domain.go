@@ -66,6 +66,12 @@ type Offering struct {
 	Available bool
 }
 
+// hasPrice reports whether the offering has a price the rules can compare: priced, in a named
+// currency. A price without a currency cannot be ranked against any other (it would be a currency
+// group of its own and sort before every real one), so such an offering is treated as unpriced:
+// never recommended, and not a baseline for an up-sell (a held one still counts as held).
+func (o Offering) hasPrice() bool { return o.Priced && strings.TrimSpace(o.Currency) != "" }
+
 // InCategory reports whether the offering is in the named category (case-insensitive).
 func (o Offering) InCategory(name string) bool {
 	return slices.ContainsFunc(o.Categories, func(c string) bool { return strings.EqualFold(c, name) })
@@ -112,9 +118,10 @@ type Item struct {
 //	CROSSSELL_DEVICE  holds access, holds no device               every available device offering, cheapest first
 //	STARTER_ACCESS    holds no access product                     every available access offering, cheapest first
 //
-// An offering the customer holds, that is not available, or that has no price is never
-// recommended. Prices are compared only within one currency: an up-sell looks at the held
-// offering's currency (the first one alphabetically if several are held; no up-sell when no held
+// An offering the customer holds, that is not available, or that has no price (or a price
+// without a currency) is never recommended. Prices are compared only within one currency: an up-sell looks at the held
+// offering's currency (the first one alphabetically if several are held, a deliberate deterministic rule: prices of
+// different currencies cannot be compared and the offering carries no purchase date; no up-sell when no held
 // access offering is priced), and the cross-sell and acquisition lists are ranked per currency
 // (currency code, then price). The order is the table's: up-sell, cross-sell, acquisition (the
 // last two never both apply); within a rule cheapest first, ties by id. A customer that is not Active gets nothing.
@@ -125,7 +132,7 @@ func Recommend(in Input, limit int) []Item {
 	held := holdings(in)
 	var candidates []Offering
 	for _, o := range in.Catalog {
-		if o.Available && o.Priced && !slices.Contains(in.Owned, o.ID) {
+		if o.Available && o.hasPrice() && !slices.Contains(in.Owned, o.ID) {
 			candidates = append(candidates, o)
 		}
 	}
@@ -179,7 +186,7 @@ func holdings(in Input) holding {
 }
 
 func (h *holding) addPrice(o Offering) {
-	if !o.Priced {
+	if !o.hasPrice() {
 		return
 	}
 	switch c := strings.Compare(currencyKey(o.Currency), currencyKey(h.currency)); {
