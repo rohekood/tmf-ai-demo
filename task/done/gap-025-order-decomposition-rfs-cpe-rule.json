@@ -1,7 +1,7 @@
 {
   "title": "Order Decomposition: map a Device offering to an RFS_CPE service item",
   "description": "docs/ANALYSIS_BROADBAND.md s.5.2 step 4: a Device offering decomposes to RFS_CPE; the first slice leaves the Wifi 6 router (PO_WIFI6_ROUTER) unmapped, recorded in decompositions.unmapped_items. gap-025-order-decomposition-catalog-rules does not cover it (its checklist names only the offering-to-CFS link, RFS from the catalog and the s.5.2 matrix characteristics). Split from gap-025-order-decomposition-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T03:38:00Z",
@@ -35,5 +34,12 @@
     "pr_number": 706,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/706",
     "pushed_at": "2026-12-25T03:41:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T03:42:23Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/706",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% in service-catalog and order-decomposition; gofmt, vet, golangci-lint, check-modules-standalone pass. Compose smoke (postgres, rabbitmq, service-catalog, order-decomposition): bundle + PO_WIFI6_ROUTER order gave CFS_HSI (reliesOn RFS_GPON), RFS_GPON, RFS_CPE, unmapped_items []; PO_UNLINKED order stored with unmapped [\"1\"] and no command. Migration 000006 up twice, down twice, up again: ok; audit triggers re-enabled, seed not audited. RFS_CPE is TMF633-shaped like RFS_GPON (ResourceFacingServiceSpecification, Active, 1.0, DeviceModel). Caveat: 'router no longer unmapped' holds for the seeded id PO_WIFI6_ROUTER only; the real demo seed creates no router offering. The decision, both ARCHITECTURE.md files and the follow-up gap-025-order-decomposition-router-offering-seed (depends_on set, 4 checklist items) say so explicitly. Non-blocking finding tracked in gap-025-order-decomposition-rfs-cpe-rule-followups."
   }
 }
