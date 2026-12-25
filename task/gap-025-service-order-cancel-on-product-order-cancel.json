@@ -52,5 +52,11 @@
       "rationale": "Nothing in tmf-gitops was changed."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-order-cancel-on-product-order-cancel",
+    "pr_number": 763,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/763",
+    "pushed_at": "2026-12-25T15:58:39Z"
+  }
 }
