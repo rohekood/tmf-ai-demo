@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-025-appointment-and-workforce review",
+  "description": "Non-blocking findings from the review of PR #722 (https://github.com/rohekood/tmf-ai-demo/pull/722) for task gap-025-appointment-and-workforce.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-and-workforce"
+  ],
+  "checklist": [
+    {
+      "step": "TMF646/TMF697 spec gaps to decide and record (implement or document as out of scope in services/appointment/docs/ARCHITECTURE.md): no event hub/listener registration, no fields= attribute selection, no workOrder POST/DELETE, no appointment PATCH/DELETE (cancel is in gap-025-appointment-followups), workOrder carries only category/state/dates/relatedParty (no priority, externalId, note)",
+      "done": true
+    },
+    {
+      "step": "A work order can be completed from acknowledged and before its scheduled slot starts; decide whether completion needs inProgress first or a not-before-start rule, and record the decision",
+      "done": true
+    },
+    {
+      "step": "pathID in services/appointment uses uuid.Parse, which also accepts 32-hex, braced and urn:uuid forms (the BFF's me_order_handlers.go forwards only the canonical form). Harmless today (Postgres casts them identically) but decide whether to require the canonical form, and record how service-catalog/geo-address (no UUID id validation at all) and agreement (404 in the use case, not the handler) should align on malformed-id handling",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T09:45:56Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF646/TMF697 gaps documented as out of scope in services/appointment/docs/ARCHITECTURE.md s.6: event hub/listener, fields=, workOrder POST/DELETE, appointment PATCH/DELETE (cancel/reschedule stays in gap-025-appointment-followups), thin workOrder attributes (priority, externalId, note).",
+      "rationale": "No consumer in the repo needs any of them; events already flow through the RabbitMQ outbox; a free-standing workOrder has no appointment/slot; unused attribute columns would be untested surface. Rejected implementing fields= and extra attributes: small, but speculative and they widen the DTO/migration surface that parallel work may touch."
+    },
+    {
+      "timestamp": "2026-12-25T09:45:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Work order completion requires inProgress first (acknowledged -> completed is 409); no not-before-slot-start rule. A demo operator PATCHes inProgress then completed, documented in the service ARCHITECTURE.md.",
+      "rationale": "Skipping inProgress makes the state meaningless. A not-before-start rule was rejected: slots lie up to 14 days ahead and the demo has no technician app, so completion could not be driven. Behaviour change documented (previously 200)."
+    },
+    {
+      "timestamp": "2026-12-25T09:45:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Path ids (appointment/{id}, workOrder/{id}) and the appointment.id filter must be canonical lower-case hyphenated UUIDs; other spellings give 404 (400 for the filter).",
+      "rationale": "Consistent with the BFF, which forwards only the canonical form; the service only returns canonical ids. Rejected normalising instead of refusing: the BFF normalises at the edge, and a second spelling of one resource in logs/caches is worse than a 404. Alignment of service-catalog, geo-address and agreement is out of this task's area (parallel PRs touch them), so follow-up task malformed-id-handling-alignment was created."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-and-workforce-followups",
+    "pr_number": 730,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/730",
+    "pushed_at": "2026-12-25T09:48:35Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T09:53:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/730",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 9801e90b): diff since 07122137 is only the docker-compose.yml appointment comment (now states inProgress then completed) plus task JSON. docker compose config -q passes; appointment tests -race 100% coverage; 0 commits behind origin/main, merge-tree clean. All earlier verification (checks, own compose smoke) stands."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T09:56:21Z",
+    "verdict": "merge",
+    "notes": "reviewed_at 2026-12-25T09:53:32Z is a valid RFC3339 timestamp. Read full diff (completion only from inProgress, canonical-UUID check before DB, spec gaps documented in ARCHITECTURE.md, compose comment fixed). Re-ran go test -race -count=1 -cover in services/appointment (100% every package), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, docker compose config, board validator (clean); 0 commits behind origin/main, merge-tree clean. Own compose smoke (unique project, container-renaming override in .smoke/): book, second booking same slot 409, acknowledged->completed 409, inProgress 200, completed 200, repeat completed 200 no-op, exactly 1 message on q.workforce.completed (dlq 0), upper-case work order and appointment ids 404. Compose project removed with down -v."
+  }
+}

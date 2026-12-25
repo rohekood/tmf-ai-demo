@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -398,6 +399,16 @@ func TestMalformedIDs_AreRefusedBeforeTheService(t *testing.T) {
 	assertError(t, serve(t, svc, http.MethodGet, woPath+"/abc", ""), 404, "notFound")
 	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/abc", `{"state":"completed"}`, patch...), 404, "notFound")
 	assertError(t, serve(t, svc, http.MethodGet, woPath+"?appointment.id=abc", ""), 400, "badRequest")
+	// Non-canonical spellings of a valid UUID name nothing either.
+	for _, id := range []string{
+		"11111111111141118111111111111111", "{11111111-1111-4111-8111-111111111111}",
+		"urn:uuid:11111111-1111-4111-8111-111111111111", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+	} {
+		assertError(t, serve(t, svc, http.MethodGet, apptPath+"/"+id, ""), 404, "notFound")
+		assertError(t, serve(t, svc, http.MethodGet, woPath+"/"+id, ""), 404, "notFound")
+		assertError(t, serve(t, svc, http.MethodPatch, woPath+"/"+id, `{"state":"completed"}`, patch...), 404, "notFound")
+		assertError(t, serve(t, svc, http.MethodGet, woPath+"?appointment.id="+url.QueryEscape(id), ""), 400, "badRequest")
+	}
 	assert.Empty(t, svc.gotID, "the service was never called")
 	assert.Empty(t, svc.gotState)
 	assert.Equal(t, ports.WorkOrderFilter{}, svc.gotWos)

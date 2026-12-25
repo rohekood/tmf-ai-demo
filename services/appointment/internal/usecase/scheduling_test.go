@@ -342,6 +342,11 @@ func TestChangeWorkOrderState(t *testing.T) {
 	ctx := context.Background()
 	uc, repo, ev, a, w := booked(t)
 
+	_, err := uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "acknowledged cannot complete")
+	assert.Empty(t, ev.log)
+	assert.Empty(t, repo.statuses)
+
 	prog, err := uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 	assert.Equal(t, domain.WorkInProgress, prog.State)
@@ -364,6 +369,13 @@ func TestChangeWorkOrderState(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
 }
 
+// start moves the work order to inProgress, the state completion requires.
+func start(t *testing.T, uc *usecase.Scheduling, id string) {
+	t.Helper()
+	_, err := uc.ChangeWorkOrderState(context.Background(), id, domain.WorkInProgress)
+	require.NoError(t, err)
+}
+
 func TestChangeWorkOrderState_Failures(t *testing.T) {
 	ctx := context.Background()
 
@@ -377,12 +389,14 @@ func TestChangeWorkOrderState_Failures(t *testing.T) {
 
 	for _, step := range []string{"UpdateWorkOrder", "SetAppointmentStatus"} {
 		uc, repo, _, _, w := booked(t)
+		start(t, uc, w.ID)
 		repo.fail[step] = errBoom
 		_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
 		assert.ErrorIs(t, err, errBoom, step)
 	}
 
 	uc, _, ev, _, w := booked(t)
+	start(t, uc, w.ID)
 	ev.fail["completed"] = errBoom
 	_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
 	assert.ErrorIs(t, err, errBoom)
