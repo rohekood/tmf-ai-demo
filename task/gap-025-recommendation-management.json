@@ -72,5 +72,11 @@
       "rationale": "Reaching 100% statement coverage of main needs the real constructor's success path; a fake AMQP server was rejected as heavier than one container."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-recommendation-management",
+    "pr_number": 724,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/724",
+    "pushed_at": "2026-12-25T08:02:21Z"
+  }
 }
