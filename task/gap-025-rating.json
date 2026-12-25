@@ -93,11 +93,29 @@
       "rationale": "8097 is taken by services/assurance and 8099 by the configurator on their open PR branches. scripts/rabbitmq/definitions.json was edited additively next to the customer-engagement entries."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-rating",
     "pr_number": 768,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/768",
     "pushed_at": "2026-12-25T17:23:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T17:33:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/768",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "A cart priced before migration 000006 (or a Pricing message without taxRate) publishes recurring taxRate 0, indistinguishable from a real 0% rate; Rating stores a 0-VAT charge silently (smoke: 50.00 net, 0.00 tax). Make the per-item rate nullable (NULL column, *float64) and omit taxRate when unknown so Rating dead-letters it; update contract doc and tests.",
+        "file": "services/shopping-cart/internal/core/domain/cart.go",
+        "line": 103
+      },
+      {
+        "summary": "Branch conflicts with origin/main in docker-compose.yml (after #766); rebase, re-run topology tests and check-modules-standalone. #765/#767 conflict on the same shared files.",
+        "file": "docker-compose.yml",
+        "line": 537
+      }
+    ],
+    "notes": "Coverage 100% (-race) on rating and shopping-cart, repo-wide checks and topology tests pass, mutations killed (net guard mutant survives: follow-up), isolated smoke ok: charges created, redelivery adds none, malformed/quote orders dead-lettered. Non-blocking findings in gap-025-rating-followups."
   }
 }
