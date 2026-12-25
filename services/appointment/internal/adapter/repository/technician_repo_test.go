@@ -78,7 +78,13 @@ func TestTechnicians_ConcurrentReplacementsSerialiseOnTheTechnicianRow(t *testin
 			})
 		}()
 	}
-	wg.Wait()
+	allDone := make(chan struct{})
+	go func() { wg.Wait(); close(allDone) }()
+	select {
+	case <-allDone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for the concurrent replacements: deadlock")
+	}
 	for _, err := range errs {
 		assert.NoError(t, err, "no collision on the primary keys of the rows being replaced")
 	}
@@ -112,8 +118,11 @@ func TestLockTechnicianShared_ReadsUnderAShareLockThatBlocksAReplacement(t *test
 	})
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
+	const wait = 20 * time.Second
 	locked, release := make(chan struct{}), make(chan struct{})
 	held := make(chan error, 1)
+	var releaseOnce sync.Once
+	releaseHeld := func() { releaseOnce.Do(func() { close(release) }) }
 	go func() {
 		held <- run(t, db, func(ctx context.Context) error {
 			got, err := repo.LockTechnicianShared(ctx, "TECH-001")
@@ -127,7 +136,13 @@ func TestLockTechnicianShared_ReadsUnderAShareLockThatBlocksAReplacement(t *test
 			return nil
 		})
 	}()
-	<-locked
+	select {
+	case <-locked:
+	case err := <-held:
+		t.Fatalf("the share lock was never taken: %v", err)
+	case <-time.After(wait):
+		t.Fatalf("timed out waiting for the share lock to be taken")
+	}
 	replaced := make(chan error, 1)
 	go func() {
 		replaced <- run(t, db, func(ctx context.Context) error {
@@ -136,15 +151,35 @@ func TestLockTechnicianShared_ReadsUnderAShareLockThatBlocksAReplacement(t *test
 	}()
 	select {
 	case err := <-replaced:
-		t.Errorf("the replacement finished while the share lock was held: %v", err)
+		releaseHeld()
+		select {
+		case herr := <-held:
+			_ = herr
+		case <-time.After(wait):
+		}
+		t.Fatalf("the replacement finished while the share lock was held: %v", err)
 	case <-time.After(500 * time.Millisecond):
 	}
 	// Another share lock is not blocked by the first (bookings do not queue behind each other).
-	require.NoError(t, run(t, db, func(ctx context.Context) error {
+	err = run(t, db, func(ctx context.Context) error {
 		_, err := repo.LockTechnicianShared(ctx, "TECH-002")
 		return err
-	}))
-	close(release)
-	require.NoError(t, <-held)
-	require.NoError(t, <-replaced)
+	})
+	if err != nil {
+		releaseHeld()
+	}
+	require.NoError(t, err)
+	releaseHeld()
+	select {
+	case err := <-held:
+		require.NoError(t, err)
+	case <-time.After(wait):
+		t.Fatalf("timed out waiting for the held transaction to finish")
+	}
+	select {
+	case err := <-replaced:
+		require.NoError(t, err)
+	case <-time.After(wait):
+		t.Fatalf("timed out waiting for the replacement to finish after the lock was released")
+	}
 }

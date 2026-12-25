@@ -21,7 +21,7 @@
       "done": true
     },
     {
-      "step": "Work order assign/reassign flow with events. Moved, not implemented here — gap-025-appointment-workorder-assign",
+      "step": "Work order assign/reassign flow with events. Moved, not implemented here \u2014 gap-025-appointment-workorder-assign",
       "done": true
     },
     {
@@ -78,6 +78,12 @@
       "recorded_by": "task-worker",
       "decision": "Shift times stay UTC with an explicit note in the ARCHITECTURE.md technician API rows (local time and DST move the working day twice a year). No OpenAPI document exists for the service, so nothing else to update.",
       "rationale": "Review follow-up; a time zone model is out of scope."
+    },
+    {
+      "timestamp": "2026-12-25T12:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Bounded every channel/WaitGroup wait in the lock tests (repository share-lock test, concurrent replacements; publisher racers and open-shift-edit tests) with 20-30s deadlines and clear failure messages. On a premature replacement the held transaction is released and drained before Fatalf; replaced is received once.",
+      "rationale": "Review round 2: an unbounded wait hangs the suite on regression. Rejected go test -timeout only, since it hides which assertion broke. Mutation (FOR SHARE removed) now fails the repository test in 0.27s, package in about 25s including container start."
     }
   ],
   "git": {
@@ -99,5 +105,5 @@
     ],
     "notes": "Re-review after rework round 1 (4f3e7f51). Place-less requests match only '*' technicians (Covers; empty area is not a wildcard); area-only technician place-less is 409 on request, never offered. LockTechnicianShared (FOR SHARE) + CanTake re-check in Book and Reschedule; no deadlock cycle: each booking candidate and each reschedule attempt is its own transaction (no FOR SHARE held across technicians); lock order work order, technician, appointment; UpdateTechnician takes only technician FOR UPDATE and its shift/area rows; cancel/complete never take a technician lock. Mutation (FOR SHARE removed) fails TestBook_WaitsForAnOpenShiftEditAndSeesIt on all 3 runs and hangs the repository lock test until timeout; reverted. WithBeforeTechnicianLockHook is not wired outside tests. Coverage 100% all packages (-race); -race -count=10 usecase/publisher and -count=5 repository/handler pass; gofmt, vet, golangci-lint, check-modules-standalone clean; merge-tree with origin/main clean. API smoke in unique compose project: place-less search returned only the '*' crew slots, area-a search added the area-only technician's, area-only technician by id without place 409, place-less 08:00 400, place-less booking on crew 201, area-only with place 201; logs clean (no errors/warnings, no city in logs); torn down. Docs and decisions match the code. No new non-blocking findings; the existing follow-up task keeps the smoke-docs item. | pr-decision override (round 2): all else verified independently on 4f3e7f51/a53c13d0: go test -race -count=1 -cover ./... in services/appointment 100% everywhere; -race -count=5 on publisher, repository, usecase pass; gofmt, vet, golangci-lint, check-modules-standalone clean; merge-tree with origin/main clean; reviewed_at is full RFC3339; the round-1 diff (place-less only '*', FOR SHARE + CanTake re-check in Book and Reschedule, hook tests, UTC note) is correct and the publisher lock test is bounded. Only the repository lock test's unbounded waits are returned; it is a defect in a test this PR adds, small enough to fold rather than defer."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

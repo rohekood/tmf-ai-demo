@@ -104,7 +104,13 @@ func TestConcurrentBookings_InAnAreaOneTechnicianCoversAdmitExactlyOne(t *testin
 	close(start)
 	wins, refused := 0, 0
 	for i := 0; i < racers; i++ {
-		switch err := <-errs; {
+		var err error
+		select {
+		case err = <-errs:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("timed out waiting for racer %d of %d to finish", i+1, racers)
+		}
+		switch {
 		case err == nil:
 			wins++
 		case errors.Is(err, domain.ErrSlotUnavailable):
@@ -228,6 +234,8 @@ func TestBook_WaitsForAnOpenShiftEditAndSeesIt(t *testing.T) {
 	}()
 	select {
 	case <-editing:
+	case err := <-edited:
+		t.Fatalf("the edit finished before it was held open: %v", err)
 	case <-time.After(30 * time.Second):
 		t.Fatal("the edit never started")
 	}
@@ -250,7 +258,12 @@ func TestBook_WaitsForAnOpenShiftEditAndSeesIt(t *testing.T) {
 	case <-time.After(leakWindow):
 	}
 	close(commit)
-	require.NoError(t, <-edited)
+	select {
+	case err := <-edited:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the shift edit did not commit")
+	}
 	select {
 	case err := <-booked:
 		assert.ErrorIs(t, err, domain.ErrSlotUnavailable, "the edit removed the shift: the booking sees it")
