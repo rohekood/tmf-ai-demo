@@ -1,7 +1,7 @@
 {
   "title": "Assurance: Trouble Ticket, SLA and fallout handling (TMF621, TMF623)",
   "description": "New, grouped (docs/ANALYSIS.md s.6 fallout, s.2.2; BROADBAND Assurance: SLA logic, Trouble Ticket creation on failure). First slice: open a TMF621 TroubleTicket when an order/service order fails or is held and resume on resolution; SLA clocks (TMF623) for B2B orders as the second part of this task or a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/assurance",
   "skill": "harness:spec-review",
@@ -11,11 +11,11 @@
   ],
   "checklist": [
     {
-      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process: tickets for a failed service order and a held order (order, service order, saga, customer context), evt.troubleticket.resolved published once on resolution; the consumers that act on it are moved, not implemented here \u2014 gap-025-assurance-resume-failed-service-order (Service Ordering retry) and gap-025-assurance-resume-held-order (Order Management credit review)",
+      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process: tickets for a failed service order and a held order (order, service order, saga, customer context), evt.troubleticket.resolved published once on resolution; the consumers that act on it are moved, not implemented here — gap-025-assurance-resume-failed-service-order (Service Ordering retry) and gap-025-assurance-resume-held-order (Order Management credit review)",
       "done": true
     },
     {
-      "step": "SLA clock on a ticket/order with breach event. Moved, not implemented here \u2014 gap-025-assurance-sla-clock",
+      "step": "SLA clock on a ticket/order with breach event. Moved, not implemented here — gap-025-assurance-sla-clock",
       "done": true
     },
     {
@@ -23,7 +23,7 @@
       "done": true
     },
     {
-      "step": "harness:run-checks passes; new service wired per the service template: go.work, Dockerfile, docker-compose.yml, migrations, outbox, definitions.json; the Helm chart is moved, not implemented here \u2014 gap-025-assurance-chart (with the tmf-gitops items, gitops is on hold), API auth \u2014 gap-025-assurance-api-auth",
+      "step": "harness:run-checks passes; new service wired per the service template: go.work, Dockerfile, docker-compose.yml, migrations, outbox, definitions.json; the Helm chart is moved, not implemented here — gap-025-assurance-chart (with the tmf-gitops items, gitops is on hold), API auth — gap-025-assurance-api-auth",
       "done": true
     },
     {
@@ -85,11 +85,33 @@
       "rationale": "An operator needs to raise a ticket for a problem no event reports, and the resolution is the only way to drive the resolved event in the compose smoke."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-sla-and-fallout",
     "pr_number": 765,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/765",
     "pushed_at": "2026-12-25T16:13:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T16:30:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/765",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: doc wording in the held-order section can be read as if resolving the ticket already drives the credit review; state explicitly it does not yet (tracked in gap-025-assurance-sla-and-fallout-followups)",
+        "file": "services/assurance/docs/ARCHITECTURE.md",
+        "line": 44
+      },
+      {
+        "summary": "Non-blocking: ticket descriptions copy upstream free-text reasons verbatim (codes today); tracked in followups",
+        "file": "services/assurance/internal/core/domain/domain.go",
+        "line": 240
+      },
+      {
+        "summary": "Note: PR #764 conflicts textually with this PR in scripts/rabbitmq/definitions.json (same insertion anchors at the queues and bindings arrays); whichever merges second needs a keep-both rebase. #763 merges cleanly. origin/main merges cleanly.",
+        "file": "scripts/rabbitmq/definitions.json",
+        "line": 1085
+      }
+    ],
+    "notes": "Coverage 100% (-race) on all assurance packages; go vet/gofmt/golangci-lint/shellcheck/helm lint/build/check-modules-standalone/check-dockerfile-go-version pass; all definitions.json-reading tests across modules pass; mutation-proved idempotency (no ON CONFLICT DO NOTHING) and the single resolved event (no row lock, no changed-guard) are each killed by tests; compose smoke (isolated project): failed service order twice -> one ticket and one created event, non-failed state ignored, held order twice -> one ticket, resolve -> one evt.troubleticket.resolved, repeat resolve 200 no new event, reopen 409, no errors in logs, DLQs empty. API unauthenticated with no ingress: compose port bound to 127.0.0.1 only, no BFF/nginx route, same precedent as service-ordering, resource-allocation, recommendation (each documents unauthenticated + a follow-up auth task). tests/e2e not run (tracked in followups)."
   }
 }
