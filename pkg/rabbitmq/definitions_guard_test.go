@@ -57,13 +57,15 @@ func TestDefinitionsBindBFFEventsToDomainExchanges(t *testing.T) {
 	}
 }
 
-// TestDefinitionsBindMockBillingToItsCommands pins that the Billing stand-in's queue receives
-// both commands it consumes: the authorize command and the void that compensates a payment
-// authorised after its saga timed out. The consumer binds its own routing keys when it
-// subscribes, but the compose and production brokers are provisioned from definitions.json
-// alone (the queue is declared passively), so a missing binding silently drops the void and
-// leaves the payment authorised.
-func TestDefinitionsBindMockBillingToItsCommands(t *testing.T) {
+// TestDefinitionsBindThePaymentCommandsToAccountPayment pins that the saga's payment commands reach
+// Account Payment (the provider of the saga's PAYMENT step) and only it: both the authorize command
+// and the void that compensates a payment of a saga that timed out. The consumer binds its own
+// routing keys when it subscribes, but the compose and production brokers are provisioned from
+// definitions.json alone (the queue is declared passively), so a missing binding silently drops the
+// void and leaves the payment captured. The mock-billing stand-in's queue is not bound here: it is
+// an opt-in replacement (compose profile mock-billing) that binds when it starts, and a binding in
+// the definitions would give every command two answers whenever both providers run.
+func TestDefinitionsBindThePaymentCommandsToAccountPayment(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -78,17 +80,26 @@ func TestDefinitionsBindMockBillingToItsCommands(t *testing.T) {
 	if err := json.Unmarshal(raw, &defs); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
+	var got, mock []string
 	for _, b := range defs.Bindings {
-		if b.Destination == "q.mock.billing" && b.DestinationType == "queue" && b.Source == "ex.domain.order" {
+		if b.DestinationType != "queue" || b.Source != "ex.domain.order" {
+			continue
+		}
+		switch b.Destination {
+		case "q.account.payment.saga":
 			got = append(got, b.Key)
+		case "q.mock.billing":
+			mock = append(mock, b.Key)
 		}
 	}
 	want := []string{CmdPaymentTransactionAuthorize, CmdPaymentVoid}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("q.mock.billing is bound to %v on ex.domain.order, want %v", got, want)
+		t.Errorf("q.account.payment.saga is bound to %v on ex.domain.order, want %v", got, want)
+	}
+	if len(mock) != 0 {
+		t.Errorf("q.mock.billing is bound to %v on ex.domain.order: it would answer next to Account Payment", mock)
 	}
 }
 

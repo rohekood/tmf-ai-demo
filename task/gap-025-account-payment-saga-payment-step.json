@@ -1,7 +1,7 @@
 {
   "title": "Replace the saga's mock-billing payment step with Payment Management",
   "description": "The checkout saga (services/pocv) still authorises payments through mock-billing over RabbitMQ (cmd.payment.transaction.authorize, evt.payment.transaction.authorized/declined, cmd.payment.void; docs/interfaces/billing.json). services/account-payment (gap-025-account-and-payment-management) now captures payments over REST against a mock gateway with an idempotency key, but nothing calls it. Decide and implement how the saga's PAYMENT step uses it: the customer's billing account must exist (see gap-025-account-payment-customer-created-consumer), the saga id is the natural idempotency key, a decline maps to the saga's existing decline path, and the timeout compensation (cmd.payment.void) needs a void/refund operation that the first slice does not have. gap-003-mock-billing-deployable keeps the mock meanwhile. Edits services/pocv, which was out of scope of the first slice.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/account-payment, services/pocv, docs/interfaces",
   "depends_on": [
@@ -10,19 +10,19 @@
   "checklist": [
     {
       "step": "Decide, in a decisions entry, how the saga reaches account-payment (REST call from pocv's outbox/worker versus a RabbitMQ adapter in account-payment) and how the void compensation maps to it; the owner may be asked if the saga's contract must change",
-      "done": false
+      "done": true
     },
     {
       "step": "account-payment: a void (or refund) operation for a captured payment, idempotent, with tests first",
-      "done": false
+      "done": true
     },
     {
       "step": "pocv: the PAYMENT step calls account-payment with the saga id as the idempotency key; decline, timeout and late-reply paths keep their documented behaviour; docs/interfaces/billing.json and docs/design/04_order_capture_saga.md updated",
-      "done": false
+      "done": true
     },
     {
       "step": "mock-billing is removed from compose and charts, or kept behind a flag, as decided; harness:run-checks, coverage 100% on every touched module, smoke through checkout",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -32,6 +32,31 @@
       "recorded_by": "task-worker",
       "decision": "Replacing the saga's payment step split out of gap-025-account-and-payment-management.",
       "rationale": "The task description says it is a later split and the first slice must not touch services/pocv. Rejected: doing both in one PR (a saga change needs its own review and the void operation does not exist yet)."
+    },
+    {
+      "timestamp": "2026-12-25T07:48:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga reaches account-payment through a RabbitMQ adapter in account-payment (queue q.account.payment.saga bound to ex.domain.order for cmd.payment.transaction.authorize and cmd.payment.void; replies to the same exchange), not a REST call from pocv. The saga's contract is unchanged except an optional customerId on the authorize command.",
+      "rationale": "Keeps pocv's asynchronous, outbox-driven, reply-event style and its late-reply/timeout compensation untouched; the billing.json contract already describes this provider. Rejected: REST from pocv's outbox worker (second delivery path, HTTP client with own retries, turning an HTTP answer into a reply event, coupling to an unauthenticated API address) and a request/response saga contract (changes every provider and the compensation)."
+    },
+    {
+      "timestamp": "2026-12-25T07:48:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Void compensation maps to voiding the payment stored under the saga id (new status voided, gateway Void, idempotent), and every void records the saga id in payment_voids; an authorisation processed after the void is declined SagaVoided. Void and authorise share one advisory lock keyed by the saga id.",
+      "rationale": "Makes 'late authorize after void leaves no money captured' true in both orders and across replicas, instead of relying on the late reply reaching pocv as mock-billing did. Rejected: voiding only existing payments (leaves the overtake case), a tombstone in payments (needs account and amount), a REST void (API is unauthenticated and a void moves money)."
+    },
+    {
+      "timestamp": "2026-12-25T07:48:45Z",
+      "recorded_by": "task-worker",
+      "decision": "No outbox in account-payment: the payment is stored before the reply is published, a failed publish retries the command and re-answers from the stored payment. A missing billing account is a decline BillingAccountNotFound (not a retry); a free cart (amount 0) is authorised without a capture or account; pocv sends the amount in whole cents.",
+      "rationale": "Command idempotency (saga id as key) already gives at-least-once reply delivery; an outbox would add a table and relay. A retry cannot create a missing account, so the decline path is the defined behaviour. Zero keeps mock-billing's behaviour. Rounding avoids float noise being declined since Account Payment never rounds money."
+    },
+    {
+      "timestamp": "2026-12-25T07:48:45Z",
+      "recorded_by": "task-worker",
+      "decision": "mock-billing is kept (code, tests, chart) but opt-in: compose profile mock-billing with SAGA_PAYMENT_CONSUMER=false on account-payment; its q.mock.billing bindings were removed from definitions.json; the account-payment chart gets sagaPayment.enabled default false. The amount stays the recurring gross only (one-time fee not added, shape fits either answer of gap-008-onetime-fee-payment); credit-exempt behaviour untouched.",
+      "rationale": "Both providers bound to the same keys would answer every command twice; the cluster (gitops on hold, not touched) still runs the mock and lacks the new queue, so the chart default must be off. Rejected: removing mock-billing (its e2e tests and chart exist and other tasks use it) and leaving both bound."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

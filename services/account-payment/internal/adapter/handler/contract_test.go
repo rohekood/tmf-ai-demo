@@ -37,6 +37,13 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	assert.Contains(t, capture, "503 unavailable", "the deadline/cancel response is documented")
 	assert.Contains(t, capture, "retry with the same Idempotency-Key")
 	assert.Contains(t, capture, "lower-case unit such as eur is 400", "the currency decision is documented")
+	for _, cmd := range []string{AuthorizeCommand, VoidCommand} {
+		d, ok := doc[cmd]
+		assert.True(t, ok, "account-payment.json documents the consumed %s", cmd)
+		assert.Contains(t, d.Description, "q.account.payment.saga")
+	}
+	assert.Contains(t, doc[VoidCommand].Description, "SagaVoided", "the void-before-authorize decision is documented")
+	assert.Contains(t, doc[AuthorizeCommand].Description, "SAGA_PAYMENT_CONSUMER")
 	assert.Contains(t, doc["GET "+AccountPath].Description, CustomerFilter)
 	assert.Contains(t, doc["GET "+PaymentPath].Description, AccountFilter)
 }

@@ -40,6 +40,7 @@ type Mock struct {
 	mu       sync.Mutex
 	seen     map[string]seen
 	captures int
+	voided   map[string]bool
 }
 
 type seen struct {
@@ -48,7 +49,7 @@ type seen struct {
 }
 
 // NewMock returns the mock gateway.
-func NewMock() *Mock { return &Mock{seen: map[string]seen{}} }
+func NewMock() *Mock { return &Mock{seen: map[string]seen{}, voided: map[string]bool{}} }
 
 var _ ports.Gateway = (*Mock)(nil)
 
@@ -74,11 +75,27 @@ func (m *Mock) Capture(_ context.Context, req domain.CaptureRequest) (domain.Gat
 	res := domain.GatewayResult{Approved: true, Reference: "mock-" + k[:16]}
 	switch {
 	case req.PaymentMethodID == DecliningMethod:
-		res.Approved, res.DeclineReason = false, "payment method declined"
+		res.Approved, res.DeclineReason = false, domain.DeclineMethodDeclined
 	case req.AmountMinor > DeclineAboveMinor:
-		res.Approved, res.DeclineReason = false, "amount exceeds the gateway limit"
+		res.Approved, res.DeclineReason = false, domain.DeclineAboveThreshold
 	}
 	m.seen[k] = seen{hash: req.Hash(), res: res}
 	m.captures++
 	return res, nil
+}
+
+// Voids is how many references the mock gave back: a repeated void of one reference is not one more.
+func (m *Mock) Voids() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.voided)
+}
+
+// Void gives back the capture with the reference. It is idempotent: the mock remembers the
+// reference, so a repeat changes nothing.
+func (m *Mock) Void(_ context.Context, reference string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.voided[reference] = true
+	return nil
 }

@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -31,11 +33,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "topology")})) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.account.payment")
+	topologytest.AssertConsumes(t, &rec, "q.account.payment", "q.account.payment.saga")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -64,6 +66,9 @@ func TestDefinitionsBindTheCustomerEventFlow(t *testing.T) {
 		"customer.events -> q.account.payment : evt.customer.stateChange",
 		"customer.events -> q.account.payment : evt.customer.deleted",
 		"q.account.payment.dlx -> q.account.payment.dlq : ",
+		"ex.domain.order -> q.account.payment.saga : cmd.payment.transaction.authorize",
+		"ex.domain.order -> q.account.payment.saga : cmd.payment.void",
+		"q.account.payment.saga.dlx -> q.account.payment.saga.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
@@ -83,12 +88,23 @@ func (k *keyRecorder) Subscribe(key string, _ prabbit.ConsumerHandler) error {
 }
 func (k *keyRecorder) Close() error { return nil }
 
-// Every routing key the service subscribes to must reach q.account.payment from customer.events in
+func (k *keyRecorder) got() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.keys)
+}
+
+// Every routing key the service subscribes to must reach its queue from its exchange in
 // definitions.json: a subscription without a binding would never receive anything.
 func TestRun_EverySubscribedKeyIsBoundInDefinitions(t *testing.T) {
-	rec := &keyRecorder{}
+	recs := map[string]*keyRecorder{}
+	var mu sync.Mutex
 	orig := newConsumerFunc
-	newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+	newConsumerFunc = func(_ *amqp.Connection, exchange, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		rec := &keyRecorder{}
+		recs[exchange+"|"+queue] = rec
 		return rec, nil
 	}
 	defer func() { newConsumerFunc = orig }()
@@ -97,14 +113,55 @@ func TestRun_EverySubscribedKeyIsBoundInDefinitions(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "keys")})) }()
-	require.Eventually(t, func() bool { rec.mu.Lock(); defer rec.mu.Unlock(); return len(rec.keys) >= 4 }, 60*time.Second, 10*time.Millisecond)
+	keysOf := func(name string) []string {
+		mu.Lock()
+		defer mu.Unlock()
+		if rec := recs[name]; rec != nil {
+			return rec.got()
+		}
+		return nil
+	}
+	require.Eventually(t, func() bool {
+		return len(keysOf("customer.events|q.account.payment")) >= 4 && len(keysOf("ex.domain.order|q.account.payment.saga")) >= 2
+	}, 60*time.Second, 10*time.Millisecond)
 	cancel()
 	require.NoError(t, <-done)
 
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	assert.ElementsMatch(t, []string{"evt.customer.created", "evt.customer.updated", "evt.customer.stateChange", "evt.customer.deleted"}, rec.keys)
-	for _, key := range rec.keys {
+	customerKeys := keysOf("customer.events|q.account.payment")
+	assert.ElementsMatch(t, []string{"evt.customer.created", "evt.customer.updated", "evt.customer.stateChange", "evt.customer.deleted"}, customerKeys)
+	for _, key := range customerKeys {
 		assert.Contains(t, topologytest.Routes(t, "customer.events", key), "q.account.payment", key)
 	}
+	sagaKeys := keysOf("ex.domain.order|q.account.payment.saga")
+	assert.ElementsMatch(t, []string{"cmd.payment.transaction.authorize", "cmd.payment.void"}, sagaKeys)
+	for _, key := range sagaKeys {
+		// q.pocv.saga's # binding also receives the commands (and discards them).
+		routes := topologytest.Routes(t, "ex.domain.order", key)
+		assert.Contains(t, routes, "q.account.payment.saga", key)
+		assert.NotContains(t, routes, "q.mock.billing", key, "the stand-in must not answer next to this service")
+	}
+}
+
+// With SAGA_PAYMENT_CONSUMER=false the service consumes customer events only: no saga queue, no
+// publisher.
+func TestRun_SagaPaymentConsumerCanBeSwitchedOff(t *testing.T) {
+	var rec topologytest.Recorder
+	orig, origPub := newConsumerFunc, newPublisher
+	newConsumerFunc = rec.NewConsumerWithConnection
+	newPublisher = func(string) (prabbit.Publisher, error) {
+		t.Error("no publisher is needed")
+		return nil, errors.New("unexpected")
+	}
+	defer func() { newConsumerFunc, newPublisher = orig, origPub }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "nosaga"), "SAGA_PAYMENT_CONSUMER": "false"}))
+	}()
+	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+	assert.Equal(t, []string{"q.account.payment"}, rec.Queues())
 }

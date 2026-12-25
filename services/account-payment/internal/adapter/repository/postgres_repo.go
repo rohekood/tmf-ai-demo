@@ -47,7 +47,11 @@ func paymentRow(p domain.Payment) PaymentTable {
 }
 
 func (row PaymentTable) domain() domain.Payment {
-	return domain.Payment{
+	var voidedAt time.Time
+	if row.VoidedAt != nil {
+		voidedAt = row.VoidedAt.UTC()
+	}
+	return domain.Payment{VoidedAt: voidedAt,
 		ID: row.ID, AccountID: row.AccountID, IdempotencyKey: row.IdempotencyKey, RequestHash: row.RequestHash,
 		Name: row.Name, Description: row.Description, PaymentMethodID: row.PaymentMethodID, Currency: row.Currency,
 		AmountMinor: row.AmountMinor, Status: row.Status, GatewayReference: row.GatewayReference,
@@ -254,4 +258,50 @@ func (r *postgresRepo) ListPayments(ctx context.Context, accountID string, offse
 		out[i] = row.domain()
 	}
 	return out, nil
+}
+
+// ListPaymentsByKey reads the payments with the idempotency key of any account, oldest first.
+func (r *postgresRepo) ListPaymentsByKey(ctx context.Context, key string) ([]domain.Payment, error) {
+	var rows []PaymentTable
+	if err := r.conn(ctx).Where("idempotency_key = ?", key).Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db list payments by key failed: %w", err)
+	}
+	out := make([]domain.Payment, len(rows))
+	for i, row := range rows {
+		out[i] = row.domain()
+	}
+	return out, nil
+}
+
+// VoidPayment is one conditional UPDATE (done -> voided), so concurrent voids change the row once.
+func (r *postgresRepo) VoidPayment(ctx context.Context, id string, now time.Time) (bool, error) {
+	var changed bool
+	err := r.withAuditUser(ctx, func(tx *gorm.DB) error {
+		res := tx.Model(&PaymentTable{}).Where("id = ? AND status = ?", id, domain.PaymentDone).
+			Updates(map[string]any{"status": domain.PaymentVoided, "voided_at": now.UTC(), "updated_at": now.UTC()})
+		changed = res.RowsAffected > 0
+		return res.Error
+	})
+	if err != nil {
+		return false, fmt.Errorf("db void payment failed: %w", err)
+	}
+	return changed, nil
+}
+
+// RecordVoid inserts the key unless it is there, so a repeated void records nothing new.
+func (r *postgresRepo) RecordVoid(ctx context.Context, key, reason string, now time.Time) error {
+	row := PaymentVoidTable{IdempotencyKey: key, Reason: reason, VoidedAt: now.UTC()}
+	if _, err := r.insertIgnoringConflict(ctx, &row, "idempotency_key"); err != nil {
+		return fmt.Errorf("db record void failed: %w", err)
+	}
+	return nil
+}
+
+// IsVoided reports whether a void was recorded for the key.
+func (r *postgresRepo) IsVoided(ctx context.Context, key string) (bool, error) {
+	var n int64
+	if err := r.conn(ctx).Model(&PaymentVoidTable{}).Where("idempotency_key = ?", key).Count(&n).Error; err != nil {
+		return false, fmt.Errorf("db check void failed: %w", err)
+	}
+	return n > 0, nil
 }

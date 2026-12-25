@@ -5,7 +5,9 @@
 #
 # Prerequisites:
 #   - `curl` and `jq` on PATH (the script uses nothing else beyond bash and coreutils).
-#   - A running stack: `docker compose up -d --build rabbitmq mock-billing`.
+#   - A running stack: `docker compose --profile mock-billing up -d --build rabbitmq mock-billing`
+#     (mock-billing is opt-in since account-payment became the saga's payment provider; do not
+#     run it next to account-payment's saga consumer: that one answers the same commands).
 #   - A reachable RabbitMQ management API (compose publishes it on port 15672).
 #
 # Environment:

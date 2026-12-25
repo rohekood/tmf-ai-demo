@@ -2,9 +2,11 @@
 # Smoke: drive a REAL checkout saga through the PAYMENT step of the compose stack, for both
 # outcomes of the payment, and assert what the saga does with each.
 #
-#   authorized  a cart priced below mock-billing's decline threshold (1000, gross of VAT) checks
-#               out: pocv reserves inventory (mock-inventory), payment is authorized (mock-billing),
-#               Order Management creates the order and the saga ends COMPLETED with that orderId.
+#   authorized  a cart priced below the payment provider's decline threshold (1000, gross of VAT) checks
+#               out: pocv reserves inventory (mock-inventory), payment is authorized (account-payment,
+#               against the customer's billing account, which it creates from the customer-created
+#               event; or the mock-billing stand-in, see below), Order Management creates the order
+#               and the saga ends COMPLETED with that orderId.
 #   declined    a cart priced above the threshold checks out: payment is declined, pocv
 #               compensates (releases the inventory, mock-inventory confirms) and the saga ends
 #               FAILED; no order is created.
@@ -21,9 +23,12 @@
 #   - `curl` and `jq` on PATH, plus `uuidgen` or a Linux /proc (the script uses nothing else
 #     beyond bash and coreutils).
 #   - A running stack with the services of the saga:
-#       docker compose up -d --build rabbitmq postgres pocv mock-inventory mock-billing \
+#       docker compose up -d --build rabbitmq postgres pocv mock-inventory account-payment \
 #         order-management shopping-cart pricing
-#     (a fresh postgres volume, so scripts/db-init.sql created every database).
+#     (a fresh postgres volume, so scripts/db-init.sql created every database). To run it against the
+#     mock-billing stand-in instead: SAGA_PAYMENT_CONSUMER=false docker compose --profile mock-billing
+#     up -d --build ... mock-billing (account-payment's saga consumer off, or every command gets two
+#     answers).
 #   - A reachable RabbitMQ management API (compose publishes it on port 15672).
 #
 # Environment:
@@ -111,7 +116,9 @@ checkout() {
   publish catalog_events evt.catalog.offering.created "$(jq -nc --arg id "$offering" --arg n "Smoke $name" --argjson p "$price" \
     '{productOffering:{id:$id,name:$n,lifecycleStatus:"Active",productOfferingPrice:[{id:"p1",priceType:"recurring",price:{unit:"EUR",value:$p}}]}}')"
   # Pricing prices only carts of a customer whose tier it replicated (no tier characteristic = Standard).
-  publish tmf.events evt.customer.created "$(jq -nc --arg id "$customer" '{id:$id,name:"Smoke Customer"}')"
+  # customer.events is what Customer Management publishes to: account-payment binds it to create the
+  # billing account the payment is booked on, and it forwards evt.customer.# to tmf.events (pricing).
+  publish customer.events evt.customer.created "$(jq -nc --arg id "$customer" '{id:$id,name:"Smoke Customer"}')"
   publish ex.domain.commerce cmd.cart.item.add "$(jq -nc --arg c "$cart_id" --arg o "$offering" --arg u "$customer" '{cartId:$c,offeringId:$o,customerId:$u,quantity:1}')"
   # Pricing answers asynchronously; a cart still "Pricing" is never charged by the saga.
   await "any(.[]; .routing_key == \"evt.cart.session.priced\" and (.payload | fromjson | .id == \"$cart_id\" and .status != \"Pricing\" and .totalPriceAmount > 0))" "the cart $cart_id to be priced"

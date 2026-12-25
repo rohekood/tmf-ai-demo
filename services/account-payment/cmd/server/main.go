@@ -36,6 +36,17 @@ const (
 	customerEventsQueue    = "q.account.payment"
 )
 
+// The saga's payment commands arrive on the order saga's exchange, on a queue of their own
+// (provisioned in scripts/rabbitmq/definitions.json, with its dead-letter chain): the replies go
+// back to the same exchange. SAGA_PAYMENT_CONSUMER=false turns the saga's payment step off (the
+// service then only keeps billing accounts and the REST API), for a deployment that still runs
+// mock-billing on those commands.
+const (
+	sagaPaymentQueue    = "q.account.payment.saga"
+	sagaPaymentEnvFlag  = "SAGA_PAYMENT_CONSUMER"
+	publisherConnection = connectionName + "-publisher"
+)
+
 // Seams for tests: the process exit, the RabbitMQ constructors (so run's error paths can be
 // exercised without breaking a live broker), and the HTTP server's bind, which tests wrap to learn
 // the port the kernel assigned to a test port, instead of probing for a free port and racing other
@@ -47,6 +58,9 @@ var (
 	rabbitRetryDelay = 2 * time.Second
 	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
 	listenProbes     = health.Listen
+	newPublisher     = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnection)
+	}
 )
 
 // defaultHealthPort is the HTTP server's port unless HTTP_PORT says otherwise; a variable so
@@ -108,7 +122,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	uc := usecase.New(repository.NewRepository(db), gateway.NewMock())
 	events := handler.NewEventHandler(uc)
 
-	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
+	sagaPayments := getEnv(sagaPaymentEnvFlag) != "false"
+	var sagaHandler *handler.SagaHandler
+	if sagaPayments {
+		publisher, err := newPublisher(rabbitURL)
+		if err != nil {
+			return fmt.Errorf("failed to create publisher: %w", err)
+		}
+		defer func() { _ = publisher.Close() }()
+		if err := publisher.DeclareTopicExchange(handler.SagaExchange, true, false, false, false); err != nil {
+			return fmt.Errorf("failed to declare exchange %s: %w", handler.SagaExchange, err)
+		}
+		sagaHandler = handler.NewSagaHandler(uc, publisher)
+	}
+
+	// 5. Listeners. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
@@ -130,7 +158,26 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", customerEventsQueue, s.key, err)
 			}
 		}
-		return func() { _ = c.Close() }, nil
+		stop := func() { _ = c.Close() }
+		if !sagaPayments {
+			return stop, nil
+		}
+		sc, err := newConsumerFunc(conn, handler.SagaExchange, sagaPaymentQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", sagaPaymentQueue, err)
+		}
+		stop = func() { _ = c.Close(); _ = sc.Close() }
+		for key, handle := range map[string]rabbitmq.ConsumerHandler{
+			handler.AuthorizeCommand: sagaHandler.HandleAuthorize,
+			handler.VoidCommand:      sagaHandler.HandleVoid,
+		} {
+			if err := sc.Subscribe(key, handle); err != nil {
+				stop()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", sagaPaymentQueue, key, err)
+			}
+		}
+		return stop, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

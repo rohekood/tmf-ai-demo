@@ -36,10 +36,12 @@ type fakeRepo struct {
 	// afterLock, when set, runs once the lock is taken and before fn, as a concurrent change
 	// that lands between a caller's earlier read and the lock would.
 	afterLock func()
+	// voids are the keys RecordVoid remembered.
+	voids map[string]bool
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{accounts: map[string]domain.Account{}, payments: map[string]domain.Payment{}, fail: map[string]error{}}
+	return &fakeRepo{accounts: map[string]domain.Account{}, payments: map[string]domain.Payment{}, fail: map[string]error{}, voids: map[string]bool{}}
 }
 
 func (r *fakeRepo) CreateAccount(_ context.Context, a domain.Account) error {
@@ -186,11 +188,60 @@ func (r *fakeRepo) ListPayments(_ context.Context, _ string, _, _ int) ([]domain
 	return []domain.Payment{{ID: "p"}}, nil
 }
 
+func (r *fakeRepo) ListPaymentsByKey(_ context.Context, key string) ([]domain.Payment, error) {
+	if err := r.fail["ListPaymentsByKey"]; err != nil {
+		return nil, err
+	}
+	var out []domain.Payment
+	for _, p := range r.payments {
+		if p.IdempotencyKey == key {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].AccountID < out[j].AccountID })
+	return out, nil
+}
+
+func (r *fakeRepo) VoidPayment(_ context.Context, id string, now time.Time) (bool, error) {
+	if err := r.fail["VoidPayment"]; err != nil {
+		return false, err
+	}
+	p, ok := r.payments[id]
+	if !ok || p.Status != domain.PaymentDone {
+		return false, nil
+	}
+	p.Status, p.VoidedAt, p.UpdatedAt = domain.PaymentVoided, now, now
+	r.payments[id] = p
+	return true, nil
+}
+
+func (r *fakeRepo) RecordVoid(_ context.Context, key, _ string, _ time.Time) error {
+	if err := r.fail["RecordVoid"]; err != nil {
+		return err
+	}
+	r.voids[key] = true
+	return nil
+}
+
+func (r *fakeRepo) IsVoided(_ context.Context, key string) (bool, error) {
+	if err := r.fail["IsVoided"]; err != nil {
+		return false, err
+	}
+	return r.voids[key], nil
+}
+
 // fakeGateway counts its calls and answers with a scripted result.
 type fakeGateway struct {
-	calls  int
-	result domain.GatewayResult
-	err    error
+	calls   int
+	result  domain.GatewayResult
+	err     error
+	voided  []string
+	voidErr error
+}
+
+func (g *fakeGateway) Void(_ context.Context, reference string) error {
+	g.voided = append(g.voided, reference)
+	return g.voidErr
 }
 
 func (g *fakeGateway) Capture(context.Context, domain.CaptureRequest) (domain.GatewayResult, error) {
