@@ -9,15 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Concurrency tests for the lock order are missing: only reschedule-vs-book is tested with real goroutines. Add repository or usecase tests against Postgres for cancel vs completion, reschedule vs cancel and two reschedules of one appointment (exactly one wins, one event set, no deadlock); today the lock order is proven by reading only.",
-      "done": false
-    },
-    {
       "step": "Reschedule reads the appointment (GetAppointment) outside the transaction to order the candidates, and each attempt re-reads it inside; harmless, but a cancelled or completed appointment still runs a transaction per technician before failing 409. Check the state once up front (or return after the first invalid-transition error instead of looping).",
-      "done": false
-    },
-    {
-      "step": "Migration 000004 down deletes every cancelled appointment and work order (history and its audit rows stay in the audit table only); note in ARCHITECTURE.md that the down migration is lossy, or keep the rows by renaming status instead of deleting.",
       "done": false
     }
   ],
