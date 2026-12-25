@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
@@ -66,22 +67,6 @@ const (
 	pendingCartPruneInterval = time.Hour
 )
 
-// parsePendingCartTTL reads PRICING_PENDING_CART_TTL, a Go duration ("720h"); unset or empty is
-// defaultPendingCartTTL, anything else that is not a positive duration is an error.
-func parsePendingCartTTL(s string) (time.Duration, error) {
-	if s == "" {
-		return defaultPendingCartTTL, nil
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, err
-	}
-	if d <= 0 {
-		return 0, fmt.Errorf("%q is not positive", s)
-	}
-	return d, nil
-}
-
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
 // tests can point it at their sentinel port.
 var defaultHealthPort = "8080"
@@ -133,9 +118,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// PRICING_PENDING_CART_TTL is how long a cart waits unpriced for a replica row before its
 	// pending record is pruned as abandoned.
-	pendingTTL, err := parsePendingCartTTL(getEnv("PRICING_PENDING_CART_TTL"))
+	pendingTTL, err := envconfig.PositiveDuration("PRICING_PENDING_CART_TTL", getEnv("PRICING_PENDING_CART_TTL"), defaultPendingCartTTL, "720h")
 	if err != nil {
-		return fmt.Errorf("invalid PRICING_PENDING_CART_TTL: %w", err)
+		return err
 	}
 
 	// 2. Database connection

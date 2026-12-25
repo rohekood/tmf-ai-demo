@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups review",
   "description": "Non-blocking findings from the review of PR #673 (https://github.com/rohekood/tmf-ai-demo/pull/673), task gap-002-order-management-outbox-pruning-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -10,7 +10,22 @@
   "checklist": [
     {
       "step": "Other services (agreement, product-inventory, pocv, pricing) still parse duration env vars by hand; decide whether to move them to pkg/envconfig (note PositiveDuration rejects non-positive values, which may differ from their current behaviour)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T09:37:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved every hand-parsed duration env var in agreement, pocv and pricing to envconfig.PositiveDuration and deleted the local parsers (pricing parsePendingCartTTL, pocv durationEnv, agreement's inline parse); no new envconfig helper was needed. product-inventory parses no duration env var (only DB_URL, RABBITMQ_URL, HTTP_PORT, DB_* pool), nothing to move. Inventory (all four vars behave the same today and after): AGREEMENT_VALIDITY default 720h; PRICING_PENDING_CART_TTL default 720h (30d); SAGA_TIMEOUT default 5m; SAGA_TIMEOUT_INTERVAL default 30s. For each: unset or empty = default; unparsable (e.g. 'soon', '30' without a unit) = startup error; zero ('0s', '0') = startup error; negative = startup error. So none of them gives 0 or a negative value a meaning such as 'disabled', and none silently defaults an invalid value: they already fail fast.",
+      "rationale": "Because today's behaviour is already exactly PositiveDuration's (empty default, everything else non-positive or invalid rejected at startup), the migration changes behaviour in no accepted or rejected input; only the error text changes (pricing no longer double-prefixes 'invalid PRICING_PENDING_CART_TTL', pocv/agreement/pricing now all read 'invalid NAME \"value\": want a positive duration such as EXAMPLE'). Rejected: adding an AllowZero/NonNegative helper (no service needs it, it would be dead code under the 100% coverage gate); keeping the local parsers (three copies of the same logic would drift). The 'silently defaulted invalid input' case from the task does not occur in these services, so no fail-fast change is introduced. Service docs for agreement, pricing and pocv now state the empty/invalid/non-positive rule. Tests assert the exact new messages, including zero and negative cases, and every touched module is at 100% with -race."
+    },
+    {
+      "timestamp": "2026-12-25T09:37:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Not changed: order-management's equivalent (already on envconfig), and pocv's SAGA_COMPENSATION_MAX_ATTEMPTS integer parser (intEnv), which is an int not a duration and out of this task's scope.",
+      "rationale": "Scope is duration env vars; moving an integer parser would need a new envconfig helper and is a separate cleanup."
     }
   ]
 }

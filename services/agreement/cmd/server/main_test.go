@@ -589,6 +589,6 @@ func TestRun_RejectsAnInvalidAgreementValidity(t *testing.T) {
 		}
 		err := run(context.Background(), env)
 		require.Error(t, err, v)
-		assert.Contains(t, err.Error(), "AGREEMENT_VALIDITY", v)
+		assert.Contains(t, err.Error(), `invalid AGREEMENT_VALIDITY "`+v+`": want a positive duration such as 720h`)
 	}
 }
