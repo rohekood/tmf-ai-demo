@@ -32,16 +32,16 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   recurring prices are never summed, and prices in different currencies are never converted: the
   winner keeps its own currency, which becomes the row's currency (pinned by
   `TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies`).
-* **Multiple charges are out of scope (decision)**: an offering that has both a recurring price
-  and a one-time price (e.g. a monthly fee plus an install fee) is priced at its recurring price
-  only; the one-time fee is dropped, not added to the first charge. Reason: every consumer
-  downstream carries exactly one amount per item (the item price's `unitPrice` in
-  `cmd.cart.price.update`, the cart line, the order and the payment amount), and nothing
-  understands a one-time charge next to a recurring one. Modelling it (a `oneTimePrice` on the
-  item price) would also need a product decision on what is charged at checkout (first period
-  plus fee, or the fee as a separate payment) and how discounts and VAT apply to the fee, and it
-  would change the cart, order and payment flow, not just Pricing. Until that is decided the
-  contract stays one `unitPrice` per item.
+* **One-time fee (decided 2026-12-24; NOT YET IMPLEMENTED)**: today an offering that has both a
+  recurring price and a one-time price (a monthly fee plus an install fee) is priced at its
+  recurring price only and the one-time fee is dropped (`cmd.cart.price.update` carries one
+  `unitPrice` per item). The owner decided the target: the fee is shown as a **separate line**;
+  Pricing answers it as its own price of `priceType` `oneTime` next to the recurring price, and
+  `totalPrice` gets a `oneTime` entry next to the recurring monthly total (TMF price types
+  `recurring`/`oneTime`). **VAT applies to the fee** (rate by the fee price's tax category); the
+  **customer-tier discount and campaigns do not**; it is **charged once, with the first bill**.
+  Until the tasks land the behaviour above stays: `gap-008-onetime-fee-pricing` (this service),
+  then `-cart`, `-order`, `-quote`, `-payment`, `-ui`, `-seed`.
 * **Campaigns** (`gap-023-pricing-campaigns`): each campaign of the `campaigns` replica that
   applies at the time of pricing is a named discount (the campaign's `name`) after the tier
   discount. A campaign is `discountPercent` (above 0, at most 100) off the list price of the

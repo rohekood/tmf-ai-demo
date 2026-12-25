@@ -1,0 +1,38 @@
+{
+  "title": "Order capture: carry the one-time fee as orderTotalPrice oneTime in the saga and TMF622 productOrder",
+  "description": "The checkout saga (services/pocv) and order-management carry one amount per order item. Carry the cart's oneTime price as its own price of priceType oneTime on the order item and as an orderTotalPrice entry of priceType oneTime next to the recurring one (TMF622). Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv, services/order-management, docs/interfaces, docs/design",
+  "depends_on": [
+    "gap-008-onetime-fee-cart"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: how the saga's checkout command/order payload carries the oneTime price and total, and what is persisted",
+      "done": false
+    },
+    {
+      "step": "pocv saga order items and order-management productOrder carry item price[] (recurring, oneTime) and orderTotalPrice[] (recurring, oneTime), tests first; an order without a fee is unchanged",
+      "done": false
+    },
+    {
+      "step": "TMF622 productOrder read returns the oneTime entries; docs/interfaces and docs/design/04_order_capture_saga.md updated",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for each new behaviour; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: checkout a cart with an install fee, the productOrder shows both prices",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

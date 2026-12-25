@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups-followups (PR #640, https://github.com/rohekood/tmf-ai-demo/pull/640).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pricing",
+  "depends_on": [
+    "gap-008-catalog-cart-offering-payload-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "After the owner answers: record the answer and a decisions entry; if the one-time fee is to be charged, add tasks to model it across pricing, cart, order and payment and update services/pricing/docs/ARCHITECTURE.md section 2 and docs/design/03_cart_pricing_flow.md",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T14:57:51Z",
+      "raised_by": "pr-decision",
+      "question": "How should a one-time fee (e.g. an install fee) next to a recurring price be handled? Today it is documented as out of scope and dropped: the unit price is the first recurring price only. Is it charged with the first period or as a separate payment, and do discounts and VAT apply to the fee? Or stay out of scope?",
+      "context": "Documented in services/pricing/docs/ARCHITECTURE.md section 2 and docs/design/03_cart_pricing_flow.md (PR #640). cmd.cart.price.update, the cart, the saga order items and the payment each carry a single amount per item, so charging the fee changes the whole flow; this needs a product decision before any implementation.",
+      "answer": "Owner (2026-12-24): show a one-time fee as a separate line. The cart and order carry it as its own price of priceType oneTime next to the recurring monthly total (TMF price types recurring/oneTime). VAT applies to the fee; the customer-tier discount and campaigns do not. It is charged once, with the first bill.",
+      "answered_at": "2026-12-24T22:09:16Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T00:27:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time fee is modelled as a separate oneTime price end to end (owner answer 2026-12-24); split into seven tasks: gap-008-onetime-fee-pricing -> -cart -> -order -> -payment (also after gap-025-account-payment-saga-payment-step), plus -quote (after pricing), -ui (after cart and order) and -seed (after pricing).",
+      "rationale": "Split by service so they can run in parallel once pricing lands. Rejected: one task (touches six services, too big to review); editing gap-025-invoicing/rating checklists (owner rule 2026-12-24), so the payment task records the hand-off instead. Until a bill run exists, 'first bill' is the first captured payment (first period plus fee); the payment task decides this in detail."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload-followups-followups-followups",
+    "pr_number": 697,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/697",
+    "pushed_at": "2026-12-25T00:27:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T00:28:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/697",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Planning-only PR. Owner answer reflected faithfully (separate oneTime line, VAT applies, tier discount and campaigns do not, charged once with the first bill). Seven tasks have why, verifiable checklists, resolving acyclic depends_on, no duplicates; gap-023-vat-rate-overrides is closed (done/) so the dependency is right. Reviewer added a vitest/100% coverage step to gap-008-onetime-fee-ui. Docs state the fee is dropped today. Two non-blocking follow-ups tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T00:28:58Z",
+    "verdict": "merge",
+    "notes": "Planning-only PR (no code, so tests/coverage/smoke not applicable). Read full diff: docs state the fee is planned and dropped today, matching owner answer. Seven onetime-fee tasks: depends_on all resolve (vat-rate-overrides and quote-management closed, payment-saga-payment-step open) and form an acyclic graph; ui task has a vitest/100% coverage step. Only change to existing files is the rename of this task to done/ plus the two docs; no other task checklist edited. Board validator clean (532 files). Branch is ahead of origin/main with no divergence."
+  }
+}
