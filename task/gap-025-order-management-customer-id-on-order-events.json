@@ -31,5 +31,11 @@
       "rationale": "Matches how created/completed already publish customerId, so consumers see one shape. Rejected: omitting the key when empty (two shapes, and the contract tests compare documented to published keys) and carrying customerId on cmd.order.management.cancel (POCV does not know it for every path; the stored order is authoritative). Customer Engagement already prefers the payload's customerId and falls back to its stored message, so older events still work. Consumers checked: POCV, e2e, BFF decode into structs without DisallowUnknownFields."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-order-management-customer-id-on-order-events",
+    "pr_number": 755,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/755",
+    "pushed_at": "2026-12-25T15:00:54Z"
+  }
 }
