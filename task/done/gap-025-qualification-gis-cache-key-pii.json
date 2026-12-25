@@ -60,5 +60,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 after rework. (1) cacheKey length-prefixes every field; mutation to the old unit-separator join makes TestCachedGISClient_KeyFieldBoundaries fail on the 0x1f pair (reverted, tree clean). (2) Normalization (trim all, lower-case city only) matches services/geo-address footprint.go + address.go; MockGISClient and cmd/mock-gis compare city trimmed and case-insensitively; no consumer (tests/e2e, scripts, demo-ui, docs, charts) relies on case-sensitive Berlin/Nowhere (all use exact spellings). (3) Purge one-liner in ARCHITECTURE.md s.1.4 shellchecks clean and, run against Valkey, deleted only an old-style key with spaces and kept v2 and foreign keys. (4) followups task is gone and nothing references it. Qualification go test -race -cover 100% in all packages; gofmt/vet/golangci-lint/check-modules-standalone clean. Merged origin/main (one unrelated follow-ups commit). Own compose smoke: 4 checks (same address, city case/space variant; street case variant; inner double space) gave exactly 3 v2 hashed keys (city variant merged, street variants separate), TTL ~3600, val 1, no street/number/zip in logs. The only log errors came from my smoke payload using a non-UUID customerId, after the cache step, not from the PR."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:57:27Z",
+    "verdict": "merge",
+    "notes": "Checked all 4 prior requirements: length-prefixed fields + 0x1f/boundary test; cache/mock/mock-gis agree (trim all, city lower-cased) with test; purge one-liner in ARCHITECTURE.md 1.4; followups task absent. Read full diff. Re-ran go test -race -count=1 -cover in services/qualification (100% all packages), gofmt/vet/golangci-lint clean, check-modules-standalone ok, board validator clean, reviewed_at not in future, branch contains origin/main."
   }
 }
