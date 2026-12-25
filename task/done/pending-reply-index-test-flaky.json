@@ -1,7 +1,7 @@
 {
   "title": "Make TestPendingReplyLookup_UsesThePartialIndex deterministic",
   "description": "services/order-management/internal/adapter/repository/postgres_repo_test.go TestPendingReplyLookup_UsesThePartialIndex asserts an EXPLAIN plan contains idx_outbox_pending_saga. It passes on a fresh database but fails when the package runs repeatedly (go test -count=5 ./internal/adapter/repository/) on origin/main as well as on the gap-025-service-order-state-to-order-management branch: after earlier tests have inserted outbox rows the planner picks idx_outbox_status (Index Scan, cost 8.17) instead of the partial index. It is a pre-existing flake of the plan assertion (found while validating PR #747), not caused by that PR's migration.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/order-management",
   "depends_on": [],
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T13:42:17Z",
@@ -33,5 +32,12 @@
     "pr_number": 748,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/748",
     "pushed_at": "2026-12-25T13:44:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:47:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/748",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race -count=10 pass on package; old flake reproduced on origin/main (idx_outbox_status chosen); predicate mutation and missing index both fail the test; coverage 100%; fmt/vet/lint/modules-standalone ok; merge clean. No t.Parallel in package, goroutines are joined within tests, one postgres container per package; DROP INDEX tx is rolled back on every path (db.Transaction returns errRollback; deferred rollback on panic). Non-blocking: changing the index's sagaId expression column is not caught (tracked in follow-ups)."
   }
 }
