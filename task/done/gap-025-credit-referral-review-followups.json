@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review: review expiry and operator visibility",
   "description": "Known limits of the first slice of the credit referral review (docs/design/04_order_capture_saga.md s.7): a HELD saga waits for a person indefinitely (the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews), the operator is not told that an order is held (it is visible only in the TMF622 read API and the saga status), and the review records no reviewer beyond the broker user.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, services/order-management",
   "depends_on": [
@@ -73,11 +73,17 @@
       "rationale": "failureReason exposes a customer's credit review outcome, so the saga id could no longer be a capability; the change is about 30 lines in one handler with tests for another customer. The saga's own customer column is never filled, so the cart snapshot is the only source (quote snapshots carry customerId too). Rejected: scoping in POCV (the RPC carries no caller identity) and a follow-up task (small, and the exposure is introduced here). Deny-by-default for a snapshot without a customer means a saga started without one is unreadable through the BFF, which is accepted: checkout requires the cart to carry the caller's customer."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-referral-review-followups",
     "pr_number": 719,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/719",
     "pushed_at": "2026-12-25T06:32:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T06:46:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/719",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 29d855ec (merges cleanly with origin/main). Go: pocv and demo-ui/bff 100% statements, gofmt/vet/golangci-lint clean, check-modules-standalone ok. UI: tsc, yarn lint, yarn build ok, vitest 1878 tests 100% coverage. Compose smoke (dev-auth, local issuer, rootless podman, driven from a container on the compose network): customer A referred (ARREARS) -> HELD with failureReason absent; repeat checkout returned a new saga id that resolved to the held saga and A read it through the alias (ownership checked on the resolved saga's payload.customerId); provisioned customer B 404 on both ids, customer C with no customer 404, unknown id 404, all with the identical plain body 'Saga not found' (no failureReason leak); anonymous and garbage token 401; scripts/review-held-order.sh reject -> A sees FAILED with failureReason CREDIT_REVIEW_REJECTED (also via alias), B still 404. POCV WARN line carries only sagaId, orderId, customerId, reasons. failureReason derivation reads the newest history entry with a reason: credit review rejected/conflict and quote refusals carry one; inventory/payment/timeout failures record none so it is empty (generic message), tracked as a follow-up. Owner check: customer only from verified token, exact non-empty match, deny-by-default, unparsable POCV reply a sanitised 500. Moved SLA task keeps the owner question unanswered and verbatim; this task has no open question and no unchecked items. Limits: no browser run of the status page (published ports unreachable from the devcontainer); the UI side is covered by vitest and apiClient's tested Authorization interceptor. shellcheck is not installed here (scripts untouched by the PR). Non-blocking findings are in gap-025-credit-referral-review-followups-followups."
   }
 }
