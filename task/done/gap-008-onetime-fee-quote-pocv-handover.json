@@ -74,5 +74,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 re-review. Fix verified: CartSnapshot always emits cartTotalPrice (recurring entry with the cart keys, oneTime appended only with totals.oneTime), itemPrice stays fee-only; failing-first no-fee test asserts a single recurring entry; docs (pocv ARCHITECTURE, quote.json) updated. Worker smoke .smoke/drive2.log shows fee quote order (recurring+oneTime orderTotalPrice, itemPrice both), no-fee quote order and no-fee cart-checkout order with identical orderTotalPrice (single recurring entry, itemPrice null). pocv go test 100% in every package, gofmt/vet/golangci-lint clean, check-modules-standalone ok, merge with main clean (no pocv changes on main). Non-blocking: superseded first decision left unmarked (tracked in followups). Compose not re-run; log shows the three shapes side by side."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T04:17:09Z",
+    "verdict": "merge",
+    "notes": "Read the full diff; code head is 80fcf843 (later commits task JSON only). Fresh go test -race -count=1 -cover ./... in services/pocv: 100% every package. gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator clean. Merge with origin/main (one UI-only commit, #707) is conflict-free. Own compose smoke on the head: fee quote (Fiber Internet 500 Installed) gives productOrder orderTotalPrice recurring 37.08 + oneTime 108.9 and itemPrice recurring+oneTime; no-fee quote gives a single recurring orderTotalPrice and itemPrice null, identical to a no-fee cart checkout. Compose project stopped with down -v. Non-blocking superseded-decision note is tracked in the followups task."
   }
 }
