@@ -81,5 +81,10 @@
       }
     ],
     "notes": "go test -race -count=1 -cover pkg/..., shopping-cart/..., demo-ui/bff/...: all packages 100.0%, incl. pkg/rabbitmq; gofmt, vet, golangci-lint (0 issues) clean. Diff vs origin/main touches only this task's JSON and its -followups-followups task JSON. Earlier review otherwise stands; non-blocking findings are in the -followups-followups-followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T00:23:39Z",
+    "verdict": "merge",
+    "notes": "Read rework diff (recover in runDeadLetterHook + TestConsumer_PanickingDeadLetterHookIsRecovered, real broker). Re-ran go test -race -count=1 -cover in pkg, services/shopping-cart, services/demo-ui/bff: all packages 100.0%, no failures. UI tsc clean, vitest 173 files/1830 tests pass. gofmt, go vet, golangci-lint (0 issues, all modules) clean. Board validator: no violations. Branch contains origin/main (fetched)."
   }
 }
