@@ -1,7 +1,7 @@
 {
   "title": "geo-address: bind the id version to the SIV nonce before a second id version exists",
   "description": "Note from the pr-decision on PR #725 (gap-025-geo-address-followups), recorded for whoever introduces the next id format. In services/geo-address/internal/core/domain/idcodec.go the synthetic-IV nonce is an HMAC (key derived with label geo-address/id/siv) over the plaintext address only. The version byte is bound to the seal as GCM additional data but is NOT covered by the nonce HMAC. Today that is harmless because there is one version (idVersion = 1). A future id version must therefore either derive a new SIV key (a new derive label per version) or include the version byte in the nonce HMAC input; otherwise two versions would produce the same nonce for the same plaintext under the same key, which with different additional data or a different layout weakens the nonce-misuse protection the SIV construction gives. Do this together with the version bump, not before; until then the only work is to keep the note next to idVersion and in services/geo-address/docs/ARCHITECTURE.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "Comment on idVersion in idcodec.go and a line in services/geo-address/docs/ARCHITECTURE.md state the rule: a new id version derives a new SIV key or includes the version in the nonce HMAC",
-      "done": false
+      "done": true
     },
     {
-      "step": "When a second id version is added: a failing test first proving two versions never share a nonce for the same plaintext, then the derivation change, 100% coverage of touched files",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-geo-address-id-version-nonce-bump (no second id version exists yet; it must be done together with the version bump)",
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
@@ -22,5 +22,13 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T10:24:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Option (b): leave the v1 derivation unchanged; document the rule next to idVersion and in ARCHITECTURE.md; item 2 moved to follow-up gap-025-geo-address-id-version-nonce-bump.",
+      "rationale": "Decode opens an id with the nonce stored in the id (it does not recompute it), so option (a) would not break ids already issued; but it would change the id every existing address maps to on deploy (ids are deterministic, and clients such as the BFF or demo-ui may compare or cache them), for no benefit while only one version exists. The task itself says to do it with the version bump, not before. Rejected (a): behaviour change with no present payoff."
+    }
+  ],
+  "stage": "implementing"
 }

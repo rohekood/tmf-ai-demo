@@ -17,6 +17,13 @@ const MinIDKeyLen = 16
 // data. A format change (or a new key scheme) takes the next value; Decode accepts only the
 // versions it knows, so an id of another version, or of the unversioned first format, is unknown
 // (404) rather than a failed authentication.
+//
+// Rule for the next version: the nonce is an HMAC (key label geo-address/id/siv) over the
+// plaintext address only, so it does NOT cover this byte. A new id version must therefore derive
+// a new SIV key (a new label per version) or include the version byte in the nonce HMAC input;
+// otherwise two versions give the same nonce for the same plaintext under the same key, which
+// weakens the nonce-misuse protection the synthetic IV provides. Do it with the version bump,
+// test first (see task gap-025-geo-address-id-version-nonce-bump).
 const idVersion byte = 1
 
 // The longest id a valid address can have, so Decode can refuse longer input before it does any
