@@ -4,6 +4,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -22,6 +23,9 @@ type Scheduling struct {
 	cal    domain.Calendar
 	now    func() time.Time
 	newID  func() string
+	// afterLock, when set, runs inside each reschedule attempt's transaction right after the work
+	// order is locked. It is nil in production; tests use it to hold a transaction open.
+	afterLock func(ctx context.Context, appointmentID string)
 }
 
 // Option adjusts a Scheduling; tests use them to fix the clock and the ids.
@@ -35,6 +39,13 @@ func WithIDGenerator(f func() string) Option { return func(s *Scheduling) { s.ne
 
 // WithCalendar replaces the slot calendar.
 func WithCalendar(c domain.Calendar) Option { return func(s *Scheduling) { s.cal = c } }
+
+// WithAfterLockHook sets a function that runs inside every reschedule attempt, in its transaction,
+// right after the work order is locked and before anything is read or written. Tests use it to hold
+// one transaction open while another starts, so a race is decided by the lock and not by timing.
+func WithAfterLockHook(f func(ctx context.Context, appointmentID string)) Option {
+	return func(s *Scheduling) { s.afterLock = f }
+}
 
 var _ ports.Scheduling = (*Scheduling)(nil)
 
@@ -185,11 +196,16 @@ func (s *Scheduling) Reschedule(ctx context.Context, id string, r ports.Reschedu
 	if err != nil {
 		return nil, err
 	}
-	// The current technician goes first when no one was asked for: the visit stays with them.
 	current, err := s.repo.GetAppointment(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	// A cancelled or completed appointment never moves: refuse it once here instead of opening a
+	// transaction for it. The work order state checked under the lock stays authoritative.
+	if current.Status == domain.AppointmentCancelled || current.Status == domain.AppointmentCompleted {
+		return nil, fmt.Errorf("%w: a %s appointment cannot be rescheduled", domain.ErrInvalidTransition, current.Status)
+	}
+	// The current technician goes first when no one was asked for: the visit stays with them.
 	if r.TechnicianID == "" {
 		slices.SortStableFunc(candidates, func(x, y string) int { return b2i(y == current.TechnicianID) - b2i(x == current.TechnicianID) })
 	}
@@ -217,6 +233,9 @@ func (s *Scheduling) moveTo(ctx context.Context, id, tech string, start, end tim
 		w, err := s.repo.LockWorkOrderByAppointment(ctx, id)
 		if err != nil {
 			return err
+		}
+		if s.afterLock != nil {
+			s.afterLock(ctx, id)
 		}
 		a, err := s.repo.GetAppointment(ctx, id)
 		if err != nil {

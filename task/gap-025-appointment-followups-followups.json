@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/738).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -10,17 +10,37 @@
   "checklist": [
     {
       "step": "Reschedule reads the appointment (GetAppointment) outside the transaction to order the candidates, and each attempt re-reads it inside; harmless, but a cancelled or completed appointment still runs a transaction per technician before failing 409. Check the state once up front (or return after the first invalid-transition error instead of looping).",
-      "done": false
+      "done": true
     },
     {
       "step": "Race tests are probabilistic: with the work-order-first lock in moveTo replaced by a plain read, only one of 8 -count runs failed (TestConcurrentReschedules_ToTheSameSlotApplyOnce); the different-slot chain test and the reschedule-vs-cancel test did not catch it. Make the window deterministic (e.g. hold the first transaction open via a test hook or pg_sleep/advisory lock before the second starts) so the lock removal fails every run.",
-      "done": false
+      "done": true
     },
     {
       "step": "Document in ARCHITECTURE.md that concurrent reschedules to different slots are last-writer-wins (both succeed, events chain), by design as TMF646 PATCH has no version precondition.",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T11:35:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Reschedule refuses a cancelled or completed appointment once, up front, from the appointment it already reads, with ErrInvalidTransition; the in-transaction work order check stays authoritative.",
+      "rationale": "The finding said a transaction ran per technician, but moveTo's non-slot errors already returned from the loop, so it was at most one transaction; the up-front check removes that one too. Rejected: only relying on the loop exit (still opens a transaction). A started (inProgress) job still goes through one transaction, since only the locked work order knows it."
+    },
+    {
+      "timestamp": "2026-12-25T11:35:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Added usecase.WithAfterLockHook, a nil-able func run inside each reschedule attempt right after the work order lock; the three race tests hold the first transaction open through it and watch the second for 750ms.",
+      "rationale": "Mutation check (moveTo reading the work order without FOR UPDATE, -count=5) failed all three tests 5 of 5 runs. Rejected: pg_sleep/advisory locks (need production SQL or a second connection protocol) and sleeps in production code. The hook is inert when nil and has no branch that changes behaviour."
+    },
+    {
+      "timestamp": "2026-12-25T11:35:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The reschedule-vs-cancel test now covers only reschedule-first under the hold; cancel-first is a sequential case in the same test.",
+      "rationale": "The hold fixes which call wins, so the old probabilistic both-orders loop is replaced by two deterministic orders."
+    }
+  ],
+  "stage": "implementing"
 }
