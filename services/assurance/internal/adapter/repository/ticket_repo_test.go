@@ -264,3 +264,125 @@ func TestTicketModel_ResolvedAtIsUTC(t *testing.T) {
 	require.NotNil(t, got.ResolvedAt)
 	assert.Equal(t, time.UTC, got.ResolvedAt.Location())
 }
+
+// clocked is a stored ticket with a due date.
+func clocked(t *testing.T, repo *repository.Repo, db *gorm.DB, tm *repository.GormTransactionManager, name string, due time.Time) domain.Ticket {
+	t.Helper()
+	tk := domain.NewTicket(manual(name), t0)
+	tk.ExpectedResolutionDate = &due
+	stored, _ := create(t, repo, db, tm, tk)
+	return stored
+}
+
+func TestSLAColumns_RoundTrip(t *testing.T) {
+	db := newDB(t)
+	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)
+	due := t0.Add(time.Hour)
+	tk := clocked(t, repo, db, tm, "clock", due)
+	breached := t0.Add(2 * time.Hour)
+	tk.SLABreachedAt = &breached
+
+	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error { return repo.SaveBreach(ctx, tk) }))
+
+	got, err := repo.FindTicket(context.Background(), tk.ID, false)
+	require.NoError(t, err)
+	assert.Equal(t, tk, got)
+	assert.Equal(t, due, *got.ExpectedResolutionDate)
+	assert.Equal(t, breached, *got.SLABreachedAt)
+	assert.Equal(t, t0, got.UpdatedAt, "a breach is not a status change")
+}
+
+func TestListOverdue_OnlyOpenUnmarkedTicketsPastTheirDueDateOldestFirst(t *testing.T) {
+	db := newDB(t)
+	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)
+	now := t0.Add(10 * time.Hour)
+	late := clocked(t, repo, db, tm, "late", now.Add(-time.Hour))
+	later := clocked(t, repo, db, tm, "later", now.Add(-2*time.Hour))
+	clocked(t, repo, db, tm, "notDue", now.Add(time.Hour))
+	create(t, repo, db, tm, domain.NewTicket(manual("noClock"), t0))
+	marked := clocked(t, repo, db, tm, "marked", now.Add(-3*time.Hour))
+	require.NoError(t, db.Model(&repository.TicketModel{}).Where("id = ?", marked.ID).Update("sla_breached_at", now).Error)
+	for _, status := range []string{domain.StatusResolved, domain.StatusClosed, domain.StatusCancelled} {
+		tk := clocked(t, repo, db, tm, status, now.Add(-4*time.Hour))
+		require.NoError(t, db.Model(&repository.TicketModel{}).Where("id = ?", tk.ID).Update("status", status).Error)
+	}
+	inProgress := clocked(t, repo, db, tm, "inProgress", now.Add(-5*time.Hour))
+	require.NoError(t, db.Model(&repository.TicketModel{}).Where("id = ?", inProgress.ID).Update("status", domain.StatusInProgress).Error)
+
+	ids, err := repo.ListOverdue(context.Background(), now, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []string{inProgress.ID, later.ID, late.ID}, ids)
+
+	ids, err = repo.ListOverdue(context.Background(), now, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []string{inProgress.ID}, ids, "the limit bounds a call")
+
+	boom := failOn(db, "query", "trouble_tickets")
+	_, err = repo.ListOverdue(context.Background(), now, 10)
+	assert.ErrorIs(t, err, boom)
+}
+
+func TestLockOverdue(t *testing.T) {
+	db := newDB(t)
+	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)
+	now := t0.Add(10 * time.Hour)
+	tk := clocked(t, repo, db, tm, "late", now.Add(-time.Hour))
+	fresh := clocked(t, repo, db, tm, "fresh", now.Add(time.Hour))
+	lock := func(id string) (domain.Ticket, error) {
+		var got domain.Ticket
+		err := tm.Run(context.Background(), func(ctx context.Context) error {
+			var err error
+			got, err = repo.LockOverdue(ctx, id, now)
+			return err
+		})
+		return got, err
+	}
+
+	got, err := lock(tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tk, got)
+	_, err = lock(fresh.ID)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "not overdue")
+	_, err = lock("00000000-0000-4000-8000-000000000000")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	// A row another transaction holds is skipped, not waited for.
+	holder := make(chan struct{})
+	release := make(chan struct{})
+	held := make(chan error, 1)
+	go func() {
+		held <- tm.Run(context.Background(), func(ctx context.Context) error {
+			if _, err := repo.FindTicket(ctx, tk.ID, true); err != nil {
+				return err
+			}
+			close(holder)
+			<-release
+			return nil
+		})
+	}()
+	<-holder
+	_, err = lock(tk.ID)
+	close(release)
+	require.NoError(t, <-held)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "locked by another transaction")
+
+	boom := failOn(db, "query", "trouble_tickets")
+	_, err = lock(tk.ID)
+	assert.ErrorIs(t, err, boom)
+}
+
+func TestSaveBreach_Failures(t *testing.T) {
+	db := newDB(t)
+	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)
+
+	assert.ErrorIs(t, repo.SaveBreach(context.Background(), domain.Ticket{}), repository.ErrNoTransaction)
+	err := tm.Run(context.Background(), func(ctx context.Context) error {
+		return repo.SaveBreach(ctx, domain.NewTicket(manual("ghost"), t0))
+	})
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	boom := failOn(db, "update", "trouble_tickets")
+	err = tm.Run(context.Background(), func(ctx context.Context) error {
+		return repo.SaveBreach(ctx, domain.NewTicket(manual("ghost"), t0))
+	})
+	assert.ErrorIs(t, err, boom)
+}

@@ -33,6 +33,8 @@ var addFailedMessages = map[string]string{
 	ports.AddFailedQualificationFault:   "The availability check could not be read.",
 	ports.AddFailedOfferingNotInSession: "This offering was not part of your availability check.",
 	ports.AddFailedOfferingNotEligible:  "This offering is not available at your address.",
+	ports.AddFailedConfigInvalid:        "This item cannot be combined with the items in your cart.",
+	ports.AddFailedConfiguratorDown:     "The compatibility check is not available right now. Please try again in a moment.",
 	ports.AddFailedGeneric:              "The item could not be added to the cart.",
 }
 
@@ -53,6 +55,9 @@ func (u *reportAddFailureUseCase) ReportAddFailed(ctx context.Context, f ports.A
 	if !ok {
 		f.Reason = ports.AddFailedGeneric
 		msg = addFailedMessages[ports.AddFailedGeneric]
+	}
+	if f.Detail != "" {
+		msg = f.Detail
 	}
 	now := time.Now().UTC()
 	payload, _ := json.Marshal(addFailedEvent{

@@ -1,0 +1,30 @@
+{
+  "title": "Assurance: B2B order level SLA clock (TMF623)",
+  "description": "Split from gap-025-assurance-sla-clock, which delivered the ticket level clock. docs/ANALYSIS.md s.2.2 says SLA Management tracks service level agreements for B2B orders, but s.6 gives no order level SLA and the events services/assurance consumes (evt.service.order.state.changed, evt.order.management.held) carry no B2B marker (no customer segment, contract or agreement reference), so an order level clock cannot be built without inventing the data. Settle where the B2B marker and the SLA terms come from (Order Management's order, the customer, or docs/interfaces/agreement.json), then add an order level clock to services/assurance: a due date per B2B product order from a rule table, a start (order placed) and an end (fulfilment complete), the same replica safe monitor and a breach event published through the outbox. Whether the order terms are the owner's call (durations per customer or contract) goes to a question.",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-assurance-sla-clock"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the source of the B2B marker and of the SLA terms (and any event or field the other services must add, as tasks for them)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: due date from the rule table, breach exactly once, no breach once the order is fulfilled or cancelled, replica safe, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Event documented in docs/interfaces/assurance.json with its contract test; migration up and down",
+      "done": false
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated; compose smoke of a breach",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
