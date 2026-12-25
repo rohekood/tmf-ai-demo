@@ -68,11 +68,29 @@
       "rationale": "A POST on an unauthenticated API would let anyone push configuration to a network. 8097-8100 are taken (8098 by rating's open PR). definitions.json and db-init.sql were edited mid-array; the only exact-set test affected was services/service-catalog's TestDefinitionsDeclareTheEventsExchange (updated); pkg/rabbitmq/topologytest recordedSeams gained the new service."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-service-activation-and-test",
     "pr_number": 772,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/772",
     "pushed_at": "2026-12-25T19:12:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T19:36:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/772",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Compose host port 8101 collides with PR #771 (resource-inventory, RESOURCE_INVENTORY_PORT:-8101, accepted and about to merge): both services would fail to start together. Use a free port (8102 is free on main and every origin task/* branch) in the three docker-compose.yml places (comment URLs and the ports mapping), services/service-activation/docs/ARCHITECTURE.md section 7 and the port in the 5th decision of this task. DB name (tmf_service_activation_db vs tmf_resource_inventory_db) and queue names do not collide.",
+        "file": "docker-compose.yml",
+        "line": 690
+      },
+      {
+        "summary": "Checklist item 2 was reworded so its first clause ('Post-activation test result is the gate') and done:true claim the gate. The gate is not built: service-ordering still completes on the allocation answer. Restore the original intent as the item text (Post-activation test result gates service order completion) and mark it honestly Moved to gap-025-service-ordering-activation (the Moved line may stay as the rationale; keep the delivered part, the test running and its result published, as the separate evidence).",
+        "file": "task/gap-025-service-activation-and-test.json",
+        "line": 18
+      }
+    ],
+    "notes": "Everything else verified. service-activation 100% statements with -race; repo-wide go-format, vet, lint (0 issues, all modules), build, shellcheck (0.10.0), helm-lint, check-modules-standalone pass; every definitions-reading topology test (pkg/rabbitmq, topologytest, every service cmd/server) passes; ui checks not run, the PR touches no UI. Branch is behind origin/main (817b86a7, fa778d86) but merges cleanly. Mutation-proved and reverted: skipping the Final() early return fails TestActivate_ARedeliveryAfterTheResultChangesAndAnnouncesNothing; removing the re-check under the lock fails TestActivate_AReplicaThatFinishesSecondAnnouncesNothing and the two-replica race test; removing FOR UPDATE fails TestLockActivation_AnotherTransactionWaitsForTheHolder. Duplicate network apply is possible on redelivery or replicas by design; the ports.Network contract states both calls are idempotent on the external id and the mock derives the reference from it, so one result and one event are recorded; acceptable for a mock and documented for a real NMS. Docs-only/comment-only confirmed for the service-ordering and service-inventory docs and resource.go:73 (and the service-catalog topology test gains one expected binding). Docs say the service is idle until gap-025-service-ordering-activation (ARCHITECTURE s.6, compose comment, ANALYSIS row, interface doc). Isolated compose smoke (project rev772, own images, down -v, images removed): pass -> done + completed event; refused -> failed, no test, planned serviceTest; BADTEST -> failed, rolledBack true; duplicate externalId -> 3 activations and 3 events; garbage and invalid commands dead-lettered; bad state 400, bad id 404, POST 404; logs show only the two intended dead-letter errors. Non-blocking findings are in gap-025-service-activation-followups."
   }
 }
