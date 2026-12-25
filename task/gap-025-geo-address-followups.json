@@ -21,7 +21,7 @@
       "done": false
     },
     {
-      "step": "Address id leaks the address: the id in GET geographicAddress/{id} is the base64url JSON of the whole address, so street and number (PII) land in access logs and URLs of every proxy, and any client can mint an id without validating. Consider an opaque id (stored register or keyed HMAC) when persistence lands, and avoid echoing the raw id in the 404 message",
+      "step": "Address id leaks the address: the id in GET geographicAddress/{id} is the base64url JSON of the whole address, so street and number (PII) land in access logs and URLs of every proxy, and any client can mint an id without validating. Consider an opaque id (stored register or keyed HMAC) when persistence lands",
       "done": false
     },
     {
