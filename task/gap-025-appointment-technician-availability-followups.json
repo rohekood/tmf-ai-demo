@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from gap-025-appointment-technician-availability review",
-  "description": "Non-blocking findings from the review of gap-025-appointment-technician-availability (PR https://github.com/rohekood/tmf-ai-demo/pull/742).",
+  "description": "Non-blocking findings from the review of gap-025-appointment-technician-availability (PR https://github.com/rohekood/tmf-ai-demo/pull/742). Items on the coverage bypass, the shift-edit window and the UTC note were folded back into the PR (task reopened); only the smoke docs remain.",
   "status": "open",
   "milestone": "M6",
   "area": "services/appointment",
@@ -8,18 +8,6 @@
     "gap-025-appointment-technician-availability"
   ],
   "checklist": [
-    {
-      "step": "Decide and record whether a booking or search with no relatedPlace city/postcode may skip the coverage-area filter (today a client can bypass coverage by omitting the place; a reschedule of such an appointment then has no area either). Options: require a place once gap-025-appointment-order-integration sends it, or keep and document it in the API table as a deliberate bypass; add a test of the chosen behaviour",
-      "done": false
-    },
-    {
-      "step": "Close or explicitly accept the window where a shift is edited between the availability read and the booking insert: Book/Reschedule could take the technician row FOR SHARE (UpdateTechnician already locks it FOR UPDATE) and re-check CanTake in the transaction; add a deterministic test with WithAfterLockHook",
-      "done": false
-    },
-    {
-      "step": "Document the UTC-only shift/slot time base for operators more prominently (the admin API: a '08:00' shift is 08:00 UTC, so local time and DST shift the working day twice a year); a note in the technician API table row and the OpenAPI/ docs if any",
-      "done": false
-    },
     {
       "step": "Smoke docs: record the podman workarounds for compose smoke of services (bind-mounting a script into docker run fails on the remote Podman host: pipe it with 'docker run -i ... sh -s < script'; busybox date lacks 'next monday', so compute dates on the host; Dockerfile GO_VERSION build arg override if go.work is ahead of the image) in the smoke docs/skill notes",
       "done": false
