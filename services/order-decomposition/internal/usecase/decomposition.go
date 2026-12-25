@@ -16,15 +16,13 @@ import (
 type decompositionUseCase struct {
 	repo    ports.Repository
 	catalog ports.CatalogStore
-	links   map[string]string
 	now     func() time.Time
 }
 
 // NewDecompositionUseCase returns the use case over its repository, decomposing with the rules of
-// the catalog replica. links maps product offering ids the catalog does not link (the ones it
-// generates) to the specification they decompose to; the catalog's own links win.
-func NewDecompositionUseCase(repo ports.Repository, catalog ports.CatalogStore, links map[string]string) ports.DecompositionUseCase {
-	return &decompositionUseCase{repo: repo, catalog: catalog, links: links, now: time.Now}
+// the catalog replica.
+func NewDecompositionUseCase(repo ports.Repository, catalog ports.CatalogStore) ports.DecompositionUseCase {
+	return &decompositionUseCase{repo: repo, catalog: catalog, now: time.Now}
 }
 
 // OrderCompleted decomposes the completed order by the catalog's rules and stores the result, queueing the service-order
@@ -39,7 +37,7 @@ func (u *decompositionUseCase) OrderCompleted(ctx context.Context, evt domain.Or
 	if err != nil {
 		return err
 	}
-	d, err := domain.Decompose(evt, catalog.WithOfferingLinks(u.links), now)
+	d, err := domain.Decompose(evt, catalog, now)
 	if err != nil {
 		return err
 	}

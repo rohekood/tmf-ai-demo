@@ -1,7 +1,7 @@
 {
   "title": "Link the seeded Fiber offerings to CFS_HSI from the seed, retiring DECOMPOSITION_FIBER_OFFERING_IDS",
   "description": "Follow-up of gap-025-order-decomposition-router-offering-seed. The seed now links the generated Wifi 6 Router id to RFS_CPE with PATCH /serviceSpecification/RFS_CPE; the Fiber offerings still reach CFS_HSI through DECOMPOSITION_FIBER_OFFERING_IDS, which needs the generated ids copied into compose env and an order-decomposition restart after the seed. Linking them the same way (read productOffering of CFS_HSI, add the ids, PATCH) removes that manual step.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "scripts/seed, services/order-decomposition",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "seed-catalog.sh links Fiber Internet 1000 and Fiber Internet 500 Installed to CFS_HSI (read-merge-PATCH, idempotent, covered by seed-catalog.test.sh)",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide the fate of DECOMPOSITION_FIBER_OFFERING_IDS (remove it from order-decomposition, compose, charts and docs, or keep it for other deployments) and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "Compose smoke: Fiber 1000 + router decompose to CFS_HSI + RFS_GPON + RFS_CPE with the env unset",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T04:34:02Z",
+      "recorded_by": "task-worker",
+      "decision": "DECOMPOSITION_FIBER_OFFERING_IDS is removed: services/order-decomposition (env parsing offeringLinks, defaultFiberCFS, Catalog.WithOfferingLinks, the use case's links parameter, and their tests), docker-compose.yml, the README seed paragraph, the service ARCHITECTURE.md config/rules section and docs/interfaces/order-decomposition.json. scripts/seed/seed-catalog.sh links Fiber Internet 1000 and Fiber Internet 500 Installed to CFS_HSI with the same read-merge-PATCH helper as the router (keeping PO_FIBER_1G_BUNDLE and PO_FIBER_SERVICE).",
+      "rationale": "Nothing else needs it: the only setter was docker-compose.yml, tmf-gitops does not set it (grep of the sibling repo, read only), and the in-repo order-decomposition chart does not exist yet (open task gap-025-order-decomposition-chart), so there is no chart or gitops value to change. The service already follows evt.service.specification.updated, so the seed's PATCH reaches the replica without a restart (smoke confirms). Rejected: keeping it for other deployments (an offering id is environment data that belongs in the catalog; two sources of truth for one rule, the catalog wins anyway). Relay code and the relay section of ARCHITECTURE.md (in-flight gap-025-order-decomposition-followups-followups) are untouched. The open chart task still lists the env value in its checklist; per the rule not to edit another task's checklist, follow-up gap-025-order-decomposition-chart-no-fiber-env was added."
+    },
+    {
+      "timestamp": "2026-12-25T04:34:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The seed test stub's service catalog GET is stateful (answers what a PATCH wrote) and the Fiber 500 Installed offering gets its own stub id (installed-offering-id).",
+      "rationale": "Two offerings are now linked to the same specification in one run: the second read must see the first write, as the real catalog does, or the test would pass for a helper that drops earlier links. Rejected: a stateless stub with identical ids (could not tell the two links apart)."
+    },
+    {
+      "timestamp": "2026-12-25T04:34:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose smoke (project gap025fo, env unset, down -v after; logs in .smoke/, not committed) accepted as the verification of the compose checklist item.",
+      "rationale": "Fresh stack: seed run 1 created everything and linked both Fiber ids to CFS_HSI and the router to RFS_CPE; run 2 found everything existing and 'already linked', no PATCH. CFS_HSI productOffering = [PO_FIBER_1G_BUNDLE, PO_FIBER_SERVICE, fiber1000, fiber500]. Cart Fiber 1000 + router checked out (saga COMPLETED): decompositions row CFS_HSI,RFS_GPON,RFS_CPE, unmapped_items []; Fiber 500 Installed order: CFS_HSI,RFS_GPON, unmapped []. order-decomposition was not restarted after the seed. The second seed run via compose run recreated the infra containers, so the decomposition log shows broker/db reconnect errors from that; they are an artifact of the recreate, not of the change."
     }
   ]
 }
