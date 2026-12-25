@@ -1,8 +1,7 @@
 {
   "title": "Quote contract test: the cart always publishes itemPrice",
   "description": "main went red: services/quote TestOneTimeFeeMatchesTheCartContract grepped the shopping-cart source for `json:\"itemPrice,omitempty\"`, but PR #713 (gap-008-onetime-fee-cart-followups) made CartItem always emit itemPrice (recurring first) through a custom MarshalJSON, so the pinned text was stale. Make the test assert the real contract (itemPrice always published, never omitempty; documented in docs/interfaces/shopping-cart.json), fix the stale quote.json wording, and make sure the quote's own parsing handles itemPrice present, absent (old snapshots), null and empty.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/quote, docs/interfaces",
   "depends_on": [],
@@ -54,5 +53,12 @@
     "pr_number": 726,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/726",
     "pushed_at": "2026-12-25T08:52:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T09:22:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/726",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutation checked: re-adding omitempty in shopping-cart CartItem.MarshalJSON fails TestOneTimeFeeMatchesTheCartContract; dropping 'always present' from shopping-cart.json also fails it. quote.json matches the cart's MarshalJSON and cart_item_contract_test. services/quote -race 100% on all packages; gofmt, vet, golangci-lint, check-modules-standalone pass; branch up to date with origin/main; go test ./... green in all 20 modules (tests/e2e reports no failure here). Non-blocking findings tracked in quote-cart-contract-test-itemprice-followups."
   }
 }
