@@ -1,7 +1,7 @@
 {
   "title": "Appointment and work order follow-ups: cancel, reschedule, per-technician availability",
   "description": "The first slice has a computed calendar (weekdays, four 2h slots), two seeded technicians, no cancel or reschedule, and holds a slot for ever once booked. Add appointment cancel/reschedule (freeing the slot and cancelling the work order, with events), technician shifts and coverage areas, and a work order start/assign flow. See services/appointment/docs/ARCHITECTURE.md s.6.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -59,22 +59,10 @@
     "pushed_at": "2026-12-25T11:14:05Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T11:18:04Z",
+    "reviewed_at": "2026-12-25T11:28:27Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/738",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Add goroutine race tests (real concurrency against Postgres, repeated rounds like TestConcurrentRescheduleAndBooking_OfOneSlotAdmitExactlyOne, run under -race with a test timeout so a deadlock fails) for the two racing paths that have none: (a) reschedule vs cancel of one appointment (services/appointment/internal/adapter/publisher/outbox_publisher_test.go): exactly one wins or the reschedule lands first then cancel applies; final state consistent (appointment and work order both cancelled, or both moved and live), no event from a lost call, no deadlock; (b) two concurrent reschedules of one appointment to different slots: both may succeed serially but the final appointment and work order agree on technician and slot, the partial unique index holds, one rescheduled event set per applied move. Cancel vs completion is already tested (TestConcurrentCancelAndCompletion_ExactlyOneWins, outbox_publisher_test.go:377), so no new test is needed there.",
-        "file": "services/appointment/internal/adapter/publisher/outbox_publisher_test.go",
-        "severity": "blocking"
-      },
-      {
-        "summary": "services/appointment/docs/ARCHITECTURE.md: migration 000004 down is lossy (000004_cancel.down.sql:2-3 deletes every cancelled work order and appointment); the review notes call it documented, but ARCHITECTURE.md says nothing, only the SQL comment does. Add a note in ARCHITECTURE.md.",
-        "file": "services/appointment/docs/ARCHITECTURE.md",
-        "severity": "blocking"
-      }
-    ],
-    "notes": "Full review: appointment module tests -race 100% coverage in every package; mutation (dropping the WHERE of the partial unique index) fails the repository and cmd/server tests; gofmt, vet, golangci-lint, build and check-modules-standalone pass; branch merges cleanly with origin/main. Own compose smoke (unique project, images and no fixed ports): book, duplicate 409, cancel 200, idempotent cancel 200, rebook of the cancelled slot 201, reschedule moves slot and work order with same ids, same-slot reschedule is a no-op, explicit taken technician 409, unspecified technician falls to the other one, status+validFor 400, upper-case id 404, reschedule of inProgress and cancel/reschedule of completed 409; outbox and a bound queue show each cancelled/rescheduled event exactly once (2 cancels, 2 reschedules for 2 real actions each, no events for idempotent calls); logs have no ERROR or WARN. Migration 000004 checked on a copy of a database with data: up replaces the UNIQUE constraint by the partial index and widens the checks in one implicit transaction, down deletes cancelled history (documented) and restores the old constraint, up again works. Lock order is work order first in cancel, reschedule and completion, appointment second; no cycle. Checklist line 3 (moved to gap-025-appointment-technician-availability) ticked with the honest 'Moved, not implemented here' wording. Non-blocking findings in gap-025-appointment-followups-followups. PR-decision override: re-ran tests -race 100%, gofmt/vet/golangci-lint, check-modules-standalone, merge-tree clean; those hold. But the PR adds new racing paths (cancel, reschedule) and the checklist says 'concurrency test kept'; only reschedule-vs-book and cancel-vs-completion are raced, reschedule-vs-cancel and two reschedules are not, and the lossy down migration is not in ARCHITECTURE.md. Both are defects of what this PR introduces, so folded in here instead of a followups task. Optional: reschedule of a cancelled/completed appointment opens a transaction per candidate before 409; check state once up front (remains in the followups task)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Diff since the first verdict is only the three race tests, the ARCHITECTURE.md lossy-000004-down note, task JSON and the main merge (#737 resource-allocation). Tests: runRacing uses a start barrier (goroutines block on a channel, closed after launch) and a 30s deadlock guard; they assert one consistent final state read straight from both tables (appointment and work order agree on technician and slot), losing call emits no events (reschedule vs cancel: both orders seen, e.g. 0/8 and 1/7 under mutation, each branch checked), chained rescheduled payloads for two moves, one event set for same-slot, and no duplicate live (technician, slot). Last-writer-wins for two reschedules to different slots is acceptable: TMF646 PATCH carries no version/ETag precondition, each move is validated and applied under the work order lock, both are legitimate user intents, events chain previous->new, and the unique index guards real slot conflicts; rejecting a stale reschedule would need an API precondition that does not exist. Ran TestConcurrent* -race -count=10: pass (86s). Mutation (reschedule reads appointment and work order without the FOR UPDATE lock): caught by TestConcurrentReschedules_ToTheSameSlotApplyOnce in 1 of 8 runs and passed in 3 runs under -race, so detection is probabilistic; logged as a follow-up, not blocking since the lock is also covered by the pre-existing reschedule-vs-book and cancel-vs-completion tests and the design. Mutation reverted, tree clean. Fresh go test -race -count=1 -cover ./... in services/appointment: 100% in every package. gofmt, go vet, golangci-lint 0 issues, check-modules-standalone pass; merge-tree vs origin/main clean. ARCHITECTURE.md now states the down migration deletes cancelled history and to back up first. No visible surface in this rework, smoke from the first review stands. No stale pr_decision present. Non-blocking findings tracked in gap-025-appointment-followups-followups."
+  }
 }
