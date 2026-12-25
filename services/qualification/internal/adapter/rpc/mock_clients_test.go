@@ -20,6 +20,11 @@ func TestMockGISClient(t *testing.T) {
 	res, err = client.CheckPolygon(context.Background(), domain.Address{City: "Other"})
 	assert.NoError(t, err)
 	assert.False(t, res)
+
+	// Like geo-address: the city is compared trimmed and without regard to case.
+	res, err = client.CheckPolygon(context.Background(), domain.Address{City: "  bERLIN "})
+	assert.NoError(t, err)
+	assert.True(t, res)
 }
 
 func TestMockInventoryClient(t *testing.T) {

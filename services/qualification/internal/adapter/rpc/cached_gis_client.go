@@ -2,8 +2,11 @@ package rpc
 
 import (
 	"context"
-	"fmt"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"tmf/services/qualification/internal/core/domain"
@@ -11,6 +14,16 @@ import (
 
 	"github.com/redis/go-redis/v9"
 )
+
+// gisCacheTTL bounds how long an answer outlives a GIS provider or GEO_UNSERVED_CITIES change.
+// The footprint rarely changes and the answer is one bit, so one hour keeps the hit rate high
+// while a provider switch settles quickly; the qualification service does not know which
+// provider answers, so a provider tag in the key is not possible.
+const gisCacheTTL = time.Hour
+
+// gisKeyVersion is part of every key: bump it to retire all entries at once. v2 is the hashed
+// scheme; the older plaintext keys (no version segment) are never read and expire on their own.
+const gisKeyVersion = "v2"
 
 // CachedGISClient decorates a GISClient with Redis caching
 type CachedGISClient struct {
@@ -26,20 +39,19 @@ func NewCachedGISClient(next ports.GISClient, rdb *redis.Client, logger *slog.Lo
 		next:      next,
 		redis:     rdb,
 		logger:    logger,
-		ttl:       24 * time.Hour,
+		ttl:       gisCacheTTL,
 		keyPrefix: keyPrefix,
 	}
 }
 
 func (c *CachedGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (bool, error) {
-	// Normalize Key (Composite of Zip+City+Street+Number)
-	key := fmt.Sprintf("%sgis:polygon:%s:%s:%s:%s", c.keyPrefix, addr.Zip, addr.City, addr.Street, addr.Number)
+	key := c.cacheKey(addr)
 
 	// Try Cache
 	val, err := c.redis.Get(ctx, key).Result()
 	if err == nil {
 		// Hit
-		// The key holds the street and number (personal data): log the city only.
+		// The address is personal data: log the city only.
 		c.logger.Info("GIS Cache Hit", "city", addr.City, "val", val)
 		return val == "1", nil
 	}
@@ -63,4 +75,25 @@ func (c *CachedGISClient) CheckPolygon(ctx context.Context, addr domain.Address)
 	}
 
 	return exists, nil
+}
+
+// cacheKey is the prefix plus the hex SHA-256 of the normalized address, so no personal data
+// (street, house number) sits in Valkey keys or tooling output.
+//
+// Normalization is exactly what the geo-address provider does before it answers: every field is
+// trimmed and only the city is lower-cased. The cache must never merge two addresses a provider
+// answers differently, so it must not be wider than that (MockGISClient and mock-gis follow the
+// same rule). Every field is length-prefixed, so no field content, control characters included,
+// can move a boundary and make two different addresses hash alike.
+func (c *CachedGISClient) cacheKey(addr domain.Address) string {
+	h := sha256.New()
+	for i, f := range []string{addr.Zip, addr.City, addr.Street, addr.Number} {
+		f = strings.TrimSpace(f)
+		if i == 1 {
+			f = strings.ToLower(f)
+		}
+		h.Write([]byte(strconv.Itoa(len(f)) + ":"))
+		h.Write([]byte(f))
+	}
+	return c.keyPrefix + "gis:polygon:" + gisKeyVersion + ":" + hex.EncodeToString(h.Sum(nil))
 }
