@@ -58,7 +58,8 @@ type QuoteOneTimeTotal struct {
 // order commands need no second shape. Prices are the quote's, never the live cart's; the gross
 // total is what is charged. cartTotalPrice is always present, as the shopping cart serialises it:
 // a recurring entry first, then a oneTime entry only when the quote has a fee; itemPrice is always
-// present on an item: the recurring entry first, then a oneTime entry only on an item with a fee. So the order reads like the order of a cart checkout, fee or not.
+// present on an item: the recurring entry first, then a oneTime entry only on an item with a fee.
+// So the order reads like the order of a cart checkout, fee or not.
 // quoteId is added so Order Management keeps the origin.
 func (q AcceptedQuote) CartSnapshot() map[string]any {
 	items := make([]any, 0, len(q.Items))

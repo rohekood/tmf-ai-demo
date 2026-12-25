@@ -33,6 +33,14 @@ func TestMigration000005_DownAndUpOnPopulatedTables(t *testing.T) {
 			_ = sqlDB.Close()
 		}
 	})
+	// Registered after the admin-connection close, so (LIFO) it runs before it and after the test
+	// database's own connections are closed: the private database is dropped, not left behind.
+	t.Cleanup(func() {
+		require.NoError(t, adminDB.Exec("DROP DATABASE "+dbName+" WITH (FORCE)").Error)
+		var n int64
+		require.NoError(t, adminDB.Raw("SELECT count(*) FROM pg_database WHERE datname = ?", dbName).Scan(&n).Error)
+		assert.Zero(t, n, "database %s still exists after cleanup", dbName)
+	})
 
 	u, err := url.Parse(base)
 	require.NoError(t, err)
