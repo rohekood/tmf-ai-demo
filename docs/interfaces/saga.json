@@ -7,7 +7,7 @@
       "status": "string (PENDING | IN_PROGRESS | HELD | COMPENSATING | COMPLETED | FAILED | TIMED_OUT)",
       "currentStep": "string (INIT | ORDER_HOLD | INVENTORY | PAYMENT | ORDER_CREATION)",
       "orderId?": "uuid (only once the order exists: when Order Management created it, or stored it held)",
-      "reason?": "string (only for a saga that ended FAILED by a decision: a quote handover refused without an order: CREDIT_DECLINED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH; or a held order the operator rejected: CREDIT_REVIEW_REJECTED; or a held order that was no longer held when reviewed: CREDIT_REVIEW_CONFLICT)",
+      "reason?": "string (only for a saga that ended FAILED by a decision: a quote handover refused without an order: CREDIT_DECLINED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH; or a held order the operator rejected: CREDIT_REVIEW_REJECTED; or a held order that was no longer held when reviewed: CREDIT_REVIEW_CONFLICT; or a failed provider step: INVENTORY_UNAVAILABLE (reservation failed), PAYMENT_FAILED (payment declined or not attempted; carried by the FAILED event after the compensation, not the COMPENSATING one))",
       "detail?": "object (with reason: the credit decision and reason codes, or the other saga's id)"
     }
   }

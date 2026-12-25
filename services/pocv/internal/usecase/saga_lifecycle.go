@@ -542,10 +542,11 @@ func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.Sa
 
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
+	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "inventory-failed", "reason": domain.FailureInventoryUnavailable})
 
 	// No inventory compensation needed for Inventory Fail (nothing reserved); a resumed saga's
 	// order (it exists since the review) is cancelled.
-	events := []domain.OutboxEvent{statusEvent(ctx, saga)}
+	events := []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.FailureInventoryUnavailable, nil))}
 	events = append(events, cancelOrderIfAny(ctx, saga, "InventoryFailed")...)
 	return u.repo.Update(ctx, saga, events)
 }
@@ -609,6 +610,7 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance) error {
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
+	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "payment-failed", "reason": domain.FailurePaymentFailed})
 
 	// Compensation: Release Inventory
 	cmdPayload := map[string]any{
@@ -640,7 +642,12 @@ func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.
 
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
-	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+	// The reason the compensation was started for (history), so the FAILED event carries it too.
+	var opts []func(map[string]any)
+	if reason := saga.FailureReason(); reason != "" {
+		opts = append(opts, withReason(reason, nil))
+	}
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, opts...)})
 }
 
 // HandleOrderCreated completes the saga with the order Order Management created

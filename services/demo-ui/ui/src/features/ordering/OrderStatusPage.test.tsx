@@ -204,6 +204,22 @@ describe('OrderStatusPage', () => {
         expect(alert).not.toHaveTextContent('not approved');
     });
 
+    it('says the item was unavailable when the inventory could not be reserved', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'INVENTORY', failureReason: 'INVENTORY_UNAVAILABLE' }, isLoading: false, error: null });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('An item in your order is not available');
+        expect(alert).toHaveTextContent(/Nothing was charged/);
+        expect(alert).not.toHaveTextContent('Order processing failed');
+    });
+
+    it('says the payment could not be completed without any provider detail', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_FAILED' }, isLoading: false, error: null });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Your payment could not be completed');
+        expect(alert).toHaveTextContent(/Nothing was charged/);
+        expect(alert).not.toHaveTextContent('Order processing failed');
+    });
+
     it('keeps the generic failure for a saga that failed without a review reason', () => {
         renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(screen.getByRole('alert')).toHaveTextContent('Order processing failed');

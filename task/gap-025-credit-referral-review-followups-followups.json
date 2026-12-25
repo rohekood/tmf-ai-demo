@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-followups review",
   "description": "Non-blocking findings from the review of PR #719 (https://github.com/rohekood/tmf-ai-demo/pull/719), parent task gap-025-credit-referral-review-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/demo-ui, services/pocv",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "failureReason is empty for the FAILED paths that record no history reason (inventory failure, payment failure, timeout monitor), so the status page shows the generic message there; decide whether those paths should record a reason code (and extend the page), or document that only credit review and quote handover refusals carry one",
-      "done": false
+      "done": true
     },
     {
       "step": "The owner check costs two extra RPCs (party search, customer lookup) on every status poll (every 3 s per open status page); decide whether to cache the caller's customer id per token for a short time or resolve it once, and measure the effect",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T11:20:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Record stable reason codes on the inventory-failure and payment-failure paths (INVENTORY_UNAVAILABLE, PAYMENT_FAILED) in the saga history and on the status events, and extend the status page with a message for each. The timeout monitor gets no code.",
+      "rationale": "The change is contained in pocv's saga handlers plus two page branches. The codes follow the existing UPPER_SNAKE reason style. A TIMED_OUT saga already has its own page text from the status, so a reason would add nothing; the compensation-timeout FAILED keeps the payment reason from the history. Rejected: only documenting that credit/quote carry a reason (customers would keep seeing the generic message on the commonest failures). PAYMENT_FAILED is one code for a decline and for a cart that cannot be charged. Why a decline happened (provider reason) is left to gap-025-saga-payment-decline-reason, which can refine the history entry. Page text never carries internal or provider text."
+    },
+    {
+      "timestamp": "2026-12-25T11:20:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Cache the caller's customer id in the BFF for 30 s, keyed by token subject plus verified email, only for GET /api/orders/saga/{id}; max 1024 entries; only found customers are cached; a request without subject is never cached.",
+      "rationale": "Measured on compose (RabbitMQ exchange counters, 10 polls): an uncached poll costs 3 RPCs (party, customer, saga) = 30 for 10 polls; with the cache 1 + 9 = 12 (cold poll +1 party +1 customer +1 saga, then 0/0/+1 per poll). Key is subject+email (never the raw token), so another subject or a changed email cannot be served another caller's entry; the entry is checked against the saga's customer on every poll, so a hit still cannot show another customer's order. The auth middleware validates the token before the handler, so an expired token never reaches the cache. A customer id changing for a subject is picked up within the 30 s TTL. Not cached: callers without a customer, so provisioning shows at once. Rejected: caching in resolveCallerCustomerID for all endpoints (checkout and cart paths act on the id, so staleness there has a bigger blast radius), and a client-side resolve-once (the BFF must not trust a client-supplied customer)."
     }
   ]
 }

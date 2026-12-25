@@ -254,12 +254,23 @@ sequenceDiagram
     with `scripts/review-held-order.sh <orderId> approve|reject`. No notification event is published: nothing consumes one
     yet, and a log line costs no contract.
 *   **Why a saga FAILED.** `query.pocv.saga.get` (BFF `GET /api/orders/saga/{id}`) carries `failureReason` for a `FAILED`
-    saga (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, or the refusal reason of a quote handover), derived from the
-    newest history entry that has a reason. The order status page reads it (not the history) to say "not approved" for a
-    rejection and "no longer under review" for a conflict; any other failure keeps the generic message. The BFF answers
+    saga (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE`, `PAYMENT_FAILED`, or the refusal reason
+    of a quote handover), derived from the newest history entry that has a reason. `INVENTORY_UNAVAILABLE` is recorded when
+    the provider reports the reservation failed; `PAYMENT_FAILED` when the payment was declined or could not be attempted
+    (an unusable cart total), when the compensation starts (the `FAILED` event carries it once the release is confirmed).
+    These are stable codes only: the provider's own reason and any internal error text stay in the logs and the broker
+    reply, never in the saga's customer-facing outcome (the decline's detail is the task
+    `gap-025-saga-payment-decline-reason`). A `TIMED_OUT` saga carries no reason: its status already says so. The order
+    status page reads the code (not the history) to say "not approved", "no longer under review", "an item is not
+    available" or "your payment could not be completed"; any other failure keeps the generic message. The BFF answers
     only the customer the saga was started for (the caller's customer, resolved from the verified token, must equal
     `payload.customerId` of the saga's cart snapshot); another customer's saga, a saga whose snapshot names no customer and a caller
     with no customer yet all get 404, like an unknown id, so a saga id is not a capability to learn a credit outcome.
+    The page polls every 3 s, so the BFF reuses the caller's resolved customer id for 30 s (in memory, at most 1024 entries,
+    keyed by token subject plus verified email, never the raw token; only a found customer is cached). That cuts a poll from
+    three RPCs (party search, customer lookup, saga query) to one; a customer that changes for a subject is picked up within
+    the TTL, and a new subject, a changed email or an expired token (the middleware rejects it before the handler) never
+    reuses another caller's entry.
 *   **Reaching the held order again.** The checkout page URL carries the saga id, but the customer does not need it: the
     cart is kept while the saga is `HELD` and holds the cart's single active slot, so "Proceed to Checkout" on the cart
     again folds into the held saga (an alias) and lands on the same status page showing `HELD` and the held order's id. No
