@@ -85,5 +85,5 @@
     ],
     "notes": "Coverage 100% every assurance package under -race; fmt, vet, build, golangci-lint, shellcheck, helm lint, check-modules-standalone pass. Mutations: dropping the status filter in overdue() fails TestListOverdue; dropping the open guard in MarkBreached fails domain and usecase tests; dropping SKIP LOCKED makes the repository tests hang until the timeout (caught). Invalid ASSURANCE_SLA_RULES fails startup (tested); unknown type falls back to severity/*, documented. Compose smoke in isolated project: major with 20s rule breached once (event once, slaBreachDate set), resolved ticket and minor ticket never breached, no repeat after 10s, no errors in logs. | pr-decision override: re-ran coverage (100% all packages, -race), gofmt, vet, golangci-lint, check-modules-standalone; MarkBreached status-guard mutation fails TestMarkBreached and the usecase test; merge-tree clean. Overridden to needs_work only because the placeholder label is missing from three docs that present invented durations as rules; the false claim in the first decision should be made true by the docs edit. The concurrency test finding stays a follow-up."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
