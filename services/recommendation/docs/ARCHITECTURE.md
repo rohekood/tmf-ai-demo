@@ -1,0 +1,104 @@
+# Architecture: Recommendation Service
+
+## Overview
+The Recommendation service answers one question about a customer: **which offers should we put in
+front of them** (TMF680 Recommendation Management, `docs/ANALYSIS.md` s.2.1 and s.2.6;
+`docs/ANALYSIS_BROADBAND.md` s.1.1, "Recommender rules"; owner answer D to Q1 on
+`gap-025-order-to-cash-scope`). This is the **first slice**: rule-based up-sell and cross-sell. AI
+ranking is a later split (`gap-025-recommendation-followups`).
+
+* **Stateless and read-only.** No database, no events published, no RabbitMQ queue or binding of
+  its own (nothing added to `scripts/rabbitmq/definitions.json`). A recommendation is computed per
+  request and not stored.
+* It reads **the catalog** and **the customer** over the RPC queries those services already answer,
+  and **the customer's products** over Product Inventory's TMF637 REST API.
+* One HTTP port (`HTTP_PORT`, default 8080) serves the API and the probes.
+
+## 1. Data it reads (`internal/usecase`, `internal/adapter`)
+| Data | Source | How |
+|------|--------|-----|
+| Customer tier and status | Customer Management | RPC `query.customer.get` on `customer.events` (`{"customerId"}` -> `{id, tier, segment, status}`); a `NOT_FOUND` reply is an unknown customer |
+| Offerings: lifecycle, sellable flag, validity, prices, category ids | Product Catalog | RPC `query.catalog.offering.list` on `catalog_events` |
+| Category names | Product Catalog | RPC `query.catalog.category.list` on `catalog_events` |
+| Offerings the customer holds | Product Inventory | `GET /tmf-api/productInventory/v4/product?relatedParty.id=<customer>` (all pages; a `terminated` or `cancelled` product does not count) |
+
+The RPC client uses the broker's direct reply-to, so no reply queue is declared. Each query has a
+5 s timeout (the inventory call too). The customer is read first, so an unknown customer fails
+before anything else is read. **Any failed read fails the request** (502): offering an acquisition
+to a customer whose holdings could not be read would be a wrong answer, not a partial one.
+
+An offering is **available** when it is `Active`, sellable and inside its `validFor` period.
+Its price is the first `recurring` price (else the first price, as Pricing reads a one-time-only
+offering). Categories are matched by name, case-insensitively.
+
+## 2. Rules (`internal/core/domain`)
+Terms: *access* offering = in category `Internet` or `Fiber`; *device* offering = in category
+`Devices`; the customer *holds* an offering when one of their products refers to it (a held offering
+that was retired since still counts: it is looked up in the whole catalog, not only the available
+part).
+
+| Rule id (`reasonCode`) | Type | Applies when | Recommends |
+|------------------------|------|--------------|------------|
+| `UPSELL_NEXT_TIER` | up-sell | holds access; tier is not Premium or VIP | the cheapest available access offering dearer than the dearest access offering held |
+| `UPSELL_PREMIUM_TIER` | up-sell | holds access; tier is `Premium` or `VIP` | the dearest available access offering, if dearer than the dearest held |
+| `CROSSSELL_DEVICE` | cross-sell | holds access, holds no device | every available device offering, cheapest first |
+| `STARTER_ACCESS` | acquisition | holds no access offering (a customer with no products, or with devices only) | every available access offering, cheapest first |
+
+Common to all rules:
+* An offering the customer holds, or that is not available, is never recommended.
+* Order: up-sell, then cross-sell, then acquisition (the last two never both apply); within a rule
+  cheapest first, ties by offering id, so the answer is deterministic. `priority` is the 1-based
+  position.
+* A customer whose status is not `Active` (`Suspended`, `Closed`) gets an empty list.
+* The result is cut to `limit` (default 5, 1 to 20).
+* Tiers are the ones Customer Management stores and Pricing discounts (`Standard`, `Premium`,
+  `VIP`); an unknown or missing tier is treated as `Standard`.
+
+Each rule is covered by `internal/core/domain/domain_test.go`.
+
+With the demo catalog seed (Fiber Internet 1000 at 49.90, Fiber Internet 500 Installed at 29.90,
+Wifi 6 Router at 4.90): a customer without products gets both fiber lines, 500 first; a holder of
+Fiber 500 gets Fiber 1000 (up-sell) then the router (cross-sell); a holder of Fiber 1000 and the
+router gets nothing.
+
+## 3. REST API (`internal/adapter/handler`)
+| Method and path | Result |
+|-----------------|--------|
+| `POST /tmf-api/recommendationManagement/v4/queryProductRecommendation` | 201 `QueryProductRecommendation`. Body `{"relatedParty": [{"id": "<customer>", "role": "customer"}], "limit": 5}`: the customer is the first party with role `customer`, else the first without a role; `limit` is optional. The answer is `{id, @type, relatedParty, recommendationItem: [...]}`; an item is `{id, @type: ProductRecommendationItem, priority, productOffering: {id, name}, recommendationType (up-sell, cross-sell, acquisition), reasonCode (the rule id), reason, recurringPrice: {value, unit}}`. `limit`, `recommendationType`, `reasonCode`, `reason` and `recurringPrice` are extensions. No recommendation is an empty list, still 201. |
+
+Errors are the TMF error body `{code, reason, message, status}`:
+* **400**: body is not JSON, no customer party, a customer id that is not 1 to 128 plain identifier
+  characters (letters, digits, `_ . : -`, starting with a letter or digit; the id is passed on to
+  other services), or `limit` outside 1 to 20.
+* **404**: the customer does not exist.
+* **502**: the catalog, the customer service or Product Inventory did not answer or answered
+  something unusable. The detail is logged, never returned.
+
+The resource is not stored, so there is no `GET` and no `href`. `queryServiceRecommendation` is not
+implemented. The API is unauthenticated and cluster-internal like the other order-to-cash services
+(platform-wide scope enforcement is `gap-010-backend-scope-enforcement`).
+
+## 4. Logging and privacy
+The service logs the opaque customer id and counts, nothing else: no names, no contact data, no
+offering prices. Errors from dependencies are logged with their error chain (which holds no
+customer data) and are not echoed to the caller.
+
+## 5. Layout and configuration
+Hexagonal: `internal/core/domain` (the rules, pure), `internal/core/ports`, `internal/usecase`,
+`internal/adapter/{handler,rpc,inventory}`, `cmd/server` (wiring; seams for tests).
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672/` | broker for the catalog and customer queries |
+| `PRODUCT_INVENTORY_URL` | `http://localhost:8085` | Product Inventory base URL (compose sets `http://product-inventory:8080`) |
+| `HTTP_PORT` | `8080` | API and probes (`/healthz`, `/readyz`, `/health`); readiness is the broker connection |
+
+Compose: service `recommendation`, host port `${RECOMMENDATION_PORT:-8093}`. The Helm chart and
+cluster deployment are `gap-025-recommendation-chart` (gitops on hold); the BFF and UI do not call
+the service yet (`gap-025-recommendation-bff-integration`).
+
+## 6. Not in this slice
+AI or learned ranking, per-customer history and behaviour signals, promotions and campaigns as
+inputs, a rules table kept in Policy Management or configuration (the rules are code), caching of
+the catalog read (every request reads it), `queryServiceRecommendation`, authentication.
+Follow-ups: `gap-025-recommendation-followups`.

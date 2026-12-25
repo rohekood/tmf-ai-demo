@@ -1,0 +1,34 @@
+{
+  "title": "Recommendation follow-ups: AI ranking, catalog caching, service recommendations, auth",
+  "description": "Follow-ups of the first slice (services/recommendation, docs/ARCHITECTURE.md s.6): (1) AI-driven ranking of the rule candidates (ANALYSIS s.2.1 names AI-driven offers); the rules stay the candidate generator and the guard rails. (2) Every request reads the whole catalog over RPC: cache it with a short TTL or consume catalog events. (3) queryServiceRecommendation. (4) API authentication once gap-010-backend-scope-enforcement defines the scope. (5) Campaigns and promotions as rule inputs once a producing promotion service exists.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and implement the AI ranking behind a port, with the rule output as fallback; tests for both paths",
+      "done": false
+    },
+    {
+      "step": "Catalog read cached or event-fed, with invalidation tested",
+      "done": false
+    },
+    {
+      "step": "queryServiceRecommendation (or a recorded decision not to)",
+      "done": false
+    },
+    {
+      "step": "Authentication per gap-010-backend-scope-enforcement",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}

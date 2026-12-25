@@ -1,7 +1,7 @@
 {
   "title": "Recommendation Management (TMF680)",
   "description": "New. docs/ANALYSIS.md s.2.1 TMF680 and BROADBAND (Market: Recommender rules). First slice: rule-based up-sell/cross-sell offers from catalog and customer data; AI-driven ranking is a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/recommendation",
   "skill": "harness:spec-review",
@@ -11,28 +11,66 @@
   "checklist": [
     {
       "step": "TMF680 recommendation endpoint returning rule-based offers",
-      "done": false
+      "done": true
     },
     {
       "step": "Rules documented and unit tested",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Stateless, read-only service with no new RabbitMQ topology: the catalog and customer are read through the existing RPC queries (query.catalog.offering.list, query.catalog.category.list on catalog_events; query.customer.get on customer.events) using the RPC client's direct reply-to, and the customer's products through product-inventory's TMF637 REST API.",
+      "rationale": "Parallel PRs edit pkg/rabbitmq and scripts/rabbitmq/definitions.json, so nothing was added there. Rejected: replicating catalog and customers from events into a database (needs queues, a database and migrations for a first slice) and a new catalog or customer REST API (those services have none)."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Rules are code in internal/core/domain, documented in services/recommendation/docs/ARCHITECTURE.md s.2: next-tier up-sell (top-tier for Premium and VIP customers), device cross-sell for an access holder without a device, starter access for a customer without an access product; never offer held or unavailable offerings; Active customers only; deterministic order (cheapest first, ties by id); limit default 5, max 20.",
+      "rationale": "ANALYSIS_BROADBAND gives no rule list, so the rules are derived from the seeded catalog (Internet and Fiber categories for access, Devices for CPE) and the tiers Pricing already discounts. Rejected: a configurable rule table (no consumer needs it yet; follow-up) and price-band heuristics beyond next-tier."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Any failed read (catalog, customer service, product inventory) answers 502 instead of a partial recommendation; an unknown customer is 404; an empty recommendation is 201 with an empty list.",
+      "rationale": "Without the holdings an acquisition offer could go to a customer who already owns the product; a wrong answer is worse than none. 201 because queryProductRecommendation is a POST that creates a (non-stored) query resource."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF680 surface limited to POST /tmf-api/recommendationManagement/v4/queryProductRecommendation; the customer is the relatedParty with role customer (else the first without a role); limit, recommendationType, reasonCode, reason and recurringPrice are documented extensions; customer id restricted to 1-128 plain identifier characters.",
+      "rationale": "The resource is computed per request, so GET and href are omitted. The id is forwarded to other services and into a query string, so it is validated. Rejected: queryServiceRecommendation (follow-up) and requiring a UUID (customer-management accepts any id and answers NOT_FOUND)."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart, BFF/UI integration and follow-ups are recorded as tasks gap-025-recommendation-chart, gap-025-recommendation-bff-integration, gap-025-recommendation-followups; compose wiring (port 8093) and go.work are done here.",
+      "rationale": "Owner rule: gitops is on hold and demo-ui is out of scope for this slice; the checklist item allows recording the chart wiring as a follow-up task."
+    },
+    {
+      "timestamp": "2026-12-25T08:01:57Z",
+      "recorded_by": "task-worker",
+      "decision": "The production RPC client constructor is tested against a testcontainers RabbitMQ in cmd/server (one test); everything else uses fakes.",
+      "rationale": "Reaching 100% statement coverage of main needs the real constructor's success path; a fake AMQP server was rejected as heavier than one container."
+    }
+  ],
+  "stage": "implementing"
 }
