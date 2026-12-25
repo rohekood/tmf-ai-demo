@@ -52,5 +52,11 @@
       "rationale": "TMF638 Service has no terminated date in the slice served; the audit trigger keeps the before/after rows with the acting user. Rejected: an extra column for one date nobody reads yet."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-terminate-on-cancel",
+    "pr_number": 783,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/783",
+    "pushed_at": "2026-12-25T22:49:01Z"
+  }
 }
