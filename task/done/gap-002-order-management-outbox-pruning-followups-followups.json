@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups review",
   "description": "Non-blocking findings from the review of PR #673 (https://github.com/rohekood/tmf-ai-demo/pull/673), task gap-002-order-management-outbox-pruning-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T09:37:43Z",
@@ -33,5 +32,23 @@
     "pr_number": 728,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/728",
     "pushed_at": "2026-12-25T09:38:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T09:53:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/728",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: pkg/dbpool durationVar is still a lenient hand parser (warn and default, accepts non-positive); tracked in gap-002-order-management-outbox-pruning-followups-followups-followups",
+        "file": "pkg/dbpool/dbpool.go",
+        "line": 161
+      },
+      {
+        "summary": "Non-blocking: pocv intEnv integer parser remains hand-written; tracked in gap-002-order-management-outbox-pruning-followups-followups-followups",
+        "file": "services/pocv/cmd/server/main.go",
+        "line": 84
+      }
+    ],
+    "notes": "Old vs new parsers compared independently on 18 inputs (unset, empty, whitespace, 0, -1s, 30, 1h, 0s, overflow values, +1h, 1.5h, 1H, 1e3s, trailing space): zero differences in accepted or rejected input and in values; only the error text changed (intended, documented in the decision). No other hand-parsed duration env var in services (only pkg/dbpool pool settings, lenient by design). 100% coverage with -race for agreement, pricing, pocv, pkg/envconfig; gofmt, vet, golangci-lint, check-modules-standalone pass. Compose smoke: default (including empty pocv vars) and non-default values start and reach the container env; invalid values exit 1 with the new message for all three services."
   }
 }
