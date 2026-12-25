@@ -39,17 +39,17 @@
     "pushed_at": "2026-12-25T08:57:42Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T09:01:36Z",
+    "reviewed_at": "2026-12-25T09:10:44Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/727",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "tests/e2e/e2e_test.go:499-507 (Test1_HappyPath_FiberOrder, the new Eventually poll): the poll returns false on any QueryRow error and the failure message is static, so a timeout reports neither the order's last observed state nor a failed DB read. This is a defect in the code this PR adds, not a separate concern. Keep the last observed state and last error in variables updated inside the poll and include them in the failure message (msgAndArgs format, e.g. 'last state=%q, last err=%v'), so a stuck order shows 'last state=inProgress'. Verify by temporarily changing the target state and confirming the message shows the observed state (revert).",
+        "summary": "tests/e2e/e2e_test.go:502-508: data race on lastState/lastErr on the timeout path. testify v1.12.1 Eventually runs each condition call in its own goroutine and, when the timer fires, returns immediately without waiting for an in-flight condition goroutine (assertions.go:2026-2029). If a poll is mid-QueryRow at the deadline, the condition goroutine writes lastErr/lastState while the test goroutine reads them in the FailNow message: an unsynchronized read/write (go test -race can flag it, and a torn string read could garble the failure message). The success path is safe (the result is received over a channel after the writes). Fix: guard lastState/lastErr with a sync.Mutex (lock in the condition, lock when building the message) or hold them in an atomic.Value/atomic.Pointer snapshot.",
         "file": "tests/e2e/e2e_test.go",
-        "line": 499
+        "line": 502
       }
     ],
-    "notes": "Doc reading verified (04_order_capture_saga.md sequence and state list: inProgress -> completed when the saga completes; order-management ARCHITECTURE 1.2; TMF622 acknowledged -> inProgress -> completed). Mutation check: target state set to a wrong value failed after ~32s with 'Condition never satisfied / Order Management must complete the order once the saga is COMPLETED' (reverted, uncommitted). Full tests/e2e suite green (21 tests, 92s); gofmt, go vet, golangci-lint clean; check-modules-standalone passes; branch is up to date with origin/main; no other stale acknowledged assertion in the suite. Non-blocking: timeout message omits the last observed state and a DB error in the poll is swallowed; CI does not run tests/e2e (tracked in follow-ups). PR-decision override: the reviewer filed the poll-diagnosability item as a non-blocking follow-up; it is folded into this task instead. Everything else re-verified (full tests/e2e suite green 77s, gofmt/vet/golangci-lint clean, check-modules-standalone passes, up to date with origin/main, docs agree on completed). Only the CI follow-up remains in the follow-ups file."
+    "notes": "Re-review after round 1 (head 195b8c17). Diff since the last verdict is only the poll change in e2e_test.go plus the task JSON. The diagnosability intent is met. Verified green: full tests/e2e suite with -race (79.7s; the race is timing dependent on the failure path so -race passing does not clear it), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, branch up to date with origin/main. Only the data race blocks."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
