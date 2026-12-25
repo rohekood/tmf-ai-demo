@@ -7,8 +7,9 @@ s.2.1 and s.2.5; owner answer D to Q1 on `gap-025-order-to-cash-scope`). One ser
 APIs: a work order exists only because an appointment booked it, and the booking, the work order
 and their events must commit together, which one database gives for free.
 
-This is the **first slice plus cancel, reschedule and per-technician availability**
-(`gap-025-appointment-followups`, `gap-025-appointment-technician-availability`): search the
+This is the **first slice plus cancel, reschedule, per-technician availability and work order
+reassignment** (`gap-025-appointment-followups`, `gap-025-appointment-technician-availability`,
+`gap-025-appointment-workorder-assign`): search the
 free slots (those a technician on shift in the area can take), book one without ever double-booking a technician, get the work order the booking
 creates, complete it (which publishes the completion event), and cancel or reschedule the
 appointment. Nothing calls it yet from the ordering flow (section 6).
@@ -50,7 +51,7 @@ follow-up `gap-025-appointment-api-auth`. Southbound: events through the transac
 | `POST /tmf-api/workOrderManagement/v4/technician` | Creates a technician with the client's `id` (letters, digits, `.`, `_`, `-`, at most 32 characters), `name`, `shift` and `coverageArea`. 201; **409** when the id exists; 400 for invalid input. |
 | `PUT /tmf-api/workOrderManagement/v4/technician/{id}` | **Replaces** name, shifts and coverage areas (a full replace, not a merge patch: no read-modify-write window). 200; 404 for an unknown id. There is no DELETE (appointments reference technicians); an empty `shift` list takes a technician out of every offer. Shift times are UTC (no time zone model): local time and DST move the working day twice a year. |
 | `GET /tmf-api/workOrderManagement/v4/workOrder[/{id}]` | Read; list filters `state`, `appointment.id`, `relatedEntity.id`. |
-| `PATCH /tmf-api/workOrderManagement/v4/workOrder/{id}` | `{"state": "inProgress" \| "completed"}` (merge-patch or JSON). **This is how completion is triggered in the first slice**: the field app, or an operator, completes the job. Completing it also completes the appointment and publishes `evt.workorder.completed`. A work order must be `inProgress` before it completes (409 otherwise). |
+| `PATCH /tmf-api/workOrderManagement/v4/workOrder/{id}` | Two operations, never both in one request (400). **State**: `{"state": "inProgress" \| "completed"}` (merge-patch or JSON). **This is how completion is triggered in the first slice**: the field app, or an operator, completes the job. Completing it also completes the appointment and publishes `evt.workorder.completed`. A work order must be `inProgress` before it completes (409 otherwise).<br>**Assign or reassign the technician**: `{"relatedParty":[{"id":"TECH-002","role":"technician"}]}` moves the work order **and its appointment** to that technician, slot unchanged (200 with the work order). The technician must exist (400 otherwise), be on shift in the appointment's slot and cover the place the appointment was booked for (a place-less appointment: only a `*` technician), checked on the locked technician row: **409** when not, or when a booking or reschedule took that technician's slot first. Only an `acknowledged` work order is reassigned: `inProgress`, `completed` and `cancelled` are **409**. Giving it to its current technician is a 200 that changes and publishes nothing (in any state). Ambiguous input is refused, never resolved: a `relatedParty` with more than one entry (counted by entries, so an id-less or `null` entry cannot hide a second technician), an entry whose role is not exactly `technician` (a customer, a differently cased role, a missing one, `null`: rejected rather than ignored), a technician entry without an id, or one sent together with `state`, is a 400, as is an empty patch (no `state`, an empty or `null` `relatedParty`); exactly one technician entry with an id is a 200. Records `evt.workorder.assigned` and `evt.appointment.reassigned` (section 4). |
 
 Ids in the path (`/appointment/{id}`, `/workOrder/{id}`) must be in the **canonical UUID form**
 (lower-case, 36 characters with hyphens, the form the service returns). Any other spelling of a
@@ -114,6 +115,20 @@ in production, holds the first transaction open right after it locked the work o
 asserts the second cannot get past the lock meanwhile, so replacing the lock with a plain read fails
 every run. A cancelled or completed appointment is refused up front, before any transaction.
 
+**Reassignment uses the same guard and lock order.** `AssignTechnician` locks the work order
+(`LockWorkOrder`, `FOR UPDATE`), then the target technician `FOR SHARE` (`LockTechnicianShared`) and
+re-checks `CanTake` on the locked row with the appointment's stored place, then moves the appointment
+row with `MoveAppointment` (same slot, new technician): the partial unique index decides a race with
+a booking or a reschedule into that technician's slot (`ErrSlotUnavailable`, 409, nothing written or
+published). It serialises with cancel, reschedule, start and completion on the work order lock, so
+it cannot deadlock with them. Tests: `TestAssignVersusBook_TheBookingFirstWinsTheSlot` and
+`TestAssignVersusBook_TheReassignmentFirstWinsTheSlot` (the two outcomes of the race, each held
+deterministically with `usecase.WithAfterLockHook` on the reassigning use case or
+`usecase.WithBeforeTechnicianLockHook` on the booking one), `TestAssignVersusBook_FreeRunningNeverDoubleBooks`,
+`TestAssignVersusCancel_SerialiseOnTheWorkOrderLock`, `TestAssignVersusCompletion_SerialiseOnTheWorkOrderLock`,
+`TestAssignVersusStart_SerialiseOnTheWorkOrderLock` (the second caller is shown queued behind the lock
+by `pg_stat_activity` reporting a lock wait, not by sleeping) and `TestAssign_AShiftEditedBeforeTheLockIsSeen`.
+
 Completion locks the work order row (`SELECT ... FOR UPDATE` on the transaction), so concurrent
 completions serialise and exactly one records the event
 (`TestConcurrentCompletions_RecordOneEvent`).
@@ -134,12 +149,14 @@ only `X-User-ID` and `X-Correlation-ID` re-attached). Published rows older than
 | `evt.workorder.cancelled` | the same transaction | the work order body with `state: cancelled` |
 | `evt.appointment.rescheduled` | a reschedule commits (not a move to the slot it already holds) | the booked body as it is now (new technician and slot) plus `previous: {technicianId, startDateTime, endDateTime}` |
 | `evt.workorder.rescheduled` | the same transaction | the work order body with the new technician and schedule |
+| `evt.workorder.assigned` | a reassignment commits (not a repeat of the current technician) | the work order body as it is now (new technician, same schedule) plus `previous: {technicianId}` |
+| `evt.appointment.reassigned` | the same transaction | the booked body as it is now (new technician, same slot) plus `previous: {technicianId, startDateTime, endDateTime}` (the shape of the rescheduled event) |
 
 Only `q.workforce.completed` (dead-letter chain `q.workforce.completed.dlx` / `.dlq`) is bound,
 to `evt.workorder.completed`: the first consumer is the order fulfilment step
 (`gap-025-appointment-order-integration`), which will take over the queue. Until then the
 broker keeps the events there (a publish with no bound queue is dropped without error, which is
-why the completion event has one). The booked, created, cancelled and rescheduled events have no consumer yet and no queue (nothing to
+why the completion event has one). The booked, created, cancelled, rescheduled, assigned and reassigned events have no consumer yet and no queue (nothing to
 add to `definitions.json` or `recordedSeams`: the new keys use the existing exchange, and a consumer
 such as the order integration binds its own queue when it arrives).
 
@@ -259,13 +276,29 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
     No events: nothing consumes availability changes. **Unauthenticated**, see section 2.
   * *Migration `000005`* seeds the two demo technicians with Monday to Friday 08:00-16:00 and `*`;
     its down migration drops the shift and area tables and the place columns (lossy).
-* **Split: the work order assign/reassign flow moved to `gap-025-appointment-workorder-assign`.**
-  Delivering shifts, areas, the admin API and the per-technician search, booking and reschedule is
-  already a full reviewable change. Assign and reassign change the technician of a live work order
-  and appointment, which has to keep the "no double booking" guarantee (the lock order work order
-  first, the unique index deciding the race against a booking, a deterministic race test with
-  `WithAfterLockHook`) and add events; it builds on `CanTake` and `candidates` from this change and
-  is its own task. Until then a visit moves technician only through a reschedule.
+* **Work order assign and reassign (`gap-025-appointment-workorder-assign`).**
+  * *API: a PATCH of the work order's `relatedParty` of role `technician` (TMF697), not a custom
+    operation.* The technician is already shown there, so the TMF representation is also the way to
+    change it. Rejected: a custom `POST .../assign` (non-TMF surface for no gain) and a PATCH of the
+    appointment (TMF646 owns the slot, TMF697 the job and who does it; a PATCH of an appointment with
+    only a `relatedParty` stays a 400). `state` and `relatedParty` in one request is a 400.
+  * *Who may be assigned:* the same rule as a reschedule, on the appointment's current slot: on shift
+    and covering the stored place (`Technician.CanTake`, re-checked on the `FOR SHARE`-locked row; a
+    place-less appointment only takes `*` technicians). The check is not made twice: the request only
+    verifies the technician exists (400), the locked check is the authoritative one (409).
+  * *Which work orders:* only `acknowledged`, like a reschedule. `inProgress` is refused (the
+    visit has started; whoever is there is doing it), `completed` and `cancelled` are history: 409.
+    Repeating the current technician is a 200 no-op without events in any state.
+  * *Events: new keys `evt.workorder.assigned` and `evt.appointment.reassigned`, not the rescheduled
+    ones.* Consumers of `rescheduled` react to a slot that moved (a customer notification, a calendar
+    entry); a reassignment moves nobody's time, so reusing the key would send them false alarms.
+    Cost: two more keys on the existing exchange, no queue or definitions change. The bodies reuse
+    the existing shapes plus `previous.technicianId`.
+  * *Lock order unchanged:* work order, technician (`FOR SHARE`), appointment rows. Reassignment
+    adds no lock `UpdateTechnician` could be waiting on while holding a work order or appointment
+    lock, so there is still no cycle.
+  * *No authentication yet:* anyone who reaches the port can reassign a visit, until
+    `gap-025-appointment-api-auth` (as for cancel, reschedule and the technician admin API).
 * **Not wired into the ordering flow or the demo UI.** Offering a slot during checkout needs a
   BFF endpoint, a checkout step and UI, and a consumer that turns `evt.order.management.completed`
   into a booking; that is `gap-025-appointment-order-integration`, deliberately not half-wired

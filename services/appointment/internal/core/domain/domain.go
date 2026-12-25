@@ -40,6 +40,11 @@ const (
 	EvtAppointmentRescheduled = "evt.appointment.rescheduled"
 	EvtWorkOrderCancelled     = "evt.workorder.cancelled"
 	EvtWorkOrderRescheduled   = "evt.workorder.rescheduled"
+
+	// EvtWorkOrderAssigned and EvtAppointmentReassigned report a change of technician with the
+	// slot unchanged (not a reschedule: consumers of the rescheduled keys do not see it).
+	EvtWorkOrderAssigned     = "evt.workorder.assigned"
+	EvtAppointmentReassigned = "evt.appointment.reassigned"
 )
 
 // Errors the repository and use cases report; the HTTP adapter maps each to a status.
@@ -160,5 +165,18 @@ func (w WorkOrder) Reschedule(technicianID string, start, end, now time.Time) (W
 			ErrInvalidTransition, w.State, WorkAcknowledged)
 	}
 	w.TechnicianID, w.ScheduledStart, w.ScheduledEnd, w.UpdatedAt = technicianID, start, end, now
+	return w, nil
+}
+
+// Assign returns the work order given to another technician. Only a work order nobody has
+// started (acknowledged) is reassigned: a job in progress, done or cancelled keeps its technician.
+// The caller has already checked that the work order does not already belong to the technician
+// (that is a no-op, not an assignment) and that the technician can take the slot.
+func (w WorkOrder) Assign(technicianID string, now time.Time) (WorkOrder, error) {
+	if w.State != WorkAcknowledged {
+		return w, fmt.Errorf("%w: a %s work order cannot be reassigned, only an %s one",
+			ErrInvalidTransition, w.State, WorkAcknowledged)
+	}
+	w.TechnicianID, w.UpdatedAt = technicianID, now
 	return w, nil
 }

@@ -30,6 +30,12 @@ type fakeUC struct {
 	completes []domain.CompleteCommand
 	holds     []domain.HoldCommand
 	reviews   []domain.ReviewCommand
+	fulfils   []domain.FulfilmentCommand
+}
+
+func (f *fakeUC) RecordFulfilment(_ context.Context, c domain.FulfilmentCommand) error {
+	f.fulfils = append(f.fulfils, c)
+	return f.err
 }
 
 func (f *fakeUC) HoldOrder(_ context.Context, c domain.HoldCommand) error {
@@ -478,3 +484,104 @@ func TestRest_AHeldOrderWithAFeeAlsoCarriesIt(t *testing.T) {
 	assert.Contains(t, body, `"orderTotalPrice"`)
 	assert.Contains(t, body, `"note"`)
 }
+
+func TestHandleServiceOrderStateChanged_RecordsTheStateWithTheEventsLatestDate(t *testing.T) {
+	order := "11111111-1111-1111-1111-111111111111"
+	so := "22222222-2222-2222-2222-222222222222"
+	cases := []struct {
+		name   string
+		body   string
+		state  string
+		reason string
+		wantAt string
+	}{
+		{"acknowledged carries the order date", `{"id":"` + so + `","externalId":"` + order + `","state":"acknowledged","orderDate":"2026-12-02T09:00:00Z"}`,
+			"acknowledged", "", "2026-12-02T09:00:00Z"},
+		{"in progress carries the start date", `{"id":"` + so + `","externalId":"` + order + `","state":"inProgress","orderDate":"2026-12-02T09:00:00Z","startDate":"2026-12-02T09:05:00Z"}`,
+			"inProgress", "", "2026-12-02T09:05:00Z"},
+		{"completed", `{"id":"` + so + `","externalId":"` + order + `","state":"completed","orderDate":"2026-12-02T09:00:00Z","startDate":"2026-12-02T09:05:00Z","completionDate":"2026-12-02T09:10:00Z"}`,
+			"completed", "", "2026-12-02T09:10:00Z"},
+		{"failed has no date of its own: the reason is kept", `{"id":"` + so + `","externalId":"` + order + `","state":"failed","reason":"no capacity","orderDate":"2026-12-02T09:00:00Z","startDate":"2026-12-02T09:05:00Z"}`,
+			"failed", "no capacity", "2026-12-02T09:05:00Z"},
+		{"cancelled: the cancellation reason", `{"id":"` + so + `","externalId":"` + order + `","state":"cancelled","cancellationReason":"customer asked","orderDate":"2026-12-02T09:00:00Z","cancellationDate":"2026-12-02T09:01:00Z"}`,
+			"cancelled", "customer asked", "2026-12-02T09:01:00Z"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			uc := &fakeUC{}
+
+			require.NoError(t, handler.NewOrderHandler(uc).HandleServiceOrderStateChanged(context.Background(), []byte(`{"serviceOrder":`+tc.body+`}`)))
+
+			want, err := time.Parse(time.RFC3339, tc.wantAt)
+			require.NoError(t, err)
+			require.Len(t, uc.fulfils, 1)
+			assert.Equal(t, domain.FulfilmentCommand{ServiceOrderID: so, OrderID: order, State: tc.state, Reason: tc.reason, At: want}, uc.fulfils[0])
+		})
+	}
+}
+
+func TestHandleServiceOrderStateChanged_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	cases := []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid event", `{"serviceOrder":{}}`, domain.ErrInvalidCommand, true},
+		{"unknown product order", `{"serviceOrder":{"id":"s"}}`, domain.ErrNotFound, true},
+		{"transient failure", `{"serviceOrder":{"id":"s"}}`, boom, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleServiceOrderStateChanged(context.Background(), []byte(tc.payload))
+
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestRest_AnOrderShowsItsFulfilmentBesideItsOwnState(t *testing.T) {
+	at := time.Date(2026, 12, 2, 9, 10, 0, 0, time.UTC)
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateCompleted, CreatedAt: t0(),
+		Fulfilment: &domain.Fulfilment{ServiceOrderID: "so1", State: domain.FulfilmentInProgress, At: at}}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	var got map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	assert.Equal(t, "completed", got["state"], "the order's own state is untouched")
+	assert.Equal(t, map[string]any{"serviceOrderId": "so1", "state": "inProgress", "fallout": false, "updatedAt": "2026-12-02T09:10:00Z"}, got["fulfilment"])
+	assert.NotContains(t, got, "note")
+}
+
+func TestRest_AFailedFulfilmentIsFalloutWithANote(t *testing.T) {
+	for reason, text := range map[string]string{"no capacity": "Fulfilment failed (fallout): no capacity", "": "Fulfilment failed (fallout)"} {
+		uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateCompleted, CreatedAt: t0(),
+			Fulfilment: &domain.Fulfilment{ServiceOrderID: "so1", State: domain.FulfilmentFailed, Reason: reason, At: t0()}}}
+
+		_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+		var got struct {
+			Fulfilment struct {
+				Fallout bool   `json:"fallout"`
+				Reason  string `json:"reason"`
+			} `json:"fulfilment"`
+			Note []map[string]string `json:"note"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &got))
+		assert.True(t, got.Fulfilment.Fallout)
+		assert.Equal(t, reason, got.Fulfilment.Reason)
+		assert.Equal(t, []map[string]string{{"author": "service-ordering", "text": text}}, got.Note)
+	}
+}
+
+func TestRest_AnOrderWithoutFulfilmentHasNone(t *testing.T) {
+	_, body := get(t, handler.NewRestHandler(&fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, CreatedAt: t0()}}).Handler(), handler.BasePath+"/o1")
+
+	assert.NotContains(t, body, "fulfilment")
+}
+
+func t0() time.Time { return time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC) }

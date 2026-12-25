@@ -238,7 +238,7 @@ sequenceDiagram
 *   **Events.** The saga keeps `evt.order.saga.status.changed` (status `HELD` with `orderId`; `FAILED` with `reason`
     `CREDIT_REVIEW_REJECTED` or `CREDIT_REVIEW_CONFLICT`): the BFF forwards it over `/ws/events` and the checkout page follows it. Order Management
     emits `evt.order.management.held` and `evt.order.management.reviewed` (it has no state-change event of its own; the
-    existing per-transition names are kept: `created`, `cancelled`, `completed`).
+    existing per-transition names are kept: `created`, `cancelled`, `completed`). Fulfilment after the saga is separate: the service order's state is recorded on the order (`fulfilment`, `evt.order.management.fulfilment.changed`) and never changes the order's own `completed`, which triggers the decomposition (`services/order-management/docs/ARCHITECTURE.md` s.1.4).
 *   **Who decides, and how.** An operator, with `scripts/review-held-order.sh <orderId> approve|reject [--reason]`, which
     publishes `cmd.order.management.review` through the broker's management API (broker access is the operator's
     credential, like the psql access of `scripts/seed/seed-credit-history.sh`). There is deliberately no HTTP endpoint:

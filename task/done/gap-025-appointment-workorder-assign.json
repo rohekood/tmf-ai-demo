@@ -1,0 +1,95 @@
+{
+  "title": "Appointment work order assign and reassign a technician",
+  "description": "Split from gap-025-appointment-technician-availability, which delivered per-technician shifts, coverage areas, the technician admin API and availability-aware search, book and reschedule. Add the flow that assigns or reassigns the technician of a live work order (and its appointment) without breaking the no-double-booking guarantee. Build on Technician.CanTake and the candidates helper of services/appointment/internal/usecase. See services/appointment/docs/ARCHITECTURE.md s.6 (cancel model, lock order, technician availability).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-technician-availability"
+  ],
+  "checklist": [
+    {
+      "step": "Design: the API shape (TMF697 PATCH of workOrder relatedParty role technician, or a documented operation), who may be assigned (must be on shift and cover the appointment's place, like a reschedule), and what happens to an inProgress or completed work order (refused); recorded in decisions",
+      "done": true
+    },
+    {
+      "step": "Assign/reassign changes the technician of the work order and its appointment in one transaction, taking the work order lock first and letting the partial unique index (technician_id, slot_start) decide a race with a booking or reschedule (ErrSlotUnavailable, 409); tests first",
+      "done": true
+    },
+    {
+      "step": "Events for the change (evt.workorder.assigned and evt.appointment.reassigned, or the rescheduled keys: decide and record), published once through the outbox in the same transaction; a repeat of the current technician is a no-op with no event",
+      "done": true
+    },
+    {
+      "step": "A deterministic race test, reassign versus book of the same technician and slot, using usecase.WithAfterLockHook (the hook pattern of the reschedule race tests), plus reassign versus cancel and versus completion; the no-double-booking assertion holds in every round",
+      "done": true
+    },
+    {
+      "step": "Docs (services/appointment/docs/ARCHITECTURE.md, docs/ANALYSIS.md) updated; harness:run-checks and coverage pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "API: PATCH of the TMF697 workOrder with relatedParty role technician ({relatedParty:[{id,role:technician}]}), 200 with the work order; state and relatedParty together, or a relatedParty without a technician entry, are 400. The technician must exist (400), be on shift in the appointment's slot and cover its stored place (a place-less appointment: only '*' technicians), re-checked on the FOR SHARE-locked row (409). Only an acknowledged work order is reassigned; inProgress, completed and cancelled are 409. Repeating the current technician is a 200 no-op with no event in any state.",
+      "rationale": "TMF697 already shows the technician as a relatedParty, so changing it there is the natural TMF operation. Rejected: a custom POST .../assign (non-TMF surface for no gain) and PATCH of the appointment (TMF646 owns the slot; a relatedParty-only appointment PATCH stays 400). Same state rule as reschedule (only unstarted work moves): a started visit is being done by whoever is there. The availability check is made once, on the locked row, rather than also on an unlocked pre-read (which would add a second, weaker answer); the request pre-reads only existence for a clean 400."
+    },
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Events: new keys evt.workorder.assigned (work order body plus previous.technicianId) and evt.appointment.reassigned (appointment body plus previous {technicianId, startDateTime, endDateTime}, the rescheduled shape), written to the outbox in the transaction of the change, once; a repeat records nothing.",
+      "rationale": "Rejected reusing evt.appointment/workorder.rescheduled: their consumers react to a slot that moved (notification, calendar), and a reassignment moves nobody's time, so they would get false alarms. Cost: two keys on the existing exchange, no definitions.json or queue change."
+    },
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrency: AssignTechnician takes the work order lock FOR UPDATE first, then LockTechnicianShared plus CanTake, then moves the appointment row (same slot, new technician) with MoveAppointment; the partial unique index decides a race with a booking or a reschedule (ErrSlotUnavailable, 409, nothing written or published). Reused WithAfterLockHook (also fires in AssignTechnician, with the appointment id) and WithBeforeTechnicianLockHook as the seams.",
+      "rationale": "Same lock order as Book/Reschedule/Cancel/completion (work order, technician share, appointment rows) so no cycle with UpdateTechnician. Reassign vs book is proven in both outcomes with two use cases over one database (hook on the reassigning one, or on the booking one) so each ordering is deterministic and nothing waits on a sleep; reassign vs cancel, start and completion hold the work order lock via the hook and prove the second caller queued by polling pg_stat_activity for a lock wait (bounded 20s, held tx released before Fatalf). Reassign vs completion is run with an inProgress work order (an acknowledged one cannot complete), so the reassignment is refused under the lock and completion proceeds. I did not extend the hook to cancel or completion: the existing race tests count its calls. Mutation checks: replacing the work order lock by a plain read fails the cancel, completion and start tests in ~0.4s each; dropping the CanTake re-check fails TestAssign_NeedsAShiftAndTheStoredPlace and TestAssign_AShiftEditedBeforeTheLockIsSeen (and the use case tests), every run; both reverted."
+    },
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "No authentication on the new operation: the service API is unauthenticated until gap-025-appointment-api-auth, so anyone reaching the port can reassign a visit; noted in the docs.",
+      "rationale": "Same stance as cancel, reschedule and the technician admin API; adding auth here would be a different task's scope."
+    },
+    {
+      "timestamp": "2026-12-25T13:18:53Z",
+      "recorded_by": "task-worker",
+      "decision": "PATCH workOrder relatedParty: more than one entry of role technician is a 400, and so is any entry whose role is not technician (even next to a valid technician entry); exactly one technician entry is a 200. Documented in the ARCHITECTURE.md PATCH row.",
+      "rationale": "Rejected keeping last-wins and ignoring other roles: both silently resolve ambiguous input and hide client bugs. Rejected tolerating a customer entry beside the technician (the earlier test did): the endpoint has no use for other roles, and the appointment PATCH's tolerance is a different, existing contract."
+    },
+    {
+      "timestamp": "2026-12-25T13:18:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Repeat of the current technician stays a 200 no-op in every state, including cancelled and completed work orders, checked before the state rule: nothing written, no technician lock, no outbox events. Pinned by a use case test for cancelled and completed (a different technician is still 409 there).",
+      "rationale": "Rejected refusing the repeat in terminal states: assignment is idempotent (a retried request must not turn into a 409), and a no-op changes nothing so the state rule has nothing to protect."
+    },
+    {
+      "timestamp": "2026-12-25T13:25:02Z",
+      "recorded_by": "task-worker",
+      "decision": "patchWorkOrder counts relatedParty entries instead of ids: more than one entry is a 400 invalidBody whatever the ids; the single entry must have role exactly \"technician\" (case and whitespace sensitive; null entries decode to an empty role and fail) and a non-empty id. An empty patch (no state, relatedParty absent, null or empty) is now refused by the handler with a 400 instead of being forwarded to the service.",
+      "rationale": "Rejected deduplicating or ignoring id-less entries, and rejected normalising role case/whitespace: ambiguous input is refused, not resolved. Rejected leaving the empty patch to the service: the handler should refuse what it can see is meaningless, and the test can pin it without a service."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-workorder-assign",
+    "pr_number": 746,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/746",
+    "pushed_at": "2026-12-25T13:05:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:27:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/746",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review. (a) handler tests assert 400 invalidBody with the service not called for [{role:technician},{id:TECH-002,role:technician}] and the reverse, plus null entries, [null], Technician/' technician' roles, id-only entry, [] and null relatedParty. (b) Before: an empty patch reached ChangeWorkOrderState, Transition rejected state '' (domain.Invalid, 400), after the row lock (unknown id gave 404). Now the handler gives 400 invalidBody first, so only an unknown id with an empty patch changes (404 to 400). No caller sends a state-less PATCH: cmd/server main_test, handler tests, docker-compose comments, scripts, e2e and demo-ui grepped; {state:inProgress|completed} paths unchanged and tested. (c) Exact-role matching matches the service: Transition and the appointment PATCH compare enum-like fields exactly with no normalisation. (d) Diff since the last verdict is only d0f8115c (handler.go, handler_test.go, ARCHITECTURE.md, task JSON) plus the main merge. 100% coverage with -race on all appointment packages, assign/race/workorder tests -race -count=5 pass, gofmt/vet/golangci-lint clean, check-modules-standalone ok, branch is 0 behind origin/main and merges cleanly. No smoke run: no demo-ui or compose-visible surface; the PATCH is covered by the cmd/server end-to-end test."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T13:29:22Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check. Read the d0f8115c diff: patchWorkOrder counts entries (>1 is 400 invalidBody), requires exact role technician and a non-empty id, null entries decode to a zero entry and give 400; empty patch is 400 in the handler (only change: unknown id + empty patch 404 to 400, accepted). Handler tests cover the id-less/with-id pair and its reverse, null, role case, [] and null, with the service not called. Re-ran: handler PatchWorkOrder tests, full go test -race -count=1 -cover ./... in services/appointment (100% in every package), assign/race/workorder tests -race -count=5, gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator (no violations), merge-tree vs origin/main clean (0 behind). review.reviewed_at is a full RFC3339 timestamp. No smoke: no UI surface."
+  }
+}

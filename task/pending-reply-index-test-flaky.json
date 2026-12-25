@@ -1,0 +1,22 @@
+{
+  "title": "Make TestPendingReplyLookup_UsesThePartialIndex deterministic",
+  "description": "services/order-management/internal/adapter/repository/postgres_repo_test.go TestPendingReplyLookup_UsesThePartialIndex asserts an EXPLAIN plan contains idx_outbox_pending_saga. It passes on a fresh database but fails when the package runs repeatedly (go test -count=5 ./internal/adapter/repository/) on origin/main as well as on the gap-025-service-order-state-to-order-management branch: after earlier tests have inserted outbox rows the planner picks idx_outbox_status (Index Scan, cost 8.17) instead of the partial index. It is a pre-existing flake of the plan assertion (found while validating PR #747), not caused by that PR's migration.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/order-management",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Reproduce: go test -race -count=5 ./internal/adapter/repository/ in services/order-management fails the test on origin/main (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal)",
+      "done": false
+    },
+    {
+      "step": "Make the assertion independent of table statistics and leftover rows (for example run it in a transaction on an emptied or private table, or assert the index definition and predicate instead of the chosen plan, or disable the competing index with SET LOCAL), keeping a check that the lookup predicate can use idx_outbox_pending_saga",
+      "done": false
+    },
+    {
+      "step": "go test -race -count=10 of the test and of the whole package passes; coverage stays 100%",
+      "done": false
+    }
+  ]
+}

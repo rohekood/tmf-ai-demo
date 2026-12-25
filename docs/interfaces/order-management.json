@@ -86,5 +86,26 @@
       "customerId": "string (the cart's customer; the BFF checkout refuses a cart without one, so it is non-empty for every order placed through the UI; consumers still tolerate an empty one from an older order)",
       "items": "[order items, as the cart's items: each {id?, offeringId, quantity, ...}; [] when the order has none]"
     }
+  },
+  "evt.service.order.state.changed": {
+    "description": "Consumed by services/order-management from its own queue q.order.management.fulfilment (bound to ex.domain.service, routing key evt.service.order.state.changed; contract docs/interfaces/service-ordering.json, published by Service Ordering). The service order's externalId is the product order id; its completed state means the resources of the order are allocated (not yet activated), failed carries the reason of the first failed resource order, and cancelled can follow inProgress. The state is recorded as the product order's fulfilment (a column group on the order, shown by the REST read as `fulfilment`), beside the order's own state, which it never changes, so evt.order.management.completed keeps its meaning and timing (see services/order-management/docs/ARCHITECTURE.md s.1.4). Idempotent on (serviceOrder.id, state) and ordered along the service order's state machine (acknowledged, inProgress, then completed, failed or cancelled): a repeated state or a state older than the recorded one (an event delivered late, whatever its dates) changes nothing, and only a recorded change queues evt.order.management.fulfilment.changed. A failed service order is recorded as fallout (fallout: true); handling it is gap-025-assurance-sla-and-fallout. An event that is not JSON, whose serviceOrder.id or externalId is not a UUID, whose state is unknown, that has no orderDate, or whose externalId names no product order is dead-lettered (q.order.management.fulfilment.dlq).",
+    "payload": {
+      "serviceOrder": "{id, externalId (the product order id), state, reason?, cancellationReason?, orderDate, startDate?, completionDate?, cancellationDate?, ...}: the other fields of evt.service.order.state.changed are ignored"
+    }
+  },
+  "evt.order.management.fulfilment.changed": {
+    "description": "Product order notification published through Order Management's transactional outbox (ex.domain.order, at-least-once: consumers must be idempotent on (serviceOrderId, fulfilmentState)) each time the fulfilment of an order moves, that is when a service order state was recorded (see evt.service.order.state.changed above), exactly once per recorded state. It never replaces evt.order.management.completed, which still means that the checkout saga completed the order. Nothing consumes it yet except POCV's '#' binding, which discards it. Carries the X-User-ID / X-Correlation-ID of the service order event.",
+    "payload": {
+      "sagaId": "uuid (the checkout saga that created the order)",
+      "orderId": "uuid",
+      "customerId": "string (may be empty)",
+      "state": "string (the product order's own state at that moment, e.g. completed; unchanged by the fulfilment)",
+      "serviceOrderId": "uuid",
+      "fulfilmentState": "acknowledged | inProgress | completed | failed | cancelled (the service order's state)",
+      "previousFulfilmentState": "string, absent for the first state recorded (a state may be skipped when events arrive out of order)",
+      "reason": "string, absent when there is none: the failure reason of a failed service order, the cancellation reason of a cancelled one",
+      "fallout": "boolean: true when fulfilmentState is failed (recorded only: gap-025-assurance-sla-and-fallout handles it)",
+      "date": "RFC 3339: the latest date the service order event carried (a failed order has no date of its own: its start)"
+    }
   }
 }

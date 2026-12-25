@@ -21,6 +21,8 @@ ex.domain.order  cmd.order.management.hold    -> q.order.management  -> store Pr
                  evt.order.management.cancelled <- outbox {sagaId, orderId, result}
                  evt.order.saga.status.changed (COMPLETED) -> q.order.management -> complete the ProductOrder
                  evt.order.management.completed <- outbox {sagaId, orderId, cartId, customerId, items}
+ex.domain.service evt.service.order.state.changed -> q.order.management.fulfilment -> record the fulfilment on the ProductOrder (1.4)
+                 evt.order.management.fulfilment.changed <- outbox {sagaId, orderId, serviceOrderId, fulfilmentState, fallout, ...}
 ```
 
 * The command is the cart payload plus `sagaId` (`docs/interfaces/order-management.json`). The
@@ -116,11 +118,73 @@ checkout whose credit check was referred POCV sends `cmd.order.management.hold` 
 * Rejected alternative: a `PATCH` on the TMF622 resource to change the state. Without caller authentication it would let
   anyone release a held order.
 
+### 1.4 Fulfilment (`evt.service.order.state.changed`)
+Service Ordering (`services/service-ordering`) publishes the state of the service order the decomposition created for a
+product order (`externalId` = the product order id). Order Management records it as the product order's **fulfilment**
+(`gap-025-service-order-state-to-order-management`).
+
+**Decision: the fulfilment is recorded beside the order's state, it does not map onto it.**
+* `evt.order.management.completed` keeps its meaning and timing: the checkout saga completed (payment authorised,
+  inventory reserved, order stored). It triggers Product Inventory, Agreement, Customer Engagement and the decomposition
+  that creates the service order, so a product order `completed` that waited for the service order would deadlock the flow
+  (the service order only exists after `completed`).
+* The product order's `state` never changes because of a service order. Its fulfilment is a second, separate fact: the
+  service order's id and state (`acknowledged`, `inProgress`, `completed`, `failed`, `cancelled`), its reason and date,
+  stored on four nullable columns of `product_orders` (migration 5, all set together or all NULL, CHECK-constrained) and read
+  back as `fulfilment {serviceOrderId, state, reason?, fallout, updatedAt}` on `GET .../productOrder`, absent until the
+  first report.
+* **What the service order's states mean** (Service Ordering, `gap-025-resource-allocation-saga`): `acknowledged` when stored,
+  `inProgress` once its resource orders were requested from Resource Allocation (a new order with resource facing items is
+  stored and started in one transaction, so its `acknowledged` and `inProgress` events are two events, the first written
+  first), `completed` means **resources allocated** (every resource order answered `completed`; activation and test, not built,
+  will move it later), `failed` is the first failed resource order (reason `resource allocation failed: <reason>`), and
+  `cancelled` can follow `acknowledged` or `inProgress`. All are covered by the rank below: `cancelled` after `inProgress` is a
+  forward move to a final state and is recorded.
+* Each recorded state queues the new product order notification `evt.order.management.fulfilment.changed {sagaId, orderId,
+  customerId, state (the order's own), serviceOrderId, fulfilmentState, previousFulfilmentState?, reason?, fallout, date}`
+  in the same transaction (exchange `ex.domain.order`). Nothing consumes it yet (POCV's `#` binding discards it); the
+  completed event's consumers are untouched.
+* **A failed service order is recorded as fallout**: `fulfilment.state = failed`, `fallout: true`, the reason, a TMF622 `note`
+  (`Fulfilment failed (fallout): <reason>`) and a Warn log. The order stays `completed`. Raising, tracking and resolving the
+  fallout (a work item, SLA clock, customer notice) is `gap-025-assurance-sla-and-fallout`, not done here.
+* Rejected: (a) mapping to the order state (`inProgress` while fulfilment runs, `completed` only when the service order is):
+  the deadlock above, and it would change what Product Inventory and the others get and when, or make `completed` fire twice;
+  (b) publishing a second `completed` or moving the existing one behind the service order: same consumers, same problem, and a
+  failed service order would have no state to land in; (c) a new product order state (`failed`, `partial`, `fulfilling`): a
+  state the saga's completion and the review's rules (1.2, 1.3) would each have to learn, for what is one fact about a different
+  resource; (d) TMF622 per-item state: the first slice of Service Ordering has no per-item report (items carry the order's state),
+  so item states would repeat the order's; (e) a failed service order cancelling or compensating the product order: the
+  customer was charged and inventory moved, undoing that is the fallout process's decision.
+
+**Consumer.** Its own queue `q.order.management.fulfilment` (dead-letter `q.order.management.fulfilment.dlx` and `.dlq`),
+bound to `ex.domain.service` for `evt.service.order.state.changed`: a consumer reads one exchange and the commands' queue is
+on `ex.domain.order`, and fulfilment progress must neither queue behind nor hold up the checkout's commands.
+(`scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`.)
+* **Idempotent on (serviceOrder.id, state)** and **ordered**: under the order's row lock `domain.ApplyFulfilment` decides.
+  A state ahead of the recorded one (`acknowledged` < `inProgress` < `completed`, `failed`, `cancelled`) is recorded and
+  notified; the same state again is a `duplicate`; an older state, a different final state after a final one, or an event of
+  another service order is `stale`; both change and queue nothing and are acked (Info log). States may be skipped (an
+  `inProgress` before the delayed `acknowledged` is recorded, and the `acknowledged` is then stale).
+* **Ordered by the state machine, not by the event dates.** The event carries `orderDate`, `startDate`, `completionDate` and
+  `cancellationDate` and a failed order has no date of its own (its latest date equals the `inProgress` event's), so dates
+  alone cannot order `inProgress` and `failed`. The state machine is monotonic and Service Ordering's only moves forward, so
+  the rank is exact; the latest date the event carries is stored as `fulfilment.updatedAt` / `date`. Rejected: ordering by
+  `orderDate`/`updated_at` (ties, and clock reads that do not exist in the payload).
+* A payload that is not JSON, ids that are not UUIDs (a service order whose `externalId` is not a product order, e.g. one
+  posted by hand), an unknown state, no `orderDate`, or an `externalId` that names no product order is dead-lettered
+  (`q.order.management.fulfilment.dlq`); any other failure is retried.
+* Deployment items **not done** (tmf-gitops work is on hold, nothing is raised there): the gitops mirror of the topology this
+  slice added to `definitions.json`: the fanout exchange `q.order.management.fulfilment.dlx`, the queues
+  `q.order.management.fulfilment` (`x-dead-letter-exchange: q.order.management.fulfilment.dlx`) and
+  `q.order.management.fulfilment.dlq`, the bindings `ex.domain.service -> q.order.management.fulfilment` for
+  `evt.service.order.state.changed` and `q.order.management.fulfilment.dlx -> q.order.management.fulfilment.dlq`. No new
+  environment variable, secret or chart value (the database migration runs at start).
+
 ## 2. REST API (read only)
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,
 `href`, `externalId` (the saga id), `state` (`acknowledged`, `held`, `inProgress`, `rejected`, `completed`, `cancelled`), `orderDate`, `cartId`, `relatedParty` (the customer),
-`productOrderItem` (the cart's items), `orderTotalPrice` (the cart's total price list, see below), and for a held order a `note` with the referral reasons. There is no POST: orders exist only as the result of a
+`productOrderItem` (the cart's items), `orderTotalPrice` (the cart's total price list, see below), for a held order a `note` with the referral reasons, and once Service Ordering has reported, `fulfilment` (s.1.4; a failed one also adds a `note`). There is no POST: orders exist only as the result of a
 saga. The API has no authentication and no gateway route yet (published on `127.0.0.1` in the
 compose stack only); the BFF/UI integration is a follow-up.
 

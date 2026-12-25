@@ -38,10 +38,21 @@ func (r *postgresRepo) withUser(ctx context.Context, fn func(tx *gorm.DB) error)
 }
 
 func toDomain(row OrderTable) domain.ProductOrder {
-	return domain.ProductOrder{
+	o := domain.ProductOrder{
 		ID: row.ID, SagaID: row.SagaID, CartID: row.CartID, CustomerID: row.CustomerID,
 		State: row.State, Cart: row.Cart, CreatedAt: row.CreatedAt.UTC(),
 	}
+	// The columns are set together (a CHECK constraint), so the state tells whether there is one.
+	if row.FulfilmentState != nil {
+		o.Fulfilment = &domain.Fulfilment{
+			ServiceOrderID: *row.FulfilmentServiceOrderID, State: *row.FulfilmentState,
+			At: row.FulfilmentAt.UTC(),
+		}
+		if row.FulfilmentReason != nil {
+			o.Fulfilment.Reason = *row.FulfilmentReason
+		}
+	}
+	return o
 }
 
 func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error) {
@@ -195,6 +206,46 @@ func (r *postgresRepo) ReviewOrder(ctx context.Context, orderID, decision string
 		return fmt.Errorf("db review order failed: %w", err)
 	}
 	return nil
+}
+
+func (r *postgresRepo) RecordFulfilment(ctx context.Context, cmd domain.FulfilmentCommand, at time.Time, changed func(domain.ProductOrder, string) domain.OutboxEvent) (string, error) {
+	var result string
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// The row lock serialises concurrent events of one order, so each sees the state the
+		// previous one recorded and the ordering rule cannot be raced.
+		var row OrderTable
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", cmd.OrderID).Error; err != nil {
+			return err
+		}
+		order := toDomain(row)
+		result = domain.ApplyFulfilment(order.Fulfilment, cmd)
+		if result != domain.FulfilmentApplied {
+			return nil
+		}
+		previous := ""
+		if order.Fulfilment != nil {
+			previous = order.Fulfilment.State
+		}
+		if err := tx.Model(&OrderTable{}).Where("id = ?", cmd.OrderID).Updates(map[string]any{
+			"fulfilment_service_order_id": cmd.ServiceOrderID, "fulfilment_state": cmd.State,
+			"fulfilment_reason": cmd.Reason, "fulfilment_at": cmd.At.UTC(), "updated_at": at.UTC(),
+		}).Error; err != nil {
+			return err
+		}
+		order.Fulfilment = &domain.Fulfilment{ServiceOrderID: cmd.ServiceOrderID, State: cmd.State, Reason: cmd.Reason, At: cmd.At.UTC()}
+		evt := changed(order, previous)
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("db record fulfilment failed: %w", err)
+	}
+	return result, nil
 }
 
 func (r *postgresRepo) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {

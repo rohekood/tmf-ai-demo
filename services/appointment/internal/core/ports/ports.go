@@ -88,6 +88,10 @@ type EventPublisher interface {
 	PublishAppointmentRescheduled(ctx context.Context, a, previous domain.Appointment) error
 	PublishWorkOrderCancelled(ctx context.Context, w domain.WorkOrder) error
 	PublishWorkOrderRescheduled(ctx context.Context, w domain.WorkOrder) error
+	// PublishWorkOrderAssigned carries the work order as it is now and the technician it left.
+	PublishWorkOrderAssigned(ctx context.Context, w domain.WorkOrder, previousTechnicianID string) error
+	// PublishAppointmentReassigned carries the appointment as it is now and the one it was.
+	PublishAppointmentReassigned(ctx context.Context, a, previous domain.Appointment) error
 }
 
 // SearchRequest is a TMF646 searchTimeSlot: the zero times mean "from now" and "to the horizon".
@@ -141,6 +145,12 @@ type Scheduling interface {
 	// ChangeWorkOrderState moves a work order to inProgress or completed; completing it also
 	// completes its appointment and records evt.workorder.completed.
 	ChangeWorkOrderState(ctx context.Context, id, state string) (*domain.WorkOrder, error)
+	// AssignTechnician gives the work order (and its appointment) to the technician, who must be
+	// on shift in the appointment's slot and cover its place. Only an acknowledged work order is
+	// reassigned (domain.ErrInvalidTransition otherwise); a technician who cannot take the slot, or
+	// whose slot a booking took first, is domain.ErrSlotUnavailable; an unknown one is a
+	// validation error. Repeating the current technician changes nothing and records nothing.
+	AssignTechnician(ctx context.Context, workOrderID, technicianID string) (*domain.WorkOrder, error)
 
 	// ListTechnicians, GetTechnician, CreateTechnician and UpdateTechnician are the admin
 	// operations on technicians, their shifts and coverage areas. Input is validated

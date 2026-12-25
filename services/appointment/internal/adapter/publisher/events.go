@@ -61,6 +61,20 @@ type workOrderPayload struct {
 	CompletedAt    *time.Time `json:"completionDate,omitempty"`
 }
 
+// assignedEvent is the work order as it is now and the technician it left.
+type assignedEvent struct {
+	WorkOrder workOrderPayload `json:"workOrder"`
+	Previous  struct {
+		TechnicianID string `json:"technicianId"`
+	} `json:"previous"`
+}
+
+func toAssigned(w domain.WorkOrder, previousTechnicianID string) assignedEvent {
+	e := assignedEvent{WorkOrder: toWorkOrder(w).WorkOrder}
+	e.Previous.TechnicianID = previousTechnicianID
+	return e
+}
+
 func toAppointment(a domain.Appointment) appointmentEvent {
 	return appointmentEvent{Appointment: appointmentPayload{
 		ID: a.ID, Status: a.Status, TechnicianID: a.TechnicianID, StartTime: a.Start.UTC(), EndTime: a.End.UTC(),
