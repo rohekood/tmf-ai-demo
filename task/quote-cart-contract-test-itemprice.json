@@ -61,16 +61,17 @@
     "pushed_at": "2026-12-25T08:52:43Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T09:22:33Z",
+    "reviewed_at": "2026-12-25T09:34:21Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/726",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Blocking: TestOneTimeFeeMatchesTheCartContract (services/quote/internal/usecase/contract_test.go) adds brittleness to a test whose job is to stop false alarms on main. Required: (a) drop the assertion on the prose of the shopping-cart.json `_` field (assert.Contains(entries[0][\"_\"], \"always present\")) or replace it with a structural check, e.g. parse the doc's query.cart.get example and assert itemPrice is a present list on every item with the recurring entry (priceType containing recurring) first, not wording; the cart's own cart_item_contract_test already pins the marshalled shape against the doc; (b) make the cart.go source check robust to formatting: parse cart.go with go/parser, find CartItem's itemPrice field and read its tag via reflect.StructTag.Lookup(\"json\"), asserting name itemPrice and no omitempty option (no raw-text grep of the tag, no import of shopping-cart; check-modules-standalone must still pass), or justify in a decision if no robust option exists; the other literal-key greps may stay only if they are not formatting-sensitive (the aligned `PriceTypeOneTime   = \"oneTime\"` grep is also gofmt-alignment-sensitive: fix or justify). Re-run the mutation (re-add omitempty to CartItem.MarshalJSON's itemPrice tag in shopping-cart must still fail the test) and record it. Also rebase/merge origin/main (2 commits behind, clean). (pr-decision already removed the brittleness item from the follow-ups file.)",
-        "file": "services/quote/internal/usecase/contract_test.go"
+        "summary": "Blocking (small): TestOneTimeFeeMatchesTheCartContract requires a oneTime entry on EVERY item of the shopping-cart.json query.cart.get example (len(itemPrice) >= 2 and itemPrice[1] oneTime per item). Per the contract the oneTime entry exists only on an item with a fee, so adding a correct fee-less item to the doc example fails the test (verified: appended an item with only the recurring entry -> 'item 1: the recurring and the oneTime entry' fails). Same brittleness class as round 1. Required: for every item assert itemPrice is a present non-empty list with a recurring first entry; assert oneTime only on items that have a second entry (it must be the oneTime type), and that at least one example item has a oneTime entry. Re-run the omitempty mutation.",
+        "file": "services/quote/internal/usecase/contract_test.go",
+        "line": 157
       }
     ],
-    "notes": "Mutation checked: re-adding omitempty in shopping-cart CartItem.MarshalJSON fails TestOneTimeFeeMatchesTheCartContract; dropping 'always present' from shopping-cart.json also fails it. quote.json matches the cart's MarshalJSON and cart_item_contract_test. services/quote -race 100% on all packages; gofmt, vet, golangci-lint, check-modules-standalone pass; branch up to date with origin/main; go test ./... green in all 20 modules (tests/e2e reports no failure here). Non-blocking findings tracked in quote-cart-contract-test-itemprice-followups. PR-decision override: the brittleness follow-up is added by this PR itself (verified: contract_test.go asserts the 'always present' doc wording and greps cart.go tag text), so it is blocking, not a follow-up. Independently re-run OK: services/quote -race 100%, gofmt/vet/golangci-lint, check-modules-standalone. tests/e2e passes on this branch because it predates #724/#725 (main's e2e fix #727 is now merged), explaining why the review saw no e2e failure."
+    "notes": "Round 1 items fixed: cart.go parsed with go/parser, tags via reflect.StructTag.Lookup, const from the AST. Mutations repeated: itemPrice,omitempty in cart.go fails; rewording the doc text and 4-space reformatting pass; fee-less extra item in the doc example FAILS (the finding). Otherwise green: services/quote -race 100% all packages, gofmt, vet, golangci-lint, check-modules-standalone, tests/e2e on the merged tree, origin/main is an ancestor of HEAD. Follow-up file unchanged (CI gap item)."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
