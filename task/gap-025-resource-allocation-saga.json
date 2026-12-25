@@ -70,6 +70,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops items (gitops on hold: no tmf-gitops change, no gitops PR): the broker topology this PR adds to scripts/rabbitmq/definitions.json is the fanout exchange q.service.ordering.resource.dlx, the queues q.service.ordering.resource (x-dead-letter-exchange q.service.ordering.resource.dlx) and q.service.ordering.resource.dlq, the bindings ex.domain.resource -> q.service.ordering.resource for evt.resource.order.completed and evt.resource.order.failed and q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq; recorded in services/service-ordering/docs/ARCHITECTURE.md s.7 for gap-025-service-ordering-chart (another task's file, not edited here), with the SERVICE_ORDERING_RESOURCE_ALLOCATION setting.",
       "rationale": "The repository rule is to record, not edit, gitops while it is on hold. The chart task owns the service-ordering gitops items; its checklist is not edited from here."
+    },
+    {
+      "timestamp": "2026-12-25T14:04:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed services/service-catalog TestDefinitionsDeclareTheEventsExchange in this PR: added the bindings q.service.ordering : cmd.service.order.create and q.order.management.fulfilment : evt.service.order.state.changed to its expected list for ex.domain.service.",
+      "rationale": "The test failed on origin/main already (service-catalog is unchanged by this PR): the service-ordering and order-management slices added those bindings to definitions.json without updating it. This PR edits definitions.json and the coordinator asked to fold the fix in. Rejected: loosening the assertion (it deliberately pins every binding). This PR's own bindings are on ex.domain.resource, which that test does not cover."
     }
   ],
   "stage": "in_review",

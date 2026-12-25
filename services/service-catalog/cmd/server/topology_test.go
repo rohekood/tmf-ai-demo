@@ -54,11 +54,13 @@ func TestDefinitionsDeclareTheEventsExchange(t *testing.T) {
 			bound[b.Destination+" : "+b.Key] = true
 		}
 	}
-	// The command key cmd.service.order.create is deliberately not here: Service Ordering
-	// Management binds it (order decomposition publishes it mandatory until then).
+	// Service Ordering Management binds the command cmd.service.order.create to its queue, and
+	// Order Management binds the service order state to its fulfilment queue.
 	assert.Equal(t, map[string]bool{
 		"q.order.decomposition.catalog : evt.service.specification.created": true,
 		"q.order.decomposition.catalog : evt.service.specification.updated": true,
 		"q.order.decomposition.catalog : evt.service.specification.deleted": true,
+		"q.service.ordering : cmd.service.order.create":                     true,
+		"q.order.management.fulfilment : evt.service.order.state.changed":   true,
 	}, bound, "a consumer is bound together with its queue: add it to this test")
 }
