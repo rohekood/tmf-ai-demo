@@ -30,6 +30,9 @@ const (
 	AppointmentPath = AppointmentBase + "/appointment"
 	// WorkOrderPath is the TMF697 workOrder collection.
 	WorkOrderPath = "/tmf-api/workOrderManagement/v4/workOrder"
+	// TechnicianPath is the admin collection of technicians with their shifts and coverage areas:
+	// an extension next to TMF697 (which has no technician resource), see docs/ARCHITECTURE.md.
+	TechnicianPath = "/tmf-api/workOrderManagement/v4/technician"
 
 	maxBodyBytes = 1 << 20
 	defaultLimit = 100
@@ -55,6 +58,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+WorkOrderPath, h.listWorkOrders)
 	mux.HandleFunc("GET "+WorkOrderPath+"/{id}", h.getWorkOrder)
 	mux.HandleFunc("PATCH "+WorkOrderPath+"/{id}", h.patchWorkOrder)
+	h.registerTechnicians(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
@@ -333,7 +337,7 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalidBody", err.Error())
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
-	case errors.Is(err, domain.ErrSlotUnavailable), errors.Is(err, domain.ErrInvalidTransition):
+	case errors.Is(err, domain.ErrSlotUnavailable), errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		slog.Error("appointment request failed", "error", err)

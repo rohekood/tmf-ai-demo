@@ -37,11 +37,18 @@ type fakeRepo struct {
 	createErrs []error
 	fail       map[string]error
 	filterSeen any
+	saved      []domain.Technician
+	locks      []string
+}
+
+// crew is a technician working Monday to Friday 08:00-16:00 UTC everywhere, like the seeded ones.
+func crew(id string) domain.Technician {
+	return domain.Technician{ID: id, Shifts: domain.WorkWeek(8, 16), Areas: []string{domain.AnyArea}}
 }
 
 func newRepo() *fakeRepo {
 	return &fakeRepo{
-		techs: []domain.Technician{{ID: "TECH-002"}, {ID: "TECH-001"}},
+		techs: []domain.Technician{crew("TECH-002"), crew("TECH-001")},
 		works: map[string]domain.WorkOrder{}, apps: map[string]domain.Appointment{}, statuses: map[string]string{}, fail: map[string]error{},
 	}
 }
@@ -60,6 +67,14 @@ func (r *fakeRepo) GetTechnician(_ context.Context, id string) (*domain.Technici
 		}
 	}
 	return nil, domain.ErrNotFound
+}
+
+func (r *fakeRepo) LockTechnicianShared(ctx context.Context, id string) (*domain.Technician, error) {
+	r.locks = append(r.locks, id)
+	if err := r.fail["LockTechnicianShared"]; err != nil {
+		return nil, err
+	}
+	return r.GetTechnician(ctx, id)
 }
 
 func (r *fakeRepo) BookedSlots(context.Context, time.Time, time.Time) ([]domain.BookedSlot, error) {
@@ -689,4 +704,20 @@ func TestReschedule_TheAfterLockHookRunsInEachAttemptWhenSet(t *testing.T) {
 	_, err = uc.Reschedule(context.Background(), a.ID, ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)})
 	require.NoError(t, err)
 	assert.Equal(t, []string{a.ID}, hooked)
+}
+
+func (r *fakeRepo) CreateTechnician(_ context.Context, t *domain.Technician) error {
+	if err := r.fail["CreateTechnician"]; err != nil {
+		return err
+	}
+	r.saved = append(r.saved, *t)
+	return nil
+}
+
+func (r *fakeRepo) UpdateTechnician(_ context.Context, t *domain.Technician) error {
+	if err := r.fail["UpdateTechnician"]; err != nil {
+		return err
+	}
+	r.saved = append(r.saved, *t)
+	return nil
 }

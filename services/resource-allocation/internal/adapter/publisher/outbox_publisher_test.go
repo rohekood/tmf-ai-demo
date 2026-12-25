@@ -547,3 +547,44 @@ func TestExhaustionRace_ManyRequestsAroundARollingBackRacer(t *testing.T) {
 	assert.Equal(t, 3, completed, "all three free resources of each pool went to the requests once the racer let go")
 	assert.Equal(t, 8, f.allocated(t, "RS_PORT"))
 }
+
+// Pool administration through the use cases: a port is added, one is retired (by alice, recorded
+// in the audit trail), and orders take every resource but the retired one before the pool is
+// exhausted.
+func TestPoolAdministration_ARetiredResourceIsNeverHandedOutAndTheChangeIsAudited(t *testing.T) {
+	f := newFlow(t)
+	ctx := userCtx()
+
+	added, err := f.uc.AddPoolResource(ctx, "RS_PORT", "OLT-02/1/1")
+	require.NoError(t, err)
+	resources, _, err := f.uc.ListPoolResources(ctx, "RS_PORT", domain.PoolResourceFilter{State: domain.ResourceFree, Limit: 100})
+	require.NoError(t, err)
+	require.Len(t, resources, 9)
+	retired, err := f.uc.RetirePoolResource(ctx, "RS_PORT", resources[3].ID)
+	require.NoError(t, err)
+	require.Equal(t, "OLT-01/1/4", retired.Value)
+
+	var handed []string
+	for i := 0; i < 8; i++ {
+		o, _, err := f.uc.CreateOrder(ctx, request(fmt.Sprint("rfs-", i), "RS_PORT"))
+		require.NoError(t, err)
+		require.Equal(t, domain.StateCompleted, o.State, "order %d", i)
+		handed = append(handed, o.Items[0].Resource.Value)
+	}
+	assert.NotContains(t, handed, "OLT-01/1/4")
+	assert.Contains(t, handed, added.Value, "the added one is handed out")
+
+	o, _, err := f.uc.CreateOrder(ctx, request("rfs-9", "RS_PORT"))
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, o.State, "nine were added or seeded, one retired: eight")
+	pool, err := f.uc.GetPool(ctx, "RS_PORT")
+	require.NoError(t, err)
+	assert.Equal(t, 8, pool.Total)
+	assert.Equal(t, 1, pool.Retired)
+
+	var user string
+	require.NoError(t, f.db.Raw(`SELECT user_name FROM audit.logged_actions
+		WHERE table_name = 'pool_items' AND action = 'U' AND new_data->>'retired_at' IS NOT NULL
+		AND (new_data->>'id') = ?`, retired.ID).Scan(&user).Error)
+	assert.Equal(t, "alice", user, "who retired the resource is recorded")
+}

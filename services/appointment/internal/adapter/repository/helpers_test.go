@@ -63,6 +63,8 @@ func failOn(db *gorm.DB, kind, table string) error {
 		})
 	case "create":
 		_ = db.Callback().Create().Before("gorm:create").Register(name, fail)
+	case "delete":
+		_ = db.Callback().Delete().Before("gorm:delete").Register(name, fail)
 	case "update":
 		_ = db.Callback().Update().Before("gorm:update").Register(name, fail)
 	}

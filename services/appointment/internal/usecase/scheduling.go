@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,9 @@ type Scheduling struct {
 	// afterLock, when set, runs inside each reschedule attempt's transaction right after the work
 	// order is locked. It is nil in production; tests use it to hold a transaction open.
 	afterLock func(ctx context.Context, appointmentID string)
+	// beforeTechLock, when set, runs inside each booking and reschedule attempt's transaction right
+	// before the technician row is locked. Nil in production.
+	beforeTechLock func(ctx context.Context, technicianID string)
 }
 
 // Option adjusts a Scheduling; tests use them to fix the clock and the ids.
@@ -47,6 +51,34 @@ func WithAfterLockHook(f func(ctx context.Context, appointmentID string)) Option
 	return func(s *Scheduling) { s.afterLock = f }
 }
 
+// WithBeforeTechnicianLockHook sets a function that runs inside every booking and reschedule
+// attempt, in its transaction, right before the technician row is locked FOR SHARE and availability
+// is re-checked (for a reschedule that is after the work order lock). Tests use it to edit the
+// technician's shifts between the availability read and the insert, deterministically.
+func WithBeforeTechnicianLockHook(f func(ctx context.Context, technicianID string)) Option {
+	return func(s *Scheduling) { s.beforeTechLock = f }
+}
+
+// lockTechnician locks the technician row FOR SHARE and re-checks on the locked row that they can
+// still take the slot for the place, as the shifts and areas may have been edited since the
+// candidates were read. If not it is domain.ErrSlotUnavailable. UpdateTechnician locks the same row
+// FOR UPDATE and takes no other lock a booking holds (work orders, appointments), and a booking
+// takes this lock after the work order lock and before touching any appointment row, so the lock
+// order is work order, then technician, then appointment: no cycle is possible.
+func (s *Scheduling) lockTechnician(ctx context.Context, id string, slot domain.Slot, place domain.Place) error {
+	if s.beforeTechLock != nil {
+		s.beforeTechLock(ctx, id)
+	}
+	t, err := s.repo.LockTechnicianShared(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !t.CanTake(slot, place) {
+		return fmt.Errorf("%w: technician %s is no longer on shift in that slot or no longer covers the place", domain.ErrSlotUnavailable, t.ID)
+	}
+	return nil
+}
+
 var _ ports.Scheduling = (*Scheduling)(nil)
 
 // New returns the use case over repo, writing through tm and recording events through events.
@@ -59,6 +91,8 @@ func New(repo ports.Repository, tm ports.TransactionManager, events ports.EventP
 }
 
 // SearchTimeSlots lists the slots of the range that still have a free technician, in time order.
+// A technician is free in a slot when it lies inside one of their shifts, they cover the requested
+// place (when one is named) and no live appointment of theirs starts in it.
 func (s *Scheduling) SearchTimeSlots(ctx context.Context, r ports.SearchRequest) ([]ports.AvailableSlot, error) {
 	now := s.now().UTC()
 	from, to := r.From, r.To
@@ -70,6 +104,9 @@ func (s *Scheduling) SearchTimeSlots(ctx context.Context, r ports.SearchRequest)
 	}
 	if !to.After(from) {
 		return nil, domain.Invalid("the end of the requested time slot must be after its start")
+	}
+	if err := r.Place.Validate(); err != nil {
+		return nil, err
 	}
 	slots := s.cal.Slots(from, to, now)
 	if len(slots) == 0 {
@@ -83,13 +120,23 @@ func (s *Scheduling) SearchTimeSlots(ctx context.Context, r ports.SearchRequest)
 	if err != nil {
 		return nil, err
 	}
-	taken := map[time.Time]int{}
+	taken := map[time.Time]map[string]bool{}
 	for _, b := range booked {
-		taken[b.Start.UTC()]++
+		start := b.Start.UTC()
+		if taken[start] == nil {
+			taken[start] = map[string]bool{}
+		}
+		taken[start][b.TechnicianID] = true
 	}
 	out := []ports.AvailableSlot{}
 	for _, sl := range slots {
-		if free := len(techs) - taken[sl.Start]; free > 0 {
+		free := 0
+		for _, t := range techs {
+			if t.CanTake(sl, r.Place) && !taken[sl.Start][t.ID] {
+				free++
+			}
+		}
+		if free > 0 {
 			out = append(out, ports.AvailableSlot{Slot: sl, Free: free})
 		}
 	}
@@ -107,14 +154,17 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 	if !s.cal.Offers(start, end, now) {
 		return nil, nil, domain.Invalid("validFor is not a bookable time slot: search the available ones first")
 	}
-	candidates, err := s.candidates(ctx, r.TechnicianID)
+	if err := r.Place.Validate(); err != nil {
+		return nil, nil, err
+	}
+	candidates, err := s.candidates(ctx, domain.Slot{Start: start, End: end}, r.Place, r.TechnicianID)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, tech := range candidates {
 		a := domain.Appointment{
 			ID: s.newID(), TechnicianID: tech, Start: start, End: end, Status: domain.AppointmentConfirmed,
-			CustomerID: r.CustomerID, OrderID: r.OrderID, PlaceID: r.PlaceID, CreatedAt: now, UpdatedAt: now,
+			CustomerID: r.CustomerID, OrderID: r.OrderID, PlaceID: r.PlaceID, Place: trimPlace(r.Place), CreatedAt: now, UpdatedAt: now,
 		}
 		w := domain.WorkOrder{
 			ID: s.newID(), AppointmentID: a.ID, TechnicianID: tech, WorkType: domain.WorkTypeInstallation,
@@ -122,6 +172,9 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 			CreatedAt: now, UpdatedAt: now,
 		}
 		err := s.tm.Run(ctx, func(ctx context.Context) error {
+			if err := s.lockTechnician(ctx, tech, domain.Slot{Start: start, End: end}, r.Place); err != nil {
+				return err
+			}
 			if err := s.repo.CreateAppointment(ctx, &a, &w); err != nil {
 				return err
 			}
@@ -192,10 +245,6 @@ func (s *Scheduling) Reschedule(ctx context.Context, id string, r ports.Reschedu
 	if !s.cal.Offers(start, end, now) {
 		return nil, domain.Invalid("validFor is not a bookable time slot: search the available ones first")
 	}
-	candidates, err := s.candidates(ctx, r.TechnicianID)
-	if err != nil {
-		return nil, err
-	}
 	current, err := s.repo.GetAppointment(ctx, id)
 	if err != nil {
 		return nil, err
@@ -204,6 +253,11 @@ func (s *Scheduling) Reschedule(ctx context.Context, id string, r ports.Reschedu
 	// transaction for it. The work order state checked under the lock stays authoritative.
 	if current.Status == domain.AppointmentCancelled || current.Status == domain.AppointmentCompleted {
 		return nil, fmt.Errorf("%w: a %s appointment cannot be rescheduled", domain.ErrInvalidTransition, current.Status)
+	}
+	// The technician must be on shift and cover the place the appointment was booked for.
+	candidates, err := s.candidates(ctx, domain.Slot{Start: start, End: end}, current.Place, r.TechnicianID)
+	if err != nil {
+		return nil, err
 	}
 	// The current technician goes first when no one was asked for: the visit stays with them.
 	if r.TechnicianID == "" {
@@ -245,6 +299,9 @@ func (s *Scheduling) moveTo(ctx context.Context, id, tech string, start, end tim
 		if a.TechnicianID == tech && a.Start.Equal(start) && a.End.Equal(end) && a.Status == domain.AppointmentConfirmed {
 			return nil
 		}
+		if err := s.lockTechnician(ctx, tech, domain.Slot{Start: start, End: end}, a.Place); err != nil {
+			return err
+		}
 		now := s.now().UTC()
 		next, err := w.Reschedule(tech, start, end, now)
 		if err != nil {
@@ -269,8 +326,12 @@ func (s *Scheduling) moveTo(ctx context.Context, id, tech string, start, end tim
 	return out, nil
 }
 
-// candidates are the technicians to try, in id order: the requested one (which must exist) or all.
-func (s *Scheduling) candidates(ctx context.Context, requested string) ([]string, error) {
+// candidates are the technicians to try for the slot, in id order: those with a shift covering it
+// and covering the place, or the requested one. The requested technician must exist (else a
+// validation error); if they cannot take the slot the booking is refused as unavailable (409). When
+// nobody can take the slot at all it is not an offered slot (validation error), as search would
+// not have listed it.
+func (s *Scheduling) candidates(ctx context.Context, slot domain.Slot, place domain.Place, requested string) ([]string, error) {
 	if requested != "" {
 		t, err := s.repo.GetTechnician(ctx, requested)
 		if errors.Is(err, domain.ErrNotFound) {
@@ -279,18 +340,68 @@ func (s *Scheduling) candidates(ctx context.Context, requested string) ([]string
 		if err != nil {
 			return nil, err
 		}
+		if !t.CanTake(slot, place) {
+			return nil, fmt.Errorf("%w: technician %s is not on shift in that slot or does not cover the place", domain.ErrSlotUnavailable, t.ID)
+		}
 		return []string{t.ID}, nil
 	}
 	techs, err := s.repo.ListTechnicians(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, len(techs))
-	for i, t := range techs {
-		ids[i] = t.ID
+	ids := []string{}
+	for _, t := range techs {
+		if t.CanTake(slot, place) {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, domain.Invalid("validFor is not a bookable time slot: no technician is on shift there and covers the place")
 	}
 	slices.Sort(ids)
 	return ids, nil
+}
+
+// trimPlace removes the white space around the city and postcode of a place.
+func trimPlace(p domain.Place) domain.Place {
+	return domain.Place{City: strings.TrimSpace(p.City), Postcode: strings.TrimSpace(p.Postcode)}
+}
+
+// ListTechnicians returns the technicians with their shifts and coverage areas.
+func (s *Scheduling) ListTechnicians(ctx context.Context) ([]domain.Technician, error) {
+	return s.repo.ListTechnicians(ctx)
+}
+
+// GetTechnician returns one technician.
+func (s *Scheduling) GetTechnician(ctx context.Context, id string) (*domain.Technician, error) {
+	return s.repo.GetTechnician(ctx, id)
+}
+
+// CreateTechnician validates and stores a new technician with their shifts and coverage areas.
+// The id is the client's; one already in use is domain.ErrAlreadyExists.
+func (s *Scheduling) CreateTechnician(ctx context.Context, t domain.Technician) (*domain.Technician, error) {
+	t, err := t.Validated()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.tm.Run(ctx, func(ctx context.Context) error { return s.repo.CreateTechnician(ctx, &t) }); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// UpdateTechnician replaces the name, shifts and coverage areas of a technician. Appointments
+// already booked keep their technician even if the new shifts no longer cover them; only later
+// searches, bookings and reschedules see the change.
+func (s *Scheduling) UpdateTechnician(ctx context.Context, t domain.Technician) (*domain.Technician, error) {
+	t, err := t.Validated()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.tm.Run(ctx, func(ctx context.Context) error { return s.repo.UpdateTechnician(ctx, &t) }); err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
 // GetAppointment returns one appointment.

@@ -48,6 +48,8 @@ var (
 	// ErrSlotUnavailable is a booking for a slot no technician is free in (or the requested one is
 	// not): somebody else got it first.
 	ErrSlotUnavailable = errors.New("the time slot is no longer available")
+	// ErrAlreadyExists is a create of something that exists (a technician id in use).
+	ErrAlreadyExists = errors.New("already exists")
 	// ErrInvalidTransition is a work order state change the lifecycle does not allow.
 	ErrInvalidTransition = errors.New("the change is not allowed in the current state")
 )
@@ -68,12 +70,6 @@ func Invalid(format string, args ...any) error {
 	return &ValidationError{Message: fmt.Sprintf(format, args...)}
 }
 
-// Technician is a field technician who can hold one appointment per slot.
-type Technician struct {
-	ID   string
-	Name string
-}
-
 // Appointment is a booked slot of one technician. The ids are opaque references: the service
 // stores no name or street address of the customer.
 type Appointment struct {
@@ -84,9 +80,12 @@ type Appointment struct {
 	CustomerID   string
 	OrderID      string
 	PlaceID      string
-	WorkOrderID  string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Place is the city and postcode the booking named (empty when none): the coarse area the
+	// technician was chosen for, kept so a reschedule picks from the same area.
+	Place       Place
+	WorkOrderID string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // WorkOrder is the field job an appointment creates.

@@ -30,8 +30,21 @@ type WorkOrderFilter struct {
 // an appointment for a technician and slot that is already booked is domain.ErrSlotUnavailable,
 // decided by the database's unique constraint, never by a read-then-write check.
 type Repository interface {
+	// ListTechnicians returns every technician, by id, with shifts and coverage areas.
 	ListTechnicians(ctx context.Context) ([]domain.Technician, error)
 	GetTechnician(ctx context.Context, id string) (*domain.Technician, error)
+	// LockTechnicianShared reads one technician with their shifts and areas and locks the row
+	// FOR SHARE for the transaction (domain.ErrNotFound when there is none; it needs a
+	// transaction). UpdateTechnician takes the same row FOR UPDATE, so a booking or reschedule
+	// that re-checks availability on this read cannot be overtaken by a shift edit before it commits.
+	LockTechnicianShared(ctx context.Context, id string) (*domain.Technician, error)
+	// CreateTechnician inserts a technician with its shifts and areas (domain.ErrAlreadyExists when
+	// the id is taken). It needs a transaction.
+	CreateTechnician(ctx context.Context, t *domain.Technician) error
+	// UpdateTechnician replaces the name, shifts and areas of a technician (domain.ErrNotFound when
+	// there is none). It locks the technician row, so concurrent updates serialise. It needs a
+	// transaction.
+	UpdateTechnician(ctx context.Context, t *domain.Technician) error
 	// BookedSlots returns the bookings whose slot starts in [from, to).
 	BookedSlots(ctx context.Context, from, to time.Time) ([]domain.BookedSlot, error)
 	// CreateAppointment inserts the appointment and its work order together (it fills in
@@ -80,9 +93,12 @@ type EventPublisher interface {
 // SearchRequest is a TMF646 searchTimeSlot: the zero times mean "from now" and "to the horizon".
 type SearchRequest struct {
 	From, To time.Time
+	// Place restricts the slots to technicians covering it; the zero Place matches only technicians covering "*".
+	Place domain.Place
 }
 
-// AvailableSlot is a slot with at least one free technician.
+// AvailableSlot is a slot with at least one free technician (one on shift in it, covering the
+// searched place, and not booked).
 type AvailableSlot struct {
 	domain.Slot
 	// Free is how many technicians can still be booked in it.
@@ -97,6 +113,8 @@ type BookingRequest struct {
 	CustomerID   string
 	OrderID      string
 	PlaceID      string
+	// Place is the city and postcode the technician must cover; the zero Place matches only technicians covering "*".
+	Place domain.Place
 }
 
 // RescheduleRequest moves an appointment to another bookable slot. TechnicianID is optional:
@@ -123,4 +141,12 @@ type Scheduling interface {
 	// ChangeWorkOrderState moves a work order to inProgress or completed; completing it also
 	// completes its appointment and records evt.workorder.completed.
 	ChangeWorkOrderState(ctx context.Context, id, state string) (*domain.WorkOrder, error)
+
+	// ListTechnicians, GetTechnician, CreateTechnician and UpdateTechnician are the admin
+	// operations on technicians, their shifts and coverage areas. Input is validated
+	// (domain.ValidationError); a taken id is domain.ErrAlreadyExists.
+	ListTechnicians(ctx context.Context) ([]domain.Technician, error)
+	GetTechnician(ctx context.Context, id string) (*domain.Technician, error)
+	CreateTechnician(ctx context.Context, t domain.Technician) (*domain.Technician, error)
+	UpdateTechnician(ctx context.Context, t domain.Technician) (*domain.Technician, error)
 }

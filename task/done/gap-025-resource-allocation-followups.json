@@ -1,0 +1,147 @@
+{
+  "title": "Resource Allocation: pool management, Resource Inventory split and refinements",
+  "description": "Open points left by the first slice of services/resource-allocation (see its docs/ARCHITECTURE.md s.7 and s.8): (1) the pools are seeded by migration (8 ports, 8 VLAN ids, 8 ONTs); add pool administration (add and retire pool resources, a retired resource is never handed out, capacity alerting) as the TMF685 write side; (2) the TMF652 delete action (release one item of an order) and the partial cancellation of an order item; (3) the SKIP LOCKED false exhaustion moved to gap-025-resource-allocation-exhaustion-retry; (4) a failed order stays failed for its externalId: decide an explicit retry (a re-request of a failed externalId when the pool has stock again) and record it; (5) the Resource Inventory (TMF639) real service that replaces the capacity query of mock-inventory: allocated resources become inventory resources with a lifecycle (installed, in service).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the scope and order of (1)-(5) and record a decision; split what is large into new tasks",
+      "done": true
+    },
+    {
+      "step": "Pool administration API with tests (a retired resource is never allocated, also by the contention-wait path; capacity alert as capacity.low and a 'resource pool low' warning at 20% free)",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here \u2014 gap-025-resource-allocation-delete-action: the delete action and partial cancellation (large: order state machine and event payloads)",
+      "done": true
+    },
+    {
+      "step": "Explicit retry of a failed externalId decided: rejected with rationale (docs s.9: it would rewrite a published failed answer; a new externalId retries)",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here \u2014 gap-025-resource-inventory: the Resource Inventory (TMF639) split into its own task",
+      "done": true
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated; harness:run-checks and coverage pass",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here \u2014 gap-025-resource-allocation-outbox-relay-switch (depends on gap-025-outbox-relay-extraction, whose checklist lists eight other services and does not cover this copy): switch to the shared relay and delete internal/adapter/worker/outbox_worker.go",
+      "done": true
+    },
+    {
+      "step": "From the re-review: re-wrap the docker-compose.yml comment above the resource-allocation service (line 521), which became one very long line after the TMF691 to TMF685 rename",
+      "done": true
+    },
+    {
+      "step": "From pr-decision: Capacity alert limited to threshold crossings, none on a no-op retire, tested",
+      "done": true
+    },
+    {
+      "step": "From pr-decision: Migration 000004 down documented (migration and ARCHITECTURE.md)",
+      "done": true
+    },
+    {
+      "step": "From pr-decision: Wait-path tests assert the waiter is blocked via pg_stat_activity/pg_locks (no fixed sleep), plus retire waiting behind an uncommitted allocation, and the waitSQL filter is covered by a test",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Scope and order: implement (1) pool administration (add and retire) with the capacity alert and decide (4) the explicit retry (rejected); split (2) delete action and partial cancellation into gap-025-resource-allocation-delete-action, (5) Resource Inventory TMF639 into gap-025-resource-inventory, and the outbox relay copy into gap-025-resource-allocation-outbox-relay-switch (depends on gap-025-outbox-relay-extraction); (3) was already done by gap-025-resource-allocation-exhaustion-retry.",
+      "rationale": "Pool administration, the alert and the retry decision share the pool_items model and the allocation statement, so they are one coherent change. The delete action changes the order state machine, the event payloads and the contract, and the saga task (separate PR) decides which events are consumed, so it waits; TMF639 is a new bounded context. The outbox copy cannot be deleted here: gap-025-outbox-relay-extraction lists eight other services and not resource-allocation, so a follow-up task depending on it was created instead of editing that task's checklist. Rejected: shipping a minimal delete action now (it would fix an event payload the saga has not consumed yet)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Retire is a soft state: pool_items.retired_at (migration 000004); nothing is deleted; retire via POST .../resource/{resourceId}/retire, add via POST .../resource {name}; adding a retired value puts that same resource back in service; retiring a held resource is allowed.",
+      "rationale": "Order items reference pool resources as history and the audit trigger records who retired it, so a row delete is not possible. Retired resources are in neither total nor allocated (only retired), so available = total - allocated is what can still be handed out. A retired value is re-added as the same resource because (specification, value) is unique and a repaired port is the same port. Retiring a held resource is allowed so an operator can pull a failing port while it is in use; it is never handed out again after its order releases it. Rejected: DELETE, refusing to retire a held resource, counting retired in total."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "A retired resource is excluded by retired_at IS NULL in all three allocation statements (allocation, free-looking count, wait), so the contention-wait path never takes or waits for it; tested with a retirement that commits and one that rolls back while a request waits.",
+      "rationale": "The wait path locks the oldest free-looking row; without the filter a request could wait for, then take, a resource whose retirement committed meanwhile. READ COMMITTED re-evaluates the qualification of a row updated by a committed transaction, so the filter also holds under SKIP LOCKED. Rejected: filtering only in the allocation statement (the wait would still block on retired rows and report a false contention)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Capacity alert: capacity.low in the pool API and a 'resource pool low' warning log (specification, total, allocated, available, thresholdPercent) after every committed allocation or retirement that leaves a pool at or below 20% free (domain.LowCapacityPercent, a code constant); no metric.",
+      "rationale": "No workspace service but customer and party management has a metrics endpoint, and resource-allocation has none, so a gauge would be a first with no scrape target; a log line is alertable today and the API field serves polling. The check is one pool read after the commit and never fails a request. Rejected: a Prometheus metric, an alert event on RabbitMQ (no consumer), an environment-configured threshold (one more untuned knob, as with the contention budget), logging only on crossing the threshold (concurrent orders make the crossing unreliable to detect)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Explicit retry of a failed externalId: rejected. A failed order stays failed for its external id; the requester retries with a new externalId.",
+      "rationale": "A retry of the same id would replace a stored failed order whose evt.resource.order.failed is already published, so one id would answer failed and then completed and rewrite history. A new externalId already carries the correlation, and with stock added or a retired resource restored it is served. Rejected: retry only after stock changed (needs a stock-changed stamp and still rewrites history), a retryOf link on a new order (no gain over a new id)."
+    },
+    {
+      "timestamp": "2026-12-25T12:12:33Z",
+      "recorded_by": "task-worker",
+      "decision": "The pool administration endpoints are unauthenticated, like the rest of the API; gap-025-resource-allocation-api-auth's description names only allocating, cancelling and reads, so its checklist does not mention the admin routes. Reported, not edited.",
+      "rationale": "Another task's checklist is not this task's to edit. The service docs (s.6) record the gap and that the admin writes belong in the auth task, restricted to an operator role."
+    },
+    {
+      "timestamp": "2026-12-25T12:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Capacity alert fires on a threshold crossing, tracked in memory per Service (map specification -> already warned). warnWhenLow also runs after CancelOrder and AddPoolResource, only to re-arm the alert when the pool is found above 20% free.",
+      "rationale": "Chose crossing over a per-pool rate limit: it needs no clock or tuning and a no-op retire on a low pool is quiet without a new repository signal (a retire that changes nothing leaves the state unchanged). Consequence with several replicas: each keeps its own flag, so a crossing can warn once per replica, and a restarted replica warns once for an already low pool; documented in the function comment. Rejected a repository 'changed' flag: not needed, adds a port change. Re-arming on cancel/add is needed, else a pool that recovered and fell again between two checks would never warn again."
+    },
+    {
+      "timestamp": "2026-12-25T12:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000004 down keeps dropping retired_at (retired resources return to service) and is documented in the migration and ARCHITECTURE.md; not changed to refuse.",
+      "rationale": "A down migration that refuses on data blocks rollbacks in an incident; the reviewer allowed either. TestMigrate_RetirementGoesDownAndKeepsTheResources asserts the row count, which still holds."
+    },
+    {
+      "timestamp": "2026-12-25T12:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Wait tests poll pg_stat_activity (wait_event_type='Lock' with pg_blocking_pids) via waitUntilBlocked, which also fails if the waiter ended early. New tests: retire behind an uncommitted allocation (commit and rollback) and TheWaitIgnoresARetiredLockedRow, which keeps the waitSQL retired_at IS NULL filter (kept, not dropped from the claim).",
+      "rationale": "Mutation check: removing 'retired_at IS NULL' from waitSQL makes the new test fail 3 of 3 at -count=3 (waiter blocks on the locked retired row); reverted, not committed."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-followups",
+    "pr_number": 743,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/743",
+    "pushed_at": "2026-12-25T12:13:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T12:32:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/743",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "No -race test drives warnWhenLow concurrently; the mutex makes it correct (check-and-set under one lock, one entry per spec id), but a test with parallel crossers asserting one warning would pin it",
+        "file": "services/resource-allocation/internal/usecase/allocation_test.go",
+        "line": 660
+      },
+      {
+        "summary": "waitUntilBlocked accepts any lock-waiting backend of the per-test database, not the waiter's pid; holdLast hangs on <-holding if the holder errors before close(holding)",
+        "file": "services/resource-allocation/internal/adapter/repository/pool_admin_test.go",
+        "line": 172
+      },
+      {
+        "summary": "warnWhenLow reads the pool outside the lock, so two interleaved calls can store a stale low/not-low state; worst case one extra or one missed warning",
+        "file": "services/resource-allocation/internal/usecase/allocation.go",
+        "line": 306
+      }
+    ],
+    "notes": "Round 1 verified: coverage 100% -race all packages; wait/retire tests -count=10 -race pass; waitSQL mutation fails 3/3 and was reverted; gofmt, vet, golangci-lint, check-modules-standalone, board validator clean; origin/main already merged."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T12:36:30Z",
+    "verdict": "merge",
+    "notes": "Read the round-1 diff: warn-on-crossing only (no-op retire and add on a low pool quiet, recovery re-arms), down-migration note in SQL and ARCHITECTURE.md, waitUntilBlocked polls pg_stat_activity (no fixed sleeps left), retire-behind-uncommitted-allocation test (commit and rollback), waitSQL retired-row test. Re-ran go test -race -count=1 -cover ./... in services/resource-allocation (100% all packages), repository wait/retire tests -count=5 -race, capacity alert tests -count=5 -race, gofmt, go vet, golangci-lint, check-modules-standalone, board validator (no violations); merge-tree against origin/main clean. The three reviewer follow-ups are minor; a hung waiter is bounded by go test -timeout and the 10s waitUntilBlocked deadline, so no CI hang."
+  }
+}

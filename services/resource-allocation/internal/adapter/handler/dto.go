@@ -136,10 +136,14 @@ func fromSpecification(s domain.Specification) specificationDTO {
 	}
 }
 
+// capacityDTO counts the resources in service (retired ones are in neither total nor allocated).
+// low is the capacity alert: the free resources are at most domain.LowCapacityPercent of the total.
 type capacityDTO struct {
-	Total     int `json:"total"`
-	Allocated int `json:"allocated"`
-	Available int `json:"available"`
+	Total     int  `json:"total"`
+	Allocated int  `json:"allocated"`
+	Available int  `json:"available"`
+	Retired   int  `json:"retired"`
+	Low       bool `json:"low"`
 }
 
 // poolDTO is the pool of one resource specification with its capacity.
@@ -156,7 +160,28 @@ func fromPool(p domain.Pool) poolDTO {
 	return poolDTO{
 		ID: p.SpecificationID, Href: PoolPath + "/" + p.SpecificationID, Name: p.Name,
 		ResourceSpecification: specRefDTO{ID: p.SpecificationID, Href: SpecificationPath + "/" + p.SpecificationID},
-		Capacity:              capacityDTO{Total: p.Total, Allocated: p.Allocated, Available: p.Available()},
+		Capacity:              capacityDTO{Total: p.Total, Allocated: p.Allocated, Available: p.Available(), Retired: p.Retired, Low: p.Low()},
 		AtType:                "ResourcePool",
+	}
+}
+
+// poolResourceDTO is one resource of a pool, as the administration adds, lists and retires it.
+// name is the port name, VLAN id or ONT serial; allocated says whether an order item holds it now.
+type poolResourceDTO struct {
+	ID                    string     `json:"id,omitempty"`
+	Href                  string     `json:"href,omitempty"`
+	Name                  string     `json:"name"`
+	ResourceSpecification specRefDTO `json:"resourceSpecification"`
+	Allocated             bool       `json:"allocated"`
+	Retired               bool       `json:"retired"`
+	RetirementDate        *string    `json:"retirementDate,omitempty"`
+	AtType                string     `json:"@type,omitempty"`
+}
+
+func fromPoolResource(r domain.PoolResource) poolResourceDTO {
+	return poolResourceDTO{
+		ID: r.ID, Href: PoolPath + "/" + r.SpecificationID + "/resource/" + r.ID, Name: r.Value,
+		ResourceSpecification: specRefDTO{ID: r.SpecificationID, Href: SpecificationPath + "/" + r.SpecificationID},
+		Allocated:             r.Allocated, Retired: r.Retired(), RetirementDate: formatted(r.RetiredAt), AtType: "PoolResource",
 	}
 }

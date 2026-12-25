@@ -21,26 +21,140 @@ func NewRepo(db *gorm.DB) *Repo { return &Repo{db: db} }
 
 var _ ports.Repository = (*Repo)(nil)
 
-// ListTechnicians returns every technician, by id.
+// ListTechnicians returns every technician, by id, with their shifts and coverage areas.
 func (r *Repo) ListTechnicians(ctx context.Context) ([]domain.Technician, error) {
-	var models []TechnicianModel
-	if err := GetTx(ctx, r.db).Order("id").Find(&models).Error; err != nil {
-		return nil, err
-	}
-	out := make([]domain.Technician, len(models))
-	for i, m := range models {
-		out[i] = domain.Technician{ID: m.ID, Name: m.Name}
-	}
-	return out, nil
+	return r.read(ctx, "", false)
 }
 
 // GetTechnician returns one technician or domain.ErrNotFound.
 func (r *Repo) GetTechnician(ctx context.Context, id string) (*domain.Technician, error) {
-	var m TechnicianModel
-	if err := GetTx(ctx, r.db).First(&m, "id = ?", id).Error; err != nil {
-		return nil, notFound(err)
+	return r.oneTechnician(ctx, id, false)
+}
+
+// LockTechnicianShared reads one technician like GetTechnician, with the row locked FOR SHARE:
+// bookings share it, UpdateTechnician (FOR UPDATE) waits for them and they wait for it. The shifts
+// and areas are read after the lock is held, so they are the committed state of any edit that ran
+// first. It needs a transaction.
+func (r *Repo) LockTechnicianShared(ctx context.Context, id string) (*domain.Technician, error) {
+	if _, err := WriteTx(ctx); err != nil {
+		return nil, err
 	}
-	return &domain.Technician{ID: m.ID, Name: m.Name}, nil
+	return r.oneTechnician(ctx, id, true)
+}
+
+func (r *Repo) oneTechnician(ctx context.Context, id string, lock bool) (*domain.Technician, error) {
+	techs, err := r.read(ctx, id, lock)
+	if err != nil {
+		return nil, err
+	}
+	if len(techs) == 0 {
+		return nil, domain.ErrNotFound
+	}
+	return &techs[0], nil
+}
+
+// read reads the technicians (one when id is set) and attaches shifts and areas; lock takes the
+// technician rows FOR SHARE first.
+func (r *Repo) read(ctx context.Context, id string, lock bool) ([]domain.Technician, error) {
+	db := GetTx(ctx, r.db)
+	filter := func(q *gorm.DB, column string) *gorm.DB {
+		if id == "" {
+			return q
+		}
+		return q.Where(column+" = ?", id)
+	}
+	var models []TechnicianModel
+	find := filter(db.Order("id"), "id")
+	if lock {
+		find = find.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	if err := find.Find(&models).Error; err != nil {
+		return nil, err
+	}
+	var shifts []ShiftModel
+	if err := filter(db.Order("technician_id, weekday, start_minute"), "technician_id").Find(&shifts).Error; err != nil {
+		return nil, err
+	}
+	var areas []AreaModel
+	if err := filter(db.Order("technician_id, area"), "technician_id").Find(&areas).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Technician, len(models))
+	index := map[string]int{}
+	for i, m := range models {
+		out[i] = domain.Technician{ID: m.ID, Name: m.Name, Shifts: []domain.Shift{}, Areas: []string{}}
+		index[m.ID] = i
+	}
+	for _, s := range shifts {
+		t := &out[index[s.TechnicianID]]
+		t.Shifts = append(t.Shifts, domain.Shift{Weekday: time.Weekday(s.Weekday), Start: s.StartMinute, End: s.EndMinute})
+	}
+	for _, a := range areas {
+		t := &out[index[a.TechnicianID]]
+		t.Areas = append(t.Areas, a.Area)
+	}
+	return out, nil
+}
+
+// CreateTechnician inserts the technician with its shifts and coverage areas; a taken id is
+// domain.ErrAlreadyExists.
+func (r *Repo) CreateTechnician(ctx context.Context, t *domain.Technician) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Create(&TechnicianModel{ID: t.ID, Name: t.Name}).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return domain.ErrAlreadyExists
+		}
+		return err
+	}
+	return replaceAvailability(tx, t)
+}
+
+// UpdateTechnician replaces the name, shifts and coverage areas. The technician row is locked
+// first, so two concurrent replacements run one after the other instead of colliding on the keys
+// of the rows they delete and insert.
+func (r *Repo) UpdateTechnician(ctx context.Context, t *domain.Technician) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	var m TechnicianModel
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&m, "id = ?", t.ID).Error; err != nil {
+		return notFound(err)
+	}
+	if err := tx.Model(&m).Update("name", t.Name).Error; err != nil {
+		return err
+	}
+	if err := tx.Delete(&ShiftModel{}, "technician_id = ?", t.ID).Error; err != nil {
+		return err
+	}
+	if err := tx.Delete(&AreaModel{}, "technician_id = ?", t.ID).Error; err != nil {
+		return err
+	}
+	return replaceAvailability(tx, t)
+}
+
+// replaceAvailability inserts the shifts and areas of t (its rows were deleted or never existed).
+func replaceAvailability(tx *gorm.DB, t *domain.Technician) error {
+	if len(t.Shifts) > 0 {
+		rows := make([]ShiftModel, len(t.Shifts))
+		for i, s := range t.Shifts {
+			rows[i] = ShiftModel{TechnicianID: t.ID, Weekday: int(s.Weekday), StartMinute: s.Start, EndMinute: s.End}
+		}
+		if err := tx.Create(&rows).Error; err != nil {
+			return err
+		}
+	}
+	if len(t.Areas) > 0 {
+		rows := make([]AreaModel, len(t.Areas))
+		for i, a := range t.Areas {
+			rows[i] = AreaModel{TechnicianID: t.ID, Area: a}
+		}
+		return tx.Create(&rows).Error
+	}
+	return nil
 }
 
 // BookedSlots returns the live (not cancelled) bookings whose slot starts in [from, to).

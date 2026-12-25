@@ -1,5 +1,5 @@
 // Package handler is the northbound adapters: the REST API (TMF652 resourceOrder and
-// cancelResourceOrder, TMF634 resourceSpecification, the pool capacity of TMF685) and the handlers
+// cancelResourceOrder, TMF634 resourceSpecification, the pools of TMF685 with their administration) and the handlers
 // of the commands the service consumes.
 package handler
 
@@ -51,6 +51,9 @@ func (h *REST) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+SpecificationPath+"/{id}", h.getSpecification)
 	mux.HandleFunc("GET "+PoolPath, h.listPools)
 	mux.HandleFunc("GET "+PoolPath+"/{id}", h.getPool)
+	mux.HandleFunc("GET "+PoolPath+"/{id}/resource", h.listPoolResources)
+	mux.HandleFunc("POST "+PoolPath+"/{id}/resource", h.addPoolResource)
+	mux.HandleFunc("POST "+PoolPath+"/{id}/resource/{resourceId}/retire", h.retirePoolResource)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
@@ -173,6 +176,59 @@ func (h *REST) getPool(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromPool(p))
 }
 
+func (h *REST) listPoolResources(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
+		return
+	}
+	items, total, err := h.svc.ListPoolResources(r.Context(), r.PathValue("id"), domain.PoolResourceFilter{State: q.Get("state"), Offset: offset, Limit: limit})
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]poolResourceDTO, len(items))
+	for i, it := range items {
+		out[i] = fromPoolResource(it)
+	}
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+	writeJSON(w, http.StatusOK, out)
+}
+
+// addPoolResource puts a resource (body: {"name": "<port name, VLAN id or ONT serial>"}) in the
+// pool: 201, 409 when the pool has it in service already, 404 for an unknown pool.
+func (h *REST) addPoolResource(w http.ResponseWriter, r *http.Request) {
+	var in poolResourceDTO
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	res, err := h.svc.AddPoolResource(r.Context(), r.PathValue("id"), in.Name)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	dto := fromPoolResource(res)
+	w.Header().Set("Location", dto.Href)
+	writeJSON(w, http.StatusCreated, dto)
+}
+
+// retirePoolResource takes the resource out of service: 200 with the resource, also when it was
+// retired already.
+func (h *REST) retirePoolResource(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("resourceId")
+	if !domain.IsCanonicalUUID(id) {
+		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+		return
+	}
+	res, err := h.svc.RetirePoolResource(r.Context(), r.PathValue("id"), id)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromPoolResource(res))
+}
+
 // retryAfterSeconds is the Retry-After of a 503 for a contended allocation.
 const retryAfterSeconds = "1"
 
@@ -184,6 +240,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalidBody", err.Error())
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	case errors.Is(err, domain.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, domain.ErrAllocationContended):
 		// Not a failure of the request: concurrent allocations kept the pool busy for the whole
 		// budget. The same request can be sent again (it is idempotent per externalId).

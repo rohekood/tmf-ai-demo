@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-followups review (round 1)",
+  "description": "Non-blocking findings from the review of gap-025-resource-allocation-followups, PR #743.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "No -race test drives warnWhenLow concurrently; the mutex makes it correct (check-and-set under one lock, one entry per spec id), but a test with parallel crossers asserting one warning would pin it",
+      "done": false
+    },
+    {
+      "step": "waitUntilBlocked accepts any lock-waiting backend of the per-test database, not the waiter's pid; holdLast hangs on <-holding if the holder errors before close(holding)",
+      "done": false
+    },
+    {
+      "step": "warnWhenLow reads the pool outside the lock, so two interleaved calls can store a stale low/not-low state; worst case one extra or one missed warning",
+      "done": false
+    }
+  ]
+}
