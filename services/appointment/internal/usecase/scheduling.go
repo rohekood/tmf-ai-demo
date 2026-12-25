@@ -44,8 +44,8 @@ func WithIDGenerator(f func() string) Option { return func(s *Scheduling) { s.ne
 // WithCalendar replaces the slot calendar.
 func WithCalendar(c domain.Calendar) Option { return func(s *Scheduling) { s.cal = c } }
 
-// WithAfterLockHook sets a function that runs inside every reschedule attempt, in its transaction,
-// right after the work order is locked and before anything is read or written. Tests use it to hold
+// WithAfterLockHook sets a function that runs inside every reschedule attempt and every technician
+// assignment (with the appointment's id), in its transaction, right after the work order is locked and before anything is read or written. Tests use it to hold
 // one transaction open while another starts, so a race is decided by the lock and not by timing.
 func WithAfterLockHook(f func(ctx context.Context, appointmentID string)) Option {
 	return func(s *Scheduling) { s.afterLock = f }
@@ -319,6 +319,71 @@ func (s *Scheduling) moveTo(ctx context.Context, id, tech string, start, end tim
 			return err
 		}
 		return s.events.PublishWorkOrderRescheduled(ctx, next)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AssignTechnician gives the work order, and with it its appointment, to another technician, the
+// slot unchanged, and records evt.workorder.assigned and evt.appointment.reassigned in the same
+// transaction. The work order is locked first (as cancel, reschedule and completion do, so they
+// serialise with it), then the technician row FOR SHARE with CanTake re-checked on the locked row
+// (the appointment's stored place; none means only a technician covering "*"), then the
+// appointment row is moved: the partial unique index (technician_id, slot_start) decides a race with
+// a booking or a reschedule into the same technician and slot (domain.ErrSlotUnavailable). Only an
+// acknowledged work order is reassigned. Giving it to its current technician changes nothing and
+// records nothing, whatever its state.
+func (s *Scheduling) AssignTechnician(ctx context.Context, workOrderID, technicianID string) (*domain.WorkOrder, error) {
+	if technicianID == "" {
+		return nil, domain.Invalid("a technician id is required")
+	}
+	_, err := s.repo.GetTechnician(ctx, technicianID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, domain.Invalid("technician %q does not exist", technicianID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out *domain.WorkOrder
+	err = s.tm.Run(ctx, func(ctx context.Context) error {
+		w, err := s.repo.LockWorkOrder(ctx, workOrderID)
+		if err != nil {
+			return err
+		}
+		out = w
+		if s.afterLock != nil {
+			s.afterLock(ctx, w.AppointmentID)
+		}
+		if w.TechnicianID == technicianID {
+			return nil
+		}
+		a, err := s.repo.GetAppointment(ctx, w.AppointmentID)
+		if err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		next, err := w.Assign(technicianID, now)
+		if err != nil {
+			return err
+		}
+		if err := s.lockTechnician(ctx, technicianID, domain.Slot{Start: a.Start, End: a.End}, a.Place); err != nil {
+			return err
+		}
+		if err := s.repo.MoveAppointment(ctx, a.ID, technicianID, a.Start, a.End, now); err != nil {
+			return err
+		}
+		if err := s.repo.UpdateWorkOrder(ctx, &next); err != nil {
+			return err
+		}
+		previous := *a
+		a.TechnicianID, a.UpdatedAt = technicianID, now
+		out = &next
+		if err := s.events.PublishWorkOrderAssigned(ctx, next, previous.TechnicianID); err != nil {
+			return err
+		}
+		return s.events.PublishAppointmentReassigned(ctx, *a, previous)
 	})
 	if err != nil {
 		return nil, err

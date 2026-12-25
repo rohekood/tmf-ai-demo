@@ -1,7 +1,7 @@
 {
   "title": "Appointment work order assign and reassign a technician",
   "description": "Split from gap-025-appointment-technician-availability, which delivered per-technician shifts, coverage areas, the technician admin API and availability-aware search, book and reschedule. Add the flow that assigns or reassigns the technician of a live work order (and its appointment) without breaking the no-double-booking guarantee. Build on Technician.CanTake and the candidates helper of services/appointment/internal/usecase. See services/appointment/docs/ARCHITECTURE.md s.6 (cancel model, lock order, technician availability).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -10,25 +10,54 @@
   "checklist": [
     {
       "step": "Design: the API shape (TMF697 PATCH of workOrder relatedParty role technician, or a documented operation), who may be assigned (must be on shift and cover the appointment's place, like a reschedule), and what happens to an inProgress or completed work order (refused); recorded in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Assign/reassign changes the technician of the work order and its appointment in one transaction, taking the work order lock first and letting the partial unique index (technician_id, slot_start) decide a race with a booking or reschedule (ErrSlotUnavailable, 409); tests first",
-      "done": false
+      "done": true
     },
     {
       "step": "Events for the change (evt.workorder.assigned and evt.appointment.reassigned, or the rescheduled keys: decide and record), published once through the outbox in the same transaction; a repeat of the current technician is a no-op with no event",
-      "done": false
+      "done": true
     },
     {
       "step": "A deterministic race test, reassign versus book of the same technician and slot, using usecase.WithAfterLockHook (the hook pattern of the reschedule race tests), plus reassign versus cancel and versus completion; the no-double-booking assertion holds in every round",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs (services/appointment/docs/ARCHITECTURE.md, docs/ANALYSIS.md) updated; harness:run-checks and coverage pass",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "API: PATCH of the TMF697 workOrder with relatedParty role technician ({relatedParty:[{id,role:technician}]}), 200 with the work order; state and relatedParty together, or a relatedParty without a technician entry, are 400. The technician must exist (400), be on shift in the appointment's slot and cover its stored place (a place-less appointment: only '*' technicians), re-checked on the FOR SHARE-locked row (409). Only an acknowledged work order is reassigned; inProgress, completed and cancelled are 409. Repeating the current technician is a 200 no-op with no event in any state.",
+      "rationale": "TMF697 already shows the technician as a relatedParty, so changing it there is the natural TMF operation. Rejected: a custom POST .../assign (non-TMF surface for no gain) and PATCH of the appointment (TMF646 owns the slot; a relatedParty-only appointment PATCH stays 400). Same state rule as reschedule (only unstarted work moves): a started visit is being done by whoever is there. The availability check is made once, on the locked row, rather than also on an unlocked pre-read (which would add a second, weaker answer); the request pre-reads only existence for a clean 400."
+    },
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Events: new keys evt.workorder.assigned (work order body plus previous.technicianId) and evt.appointment.reassigned (appointment body plus previous {technicianId, startDateTime, endDateTime}, the rescheduled shape), written to the outbox in the transaction of the change, once; a repeat records nothing.",
+      "rationale": "Rejected reusing evt.appointment/workorder.rescheduled: their consumers react to a slot that moved (notification, calendar), and a reassignment moves nobody's time, so they would get false alarms. Cost: two keys on the existing exchange, no definitions.json or queue change."
+    },
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrency: AssignTechnician takes the work order lock FOR UPDATE first, then LockTechnicianShared plus CanTake, then moves the appointment row (same slot, new technician) with MoveAppointment; the partial unique index decides a race with a booking or a reschedule (ErrSlotUnavailable, 409, nothing written or published). Reused WithAfterLockHook (also fires in AssignTechnician, with the appointment id) and WithBeforeTechnicianLockHook as the seams.",
+      "rationale": "Same lock order as Book/Reschedule/Cancel/completion (work order, technician share, appointment rows) so no cycle with UpdateTechnician. Reassign vs book is proven in both outcomes with two use cases over one database (hook on the reassigning one, or on the booking one) so each ordering is deterministic and nothing waits on a sleep; reassign vs cancel, start and completion hold the work order lock via the hook and prove the second caller queued by polling pg_stat_activity for a lock wait (bounded 20s, held tx released before Fatalf). Reassign vs completion is run with an inProgress work order (an acknowledged one cannot complete), so the reassignment is refused under the lock and completion proceeds. I did not extend the hook to cancel or completion: the existing race tests count its calls. Mutation checks: replacing the work order lock by a plain read fails the cancel, completion and start tests in ~0.4s each; dropping the CanTake re-check fails TestAssign_NeedsAShiftAndTheStoredPlace and TestAssign_AShiftEditedBeforeTheLockIsSeen (and the use case tests), every run; both reverted."
+    },
+    {
+      "timestamp": "2026-12-25T13:04:51Z",
+      "recorded_by": "task-worker",
+      "decision": "No authentication on the new operation: the service API is unauthenticated until gap-025-appointment-api-auth, so anyone reaching the port can reassign a visit; noted in the docs.",
+      "rationale": "Same stance as cancel, reschedule and the technician admin API; adding auth here would be a different task's scope."
+    }
+  ],
+  "stage": "implementing",
+  "git": {
+    "branch": "task/gap-025-appointment-workorder-assign"
+  }
 }

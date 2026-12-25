@@ -224,8 +224,10 @@ func (h *Handler) listWorkOrders(w http.ResponseWriter, r *http.Request) {
 	writePage(w, total, out)
 }
 
-// patchWorkOrder moves a work order: {"state": "inProgress"} or {"state": "completed"}. Completing
-// it is how the first slice triggers the completion event (a field app or an operator calls it).
+// patchWorkOrder moves a work order: {"state": "inProgress"} or {"state": "completed"} (completing
+// it is how the first slice triggers the completion event: a field app or an operator calls it), or
+// reassigns it: {"relatedParty": [{"id": "TECH-002", "role": "technician"}]}. A state and a
+// technician together, or a relatedParty without a technician, are a 400.
 func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 	if !isPatchMediaType(r.Header.Get("Content-Type")) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupportedMediaType",
@@ -237,12 +239,35 @@ func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		State string `json:"state"`
+		State        string   `json:"state"`
+		RelatedParty []refDTO `json:"relatedParty"`
 	}
 	if !decodeBody(w, r, &in) {
 		return
 	}
-	wo, err := h.svc.ChangeWorkOrderState(r.Context(), id, in.State)
+	var (
+		wo  *domain.WorkOrder
+		err error
+	)
+	if len(in.RelatedParty) == 0 {
+		wo, err = h.svc.ChangeWorkOrderState(r.Context(), id, in.State)
+	} else {
+		technician := ""
+		for _, p := range in.RelatedParty {
+			if p.Role == roleTechnician {
+				technician = p.ID
+			}
+		}
+		switch {
+		case in.State != "":
+			writeError(w, http.StatusBadRequest, "invalidBody", "change the state or the technician, not both")
+			return
+		case technician == "":
+			writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty needs an entry with role technician and an id")
+			return
+		}
+		wo, err = h.svc.AssignTechnician(r.Context(), id, technician)
+	}
 	if err != nil {
 		writeFailure(w, err)
 		return

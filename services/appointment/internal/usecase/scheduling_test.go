@@ -194,8 +194,11 @@ func (m *fakeTM) Run(ctx context.Context, fn func(context.Context) error) error 
 
 type fakeEvents struct {
 	moved [][2]domain.Appointment
-	log   []string
-	fail  map[string]error
+	// assigned is (new, previous) technician per evt.workorder.assigned; reassigned the appointments.
+	assigned   [][2]string
+	reassigned [][2]domain.Appointment
+	log        []string
+	fail       map[string]error
 }
 
 func (e *fakeEvents) record(name string) error {
@@ -233,6 +236,16 @@ func (e *fakeEvents) PublishWorkOrderCancelled(context.Context, domain.WorkOrder
 
 func (e *fakeEvents) PublishWorkOrderRescheduled(context.Context, domain.WorkOrder) error {
 	return e.record("workorder-rescheduled")
+}
+
+func (e *fakeEvents) PublishWorkOrderAssigned(_ context.Context, w domain.WorkOrder, previousTechnicianID string) error {
+	e.assigned = append(e.assigned, [2]string{w.TechnicianID, previousTechnicianID})
+	return e.record("workorder-assigned")
+}
+
+func (e *fakeEvents) PublishAppointmentReassigned(_ context.Context, a, previous domain.Appointment) error {
+	e.reassigned = append(e.reassigned, [2]domain.Appointment{a, previous})
+	return e.record("appointment-reassigned")
 }
 
 func setup() (*usecase.Scheduling, *fakeRepo, *fakeEvents, *fakeTM) {
@@ -720,4 +733,140 @@ func (r *fakeRepo) UpdateTechnician(_ context.Context, t *domain.Technician) err
 	}
 	r.saved = append(r.saved, *t)
 	return nil
+}
+
+func TestAssignTechnician_MovesTheWorkOrderAndTheAppointmentAndRecordsTwoEvents(t *testing.T) {
+	uc, repo, ev, a, w := booked(t) // TECH-001, Tuesday 10:00
+	got, err := uc.AssignTechnician(context.Background(), w.ID, "TECH-002")
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", got.TechnicianID)
+	assert.Equal(t, domain.WorkAcknowledged, got.State)
+	assert.Equal(t, "TECH-002", repo.works[w.ID].TechnicianID)
+	assert.Equal(t, "TECH-002", repo.apps[a.ID].TechnicianID)
+	assert.Equal(t, tue10, repo.apps[a.ID].Start, "the slot does not change")
+	assert.Equal(t, []string{"workorder-assigned", "appointment-reassigned"}, ev.log)
+	assert.Equal(t, [][2]string{{"TECH-002", "TECH-001"}}, ev.assigned)
+	require.Len(t, ev.reassigned, 1)
+	assert.Equal(t, "TECH-002", ev.reassigned[0][0].TechnicianID)
+	assert.Equal(t, "TECH-001", ev.reassigned[0][1].TechnicianID, "the event carries the technician it left")
+	assert.Equal(t, []string{"TECH-002"}, repo.locks[len(repo.locks)-1:], "the target technician was locked")
+}
+
+func TestAssignTechnician_TheCurrentTechnicianChangesNothingInAnyState(t *testing.T) {
+	uc, repo, ev, _, w := booked(t)
+	locks := len(repo.locks)
+	for _, state := range []string{domain.WorkAcknowledged, domain.WorkInProgress} {
+		if state == domain.WorkInProgress {
+			start(t, uc, w.ID)
+		}
+		got, err := uc.AssignTechnician(context.Background(), w.ID, "TECH-001")
+		require.NoError(t, err, state)
+		assert.Equal(t, "TECH-001", got.TechnicianID)
+		assert.Equal(t, state, got.State)
+	}
+	assert.Empty(t, ev.log)
+	assert.Empty(t, repo.moves)
+	assert.Len(t, repo.locks, locks, "no technician lock for a repeat")
+}
+
+func TestAssignTechnician_UsesTheAppointmentsStoredPlace(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, _, _ := setup()
+	repo.techs = []domain.Technician{crew("TECH-001"),
+		{ID: "TECH-D", Shifts: domain.WorkWeek(8, 16), Areas: []string{"delft"}}}
+	_, w, err := uc.Book(ctx, ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), TechnicianID: "TECH-001", Place: domain.Place{City: "Delft"}})
+	require.NoError(t, err)
+	got, err := uc.AssignTechnician(ctx, w.ID, "TECH-D")
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-D", got.TechnicianID, "an area technician takes an appointment booked for their city")
+
+	// A place-less appointment is covered only by '*' technicians.
+	uc, repo, _, _ = setup()
+	repo.techs = []domain.Technician{crew("TECH-001"),
+		{ID: "TECH-D", Shifts: domain.WorkWeek(8, 16), Areas: []string{"delft"}}}
+	_, w, err = uc.Book(ctx, ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	require.NoError(t, err)
+	_, err = uc.AssignTechnician(ctx, w.ID, "TECH-D")
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable)
+	assert.Equal(t, "TECH-001", repo.works[w.ID].TechnicianID)
+}
+
+func TestAssignTechnician_Refusals(t *testing.T) {
+	ctx := context.Background()
+
+	uc, _, _, _, _ := booked(t)
+	_, err := uc.AssignTechnician(ctx, "missing", "TECH-002")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = uc.AssignTechnician(ctx, "x", "")
+	assert.True(t, domain.IsValidation(err))
+	_, err = uc.AssignTechnician(ctx, "x", "nobody")
+	assert.True(t, domain.IsValidation(err))
+
+	// Off shift in that slot: the locked row is re-checked.
+	uc, repo, ev, _, w := booked(t)
+	repo.techs[0].Shifts = nil // TECH-002 is first in newRepo
+	_, err = uc.AssignTechnician(ctx, w.ID, "TECH-002")
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable)
+	assert.Empty(t, ev.log)
+	assert.Equal(t, "TECH-001", repo.works[w.ID].TechnicianID)
+
+	// The slot was taken by a booking first: the unique index says so.
+	uc, repo, ev, _, w = booked(t)
+	repo.moveErrs = []error{domain.ErrSlotUnavailable}
+	_, err = uc.AssignTechnician(ctx, w.ID, "TECH-002")
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable)
+	assert.Empty(t, ev.log)
+
+	// Only an acknowledged work order is reassigned.
+	for _, state := range []string{domain.WorkInProgress, domain.WorkCompleted, domain.WorkCancelled} {
+		uc, repo, ev, a, w := booked(t)
+		var err error
+		switch state {
+		case domain.WorkCancelled:
+			_, err = uc.Cancel(ctx, a.ID)
+		default:
+			start(t, uc, w.ID)
+			if state == domain.WorkCompleted {
+				_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+			}
+		}
+		require.NoError(t, err)
+		ev.log = nil
+		_, err = uc.AssignTechnician(ctx, w.ID, "TECH-002")
+		assert.ErrorIs(t, err, domain.ErrInvalidTransition, state)
+		assert.Empty(t, ev.log, state)
+		assert.Equal(t, "TECH-001", repo.works[w.ID].TechnicianID, state)
+		assert.Empty(t, repo.moves, state)
+	}
+}
+
+func TestAssignTechnician_Failures(t *testing.T) {
+	ctx := context.Background()
+	for _, step := range []string{"GetTechnician", "LockWorkOrder", "GetAppointment", "LockTechnicianShared", "MoveAppointment", "UpdateWorkOrder"} {
+		uc, repo, _, _, w := booked(t)
+		repo.fail[step] = errBoom
+		_, err := uc.AssignTechnician(ctx, w.ID, "TECH-002")
+		assert.ErrorIs(t, err, errBoom, step)
+	}
+	for _, name := range []string{"workorder-assigned", "appointment-reassigned"} {
+		uc, _, ev, _, w := booked(t)
+		ev.fail[name] = errBoom
+		_, err := uc.AssignTechnician(ctx, w.ID, "TECH-002")
+		assert.ErrorIs(t, err, errBoom, name)
+	}
+}
+
+func TestAssignTechnician_TheHooksRunInTheTransaction(t *testing.T) {
+	var after, before []string
+	repo, ev, tm := newRepo(), &fakeEvents{fail: map[string]error{}}, &fakeTM{}
+	uc := usecase.New(repo, tm, ev, usecase.WithClock(func() time.Time { return now }),
+		usecase.WithAfterLockHook(func(_ context.Context, id string) { after = append(after, id) }),
+		usecase.WithBeforeTechnicianLockHook(func(_ context.Context, id string) { before = append(before, id) }))
+	a, w, err := uc.Book(context.Background(), ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	require.NoError(t, err)
+	before = nil
+	_, err = uc.AssignTechnician(context.Background(), w.ID, "TECH-002")
+	require.NoError(t, err)
+	assert.Equal(t, []string{a.ID}, after, "after the work order lock, with the appointment id")
+	assert.Equal(t, []string{"TECH-002"}, before, "before the technician lock")
 }
