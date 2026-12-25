@@ -11,14 +11,6 @@
     {
       "step": "Deployment: releases/charts has no order-management chart and the bff chart sets no ORDER_MANAGEMENT_URL (nor PRODUCT_INVENTORY_URL), so a Helm-deployed demo shows the 'order summary is not available' note. When order-management gets a chart, wire ORDER_MANAGEMENT_URL in the bff chart and allow the egress in its networkpolicy",
       "done": false
-    },
-    {
-      "step": "OrderConfirmationPage shows nothing while the order is loading (only isError is handled): add a loading state; the unavailable note is a role=status element inserted after load, which screen readers may not announce, so render the live region up front or use role=alert",
-      "done": false
-    },
-    {
-      "step": "MeOrderHandler.Get passes the path id to Order Management as the client sent it; uuid.Parse also accepts 32-hex, braced and urn:uuid forms (ownership is still checked on the reply, so not exploitable): forward the canonical parsed.String() instead and test it",
-      "done": false
     }
   ],
   "questions": [],
