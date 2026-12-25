@@ -44,6 +44,12 @@
       "recorded_by": "task-worker",
       "decision": "Split: per-technician availability (shifts, coverage areas) and the work order start/assign flow are moved to the new task gap-025-appointment-technician-availability; this PR delivers cancel and reschedule.",
       "rationale": "Availability needs new tables, a place-to-area resolution, a per-technician rewrite of search and booking and an admin API, and assign needs the same technician model: a second change as large as this one. Putting it in one PR would not be reviewable. Start already exists (PATCH workOrder inProgress), so only assign moves. The checklist line says so honestly instead of being ticked."
+    },
+    {
+      "timestamp": "2026-12-25T11:23:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: added three goroutine race tests (reschedule vs cancel; two reschedules to different slots; two reschedules to the same slot), 8 rounds each, with a 30s deadlock guard, and noted the lossy 000004 down migration in ARCHITECTURE.md. No code bug was exposed.",
+      "rationale": "Assertions read the stored appointment and work order directly and compare them, count outbox rows per routing key (a losing call adds none), chain the rescheduled payloads for the two-move case, and check no live (technician, slot) is held twice. Rejected asserting a fixed winner: both orders are legal, so each branch is checked for consistency instead."
     }
   ],
   "git": {
@@ -70,5 +76,5 @@
     ],
     "notes": "Full review: appointment module tests -race 100% coverage in every package; mutation (dropping the WHERE of the partial unique index) fails the repository and cmd/server tests; gofmt, vet, golangci-lint, build and check-modules-standalone pass; branch merges cleanly with origin/main. Own compose smoke (unique project, images and no fixed ports): book, duplicate 409, cancel 200, idempotent cancel 200, rebook of the cancelled slot 201, reschedule moves slot and work order with same ids, same-slot reschedule is a no-op, explicit taken technician 409, unspecified technician falls to the other one, status+validFor 400, upper-case id 404, reschedule of inProgress and cancel/reschedule of completed 409; outbox and a bound queue show each cancelled/rescheduled event exactly once (2 cancels, 2 reschedules for 2 real actions each, no events for idempotent calls); logs have no ERROR or WARN. Migration 000004 checked on a copy of a database with data: up replaces the UNIQUE constraint by the partial index and widens the checks in one implicit transaction, down deletes cancelled history (documented) and restores the old constraint, up again works. Lock order is work order first in cancel, reschedule and completion, appointment second; no cycle. Checklist line 3 (moved to gap-025-appointment-technician-availability) ticked with the honest 'Moved, not implemented here' wording. Non-blocking findings in gap-025-appointment-followups-followups. PR-decision override: re-ran tests -race 100%, gofmt/vet/golangci-lint, check-modules-standalone, merge-tree clean; those hold. But the PR adds new racing paths (cancel, reschedule) and the checklist says 'concurrency test kept'; only reschedule-vs-book and cancel-vs-completion are raced, reschedule-vs-cancel and two reschedules are not, and the lossy down migration is not in ARCHITECTURE.md. Both are defects of what this PR introduces, so folded in here instead of a followups task. Optional: reschedule of a cancelled/completed appointment opens a transaction per candidate before 409; check state once up front (remains in the followups task)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

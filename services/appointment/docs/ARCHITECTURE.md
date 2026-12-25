@@ -167,6 +167,10 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   cleared on a re-book (a second writer touching the cancelled row, and a window where the slot is
   both free and held). Completed appointments keep holding their slot (the visit happened). The cost
   is one migration (`000004`) and that slot search and `BookedSlots` must filter cancelled rows.
+  **The `000004` down migration is lossy:** the older schema has no `cancelled` status, so rolling
+  back deletes every cancelled appointment and work order (their history, and the rows the
+  `evt.*.cancelled` events refer to) before restoring the plain unique key and the old checks. Take a
+  backup before rolling back past `000004`; the roll-forward is not affected.
 * **Cancel and reschedule rules.** Cancel: allowed while the work order is `acknowledged` or
   `inProgress` (a visit may be called off after it started), refused (409) once `completed`; repeating
   it is a no-op. Reschedule: keeps the appointment id, the work order id and the opaque references,
