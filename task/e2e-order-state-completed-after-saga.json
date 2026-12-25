@@ -1,16 +1,30 @@
 {
   "title": "Fix tests/e2e asserting order state acknowledged after the saga completes",
   "description": "tests/e2e TestE2ESuite (e2e_test.go:499) expects the stored order state acknowledged once the saga is COMPLETED, but Order Management now moves it to completed on the saga's COMPLETED event, so the suite fails on main-based branches (seen on gap-025-account-payment-saga-payment-step, unrelated to payment). Make the assertion accept or wait for the right state.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [],
   "checklist": [
     {
       "step": "Implemented with tests, run-checks and coverage green",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:57:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The correct stored order state after the saga is COMPLETED is `completed`; the e2e test now polls (30s deadline) until product_orders.state == completed instead of reading once and expecting acknowledged.",
+      "rationale": "docs/design/04_order_capture_saga.md (order states: inProgress -> completed when the saga completes) and services/order-management/docs/ARCHITECTURE.md 1.2 say Order Management completes the order when it consumes evt.order.saga.status.changed COMPLETED; behaviour changed in PR #679 (16fb3a3e), which added that completion. Because the consumption is asynchronous to the saga row turning COMPLETED, a single read is racy, so it waits. Rejected: accepting acknowledged or completed (would hide a regression where the order is never completed). The other state assertion in the suite (cancelled, line ~822) is unaffected; no other stale acknowledged assumption exists."
+    },
+    {
+      "timestamp": "2026-12-25T08:57:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Why it was not caught: no CI workflow runs tests/e2e (only dependabot references it), so PR #679 merged with the suite stale. Not filing a CI task here; another review is already filing it.",
+      "rationale": "grep of .github/workflows shows no go test / tests/e2e job; the suite needs a container runtime. Duplicating the follow-up was explicitly excluded."
+    }
+  ],
+  "stage": "implementing"
 }
