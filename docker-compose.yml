@@ -214,8 +214,8 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # One-shot demo catalog seed: creates the Internet and Fiber categories, a specification and one Active,
-  # sellable, priced offering through the catalog RPC API (scripts/seed/seed-catalog.sh).
+  # One-shot demo catalog seed: creates the Internet, Fiber and Devices categories, specifications and Active,
+  # sellable, priced offerings (incl. a Wifi 6 router linked to the service catalog RFS_CPE) through the catalog RPC API (scripts/seed/seed-catalog.sh).
   # Without it the catalog is empty and every address qualifies as "Service Not Available".
   # Idempotent (looks entities up by name); opt out with SEED_CATALOG=false.
   catalog-seed:
@@ -228,10 +228,13 @@ services:
       - SEED_CATALOG=${SEED_CATALOG:-true}
       - MGMT_URL=http://rabbitmq:15672
       - MGMT_AUTH=${MGMT_AUTH:-guest:guest}
+      - SERVICE_CATALOG_URL=http://service-catalog:8080
     depends_on:
       rabbitmq:
         condition: service_healthy
       product-catalog-management:
+        condition: service_started
+      service-catalog:
         condition: service_started
 
   pocv:

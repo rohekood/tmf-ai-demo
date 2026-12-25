@@ -1,0 +1,24 @@
+{
+  "title": "Link the seeded Fiber offerings to CFS_HSI from the seed, retiring DECOMPOSITION_FIBER_OFFERING_IDS",
+  "description": "Follow-up of gap-025-order-decomposition-router-offering-seed. The seed now links the generated Wifi 6 Router id to RFS_CPE with PATCH /serviceSpecification/RFS_CPE; the Fiber offerings still reach CFS_HSI through DECOMPOSITION_FIBER_OFFERING_IDS, which needs the generated ids copied into compose env and an order-decomposition restart after the seed. Linking them the same way (read productOffering of CFS_HSI, add the ids, PATCH) removes that manual step.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "scripts/seed, services/order-decomposition",
+  "depends_on": [
+    "gap-025-order-decomposition-router-offering-seed"
+  ],
+  "checklist": [
+    {
+      "step": "seed-catalog.sh links Fiber Internet 1000 and Fiber Internet 500 Installed to CFS_HSI (read-merge-PATCH, idempotent, covered by seed-catalog.test.sh)",
+      "done": false
+    },
+    {
+      "step": "Decide the fate of DECOMPOSITION_FIBER_OFFERING_IDS (remove it from order-decomposition, compose, charts and docs, or keep it for other deployments) and record it",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: Fiber 1000 + router decompose to CFS_HSI + RFS_GPON + RFS_CPE with the env unset",
+      "done": false
+    }
+  ]
+}
