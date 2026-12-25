@@ -298,6 +298,33 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # Recommendation service (TMF680): rule-based up-sell and cross-sell offers for a customer.
+  # Stateless and read-only: no database, no queue of its own. It reads the catalog and the
+  # customer over RabbitMQ request-reply (query.catalog.offering.list, query.catalog.category.list,
+  # query.customer.get) and the customer's products over product-inventory's REST API.
+  #   POST http://localhost:${RECOMMENDATION_PORT:-8093}/tmf-api/recommendationManagement/v4/queryProductRecommendation
+  #   body {"relatedParty":[{"id":"<customer id>","role":"customer"}],"limit":5}
+  recommendation:
+    build:
+      context: .
+      dockerfile: services/recommendation/Dockerfile
+    container_name: tmf-recommendation
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RECOMMENDATION_PORT:-8093}:8080"
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - PRODUCT_INVENTORY_URL=http://product-inventory:8080
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      product-catalog-management:
+        condition: service_started
+      customer-management:
+        condition: service_started
+      product-inventory:
+        condition: service_started
+
   # Stand-in GIS provider for qualification scatter-gather (query.gis.geography.check). Off by
   # default (profile mock-gis): geo-address answers the query. To use the mock instead, stop
   # geo-address and start this one: both would answer every query otherwise.
