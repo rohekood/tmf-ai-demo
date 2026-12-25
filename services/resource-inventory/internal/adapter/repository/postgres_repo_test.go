@@ -323,3 +323,137 @@ func TestListResources_Failures(t *testing.T) {
 		assert.Contains(t, err.Error(), "db list resources failed")
 	})
 }
+
+// stateOf reads the state of the resource.
+func stateOf(t *testing.T, repo interface {
+	GetResource(context.Context, string) (domain.Resource, error)
+}, r domain.Resource) string {
+	t.Helper()
+	got, err := repo.GetResource(context.Background(), r.ID)
+	require.NoError(t, err)
+	return got.State
+}
+
+// withExternalID builds a resource of the order whose externalId is ext (the join key of the
+// activation event).
+func withExternalID(r domain.Resource, ext string) domain.Resource {
+	r.ExternalID = ext
+	return r
+}
+
+func TestActivateResources_MovesTheActivatedServicesResourcesInService(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ext := "so-" + uuid.NewString() + ":1"
+	orderID, other, spec := uuid.NewString(), uuid.NewString(), "RS_ACT_"+uuid.NewString()
+	reserved := withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)
+	installed := withExternalID(newResource(orderID, "2", spec, "installed", t0), ext)
+	retired := withExternalID(newResource(orderID, "3", spec, "retired", t0), ext)
+	otherItem := withExternalID(newResource(other, "1", spec, "reserved", t0), "so-"+uuid.NewString()+":2")
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{reserved, installed, retired, otherItem}))
+
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0.Add(time.Hour)))
+
+	assert.Equal(t, "inService", stateOf(t, repo, reserved))
+	assert.Equal(t, "inService", stateOf(t, repo, installed))
+	assert.Equal(t, "retired", stateOf(t, repo, retired), "a retired resource is never revived")
+	assert.Equal(t, "reserved", stateOf(t, repo, otherItem), "another service's resource is untouched")
+	got, err := repo.GetResource(context.Background(), retired.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, got.RetiredAt)
+}
+
+func TestActivateResources_IsIdempotent(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ext := "so-" + uuid.NewString() + ":1"
+	r := withExternalID(newResource(uuid.NewString(), "1", "RS_ACT2_"+uuid.NewString(), "reserved", t0), ext)
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{r}))
+
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0.Add(time.Hour)))
+	var firstUpdate time.Time
+	require.NoError(t, db.Raw("SELECT updated_at FROM resources WHERE id = ?", r.ID).Scan(&firstUpdate).Error)
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0.Add(5*time.Hour)))
+
+	assert.Equal(t, "inService", stateOf(t, repo, r))
+	var updated time.Time
+	require.NoError(t, db.Raw("SELECT updated_at FROM resources WHERE id = ?", r.ID).Scan(&updated).Error)
+	assert.True(t, updated.Equal(firstUpdate), "the redelivery changed nothing")
+	var marks int
+	require.NoError(t, db.Raw("SELECT count(*) FROM service_activations WHERE external_id = ?", ext).Scan(&marks).Error)
+	assert.Equal(t, 1, marks, "one marker per activation")
+}
+
+// The activation can be seen before the completion of the resource order (two queues): the late
+// completion must record the resources already in service, and a retirement that came first stays.
+func TestActivateResources_BeforeTheCompletionIsApplied(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ext := "so-" + uuid.NewString() + ":1"
+	orderID, spec := uuid.NewString(), "RS_ACT3_"+uuid.NewString()
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0))
+
+	late := withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)
+	otherService := withExternalID(newResource(orderID, "2", spec, "reserved", t0), "so-"+uuid.NewString()+":9")
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{late, otherService}))
+
+	assert.Equal(t, "inService", stateOf(t, repo, late))
+	assert.Equal(t, "reserved", stateOf(t, repo, otherService))
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)}))
+	assert.Equal(t, "inService", stateOf(t, repo, late), "a redelivered completion keeps the state")
+}
+
+func TestActivateResources_ARetirementThatCameFirstIsNotRevived(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ext := "so-" + uuid.NewString() + ":1"
+	orderID, spec := uuid.NewString(), "RS_ACT4_"+uuid.NewString()
+	at := t0.Add(time.Hour)
+	gone := withExternalID(newResource(orderID, "1", spec, "retired", at), ext)
+	require.NoError(t, repo.ReleaseResources(context.Background(), orderID, []domain.Resource{gone}, at))
+
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, at))
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)}))
+
+	assert.Equal(t, "retired", stateOf(t, repo, gone))
+}
+
+func TestActivateResources_AuditsTheActingUser(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ext := "so-" + uuid.NewString() + ":1"
+	r := withExternalID(newResource(uuid.NewString(), "1", "RS_ACT5_"+uuid.NewString(), "reserved", t0), ext)
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{r}))
+
+	require.NoError(t, repo.ActivateResources(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "bob"), ext, t0))
+
+	var users []string
+	require.NoError(t, db.Raw("SELECT user_name FROM audit.logged_actions WHERE table_name = 'resources' AND action = 'U' AND new_data->>'id' = ?", r.ID).Scan(&users).Error)
+	assert.Equal(t, []string{"bob"}, users)
+	var markers []string
+	require.NoError(t, db.Raw("SELECT user_name FROM audit.logged_actions WHERE table_name = 'service_activations' AND new_data->>'external_id' = ?", ext).Scan(&markers).Error)
+	assert.Equal(t, []string{"bob"}, markers)
+}
+
+func TestActivateResources_Failures(t *testing.T) {
+	t.Run("set_config", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "set_config")
+		err := repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0)
+		assert.ErrorIs(t, err, errInjected)
+		assert.Contains(t, err.Error(), "db activate resources failed")
+	})
+	t.Run("marker insert", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "service_activations")
+		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
+	})
+	t.Run("update", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "resources")
+		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
+	})
+	t.Run("create applies the marker", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "resources")
+		r := withExternalID(newResource(uuid.NewString(), "1", "RS_PORT", "reserved", t0), "so:1")
+		assert.ErrorIs(t, repository.NewRepository(db).CreateResources(context.Background(), []domain.Resource{r}), errInjected)
+	})
+}

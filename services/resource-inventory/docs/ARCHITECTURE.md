@@ -24,10 +24,16 @@ publishes no events, so there is no outbox.
   record appears milliseconds after the allocation), accepted: nothing reads the inventory in the
   allocation path.
 * **Lifecycle.** `reserved` (recorded when the resource order completes) -> `installed` -> `inService`
-  -> `retired`. In this slice the only transitions are `reserved` -> `retired` (the order was
-  cancelled) from any state; `installed` and `inService` exist as states and filter values, but
-  nothing moves a resource into them because no activation event exists
-  (`gap-025-service-activation-and-test`; recorded in `gap-025-resource-inventory-followups`).
+  -> `retired`. The transitions are `reserved` -> `inService` (the service's activation passed,
+  s.1a) and any state -> `retired` (the order was cancelled). `installed` is a valid state, filter
+  value and source of the activation move, but nothing parks a resource there: Service Activation
+  announces one event for "the network applied the configuration" and "the post-activation test
+  passed" together (`evt.service.activation.completed`), so the resource passes through `installed`
+  in the same step and is recorded `inService`. Rejected: `installed` on apply and `inService` on a
+  passing test (two events, but the activation service publishes only the result, and an
+  `installed` resource would be observable only for as long as the test runs, never as a state
+  anything acts on). The state moves forward only: a retired resource is never revived, an
+  in-service one is never moved back.
   `retired` means the inventory record of that allocation ended; it says nothing about the pool,
   where the resource is back in stock (Resource Allocation retiring a resource out of the pool is a
   different thing). A cancelled allocation's record is kept (state `retired`, `endOperatingDate`
@@ -83,9 +89,44 @@ ex.domain.resource  evt.resource.order.completed {resourceOrder: {id, externalId
 
 Queue, dead-letter exchange/queue and bindings are provisioned by `scripts/rabbitmq/definitions.json`
 (pinned by `cmd/server/topology_test.go`, which also pins that Service Ordering's answer queue is the
-only other queue bound to the completed event, and that nothing else is bound to the cancelled one).
+only other queue bound to the completed event, that nothing else is bound to the cancelled one, and
+that Service Ordering's activation queue is the only other one bound to `evt.service.activation.completed`).
 The contract is `docs/interfaces/resource-inventory.json` (pinned by `internal/usecase/contract_test.go`
 against `docs/interfaces/resource-allocation.json`).
+
+## 1a. Activation: how the event names its resources (`gap-025-resource-inventory-lifecycle`)
+
+```
+ex.domain.service   evt.service.activation.completed {serviceActivation: {externalId, state: completed, ...}}
+                    -> q.resource.inventory.activation -> resources with external_id = externalId: inService
+```
+
+* **The join is the externalId, no new event field.** Service Ordering requests the resource order of
+  an RFS item with externalId `<service order id>:<item id>` and sends `cmd.service.activation.create`
+  with the very same externalId (`docs/interfaces/service-ordering.json`); Service Activation echoes it
+  in its result; Resource Inventory stores the resource order's externalId on every resource
+  (`resources.external_id`, indexed). So the activation event names exactly the resources of the item
+  it activated. Rejected: adding a resource list to the activation event (Service Activation knows
+  nothing of resources) and joining by service order id (that would put the resources of the other,
+  still-activating items of the order in service too).
+* **Own queue.** The consumer of a queue reads one exchange and the result lives on `ex.domain.service`,
+  so `q.resource.inventory.activation` (dead-letter chain `.dlx`/`.dlq`) is bound to the completed key
+  only. `evt.service.activation.failed` is not bound: a failed activation moves nothing.
+* **Termination.** A failed activation fails its service order (service-ordering gives the resources
+  of its resource orders back with `cmd.resource.order.cancel`, as it does for a cancelled order),
+  Resource Allocation answers `evt.resource.order.cancelled`, and the existing retirement of s.1
+  retires the resources whatever their state, `inService` included (pinned from the cancelled
+  event in `cmd/server`). There is no other termination trigger today (no decommission flow).
+* **Idempotent and order independent.** `service_activations (external_id)` remembers the activations
+  seen. In one transaction the activation inserts its marker (`ON CONFLICT DO NOTHING`) and moves the
+  `reserved` and `installed` resources with that externalId to `inService`; a redelivery moves
+  nothing and keeps the first `updated_at`. The two events arrive on different queues in no fixed
+  order, so a completion of the resource order that finds the marker records its resources
+  `inService` straight away (same transaction as the insert); a retirement that came first is not
+  undone (only `reserved` and `installed` rows move). The marker table grows by one row per
+  activation and is not purged: it is tiny, and removing it would reopen the out-of-order window.
+* **Errors**: a body that is not JSON, without `serviceActivation.externalId` or not `completed` is
+  dead-lettered; a database failure is retried. The writes are audited like the resources.
 
 ## 2. REST API (read only)
 `GET /tmf-api/resourceInventoryManagement/v4/resource` (`offset`, `limit` <= 500 default 100, newest
@@ -107,9 +148,11 @@ compose network (it is published on `127.0.0.1` in compose for development only)
   port `RESOURCE_INVENTORY_PORT` (default 8101).
 * Not covered here (`gap-025-resource-inventory-followups`, `gap-025-resource-inventory-chart`,
   `gap-025-resource-inventory-api-auth`): qualification's capacity query from real pool data,
-  the `installed` and `inService` transitions, the Helm chart and gitops items (tmf-gitops work is on
-  hold: the broker items are the exchange `q.resource.inventory.dlx`, the queues `q.resource.inventory`
-  (dead-letter exchange `q.resource.inventory.dlx`) and `q.resource.inventory.dlq`, the bindings
-  `ex.domain.resource` -> `q.resource.inventory` for the two routing keys and `q.resource.inventory.dlx`
-  -> `q.resource.inventory.dlq`, the database `tmf_resource_inventory_db` with its role and secret key),
+  the Helm chart and gitops items (tmf-gitops work is on
+  hold: the broker items are the exchanges `q.resource.inventory.dlx` and `q.resource.inventory.activation.dlx`,
+  the queues `q.resource.inventory` (dead-letter exchange `q.resource.inventory.dlx`), `q.resource.inventory.dlq`,
+  `q.resource.inventory.activation` (dead-letter exchange `q.resource.inventory.activation.dlx`) and
+  `q.resource.inventory.activation.dlq`, the bindings `ex.domain.resource` -> `q.resource.inventory` for the
+  two routing keys, `ex.domain.service` -> `q.resource.inventory.activation` for
+  `evt.service.activation.completed`, and the two dead-letter exchanges to their `.dlq`, the database `tmf_resource_inventory_db` with its role and secret key),
   authentication.

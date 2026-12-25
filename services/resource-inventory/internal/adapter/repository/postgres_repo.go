@@ -74,7 +74,14 @@ func (r *postgresRepo) CreateResources(ctx context.Context, resources []domain.R
 	if len(resources) == 0 {
 		return nil
 	}
-	err := r.inTransaction(ctx, func(tx *gorm.DB) error { return insertIgnoringDuplicates(tx, toRows(resources)) })
+	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := insertIgnoringDuplicates(tx, toRows(resources)); err != nil {
+			return err
+		}
+		// An activation that arrived before this completion already put its resources in service.
+		return moveInService(tx.Where("resource_order_id = ? AND EXISTS (SELECT 1 FROM service_activations a WHERE a.external_id = resources.external_id)",
+			resources[0].ResourceOrderID), resources[0].CreatedAt)
+	})
 	if err != nil {
 		return fmt.Errorf("db create resources failed: %w", err)
 	}
@@ -96,6 +103,31 @@ func (r *postgresRepo) ReleaseResources(ctx context.Context, resourceOrderID str
 	})
 	if err != nil {
 		return fmt.Errorf("db release resources failed: %w", err)
+	}
+	return nil
+}
+
+// moveInService puts the reserved and installed resources the scope selects in service; a retired
+// resource is never revived, and one already in service is not touched, so a repeat changes nothing.
+func moveInService(scope *gorm.DB, at time.Time) error {
+	return scope.Model(&ResourceTable{}).Where("state IN ?", []string{domain.StateReserved, domain.StateInstalled}).
+		Updates(map[string]any{"state": domain.StateInService, "updated_at": at}).Error
+}
+
+// ActivateResources marks the activation and puts the resources of its service order item (the
+// resources whose externalId is the activation's) in service, in one transaction. The marker
+// makes the same move happen for resources recorded later by CreateResources.
+func (r *postgresRepo) ActivateResources(ctx context.Context, externalID string, at time.Time) error {
+	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		err := tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&ActivationTable{ExternalID: externalID, CompletedAt: at, CreatedAt: at}).Error
+		if err != nil {
+			return err
+		}
+		return moveInService(tx.Where("external_id = ?", externalID), at)
+	})
+	if err != nil {
+		return fmt.Errorf("db activate resources failed: %w", err)
 	}
 	return nil
 }

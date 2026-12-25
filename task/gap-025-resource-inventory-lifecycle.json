@@ -1,7 +1,7 @@
 {
   "title": "Resource Inventory lifecycle: installed and inService transitions on service activation",
-  "description": "Split from gap-025-resource-inventory-followups. The lifecycle states installed and inService of services/resource-inventory exist but no transition reaches them. Blocked: nothing triggers service activation yet (gap-025-service-activation-and-test; PR #772 publishes evt.service.activation.completed but is not merged and nothing starts an activation). Once that event exists: consume it in services/resource-inventory (queue, binding in scripts/rabbitmq/definitions.json, exact-set topology tests), move the resources of the activated service to installed and inService, idempotent per event (and out of order against evt.resource.order.completed), and retire them on termination. Also record in tmf-gitops (on hold) the broker entries it needs.",
-  "status": "open",
+  "description": "Split from gap-025-resource-inventory-followups. The lifecycle states installed and inService of services/resource-inventory exist but no transition reaches them. Service activation now exists (gap-025-service-activation-and-test, PR #772: services/service-activation publishes evt.service.activation.completed once the network applied the configuration and the post-activation test passed; gap-025-service-ordering-activation, PR #777: service-ordering sends cmd.service.activation.create per RFS item with externalId <service order id>:<item id>, the key of the item's resource order). Consume the event in services/resource-inventory (queue, binding in scripts/rabbitmq/definitions.json, exact-set topology tests), move the resources of the activated service to installed and inService, idempotent per event (and out of order against evt.resource.order.completed), and retire them on termination. Also record in tmf-gitops (on hold) the broker entries it needs.",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-inventory",
   "depends_on": [
@@ -11,17 +11,49 @@
   "checklist": [
     {
       "step": "Decide how an activation event names the resources of its service (the service order id and item ids the resource order externalId already carries) and record a decision",
-      "done": false
+      "done": true
     },
     {
       "step": "installed and inService transitions on the activation event, idempotent per event, termination retires, with tests first (mutation-proven), docs updated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks, coverage and check-modules-standalone pass",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T22:17:05Z",
+      "recorded_by": "task-worker",
+      "decision": "The activation event names its resources by externalId equality: evt.service.activation.completed serviceActivation.externalId (<service order id>:<item id>) equals resources.external_id, which is the externalId of the item's resource order. No new field in the activation event.",
+      "rationale": "service-ordering uses the same key for the item's resource order and for cmd.service.activation.create, service-activation echoes it, and resource-inventory already stores the resource order's externalId. Rejected: a resource list in the event (service-activation knows no resources) and joining by service order id (would put the resources of other, still-activating items in service)."
+    },
+    {
+      "timestamp": "2026-12-25T22:17:05Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.service.activation.completed moves reserved/installed resources straight to inService in one step (installed passed through, not parked).",
+      "rationale": "The event is published only after the network applied the configuration and the post-activation test passed, so there is no separate 'applied' signal. Rejected: installed on apply and inService on a passing test, which would need an event service-activation does not publish."
+    },
+    {
+      "timestamp": "2026-12-25T22:17:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Own queue q.resource.inventory.activation (dlx/dlq) bound to ex.domain.service evt.service.activation.completed only; plus a service_activations marker table so an activation that overtakes the completion of its resource order is applied when the resources are recorded.",
+      "rationale": "A consumer reads one exchange, so the resource queue cannot take it. The two events travel on different queues in no fixed order; dropping or retrying an early activation would lose or delay the transition. Rejected: returning an error to retry (bounded, then dead-lettered). failed is not bound: it moves nothing."
+    },
+    {
+      "timestamp": "2026-12-25T22:17:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Termination is the existing retire on evt.resource.order.cancelled; no new trigger. Failed activation fails the service order, which gives the resources back (cmd.resource.order.cancel), and the cancelled event retires them from any state including inService.",
+      "rationale": "Confirmed in service-ordering (move to failed releases resources) and in the compose smoke: order with a failing item ended failed with its three resources retired. No decommission flow exists to add another trigger."
+    },
+    {
+      "timestamp": "2026-12-25T22:17:05Z",
+      "recorded_by": "task-worker",
+      "decision": "The resource-order scope in CreateResources' late-apply update (resource_order_id = ?) is kept although removing it is behaviour-equivalent; likewise the explicit Permanent wrapper on a JSON error in the activation handler is kept though pkg IsPermanent already classifies JSON errors.",
+      "rationale": "Both are narrowing/clarity choices consistent with the existing code; they are the only two mutants that survive and both are equivalent."
+    }
+  ],
+  "stage": "in_review"
 }

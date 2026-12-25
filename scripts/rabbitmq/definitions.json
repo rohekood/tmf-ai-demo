@@ -355,6 +355,15 @@
       "arguments": {}
     },
     {
+      "name": "q.resource.inventory.activation.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.agreement.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -976,6 +985,22 @@
     },
     {
       "name": "q.resource.inventory.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.resource.inventory.activation",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.resource.inventory.activation.dlx"
+      }
+    },
+    {
+      "name": "q.resource.inventory.activation.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2003,6 +2028,22 @@
       "source": "q.resource.inventory.dlx",
       "vhost": "/",
       "destination": "q.resource.inventory.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.resource.inventory.activation",
+      "destination_type": "queue",
+      "routing_key": "evt.service.activation.completed",
+      "arguments": {}
+    },
+    {
+      "source": "q.resource.inventory.activation.dlx",
+      "vhost": "/",
+      "destination": "q.resource.inventory.activation.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

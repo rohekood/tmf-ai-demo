@@ -82,6 +82,13 @@ func TestMigrations_RoundTripWithTheAuditTrigger(t *testing.T) {
 	assert.Error(t, insert("i4", "reserved", "now()"), "only a retired resource has one")
 	require.NoError(t, insert("i5", "retired", "now()"))
 
+	assert.Equal(t, 1, count(`SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_service_activations'`), "the activation markers are audited")
+	require.NoError(t, db.Exec(`INSERT INTO service_activations (external_id, completed_at) VALUES ('so:1', now())`).Error)
+	assert.Error(t, db.Exec(`INSERT INTO service_activations (external_id, completed_at) VALUES ('so:1', now())`).Error, "one marker per activation")
+
+	require.NoError(t, m.Steps(-1), "000003 down")
+	assert.Equal(t, 0, count(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'service_activations'`))
+	assert.True(t, hasTrigger())
 	require.NoError(t, m.Steps(-1), "000002 down")
 	assert.False(t, hasTrigger())
 	assert.True(t, hasTable())
@@ -90,5 +97,6 @@ func TestMigrations_RoundTripWithTheAuditTrigger(t *testing.T) {
 
 	require.NoError(t, m.Up(), "up again")
 	assert.True(t, hasTable())
+	assert.Equal(t, 1, count(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'service_activations'`))
 	assert.True(t, hasTrigger())
 }
