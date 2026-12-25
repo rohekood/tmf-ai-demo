@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1. Both pr-decision requirements met: Known limitations in order-management s.1.5 and docs/interfaces/order-management.json (inventory, rating/loyalty, assurance tickets, payment; names the followups task); Warn log in cancel.go with the exported message, fields orderId/serviceOrderId/state, quoted verbatim in both ARCHITECTURE docs. Re-read failure returns the error: the handler leaves it transient, pkg/rabbitmq retries 3 times with backoff then dead-letters (no infinite requeue); acceptable, a cheaper variant is a follow-up. Evidence: go test -race 100.0% on every package of order-management and service-ordering; mutation Warn->Info killed by TestCancelForProductOrder_AFinalOrderStaysAsItIs (level+msg+fields asserted), reverted; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone pass; merge clean vs current origin/main. No new smoke: log-only change, covered by the test asserting the emitted record."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T18:35:41Z",
+    "verdict": "merge",
+    "notes": "Round 2 confirm. Re-ran go test -race -count=1 -cover in order-management and service-ordering (100.0% every package); both cancel/create race tests -count=2 pass; gofmt, go vet, golangci-lint (0 issues), go build, check-modules-standalone, board validator clean; merge-tree vs origin/main clean. Read cancel.go and its Warn test (level, msg, fields asserted); Known limitations present in order-management ARCHITECTURE s.1.5 and docs/interfaces/order-management.json; service-ordering ARCHITECTURE s.9 quotes the Warn message and fields. Re-read failure in the Warn branch is bounded (3 retries then DLQ) and a DB read failure is already an outage: follow-up is the right call, not blocking."
   }
 }
