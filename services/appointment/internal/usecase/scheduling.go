@@ -45,8 +45,9 @@ func WithIDGenerator(f func() string) Option { return func(s *Scheduling) { s.ne
 func WithCalendar(c domain.Calendar) Option { return func(s *Scheduling) { s.cal = c } }
 
 // WithAfterLockHook sets a function that runs inside every reschedule attempt and every technician
-// assignment (with the appointment's id), in its transaction, right after the work order is locked and before anything is read or written. Tests use it to hold
-// one transaction open while another starts, so a race is decided by the lock and not by timing.
+// assignment (with the appointment's id), in its transaction, right after the work order is locked
+// and before anything is read or written. Tests use it to hold one transaction open while another
+// starts, so a race is decided by the lock and not by timing.
 func WithAfterLockHook(f func(ctx context.Context, appointmentID string)) Option {
 	return func(s *Scheduling) { s.afterLock = f }
 }

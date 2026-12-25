@@ -769,6 +769,38 @@ func TestAssignTechnician_TheCurrentTechnicianChangesNothingInAnyState(t *testin
 	assert.Len(t, repo.locks, locks, "no technician lock for a repeat")
 }
 
+func TestAssignTechnician_TheCurrentTechnicianIsANoOpForCancelledAndCompletedWorkOrders(t *testing.T) {
+	ctx := context.Background()
+	for _, state := range []string{domain.WorkCancelled, domain.WorkCompleted} {
+		t.Run(state, func(t *testing.T) {
+			uc, repo, ev, a, w := booked(t)
+			switch state {
+			case domain.WorkCancelled:
+				_, err := uc.Cancel(ctx, a.ID)
+				require.NoError(t, err)
+			default:
+				start(t, uc, w.ID)
+				_, err := uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+				require.NoError(t, err)
+			}
+			require.Equal(t, state, repo.works[w.ID].State)
+			events, locks, moves := len(ev.log), len(repo.locks), len(repo.moves)
+
+			got, err := uc.AssignTechnician(ctx, w.ID, "TECH-001")
+
+			require.NoError(t, err, "a repeat of the current technician is a 200 whatever the state")
+			assert.Equal(t, "TECH-001", got.TechnicianID)
+			assert.Equal(t, state, got.State)
+			assert.Len(t, ev.log, events, "no event recorded")
+			assert.Len(t, repo.locks, locks, "no technician lock")
+			assert.Len(t, repo.moves, moves, "nothing written")
+			// A different technician is still refused in that state.
+			_, err = uc.AssignTechnician(ctx, w.ID, "TECH-002")
+			assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+		})
+	}
+}
+
 func TestAssignTechnician_UsesTheAppointmentsStoredPlace(t *testing.T) {
 	ctx := context.Background()
 	uc, repo, _, _ := setup()

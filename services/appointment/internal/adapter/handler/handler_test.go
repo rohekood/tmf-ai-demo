@@ -346,7 +346,7 @@ func TestPatchWorkOrder_AssignsATechnician(t *testing.T) {
 	ct := []string{"Content-Type", "application/merge-patch+json"}
 
 	rec := serve(t, svc, http.MethodPatch, woPath+"/"+id,
-		`{"relatedParty":[{"id":"CUST-1","role":"customer"},{"id":"TECH-002","role":"technician"}]}`, ct...)
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, id, svc.gotID)
 	assert.Equal(t, "TECH-002", svc.gotAssigned)
@@ -356,6 +356,17 @@ func TestPatchWorkOrder_AssignsATechnician(t *testing.T) {
 	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/"+id,
 		`{"state":"inProgress","relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...), 400, "invalidBody")
 	assertError(t, serve(t, svc, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"id":"CUST-1","role":"customer"}]}`, ct...), 400, "invalidBody")
+
+	// Ambiguous input is refused, not resolved: nothing reaches the service.
+	untouched := &fakeService{wo: moved}
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"TECH-001","role":"technician"},{"id":"TECH-002","role":"technician"}]}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"CUST-1","role":"customer"},{"id":"TECH-002","role":"technician"}]}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"},{"id":"CUST-1","role":"customer"}]}`, ct...), 400, "invalidBody")
+	assertError(t, serve(t, untouched, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"role":"technician"}]}`, ct...), 400, "invalidBody")
+	assert.Empty(t, untouched.gotID, "the service was not called")
 	for status, err := range map[int]error{409: domain.ErrSlotUnavailable, 400: domain.Invalid("x"), 404: domain.ErrNotFound} {
 		rec := serve(t, &fakeService{err: err}, http.MethodPatch, woPath+"/"+id, `{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, ct...)
 		assert.Equal(t, status, rec.Code)

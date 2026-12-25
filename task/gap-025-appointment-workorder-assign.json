@@ -54,6 +54,18 @@
       "recorded_by": "task-worker",
       "decision": "No authentication on the new operation: the service API is unauthenticated until gap-025-appointment-api-auth, so anyone reaching the port can reassign a visit; noted in the docs.",
       "rationale": "Same stance as cancel, reschedule and the technician admin API; adding auth here would be a different task's scope."
+    },
+    {
+      "timestamp": "2026-12-25T13:18:53Z",
+      "recorded_by": "task-worker",
+      "decision": "PATCH workOrder relatedParty: more than one entry of role technician is a 400, and so is any entry whose role is not technician (even next to a valid technician entry); exactly one technician entry is a 200. Documented in the ARCHITECTURE.md PATCH row.",
+      "rationale": "Rejected keeping last-wins and ignoring other roles: both silently resolve ambiguous input and hide client bugs. Rejected tolerating a customer entry beside the technician (the earlier test did): the endpoint has no use for other roles, and the appointment PATCH's tolerance is a different, existing contract."
+    },
+    {
+      "timestamp": "2026-12-25T13:18:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Repeat of the current technician stays a 200 no-op in every state, including cancelled and completed work orders, checked before the state rule: nothing written, no technician lock, no outbox events. Pinned by a use case test for cancelled and completed (a different technician is still 409 there).",
+      "rationale": "Rejected refusing the repeat in terminal states: assignment is idempotent (a retried request must not turn into a 409), and a no-op changes nothing so the state rule has nothing to protect."
     }
   ],
   "git": {
@@ -90,5 +102,5 @@
     ],
     "notes": "pr-decision override (round 0 accept): independent re-run confirmed 100% coverage with -race, assign/race tests -count=5, gofmt/vet/lint, check-modules-standalone and a clean merge-tree against origin/main; the code is sound. The reviewer's four non-blocking follow-ups are all small defects in what this PR adds (input validation of the new operation, a doc glitch, an unpinned documented behaviour, an unasserted event path), so per policy they are folded into this PR instead of a follow-up task; the followups task file was removed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

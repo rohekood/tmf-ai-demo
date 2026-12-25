@@ -321,11 +321,27 @@ func TestRun_RescheduleAndCancelOverRESTMoveTheSlotAndPublishEachEventOnce(t *te
 	assert.Contains(t, body, `"status":"cancelled"`)
 	code, body = call(t, http.MethodPost, base+appts, slotBody(wed, one))
 	require.Equal(t, http.StatusCreated, code, "the cancelled slot is bookable again: %s", body)
+	var rebooked struct {
+		RelatedEntity []struct{ ID, Role string }
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &rebooked))
+	var rebookedWorkOrder string
+	for _, e := range rebooked.RelatedEntity {
+		if e.Role == "workOrder" {
+			rebookedWorkOrder = e.ID
+		}
+	}
+	require.NotEmpty(t, rebookedWorkOrder)
 
 	code, body = callAs(t, http.MethodPatch, base+appts+"/"+created.ID, slotBody(tue, ""), patchHdr)
 	require.Equal(t, http.StatusConflict, code, "a cancelled appointment does not move: %s", body)
 
-	require.Eventually(t, func() bool { return len(fake.snapshot()) == 10 }, 30*time.Second, 50*time.Millisecond)
+	code, body = callAs(t, http.MethodPatch, base+orders+"/"+rebookedWorkOrder,
+		`{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, patchHdr)
+	require.Equal(t, http.StatusOK, code, "the work order is reassigned: %s", body)
+	assert.Contains(t, body, `"id":"TECH-002","role":"technician"`)
+
+	require.Eventually(t, func() bool { return len(fake.snapshot()) == 12 }, 30*time.Second, 50*time.Millisecond)
 	var keys []string
 	for _, e := range fake.snapshot() {
 		keys = append(keys, e.Key)
@@ -333,7 +349,7 @@ func TestRun_RescheduleAndCancelOverRESTMoveTheSlotAndPublishEachEventOnce(t *te
 	assert.Equal(t, []string{
 		"evt.appointment.booked", "evt.workorder.created", "evt.appointment.rescheduled", "evt.workorder.rescheduled",
 		"evt.appointment.booked", "evt.workorder.created", "evt.appointment.cancelled", "evt.workorder.cancelled",
-		"evt.appointment.booked", "evt.workorder.created",
+		"evt.appointment.booked", "evt.workorder.created", "evt.workorder.assigned", "evt.appointment.reassigned",
 	}, keys)
 	assert.Equal(t, "corr-7", fake.snapshot()[2].Correlation)
 }

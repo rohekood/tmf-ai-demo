@@ -227,7 +227,8 @@ func (h *Handler) listWorkOrders(w http.ResponseWriter, r *http.Request) {
 // patchWorkOrder moves a work order: {"state": "inProgress"} or {"state": "completed"} (completing
 // it is how the first slice triggers the completion event: a field app or an operator calls it), or
 // reassigns it: {"relatedParty": [{"id": "TECH-002", "role": "technician"}]}. A state and a
-// technician together, or a relatedParty without a technician, are a 400.
+// technician together, a relatedParty without a technician, more than one technician entry and
+// any entry whose role is not technician are a 400.
 func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 	if !isPatchMediaType(r.Header.Get("Content-Type")) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupportedMediaType",
@@ -254,9 +255,15 @@ func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 	} else {
 		technician := ""
 		for _, p := range in.RelatedParty {
-			if p.Role == roleTechnician {
-				technician = p.ID
+			if p.Role != roleTechnician {
+				writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty entries must have role technician")
+				return
 			}
+			if technician != "" {
+				writeError(w, http.StatusBadRequest, "invalidBody", "relatedParty takes one technician")
+				return
+			}
+			technician = p.ID
 		}
 		switch {
 		case in.State != "":
