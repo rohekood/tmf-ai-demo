@@ -1,0 +1,27 @@
+{
+  "title": "Product Configurator: API authentication per gap-010-backend-scope-enforcement",
+  "description": "The configurator's policy repository and check API are unauthenticated (compose only, port bound to 127.0.0.1). A policy write changes what customers can buy, so once gap-010-backend-scope-enforcement defines the scope model, require a scope on the policy writes (POST, PATCH, DELETE) and on checkProductConfiguration, and have callers (the cart, see gap-025-cart-calls-configurator) forward credentials. Blocked until that task is closed.",
+  "milestone": "M6",
+  "area": "services/product-configurator",
+  "depends_on": [
+    "gap-025-configurator-and-policy",
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Authentication and scope check on the REST APIs per gap-010-backend-scope-enforcement, with 401/403 tests",
+      "done": false
+    },
+    {
+      "step": "Docs updated (services/product-configurator/docs/ARCHITECTURE.md s.4)",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}

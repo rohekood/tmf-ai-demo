@@ -1,7 +1,7 @@
 {
   "title": "Product Configurator and Policy Management (TMF C027, TMF644)",
   "description": "New, grouped (both rules engines, docs/ANALYSIS.md s.2.1). First slice: validate a bundle configuration (compatibility/dependency rules) and a small policy repository the configurator reads. Promotion rules stay with the Pricing campaigns (gap-023-pricing-service). Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/product-configurator",
   "skill": "harness:spec-review",
@@ -11,28 +11,78 @@
   "checklist": [
     {
       "step": "Bundle configuration validation with rules from a policy store",
-      "done": false
+      "done": true
     },
     {
-      "step": "Cart can call the configurator (contract documented; wiring split if large)",
-      "done": false
+      "step": "Cart can call the configurator (contract documented in services/product-configurator/docs/ARCHITECTURE.md s.3; wiring moved, not implemented here - gap-025-cart-calls-configurator)",
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
-      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, db-init); chart moved, not implemented here - gap-025-configurator-chart (gitops on hold, items recorded in the service docs)",
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "A configuration is a list of offering ids with quantities; rules select offerings by name/id or by category name, with three rule types: requires (dependency), excludes (incompatibility), maxQuantity.",
+      "rationale": "The catalog has an isBundle flag but no bundle composition, so a bundle configuration is the set of offerings chosen together. The seed generates offering ids, so rules name the seed offerings/categories (Wifi 6 Router, Fiber Internet 1000/500 Installed, Internet, Devices). Rejected: rules keyed on ids only (demo rules could not ship in a migration); a free-form expression language (unbounded, untestable at 100%)."
+    },
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "An invalid configuration is a 200 with state=invalid and violation[]; 502 only when the catalog cannot be read.",
+      "rationale": "The verdict is the resource (TMF760 checkProductConfiguration shape), and a caller distinguishes 'no verdict' (4xx/5xx, fail closed) from 'refused with reasons'. Rejected: 422 for invalid (conflates a refusal with a malformed request) and 'valid' on a catalog outage (a purchase gate must fail closed)."
+    },
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog is read per check with no cache; policies are read per check (Active only).",
+      "rationale": "A check gates a purchase and must see a retired offering or a toggled policy at once; Recommendation's 30s cache suits a browsing UI. Rejected: TTL cache (stale verdict), per-offering offering.get calls (N round trips, categories still need the list)."
+    },
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The three demo policies are seeded by migration 000003, not by a seed script or env switch.",
+      "rationale": "They work in every environment with the demo catalog and need no extra compose service; they are ordinary editable rows (a deleted one is not re-created). Rejected: seed script over the policy API (another one-shot service) and a startup env switch (more code to cover for no gain)."
+    },
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart wiring is split to gap-025-cart-calls-configurator; the contract is documented in services/product-configurator/docs/ARCHITECTURE.md s.3 with an honest 'moved, not implemented here' line.",
+      "rationale": "The cart adds items asynchronously (cmd.cart.item.add, 202 at the BFF, failures via evt.cart.item.add_failed), so wiring needs an HTTP client, a placement decision (per add or at checkout) and a failure path through add-failure reporting: more than a small change and it touches services/shopping-cart. Rejected: a half-wired client with no placement decision."
+    },
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Helm chart is split to gap-025-configurator-chart; API auth to gap-025-configurator-api-auth (after gap-010-backend-scope-enforcement). No tmf-gitops change.",
+      "rationale": "No Postgres-backed chart template exists as a small copy (recommendation, agreement and geo-address have no chart either) and tmf-gitops is on hold; the items to record are in the service docs s.6 (database and credentials, RabbitMQ permission to publish to catalog_events and use direct reply-to). Policy writes are unauthenticated like the other order-to-cash APIs; compose binds 127.0.0.1."
+    },
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose host port 8099 (PRODUCT_CONFIGURATOR_PORT); database tmf_configurator_db added mid-list in scripts/db-init.sql; no change to scripts/rabbitmq/definitions.json.",
+      "rationale": "Ports 8083-8096 are taken and in-flight PRs may take 8097/8098; the service declares no queue (catalog queries are already bound), so definitions.json stays untouched and the db-init line is mid-list to avoid end-of-file merge conflicts with other PRs."
+    },
+    {
+      "timestamp": "2026-12-25T16:43:45Z",
+      "recorded_by": "task-worker",
+      "decision": "No outbox event on policy changes; no policy-name uniqueness; last write wins on PATCH.",
+      "rationale": "Nothing consumes an event and a rule replica in the cart is the follow-up's concern; names are labels, ids identify. Rejected: outbox now (dead code and a relay worker for no consumer), If-Match versioning (the version is returned and bumped, optimistic locking can come with the first concurrent editor)."
+    }
+  ],
+  "stage": "implementing"
 }
