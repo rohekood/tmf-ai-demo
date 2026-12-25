@@ -1,7 +1,7 @@
 {
   "title": "Service Ordering Management (TMF641) first slice",
   "description": "New. docs/ANALYSIS.md s.2.4 SOM and docs/ANALYSIS_BROADBAND.md s.5.2 Service Order. First slice: TMF641 ServiceOrder persisted with its state machine, driven by the decomposition output, reporting state back to Order Management. Activation (gap-025-service-activation-and-test) and resource orders (gap-025-resource-allocation) plug in later; the task is split further if the state machine alone fills one PR. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md. Moved: reporting the service order state back to Order Management (consuming evt.service.order.state.changed there) is not in this slice: it changes when and how the product order completes, so it is gap-025-service-order-state-to-order-management; this slice delivers the producing side (the event).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/service-ordering",
   "skill": "harness:spec-review",
@@ -34,6 +34,14 @@
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
       "done": true
+    },
+    {
+      "step": "Tests first: concurrent duplicate create through the real repository and transaction manager (one order, created once, one acknowledged outbox event) and two racing Transition use-case calls (one winner, loser ErrInvalidTransition, one outbox row); TestConcurrentTransitionsTakeTurns negative case uses a deterministic signal (pg_stat_activity Lock wait) with bounded waits, no sleep",
+      "done": false
+    },
+    {
+      "step": "cancelServiceOrder returns a TMF641 task state (done or acknowledged); its href resolves (stored task plus GET routes) or is dropped; interface doc and ARCHITECTURE.md updated; test added",
+      "done": false
     }
   ],
   "decisions": [
@@ -71,7 +79,7 @@
   "review": {
     "reviewed_at": "2026-12-25T12:49:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/744",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: no suite test for concurrent duplicate create nor for two racing Transition calls (one winner, one event); the repository lock test waits on a 300ms sleep. Verified by compose smoke only (16 concurrent duplicates -> one order and one event; 5 completed vs 5 failed racing -> one 200, one event). Tracked in gap-025-service-ordering-management-followups.",
@@ -87,8 +95,19 @@
         "summary": "Non-blocking: PATCH serviceOrder/{id} accepts only state/reason (other TMF641 attributes give a 400) and lets the client set the state; documented decision, tracked in followups.",
         "file": "services/service-ordering/internal/adapter/handler/dto.go",
         "line": 0
+      },
+      {
+        "summary": "Blocking (pr-decision): three defects in code this PR adds were filed as non-blocking follow-ups; fold them in. (1) No suite test for a concurrent duplicate create through the real repository and transaction manager (N goroutines, one externalId: one order, created=true once, one acknowledged outbox row). (2) No two-racing-Transition use-case test (one winner, loser ErrInvalidTransition, exactly one state-changed outbox row), and the lock test sleeps 300ms for its negative case; replace it with a deterministic signal (pg_stat_activity wait_event_type='Lock' for the second backend, or a hook) with a bounded wait, as required in #741 and #743.",
+        "file": "services/service-ordering/internal/adapter/repository/order_repo_test.go",
+        "line": 165
+      },
+      {
+        "summary": "Blocking (pr-decision): cancelServiceOrder returns state 'cancelled', not a TMF641 task state, and its href (cancelServiceOrder/{id}) has no GET route, a dangling link. Return state 'done' (or 'acknowledged') and either store the task and add GET cancelServiceOrder and cancelServiceOrder/{id}, or drop the href; update docs/interfaces/service-ordering.json and services/service-ordering/docs/ARCHITECTURE.md, with a test.",
+        "file": "services/service-ordering/internal/adapter/handler/dto.go",
+        "line": 163
       }
     ],
-    "notes": "Full review run in the task worktree. go test -race with coverage on services/service-ordering: 100.0% every package; -race -count=10 on internal/... passes; pkg/rabbitmq (incl. topologytest seams) passes; check-modules-standalone passes; gofmt, go vet, go build and golangci-lint clean on all modules; helm lint clean; shellcheck not installed (no shell script changed), ui checks not run (no ui change). scripts/check-rabbitmq-gitops-sync.sh against the tmf-gitops checkout: output identical with origin/main definitions and with the PR's (drift is pre-existing, nothing for service-ordering since gitops has no folder for it), so no new drift; the chart follow-up records the mirror. Moved note: honest and in the description (reporting back to Order Management is not in the slice; the first sentence of the description still lists it, with the Moved sentence at its end), the new task gap-025-service-order-state-to-order-management carries the mapping decision, consumer, queue, migration, docs and smoke. Smoke: compose project with unique names, decomposition -> service-ordering path, 16 concurrent duplicates (10 commands, 6 REST) -> one order and one acknowledged event, racing PATCHes -> one wins, one event, 409s for the loser, edge cases (acknowledged/bogus state, bad JSON, malformed/upper-case id, unknown order, empty cancel, bad limit) give 400/404, DLQ and queue empty, service logs free of errors; stack removed with down -v and the review images deleted. Branch is one commit behind origin/main (resource-allocation PR #743), merge is clean."
-  }
+    "notes": "Full review run in the task worktree. go test -race with coverage on services/service-ordering: 100.0% every package; -race -count=10 on internal/... passes; pkg/rabbitmq (incl. topologytest seams) passes; check-modules-standalone passes; gofmt, go vet, go build and golangci-lint clean on all modules; helm lint clean; shellcheck not installed (no shell script changed), ui checks not run (no ui change). scripts/check-rabbitmq-gitops-sync.sh against the tmf-gitops checkout: output identical with origin/main definitions and with the PR's (drift is pre-existing, nothing for service-ordering since gitops has no folder for it), so no new drift; the chart follow-up records the mirror. Moved note: honest and in the description (reporting back to Order Management is not in the slice; the first sentence of the description still lists it, with the Moved sentence at its end), the new task gap-025-service-order-state-to-order-management carries the mapping decision, consumer, queue, migration, docs and smoke. Smoke: compose project with unique names, decomposition -> service-ordering path, 16 concurrent duplicates (10 commands, 6 REST) -> one order and one acknowledged event, racing PATCHes -> one wins, one event, 409s for the loser, edge cases (acknowledged/bogus state, bad JSON, malformed/upper-case id, unknown order, empty cancel, bad limit) give 400/404, DLQ and queue empty, service logs free of errors; stack removed with down -v and the review images deleted. Branch is one commit behind origin/main (resource-allocation PR #743), merge is clean. PR-DECISION OVERRIDE: independent re-run was green (go test -race -count=1 100% in every package, -count=5 on internal/..., gofmt, vet, golangci-lint 0 issues, shellcheck on scripts/*.sh clean, merge-tree with origin/main clean), but follow-up items 1-3 are defects in code this PR adds (a sleep-based negative lock test at order_repo_test.go:165 contradicts the #741/#743 rule; the dangling cancel href and non-TMF641 task state are in dto.go) and are folded into this PR. Items 4 (PATCH semantics decision) and 5 (run-checks incl. shellcheck, now done) stay in the follow-ups task."
+  },
+  "stage": "needs_work"
 }
