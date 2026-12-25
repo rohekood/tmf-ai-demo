@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T09:37:43Z",
@@ -27,5 +27,11 @@
       "decision": "Not changed: order-management's equivalent (already on envconfig), and pocv's SAGA_COMPENSATION_MAX_ATTEMPTS integer parser (intEnv), which is an int not a duration and out of this task's scope.",
       "rationale": "Scope is duration env vars; moving an integer parser would need a new envconfig helper and is a separate cleanup."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-outbox-pruning-followups-followups",
+    "pr_number": 728,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/728",
+    "pushed_at": "2026-12-25T09:38:04Z"
+  }
 }
