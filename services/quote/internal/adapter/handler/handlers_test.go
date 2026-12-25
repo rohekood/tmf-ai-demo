@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -296,4 +297,40 @@ func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
 	assert.NotPanics(t, func() {
 		h.ServeHTTP(&failingWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.BasePath, nil))
 	})
+}
+
+func TestRest_ACartWithAFeeCarriesItAsAOneTimePriceNextToTheRecurringTotal(t *testing.T) {
+	q := sampleQuote()
+	q.Items[0].OneTime = &domain.OneTimeFee{UnitAmount: 99, TaxRate: 0.24, Net: 198, Tax: 47.52}
+	q.Totals.OneTime = &domain.OneTimeTotal{Net: 198, Tax: 47.52, Gross: 245.52, TaxRate: 0.24}
+	uc := &fakeUC{quote: q, now: t0.Add(2 * time.Hour)}
+
+	_, body := do(t, handler.NewRestHandler(uc).Handler(), http.MethodGet, handler.BasePath+"/q1", "")
+
+	assert.JSONEq(t, `[{"priceType":"unitPrice","price":{"dutyFreeAmount":{"unit":"EUR","value":15.99}}},
+		{"priceType":"oneTime","price":{"dutyFreeAmount":{"unit":"EUR","value":99},"taxRate":0.24}}]`,
+		gjson(t, body, "quoteItem", 0, "quoteItemPrice"))
+	assert.JSONEq(t, `[{"priceType":"total","price":{"dutyFreeAmount":{"unit":"EUR","value":31.98},
+			"taxIncludedAmount":{"unit":"EUR","value":39.66},"taxRate":0.24}},
+		{"priceType":"oneTime","price":{"dutyFreeAmount":{"unit":"EUR","value":198},
+			"taxIncludedAmount":{"unit":"EUR","value":245.52},"taxRate":0.24}}]`,
+		gjson(t, body, "quoteTotalPrice"))
+}
+
+// gjson returns the value at path (object keys and array indexes) of a JSON body, re-encoded.
+func gjson(t *testing.T, body string, path ...any) string {
+	t.Helper()
+	var v any
+	require.NoError(t, json.Unmarshal([]byte(body), &v))
+	for _, p := range path {
+		switch k := p.(type) {
+		case string:
+			v = v.(map[string]any)[k]
+		case int:
+			v = v.([]any)[k]
+		}
+	}
+	out, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(out)
 }

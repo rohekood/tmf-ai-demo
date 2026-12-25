@@ -503,3 +503,61 @@ func TestPruneOutbox_Failure(t *testing.T) {
 	assert.ErrorIs(t, err, errInjected)
 	assert.Zero(t, removed)
 }
+
+func withFee(c domain.PricedCart) domain.PricedCart {
+	c.Items[0].OneTime = &domain.OneTimeFee{UnitAmount: 99, TaxRate: 0.24, Net: 198, Tax: 47.52}
+	c.Totals.OneTime = &domain.OneTimeTotal{Net: 198, Tax: 47.52, Gross: 245.52, TaxRate: 0.24}
+	return c
+}
+
+func TestOneTimeFee_SurvivesTheReplicaTheQuoteAndTheAcceptedEvent(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	cart := withFee(newCart("cart-"+uuid.NewString(), 2, 39.66))
+	require.NoError(t, repo.UpsertPricedCart(ctx, cart))
+	got, err := repo.GetPricedCart(ctx, cart.CartID)
+	require.NoError(t, err)
+	assert.Equal(t, cart, got)
+
+	// Repriced without a fee: the replica loses it.
+	plain := newCart(cart.CartID, 3, 39.66)
+	require.NoError(t, repo.UpsertPricedCart(ctx, plain))
+	got, err = repo.GetPricedCart(ctx, cart.CartID)
+	require.NoError(t, err)
+	assert.Nil(t, got.Totals.OneTime)
+	assert.Nil(t, got.Items[0].OneTime)
+
+	q, err := domain.NewQuote(uuid.NewString(), cart, t0, time.Hour)
+	require.NoError(t, err)
+	require.NoError(t, repo.CreateQuote(ctx, q))
+	stored, err := repo.GetQuote(ctx, q.ID)
+	require.NoError(t, err)
+	assert.Equal(t, q.Totals, stored.Totals)
+	assert.Equal(t, q.Items, stored.Items)
+
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0, acceptedEvent))
+	var payload string
+	require.NoError(t, db.Raw("SELECT payload::text FROM outbox_events WHERE payload->>'quoteId' = ?", q.ID).Scan(&payload).Error)
+	assert.Contains(t, payload, `"oneTime"`)
+	assert.Contains(t, payload, "245.52")
+}
+
+// A stored one-time total that is not an object cannot be read back (a replica row or a quote).
+func TestOneTimeFee_ACorruptStoredTotalCannotBeReadBack(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	cart := "cart-" + uuid.NewString()
+	require.NoError(t, db.Exec(`INSERT INTO priced_carts (cart_id, version, items, net_amount, tax_amount, gross_amount, tax_rate, one_time)
+		VALUES (?, 1, '[]', 0, 0, 0, 0, '[]')`, cart).Error)
+	_, err := repo.GetPricedCart(ctx, cart)
+	assert.ErrorContains(t, err, "decode stored one-time total")
+
+	id := uuid.NewString()
+	require.NoError(t, db.Exec(`INSERT INTO quotes (id, cart_id, cart_version, state, items, net_amount, tax_amount, gross_amount, tax_rate, valid_until, one_time)
+		VALUES (?, 'c', 1, 'approved', '[]', 0, 0, 0, 0, now(), '[]')`, id).Error)
+	t.Cleanup(func() { _ = db.Exec("DELETE FROM quotes WHERE id = ?", id).Error })
+	_, err = repo.GetQuote(ctx, id)
+	assert.ErrorContains(t, err, "decode stored one-time total")
+}

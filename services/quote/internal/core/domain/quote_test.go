@@ -126,3 +126,45 @@ func TestAcceptedEvent_CarriesTheQuoteSnapshotAsAPendingOutboxEvent(t *testing.T
 	empty := domain.AcceptedEvent("e", domain.Quote{}, t0)
 	assert.Contains(t, string(empty.Payload), `"items":[]`, "no items is an empty array, not null")
 }
+
+const feeCart = `{"id":"cart-1","customerId":"u1","version":2,
+	"items":[{"id":"i1","offeringId":"off","quantity":2,"unitAmount":29.9,"currency":"EUR",
+		"itemPrice":[{"priceType":"recurring","unitPrice":29.9,"currency":"EUR"},
+			{"priceType":"oneTime","unitPrice":99,"currency":"EUR","taxRate":0.24,"netAmount":198,"taxAmount":47.52}]},
+		{"id":"i2","offeringId":"other","quantity":1,"unitAmount":5,"currency":"EUR"}],
+	"totalPriceAmount":88.0,"totalNetAmount":70.97,"totalTaxAmount":17.03,"taxRate":0.24,"totalPriceCurrency":"EUR",
+	"cartTotalPrice":[{"priceType":"recurring","amount":88.0,"netAmount":70.97,"taxAmount":17.03,"taxRate":0.24,"currency":"EUR"},
+		{"priceType":"oneTime","amount":245.52,"netAmount":198,"taxAmount":47.52,"taxRate":0.24,"currency":"EUR"}]}`
+
+func TestParsePricedCart_ReadsTheOneTimeFeeNextToTheRecurringPrice(t *testing.T) {
+	c, err := domain.ParsePricedCart([]byte(feeCart))
+
+	require.NoError(t, err)
+	assert.Equal(t, &domain.OneTimeFee{UnitAmount: 99, TaxRate: 0.24, Net: 198, Tax: 47.52}, c.Items[0].OneTime)
+	assert.Nil(t, c.Items[1].OneTime, "an item without a fee has no oneTime price")
+	assert.InDelta(t, 29.9, c.Items[0].UnitAmount, 0.001, "the recurring price is unchanged")
+	assert.Equal(t, &domain.OneTimeTotal{Net: 198, Tax: 47.52, Gross: 245.52, TaxRate: 0.24}, c.Totals.OneTime)
+	assert.InDelta(t, 88.0, c.Totals.Gross, 0.001, "the recurring total never includes the fee")
+}
+
+func TestParsePricedCart_WithoutAFeeThereIsNoOneTimePrice(t *testing.T) {
+	c, err := domain.ParsePricedCart([]byte(`{"id":"c","items":[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":1}]}],
+		"cartTotalPrice":[{"priceType":"recurring","amount":1}]}`))
+
+	require.NoError(t, err)
+	assert.Nil(t, c.Totals.OneTime)
+	assert.Nil(t, c.Items[0].OneTime)
+}
+
+func TestAcceptedEvent_CarriesTheOneTimeFeeAdditively(t *testing.T) {
+	q := domain.Quote{
+		ID: "q1", Items: []domain.Item{{ID: "i", Quantity: 2, UnitAmount: 5, Currency: "EUR",
+			OneTime: &domain.OneTimeFee{UnitAmount: 99, TaxRate: 0.24, Net: 198, Tax: 47.52}}},
+		Totals: domain.Totals{Net: 10, Currency: "EUR", OneTime: &domain.OneTimeTotal{Net: 198, Tax: 47.52, Gross: 245.52, TaxRate: 0.24}},
+	}
+
+	e := domain.AcceptedEvent("e", q, t0)
+
+	assert.Contains(t, string(e.Payload), `"oneTime":{"unitAmount":99,"taxRate":0.24,"netAmount":198,"taxAmount":47.52}`)
+	assert.Contains(t, string(e.Payload), `"oneTime":{"net":198,"tax":47.52,"gross":245.52,"taxRate":0.24}`)
+}

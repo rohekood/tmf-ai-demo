@@ -14,8 +14,10 @@ type PricedCartTable struct {
 	GrossAmount float64
 	TaxRate     float64
 	Currency    string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// OneTime is the JSON of domain.OneTimeTotal; NULL when the cart has no one-time fee.
+	OneTime   []byte `gorm:"type:jsonb"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // TableName is the priced-cart replica table.
@@ -34,10 +36,12 @@ type QuoteTable struct {
 	GrossAmount float64
 	TaxRate     float64
 	Currency    string
-	ValidUntil  time.Time
-	AcceptedAt  *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// OneTime is the JSON of domain.OneTimeTotal; NULL when the cart has no one-time fee.
+	OneTime    []byte `gorm:"type:jsonb"`
+	ValidUntil time.Time
+	AcceptedAt *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // TableName is the quote table.
