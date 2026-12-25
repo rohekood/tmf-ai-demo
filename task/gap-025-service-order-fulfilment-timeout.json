@@ -58,5 +58,11 @@
       "rationale": "Keeps this change free of broker topology edits."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-order-fulfilment-timeout",
+    "pr_number": 754,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/754",
+    "pushed_at": "2026-12-25T14:47:20Z"
+  }
 }
