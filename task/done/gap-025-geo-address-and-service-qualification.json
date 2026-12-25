@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address Management and Service Qualification (TMF673, TMF645)",
   "description": "New, grouped (docs/ANALYSIS.md s.2.1 TMF673, s.2.4 TMF645). Today mock-gis answers address and feasibility queries inside the qualification flow. First slice: a real TMF673 address validation service and TMF645 technical feasibility check that qualification calls instead of the mock, keeping the existing qualification contract. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "skill": "harness:spec-review",
@@ -73,17 +73,10 @@
     "pushed_at": "2026-12-25T06:58:37Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T06:54:40Z",
+    "reviewed_at": "2026-12-25T07:04:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/720",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking (privacy defect introduced by this PR): the 404 for GET geographicAddress/{id} echoes the raw id, which is the base64url JSON of the whole street address, so the street/number are reflected into the response body and any client/proxy logs. Required: the 404 body must not contain the id (use a fixed message such as \"geographic address not found\"), with a test asserting the body does not contain the id. Also required: no log line in services/geo-address writes the full address or address id at info/warn/error level (checked: none found today in code, rpc.go:59/63 only log a JSON error and feasibility/reason; add a test that guards this, e.g. capture slog output through the handler paths and assert no street/number/id appears).",
-        "file": "services/geo-address/internal/adapter/handler/http.go",
-        "line": 75
-      }
-    ],
-    "notes": "geo-address: 100% statements in all 5 packages (-race), pkg/rabbitmq topology tests, gofmt/vet/golangci-lint, check-modules-standalone, Dockerfile go-version, shellcheck pass; branch up to date with origin/main; no chart touched. Own compose smoke (project gaprev025): BFF /api/qualification/check Berlin Qualified, Nowhere Unqualified, no-street Unqualified; direct TMF673 validate ok/fail/400s, retrieve 200/404, TMF645 mixed 3-item check, probes UP; broker restart: consumers rebuilt; mock-gis + geo-address both running still 200. Non-blocking findings (double-answer guard, invalid reason dropped in qualification, dangling hrefs, address-as-id PII, auth) tracked in gap-025-geo-address-followups. Validation is syntactic (required street/city, zip pattern) and footprint is a city blocklist; ANALYSIS.md row says rule-based, honest. | pr-decision override: re-ran geo-address go test -race -cover (100% all packages), gofmt, vet; all fine, but the 404 echoes the PII-bearing id (http.go:75). Fix is small and in scope; the address-as-id design stays a follow-up, only the 404-echo part is removed from task/gap-025-geo-address-followups.json."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review (head d382fe2d). Blocking finding fixed: 404 body is now the fixed 'geographic address not found'. Mutation-verified: restoring the old message fails TestRetrieveUnknown and TestRetrieveUnknownDoesNotEchoTheAddressID; adding a log line with the street in the RPC handler fails TestHandlersNeverLogTheAddress (both reverted, not committed). Logging test swaps slog.Default, restores it in t.Cleanup, is not parallel; no t.Parallel anywhere in geo-address, and rpc_test only reads slog.Default at construction. Diff since last verdict is only this fix plus tests and task JSON. geo-address 100% all packages (-race -count=1), gofmt/vet/golangci-lint clean, pkg/rabbitmq (incl. topologytest) ok, check-modules-standalone ok, merge with origin/main clean. Earlier smoke and non-blocking findings stand; follow-ups tracked in gap-025-geo-address-followups."
+  }
 }
