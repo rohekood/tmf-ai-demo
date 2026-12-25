@@ -1,0 +1,120 @@
+{
+  "title": "Rating of ordered products and usage",
+  "description": "New. docs/ANALYSIS_BROADBAND.md s.1.1 (Billing: Rating). First slice: recurring and one-time charges from product inventory/order events rated against the Pricing service into charge records on the billing account; usage rating (TMF635) is a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/rating",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-002-order-management-step",
+    "gap-023-pricing-service",
+    "gap-025-account-and-payment-management"
+  ],
+  "checklist": [
+    {
+      "step": "Recurring and one-time charges rated from an order event into persisted charge records",
+      "done": true
+    },
+    {
+      "step": "Rating is idempotent per order item",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, db-init.sql, definitions.json, topology seam list); the chart is split as gap-025-rating-chart (gitops items recorded there)",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Rate from evt.order.management.completed, reading each item's itemPrice (Pricing's answer as the cart stored it); no RPC to Pricing and no price logic in Rating.",
+      "rationale": "Pricing is pure EDA with no RPC (services/pricing/docs/ARCHITECTURE.md), its answer already travels on the order's items (itemPrice: unit price after tier discount and campaigns, VAT rate, fee net and tax). Rejected: a new Pricing query (a second source of price state to keep consistent, and today's price would differ from the price the customer was quoted and ordered at); a price/tax table in Rating (duplicates Pricing). Rejected evt.order.management.created (no items) and the held event (not a sold order). Product Inventory consumes the same completed event."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Additive change to shopping-cart: Pricing's per-item recurring taxRate is stored (cart_items.tax_rate, migration 000006) and published as taxRate on the recurring itemPrice entry.",
+      "rationale": "The recurring entry carried no VAT rate (only the fee did), so VAT of a recurring charge was not derivable from the order event; the catalog tax category's rate lives only in Pricing, which already answers it per item (itemPrices[].taxRate) and the cart dropped it. Rejected: re-resolving the rate in Rating (duplicates Pricing's tax table), using the cart's total taxRate (wrong for mixed rates), recording recurring charges without VAT (wrong money). Existing consumers read priceType and unitPrice only. Carts priced before the migration show taxRate 0 until repriced (documented)."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Recurring tax is round(net x rate) per line, net = unit x quantity; the fee's net and tax are taken as Pricing answered them (taxAmount authoritative); a price of zero is no charge; an order is rated whole or dead-lettered.",
+      "rationale": "Pricing sends no recurring line net or tax, so per-line rounding half away from zero is the only derivable rule; a cart's tax (per rate over summed nets) can differ by a cent from the sum of the lines (documented). Zero-amount lines are noise and a DB check requires net > 0. Dead-lettering a whole malformed order beats half rating it: a redelivery after a fix then completes it. Rejected silently treating a missing recurring taxRate as 0: wrong money without a trace."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The billing account is named by the customer id (charges.customer_id, billingAccount.id).",
+      "rationale": "Account Payment keeps exactly one billing account per customer (customer_id unique) in its own database; Rating must not read it, and a lookup call would add a dependency for no information. Rejected storing Account Payment's account uuid (needs a synchronous call or a replica)."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency key is (order_id, item_key, type) with ON CONFLICT (order_id, item_key, type) DO NOTHING; item_key is the item id, else '#<position>'.",
+      "rationale": "Order items carry an optional id; the completed event is documented as idempotent on (orderId, item id). A position fallback is stable because the order's items never change. The first record is never replaced. Mutation-proven: dropping DoNothing, narrowing the conflict target or the unique key, the duplicate-item guard, rounding, the gross sum and the quantity multiplication each fail a test."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "One-time fee per unit vs per cart line, and its collection before bills exist, are NOT decided here: Rating records whatever Pricing returns (netAmount = unitPrice x quantity today) as a separate oneTime charge, billed=false, with its own VAT and no discount.",
+      "rationale": "Open owner decisions on gap-008-onetime-fee-payment: if the fee becomes per cart line, Pricing's netAmount changes and Rating follows with no code change (it stores the answered net and tax); no payment or billing behaviour is added. The dependency is recorded in services/rating/docs/ARCHITECTURE.md s.1."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "No outbox and no charge-created event in this slice; no chart in this PR.",
+      "rationale": "Nothing consumes charges yet (gap-025-invoicing is open); an outbox adds a migration, a relay and an exchange binding with no reader, so it waits for its first consumer (gap-025-rating-charge-created-event). The chart is not small (chart, umbrella wiring, gitops items for a queue, DLX, bindings and database; tmf-gitops is on hold), so it is split as gap-025-rating-chart with the gitops items listed."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Quote-started orders are not rated yet: their recurring itemPrice entry has no taxRate and the event is dead-lettered.",
+      "rationale": "pocv's CartSnapshot builds the entry from the quote item's unit price and the quote stores one rate for its totals; carrying a per-item rate through quote and pocv is a separate change in services that another task may touch (gap-025-rating-quote-order-tax-rate). Visible in q.rating.dlq and replayable."
+    },
+    {
+      "timestamp": "2026-12-25T17:03:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose host port 8098, database tmf_rating_db, queue q.rating.",
+      "rationale": "8097 is taken by services/assurance and 8099 by the configurator on their open PR branches. scripts/rabbitmq/definitions.json was edited additively next to the customer-engagement entries."
+    },
+    {
+      "timestamp": "2026-12-25T18:01:51Z",
+      "recorded_by": "task-worker",
+      "decision": "The per-item recurring VAT rate is nullable end to end (cart_items.tax_rate NULL with no default, *float64 in dao, domain, ports and the Pricing message). The recurring itemPrice entry omits taxRate when unknown and emits it when known, a real 0 included; migration 000006 was edited in place (unmerged).",
+      "rationale": "Review blocking 1: an unknown rate must never reach Rating as 0 (silent 0% VAT). Rating already dead-letters an absent taxRate (domain.Rate, ErrInvalidEvent); a test pins that and the real-0 case. Rejected: a new migration 000007 (000006 is unmerged, and two migrations for one column adds noise), and a sentinel such as -1 (leaks into the contract). docs/interfaces/inventory.json marks taxRate optional (\"taxRate?\") because its drift test shares the entry shape with shopping-cart."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating",
+    "pr_number": 768,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/768",
+    "pushed_at": "2026-12-25T18:02:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T18:31:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/768",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 0807f395, merged origin/main f9ccbd41 is an ancestor, merge-tree clean). Both blockers fixed: unknown recurring rate is NULL end to end, omitted from itemPrice and dead-lettered by Rating, a real 0 is emitted and rated; branch merges cleanly and docker-compose.yml keeps assurance, product-configurator and rating. Rating and shopping-cart 100.0% statements with -race; all definitions-reading topology tests, check-modules-standalone, golangci-lint, vet, gofmt pass. Compose smoke (isolated project): rate 0.2 -> 100.00/20.00/120.00, real 0 -> 100.00/0.00/100.00, absent -> no charge, ERROR log, q.rating.dlq=1, redelivery adds nothing. Other cart itemPrice consumers (quote, customer-engagement, pocv, product-inventory, order-management, demo-ui) never read or default the recurring taxRate. Clearing a stored rate on a reprice without a rate is right: the rate belongs to the unit price in the same message, so keeping the old one would pair a new price with a stale rate; dead-letter is the safe failure. Non-blocking finding in gap-025-rating-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T18:38:16Z",
+    "verdict": "merge",
+    "notes": "Head 86c577e7; merge-tree against current origin/main clean. Re-ran go test -race -count=1 -cover in services/rating and services/shopping-cart (all 100.0%), pkg/rabbitmq and rating topology tests, gofmt/vet/golangci-lint on both, check-modules-standalone, board validator (no violations). Skimmed rework diff (nullable tax_rate dao/domain/ports/handler/update_price, MarshalJSON omit/emit, migration 000006, rateEntry). Mutation: always emitting taxRate in CartItem.MarshalJSON was killed by the shopping-cart domain tests; reverted. Free item with no taxRate dead-lettered: non-blocking, already tracked in gap-025-rating-followups (visible, replayable, never a wrong charge, pre-migration carts only); stays a follow-up."
+  }
+}

@@ -60,6 +60,7 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 			// Update flat fields
 			cart.Items[i].UnitAmount = p.UnitAmount
 			cart.Items[i].Currency = p.Currency
+			cart.Items[i].TaxRate = p.TaxRate
 			// The fee is replaced, not merged: a repriced item without one loses the old fee.
 			setItemOneTime(&cart.Items[i], p.OneTime)
 		}

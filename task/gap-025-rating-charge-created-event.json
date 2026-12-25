@@ -1,0 +1,31 @@
+{
+  "title": "Publish a charge-created event from Rating through an outbox",
+  "description": "services/rating publishes nothing in its first slice: no service consumes charges yet (invoicing, gap-025-invoicing, can read the records it needs). When the first consumer needs to be told rather than to poll, add the transactional outbox (migration, relay worker, claim logic, as in services/account-payment or services/pricing) and publish one evt.billing.charge.created per inserted charge in the same transaction as the insert (never for a charge the unique key skipped), with its contract in docs/interfaces/billing.json and the exchange and bindings in scripts/rabbitmq/definitions.json.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating",
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the consumer, the exchange and the routing key",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: an event per inserted charge, none for a redelivery; the outbox row and the charge commit or roll back together",
+      "done": false
+    },
+    {
+      "step": "Contract, definitions.json and the topology tests updated; service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; touched Go files at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

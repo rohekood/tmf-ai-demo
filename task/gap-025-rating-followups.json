@@ -1,0 +1,30 @@
+{
+  "title": "Follow-ups from gap-025-rating review",
+  "description": "Non-blocking findings from the review of PR #768 (https://github.com/rohekood/tmf-ai-demo/pull/768), parent task gap-025-rating.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating"
+  ],
+  "checklist": [
+    {
+      "step": "services/rating/internal/core/domain/domain.go: the `c.Net > MaxMinor` guard in rateEntry is redundant (the Gross > MaxMinor check below catches it, and unitAmount x quantity <= 1e11 x 1e6 cannot overflow int64); mutation survived. Remove the dead guard or test what it protects",
+      "done": false
+    },
+    {
+      "step": "q.rating.dlq has no alert or replay tool: dead-lettered orders (quote-started orders, pre-migration carts) are visible only by an ERROR log and the queue depth. Add a documented replay procedure (or script) and a queue-depth alert with the chart (gap-025-rating-chart)",
+      "done": false
+    },
+    {
+      "step": "Recurring tax is rounded per line while Pricing taxes per rate over summed nets, so the sum of charge taxes can differ by a cent from the cart's tax (documented). Reconcile or record the accepted tolerance when invoicing (gap-025-invoicing) consumes the charges",
+      "done": false
+    },
+    {
+      "step": "services/rating/internal/core/domain/domain.go rateEntry: an item with unitPrice 0 (free) and no taxRate is dead-lettered by the unitPrice/taxRate presence check before the free-item rule applies, so a pre-migration cart with a free line blocks the whole order. Decide whether a zero-price entry needs no taxRate (docs say a free item has no charge) and test it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

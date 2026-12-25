@@ -253,14 +253,14 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 		payload := `{
 			"cartId": "cart-1", "forVersion": 4,
 			"itemPrices": [
-				{"itemId": "item-1", "unitPrice": 40, "currency": "EUR", "discounts": [{"name": "VIP tier discount", "amount": -10}]},
+				{"itemId": "item-1", "unitPrice": 40, "currency": "EUR", "taxRate": 0.24, "discounts": [{"name": "VIP tier discount", "amount": -10}]},
 				{"itemId": "item-2", "unitPrice": 5.5, "currency": "EUR"}],
 			"totalPrice": {"amount": 85.5, "netAmount": 76.25, "taxAmount": 9.25, "taxRate": 0.1213, "currency": "EUR"}}`
 		mockPriceUC.On("UpdatePrice", ctx, ports.UpdateCartPriceCommand{
 			CartID:     "cart-1",
 			ForVersion: 4,
 			Items: []ports.ItemPriceDTO{
-				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR"},
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR", TaxRate: fp(0.24)},
 				{ItemID: "item-2", UnitAmount: 5.5, Currency: "EUR"},
 			},
 			Total:    85.5,
@@ -290,9 +290,9 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 		mockPriceUC.On("UpdatePrice", ctx, ports.UpdateCartPriceCommand{
 			CartID: "cart-1", ForVersion: 4,
 			Items: []ports.ItemPriceDTO{
-				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR",
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR", TaxRate: fp(0.24),
 					OneTime: &ports.OneTimeItemPrice{UnitAmount: 99, TaxRate: 0.1, NetAmount: 198, TaxAmount: 19.8}},
-				{ItemID: "item-2", UnitAmount: 5, Currency: "EUR"},
+				{ItemID: "item-2", UnitAmount: 5, Currency: "EUR", TaxRate: fp(0.24)},
 			},
 			Total: 99.2, Net: 80, Tax: 19.2, TaxRate: 0.24, Currency: "EUR",
 			OneTime: &ports.OneTimeTotal{Total: 217.8, Net: 198, Tax: 19.8, TaxRate: 0.1},

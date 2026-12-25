@@ -40,13 +40,18 @@ const (
 )
 
 type CartItem struct {
-	ID            string            `json:"id"`
-	CartID        string            `json:"cartId"`
-	OfferingID    string            `json:"offeringId"`
-	Quantity      int               `json:"quantity"`
-	UnitPrice     float64           `json:"unitPrice"`
-	UnitAmount    float64           `json:"unitAmount"`
-	Currency      string            `json:"currency"`
+	ID         string  `json:"id"`
+	CartID     string  `json:"cartId"`
+	OfferingID string  `json:"offeringId"`
+	Quantity   int     `json:"quantity"`
+	UnitPrice  float64 `json:"unitPrice"`
+	UnitAmount float64 `json:"unitAmount"`
+	Currency   string  `json:"currency"`
+	// TaxRate is the VAT rate (a fraction) Pricing answered for the recurring UnitAmount; exposed
+	// as the taxRate of the recurring itemPrice entry (see MarshalJSON), which Rating reads. nil =
+	// unknown (priced before migration 000006, or Pricing sent none): the entry then omits taxRate,
+	// so an unknown rate is never mistaken for a real 0 (no VAT).
+	TaxRate       *float64          `json:"-"`
 	ProductConfig map[string]string `json:"productConfig"`
 	// The item's one-time fee (an install fee) as Pricing answered it, next to the recurring
 	// UnitAmount; all zero when the offering has none. In Currency. Exposed as the oneTime entry
@@ -96,9 +101,11 @@ func (c Cart) MarshalJSON() ([]byte, error) {
 // the flat fields is unaffected; the recurring entry repeats the flat price.
 func (c CartItem) MarshalJSON() ([]byte, error) {
 	type Alias CartItem
-	itemPrice := []map[string]any{
-		{"priceType": PriceTypeRecurring, "unitPrice": c.UnitAmount, "currency": c.Currency},
+	recurring := map[string]any{"priceType": PriceTypeRecurring, "unitPrice": c.UnitAmount, "currency": c.Currency}
+	if c.TaxRate != nil {
+		recurring["taxRate"] = *c.TaxRate
 	}
+	itemPrice := []map[string]any{recurring}
 	if c.HasOneTime() {
 		itemPrice = append(itemPrice, map[string]any{
 			"priceType": PriceTypeOneTime, "unitPrice": c.OneTimeUnitAmount, "currency": c.Currency,

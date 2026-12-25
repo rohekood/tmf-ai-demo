@@ -65,7 +65,7 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 			CartID: "cart-1", ForVersion: 1,
 			Total: 99.2, Net: 80, Tax: 19.2, TaxRate: 0.24, Currency: "EUR",
 			Items: []ports.ItemPriceDTO{
-				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR",
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR", TaxRate: fp(0.24),
 					OneTime: &ports.OneTimeItemPrice{UnitAmount: 99, TaxRate: 0.1, NetAmount: 198, TaxAmount: 19.8}},
 				{ItemID: "item-2", UnitAmount: 0, Currency: "EUR"},
 			},
@@ -85,6 +85,7 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 		assert.Equal(t, 198.0, cart.OneTimeNetAmount)
 		assert.Equal(t, 19.8, cart.OneTimeTaxAmount)
 		assert.Equal(t, 0.1, cart.OneTimeTaxRate)
+		assert.Equal(t, fp(0.24), cart.Items[0].TaxRate, "the recurring VAT rate Pricing answered is kept on the item")
 		assert.Equal(t, 99.0, cart.Items[0].OneTimeUnitAmount)
 		assert.Equal(t, 0.1, cart.Items[0].OneTimeTaxRate)
 		assert.Equal(t, 198.0, cart.Items[0].OneTimeNetAmount)
@@ -127,6 +128,42 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 		var evt map[string]any
 		require.NoError(t, json.Unmarshal(published[0].Payload, &evt))
 		assert.Len(t, evt["cartTotalPrice"], 1, "only the recurring entry")
+	})
+
+	// Pricing without a taxRate leaves the rate unknown (nil), never 0: the published recurring
+	// itemPrice entry then omits taxRate, while a real 0% rate is kept and emitted.
+	t.Run("an unknown item rate stays unknown and a real 0 is kept, in the published itemPrice", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		uc := usecase.NewUpdatePriceUseCase(mockRepo)
+		cmd := ports.UpdateCartPriceCommand{
+			CartID: "cart-1", ForVersion: 2, Total: 48, Net: 40, Tax: 8, TaxRate: 0.2, Currency: "EUR",
+			Items: []ports.ItemPriceDTO{
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR"},
+				{ItemID: "item-2", UnitAmount: 5, Currency: "EUR", TaxRate: fp(0)},
+			},
+		}
+		cart := &domain.Cart{ID: "cart-1", Version: 2, Items: []domain.CartItem{
+			{ID: "item-1", TaxRate: fp(0.24)}, {ID: "item-2"},
+		}}
+		mockRepo.On("Get", ctx, "cart-1").Return(cart, nil)
+		var published []domain.OutboxEvent
+		mockRepo.On("Save", ctx, cart, mock.AnythingOfType("[]domain.OutboxEvent")).
+			Run(func(a mock.Arguments) { published = a.Get(2).([]domain.OutboxEvent) }).Return(nil)
+
+		require.NoError(t, uc.UpdatePrice(ctx, cmd))
+
+		assert.Nil(t, cart.Items[0].TaxRate, "no rate from Pricing: unknown, the old rate is not kept")
+		require.NotNil(t, cart.Items[1].TaxRate)
+		assert.Equal(t, 0.0, *cart.Items[1].TaxRate)
+		var evt struct {
+			Items []struct {
+				ItemPrice []map[string]any `json:"itemPrice"`
+			} `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(published[0].Payload, &evt))
+		assert.NotContains(t, evt.Items[0].ItemPrice[0], "taxRate")
+		assert.Contains(t, evt.Items[1].ItemPrice[0], "taxRate")
+		assert.Equal(t, 0.0, evt.Items[1].ItemPrice[0]["taxRate"])
 	})
 
 	t.Run("a stale update leaves the stored fee alone", func(t *testing.T) {
