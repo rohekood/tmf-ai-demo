@@ -30,6 +30,10 @@ var notifyConnClose = func(conn *amqp.Connection) chan *amqp.Error {
 // watcherDone, when set, is called as a connection's watcher goroutine exits (test seam).
 var watcherDone func(conn *amqp.Connection)
 
+// activeWatchers counts connection watcher goroutines that have not exited yet. Tests wait on
+// it (via AwaitConsumerWatchers) so no watcher outlives the test that armed it.
+var activeWatchers sync.WaitGroup
+
 // releaseConnHook, when set, runs inside releaseConn between dropping the consumers and
 // dropping the watched mark (test seam: lets a test interleave a trackConsumer there).
 var releaseConnHook func()
@@ -44,7 +48,9 @@ func trackConsumer(c *rabbitConsumer) {
 		// test that armed it must not read the package seam when it exits, or it races the
 		// next test that swaps the seam.
 		done := watcherDone
+		activeWatchers.Add(1)
 		go func(conn *amqp.Connection) {
+			defer activeWatchers.Done()
 			for range closed { // drained until the library closes it on any connection close
 			}
 			releaseConn(conn)

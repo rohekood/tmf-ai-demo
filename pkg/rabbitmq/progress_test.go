@@ -8,26 +8,56 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
+// seamWait bounds how long a test waits for connection watchers to exit.
+const seamWait = 30 * time.Second
+
+// armSeams installs the watcher test seams for one test and guarantees no watcher goroutine
+// outlives it. Watchers left by earlier tests (their connections were closed, so they are
+// exiting) are awaited first, the seams are written under the registry lock that watchers read
+// them under, and the cleanup closes every receiver the test handed out, waits for the watchers
+// to exit, and only then restores the seams. Without this a watcher still winding down read a
+// seam while the next test rewrote it, which `go test -race` flags.
+//
+// Package-level seams read by goroutines that can outlive a test: watcherDone (captured under
+// the lock when the watcher is armed), releaseConnHook (read under the lock in releaseConn),
+// notifyConnClose (read under the lock in trackConsumer, on the caller's goroutine). All three
+// are only written through this helper, under that lock.
+func armSeams(t *testing.T, notify func(*amqp.Connection) chan *amqp.Error, done func(*amqp.Connection), hook func()) {
+	t.Helper()
+	if !AwaitConsumerWatchers(seamWait) {
+		t.Fatal("watchers from an earlier test are still running")
+	}
+	consumerRegistry.mu.Lock()
+	origNotify := notifyConnClose
+	notifyConnClose, watcherDone, releaseConnHook = notify, done, hook
+	consumerRegistry.mu.Unlock()
+	t.Cleanup(func() {
+		if !AwaitConsumerWatchers(seamWait) {
+			t.Error("a watcher armed by this test never exited")
+		}
+		consumerRegistry.mu.Lock()
+		notifyConnClose, watcherDone, releaseConnHook = origNotify, nil, nil
+		consumerRegistry.mu.Unlock()
+	})
+}
+
 // A consumer registering on a connection after its watcher released it must re-arm a watcher
 // (the connection is closed, so the new receiver is closed at once) and be forgotten again.
 func TestTrackConsumerAfterConnReleaseRearmsWatcher(t *testing.T) {
 	conn := &amqp.Connection{}
 	arms := 0
-	origNotify := notifyConnClose
 	done := make(chan struct{}, 2)
-	notifyConnClose = func(*amqp.Connection) chan *amqp.Error {
+	first := make(chan *amqp.Error, 1)
+	armSeams(t, func(*amqp.Connection) chan *amqp.Error {
 		arms++
-		ch := make(chan *amqp.Error, 1)
-		if arms > 1 {
-			close(ch) // already-closed connection: library closes the receiver immediately
+		if arms == 1 {
+			return first
 		}
+		ch := make(chan *amqp.Error, 1)
+		close(ch) // already-closed connection: library closes the receiver immediately
 		return ch
-	}
-	watcherDone = func(*amqp.Connection) { done <- struct{}{} }
-	t.Cleanup(func() {
-		notifyConnClose = origNotify
-		watcherDone = nil
-	})
+	}, func(*amqp.Connection) { done <- struct{}{} }, nil)
+	t.Cleanup(func() { close(first) }) // runs before armSeams' wait: lets the first watcher exit
 
 	trackConsumer(&rabbitConsumer{conn: conn})
 	if arms != 1 {
@@ -61,20 +91,12 @@ func TestTrackConsumerAfterConnReleaseRearmsWatcher(t *testing.T) {
 func TestReleaseConnIsAtomicAgainstRacingTrackConsumer(t *testing.T) {
 	conn := &amqp.Connection{}
 	var arms atomic.Int32
-	origNotify := notifyConnClose
 	done := make(chan struct{}, 2)
-	notifyConnClose = func(*amqp.Connection) chan *amqp.Error {
-		ch := make(chan *amqp.Error, 1)
-		if arms.Add(1) > 1 {
-			close(ch)
-		}
-		return ch
-	}
-	watcherDone = func(*amqp.Connection) { done <- struct{}{} }
+	first := make(chan *amqp.Error, 1)
 
 	racerDone := make(chan struct{})
 	ranInside := false
-	releaseConnHook = func() {
+	hook := func() {
 		releaseConnHook = nil // one-shot: runs under the registry lock, so the write is safe
 		go func() {
 			trackConsumer(&rabbitConsumer{conn: conn})
@@ -86,11 +108,15 @@ func TestReleaseConnIsAtomicAgainstRacingTrackConsumer(t *testing.T) {
 		case <-time.After(200 * time.Millisecond): // blocked on the lock, as it must be
 		}
 	}
-	t.Cleanup(func() {
-		notifyConnClose = origNotify
-		watcherDone = nil
-		releaseConnHook = nil
-	})
+	armSeams(t, func(*amqp.Connection) chan *amqp.Error {
+		if arms.Add(1) == 1 {
+			return first
+		}
+		ch := make(chan *amqp.Error, 1)
+		close(ch)
+		return ch
+	}, func(*amqp.Connection) { done <- struct{}{} }, hook)
+	t.Cleanup(func() { close(first) }) // runs before armSeams' wait: lets the first watcher exit
 
 	trackConsumer(&rabbitConsumer{conn: conn})
 	releaseConn(conn)
@@ -114,20 +140,23 @@ func TestReleaseConnIsAtomicAgainstRacingTrackConsumer(t *testing.T) {
 func TestWatcherReportsToSeamCapturedAtArming(t *testing.T) {
 	conn := &amqp.Connection{}
 	closed := make(chan *amqp.Error, 1)
-	origNotify := notifyConnClose
-	notifyConnClose = func(*amqp.Connection) chan *amqp.Error { return closed }
 	armedDone := make(chan struct{}, 1)
-	watcherDone = func(*amqp.Connection) { armedDone <- struct{}{} }
-	t.Cleanup(func() {
-		notifyConnClose = origNotify
-		watcherDone = nil
-	})
+	armSeams(t, func(*amqp.Connection) chan *amqp.Error { return closed },
+		func(*amqp.Connection) { armedDone <- struct{}{} }, nil)
 
 	trackConsumer(&rabbitConsumer{conn: conn})
 	laterCalled := make(chan struct{}, 1)
+	consumerRegistry.mu.Lock()
 	watcherDone = func(*amqp.Connection) { laterCalled <- struct{}{} } // swapped while the watcher lives
+	consumerRegistry.mu.Unlock()
 	close(closed)
-	<-armedDone
+	select {
+	case <-armedDone:
+	case <-laterCalled: // the capture was reverted: fail now rather than hang on armedDone
+		t.Fatal("watcher read the seam at exit instead of the one captured at arming")
+	case <-time.After(5 * time.Second):
+		t.Fatal("watcher never reported to the seam captured at arming")
+	}
 	select {
 	case <-laterCalled:
 		t.Fatal("watcher read the seam at exit instead of the one captured at arming")
