@@ -1,0 +1,30 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-followups review",
+  "description": "Non-blocking findings from the review of PR #725 (gap-025-geo-address-followups): dev key default, guard restart-loop backlog, id codec hardening.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docker-compose.yml: GEO_ADDRESS_ID_KEY defaults to empty, so every geo-address (re)start mints a random key and all issued ids give 404 (including each restart of the peerguard loop). Give compose a fixed, clearly dev-only default (e.g. ${GEO_ADDRESS_ID_KEY:-dev-only-geo-address-id-key}); when a geo-address Helm chart is added, require the key from a Secret (fail the render if empty) and run it with replicas that share it; consider refusing to start without a key when APP_ENV=production",
+      "done": false
+    },
+    {
+      "step": "Restart loop backlog: while geo-address is down because mock-gis runs (restart loop), q.geo.address.rpc keeps receiving every query.gis.geography.check copy and nothing consumes it; the queue has no x-message-ttl/max-length (scripts/rabbitmq/definitions.json), so stale queries pile up and are answered in a burst when the guard clears. Add a TTL (RPC callers time out anyway) or purge, keeping the gitops definitions in sync (scripts/check-rabbitmq-gitops-sync.sh), and document the backlog in services/geo-address/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "IDCodec hardening: add a one-byte version/key-id prefix (or AAD label) so a future key or format rotation can tell ids apart, and cap the id length before base64/AES work in Decode (ids are about 155 chars; 3000 chars already gives 404 but there is no explicit bound)",
+      "done": false
+    },
+    {
+      "step": "Document in services/geo-address/docs/ARCHITECTURE.md that the deterministic id leaks equality of addresses (same address, same id) and that a key change invalidates every issued id (partly documented; make the equality leak explicit)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

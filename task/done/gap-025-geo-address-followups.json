@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address follow-ups: sealed address ids, single GIS provider, no dangling hrefs",
   "description": "Review findings on the first slice of services/geo-address (gap-025-geo-address-and-service-qualification). This task does the small, high-value ones: the address id leaked the whole address (now a sealed, opaque id), mock-gis next to geo-address gave a double answer (now guarded), and the validation/check hrefs dangled (dropped, documented). The large items were split off, one task each: gap-025-geo-address-persistence (Postgres register, gazetteer, partial/provideAlternative, stored checks), gap-025-geo-address-api-auth (blocked on gap-010-backend-scope-enforcement), gap-025-qualification-gis-reason (qualification and demo-ui).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -74,11 +74,17 @@
       "rationale": "The compose smoke through the BFF showed these leaked the address although geo-address did not; the task's goal (no street/number in any log line) is not met otherwise and the fix is three lines. Not done: the Valkey GIS cache key still holds street and number (24 h TTL, not a log line or id); moving it to a hash is a separate change, noted in the qualification docs."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-followups",
     "pr_number": 725,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/725",
     "pushed_at": "2026-12-25T08:31:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T08:40:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/725",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head f43ddbe6, merges cleanly into origin/main. geo-address and qualification: go test -race all packages 100% statements; gofmt, go vet, golangci-lint, go build clean; check-modules-standalone ok; board validator clean (578 files). Checklist rewrite compared with origin/main: every original item is done here or carried into gap-025-geo-address-persistence (register, gazetteer, partial, provideAlternative, stored checks, hrefs), gap-025-geo-address-api-auth, gap-025-qualification-gis-reason; nothing dropped. Crypto: AES-256-GCM, nonce = HMAC-SHA256(siv key, address JSON)[:12] (SIV style, so a nonce repeats only for the same plaintext), separate enc and siv keys derived by HMAC from the secret, min 16 byte secret, tag verified by Open (constant time), base64url raw, decode also requires normalized and valid address; deterministic so equality leaks (acceptable, noted). peerguard: passive queue-declare on its own channel (no management API/credentials), broker error is not a conflict at tick and fails start; restart loop is by exit code. Compose smoke (project revgap025, BFF with local issuer): validate returns a 155 char opaque id, same address same id, GET 200, tampered, garbage, 3000-char and legacy readable ids 404; BFF qualification Berlin Qualified, Nowhere Unqualified; logs contain no street or number; with mock-gis up, geo-address logs 'another GIS provider ... has 1 consumer(s)' and exits; compose torn down with down -v. Non-blocking findings tracked in gap-025-geo-address-followups-followups (fixed dev key in compose and required key in charts, backlog on q.geo.address.rpc during the restart loop, id version prefix and length cap, equality leak documented). I did not edit compose myself (reviewers never edit code)."
   }
 }
