@@ -23,6 +23,10 @@
       "done": false
     },
     {
+      "step": "Remove the not-yet-charged sentence from docs/interfaces/quote.json (POST /tmf-api/quoteManagement/v4/quote and evt.quote.accepted descriptions)",
+      "done": false
+    },
+    {
       "step": "harness:run-checks passes",
       "done": false
     },
