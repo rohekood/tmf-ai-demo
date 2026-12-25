@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-followups review",
   "description": "Non-blocking findings from the review of PR #719 (https://github.com/rohekood/tmf-ai-demo/pull/719), parent task gap-025-credit-referral-review-followups.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/demo-ui, services/pocv",
   "depends_on": [
@@ -40,8 +40,30 @@
   "review": {
     "reviewed_at": "2026-12-25T11:34:51Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/739",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Go (-race) pocv and demo-ui/bff 100 percent, UI vitest 100 percent, lint, lint:classes, build, gofmt, vet, golangci-lint, check-modules-standalone pass; merge clean vs origin/main. Own compose smoke (declined payment): FAILED, failureReason PAYMENT_FAILED, page shows the payment text; 10 polls cost 10 saga RPCs and 0 party/customer RPCs once cached (30 uncached). Inventory screenshot viewed: text correct. Cache key is subject+email (not the raw token); value depends on email alone, so no cross-issuer exposure; saga customer compared every poll. Non-blocking findings tracked in gap-025-credit-referral-review-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "(1) services/pocv/internal/usecase/timeout_monitor.go:195 compensationTimeout publishes the FAILED status event without the PAYMENT_FAILED reason, yet docs/interfaces/saga.json and docs/design/04_order_capture_saga.md s.7 (edited by this PR) say the FAILED event carries it. Either emit it on that path (withReason(saga.FailureReason()) when non-empty, as handleInventoryReleased does, with a test of the event payload) or reword both docs to say which FAILED events carry the reason (release confirmed: yes; compensation timed out: no, only the saga query derives it from history).",
+        "severity": "blocking",
+        "by": "pr-decision"
+      },
+      {
+        "summary": "(2) services/demo-ui/ui/src/features/ordering/OrderStatusPage.tsx PAYMENT_FAILED text 'Check your payment details, then try again' misleads when the cause is an unusable cart total (PAYMENT_FAILED covers both). Use a separate code (e.g. PAYMENT_NOT_ATTEMPTED) with its own page text, or neutral wording that fits both; update domain/credit.go, docs and tests accordingly.",
+        "severity": "blocking",
+        "by": "pr-decision"
+      },
+      {
+        "summary": "(3) services/demo-ui/bff/internal/transport/http/caller_customer_cache.go comment and design 04 s.7 must state that the token issuer is not in the key and why that is safe (the uncached lookup is by verified email only; add the issuer if the lookup ever uses the subject), and that a revoked (not only changed) customer link is honoured for up to 30 s on the status poll while the saga's customer is still compared on every poll.",
+        "severity": "blocking",
+        "by": "pr-decision"
+      },
+      {
+        "summary": "(4) caller_customer_cache_test.go: add a concurrent get/put/evict test (parallel goroutines, including filling past callerCustomerMaxEntries) that runs under go test -race, keeping 100 percent coverage.",
+        "severity": "blocking",
+        "by": "pr-decision"
+      }
+    ],
+    "notes": "Go (-race) pocv and demo-ui/bff 100 percent, UI vitest 100 percent, lint, lint:classes, build, gofmt, vet, golangci-lint, check-modules-standalone pass; merge clean vs origin/main. Own compose smoke (declined payment): FAILED, failureReason PAYMENT_FAILED, page shows the payment text; 10 polls cost 10 saga RPCs and 0 party/customer RPCs once cached (30 uncached). Inventory screenshot viewed: text correct. Cache key is subject+email (not the raw token); value depends on email alone, so no cross-issuer exposure; saga customer compared every poll. Non-blocking findings tracked in gap-025-credit-referral-review-followups-followups-followups. OVERRIDE by pr-decision: re-ran go test -race -cover (pocv, demo-ui/bff 100 percent, merge-tree clean). The four non-blocking findings are small defects in what this PR itself introduces (docs vs code mismatch, misleading customer text, missing cache comment/doc, missing race test); policy folds them into the PR, so the follow-up task was deleted and its items are now requirements."
+  },
+  "stage": "needs_work"
 }
