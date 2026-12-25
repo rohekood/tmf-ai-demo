@@ -82,5 +82,11 @@
       "rationale": "Owner rule 2026-12-24: never edit another task's checklist; tmf-gitops is on hold, needs are recorded only. scripts/rabbitmq/definitions.json was extended additively (queue, dlx, dlq, three bindings)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-order-decomposition-catalog-rules",
+    "pr_number": 704,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/704",
+    "pushed_at": "2026-12-25T02:59:14Z"
+  }
 }
