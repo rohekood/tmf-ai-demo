@@ -45,8 +45,8 @@ type gisResponse struct {
 
 // HandleGeographyCheck replies on the caller's reply queue: in the footprint with its zone and
 // technology, or not in it with the reason (an invalid address is not in the footprint). A
-// payload that is not valid JSON is answered as an invalid address. A failure to publish the
-// reply is returned so the consumer retries: the check only reads, so a redelivery is safe.
+// payload that is not valid JSON is answered as an invalid address. A failure to look the address
+// up or to publish the reply is returned so the consumer retries: the check only reads, so a redelivery is safe.
 func (h *RPC) HandleGeographyCheck(ctx context.Context, payload []byte) error {
 	replyTo, _ := ctx.Value(rabbitmq.ContextKeyReplyTo).(string)
 	correlationID, _ := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID).(string)
@@ -58,7 +58,10 @@ func (h *RPC) HandleGeographyCheck(ctx context.Context, payload []byte) error {
 	if err := json.Unmarshal(payload, &req); err != nil {
 		h.logger.WarnContext(ctx, "geography query is not valid JSON", "error", err)
 	} else {
-		_, f := h.svc.CheckFeasibility(req.Address)
+		_, f, err := h.svc.CheckFeasibility(ctx, req.Address)
+		if err != nil {
+			return fmt.Errorf("check feasibility: %w", err)
+		}
 		resp = gisResponse{InFootprint: f.Feasible, ZoneID: f.Zone, Technology: f.Technology, Reason: f.Reason}
 		h.logger.InfoContext(ctx, "geography checked", "inFootprint", f.Feasible, "reason", f.Reason)
 	}
