@@ -1,7 +1,7 @@
 {
   "title": "Seed data: an offering with an install fee",
   "description": "The demo has no offering with a one-time price next to a recurring one, so nothing shows the fee. Add one to the catalog seed (scripts/seed/seed-catalog.sh) with a oneTime install-fee price and a tax category so the fee and its VAT can be seen end to end. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "scripts/seed",
   "depends_on": [
@@ -19,6 +19,14 @@
     {
       "step": "Seed against the compose stack and read the offering back from TMF620, price list inspected",
       "done": true
+    },
+    {
+      "step": "README.md demo catalog seed paragraph: add one sentence saying the 99.00 EUR install fee is only shown and charged once gap-008-onetime-fee-ui, gap-008-onetime-fee-order and gap-008-onetime-fee-payment land (until then a buyer of Fiber Internet 500 Installed sees and pays only the monthly price); the last of those tasks removes the sentence (note it in their descriptions)",
+      "done": false
+    },
+    {
+      "step": "services/qualification/docs/ARCHITECTURE.md section 5.3: re-wrap the long line added for the second offering (the one starting 'offering therefore lists the ids') to the surrounding ~100 column hard wrap",
+      "done": false
     }
   ],
   "questions": [],
@@ -45,8 +53,11 @@
   "review": {
     "reviewed_at": "2026-12-25T01:49:41Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/701",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Seed test and shellcheck pass; idempotency (full, partial) covered by tests, and two live seed runs against compose created then changed nothing. TMF620-style read-back through the BFF (/api/offerings, local dev token) shows productOfferingPrice with recurring 29.9 EUR/month and one_time 99 EUR with tax [{taxCategory: reduced}]. Demo-honesty concern judged non-misleading enough to accept (the fee was already silently dropped before; UI/order/payment tasks are open): tracked as a README-note follow-up in gap-008-onetime-fee-seed-followups. Note: the catalog has no HTTP TMF620 endpoint; the BFF /api/offerings is an RPC bridge over the same query."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "pr-decision: two small gaps this PR introduces were deferred to a follow-up file; fold them in per project preference (both a few lines): (1) README.md demo catalog seed paragraph (line ~151) must note the 99 EUR fee is only shown/charged once gap-008-onetime-fee-ui/-order/-payment land, preventing a misleading demo; (2) services/qualification/docs/ARCHITECTURE.md:290 re-wrap the over-long added line to the ~100 column wrap. See the two new unchecked checklist items."
+    ],
+    "notes": "Seed test and shellcheck pass; idempotency (full, partial) covered by tests, and two live seed runs against compose created then changed nothing. TMF620-style read-back through the BFF (/api/offerings, local dev token) shows productOfferingPrice with recurring 29.9 EUR/month and one_time 99 EUR with tax [{taxCategory: reduced}]. Demo-honesty concern judged non-misleading enough to accept (the fee was already silently dropped before; UI/order/payment tasks are open): tracked as a README-note follow-up in gap-008-onetime-fee-seed-followups. Note: the catalog has no HTTP TMF620 endpoint; the BFF /api/offerings is an RPC bridge over the same query. pr-decision override: code, seed test, shellcheck and merge state verified fine (seed-catalog.test.sh ok, shellcheck clean, branch 0 behind origin/main); only the two doc follow-ups are pulled into this PR, so the follow-up file task/gap-008-onetime-fee-seed-followups.json was removed. Re-review should be quick."
+  },
+  "stage": "needs_work"
 }
