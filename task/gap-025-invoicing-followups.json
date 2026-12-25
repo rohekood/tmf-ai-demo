@@ -23,6 +23,18 @@
     {
       "step": "A late charge rated in an already-billed period cannot be billed until the next month has begun (a run for it is 400 and the same-period re-run returns alreadyBilled and ignores it). Document this wait explicitly in the docs (current text only says it goes with the next period's run) or decide a supplementary bill",
       "done": false
+    },
+    {
+      "step": "A bill whose amountDue is 0 (every line is a recurring line, prepaid at checkout) is still state \"new\", while TMF678 would call it settled. Decide the state of a fully prepaid bill (settled) or document why it stays new until payment allocation lands (gap-025-invoicing-payment-allocation); add a domain test for the case",
+      "done": false
+    },
+    {
+      "step": "The prepaid rule and the free-cart note assume the checkout payment equals the recurring gross; the cent difference between the cart gross Pricing charged (VAT rounded per rate) and the sum of Rating's per-line gross is documented but not measured. Add an end-to-end or contract test (cart checkout -> Rating charges) asserting the recurring line gross sum equals the amount the saga sends to Account Payment, so a rounding drift shows up before payment allocation relies on it",
+      "done": false
+    },
+    {
+      "step": "paidAtCheckoutAmount is a TMF678 extension on both CustomerBill and AppliedCustomerBillingRate; list it as an extension (with the @type/schema note used for other extensions) in docs/interfaces or the service's API table so clients know it is not standard",
+      "done": false
     }
   ],
   "questions": [],

@@ -1,7 +1,7 @@
 {
   "title": "Invoicing: Customer Bill Management (TMF678)",
   "description": "New. docs/ANALYSIS.md s.2.2 TMF678 and docs/ANALYSIS_BROADBAND.md s.1.1 (Invoicing). First slice: bill run turning rated charges of a billing account into a TMF678 CustomerBill with tax from gap-023-tax-calculation when available; dunning is out of scope per docs. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "skill": "harness:spec-review",
@@ -85,7 +85,6 @@
       "rationale": "Verified: an order's evt.order.management.completed is only published after the checkout saga COMPLETED (pocv ARCHITECTURE and order-management s.1.2), which needs the payment authorised (cart checkout, quote handover and a held order resumed after review all run the payment step); Account Payment charges the recurring gross only. Rating creates its only recurring charge per item at that event (first period), and creates no recurring charge any other way today, so every recurring charge is provably prepaid. Rejected: removing recurring lines from the bill (incomplete invoice and VAT summary); keeping amountDue = gross with a documented limitation (bills money already paid); real payment allocation now (needs the customer id to account uuid mapping and a payment link: follow-up gap-025-invoicing-payment-allocation). Known limits (cent rounding between cart gross and per-line gross, later recurring periods) documented in s.4a."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing",
     "pr_number": 776,
@@ -93,16 +92,10 @@
     "pushed_at": "2026-12-25T21:06:29Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T21:12:23Z",
+    "reviewed_at": "2026-12-25T21:21:21Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/776",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Double charge not addressed or documented. Checkout already captures the first period's recurring gross through account-payment (services/account-payment/docs/ARCHITECTURE.md s.5 'Amount': the recurring gross only), and Rating records exactly one recurring charge per order item at order completion (one period of the item). The first bill therefore bills that same first period again (smoke: order with recurring 99.98 + 20.00 VAT, bill line recurring 119.98, amountDue = remainingAmount = gross; nothing shows the earlier payment). services/billing-invoicing/docs/ARCHITECTURE.md only says payments are not allocated to bills; it never says what checkout pays or how a bill relates to that payment. Required: document the overlap (what checkout pays, that the first bill's recurring line repeats it, that the customer would be asked to pay it twice until payment allocation or first-period exclusion exists) in the service docs and ANALYSIS.md row as a known limitation, and add a follow-up task for the fix (allocate the checkout payment to the first bill, or exclude/credit the first period). Blocking because a bill for already-paid money is wrong money and the gap is silent.",
-        "file": "services/billing-invoicing/docs/ARCHITECTURE.md",
-        "line": 3
-      }
-    ],
-    "notes": "Everything else passes: coverage 100% with -race on all 6 packages; go-format, go-vet, go-lint, go-build, helm-lint, shellcheck, check-modules-standalone all green; port 8103 unique on main and origin task/* branches; branch up to date with origin/main. Mutations killed: removing LockAccount (TestRun_ConcurrentRunsBillEveryChargeOnce and usecase tests fail), dropping bill_lines_charge_key and bills_account_period_currency_key (TestUniqueKeysRefuseDoubleBilling fails), removing the unknown-VAT hold (TestRun_EndToEnd, domain and usecase tests fail); all reverted. Isolated smoke (project rev25inv, torn down, images removed): order completed -> 2 charges -> bill 201 with VAT lines 10% and 20% plus separate oneTime line, re-run alreadyBilled 200, 2026-11 nothingToBill, future period and unknown body field 400, order without taxRate dead-lettered by Rating. The held taxRateUnknown path cannot be produced through the real Rating (it refuses such orders); it is proven by the e2e test with a stub and the mutation. Non-blocking findings are in gap-025-invoicing-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified. Every recurring charge is prepaid at checkout (saga PAYMENT step precedes order creation for cart checkout, quote handover and resumed held orders; free carts have no recurring charge); bill amountDue = remainingAmount = gross - paidAtCheckoutAmount (TMF678 extension). Migration 000003 backfill, CHECK and down verified by test. -race coverage 100% on all packages; gofmt/vet/golangci-lint, check-modules-standalone clean; merge-tree vs origin/main clean; mutations (AmountDue ignoring Prepaid, Prepaid forced 0) killed; isolated smoke: amountDue 217.80 = one-time fee gross, paid 131.98. Non-blocking findings in gap-025-invoicing-followups."
   }
 }
