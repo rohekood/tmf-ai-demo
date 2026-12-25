@@ -42,5 +42,11 @@
       "rationale": "The hold fixes which call wins, so the old probabilistic both-orders loop is replaced by two deterministic orders."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-followups-followups",
+    "pr_number": 741,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/741",
+    "pushed_at": "2026-12-25T11:38:27Z"
+  }
 }
