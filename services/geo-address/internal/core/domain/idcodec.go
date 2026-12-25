@@ -21,8 +21,10 @@ const MinIDKeyLen = 16
 // Rule for the next version: the nonce is an HMAC (key label geo-address/id/siv) over the
 // plaintext address only, so it does NOT cover this byte. A new id version must therefore derive
 // a new SIV key (a new label per version) or include the version byte in the nonce HMAC input;
-// otherwise two versions give the same nonce for the same plaintext under the same key, which
-// weakens the nonce-misuse protection the synthetic IV provides. Do it with the version bump,
+// otherwise two versions give the same nonce for the same plaintext under the same key. A
+// (key, nonce) pair must never repeat across id versions: AES-GCM nonce reuse (here with
+// different additional data) leaks the GHASH authentication key and enables forgery. Do it with
+// the version bump,
 // test first (see task gap-025-geo-address-id-version-nonce-bump).
 const idVersion byte = 1
 

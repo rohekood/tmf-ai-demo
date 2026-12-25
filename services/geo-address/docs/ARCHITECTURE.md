@@ -37,7 +37,9 @@ rule-based and stateless.
   escapes to six bytes), which is refused before any base64 or AES work. A new format takes the
   next version number, and that version must derive a new SIV key or include the version byte
   in the nonce HMAC input (today the HMAC covers only the address, so two versions would share a
-  nonce for the same address). The id is deterministic (the GCM nonce is an HMAC of the
+  nonce for the same address). A (key, nonce) pair must never repeat across versions: AES-GCM
+  nonce reuse, here with different additional data, leaks the GHASH authentication key and
+  enables forgery. The id is deterministic (the GCM nonce is an HMAC of the
   address, a synthetic IV), so one address always has one id and the id reveals only that
   equality. Consequences: street and number (personal data) never appear in URLs, access logs or
   proxies, whatever those record; nobody without the secret can read an id or mint one for an
