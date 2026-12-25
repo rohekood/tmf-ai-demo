@@ -42,15 +42,15 @@
     },
     {
       "step": "From pr-decision: Capacity alert limited to threshold crossings, none on a no-op retire, tested",
-      "done": false
+      "done": true
     },
     {
       "step": "From pr-decision: Migration 000004 down documented (migration and ARCHITECTURE.md)",
-      "done": false
+      "done": true
     },
     {
       "step": "From pr-decision: Wait-path tests assert the waiter is blocked via pg_stat_activity/pg_locks (no fixed sleep), plus retire waiting behind an uncommitted allocation, and the waitSQL filter is covered by a test",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -90,6 +90,24 @@
       "recorded_by": "task-worker",
       "decision": "The pool administration endpoints are unauthenticated, like the rest of the API; gap-025-resource-allocation-api-auth's description names only allocating, cancelling and reads, so its checklist does not mention the admin routes. Reported, not edited.",
       "rationale": "Another task's checklist is not this task's to edit. The service docs (s.6) record the gap and that the admin writes belong in the auth task, restricted to an operator role."
+    },
+    {
+      "timestamp": "2026-12-25T12:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Capacity alert fires on a threshold crossing, tracked in memory per Service (map specification -> already warned). warnWhenLow also runs after CancelOrder and AddPoolResource, only to re-arm the alert when the pool is found above 20% free.",
+      "rationale": "Chose crossing over a per-pool rate limit: it needs no clock or tuning and a no-op retire on a low pool is quiet without a new repository signal (a retire that changes nothing leaves the state unchanged). Consequence with several replicas: each keeps its own flag, so a crossing can warn once per replica, and a restarted replica warns once for an already low pool; documented in the function comment. Rejected a repository 'changed' flag: not needed, adds a port change. Re-arming on cancel/add is needed, else a pool that recovered and fell again between two checks would never warn again."
+    },
+    {
+      "timestamp": "2026-12-25T12:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000004 down keeps dropping retired_at (retired resources return to service) and is documented in the migration and ARCHITECTURE.md; not changed to refuse.",
+      "rationale": "A down migration that refuses on data blocks rollbacks in an incident; the reviewer allowed either. TestMigrate_RetirementGoesDownAndKeepsTheResources asserts the row count, which still holds."
+    },
+    {
+      "timestamp": "2026-12-25T12:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Wait tests poll pg_stat_activity (wait_event_type='Lock' with pg_blocking_pids) via waitUntilBlocked, which also fails if the waiter ended early. New tests: retire behind an uncommitted allocation (commit and rollback) and TheWaitIgnoresARetiredLockedRow, which keeps the waitSQL retired_at IS NULL filter (kept, not dropped from the claim).",
+      "rationale": "Mutation check: removing 'retired_at IS NULL' from waitSQL makes the new test fail 3 of 3 at -count=3 (waiter blocks on the locked retired row); reverted, not committed."
     }
   ],
   "git": {
@@ -121,5 +139,5 @@
     ],
     "notes": "Verified: resource-allocation go test -race 100% all packages (TESTCONTAINERS_HOST_OVERRIDE set); repository allocate/retire/add tests -race -count=10 pass; gofmt, go vet, golangci-lint 0 issues; check-modules-standalone clean; merge-tree vs origin/main has no conflicts. (a) Release only clears allocated_item_id, retired_at stays and every allocation/free-count/wait statement filters retired_at IS NULL, so a held-then-retired resource does not return to free (TestRetirePoolResource_AHeldResource...); re-add is a single INSERT ON CONFLICT DO UPDATE ... WHERE retired_at IS NOT NULL, row-locked against allocation, and re-adding a still-held value keeps it allocated. (b) Retire-vs-allocate wait tests commit and roll back, outcomes deterministic (sleep only widens the window), 10x race clean. (c) Warning fires once per pool per completed order, not on failed orders; with a low pool it is one per order, judged non-blocking, tracked. (d) Down path restores the old index and drops the column; works but silently re-frees retired resources, tracked. (e) Admin routes unauthenticated: new task gap-025-resource-allocation-admin-api-auth (depends on gap-025-resource-allocation-api-auth, not edited). (f) delete-action, resource-inventory and outbox-relay-switch tasks exist with real checklists; outbox-relay-extraction indeed does not list resource-allocation; the worker copy exists; retry rejection rationale (would rewrite a published failed answer, new externalId retries) is sound. Smoke: reviewed the worker's .smoke artifacts (drive.out, ra.log): add/409/404/400, retire idempotent, malformed id 404, retired port never handed out across 10 orders, pool low true at exhaustion, 2 low warnings, no errors or panics; I did not rerun compose. Follow-ups tracked in gap-025-resource-allocation-followups-followups. | pr-decision override: the three follow-ups the reviewer filed are defects in code this PR adds, so they are folded into this task instead of tracked separately (followups task removed). Independently verified: go test -race -count=1 -cover 100% all packages, repository race tests -count=5 pass, gofmt/vet/golangci-lint clean, check-modules-standalone clean, merge-tree clean. Mutation (dropped retired_at IS NULL from waitSQL) survived: no test fails."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

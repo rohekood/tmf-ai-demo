@@ -165,6 +165,152 @@ func TestRetirePoolResource_AHeldResourceIsNotHandedOutAgainOnceReleased(t *test
 	assert.False(t, states[0].Allocated)
 }
 
+// waitUntilBlocked polls pg_stat_activity until a backend of the test database waits for a lock
+// that another backend holds (the waiter under test), so the test goes on only once the waiter is
+// really blocked: no sleep to hope for it. It fails when the waiter ended instead (result) or
+// never blocked within the deadline.
+func waitUntilBlocked[T any](t *testing.T, db *gorm.DB, result <-chan T) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case got := <-result:
+			t.Fatalf("the statement must wait for the lock holder, but it ended with %v", got)
+		default:
+		}
+		var blocked int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock' AND cardinality(pg_blocking_pids(pid)) > 0`).Scan(&blocked).Error)
+		if blocked > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no backend waited for a lock within 10s")
+}
+
+// holdLast allocates the last free ONT in a transaction of its own and holds it, uncommitted, until
+// the returned func is called, which then commits or rolls back.
+func holdLast(t *testing.T, db *gorm.DB, repo *repository.Repo, external string) (end func(commit bool), done <-chan error) {
+	t.Helper()
+	o := order(external, "RS_ONT")
+	holding, finish, result := make(chan struct{}), make(chan bool), make(chan error, 1)
+	go func() {
+		result <- repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			if _, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0); err != nil {
+				return err
+			}
+			close(holding)
+			if <-finish {
+				return nil
+			}
+			return errors.New("rolled back")
+		})
+	}()
+	<-holding
+	return func(commit bool) { finish <- commit }, result
+}
+
+// A retirement of a resource that an uncommitted allocation holds waits for that transaction. When
+// it commits, the resource is allocated and retired (the order keeps it); when it rolls back, the
+// resource is retired and free.
+func TestRetirePoolResource_WaitsBehindAnUncommittedAllocation(t *testing.T) {
+	for _, commit := range []bool{true, false} {
+		t.Run(fmt.Sprint("commit=", commit), func(t *testing.T) {
+			db := newDB(t)
+			repo := repository.NewRepo(db)
+			takeAll(t, db, repo, 1)
+			last, _, err := repo.ListPoolResources(context.Background(), "RS_ONT", domain.PoolResourceFilter{State: domain.ResourceFree, Limit: 1})
+			require.NoError(t, err)
+			end, held := holdLast(t, db, repo, "holder")
+
+			type outcome struct {
+				res domain.PoolResource
+				err error
+			}
+			retired := make(chan outcome, 1)
+			go func() {
+				var o outcome
+				o.err = repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+					var err error
+					o.res, err = repo.RetirePoolResource(ctx, "RS_ONT", last[0].ID, t0)
+					return err
+				})
+				retired <- o
+			}()
+			waitUntilBlocked(t, db, retired)
+			end(commit)
+			require.Equal(t, commit, <-held == nil)
+
+			o := <-retired
+			require.NoError(t, o.err)
+			assert.True(t, o.res.Retired())
+			assert.Equal(t, commit, o.res.Allocated, "the committed order keeps its resource, the rolled back one frees it")
+			pool, err := repo.GetPool(context.Background(), "RS_ONT")
+			require.NoError(t, err)
+			assert.Equal(t, 1, pool.Retired)
+			assert.ErrorIs(t, allocateOnce(db, repo, "after"), domain.ErrPoolExhausted, "retired either way")
+		})
+	}
+}
+
+// The wait must not block on a retired row: the free-looking rows are a retired one that a foreign
+// transaction holds locked (the oldest) and a live one that an allocation holds uncommitted. When
+// the allocation rolls back the waiter takes the live row at once, although the retired row stays
+// locked: a wait that picked the retired row (waitSQL without retired_at IS NULL) would stay
+// blocked on it.
+func TestAllocate_TheWaitIgnoresARetiredLockedRow(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	takeAll(t, db, repo, 2)
+	free, _, err := repo.ListPoolResources(context.Background(), "RS_ONT", domain.PoolResourceFilter{State: domain.ResourceFree, Limit: 2})
+	require.NoError(t, err)
+	_, err = retireResource(t, db, "RS_ONT", free[0].ID, t0) // the oldest free one
+	require.NoError(t, err)
+
+	locked, unlock, lockDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		lockDone <- repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			tx, err := repository.WriteTx(ctx)
+			if err != nil {
+				return err
+			}
+			if err := tx.Exec("SELECT id FROM pool_items WHERE id = ? FOR UPDATE", free[0].ID).Error; err != nil {
+				return err
+			}
+			close(locked)
+			<-unlock
+			return nil
+		})
+	}()
+	<-locked
+	end, held := holdLast(t, db, repo, "holder") // takes the live row
+
+	result := make(chan error, 1)
+	go func() { result <- allocateOnce(db, repo, "waiter") }()
+	waitUntilBlocked(t, db, result)
+	end(false)
+	require.Error(t, <-held)
+
+	var waiter error
+	select {
+	case waiter = <-result:
+	case <-time.After(5 * time.Second):
+		t.Error("the waiter is blocked on the retired row")
+		close(unlock) // let it go on, to end the goroutine
+		waiter = <-result
+		unlock = nil
+	}
+	assert.NoError(t, waiter, "the live row is taken once its holder rolled back")
+	if unlock != nil {
+		close(unlock)
+	}
+	require.NoError(t, <-lockDone)
+}
+
 // The contention-wait path: the last free resource is locked by a transaction that retires it. The
 // request that waits for it must not take it when that transaction commits.
 func TestAllocate_AWaitedForResourceThatIsRetiredMeanwhileIsNotTaken(t *testing.T) {
@@ -188,12 +334,8 @@ func TestAllocate_AWaitedForResourceThatIsRetiredMeanwhileIsNotTaken(t *testing.
 	<-retiring
 	result := make(chan error, 1)
 	go func() { result <- allocateOnce(db, repo, "waiter") }()
-	select {
-	case err := <-result:
-		// Retired but uncommitted: the resource still looks free, so the allocation waits for it.
-		t.Fatalf("the allocation must wait for the retiring transaction, got %v", err)
-	case <-time.After(300 * time.Millisecond):
-	}
+	// Retired but uncommitted: the resource still looks free, so the allocation waits for it.
+	waitUntilBlocked(t, db, result)
 	close(commit)
 	require.NoError(t, <-retired)
 
@@ -222,7 +364,7 @@ func TestAllocate_AWaitedForResourceWhoseRetirementRollsBackIsTaken(t *testing.T
 	<-retiring
 	result := make(chan error, 1)
 	go func() { result <- allocateOnce(db, repo, "waiter") }()
-	time.Sleep(300 * time.Millisecond)
+	waitUntilBlocked(t, db, result)
 	close(abort)
 	require.Error(t, <-retired)
 

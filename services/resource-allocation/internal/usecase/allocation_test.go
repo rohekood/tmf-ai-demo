@@ -656,3 +656,58 @@ func TestCapacityAlert_AnUnreadablePoolNeverFailsTheRequest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, logs.String(), "pool capacity not checked")
 }
+
+func TestCapacityAlert_WarnsOnlyWhenAPoolCrossesTheThreshold(t *testing.T) {
+	ctx := context.Background()
+	logs := captureLog(t)
+	r := newRig("P1", "P2", "P3", "P4")
+	r.repo.pool = &domain.Pool{Total: 8, Allocated: 5}
+
+	_, _, err := r.svc.CreateOrder(ctx, request("rfs-1", "RS_PORT"))
+	require.NoError(t, err)
+	assert.Zero(t, strings.Count(logs.String(), "resource pool low"), "3 of 8 free is above 20%")
+
+	r.repo.pool = &domain.Pool{Total: 8, Allocated: 7}
+	_, _, err = r.svc.CreateOrder(ctx, request("rfs-2", "RS_PORT"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logs.String(), "resource pool low"), "crossing warns once")
+
+	r.repo.pool = &domain.Pool{Total: 8, Allocated: 8}
+	_, _, err = r.svc.CreateOrder(ctx, request("rfs-3", "RS_PORT"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logs.String(), "resource pool low"), "a second order on the low pool is quiet")
+
+	// A release lifts the pool above the threshold, which re-arms the alert; the next crossing warns.
+	r.repo.pool = &domain.Pool{Total: 8, Allocated: 2}
+	_, err = r.svc.CancelOrder(ctx, domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}})
+	require.NoError(t, err)
+	r.repo.pool = &domain.Pool{Total: 8, Allocated: 7}
+	_, _, err = r.svc.CreateOrder(ctx, request("rfs-4", "RS_PORT"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(logs.String(), "resource pool low"))
+}
+
+func TestCapacityAlert_ARepeatedRetireAndAnAdditionToALowPoolAreQuiet(t *testing.T) {
+	ctx := context.Background()
+	logs := captureLog(t)
+	r := newRig()
+	r.repo.specKnown = true
+	r.repo.pool = &domain.Pool{Total: 5, Allocated: 4}
+
+	_, err := r.svc.RetirePoolResource(ctx, "RS_PORT", "r1")
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logs.String(), "resource pool low"), "the retirement crossed the threshold")
+	_, err = r.svc.RetirePoolResource(ctx, "RS_PORT", "r1") // nothing changed
+	require.NoError(t, err)
+	_, err = r.svc.AddPoolResource(ctx, "RS_PORT", "x") // still low
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logs.String(), "resource pool low"))
+
+	r.repo.pool = &domain.Pool{Total: 10, Allocated: 4}
+	_, err = r.svc.AddPoolResource(ctx, "RS_PORT", "y") // recovered: re-arms
+	require.NoError(t, err)
+	r.repo.pool = &domain.Pool{Total: 10, Allocated: 9}
+	_, err = r.svc.RetirePoolResource(ctx, "RS_PORT", "r2")
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(logs.String(), "resource pool low"))
+}

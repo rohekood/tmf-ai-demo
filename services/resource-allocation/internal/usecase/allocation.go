@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"tmf/services/resource-allocation/internal/core/domain"
@@ -18,6 +19,11 @@ type Service struct {
 	tm   ports.TransactionManager
 	pub  ports.EventPublisher
 	now  func() time.Time
+
+	// lowPools remembers per pool whether the capacity alert has fired and the pool has not
+	// recovered since (see warnWhenLow). In memory, so per replica.
+	mu       sync.Mutex
+	lowPools map[string]bool
 
 	// budget bounds all attempts of one CreateOrder allocation (waits included).
 	budget time.Duration
@@ -34,7 +40,7 @@ func WithContentionBudget(d time.Duration) Option { return func(s *Service) { s.
 
 // New returns the service over its repository, transaction manager and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now, budget: DefaultContentionBudget}
+	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now, lowPools: map[string]bool{}, budget: DefaultContentionBudget}
 	for _, o := range opts {
 		o(s)
 	}
@@ -198,6 +204,7 @@ func (s *Service) CancelOrder(ctx context.Context, r domain.CancelRequest) (doma
 		return domain.Order{}, err
 	}
 	slog.InfoContext(ctx, "resource order cancelled", "orderId", order.ID, "externalId", order.ExternalID, "state", order.State)
+	s.warnWhenLow(ctx, order.Items) // only to re-arm the alert of a pool the release lifted
 	return order, nil
 }
 
@@ -254,6 +261,7 @@ func (s *Service) AddPoolResource(ctx context.Context, specificationID, value st
 		return domain.PoolResource{}, err
 	}
 	slog.InfoContext(ctx, "pool resource added", "specification", specificationID, "resourceId", res.ID, "value", res.Value)
+	s.warnWhenLow(ctx, []domain.OrderItem{{SpecificationID: specificationID}})
 	return res, nil
 }
 
@@ -275,10 +283,14 @@ func (s *Service) RetirePoolResource(ctx context.Context, specificationID, id st
 	return res, nil
 }
 
-// warnWhenLow is the capacity alert: it logs a warning ("resource pool low", with the capacity and
-// the threshold) for every pool of the items that an allocation or a retirement has left at or
-// below domain.LowCapacityPercent free. It runs after the commit and never fails the request: a pool
-// that cannot be read is logged at debug level and skipped.
+// warnWhenLow is the capacity alert: it logs one warning ("resource pool low", with the capacity
+// and the threshold) when a pool of the items is found at or below domain.LowCapacityPercent free
+// after having been above it (or unseen), not on every later call while it stays low, so a busy
+// low pool does not flood the log. A pool found above the threshold re-arms the alert, which is
+// why cancellations and additions call it too. The state is in memory: each replica warns once per
+// crossing it observes, and a restarted replica warns once for a pool that is already low. It runs
+// after the commit and never fails the request: a pool that cannot be read is logged at debug
+// level and skipped.
 func (s *Service) warnWhenLow(ctx context.Context, items []domain.OrderItem) {
 	seen := map[string]bool{}
 	for _, it := range items {
@@ -291,7 +303,11 @@ func (s *Service) warnWhenLow(ctx context.Context, items []domain.OrderItem) {
 			slog.DebugContext(ctx, "pool capacity not checked", "specification", it.SpecificationID, "error", err)
 			continue
 		}
-		if pool.Low() {
+		s.mu.Lock()
+		crossed := pool.Low() && !s.lowPools[it.SpecificationID]
+		s.lowPools[it.SpecificationID] = pool.Low()
+		s.mu.Unlock()
+		if crossed {
 			slog.WarnContext(ctx, "resource pool low", "specification", pool.SpecificationID,
 				"total", pool.Total, "allocated", pool.Allocated, "available", pool.Available(),
 				"thresholdPercent", domain.LowCapacityPercent)

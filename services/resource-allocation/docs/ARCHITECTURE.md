@@ -104,6 +104,8 @@ RETURNING id, value
   would have to guess which failures are false, and a failed order would stay a durable event for a
   request that could have been served) and one blind retry after a sleep (no bound on how long a
   contender lives).
+* **Migration 000004 down puts retired resources back in service**: it drops `retired_at`, so every
+  retired resource is a free one again (the rows are kept).
 * **Retired resources and the wait.** `retired_at IS NULL` is part of all three statements (the
   allocation, the free-looking count and the wait), so a retired resource is never taken and is not
   waited for. A resource that a transaction holds locked while it retires it (or allocates it) is
