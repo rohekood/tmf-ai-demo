@@ -83,11 +83,23 @@ expect create 'created category "Internet" (category-id)'
 expect create 'created category "Fiber" (fiber-id)'
 expect create 'created specification "Fiber Internet 1000" (specification-id)'
 expect create 'created offering "Fiber Internet 1000" (offering-id)'
-expect create 'done: category=category-id fiber=fiber-id specification=specification-id offering=offering-id'
-offering="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .payload | fromjson' "$STUB_DIR/published")"
+expect create 'created specification "Fiber Internet 500 Installed" (specification-id)'
+expect create 'created offering "Fiber Internet 500 Installed" (offering-id)'
+expect create 'done: category=category-id fiber=fiber-id specification=specification-id offering=offering-id installed-offering=offering-id'
+offering="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .payload | fromjson | select(.name == "Fiber Internet 1000")' "$STUB_DIR/published")"
 [ "$(jq -c '.categoryIds' <<<"$offering")" = '["category-id","fiber-id"]' ] || fail "categoryIds: $offering"
 [ "$(jq -r '.productSpecId' <<<"$offering")" = specification-id ] || fail "productSpecId: $offering"
 grep -q '^DELETE .*seed.catalog' "$STUB_DIR/calls" || fail "reply queue not deleted on exit"
+
+# --- the install-fee offering: monthly recurring price plus a one_time fee with a tax
+# category (a key of Pricing's PRICING_TAX_RATES), in the same categories so it qualifies ---
+installed="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .payload | fromjson | select(.name == "Fiber Internet 500 Installed")' "$STUB_DIR/published")"
+[ -n "$installed" ] || fail "install-fee offering not created"
+[ "$(jq -c '.categoryIds' <<<"$installed")" = '["category-id","fiber-id"]' ] || fail "installed categoryIds: $installed"
+[ "$(jq -r '[.isSellable, .lifecycleStatus] | join(",")' <<<"$installed")" = 'true,Active' ] || fail "installed not Active+sellable: $installed"
+[ "$(jq -c '[.productOfferingPrice[] | select(.priceType == "recurring") | [.unitOfMeasure, .price.value]]' <<<"$installed")" = '[["month",29.9]]' ] || fail "installed recurring price: $installed"
+[ "$(jq -c '[.productOfferingPrice[] | select(.priceType == "one_time") | [.price.value, .price.unit, .tax]]' <<<"$installed")" = '[[99,"EUR",[{"taxCategory":"reduced"}]]]' ] || fail "installed one_time fee: $installed"
+[ "$(jq -c '[.productOfferingPrice[].id] | unique | length' <<<"$installed")" = 2 ] || fail "installed price ids not distinct: $installed"
 
 # --- reply queue expires on its own, so a SIGKILLed seed leaves nothing behind ---
 jq -e '.arguments["x-expires"] | type == "number" and . > 0' "$STUB_DIR/queue-args" >/dev/null || fail "reply queue lacks x-expires: $(cat "$STUB_DIR/queue-args")"
@@ -107,12 +119,23 @@ shared="$(comm -12 <(sort <<<"$first_ids") <(corr_ids create_again | sort))"
 # --- already exists: looked up by exact name, nothing created ---
 run exists \
   STUB_LISTS_category='[{"id":"c1","name":"Other"},{"id":"c2","name":"Internet"},{"id":"c3","name":"Fiber"}]' \
-  STUB_LISTS_specification='[{"id":"s1","name":"Fiber Internet 1000"}]' \
-  STUB_LISTS_offering='[{"id":"o1","name":"Fiber Internet 1000"}]'
+  STUB_LISTS_specification='[{"id":"s1","name":"Fiber Internet 1000"},{"id":"s2","name":"Fiber Internet 500 Installed"}]' \
+  STUB_LISTS_offering='[{"id":"o1","name":"Fiber Internet 1000"},{"id":"o2","name":"Fiber Internet 500 Installed"}]'
 [ "$rc" = 0 ] || fail "exists: rc=$rc: $out"
 expect exists 'category "Internet" already exists (c2)'
-expect exists 'done: category=c2 fiber=c3 specification=s1 offering=o1'
+expect exists 'offering "Fiber Internet 500 Installed" already exists (o2)'
+expect exists 'done: category=c2 fiber=c3 specification=s1 offering=o1 installed-offering=o2'
 if grep -q 'cmd.catalog' "$STUB_DIR/published"; then fail "exists: created something"; fi
+
+# --- partial state (the original offering seeded by an older run): only the new entities are created ---
+run partial \
+  STUB_LISTS_category='[{"id":"c2","name":"Internet"},{"id":"c3","name":"Fiber"}]' \
+  STUB_LISTS_specification='[{"id":"s1","name":"Fiber Internet 1000"}]' \
+  STUB_LISTS_offering='[{"id":"o1","name":"Fiber Internet 1000"}]'
+[ "$rc" = 0 ] || fail "partial: rc=$rc: $out"
+expect partial 'offering "Fiber Internet 1000" already exists (o1)'
+expect partial 'created offering "Fiber Internet 500 Installed"'
+[ "$(grep -c 'cmd.catalog' "$STUB_DIR/published")" = 2 ] || fail "partial: expected 2 creates (spec + offering): $(cat "$STUB_DIR/published")"
 
 # --- create failed: reply without an id, then no reply at all ---
 run createfail STUB_CREATE_category='{"error":"boom"}'
@@ -136,7 +159,7 @@ expect queuefail 'management API not reachable'
 run unrouted STUB_UNROUTED=3
 [ "$rc" = 0 ] || fail "unrouted: rc=$rc: $out"
 [ "$(wc -l <"$STUB_DIR/sleeps")" -ge 3 ] || fail "unrouted: expected a sleep per failed publish, got: $(cat "$STUB_DIR/sleeps")"
-[ "$(cat "$STUB_DIR/publishes")" -le 11 ] || fail "unrouted: busy-looped: $(cat "$STUB_DIR/publishes") publishes"
+[ "$(cat "$STUB_DIR/publishes")" -le 17 ] || fail "unrouted: busy-looped: $(cat "$STUB_DIR/publishes") publishes"
 
 # --- TERM and INT clean up the reply queue and exit with the conventional status ---
 set -m

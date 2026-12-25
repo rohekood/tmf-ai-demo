@@ -7,7 +7,9 @@
 #
 # Seeds: categories "Internet" and "Fiber", specification "Fiber Internet 1000" and one Active,
 # sellable, priced offering "Fiber Internet 1000" in both categories, referenced by id
-# (qualification resolves the category name it is given, "Fiber" by default, to that id).
+# (qualification resolves the category name it is given, "Fiber" by default, to that id), and
+# "Fiber Internet 500 Installed" (own specification, same categories): 29.90 EUR/month plus a
+# one_time 99.00 EUR install fee with tax category "reduced".
 #
 # Idempotent: every entity is looked up by exact name first and created only when missing.
 # Opt out with SEED_CATALOG=false (the compose service then exits 0 at once).
@@ -130,4 +132,27 @@ offering_body="$(jq -nc --arg spec "$spec_id" --arg cat "$category_id" --arg fib
 }')"
 offering_id="$(ensure offering query.catalog.offering.list cmd.catalog.offering.create "Fiber Internet 1000" "$offering_body")"
 
-log "done: category=$category_id fiber=$fiber_id specification=$spec_id offering=$offering_id"
+# An offering with an install fee: a recurring monthly price next to a one_time fee. The fee
+# carries the tax category "reduced" (a key of Pricing's PRICING_TAX_RATES, 0.10 in compose),
+# while the monthly price has none and is taxed at Pricing's default rate, so the two VAT
+# amounts differ visibly. The offering sits in the same categories as the first one, which is
+# what makes it qualify and orderable (qualification resolves offerings by category).
+installed_spec_id="$(ensure specification query.catalog.specification.list cmd.catalog.specification.create "Fiber Internet 500 Installed" \
+  '{"name":"Fiber Internet 500 Installed","productNumber":"FIBER-500-INST","description":"500 Mbit/s symmetric fiber access with installation","lifecycleStatus":"Active"}')"
+
+installed_body="$(jq -nc --arg spec "$installed_spec_id" --arg cat "$category_id" --arg fiber "$fiber_id" '{
+  name: "Fiber Internet 500 Installed",
+  description: "500 Mbit/s symmetric fiber internet with a one-time installation fee",
+  isBundle: false,
+  isSellable: true,
+  lifecycleStatus: "Active",
+  productSpecId: $spec,
+  categoryIds: [$cat, $fiber],
+  productOfferingPrice: [
+    {id: "fiber-500-monthly", priceType: "recurring", unitOfMeasure: "month", price: {value: 29.9, unit: "EUR"}},
+    {id: "fiber-500-install", priceType: "one_time", price: {value: 99, unit: "EUR"}, tax: [{taxCategory: "reduced"}]}
+  ]
+}')"
+installed_offering_id="$(ensure offering query.catalog.offering.list cmd.catalog.offering.create "Fiber Internet 500 Installed" "$installed_body")"
+
+log "done: category=$category_id fiber=$fiber_id specification=$spec_id offering=$offering_id installed-offering=$installed_offering_id"
