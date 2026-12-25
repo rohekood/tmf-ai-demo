@@ -1,0 +1,59 @@
+{
+  "title": "Fix tests/e2e asserting order state acknowledged after the saga completes",
+  "description": "tests/e2e TestE2ESuite (e2e_test.go:499) expects the stored order state acknowledged once the saga is COMPLETED, but Order Management now moves it to completed on the saga's COMPLETED event, so the suite fails on main-based branches (seen on gap-025-account-payment-saga-payment-step, unrelated to payment). Make the assertion accept or wait for the right state.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tests/e2e",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Implemented with tests, run-checks and coverage green",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:57:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The correct stored order state after the saga is COMPLETED is `completed`; the e2e test now polls (30s deadline) until product_orders.state == completed instead of reading once and expecting acknowledged.",
+      "rationale": "docs/design/04_order_capture_saga.md (order states: inProgress -> completed when the saga completes) and services/order-management/docs/ARCHITECTURE.md 1.2 say Order Management completes the order when it consumes evt.order.saga.status.changed COMPLETED; behaviour changed in PR #679 (16fb3a3e), which added that completion. Because the consumption is asynchronous to the saga row turning COMPLETED, a single read is racy, so it waits. Rejected: accepting acknowledged or completed (would hide a regression where the order is never completed). The other state assertion in the suite (cancelled, line ~822) is unaffected; no other stale acknowledged assumption exists."
+    },
+    {
+      "timestamp": "2026-12-25T08:57:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Why it was not caught: no CI workflow runs tests/e2e (only dependabot references it), so PR #679 merged with the suite stale. Not filing a CI task here; another review is already filing it.",
+      "rationale": "grep of .github/workflows shows no go test / tests/e2e job; the suite needs a container runtime. Duplicating the follow-up was explicitly excluded."
+    },
+    {
+      "timestamp": "2026-12-25T09:08:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Report last observed state and QueryRow error by wrapping s.Eventually in an if and calling s.FailNow with a formatted message.",
+      "rationale": "testify evaluates msgAndArgs before the poll runs, so passing lastState/lastErr to Require().Eventually would print stale empty values; rejected that."
+    },
+    {
+      "timestamp": "2026-12-25T09:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard lastState/lastErr in the e2e Eventually condition with a sync.Mutex (lock around the writes and when reading for the FailNow message); condition scans into a local first and publishes under the lock.",
+      "rationale": "testify Eventually returns on timeout without waiting for an in-flight condition goroutine, so unguarded writes raced with the timeout-path read. Verified with a temporary slow-condition test under -race: DATA RACE unguarded, none guarded. Rejected atomic.Value: needs a struct snapshot type for two fields, more code than a mutex."
+    }
+  ],
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga",
+    "pr_number": 727,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/727",
+    "pushed_at": "2026-12-25T08:57:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T09:19:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/727",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after round 2 (head 7f2faff2). Race closed: lastState/lastErr are written only under sync.Mutex (condition scans into locals, publishes under lock) and read under the lock on the timeout path; the condition writes no other shared state. Diff since last verdict is only that change plus task JSON; no racedemo or bogus target left. Verified: tests/e2e full suite green with -race (80s), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, branch 0 behind origin/main. CI-for-e2e follow-up already tracked in e2e-order-state-completed-after-saga-followups. No visible surface (test-only), smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T09:21:40Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check: poll code in tests/e2e/e2e_test.go reads/writes lastState/lastErr only under mutex (timeout message too); full tests/e2e suite green with -race; gofmt, go vet, golangci-lint clean on tests/e2e; check-modules-standalone passes; board validator clean (581 files). Behind origin/main by 1 (#725, unrelated areas); merge-tree clean. Test-only change, no coverage impact."
+  }
+}

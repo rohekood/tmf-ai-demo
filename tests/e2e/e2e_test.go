@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -496,7 +497,26 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	s.Require().NoError(orderDB.QueryRow(s.ctx, "SELECT saga_id::text, state, cart_id FROM product_orders WHERE id = $1", orderID).Scan(&storedSaga, &storedState, &storedCart),
 		"an order record must exist for the id the saga reported")
 	s.Equal(cmd.SagaID, storedSaga)
-	s.Equal("acknowledged", storedState)
+	// Order Management completes the order itself when it consumes the saga's COMPLETED status
+	// event (services/order-management/docs/ARCHITECTURE.md 1.2): asynchronous to the saga row
+	// turning COMPLETED, so wait for the terminal state instead of reading it once.
+	// testify's Eventually runs each condition in its own goroutine and returns on timeout
+	// without waiting for one still in flight, so the observed state is mutex-guarded.
+	var mu sync.Mutex
+	var lastState string
+	var lastErr error
+	if !s.Eventually(func() bool {
+		var state string
+		err := orderDB.QueryRow(s.ctx, "SELECT state FROM product_orders WHERE id = $1", orderID).Scan(&state)
+		mu.Lock()
+		defer mu.Unlock()
+		lastState, lastErr = state, err
+		return err == nil && state == "completed"
+	}, 30*time.Second, 250*time.Millisecond, "Order Management must complete the order once the saga is COMPLETED") {
+		mu.Lock()
+		defer mu.Unlock()
+		s.FailNow(fmt.Sprintf("Order Management must complete the order once the saga is COMPLETED: last state=%q, last err=%v", lastState, lastErr))
+	}
 	s.Equal(cartID, storedCart)
 
 	// 5. Every status transition was published with the user and the saga id; the last one
