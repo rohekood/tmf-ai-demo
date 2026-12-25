@@ -1,0 +1,64 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #710 (https://github.com/rohekood/tmf-ai-demo/pull/710) of task gap-025-order-decomposition-followups-followups.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/order-decomposition",
+  "depends_on": [
+    "gap-025-order-decomposition-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The generic publish-failure path in the order-decomposition relay (slog.Error 'Failed to publish event') is not rate-limited: during a broker outage it logs one error per due row every 10s (up to batchSize per poll). Rate-limit it like the unroutable warning, or log once per batch with a count.",
+      "done": true
+    },
+    {
+      "step": "heldLog.ids keeps every distinct held row id between two warnings (a set that grows with held rows, up to a minute's worth), while only a count is needed per window; the claim window is at most batchSize rows per 10s, so it is small today, but track just a count plus seen-this-window dedupe bounded by batchSize, or document the bound.",
+      "done": true
+    },
+    {
+      "step": "Document in services/order-decomposition/docs/ARCHITECTURE.md that a broker outage delays every row by the 10s backoff after recovery (already stated for the unbound queue case only), and that two commands for one order are not ordered by the relay (at most one per orderId today).",
+      "done": true
+    },
+    {
+      "step": "heldLog.published(topic) (services/order-decomposition/internal/adapter/worker/held_log.go) forgets every error-class stream of the topic, so a row that keeps failing (e.g. per-message nack) interleaved with successful publishes on the same routing key re-logs 'Failed to publish event' every 10s cycle, defeating the limit. Make success forget only state it resolves: remove the succeeded row's id from each stream of the topic and drop a stream only when its set becomes empty (or an equivalent keeping a persistent per-row failure rate-limited amid successes). Add a test reproducing the flapping case (one row failing each poll, another row of the same topic succeeding) that fails before the fix.",
+      "done": true
+    },
+    {
+      "step": "Expire (topic, class) streams idle for more than one heldLogInterval window (never seen again and no later success), so heldLog.keys stays bounded; test it, and say so in the heldLog doc comment. Keep 100% coverage, gofmt/vet/golangci-lint clean.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T05:30:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Generalised heldLog to a limiter keyed by (routing key, error class) used by both the unroutable warning and the generic publish failure error; the failure is classified nacked/timeout/canceled/error. Row dedup kept as an id set capped at 2048 per window (overflow counted without remembering) instead of a bare count.",
+      "rationale": "A bare counter counts attempts, not rows: each row is retried every 10s, so ~6 times per 60s window, which would change the held_rows semantics. Deriving first-seen from next_attempt_at mixes the DB and app clocks and undercounts rows held just before a window edge. The set is bounded by claim rate (10 rows/500ms poll, about 1200 per minute), and the cap makes the bound explicit. Rejected: logging once per batch (would need a second mechanism and still log every 10s during an outage); keying the class by full error text (varying messages would defeat the limit)."
+    },
+    {
+      "timestamp": "2026-12-25T05:52:00Z",
+      "recorded_by": "task-worker",
+      "decision": "heldLog keeps a per-stream 'failing' id set (separate from the per-window counting set that resets on each log); published(topic, id, now) removes only that id, drops a stream when failing is empty and its overflow count is zero, and every seen/published call expires streams not seen for more than heldLogInterval. Rows past maxTrackedRows increment a failOver counter; a success for an id not in the set decrements it.",
+      "rationale": "Dropping a stream when the per-window id set is empty cannot work: that set is cleared on every log, which would reset the limiter right after each log. A separate failing set tracks unresolved rows. Overflowed ids cannot be matched to a success, so the decrement is a best-effort; a stale overflow only keeps the stream until idle expiry (bounded). Rejected: a time-only expiry without per-row removal (would log again after every success followed by failure) and per-id timestamps (more memory, same effect). Existing rate-limit tests advance the clock during retries, as in production, since an idle stream now expires."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-followups-followups-followups",
+    "pr_number": 715,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
+    "pushed_at": "2026-12-25T05:31:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T05:58:23Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/715",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review at 34ed4669. go test -race all order-decomposition packages pass, 100% statements; gofmt, go vet, golangci-lint, check-modules-standalone pass; PR mergeable. Flapping case bounded to one log per window (compose: 3 logs in 150s of outage vs one per row per poll); first-occurrence log kept; failing set and window set each capped at 2048 per stream, streams expired after one idle window, a stream failing every 10s poll refreshes lastSeen so it is never dropped; unmatched success only decrements failOver, which at worst delays dropping a stream to idle expiry or re-logs sooner, never silences it; the two changed tests only advance the clock (assertions unchanged). Compose smoke with a bound queue on ex.domain.service: broker stopped 150s with 5 due rows gave 3 error logs; after restart all 5 rows PUBLISHED and 5 messages in the bound queue, no further errors. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T06:00:46Z",
+    "verdict": "merge",
+    "notes": "Round 2 at 8df73220. Read rework diff of held_log.go, outbox_worker.go and tests: per-stream failing set, published removes only its row, idle expiry > heldLogInterval, failOver counter. TestHeldLog_FlappingStaysLimited asserts 3 logs over 3 windows (not per poll); the two outbox hold tests only advance the clock (total 61s unchanged), assertions kept. Re-ran go test -race -count=1 -cover ./... in services/order-decomposition: all packages 100%. gofmt, go vet, golangci-lint clean; check-modules-standalone passes; board validator clean (559 files); branch contains origin/main."
+  }
+}

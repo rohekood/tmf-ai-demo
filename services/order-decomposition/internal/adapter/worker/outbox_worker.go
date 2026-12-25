@@ -122,13 +122,19 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 				continue
 			}
 			if err != nil {
-				slog.Error("Failed to publish event", "id", evt.ID, "error", err)
+				// A broker outage fails every due row each poll: log it rate-limited per routing
+				// key and error class, with the count of rows failed in the window.
+				class := publishErrClass(err)
+				if log, rows, age := w.heldLog.seen(logKey{topic: evt.Topic, class: class}, evt.ID, evt.CreatedAt, w.now()); log {
+					slog.Error("Failed to publish event", "id", evt.ID, "topic", evt.Topic, "class", class, "error", err,
+						"failed_rows", rows, "oldest_failed_age", age.Round(time.Second).String())
+				}
 				if err := backoff(tx, evt.ID); err != nil {
 					return err
 				}
 				continue
 			}
-			w.heldLog.published(evt.Topic)
+			w.heldLog.published(evt.Topic, evt.ID, w.now())
 
 			// Update Status using ID
 			if err := tx.Model(&repository.OutboxTable{}).Where("id = ?", evt.ID).Update("status", domain.OutboxStatusPublished).Error; err != nil {
@@ -140,6 +146,21 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 
 	if err != nil {
 		slog.Error("Outbox worker error", "error", err)
+	}
+}
+
+// publishErrClass groups publish errors for the failure log's rate limit, so a different failure
+// (say a nack after a timeout) is not hidden behind the first one's window.
+func publishErrClass(err error) string {
+	switch {
+	case errors.Is(err, rabbitmq.ErrNacked):
+		return "nacked"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "error"
 	}
 }
 
