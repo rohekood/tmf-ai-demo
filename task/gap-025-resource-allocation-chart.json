@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Resource Allocation: Helm chart, umbrella wiring and gitops items",
+  "description": "services/resource-allocation exists (gap-025-resource-allocation) and runs in docker-compose.yml, but there is no releases/charts/resource-allocation and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, RESOURCE_ALLOCATION_OUTBOX_RETENTION) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the topic exchange ex.domain.resource, queue q.resource.allocation (x-dead-letter-exchange q.resource.allocation.dlx), the fanout exchange q.resource.allocation.dlx, queue q.resource.allocation.dlq, the bindings ex.domain.resource -> q.resource.allocation for cmd.resource.order.create and cmd.resource.order.cancel and q.resource.allocation.dlx -> q.resource.allocation.dlq; plus the database tmf_resource_allocation_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/resource-allocation modelled on releases/charts/service-catalog; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: resource-allocation dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (exchanges, queue, dead-letter exchange and queue, three bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
