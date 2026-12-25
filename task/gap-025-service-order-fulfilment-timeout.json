@@ -7,7 +7,7 @@
   ],
   "checklist": [
     {
-      "step": "Decide the timeout, its limit and the product order cancel path, and record them as decisions (the product order cancel implementation: Moved, not implemented here — gap-025-service-order-cancel-on-product-order-cancel)",
+      "step": "Decide the timeout, its limit and the product order cancel path, and record them as decisions (the product order cancel implementation: Moved, not implemented here \u2014 gap-025-service-order-cancel-on-product-order-cancel)",
       "done": true
     },
     {
@@ -58,11 +58,29 @@
       "rationale": "Keeps this change free of broker topology edits."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-service-order-fulfilment-timeout",
     "pr_number": 754,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/754",
     "pushed_at": "2026-12-25T14:47:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T15:02:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/754",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "New test TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered is flaky: it polls ch.ExchangeDeclarePassive('ex.domain.service') on one channel; a passive declare of a not-yet-declared exchange closes the channel, so every later poll fails and the test dies after 30s ('Condition never satisfied') whenever the first poll beats run()'s topology setup. Failed in 3 of 6 runs here (-race). Use a fresh channel per attempt, or wait on the service's HTTP readiness/queue instead.",
+        "file": "services/service-ordering/cmd/server/main_test.go",
+        "line": 649
+      },
+      {
+        "summary": "The same new test breaks the existing TestRun_ResourceAllocationEndToEnd: it republishes cmd.service.order.create every 300ms until the order fails (about 10 copies), and the leftover copies on the shared q.service.ordering are consumed by the next test's run() into its fresh database, producing a third cmd.resource.order.create, so that test's 'count == 2' wait never holds ('an unroutable resource command must be retried', main_test.go:758, 3 of 3 runs with -count=3, and once in a full -race ./... run). Publish the create once (retry only until the queue is bound) and/or drain or purge q.service.ordering at the end of the test, so the cmd/server package passes reliably.",
+        "file": "services/service-ordering/cmd/server/main_test.go",
+        "line": 758
+      }
+    ],
+    "notes": "Design and unit/integration coverage are sound: age basis is started_at (when the order entered inProgress, the same instant as the requests' creation); 100% coverage -race on all service-ordering packages; mutation runs (drop SKIP LOCKED: race tests fail in ~0.25s; drop the requested re-check: TestExpireStale_ACandidateThatMovedOnIsLeftAlone fails) confirmed; gofmt, vet, golangci-lint, build per module, check-modules-standalone, shellcheck, helm lint pass; UI checks not run (no UI change). Blocking only the cmd/server test flakiness above. Compose smoke not run because of the blocking finding; the in-process TestRun test is the only end-to-end evidence and it is the flaky one. Non-blocking items are in gap-025-service-order-fulfilment-timeout-followups. Branch is 3 commits behind origin/main (clean merge)."
   }
 }
