@@ -90,13 +90,33 @@ func TestAcceptedEventContract(t *testing.T) {
 }
 
 // The one-time fee the quote reads is what the cart publishes: the price type literal and the
-// cartTotalPrice / itemPrice keys, and quote.json documents the oneTime entries.
+// cartTotalPrice / itemPrice keys, and quote.json documents the oneTime entries. The quote module
+// must not import the cart (check-modules-standalone), so the cart's shape is read from its
+// published contract document, which the cart's own contract test pins to what CartItem marshals,
+// and from the cart source for the keys the quote parses.
 func TestOneTimeFeeMatchesTheCartContract(t *testing.T) {
 	cart := string(repoFile(t, "services", "shopping-cart", "internal", "core", "domain", "cart.go"))
-	for _, key := range []string{`PriceTypeOneTime   = "oneTime"`, `json:"cartTotalPrice"`, `json:"itemPrice,omitempty"`,
+	for _, key := range []string{`PriceTypeOneTime   = "oneTime"`, `json:"cartTotalPrice"`,
 		`"unitPrice"`, `"netAmount"`, `"taxAmount"`, `"taxRate"`, `"amount"`} {
 		assert.Contains(t, cart, key, "the cart publishes %s", key)
 	}
+	// itemPrice is always published (the recurring entry first), never omitted: no omitempty.
+	assert.Contains(t, cart, "`json:\"itemPrice\"`", "the cart publishes itemPrice")
+	assert.NotContains(t, cart, `json:"itemPrice,omitempty"`, "the cart always publishes itemPrice")
+
+	var cartDoc map[string]struct {
+		Payload struct {
+			Items []struct {
+				ItemPrice []map[string]any `json:"itemPrice"`
+			} `json:"items"`
+		} `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "shopping-cart.json"), &cartDoc))
+	require.Len(t, cartDoc["query.cart.get"].Payload.Items, 1)
+	entries := cartDoc["query.cart.get"].Payload.Items[0].ItemPrice
+	require.GreaterOrEqual(t, len(entries), 2, "the cart contract describes the recurring and the oneTime entry")
+	assert.Contains(t, entries[0]["_"], "always present", "the recurring entry is always published")
+
 	doc := string(repoFile(t, "docs", "interfaces", "quote.json"))
 	assert.Contains(t, doc, "oneTime")
 }

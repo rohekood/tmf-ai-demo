@@ -1,0 +1,52 @@
+{
+  "title": "Quote contract test: the cart always publishes itemPrice",
+  "description": "main went red: services/quote TestOneTimeFeeMatchesTheCartContract grepped the shopping-cart source for `json:\"itemPrice,omitempty\"`, but PR #713 (gap-008-onetime-fee-cart-followups) made CartItem always emit itemPrice (recurring first) through a custom MarshalJSON, so the pinned text was stale. Make the test assert the real contract (itemPrice always published, never omitempty; documented in docs/interfaces/shopping-cart.json), fix the stale quote.json wording, and make sure the quote's own parsing handles itemPrice present, absent (old snapshots), null and empty.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "milestone": "M3",
+  "area": "services/quote, docs/interfaces",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "TestOneTimeFeeMatchesTheCartContract asserts itemPrice is published without omitempty and reads the cart's contract document (docs/interfaces/shopping-cart.json) instead of the stale expectation; quote does not import shopping-cart",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/quote.json says itemPrice is always present (oneTime entry only with a fee)",
+      "done": true
+    },
+    {
+      "step": "A domain test covers ParsePricedCart with itemPrice absent, null and empty (no fee)",
+      "done": true
+    },
+    {
+      "step": "No other test in the repo asserts the old itemPrice omitempty shape (grep)",
+      "done": true
+    },
+    {
+      "step": "services/quote tests pass with -race at 100% coverage; gofmt, go vet, golangci-lint, check-modules-standalone and the board validator pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T08:51:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep reading the cart's source/contract files from the quote contract test (no import), and assert itemPrice as `json:\"itemPrice\"` present and `itemPrice,omitempty` absent, plus the shopping-cart.json contract entry 'always present'.",
+      "rationale": "Quote must not import shopping-cart (check-modules-standalone), so marshalling a real CartItem from the quote module is impossible. The cart's own cart_item_contract_test already pins CartItem's marshalled shape to docs/interfaces/shopping-cart.json, so asserting the doc transitively asserts behaviour. Rejected: a new quote->cart module dependency (breaks the standalone guard); duplicating the cart marshal in quote (drifts silently)."
+    },
+    {
+      "timestamp": "2026-12-25T08:51:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Why #713 did not catch it: no CI workflow runs the quote module at all, and the per-service workflows are path-filtered.",
+      "rationale": ".github/workflows has CI for customer-management, demo-ui, party-management, pocv, product-catalog-management, qualification and shopping-cart only; none for services/quote, and none runs scripts/coverage-gate.sh across all modules. #713 touched shopping-cart, pocv, order-management and docs, so only those jobs ran (its checks were just CodeQL plus whatever those jobs ran); quote's cross-module source-grep test never executed. The pr-review gate is the only place that runs all modules; a cross-module contract test living in a module with no CI is invisible to PRs that change the other side. Follow-up worth filing: a quote CI workflow (a humanMergePaths change, so left to a human) or an all-modules gate in CI."
+    },
+    {
+      "timestamp": "2026-12-25T08:51:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Old-snapshot handling needed no code change; added a test only.",
+      "rationale": "ParsePricedCart already decodes itemPrice as an optional slice and resets OneTime to nil, so absent/null/empty all mean no fee and the always-present recurring-only entry is ignored; the new test pins this."
+    }
+  ]
+}

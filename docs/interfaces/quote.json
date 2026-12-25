@@ -13,7 +13,7 @@
       "taxRate": "number (fraction)",
       "totalPriceCurrency": "string",
       "cartTotalPrice": "[{priceType: recurring ...}, {priceType: oneTime, amount (gross), netAmount, taxAmount, taxRate, currency}] (optional oneTime entry, only when the cart has an install fee; the flat fields stay the recurring price)",
-      "items[].itemPrice": "[{priceType: recurring ...}, {priceType: oneTime, unitPrice (net, one unit), taxRate, netAmount, taxAmount}] (only on an item with a fee)"
+      "items[].itemPrice": "[{priceType: recurring ...}, {priceType: oneTime, unitPrice (net, one unit), taxRate, netAmount, taxAmount}] (always present with the recurring entry first; the oneTime entry only on an item with a fee; a snapshot from before the cart always published it may lack it, the quote reads it as no fee)"
     }
   },
   "evt.cart.session.updated": {
