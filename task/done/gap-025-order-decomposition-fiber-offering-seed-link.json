@@ -57,11 +57,16 @@
     "verdict": "accepted",
     "comments": [
       {
-        "summary": "Non-blocking: the upgrade note says `docker compose run --rm catalog-seed`; compose run also starts depends_on services (rabbitmq, product-catalog-management, service-catalog) and the first worker smoke saw infra recreated with broker/DB reconnects. Suggest `--no-deps` in the note. Tracked in gap-025-order-decomposition-fiber-offering-seed-link-followups.",
+        "summary": "Non-blocking (withdrawn by pr-decision): suggested `--no-deps` in the upgrade note because compose run starts depends_on services. Verified on a probe stack (same depends_on shape: service_healthy + service_started): with the dependencies already running and unchanged, plain `docker compose run --rm seed` reports them Running and recreates/restarts nothing; with them down it starts them, which is wanted. The earlier recreate was a config change between smoke runs, not compose run. No note change and no follow-up needed.",
         "file": "README.md",
         "line": 151
       }
     ],
     "notes": "Round 1 re-review at 7f6a3f42. Diff since the last verdict is only README.md, services/order-decomposition/docs/ARCHITECTURE.md and task JSON plus the origin/main merge. Note verified accurate: catalog-seed service exists in docker-compose.yml (restart \"no\", so run --rm is right), idempotent, replica follows PATCH by event, DECOMPOSITION_FIBER_OFFERING_IDS no longer read. order-decomposition go test -count=1 -cover ./... 100% every package after the merge; gofmt clean, go vet clean, golangci-lint 0 issues. catalog-seed depends_on rabbitmq/product-catalog/service-catalog, so plain compose run may start or recreate them; the note does not say --no-deps: judged non-blocking (demo stack, reconnects self-heal, does not claim a restart is needed), follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T04:48:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 827dda87: order-decomposition go test -race -count=1 -cover ./... 100% every package; gofmt, go vet, golangci-lint clean; check-modules-standalone, shellcheck and seed-catalog.test.sh pass; merge-tree with origin/main (#712 only) clean. Read the full diff (env/WithOfferingLinks removal, seed CFS_HSI links, tests, docs). Probe compose stack (project gap025probe, removed): plain `compose run --rm` with deps up and unchanged recreated nothing, so the reviewer follow-up asking for --no-deps is unfounded; the follow-up file was deleted. Board validated."
   }
 }
