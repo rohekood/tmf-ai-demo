@@ -111,5 +111,5 @@
     ],
     "notes": "Everything else verified on head eb4693b5: AAD-drop mutation fails TestDecodeRefusesLegacyAndUnknownVersions and TestDecodeCapsTheIDLengthAtTheBoundary; version-check-drop mutation fails the version_255 case; MaxIDLen 6540 derivation correct (200 runes/field via RuneCountInString, 6-byte JSON escape worst case, 4 fields + zip 10 + 64 overhead) and the cap is checked before base64 decode; compose default key is dev-only and no chart references GEO_ADDRESS_ID_KEY; gofmt/vet clean and 100% -race coverage in geo-address and qualification. Compose smoke not run because the stale base must be merged first."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
