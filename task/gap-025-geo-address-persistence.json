@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: persistent register, gazetteer, partial validation and stored qualification checks",
   "description": "Remaining big slice of services/geo-address after gap-025-geo-address-followups: (1) a Postgres-backed address register and gazetteer (street-level coverage and zone/technology per address instead of the fixed ZONE_A/GPON) with migrations per docs/architecture/POSTGRES_STANDARDS.md; with a stored register the address id can become a one-way random id (today it is a sealed, reversible token, see the service docs); (2) TMF673 `partial` validation results and `provideAlternative`; (3) stored CheckServiceQualification with GET, filtering by serviceSpecification (feasibility per specification rather than per address), which also brings back the `href` of the check and of the validation (dropped while they dangle).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -9,20 +9,20 @@
   ],
   "checklist": [
     {
-      "step": "Postgres schema and migrations (POSTGRES_STANDARDS), address register and gazetteer repositories with integration tests",
-      "done": false
+      "step": "Postgres schema and migrations (POSTGRES_STANDARDS: golang-migrate, audit trigger, round-trip test), address register repository with integration tests (gazetteer repository: Moved, not implemented here - gap-025-geo-address-gazetteer)",
+      "done": true
     },
     {
-      "step": "Random opaque address ids stored in the register, replacing the sealed token (decide the migration for ids issued so far)",
-      "done": false
+      "step": "Random opaque address ids stored in the register, replacing the sealed token; ids issued so far still resolve (decision recorded)",
+      "done": true
     },
     {
-      "step": "TMF673 partial results and provideAlternative; stored CheckServiceQualification with GET and serviceSpecification filter; hrefs restored",
-      "done": false
+      "step": "Moved, not implemented here - gap-025-geo-address-partial-validation (TMF673 partial and provideAlternative) and gap-025-geo-address-stored-checks (stored CheckServiceQualification, GET, serviceSpecification filter, hrefs restored)",
+      "done": true
     },
     {
-      "step": "docs, docs/ANALYSIS.md row and chart (database settings) updated; harness:run-checks passes; geo-address at 100% coverage",
-      "done": false
+      "step": "docs, docs/ANALYSIS.md row updated (database settings in compose; the chart is Moved, not implemented here - gap-025-geo-address-chart, which now lists the database); harness:run-checks passes; geo-address at 100% coverage",
+      "done": true
     }
   ],
   "questions": [],
@@ -32,6 +32,37 @@
       "recorded_by": "task-worker",
       "decision": "Persistence, gazetteer, partial validation and stored checks split off into their own task.",
       "rationale": "They are one coherent large slice (new database, migrations, chart changes) and were already listed in the parent description; the small items stayed in gap-025-geo-address-followups."
+    },
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Delivered a coherent first slice: Postgres register, random UUID ids, migrations, wiring, compose. Gazetteer, partial/provideAlternative and stored checks split into gap-025-geo-address-gazetteer, -partial-validation and -stored-checks; retention and legacy-codec retirement are new follow-ups.",
+      "rationale": "The task bundles three independent slices; partial results need a gazetteer, stored checks are a new API surface. One PR for all of it would be unreviewable. Rejected: a half-done gazetteer table without feasibility semantics (dead schema)."
+    },
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Address id is a random version-4 UUID in canonical lowercase form, one row per normalized address (unique SHA-256 fingerprint, case-sensitive), idempotent INSERT ... ON CONFLICT DO NOTHING plus read-back.",
+      "rationale": "UUID matches the platform's id convention and lets a malformed id 404 without a query. A per-validation id (a new row each time) was rejected: it grows the table on every call and makes the same address have many ids. A hash of the address as id was rejected: it is guessable/derivable, not one-way. DO UPDATE ... RETURNING was rejected: it audits a no-op update on every validation."
+    },
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration of issued sealed tokens: still accepted on read. The token is opened with GEO_ADDRESS_ID_KEY, the address it carries is registered (idempotent) and returned under its register id/href; without the key sealed tokens are 404. The codec is kept as legacy (removal tracked in gap-025-geo-address-legacy-id-retire).",
+      "rationale": "No stored mapping is needed and no issued link breaks; only the secret's holder can mint a token, so the register cannot be filled from outside. Alternatives rejected: breaking old ids (404) - possible since the platform stores none, but external clients may; a token-to-id mapping table - extra state for no benefit; redirecting 301 to the new id - the TMF client would not follow it for the resource body. Not the owner's call, so no question."
+    },
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention of registered addresses is not decided here; recorded as gap-025-geo-address-register-retention.",
+      "rationale": "A retention period for personal data is a policy choice; the register grows only with distinct valid addresses and the follow-up can raise the question when it is picked up."
+    },
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart exists for geo-address (gap-025-geo-address-chart), so the task's 'its chart under releases/charts' was not touched; that task now lists the database settings. tmf-gitops is on hold: gitops items (database, secret) are recorded in that task, no gitops PR.",
+      "rationale": "Creating the chart here would pre-empt gap-025-geo-address-chart and touch the shared tmf-platform umbrella."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

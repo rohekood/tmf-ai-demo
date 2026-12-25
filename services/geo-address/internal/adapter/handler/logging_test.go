@@ -3,6 +3,7 @@ package handler_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tmf/services/geo-address/internal/adapter/handler"
-	"tmf/services/geo-address/internal/core/domain"
-	"tmf/services/geo-address/internal/usecase"
 )
 
 // An address is personal data: nothing the handlers log may carry the street, the house number
@@ -34,7 +33,7 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 	// HTTP: valid, invalid, malformed, unknown id, and an answer that cannot be written.
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	handler.NewHTTP(usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec()), now, func() string { return "res-1" }).Register(mux)
+	handler.NewHTTP(service(), now, func() string { return "res-1" }).Register(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(validBody)))
 	require.Equal(t, http.StatusCreated, rec.Code)
@@ -54,10 +53,14 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 		mux.ServeHTTP(httptest.NewRecorder(), r)
 	}
 	mux.ServeHTTP(&brokenWriter{*httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, addressPath+id, nil))
+	// A failing register is logged too, and the log carries the failure, not the address.
+	reg.err = errors.New("register is down")
+	t.Cleanup(func() { reg.err = nil })
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(validBody)))
 
 	// RPC: in footprint, out of footprint, invalid, malformed.
 	pub := &fakePublisher{}
-	rpc := handler.NewRPC(usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec()), pub, log)
+	rpc := handler.NewRPC(service(), pub, log)
 	for _, payload := range []string{
 		`{"address":{"street":"` + street + `","number":"` + number + `","city":"Berlin","zip":"10115"}}`,
 		`{"address":{"street":"` + street + `","number":"` + number + `","city":"Nowhere"}}`,
@@ -68,6 +71,7 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 	}
 
 	logged := buf.String()
+	assert.Contains(t, logged, "register is down")
 	assert.NotEmpty(t, logged, "the guard is only meaningful if something was logged")
 	for _, leak := range []string{street, number, id} {
 		assert.NotContains(t, logged, leak)

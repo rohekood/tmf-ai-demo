@@ -1,0 +1,58 @@
+package repository_test
+
+import (
+	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestMigrationsRoundTrip walks the schema up, down and up again: 000002 adds the audit trigger
+// and 000001 the table, and each down undoes exactly its own.
+func TestMigrationsRoundTrip(t *testing.T) {
+	url := freshDBURL(t, "geo_migration_roundtrip")
+	m, err := migrate.New(migrationsDir, url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+
+	count := func(query string, args ...any) int {
+		var n int
+		require.NoError(t, db.Raw(query, args...).Scan(&n).Error)
+		return n
+	}
+	hasTable := func(schema, name string) bool {
+		return count(`SELECT count(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?`, schema, name) == 1
+	}
+	hasTrigger := func() bool {
+		return count(`SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_addresses'`) == 1
+	}
+
+	require.NoError(t, m.Up())
+	assert.True(t, hasTable("public", "addresses"))
+	assert.True(t, hasTable("audit", "logged_actions"))
+	assert.True(t, hasTrigger(), "the register is audited")
+
+	require.NoError(t, m.Steps(-1), "000002 down")
+	assert.True(t, hasTable("public", "addresses"))
+	assert.False(t, hasTable("audit", "logged_actions"))
+	assert.False(t, hasTrigger())
+
+	require.NoError(t, m.Steps(-1), "000001 down")
+	assert.False(t, hasTable("public", "addresses"))
+
+	require.NoError(t, m.Up())
+	assert.True(t, hasTable("public", "addresses"))
+	assert.True(t, hasTrigger())
+}
+
+// Every table of the public schema is audited: a table added later without the trigger fails here.
+func TestEveryTableIsAudited(t *testing.T) {
+	db := migratedDB(t, "geo_audit_coverage")
+	var unaudited []string
+	require.NoError(t, db.Raw(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'schema_migrations'
+		AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'audit_trigger_' || c.relname)`).Scan(&unaudited).Error)
+	assert.Empty(t, unaudited)
+}

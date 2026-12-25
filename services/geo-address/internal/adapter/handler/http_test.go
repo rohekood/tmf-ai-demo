@@ -32,10 +32,18 @@ func testCodec() domain.IDCodec {
 	return c
 }
 
+// reg is the register behind server(); tests that fail it or start from scratch replace it.
+var reg = newMemRegister()
+
+func service() *usecase.Address {
+	codec := testCodec()
+	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, &codec)
+}
+
 func server() http.Handler {
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	handler.NewHTTP(usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec()), now, func() string { return "res-1" }).Register(mux)
+	handler.NewHTTP(service(), now, func() string { return "res-1" }).Register(mux)
 	return mux
 }
 
@@ -62,6 +70,7 @@ func TestValidateSuccessThenRetrieve(t *testing.T) {
 	valid := out["validGeographicAddress"].(map[string]any)
 	assert.Equal(t, "Main St", valid["streetName"])
 	id := valid["id"].(string)
+	assert.True(t, domain.IsAddressID(id), "the id is a register id")
 	assert.NotContains(t, id+valid["href"].(string), "Main", "the id and the href never carry the street")
 	assert.NotContains(t, id+valid["href"].(string), "Berlin")
 	assert.Equal(t, "/tmf-api/geographicAddressManagement/v4/geographicAddress/"+id, valid["href"])
@@ -95,9 +104,9 @@ func TestRetrieveUnknown(t *testing.T) {
 	assert.Equal(t, "geographic address not found", out["message"])
 }
 
-// Address ids are sealed opaque tokens, not UUIDs: the handler applies no UUID rule, and every
-// id that is not one the service sealed (a UUID in any spelling, junk, over-long) is a 404.
-func TestRetrieveAnyUnsealedIDIsA404(t *testing.T) {
+// Address ids are register ids (UUIDs), and the register is the only thing that can resolve one:
+// an id it never issued is a 404, a UUID in another spelling included.
+func TestRetrieveAnIDTheRegisterNeverIssuedIsA404(t *testing.T) {
 	for _, id := range []string{
 		"0b9a3f5e-6c1d-4e0a-8f2b-7d4c1a9e5b30", "0B9A3F5E-6C1D-4E0A-8F2B-7D4C1A9E5B30",
 		"0b9a3f5e6c1d4e0a8f2b7d4c1a9e5b30", "!!!", "AQ", strings.Repeat("A", domain.MaxIDLen+1),
@@ -108,8 +117,26 @@ func TestRetrieveAnyUnsealedIDIsA404(t *testing.T) {
 	}
 }
 
-// A readable id (the base64url of the address, which the first version issued) is not accepted
-// any more, and the 404 must not echo what the caller sent.
+// An id sealed before the register existed still resolves: the address is registered and the
+// resource carries its register id and href, the same on every read.
+func TestRetrieveALegacySealedID(t *testing.T) {
+	legacy := testCodec().ID(domain.Address{Street: "Main St", City: "Berlin"})
+	rec, first := do(t, http.MethodGet, addressPath+legacy, "")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	id := first["id"].(string)
+	assert.True(t, domain.IsAddressID(id))
+	assert.NotEqual(t, legacy, id)
+	assert.Equal(t, addressPath+id, first["href"])
+	assert.Equal(t, "Main St", first["streetName"])
+
+	_, again := do(t, http.MethodGet, addressPath+legacy, "")
+	assert.Equal(t, first, again)
+	_, byID := do(t, http.MethodGet, addressPath+id, "")
+	assert.Equal(t, first, byID)
+}
+
+// A readable id (the base64url of the address, which the first version issued) is not accepted,
+// and the 404 must not echo what the caller sent.
 func TestRetrieveUnknownDoesNotEchoTheAddressID(t *testing.T) {
 	id := base64.RawURLEncoding.EncodeToString([]byte("Secret Street|42|Berlin|10115|DE"))
 	rec, _ := do(t, http.MethodGet, addressPath+id, "")
@@ -118,6 +145,32 @@ func TestRetrieveUnknownDoesNotEchoTheAddressID(t *testing.T) {
 	for _, leak := range []string{id, "Secret Street", "42", "Berlin", "10115"} {
 		assert.NotContains(t, body, leak)
 	}
+}
+
+// A register that fails is a 500 without detail, on validation and on retrieval (a legacy id
+// too, which registers); an invalid address never reaches the register, so it still answers.
+func TestARegisterFailureIsA500(t *testing.T) {
+	prev := reg
+	reg = newMemRegister()
+	reg.err = errors.New("connection refused to db.internal")
+	t.Cleanup(func() { reg = prev })
+
+	legacy := testCodec().ID(domain.Address{Street: "Main St", City: "Berlin"})
+	for name, tc := range map[string]struct{ method, path, body string }{
+		"validate":        {http.MethodPost, validationPath, `{"submittedGeographicAddress":{"streetName":"Main St","city":"Berlin"}}`},
+		"retrieve":        {http.MethodGet, addressPath + "00000000-0000-4000-8000-000000000001", ""},
+		"retrieve legacy": {http.MethodGet, addressPath + legacy, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec, out := do(t, tc.method, tc.path, tc.body)
+			assert.Equal(t, http.StatusInternalServerError, rec.Code)
+			assert.Equal(t, "internal error", out["message"])
+			assert.NotContains(t, rec.Body.String(), "db.internal")
+		})
+	}
+	rec, out := do(t, http.MethodPost, validationPath, `{"submittedGeographicAddress":{"city":"Berlin"}}`)
+	assert.Equal(t, http.StatusCreated, rec.Code)
+	assert.Equal(t, "fail", out["validationResult"])
 }
 
 func item(city string) string {

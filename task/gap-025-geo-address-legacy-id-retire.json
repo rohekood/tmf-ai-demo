@@ -1,0 +1,33 @@
+{
+  "title": "Geographic Address: retire the sealed-id codec once legacy ids are gone",
+  "description": "gap-025-geo-address-persistence replaced the sealed address token with random register ids but still opens old sealed tokens on read (domain.IDCodec, GEO_ADDRESS_ID_KEY, registered on first read). Once no client uses a sealed id (check the access logs or add a counter of legacy reads first; decide the observation window), remove domain/idcodec.go, the legacy argument of usecase.New, GEO_ADDRESS_ID_KEY from main.go, compose and the docs, and the superseded task gap-025-geo-address-id-version-nonce-bump if still open.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "Legacy read counter (metric or log without the address) shipped and observed; record the window and the result",
+      "done": false
+    },
+    {
+      "step": "Codec, GEO_ADDRESS_ID_KEY and the legacy path removed; sealed ids answer 404; tests and docs updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; geo-address at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Split off gap-025-geo-address-persistence.",
+      "rationale": "Sealed tokens are accepted on read so no issued link breaks; the codec is migration code with an end date."
+    }
+  ]
+}
