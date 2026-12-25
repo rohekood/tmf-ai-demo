@@ -1,7 +1,7 @@
 {
   "title": "Appointment technician availability: shifts, coverage areas and work order assign",
   "description": "Split from gap-025-appointment-followups, which delivered cancel and reschedule. Slots are still a computed calendar (weekdays, four 2h windows) with two seeded technicians who are always available everywhere. Add per-technician shifts and coverage areas so search and booking offer only slots a technician with a matching shift and area can take, and a work order assign flow (assign or reassign a technician). See services/appointment/docs/ARCHITECTURE.md s.6.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -21,7 +21,7 @@
       "done": true
     },
     {
-      "step": "Work order assign/reassign flow with events. Moved, not implemented here \u2014 gap-025-appointment-workorder-assign",
+      "step": "Work order assign/reassign flow with events. Moved, not implemented here — gap-025-appointment-workorder-assign",
       "done": true
     },
     {
@@ -89,8 +89,15 @@
   "review": {
     "reviewed_at": "2026-12-25T12:37:21Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/742",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Re-review after rework round 1 (4f3e7f51). Place-less requests match only '*' technicians (Covers; empty area is not a wildcard); area-only technician place-less is 409 on request, never offered. LockTechnicianShared (FOR SHARE) + CanTake re-check in Book and Reschedule; no deadlock cycle: each booking candidate and each reschedule attempt is its own transaction (no FOR SHARE held across technicians); lock order work order, technician, appointment; UpdateTechnician takes only technician FOR UPDATE and its shift/area rows; cancel/complete never take a technician lock. Mutation (FOR SHARE removed) fails TestBook_WaitsForAnOpenShiftEditAndSeesIt on all 3 runs and hangs the repository lock test until timeout; reverted. WithBeforeTechnicianLockHook is not wired outside tests. Coverage 100% all packages (-race); -race -count=10 usecase/publisher and -count=5 repository/handler pass; gofmt, vet, golangci-lint, check-modules-standalone clean; merge-tree with origin/main clean. API smoke in unique compose project: place-less search returned only the '*' crew slots, area-a search added the area-only technician's, area-only technician by id without place 409, place-less 08:00 400, place-less booking on crew 201, area-only with place 201; logs clean (no errors/warnings, no city in logs); torn down. Docs and decisions match the code. No new non-blocking findings; the existing follow-up task keeps the smoke-docs item."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Lock test hangs to the global timeout under a regression (blocking, small): TestLockTechnicianShared_ReadsUnderAShareLockThatBlocksAReplacement in services/appointment/internal/adapter/repository/technician_repo_test.go. When the share lock does not block the replacement, the select consumes the `replaced` result and calls t.Errorf, then the final `require.NoError(t, <-replaced)` waits on an empty channel forever (hang until the 9m go test timeout, no clear message; the reviewer's FOR SHARE mutation showed exactly this). Also `<-locked` is unbounded: if the first goroutine errors before close(locked) it hangs too, and `<-held` / `<-replaced` at the end are unbounded. Requirement: make every wait in this test bounded with a clear failure (e.g. a 10-30s deadline per wait like services/resource-allocation waitUntilBlocked), use t.Fatalf for the 'replacement finished while the share lock was held' case after releasing the held tx (close(release) and drain `held`) so no goroutine leaks, and do not receive twice from `replaced`. Re-run the FOR SHARE removal mutation locally and confirm the package fails fast (seconds) with a clear message, then revert the mutation. Keep coverage 100%, -race -count=5 green.",
+        "file": "services/appointment/internal/adapter/repository/technician_repo_test.go",
+        "line": null
+      }
+    ],
+    "notes": "Re-review after rework round 1 (4f3e7f51). Place-less requests match only '*' technicians (Covers; empty area is not a wildcard); area-only technician place-less is 409 on request, never offered. LockTechnicianShared (FOR SHARE) + CanTake re-check in Book and Reschedule; no deadlock cycle: each booking candidate and each reschedule attempt is its own transaction (no FOR SHARE held across technicians); lock order work order, technician, appointment; UpdateTechnician takes only technician FOR UPDATE and its shift/area rows; cancel/complete never take a technician lock. Mutation (FOR SHARE removed) fails TestBook_WaitsForAnOpenShiftEditAndSeesIt on all 3 runs and hangs the repository lock test until timeout; reverted. WithBeforeTechnicianLockHook is not wired outside tests. Coverage 100% all packages (-race); -race -count=10 usecase/publisher and -count=5 repository/handler pass; gofmt, vet, golangci-lint, check-modules-standalone clean; merge-tree with origin/main clean. API smoke in unique compose project: place-less search returned only the '*' crew slots, area-a search added the area-only technician's, area-only technician by id without place 409, place-less 08:00 400, place-less booking on crew 201, area-only with place 201; logs clean (no errors/warnings, no city in logs); torn down. Docs and decisions match the code. No new non-blocking findings; the existing follow-up task keeps the smoke-docs item. | pr-decision override (round 2): all else verified independently on 4f3e7f51/a53c13d0: go test -race -count=1 -cover ./... in services/appointment 100% everywhere; -race -count=5 on publisher, repository, usecase pass; gofmt, vet, golangci-lint, check-modules-standalone clean; merge-tree with origin/main clean; reviewed_at is full RFC3339; the round-1 diff (place-less only '*', FOR SHARE + CanTake re-check in Book and Reschedule, hook tests, UTC note) is correct and the publisher lock test is bounded. Only the repository lock test's unbounded waits are returned; it is a defect in a test this PR adds, small enough to fold rather than defer."
+  },
+  "stage": "needs_work"
 }
