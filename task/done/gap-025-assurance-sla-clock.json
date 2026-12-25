@@ -74,5 +74,10 @@
       }
     ],
     "notes": "Re-review after rework round 1. ANALYSIS.md SLA row, ANALYSIS_BROADBAND.md SLA row and assurance.json breach description now say the default durations are placeholders chosen by the implementation, to be replaced by the owner via ASSURANCE_SLA_RULES; ARCHITECTURE.md s.8 and sla.go comment already did. Grep of the durations finds no other place presenting them as owner figures. Follow-up file holds only the concurrency-test item. Non-merge commits since 34f1dbbe touch docs and task JSON only. Merge of main (#775/#776/#777) clean; merge-tree vs origin/main clean. services/assurance go test -race 100% every package (contract test reads assurance.json), jq valid, board validator clean. No code change, no new smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T21:54:13Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover ./... in services/assurance (all packages 100%), gofmt, go vet, go build, golangci-lint (0 issues), board validator (no violations), jq on all task files. Confirmed placeholder wording and ASSURANCE_SLA_RULES in docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md, docs/interfaces/assurance.json; follow-up file holds only the concurrency-test item; changes since 34f1dbbe besides the main merge are docs and task JSON only; diff against origin/main holds only this PR intent; merge-tree with origin/main 480deb82 clean; reviewed_at is full RFC3339."
   }
 }
