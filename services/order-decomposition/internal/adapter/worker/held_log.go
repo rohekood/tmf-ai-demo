@@ -17,6 +17,9 @@ type logKey struct{ topic, class string }
 // logWindow is what the relay has seen for one logKey since it last logged.
 type logWindow struct {
 	lastLog  time.Time
+	lastSeen time.Time
+	failing  map[string]struct{} // rows seen and not yet published, up to maxTrackedRows; survives a log
+	failOver int                 // rows seen past maxTrackedRows (not matchable on success)
 	ids      map[string]struct{} // distinct rows seen since lastLog, up to maxTrackedRows
 	overflow int                 // rows seen past maxTrackedRows
 	oldest   time.Time           // created_at of the oldest of them
@@ -26,8 +29,12 @@ type logWindow struct {
 // publish failure): it asks for a log when a key is first seen, then at most once per interval per
 // key, with the number of rows seen in the window and the age of the oldest. Rows are
 // de-duplicated (a row is retried every holdBackoff, about six times a window) by a bounded id set:
-// a bare counter would count attempts, not rows. A successful publish forgets the topic, so the
-// next outage logs at once again. Used only from the relay's single polling goroutine
+// a bare counter would count attempts, not rows. A successful publish of a row forgets only that
+// row from the topic's streams, and a stream with no row left is dropped, so the next outage logs
+// at once again while a row that keeps failing beside succeeding ones stays rate-limited. Rows past
+// maxTrackedRows cannot be matched to a success: such a stream is kept until it is idle. A stream
+// not seen for more than one heldLogInterval (its rows gone without a success) expires, so the
+// state stays bounded. Used only from the relay's single polling goroutine
 // (processEvents is not called concurrently on one worker), so it needs no lock.
 type heldLog struct {
 	keys map[logKey]*logWindow
@@ -44,11 +51,20 @@ func (h *heldLog) seen(key logKey, id string, createdAt, now time.Time) (log boo
 	if h.keys == nil {
 		h.keys = map[logKey]*logWindow{}
 	}
+	h.expire(now)
 	k, ok := h.keys[key]
 	if !ok {
-		k = &logWindow{lastLog: now, ids: map[string]struct{}{}, oldest: createdAt}
+		k = &logWindow{lastLog: now, ids: map[string]struct{}{}, failing: map[string]struct{}{}, oldest: createdAt}
 		h.keys[key] = k
 		log = true
+	}
+	k.lastSeen = now
+	if _, dup := k.failing[id]; !dup {
+		if len(k.failing) < maxTrackedRows {
+			k.failing[id] = struct{}{}
+		} else {
+			k.failOver++
+		}
 	}
 	if _, dup := k.ids[id]; !dup {
 		if len(k.ids) < maxTrackedRows {
@@ -74,11 +90,30 @@ func (h *heldLog) seen(key logKey, id string, createdAt, now time.Time) (log boo
 	return true, rows, oldestAge
 }
 
-// published forgets every stream of topic: it is routable again.
-func (h *heldLog) published(topic string) {
-	for k := range h.keys {
-		if k.topic == topic {
-			delete(h.keys, k)
+// published records that row id of topic was published at now: it is no longer failing or held.
+// A stream left with no row is dropped (the topic is routable again).
+func (h *heldLog) published(topic, id string, now time.Time) {
+	h.expire(now)
+	for key, k := range h.keys {
+		if key.topic != topic {
+			continue
+		}
+		if _, ok := k.failing[id]; ok {
+			delete(k.failing, id)
+		} else if k.failOver > 0 {
+			k.failOver-- // possibly one of the rows that were not remembered
+		}
+		if len(k.failing) == 0 && k.failOver == 0 {
+			delete(h.keys, key)
+		}
+	}
+}
+
+// expire drops the streams not seen for more than one window.
+func (h *heldLog) expire(now time.Time) {
+	for key, k := range h.keys {
+		if now.Sub(k.lastSeen) > heldLogInterval {
+			delete(h.keys, key)
 		}
 	}
 }

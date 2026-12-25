@@ -118,12 +118,13 @@ func TestOutboxWorker_HeldWarningIsRateLimited(t *testing.T) {
 	assert.Equal(t, 1, count(), "logged once when first held, not once per row")
 	assert.Contains(t, logs.String(), "held_rows=1")
 	for range 5 {
+		clock = clock.Add(10 * time.Second) // retries keep the stream alive
 		due()
 		w.ProcessEvents(context.Background())
 	}
 	assert.Equal(t, 1, count(), "retries inside the minute stay quiet")
 
-	clock = clock.Add(61 * time.Second)
+	clock = clock.Add(11 * time.Second)
 	due()
 	w.ProcessEvents(context.Background())
 	assert.Equal(t, 2, count())
@@ -150,12 +151,13 @@ func TestOutboxWorker_PublishFailureIsRateLimited(t *testing.T) {
 	assert.Equal(t, 1, count(), "one error for the first failure, not one per row")
 	assert.Contains(t, logs.String(), "failed_rows=1")
 	for range 5 {
+		clock = clock.Add(10 * time.Second) // retries keep the stream alive
 		due()
 		w.ProcessEvents(context.Background())
 	}
 	assert.Equal(t, 1, count(), "retries inside the minute stay quiet")
 
-	clock = clock.Add(61 * time.Second)
+	clock = clock.Add(11 * time.Second)
 	due()
 	w.ProcessEvents(context.Background())
 	assert.Equal(t, 2, count())

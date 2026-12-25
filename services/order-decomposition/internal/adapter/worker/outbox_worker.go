@@ -134,7 +134,7 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 				}
 				continue
 			}
-			w.heldLog.published(evt.Topic)
+			w.heldLog.published(evt.Topic, evt.ID, w.now())
 
 			// Update Status using ID
 			if err := tx.Model(&repository.OutboxTable{}).Where("id = ?", evt.ID).Update("status", domain.OutboxStatusPublished).Error; err != nil {

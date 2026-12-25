@@ -50,7 +50,9 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   is published on the next poll. The cost: a held command waits up to 10s after a queue is bound.
   The "No queue bound" warning is rate-limited per routing key (`held_log.go`): once when the key
   is first held, then at most once a minute with `held_rows` (distinct rows held in the window) and
-  `oldest_held_age`; a successful publish of the key resets it. The state is in memory, so a
+  `oldest_held_age`; a successful publish of a row removes only that row from the key's streams and a
+  stream with no row left is dropped (so a row that keeps failing beside succeeding rows of the same
+  key stays rate-limited), and a stream not seen for more than a minute expires. The state is in memory, so a
   restart logs once more. The generic publish failure ("Failed to publish event", a broker error) uses
   the same limiter per routing key and error class (`nacked`, `timeout`, `canceled`, `error`) with
   `failed_rows` and `oldest_failed_age`, so an outage logs once a minute instead of once per due row

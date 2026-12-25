@@ -22,11 +22,11 @@
     },
     {
       "step": "heldLog.published(topic) (services/order-decomposition/internal/adapter/worker/held_log.go) forgets every error-class stream of the topic, so a row that keeps failing (e.g. per-message nack) interleaved with successful publishes on the same routing key re-logs 'Failed to publish event' every 10s cycle, defeating the limit. Make success forget only state it resolves: remove the succeeded row's id from each stream of the topic and drop a stream only when its set becomes empty (or an equivalent keeping a persistent per-row failure rate-limited amid successes). Add a test reproducing the flapping case (one row failing each poll, another row of the same topic succeeding) that fails before the fix.",
-      "done": false
+      "done": true
     },
     {
       "step": "Expire (topic, class) streams idle for more than one heldLogInterval window (never seen again and no later success), so heldLog.keys stays bounded; test it, and say so in the heldLog doc comment. Keep 100% coverage, gofmt/vet/golangci-lint clean.",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -35,6 +35,12 @@
       "recorded_by": "task-worker",
       "decision": "Generalised heldLog to a limiter keyed by (routing key, error class) used by both the unroutable warning and the generic publish failure error; the failure is classified nacked/timeout/canceled/error. Row dedup kept as an id set capped at 2048 per window (overflow counted without remembering) instead of a bare count.",
       "rationale": "A bare counter counts attempts, not rows: each row is retried every 10s, so ~6 times per 60s window, which would change the held_rows semantics. Deriving first-seen from next_attempt_at mixes the DB and app clocks and undercounts rows held just before a window edge. The set is bounded by claim rate (10 rows/500ms poll, about 1200 per minute), and the cap makes the bound explicit. Rejected: logging once per batch (would need a second mechanism and still log every 10s during an outage); keying the class by full error text (varying messages would defeat the limit)."
+    },
+    {
+      "timestamp": "2026-12-25T05:52:00Z",
+      "recorded_by": "task-worker",
+      "decision": "heldLog keeps a per-stream 'failing' id set (separate from the per-window counting set that resets on each log); published(topic, id, now) removes only that id, drops a stream when failing is empty and its overflow count is zero, and every seen/published call expires streams not seen for more than heldLogInterval. Rows past maxTrackedRows increment a failOver counter; a success for an id not in the set decrements it.",
+      "rationale": "Dropping a stream when the per-window id set is empty cannot work: that set is cleared on every log, which would reset the limiter right after each log. A separate failing set tracks unresolved rows. Overflowed ids cannot be matched to a success, so the decrement is a best-effort; a stale overflow only keeps the stream until idle expiry (bounded). Rejected: a time-only expiry without per-row removal (would log again after every success followed by failure) and per-id timestamps (more memory, same effect). Existing rate-limit tests advance the clock during retries, as in production, since an idle stream now expires."
     }
   ],
   "git": {
@@ -63,5 +69,5 @@
     ],
     "notes": "order-decomposition: go test -race all packages pass, 100% statements every package; gofmt, go vet, golangci-lint (all modules), check-modules-standalone pass. Limiter is used only from the single relay goroutine (no shared state), so no lock is needed. Compose smoke (postgres, rabbitmq, service-catalog, order-decomposition; broker stopped ~75s with 5 due rows): 2 'Failed to publish event' lines (first, then at ~63s with failed_rows 5, oldest_failed_age 1m3s) instead of about 35; after the broker restarted the 5 rows became PUBLISHED. Non-blocking findings tracked in gap-025-order-decomposition-followups-followups-followups-followups. pr-decision override: the two non-blocking follow-ups are defects in the limiter introduced here and small, so they are folded into this PR (follow-ups task removed). Tests (-race, 100% all packages), gofmt and vet re-ran clean."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
