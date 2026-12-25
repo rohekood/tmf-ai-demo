@@ -95,6 +95,19 @@ func TestRetrieveUnknown(t *testing.T) {
 	assert.Equal(t, "geographic address not found", out["message"])
 }
 
+// Address ids are sealed opaque tokens, not UUIDs: the handler applies no UUID rule, and every
+// id that is not one the service sealed (a UUID in any spelling, junk, over-long) is a 404.
+func TestRetrieveAnyUnsealedIDIsA404(t *testing.T) {
+	for _, id := range []string{
+		"0b9a3f5e-6c1d-4e0a-8f2b-7d4c1a9e5b30", "0B9A3F5E-6C1D-4E0A-8F2B-7D4C1A9E5B30",
+		"0b9a3f5e6c1d4e0a8f2b7d4c1a9e5b30", "!!!", "AQ", strings.Repeat("A", domain.MaxIDLen+1),
+	} {
+		rec, out := do(t, http.MethodGet, addressPath+id, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, id)
+		assert.Equal(t, "geographic address not found", out["message"])
+	}
+}
+
 // A readable id (the base64url of the address, which the first version issued) is not accepted
 // any more, and the 404 must not echo what the caller sent.
 func TestRetrieveUnknownDoesNotEchoTheAddressID(t *testing.T) {
