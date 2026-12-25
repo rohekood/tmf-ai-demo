@@ -58,9 +58,9 @@ type Repository interface {
 
 // SyncCatalogUseCase keeps the price replica current.
 type SyncCatalogUseCase interface {
-	// SyncOffering replicates the price of an offering, with its tax category (empty when the
-	// catalog names none), as of at (the event's timestamp).
-	SyncOffering(ctx context.Context, offeringID string, amount float64, currency, taxCategory string, at time.Time) error
+	// SyncOffering replicates the price of an offering (unit price with its tax category, and the
+	// one-time fee when it has one) as of price.UpdatedAt (the event's timestamp).
+	SyncOffering(ctx context.Context, price domain.ListPrice) error
 	// RemoveOffering stops the offering from pricing carts, as of at.
 	RemoveOffering(ctx context.Context, offeringID string, at time.Time) error
 }

@@ -49,10 +49,13 @@ func newerThan(table string) clause.Where {
 
 func (r *postgresRepo) UpsertPrice(ctx context.Context, price domain.ListPrice) error {
 	row := PriceLookupTable{ID: price.OfferingID, Amount: price.Amount, Currency: price.Currency, TaxCategory: price.TaxCategory, SourceUpdatedAt: price.UpdatedAt, Active: true}
+	if fee := price.OneTime; fee != nil {
+		row.OneTimeAmount, row.OneTimeCurrency, row.OneTimeTaxCategory = &fee.Amount, &fee.Currency, fee.TaxCategory
+	}
 	return r.withUser(ctx, func(tx *gorm.DB) error {
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"amount", "currency", "tax_category", "updated_at", "source_updated_at", "active"}),
+			DoUpdates: clause.AssignmentColumns([]string{"amount", "currency", "tax_category", "one_time_amount", "one_time_currency", "one_time_tax_category", "updated_at", "source_updated_at", "active"}),
 			Where:     newerThan("price_lookup"),
 		}).Create(&row).Error
 	})
@@ -81,7 +84,11 @@ func (r *postgresRepo) GetPrices(ctx context.Context, offeringIDs []string) (map
 	}
 	prices := make(map[string]domain.ListPrice, len(rows))
 	for _, row := range rows {
-		prices[row.ID] = domain.ListPrice{OfferingID: row.ID, Amount: row.Amount, Currency: row.Currency, TaxCategory: row.TaxCategory}
+		price := domain.ListPrice{OfferingID: row.ID, Amount: row.Amount, Currency: row.Currency, TaxCategory: row.TaxCategory}
+		if row.OneTimeAmount != nil && row.OneTimeCurrency != nil {
+			price.OneTime = &domain.OneTimeFee{Amount: *row.OneTimeAmount, Currency: *row.OneTimeCurrency, TaxCategory: row.OneTimeTaxCategory}
+		}
+		prices[row.ID] = price
 	}
 	return prices, nil
 }

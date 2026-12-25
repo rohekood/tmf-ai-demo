@@ -507,7 +507,8 @@ func TestRun_ServesProbes(t *testing.T) {
 // TestRun_PricesACartEndToEnd drives the real wiring: the price replica is fed by a catalog
 // event, the tier replica by a customer event, and a cart change makes the service answer with
 // cmd.cart.price.update for exactly that cart version, relayed by the outbox worker through
-// the broker with the tier discount applied and the correlation id kept.
+// the broker with the tier discount applied and the correlation id kept. The offering has a
+// recurring price and an install fee: the answer carries the fee as a separate oneTime price.
 func TestRun_PricesACartEndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "pricing_e2e")
 	env := func(k string) string {
@@ -516,6 +517,8 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 			return dbURL
 		case "PRICING_VAT_RATE":
 			return "0.25"
+		case "PRICING_TAX_RATES":
+			return "install=0.10"
 		}
 		return testEnv(k)
 	}
@@ -560,7 +563,10 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 	require.Eventually(t, func() bool {
 		bg := context.Background()
 		_ = pub.Publish(bg, "catalog_events", "evt.catalog.offering.created", map[string]any{"productOffering": map[string]any{
-			"id": offeringID, "productOfferingPrice": []map[string]any{{"priceType": "recurring", "price": map[string]any{"unit": "EUR", "value": 50}}}}})
+			"id": offeringID, "productOfferingPrice": []map[string]any{
+				{"priceType": "recurring", "price": map[string]any{"unit": "EUR", "value": 50}},
+				{"priceType": "one_time", "price": map[string]any{"unit": "EUR", "value": 99},
+					"tax": []map[string]any{{"taxCategory": "install"}}}}}})
 		_ = pub.Publish(bg, "tmf.events", "evt.customer.updated", map[string]any{
 			"id": customerID, "characteristics": []map[string]any{{"name": "tier", "value": "VIP"}}})
 		_ = pub.Publish(bg, "tmf.events", "evt.campaign.created", map[string]any{
@@ -594,6 +600,13 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 						Name   string  `json:"name"`
 						Amount float64 `json:"amount"`
 					} `json:"discounts"`
+					OneTime *struct {
+						PriceType string  `json:"priceType"`
+						UnitPrice float64 `json:"unitPrice"`
+						TaxRate   float64 `json:"taxRate"`
+						NetAmount float64 `json:"netAmount"`
+						TaxAmount float64 `json:"taxAmount"`
+					} `json:"oneTime"`
 				} `json:"itemPrices"`
 				TotalPrice struct {
 					Amount    float64 `json:"amount"`
@@ -601,8 +614,16 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 					TaxAmount float64 `json:"taxAmount"`
 					TaxRate   float64 `json:"taxRate"`
 					Currency  string  `json:"currency"`
+					OneTime   *struct {
+						PriceType string  `json:"priceType"`
+						Amount    float64 `json:"amount"`
+						NetAmount float64 `json:"netAmount"`
+						TaxAmount float64 `json:"taxAmount"`
+						TaxRate   float64 `json:"taxRate"`
+					} `json:"oneTime"`
 				} `json:"totalPrice"`
 			}
+			t.Logf("answer on the broker: %s", d.Body)
 			require.NoError(t, json.Unmarshal(d.Body, &cmd))
 			assert.Equal(t, cartID, cmd.CartID)
 			assert.Equal(t, 3, cmd.ForVersion, "the answer names the cart version it priced")
@@ -618,6 +639,20 @@ func TestRun_PricesACartEndToEnd(t *testing.T) {
 			assert.InDelta(t, 0.25, cmd.TotalPrice.TaxRate, 1e-9)
 			assert.InDelta(t, 87.5, cmd.TotalPrice.Amount, 1e-9, "the total is gross")
 			assert.Equal(t, "EUR", cmd.TotalPrice.Currency)
+			// The install fee is its own price: no tier discount, no campaign, VAT at the
+			// fee's own category (10 %), 2 units x 99, and not part of the recurring total.
+			require.NotNil(t, cmd.ItemPrices[0].OneTime)
+			assert.Equal(t, "oneTime", cmd.ItemPrices[0].OneTime.PriceType)
+			assert.InDelta(t, 99, cmd.ItemPrices[0].OneTime.UnitPrice, 1e-9)
+			assert.InDelta(t, 0.10, cmd.ItemPrices[0].OneTime.TaxRate, 1e-9)
+			assert.InDelta(t, 198, cmd.ItemPrices[0].OneTime.NetAmount, 1e-9)
+			assert.InDelta(t, 19.8, cmd.ItemPrices[0].OneTime.TaxAmount, 1e-9)
+			require.NotNil(t, cmd.TotalPrice.OneTime)
+			assert.Equal(t, "oneTime", cmd.TotalPrice.OneTime.PriceType)
+			assert.InDelta(t, 198, cmd.TotalPrice.OneTime.NetAmount, 1e-9)
+			assert.InDelta(t, 19.8, cmd.TotalPrice.OneTime.TaxAmount, 1e-9)
+			assert.InDelta(t, 0.10, cmd.TotalPrice.OneTime.TaxRate, 1e-9)
+			assert.InDelta(t, 217.8, cmd.TotalPrice.OneTime.Amount, 1e-9)
 			assert.Equal(t, "corr-pricing", d.Headers[prabbit.HeaderCorrelationID])
 			return
 		case <-timeout:

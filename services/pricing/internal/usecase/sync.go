@@ -18,12 +18,12 @@ func NewSyncCatalogUseCase(repo ports.Repository, repricing ports.RepriceUseCase
 	return &syncCatalog{repo: repo, repricing: repricing}
 }
 
-func (u *syncCatalog) SyncOffering(ctx context.Context, offeringID string, amount float64, currency, taxCategory string, at time.Time) error {
-	if err := u.repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: offeringID, Amount: amount, Currency: currency, TaxCategory: taxCategory, UpdatedAt: at}); err != nil {
+func (u *syncCatalog) SyncOffering(ctx context.Context, price domain.ListPrice) error {
+	if err := u.repo.UpsertPrice(ctx, price); err != nil {
 		return err
 	}
 	// Carts that were waiting for this price are priced now.
-	return u.repricing.RepriceOfferings(ctx, []string{offeringID})
+	return u.repricing.RepriceOfferings(ctx, []string{price.OfferingID})
 }
 
 func (u *syncCatalog) RemoveOffering(ctx context.Context, offeringID string, at time.Time) error {
