@@ -194,3 +194,17 @@ func TrackedConsumerConns() int {
 	defer consumerRegistry.mu.Unlock()
 	return len(consumerRegistry.byConn)
 }
+
+// AwaitConsumerWatchers waits until every connection watcher goroutine has exited, or the
+// timeout passes, and reports whether they all did. Tests that arm watchers (consumers on a
+// connection) call it after closing the connection so no goroutine outlives its test.
+func AwaitConsumerWatchers(timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() { activeWatchers.Wait(); close(done) }()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}

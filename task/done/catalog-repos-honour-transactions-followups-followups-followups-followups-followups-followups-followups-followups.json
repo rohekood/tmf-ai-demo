@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/634).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq: one unexplained full-package failure of 'go test -race -count=3 ./...' was seen by the task worker (failing test not identified, not reproduced in 3 reviewer runs of -race -v). Run the package repeatedly under load with -json, identify the flaky test if any, and fix or document it",
+      "done": true
+    },
+    {
+      "step": "pkg/rabbitmq: fix the remaining -race data race on the releaseConnHook test seam (progress.go:71 read by leftover watcher via releaseConn vs unlocked write at progress_test.go:77/92); audit every package-level test seam read by goroutines outliving a test; re-run go test -race -count=3 -shuffle=on -cpu=1,4 repeatedly",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T06:47:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the flaky TestTrackConsumerAfterConnReleaseRearmsWatcher (a -race data race on the watcherDone test seam) by capturing watcherDone in trackConsumer when the watcher is armed, instead of reading the package variable when the watcher goroutine exits. Added TestWatcherReportsToSeamCapturedAtArming.",
+      "rationale": "Reproduced with 'go test -race -count=3 -shuffle=on -cpu=1,4 -json' under 4 CPU-burning loops (run 1: 1189 test passes, 1 failure, output in .smoke/rabbitmq-run1.json): a watcher goroutine left over from an earlier test (real broker connection closing, 'Stopping container') read watcherDone at exit while progress_test.go:26 wrote it. Rejected: sleeps/retries (not a timing issue but an unsynchronised global), an atomic.Pointer (would add API to a test-only seam; capturing under the registry lock is simpler and also gives the right semantics: a watcher reports to the seam of the test that armed it). After the fix: 200x repeat of the progress tests plus three full-package -race -shuffle runs under load (-cpu=4 count=2, -cpu=1 count=3; 418 and 627 test passes, 0 failures, .smoke/rabbitmq-run2.json, run3.json); pkg/rabbitmq coverage 100.0%."
+    },
+    {
+      "timestamp": "2026-12-25T07:40:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the releaseConnHook race at its root: the watcher-seam tests now go through armSeams, which (1) waits for watcher goroutines left by earlier tests, (2) writes notifyConnClose/watcherDone/releaseConnHook under consumerRegistry.mu (the lock every reader holds), and (3) in cleanup closes the receivers the test handed out, waits for its own watchers to exit, then restores the seams. Added activeWatchers (sync.WaitGroup) in progress.go and export_test's AwaitConsumerWatchers. TestWatcherReportsToSeamCapturedAtArming now selects on armedDone, laterCalled and a 5s timeout.",
+      "rationale": "Audit of package-level seams readable by goroutines that can outlive a test: watcherDone (read under the lock in trackConsumer on arming, goroutine uses the captured copy), releaseConnHook (read in releaseConn, under the registry lock, from watcher goroutines), notifyConnClose (read under the lock in trackConsumer, only on the caller's goroutine, but written by the same tests). Other package vars checked (consumerRegistry itself is mutex-guarded). A temporary debug dump at the end of a full run showed no watcher still open (they are not blocked for minutes: the reviewer's 500s was just the suite length, ~85s/pass), so the race was the short exit lag of watchers whose connections an earlier test had just closed; awaiting them at the start of the next seam test closes that window. Rejected: capturing releaseConnHook at arming (the hook is set per test and must fire on the direct releaseConn call too, capture would not cover reads on the test goroutine and still leave an unlocked write); waiting for watchers in every integration test (about 140 tests, and the leak was not there). Verified: reverting the watcherDone capture (read at exit) makes the test fail in ~20s total with the message instead of hanging; mutation not committed. Runs of go test -race -count=3 -shuffle=on, all ok: -cpu=1 idle 259s, -cpu=1 under 3 CPU burners 275s, -cpu=4 idle 269s, -cpu=4 under load (see .smoke/rabbitmq-r2-*.txt). README documents the run commands and -timeout 9m per -cpu value (20m for -cpu=1,4 in one command). The follow-ups task file for this review was folded in and deleted."
+    }
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 721,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/721",
+    "pushed_at": "2026-12-25T06:48:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T08:05:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/721",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: activeWatchers (sync.WaitGroup) lives in production progress.go but is only waited on by tests; tracked in follow-ups.",
+        "file": "pkg/rabbitmq/progress.go",
+        "line": 33
+      }
+    ],
+    "notes": "Reproduced fix: go test -race -count=3 -shuffle=on -cpu=1 passed twice (258s, 273s) and -cpu=4 once (274s, coverage 100.0%); mutation (armSeams writes without the registry lock and without waiting for earlier watchers) brings back 3 DATA RACE reports under -cpu=1. Seam audit covers watcherDone, releaseConnHook, notifyConnClose. gofmt/vet/golangci-lint and check-modules-standalone clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T08:11:39Z",
+    "verdict": "merge",
+    "notes": "Re-ran pkg/rabbitmq go test -race -count=3 -shuffle=on -cpu=1 (pass, 100% coverage, no DATA RACE); gofmt, go vet, golangci-lint clean on pkg; check-modules-standalone passes; board validator clean. Read full diff (progress.go watcherDone captured under lock + activeWatchers WaitGroup Add-before-go, armSeams writes seams under registry lock, new capture test, README). Mergeable; origin/main advanced by one unrelated commit (no pkg/rabbitmq overlap). PR UNSTABLE only from pending CodeQL Analyze jobs, none failing. activeWatchers production-state-for-tests left as filed follow-up."
+  }
+}

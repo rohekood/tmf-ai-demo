@@ -168,6 +168,23 @@ the service's `SetupFunc` again). Redials back off exponentially with jitter (`E
 replace it). `Close` does not wait for a redial in flight: a dial stuck on a black-holed address
 is abandoned and its connection, if it ever arrives, is closed.
 
+### Repeating the suite under `-race`
+
+The connection-watcher tests (`progress_test.go`) swap package-level seams (`notifyConnClose`,
+`watcherDone`, `releaseConnHook`); they do it through `armSeams`, which waits for watchers left by
+earlier tests, writes the seams under the registry lock, and waits for its own watchers before
+restoring them. To repeat the suite for flakes, run one `-cpu` value per command (the package takes
+about 90s per pass without `-race` and about 85s per pass with it, plus the broker start):
+
+```sh
+export TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal  # devcontainer only
+go test -race -count=3 -shuffle=on -cpu=1 -timeout 9m ./pkg/rabbitmq   # ~260s idle
+go test -race -count=3 -shuffle=on -cpu=4 -timeout 9m ./pkg/rabbitmq
+```
+
+Running `-cpu=1,4` in a single command doubles that (about 9 minutes idle, more under load), so
+use `-timeout 20m` if you do.
+
 ### Guard tests need the full monorepo checkout
 
 `import_guard_test.go` here and `topologytest/seams_test.go` scan the services' sources by relative path, so they fail when
