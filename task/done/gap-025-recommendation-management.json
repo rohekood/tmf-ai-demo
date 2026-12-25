@@ -108,5 +108,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review after rework (head 4c3e3081, origin/main merged). All pr-decision requirements verified: Offering.Priced (value 0 priced, missing price entry unpriced), rules skip unpriced, held unpriced access counts as access with no up-sell baseline, up-sell within the held currency (first alphabetically for several), per-currency ranking, case-insensitive currency and tier, docs s.2/s.6 and decisions recorded. 100% coverage with -race for services/recommendation, gofmt/vet/golangci-lint clean, check-modules-standalone ok. Mutation (dropped the Priced filter) failed TestUnpricedOfferingsAreNeverRecommended; reverted. Own compose smoke (project rvw025b, torn down with down -v): lowercase and uppercase tier gives UPSELL_PREMIUM_TIER, VIP likewise, standard and unknown tier give UPSELL_NEXT_TIER, no-products customer gets STARTER_ACCESS, no ERROR or panic in the recommendation log. Known unrelated failure on main: services/quote TestOneTimeFeeMatchesTheCartContract. Non-blocking findings added to gap-025-recommendation-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T08:51:12Z",
+    "verdict": "merge",
+    "notes": "Round 2 accept confirmed. Merge-tree vs origin/main 54044a8e: no conflicts (main already merged in). Read rework diff of domain.go (Priced filter, per-currency baseline and ranking, EqualFold tier). Re-ran services/recommendation go test -race -count=1 -cover: 100% every package; gofmt, vet, golangci-lint clean; check-modules-standalone ok; board validator clean. Empty-currency group and first-alphabetical baseline are as described in the followups task, not worse."
   }
 }
