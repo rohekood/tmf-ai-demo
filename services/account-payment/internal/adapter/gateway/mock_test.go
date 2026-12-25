@@ -32,13 +32,13 @@ func TestMockDeclinesAboveTheThresholdAndForTheDecliningMethod(t *testing.T) {
 	res, err := g.Capture(context.Background(), req(DeclineAboveMinor+1, "pm-1"))
 	require.NoError(t, err)
 	assert.False(t, res.Approved)
-	assert.Equal(t, "amount exceeds the gateway limit", res.DeclineReason)
+	assert.Equal(t, domain.DeclineAboveThreshold, res.DeclineReason)
 	assert.NotEmpty(t, res.Reference, "a declined capture still has a gateway reference")
 
 	res, err = NewMock().Capture(context.Background(), req(100, DecliningMethod))
 	require.NoError(t, err)
 	assert.False(t, res.Approved)
-	assert.Equal(t, "payment method declined", res.DeclineReason)
+	assert.Equal(t, domain.DeclineMethodDeclined, res.DeclineReason)
 }
 
 func TestMockReferenceIsStablePerRequest(t *testing.T) {
@@ -90,4 +90,15 @@ func TestMockIsSafeForConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, 5, g.Captures(), "one capture per distinct key however many racers")
+}
+
+func TestMockVoidIsIdempotent(t *testing.T) {
+	g := NewMock()
+	res, err := g.Capture(context.Background(), req(100, "pm-1"))
+	require.NoError(t, err)
+	require.NoError(t, g.Void(context.Background(), res.Reference))
+	require.NoError(t, g.Void(context.Background(), res.Reference))
+	assert.Equal(t, 1, g.Voids(), "a reference is given back once however often it is voided")
+	require.NoError(t, g.Void(context.Background(), "mock-other"))
+	assert.Equal(t, 2, g.Voids())
 }

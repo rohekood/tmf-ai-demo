@@ -465,6 +465,30 @@ func TestDatabaseFailuresAreReported(t *testing.T) {
 		_, err := repository.NewRepository(db).ListPayments(ctx, "", 0, 10)
 		assert.ErrorIs(t, err, errInjected)
 	})
+	t.Run("list payments by key", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "payments")
+		_, err := repository.NewRepository(db).ListPaymentsByKey(ctx, "k")
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("void payment", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "payments")
+		_, err := repository.NewRepository(db).VoidPayment(ctx, uuid.NewString(), t0)
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("record void", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "payment_voids")
+		err := repository.NewRepository(db).RecordVoid(ctx, "k", "r", t0)
+		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("is voided", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "payment_voids")
+		_, err := repository.NewRepository(db).IsVoided(ctx, "k")
+		assert.ErrorIs(t, err, errInjected)
+	})
 	t.Run("audit setup", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "raw", "set_config")
@@ -481,6 +505,8 @@ func (g *countingGateway) Capture(context.Context, domain.CaptureRequest) (domai
 	time.Sleep(150 * time.Millisecond)
 	return domain.GatewayResult{Approved: true, Reference: "ref"}, nil
 }
+
+func (g *countingGateway) Void(context.Context, string) error { return nil }
 
 // Each use case below has its own repository on its own pool, as two replicas would.
 func TestConcurrentSameKeyCapturesAskTheGatewayOnce(t *testing.T) {
@@ -568,6 +594,116 @@ func TestSameKeyBurstLargerThanThePoolDoesNotDeadlock(t *testing.T) {
 		require.NoError(t, <-errs)
 	}
 	assert.EqualValues(t, 1, gw.calls.Load())
+}
+
+// The saga commands hold their own lock and capture inside it; with the pool capped, more of them
+// than connections (plus REST captures, plus voids) must all finish. A nested lock that opened a
+// second transaction would leave every holder waiting for a connection the others hold.
+func TestSagaCommandsMixedWithCapturesBeyondThePoolDoNotDeadlock(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	const pool = 3
+	sqlDB.SetMaxOpenConns(pool)
+	gw := &countingGateway{}
+	repo := repository.NewRepository(db)
+	uc := usecase.New(repo, gw)
+
+	const n = pool*2 + 2
+	accounts := make([]domain.Account, n)
+	for i := range accounts {
+		accounts[i] = newAccount(t, t0)
+		require.NoError(t, repo.CreateAccount(ctx, accounts[i]))
+	}
+
+	errs := make(chan error, 3*n)
+	for i := range n {
+		go func() {
+			res, err := uc.AuthorizeSagaPayment(ctx, domain.SagaPayment{
+				SagaID: "saga-" + uuid.NewString(), CustomerID: accounts[i].CustomerID, PaymentMethodID: "pm-1",
+				Currency: "EUR", AmountMinor: 700,
+			})
+			if err == nil && !res.Authorized {
+				err = errors.New("declined: " + res.Reason)
+			}
+			errs <- err
+		}()
+		go func() {
+			_, _, err := uc.CapturePayment(ctx, domain.CaptureRequest{
+				AccountID: accounts[i].ID, IdempotencyKey: "rest-" + uuid.NewString(), PaymentMethodID: "pm-1",
+				Currency: "EUR", AmountMinor: 300,
+			})
+			errs <- err
+		}()
+		go func() {
+			_, err := uc.VoidSagaPayment(ctx, "void-"+uuid.NewString(), "timeout")
+			errs <- err
+		}()
+	}
+	deadline := time.After(30 * time.Second)
+	for range 3 * n {
+		select {
+		case err := <-errs:
+			require.NoError(t, err)
+		case <-deadline:
+			t.Fatal("saga commands and captures did not finish: connection pool deadlock")
+		}
+	}
+	assert.EqualValues(t, 2*n, gw.calls.Load())
+}
+
+// A lock taken inside another lock's fn joins the outer transaction.
+func TestNestedPaymentLockUsesTheOuterTransaction(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	repo := repository.NewRepository(db)
+
+	nested := false
+	done := make(chan error, 1)
+	go func() {
+		done <- repo.WithPaymentLock(ctx, "", "outer", func(ctx context.Context) error {
+			return repo.WithPaymentLock(ctx, "acc", "inner", func(context.Context) error { nested = true; return nil })
+		})
+	}()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("nested lock needed a second connection")
+	}
+	assert.True(t, nested)
+}
+
+// A failing advisory lock is reported.
+func TestPaymentLockFailureIsReported(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	failWhen(t, db, "raw", "hashtextextended")
+	err := repo.WithPaymentLock(ctx, "", "x", func(context.Context) error { return nil })
+	require.ErrorIs(t, err, errInjected)
+}
+
+// The nested lock's own failure is reported by the inner call.
+func TestNestedPaymentLockFailureIsReported(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	var locks atomic.Int32
+	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fail:second-lock", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "pg_advisory_xact_lock") && locks.Add(1) == 2 {
+			_ = tx.AddError(errInjected)
+		}
+	}))
+	ran := false
+	err := repo.WithPaymentLock(context.Background(), "", "outer", func(ctx context.Context) error {
+		return repo.WithPaymentLock(ctx, "acc", "inner", func(context.Context) error { ran = true; return nil })
+	})
+	require.ErrorIs(t, err, errInjected)
+	assert.False(t, ran)
 }
 
 func TestPaymentLockWaitsForTheHolderAndReleasesOnError(t *testing.T) {
@@ -683,4 +819,139 @@ func TestAccountStateChangeWaitsForAnInFlightCapture(t *testing.T) {
 		assert.Equal(t, domain.AccountClosed, got.State)
 		return nil
 	}))
+}
+
+func TestVoidPaymentMovesADonePaymentOnce(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+	key := "void-" + uuid.NewString()
+	p := newPayment(acc.ID, key, 1250, t0)
+	_, _, err := repo.SavePayment(ctx, p)
+	require.NoError(t, err)
+	later := t0.Add(time.Hour)
+
+	voided, err := repo.VoidPayment(ctx, p.ID, later)
+	require.NoError(t, err)
+	assert.True(t, voided)
+	got, err := repo.GetPayment(ctx, p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.PaymentVoided, got.Status)
+	assert.Equal(t, later, got.VoidedAt)
+	assert.Equal(t, later, got.UpdatedAt)
+	assert.True(t, p.VoidedAt.IsZero(), "a payment that was never voided has no void time")
+
+	again, err := repo.VoidPayment(ctx, p.ID, later.Add(time.Hour))
+	require.NoError(t, err)
+	assert.False(t, again, "a voided payment is not voided twice")
+	got, _ = repo.GetPayment(ctx, p.ID)
+	assert.Equal(t, later, got.VoidedAt, "the first void time stays")
+
+	unknown, err := repo.VoidPayment(ctx, uuid.NewString(), later)
+	require.NoError(t, err)
+	assert.False(t, unknown)
+}
+
+func TestVoidPaymentLeavesADeclinedPaymentAlone(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+	req := domain.CaptureRequest{AccountID: acc.ID, IdempotencyKey: "declined-" + uuid.NewString(), PaymentMethodID: "pm", Currency: "EUR", AmountMinor: 100}
+	p := domain.NewPayment(req, domain.GatewayResult{DeclineReason: "no"}, t0)
+	_, _, err := repo.SavePayment(ctx, p)
+	require.NoError(t, err)
+
+	voided, err := repo.VoidPayment(ctx, p.ID, t0)
+	require.NoError(t, err)
+	assert.False(t, voided)
+	got, _ := repo.GetPayment(ctx, p.ID)
+	assert.Equal(t, domain.PaymentDeclined, got.Status)
+}
+
+func TestListPaymentsByKeyFindsEveryAccountsPaymentOldestFirst(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	key := "shared-" + uuid.NewString()
+	a, b := newAccount(t, t0), newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+	require.NoError(t, repo.CreateAccount(ctx, b))
+	second := newPayment(b.ID, key, 200, t0.Add(time.Minute))
+	first := newPayment(a.ID, key, 100, t0)
+	for _, p := range []domain.Payment{second, first, newPayment(a.ID, "other-"+key, 300, t0)} {
+		_, _, err := repo.SavePayment(ctx, p)
+		require.NoError(t, err)
+	}
+
+	got, err := repo.ListPaymentsByKey(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Payment{first, second}, got)
+	none, err := repo.ListPaymentsByKey(ctx, "nothing-"+key)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
+func TestRecordVoidIsIdempotentAndAudited(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	key := "tomb-" + uuid.NewString()
+
+	voided, err := repo.IsVoided(ctx, key)
+	require.NoError(t, err)
+	assert.False(t, voided)
+	require.NoError(t, repo.RecordVoid(ctx, key, "SagaTimedOut", t0))
+	require.NoError(t, repo.RecordVoid(ctx, key, "SagaTimedOut", t0.Add(time.Hour)), "recording a key again is not an error")
+	voided, err = repo.IsVoided(ctx, key)
+	require.NoError(t, err)
+	assert.True(t, voided)
+
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'payment_voids' AND new_data->>'idempotency_key' = ?`, key).Scan(&n).Error)
+	assert.EqualValues(t, 1, n, "the first record is audited, the repeat writes nothing")
+}
+
+// An authorisation and the void that compensates its saga race on two replicas (the void
+// overtook the authorisation, or the other way round): whatever the order, no money stays
+// captured, and an authorisation that lost the race is declined.
+func TestConcurrentSagaAuthorizeAndVoidNeverLeaveMoneyCaptured(t *testing.T) {
+	ctx := context.Background()
+	db := setupDB(t)
+	customer := "cust-" + uuid.NewString()
+	acc, err := domain.NewAccount(customer, "", "", t0)
+	require.NoError(t, err)
+	require.NoError(t, repository.NewRepository(db).CreateAccount(ctx, acc))
+
+	const sagas = 10
+	var wg sync.WaitGroup
+	for i := range sagas {
+		sagaID := uuid.NewString()
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			uc := usecase.New(repository.NewRepository(setupDB(t)), &countingGateway{})
+			res, err := uc.AuthorizeSagaPayment(ctx, domain.SagaPayment{
+				SagaID: sagaID, CustomerID: customer, Currency: "EUR", AmountMinor: 100 + int64(i), PaymentMethodID: "pm-1",
+			})
+			assert.NoError(t, err)
+			if !res.Authorized {
+				assert.Equal(t, domain.DeclineSagaVoided, res.Reason)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			uc := usecase.New(repository.NewRepository(setupDB(t)), &countingGateway{})
+			_, err := uc.VoidSagaPayment(ctx, sagaID, "SagaTimedOut")
+			assert.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+
+	repo := repository.NewRepository(db)
+	payments, err := repo.ListPayments(ctx, acc.ID, 0, 100)
+	require.NoError(t, err)
+	for _, p := range payments {
+		assert.NotEqual(t, domain.PaymentDone, p.Status, "payment %s of a voided saga is still captured", p.IdempotencyKey)
+	}
 }

@@ -1,8 +1,9 @@
 {
   "cmd.payment.transaction.authorize": {
-    "description": "Command to authorize a credit card charge",
+    "description": "Command to authorize a credit card charge. Providers: services/account-payment (the default; queue q.account.payment.saga, bound to ex.domain.order for this key and cmd.payment.void; it captures the amount against the billing account of customerId with the sagaId as the idempotency key, so a redelivered command gets the first answer and captures nothing more) and the opt-in stand-in mock-billing (compose profile mock-billing; it ignores customerId). Only one of them may consume these commands at a time (account-payment's SAGA_PAYMENT_CONSUMER=false when mock-billing runs). amount.value is the cart's recurring gross in whole cents (pocv rounds it; Account Payment never rounds: a value with more than two fraction digits is declined InvalidAmount); the one-time install fee is NOT part of it (gap-008-onetime-fee-payment decides whether it joins the first payment or is a payment of its own; either fits this shape: one more command, or a larger amount). A value of 0 is a free cart: authorised, nothing captured, no billing account needed (transactionId free-<sagaId>). customerId is the customer from the cart snapshot (the saga's customer column when the snapshot has none); it is omitted when neither is known, which Account Payment declines BillingAccountNotFound.",
     "payload": {
       "sagaId": "uuid",
+      "customerId?": "string (the customer whose billing account the payment is booked on)",
       "amount": {
         "value": "decimal",
         "currency": "string (EUR)"
@@ -12,21 +13,21 @@
     }
   },
   "evt.payment.transaction.authorized": {
-    "description": "Event emitted when payment succeeds",
+    "description": "Event emitted when payment succeeds. transactionId is the provider's reference: account-payment gives the mock gateway's authorizationCode of the stored payment (the same on every redelivery), mock-billing txn-<sagaId>.",
     "payload": {
       "sagaId": "uuid",
       "transactionId": "string"
     }
   },
   "evt.payment.transaction.declined": {
-    "description": "Event emitted when payment fails. mock-billing declines with reason AmountAboveThreshold (value above 1000) or InvalidAmount (the amount value is missing, null or negative: such a payment is never authorised; zero is a legal free cart and is authorised). pocv sends value null when the cart snapshot has no totalPriceAmount and logs a WARN.",
+    "description": "Event emitted when payment fails; the saga compensates (releases the inventory) and ignores the reason (it is for operators and logs). Reasons of account-payment: AmountAboveThreshold (the mock gateway declines above 1000.00), PaymentMethodDeclined (token pm-declined), InvalidAmount (the amount is missing, null, negative or has more than two fraction digits; zero is a free cart and is authorised), InvalidRequest (no currency or payment method token, a field too long, an amount above 999999999.99), BillingAccountNotFound (the customer has no billing account, or the command names no customer), BillingAccountNotActive (the account is inactive or closed because the customer is suspended or closed), SagaVoided (a cmd.payment.void for this saga was processed first: nothing is captured, see cmd.payment.void), IdempotencyKeyReused (the sagaId came again with another request). mock-billing declines with reason AmountAboveThreshold (value above 1000) or InvalidAmount (the amount value is missing, null or negative: such a payment is never authorised; zero is a legal free cart and is authorised). pocv sends value null when the cart snapshot has no totalPriceAmount and logs a WARN.",
     "payload": {
       "sagaId": "uuid",
       "reason": "string"
     }
   },
   "cmd.payment.void": {
-    "description": "Compensation command: undo the authorisation of a payment of a saga that TIMED_OUT. pocv queues it through the outbox (the saga stays TIMED_OUT) in two cases: (1) with the timeout's inventory release, in the same transaction, when the saga timed out in step PAYMENT (the authorize reply is missing) or ORDER_CREATION (the authorisation was confirmed but Order Management never answered); (2) when a late evt.payment.transaction.authorized is handled. A void sent before the authorize was processed is answered not_authorized (a no-op) and the authorisation that lands later is voided by case 2 only if its late reply reaches pocv (if that reply is lost it stays authorised); a void after a void is answered already_voided. The provider keys the authorisation by sagaId (one authorisation per saga), so no separate payment or authorisation reference is carried. Provider requirement (idempotency): a repeated void for the same sagaId is a no-op that is still answered, and a void for a sagaId with no authorisation (never authorised, declined, unknown) is a no-op that is also answered. Delivery is at-least-once, so a redelivered late reply can queue the command more than once.",
+    "description": "Compensation command: undo the authorisation of a payment of a saga that TIMED_OUT. pocv queues it through the outbox (the saga stays TIMED_OUT) in two cases: (1) with the timeout's inventory release, in the same transaction, when the saga timed out in step PAYMENT (the authorize reply is missing) or ORDER_CREATION (the authorisation was confirmed but Order Management never answered); (2) when a late evt.payment.transaction.authorized is handled. With mock-billing a void sent before the authorize was processed is answered not_authorized (a no-op) and the authorisation that lands later is voided by case 2 only if its late reply reaches pocv (if that reply is lost it stays authorised); with account-payment it is answered not_authorized and the authorisation that lands later is declined; a void after a void is answered already_voided. The provider keys the authorisation by sagaId (one authorisation per saga), so no separate payment or authorisation reference is carried. account-payment maps it to a void of the captured payment stored under that key: the payment goes done -> voided and the mock gateway gives the money back (voided; a repeat is already_voided and changes nothing; a saga with no capture, or only a declined one, is not_authorized). account-payment also remembers every voided sagaId, so an authorisation that is processed AFTER the void (the void overtook it) is declined SagaVoided and captures nothing: unlike mock-billing it does not depend on the late reply reaching pocv, no money stays captured for a saga that gave up. The void gives the money back at the provider, it is not a refund of a settled payment. Provider requirement (idempotency): a repeated void for the same sagaId is a no-op that is still answered, and a void for a sagaId with no authorisation (never authorised, declined, unknown) is a no-op that is also answered. Delivery is at-least-once, so a redelivered late reply can queue the command more than once.",
     "payload": {
       "sagaId": "uuid",
       "reason": "string (SagaTimedOut)"

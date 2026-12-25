@@ -41,9 +41,12 @@ func AccountStateFor(customerStatus string) (string, error) {
 
 // Payment statuses (TMF676 Payment.status): the gateway captured the money (done) or refused it
 // (declined). A declined payment is still a stored result: the same idempotency key returns it.
+// A captured payment that was undone (the saga that took it was compensated) is voided: the money
+// went back and the payment stays readable. Only a done payment can be voided.
 const (
 	PaymentDone     = "done"
 	PaymentDeclined = "declined"
+	PaymentVoided   = "voided"
 )
 
 // Limits on the free text and identifiers a request carries; they match the column sizes.
@@ -260,6 +263,8 @@ type Payment struct {
 	PaymentDate      time.Time
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	// VoidedAt is when a done payment was voided; the zero time otherwise.
+	VoidedAt time.Time
 }
 
 // NewPayment builds the payment that records the gateway's answer to req.

@@ -10,14 +10,15 @@ is booked against a billing account). One **billing account per customer**, crea
 (`internal/core`, `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate
 migrations; modelled on `services/agreement`.
 
-**The saga is not touched.** The checkout saga (`services/pocv`) still authorises payments through
-`mock-billing` over RabbitMQ (`cmd.payment.transaction.authorize`, `docs/interfaces/billing.json`).
-Replacing that step with this service is a later split, task
-`gap-025-account-payment-saga-payment-step`.
+**The checkout saga's payment step** (`services/pocv`, `docs/interfaces/billing.json`) is answered by this
+service since `gap-025-account-payment-saga-payment-step` (section 5): it consumes
+`cmd.payment.transaction.authorize` and `cmd.payment.void` and publishes the replies, instead of
+`mock-billing` (now an opt-in stand-in).
 
-The service **consumes** `evt.customer.created` (section 1) and publishes nothing, so it has a
-supervised consumer (`pkg/rabbitmq`, as `services/agreement`), no outbox, and one queue with its
-dead-letter chain in `scripts/rabbitmq/definitions.json`.
+The service **consumes** `evt.customer.*` (section 1) and the saga's payment commands (section 5),
+and publishes only the saga's replies, so it has supervised consumers (`pkg/rabbitmq`, as
+`services/agreement`), a publisher, no outbox (section 5 says why), and two queues with their
+dead-letter chains in `scripts/rabbitmq/definitions.json`.
 
 ## 1. Billing accounts
 * `POST /tmf-api/accountManagement/v4/billingAccount` with
@@ -119,12 +120,15 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
   at most 999,999,999.99), parsed from the JSON number's text, never through a float, and stored as
   integer minor units (`amount_minor BIGINT`) and rendered back exactly from them with integer arithmetic (`12.50`, `0.01`; never a float). A value that would need rounding is 400, not rounded.
   `unit` is an ISO 4217 code (three upper-case letters; not checked against the list).
-* **Status**: `done` (captured) or `declined`; a decline is a stored result (201, `statusReason`), not
-  an HTTP error. `authorizationCode` is the gateway's reference.
+* **Status**: `done` (captured), `declined`, or `voided` (a captured payment the saga undid, section 5);
+  a decline is a stored result (201, `statusReason`), not an HTTP error. `authorizationCode` is the
+  gateway's reference.
 * **Mock gateway (decision).** `internal/adapter/gateway`, an in-process adapter behind
   `ports.Gateway`: deterministic, stateless, no network. It captures up to 1000.00 and declines above
   (the limit `mock-billing` uses) and always declines payment method `pm-declined`, so a decline can be
-  provoked with a small amount; the reference is `mock-` plus a hash of account and key. Rejected: a
+  provoked with a small amount; the decline reasons are the codes `AmountAboveThreshold` and
+  `PaymentMethodDeclined` (the saga's decline events carry them); the reference is `mock-` plus a hash of account and key.
+  `Void(reference)` gives a capture back, idempotently. Rejected: a
   new mock container (the task says none), and calling `mock-billing`: it is a RabbitMQ-only stand-in
   for the saga (commands in, events out, keyed by saga id) with no HTTP endpoint, so reusing it would
   need a new request-reply contract on the saga's exchange. A real provider replaces the adapter behind
@@ -156,6 +160,63 @@ dead-letter chain in `scripts/rabbitmq/definitions.json`.
 * Both writes are audited (`audit.logged_actions`, triggers on `billing_accounts` and `payments`) as
   `system.account-payment`: the REST API carries no identity yet.
 
+## 5. The saga's payment step (`gap-025-account-payment-saga-payment-step`)
+`internal/adapter/handler/saga_handler.go` is a RabbitMQ adapter over two use cases
+(`AuthorizeSagaPayment`, `VoidSagaPayment`, `internal/usecase/saga.go`). Queue `q.account.payment.saga`
+(dead-letter chain `.dlx`/`.dlq`, in `definitions.json`) is bound to `ex.domain.order` with
+`cmd.payment.transaction.authorize` and `cmd.payment.void`; replies go back to `ex.domain.order`.
+`SAGA_PAYMENT_CONSUMER=false` switches the consumer (and the publisher) off, for a deployment that still
+runs `mock-billing`; the Helm chart defaults it off (`sagaPayment.enabled`) until the cluster's broker
+topology carries the queue.
+
+* **Why RabbitMQ and not REST from pocv (decision).** The saga is asynchronous and outbox-driven and
+  reacts to reply events; the commands and replies of `billing.json` already describe exactly this
+  provider. An adapter here leaves pocv and the contract untouched (pocv only adds the optional
+  `customerId` to the command and rounds the amount to cents) and keeps its late-reply and timeout
+  compensation (design 04, section 4.4) as it is. Rejected: a REST call from pocv's outbox worker (a
+  second delivery mechanism, an HTTP client with its own retries and timeouts, a new way to turn the
+  answer into a reply event, a hard dependency on this unauthenticated API's address) and changing the
+  saga's contract to request/response (every provider and the compensation would change).
+* **Authorize.** The command names the saga (`sagaId`, the idempotency key), the customer
+  (`customerId`), `amount:{value,currency}`, `paymentMethodToken`, `description`. The value is read
+  from the JSON text, never a float. The customer's account is looked up by customer id and the amount
+  is captured exactly as `POST payment` does (`CapturePayment`, same lock, same stored result), with
+  `Idempotency-Key = sagaId`, name `Checkout`. A redelivered command, or a retry after a failed reply
+  publish, finds the stored payment and answers again; the gateway is asked once. The answer is
+  `authorized {sagaId, transactionId = the gateway reference}` or `declined {sagaId, reason}`:
+  `AmountAboveThreshold`/`PaymentMethodDeclined` (gateway), `InvalidAmount` (missing, null, negative,
+  more than two fraction digits), `InvalidRequest`, `BillingAccountNotFound` (no account for the
+  customer, or no customer in the command), `BillingAccountNotActive`, `SagaVoided`,
+  `IdempotencyKeyReused`. A zero amount is a free cart: authorised (`free-<sagaId>`) with no payment row
+  and no account needed, as `mock-billing` did. Only a failure to produce an answer (database, gateway
+  down, broker) is an error and is retried; a command with no usable `sagaId` is dead-lettered.
+* **No outbox (decision).** The payment is stored before the reply is published; a reply that fails
+  makes the command retry (3 times with backoff, then the DLQ) and the retry re-answers from the
+  stored payment. An outbox would add a table and a relay for a state the payment row already is.
+  Rejected: the outbox, because the command's own idempotency gives the same guarantee.
+* **Void.** `cmd.payment.void {sagaId, reason}` records the saga id in `payment_voids` and then, for
+  every payment stored under that key, asks the gateway to `Void` the reference and moves the payment
+  `done -> voided` (one conditional UPDATE). The result is `voided`, `already_voided` (a repeat; nothing
+  is voided twice) or `not_authorized` (no payment, or only a declined one), always answered. Void is
+  not a refund of settled money: the mock gateway has no settlement; a real provider adapter maps it to
+  its void/reversal. Not exposed over REST (the API has no authentication; voiding moves money).
+* **A late authorize after a void (decision).** Void and authorisation of one saga take the same
+  Postgres advisory lock (on the saga id alone: a void does not know the account), and a void leaves a
+  row in `payment_voids` even when nothing was captured yet. So the two orders both end with no money
+  captured: authorize first, void second gives it back (`voided`); void first, authorize second is
+  declined `SagaVoided` and captures nothing. `mock-billing` could only void an authorisation if the late
+  `authorized` reply reached pocv; here it does not depend on that. Rejected: voiding only what exists
+  (leaves the overtake case to the reply), and keeping the tombstone in the payments table (a payment
+  needs an account and an amount that a void does not have).
+* **Missing billing account (decision).** Declined `BillingAccountNotFound`, not an error and not a
+  retry: accounts come from `evt.customer.created` (and its backfill), so a missing one is a customer
+  the service does not know, which a retry cannot fix. The saga takes its decline path.
+* **Amount.** The recurring gross only: the one-time install fee is not added
+  (`gap-008-onetime-fee-payment` is an open owner question: first payment or a payment of its own).
+  The shape fits both: a larger `amount.value`, or a second command with its own key. Credit-exempt
+  customers in a currency without limits are an open owner question about credit, not payment, and
+  unchanged here.
+
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
@@ -174,8 +235,8 @@ customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the 
   supervisor's current broker connection and that the `q.account.payment` consumer is subscribed), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_account_payment_db` (`scripts/db-init.sql`, fresh volume only), host port
   `ACCOUNT_PAYMENT_PORT` (default 8089; 8088 is the demo UI).
-* Not covered here: the Helm chart and gitops deployment (`gap-025-account-payment-chart`,
-  `raise-gitops-account-payment-deployment-items`, which also carries the RabbitMQ topology), authentication
-  (`gap-025-account-payment-api-auth`), reacting to `evt.customer.updated`/`deleted`, replacing the saga's
-  mock-billing step, refunds/voids, account close or update, payment methods as a resource, BFF/UI
-  access, Customer Bill / invoicing.
+* `SAGA_PAYMENT_CONSUMER` (default on; `false` turns the saga's payment consumer and publisher off).
+* Not covered here: the gitops deployment (`raise-gitops-account-payment-deployment-items`, which also
+  carries the RabbitMQ topology, now including `q.account.payment.saga`), authentication
+  (`gap-025-account-payment-api-auth`), refunds of settled payments and a REST void, account update,
+  payment methods as a resource, BFF/UI access, Customer Bill / invoicing.

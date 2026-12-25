@@ -33,9 +33,20 @@ type PaymentTable struct {
 	GatewayReference string `gorm:"not null"`
 	DeclineReason    string `gorm:"not null"`
 	PaymentDate      time.Time
+	VoidedAt         *time.Time
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 }
 
 // TableName is the payments table.
 func (PaymentTable) TableName() string { return "payments" }
+
+// PaymentVoidTable is a key a void was received for (see RecordVoid).
+type PaymentVoidTable struct {
+	IdempotencyKey string `gorm:"primaryKey"`
+	Reason         string `gorm:"not null"`
+	VoidedAt       time.Time
+}
+
+// TableName is the payment_voids table.
+func (PaymentVoidTable) TableName() string { return "payment_voids" }

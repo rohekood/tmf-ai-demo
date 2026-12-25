@@ -454,7 +454,7 @@ const (
 	// defaultCurrency applies when the cart snapshot carries no totalPriceCurrency.
 	defaultCurrency = "EUR"
 	// mockPaymentMethodToken is the only token the demo has: there is no payment-method
-	// capture flow, and the provider (mock-billing) ignores it.
+	// capture flow, and the provider (Account Payment's mock gateway, or mock-billing) takes it as is.
 	mockPaymentMethodToken = "tok_visa_mock"
 )
 
@@ -494,11 +494,19 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 		slog.ErrorContext(ctx, "Cart has no valid totalPriceAmount (or is still being priced); failing the payment step and compensating", "sagaId", saga.ID, "totalPriceAmount", cart["totalPriceAmount"])
 		return u.compensate(ctx, saga)
 	}
+	// The amount is the recurring gross only (the one-time fee is not added: gap-008-onetime-fee-payment),
+	// in whole cents: the provider never rounds an amount, and a float sum can carry noise.
+	amount := math.Round(cart["totalPriceAmount"].(float64)*100) / 100
 	cmdPayload := map[string]any{
 		"sagaId":             saga.ID,
-		"amount":             map[string]any{"value": cart["totalPriceAmount"], "currency": currency},
+		"amount":             map[string]any{"value": amount, "currency": currency},
 		"paymentMethodToken": mockPaymentMethodToken,
 		"description":        "Checkout of cart " + saga.CartID,
+	}
+	// Account Payment books the payment on the customer's billing account, so the command names the
+	// customer. The saga id is the provider's idempotency key.
+	if customerID := paymentCustomerID(saga, cart); customerID != "" {
+		cmdPayload["customerId"] = customerID
 	}
 	cmdJSON, _ := json.Marshal(cmdPayload)
 
@@ -508,6 +516,18 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 	}
 
 	return u.repo.Update(ctx, saga, events)
+}
+
+// paymentCustomerID is the customer whose billing account a saga's payment is booked on: the one on
+// the cart snapshot (the checkout does not fill the saga's own customer column), else that column.
+func paymentCustomerID(saga *domain.SagaInstance, cart map[string]any) string {
+	if id, _ := cart["customerId"].(string); strings.TrimSpace(id) != "" {
+		return strings.TrimSpace(id)
+	}
+	if saga.CustomerID != nil {
+		return strings.TrimSpace(*saga.CustomerID)
+	}
+	return ""
 }
 
 func (u *sagaUseCase) HandleInventoryFailed(ctx context.Context, sagaID string) error {

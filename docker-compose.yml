@@ -335,7 +335,13 @@ services:
   # evt.payment.transaction.authorized, or .declined for amounts above 1000. Same pocv
   # image recipe as the saga, built from cmd/mock-billing. Compose-only (see
   # docs/ANALYSIS.md); charts are gap-028-mock-provider-charts.
+  # No longer the saga's payment provider: account-payment answers the saga's payment commands
+  # (gap-025-account-payment-saga-payment-step). This stand-in is opt-in, behind the profile
+  # mock-billing, and replaces account-payment for those commands only when account-payment's
+  # saga consumer is off, otherwise every command gets two answers:
+  #   SAGA_PAYMENT_CONSUMER=false docker compose --profile mock-billing up -d --build
   mock-billing:
+    profiles: ["mock-billing"]
     build:
       context: .
       dockerfile: services/pocv/Dockerfile
@@ -552,7 +558,10 @@ services:
     # publishes evt.customer.created, by consuming it: customer.events -> q.account.payment) and TMF676 payment capture
     # against an in-process mock gateway (no extra container): POST payment needs an
     # Idempotency-Key header; the same key and body return the first result, another body is 422.
-    # It consumes evt.customer.created and publishes nothing. API (no authentication yet,
+    # It consumes evt.customer.created, and is the checkout saga's payment provider: it consumes
+    # cmd.payment.transaction.authorize and cmd.payment.void from ex.domain.order (queue
+    # q.account.payment.saga) and answers evt.payment.transaction.authorized / .declined and
+    # evt.payment.voided (SAGA_PAYMENT_CONSUMER=false turns that off, for the mock-billing profile). API (no authentication yet,
     # cluster-internal only):
     # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/accountManagement/v4/billingAccount
     # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/paymentManagement/v4/payment
@@ -568,6 +577,7 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_account_payment_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - SAGA_PAYMENT_CONSUMER=${SAGA_PAYMENT_CONSUMER:-true}
     depends_on:
       postgres:
         condition: service_healthy
