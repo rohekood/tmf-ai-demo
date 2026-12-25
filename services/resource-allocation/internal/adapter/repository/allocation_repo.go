@@ -170,7 +170,7 @@ func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, no
 		if free == 0 {
 			return domain.Allocation{}, domain.ErrPoolExhausted
 		}
-		if err := r.waitForContender(tx, specificationID); err != nil {
+		if err := r.waitForContender(ctx, tx, specificationID); err != nil {
 			return domain.Allocation{}, err
 		}
 	}
@@ -178,13 +178,36 @@ func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, no
 }
 
 // waitForContender blocks until the transaction holding the oldest free-looking resource of the
-// pool ends, bounded by contentionTimeout.
-func (r *Repo) waitForContender(tx *gorm.DB, specificationID string) error {
-	if err := tx.Exec("SELECT set_config('lock_timeout', ?, true)", fmt.Sprint(contentionTimeout.Milliseconds())).Error; err != nil {
+// pool ends, bounded by contentionTimeout and by the deadline of ctx (a wait must not outlive the
+// caller's budget). lock_timeout is set for this statement only: it is put back afterwards, so the
+// rest of the transaction (the next items, the outbox insert) is not bound by it.
+func (r *Repo) waitForContender(ctx context.Context, tx *gorm.DB, specificationID string) error {
+	var previous string
+	if err := tx.Raw("SELECT current_setting('lock_timeout')").Scan(&previous).Error; err != nil {
+		return err
+	}
+	if err := setLockTimeout(tx, waitBound(ctx)); err != nil {
 		return err
 	}
 	var ids []string
-	return contended(tx.Raw(waitSQL, specificationID).Scan(&ids).Error)
+	if err := tx.Raw(waitSQL, specificationID).Scan(&ids).Error; err != nil {
+		return contended(err)
+	}
+	return tx.Exec("SELECT set_config('lock_timeout', ?, true)", previous).Error
+}
+
+// waitBound is how long one wait may last: contentionTimeout, or less when ctx expires sooner. It
+// is at least a millisecond, because lock_timeout 0 would mean no bound at all.
+func waitBound(ctx context.Context) time.Duration {
+	bound := contentionTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		bound = min(bound, time.Until(deadline))
+	}
+	return max(bound, time.Millisecond)
+}
+
+func setLockTimeout(tx *gorm.DB, d time.Duration) error {
+	return tx.Exec("SELECT set_config('lock_timeout', ?, true)", fmt.Sprint(d.Milliseconds())).Error
 }
 
 // Postgres error codes of a wait that cannot go on: the transaction was chosen as the victim of a

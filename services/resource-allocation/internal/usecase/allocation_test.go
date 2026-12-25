@@ -319,6 +319,63 @@ func TestCreateOrder_ContentionThatPersistsIsAnErrorNeverAFailedOrder(t *testing
 	assert.Empty(t, r.pub.events)
 }
 
+// waitingRepo blocks every allocation until its context ends, as a wait for a contender does, and
+// then fails with err (the context's own error when nil).
+type waitingRepo struct {
+	*fakeRepo
+	err error
+}
+
+func (r *waitingRepo) Allocate(ctx context.Context, _, _ string, _ time.Time) (domain.Allocation, error) {
+	<-ctx.Done()
+	if r.err != nil {
+		return domain.Allocation{}, r.err
+	}
+	return domain.Allocation{}, ctx.Err()
+}
+
+func TestCreateOrder_ABudgetSpentWaitingIsContendedNeverAFailedOrder(t *testing.T) {
+	for name, tc := range map[string]struct{ err error }{
+		"the wait is cut by the budget":       {nil},
+		"the wait reports its own contention": {domain.ErrAllocationContended},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig("P1")
+			svc := usecase.New(&waitingRepo{fakeRepo: r.repo, err: tc.err}, r.tm, r.pub, usecase.WithContentionBudget(30*time.Millisecond))
+
+			start := time.Now()
+			_, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+			require.ErrorIs(t, err, domain.ErrAllocationContended)
+			assert.Less(t, time.Since(start), 5*time.Second)
+			assert.Equal(t, 1, r.tm.runs, "no further attempt once the budget is spent")
+			assert.Empty(t, r.pub.events, "no failed order")
+		})
+	}
+}
+
+func TestCreateOrder_AnExhaustedPoolIsStillAVerdictWhenTheBudgetRunsOut(t *testing.T) {
+	r := newRig("P1")
+	svc := usecase.New(&waitingRepo{fakeRepo: r.repo, err: domain.ErrPoolExhausted}, r.tm, r.pub, usecase.WithContentionBudget(20*time.Millisecond))
+
+	o, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, o.State)
+}
+
+func TestCreateOrder_ADeliveryThatEndsFirstIsNotReportedAsContention(t *testing.T) {
+	r := newRig("P1")
+	svc := usecase.New(&waitingRepo{fakeRepo: r.repo}, r.tm, r.pub, usecase.WithContentionBudget(time.Hour))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+
+	_, _, err := svc.CreateOrder(ctx, request("rfs-1", "RS_PORT"))
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotErrorIs(t, err, domain.ErrAllocationContended)
+}
+
 // failingSecond fails the second CreateOrder, the one that stores the failed order.
 type failingSecond struct {
 	*fakeRepo

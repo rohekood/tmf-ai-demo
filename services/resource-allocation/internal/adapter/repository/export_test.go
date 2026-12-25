@@ -43,3 +43,6 @@ func SetMaxRounds(n int) (restore func()) {
 	maxRounds = n
 	return func() { maxRounds = old }
 }
+
+// WaitBound exposes the bound of one wait for a contender.
+var WaitBound = waitBound

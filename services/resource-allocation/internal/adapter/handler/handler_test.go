@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -139,6 +140,17 @@ func TestCreateOrder_Refusals(t *testing.T) {
 			assert.NotContains(t, rec.Body.String(), "boom", "an internal cause is never sent to the client")
 		})
 	}
+}
+
+func TestCreateOrder_ContentionIs503WithRetryAfter(t *testing.T) {
+	err := fmt.Errorf("%w: the pool kept changing", domain.ErrAllocationContended)
+
+	rec := call(serve(&fakeSvc{err: err}), http.MethodPost, handler.OrderPath, createBody)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.Equal(t, "1", rec.Header().Get("Retry-After"))
+	assert.Contains(t, rec.Body.String(), `"code":"contended"`)
+	assert.NotContains(t, rec.Body.String(), "kept changing", "an internal cause is never sent to the client")
 }
 
 func TestCancelOrder(t *testing.T) {

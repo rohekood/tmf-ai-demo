@@ -92,7 +92,9 @@ RETURNING id, value
   transactions that may still roll back. `Repo.Allocate` tells them apart: when the statement returns
   no row it counts the rows a plain read sees as free (`allocated_item_id IS NULL`, locked or not).
   None: `ErrPoolExhausted`, at once (two cheap statements, no waiting). Some: it waits for the oldest
-  of them with a plain `FOR UPDATE ... LIMIT 1` (`lock_timeout` 10s), then tries again: the holder
+  of them with a plain `FOR UPDATE ... LIMIT 1` (`lock_timeout` 10s, or less when the context's deadline is
+  nearer; put back to its previous value after the wait, so the rest of the transaction is not
+  bound by it), then tries again: the holder
   rolled back (the row is free and taken), or committed (the row is taken, the pool really is
   emptier). At most 5 rounds, then `ErrAllocationContended`. A pool that is truly empty never waits
   on another pool's contenders. Rejected: letting a failed `externalId` be re-requested (the saga
@@ -105,6 +107,29 @@ RETURNING id, value
   transaction again (at most 3 attempts, each from a fresh order) and, if it still loses, returns the
   error, so the command is retried and no `failed` order is stored. The survivor of a deadlock gets
   the victim's freed resources.
+* **What callers see of `ErrAllocationContended`** (no `failed` order is ever stored for it, and
+  nothing is dropped):
+  * *Time bound.* All attempts of one `CreateOrder` share a budget (`usecase.DefaultContentionBudget`,
+    20s, `WithContentionBudget`): the budget is the context of the allocation transactions, so a wait
+    never outlives it (the repository bounds `lock_timeout` by the context deadline) and no further
+    attempt starts once it is spent; that ends as `ErrAllocationContended`. Without it the worst case
+    (10s x 5 rounds x 3 attempts) would be 150s. 20s sits below the 30s per-message timeout of the
+    command consumer (`WithMessageTimeout(30s)`, `cmd/server/main.go`), leaving time to roll back and
+    nack. A budget is a code default, not an environment setting: nothing needed tuning, and a
+    setting is one more way to exceed the consumer timeout. Rejected: only per-statement constants.
+  * *RabbitMQ (`cmd.resource.order.create`).* The handler returns the error, which the consumer
+    treats as transient: 3 re-attempts with 0.5s doubling backoff, then dead-letter to
+    `q.resource.allocation.dlq`. Never acked-and-dropped, never a false `failed`. The command is
+    idempotent per `externalId`, so a re-attempt after contention (or an operator's replay from the
+    DLQ) is safe.
+  * *REST (`POST /tmf-api/resourceOrderingManagement/v4/resourceOrder`).* `503 Service Unavailable` with
+    `Retry-After: 1` and error code `contended` (the cause is logged, not sent); the same request may
+    be repeated.
+  * *Head-of-line blocking.* A consumer handler that waits holds one of the replica's prefetched
+    (10) unacked deliveries for up to the budget (and at most the 30s timeout): deliveries are handled
+    one at a time, so the others sit unacked on that replica, which other replicas cannot take. Waits only happen for a pool whose last
+    resources are locked by a concurrent transaction, which is rare and short in practice (the
+    contender ends in milliseconds).
 * **All or nothing.** A pool with no free resource returns `ErrPoolExhausted`; the transaction rolls
   back every allocation already made for the order, and a second transaction stores the order as
   `failed` with `evt.resource.order.failed`. A database failure is no failed order: the error
@@ -166,8 +191,11 @@ user the audit trigger records (the system user for a command).
   `pkg/dbpool`, `RESOURCE_ALLOCATION_OUTBOX_RETENTION`.
 * Compose: port 8095 (`RESOURCE_ALLOCATION_PORT`), database `tmf_resource_allocation_db` from
   `scripts/db-init.sql`. Chart and gitops mirror of the topology: `gap-025-resource-allocation-chart`.
-* Contention: a request may wait up to `lock_timeout` (10s) for a concurrent allocation of the same
-  pool that holds its last free resource; there is no setting for it. Under pool pressure with
+* Contention: a request may wait up to `lock_timeout` (10s per wait, 20s per order across attempts) for a
+  concurrent allocation of the same pool that holds its last free resource; there is no setting for
+  it. When the budget is spent the command is retried by the consumer (3 re-attempts, then
+  `q.resource.allocation.dlq`) and REST answers 503 with `Retry-After` (section 3, "What callers see
+  of `ErrAllocationContended`"). Watch the DLQ and the log line "allocation contended" for it. Under pool pressure with
   multi-item orders, a deadlock victim is retried by `CreateOrder` (log line "allocation contended,
   retrying the order"), so it shows as latency, not as a failed order (section 3).
 
