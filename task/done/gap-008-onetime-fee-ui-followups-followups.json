@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-ui-followups review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-ui-followups (PR #716).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui",
   "depends_on": [
@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Deployment: releases/charts has no order-management chart and the bff chart sets no ORDER_MANAGEMENT_URL (nor PRODUCT_INVENTORY_URL), so a Helm-deployed demo shows the 'order summary is not available' note. When order-management gets a chart, wire ORDER_MANAGEMENT_URL in the bff chart and allow the egress in its networkpolicy [Not doable here: releases/charts/order-management still does not exist on main; moved to task gap-008-bff-order-read-chart-wiring, which depends on gap-002-order-management-chart.]",
+      "step": "Deployment: releases/charts has no order-management chart and the bff chart sets no ORDER_MANAGEMENT_URL (nor PRODUCT_INVENTORY_URL), so a Helm-deployed demo shows the 'order summary is not available' note. When order-management gets a chart, wire ORDER_MANAGEMENT_URL in the bff chart and allow the egress in its networkpolicy [Moved, not implemented here (reviewer reworded for honesty): the work now lives in gap-008-bff-order-read-chart-wiring. Not doable here: releases/charts/order-management still does not exist on main; moved to task gap-008-bff-order-read-chart-wiring, which depends on gap-002-order-management-chart.]",
       "done": true
     },
     {
@@ -32,11 +32,17 @@
       "rationale": "A timed route delay would make the screenshot race the response; a held-open request is deterministic and is the smoke's established way to show a loading state. role=status implies aria-live=polite (QualifyPage already relies on this and its test asserts no aria-live), so dropping it keeps one convention; keeping it was rejected as noise. Screenshots were viewed: the live region shows 'Loading your order summary…' and 'The order summary is not available right now. Your order is placed; keep the order ID above.' with the order ID visible, contrast 7.34:1."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-onetime-fee-ui-followups-followups",
     "pr_number": 731,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/731",
     "pushed_at": "2026-12-25T10:09:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T10:16:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/731",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, lint:classes, build, ui coverage gate 100%, full yarn smoke pass (both new scenarios viewed; unavailable note contrast 7.34:1), board validator clean, merges cleanly with origin/main (1 commit behind). aria-live removal: role=status implicitly aria-live=polite + aria-atomic=true; element is rendered on first paint (status string is '' when idle) so it is a pre-existing live region whose text changes. Note: changes live-region markup; owner tests screen readers manually for ui-011. Some older AT pairings are more reliable with explicit aria-live, so re-test. Deployment item marked done as 'moved' to gap-008-bff-order-read-chart-wiring: validator allows it; item text reworded by reviewer to say moved, not implemented."
   }
 }
