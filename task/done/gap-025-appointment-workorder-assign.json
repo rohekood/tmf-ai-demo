@@ -1,7 +1,7 @@
 {
   "title": "Appointment work order assign and reassign a technician",
   "description": "Split from gap-025-appointment-technician-availability, which delivered per-technician shifts, coverage areas, the technician admin API and availability-aware search, book and reschedule. Add the flow that assigns or reassigns the technician of a live work order (and its appointment) without breaking the no-double-booking guarantee. Build on Technician.CanTake and the candidates helper of services/appointment/internal/usecase. See services/appointment/docs/ARCHITECTURE.md s.6 (cancel model, lock order, technician availability).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -75,32 +75,16 @@
     "pushed_at": "2026-12-25T13:05:13Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T13:12:33Z",
+    "reviewed_at": "2026-12-25T13:22:07Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/746",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Handler (services/appointment/internal/adapter/handler/handler.go patchWorkOrder): PATCH relatedParty silently accepts ambiguous input. Several technician entries: the last wins; other roles (e.g. customer) are ignored; both answer 200. Answer 400 for more than one entry of role technician, and 400 for any entry whose role is not technician (decide and document it in ARCHITECTURE.md PATCH row and decisions); handler tests for both, plus a single valid technician entry still 200.",
+        "summary": "Non-blocking: patchWorkOrder tracks the technician with technician==\"\" as the \"seen one\" test, so relatedParty [{role:technician,no id},{id:TECH-002,role:technician}] passes the more-than-one check and reassigns to TECH-002 (200). Count entries instead of testing the id; add a handler test. Tracked in gap-025-appointment-workorder-assign-followups.",
         "file": "services/appointment/internal/adapter/handler/handler.go",
-        "line": null
-      },
-      {
-        "summary": "Docs: services/appointment/docs/ARCHITECTURE.md workOrder PATCH row has '(409 otherwise).**Assign or reassign the technician**' with no space/line break before the bold text: fix it. Reflow the over-long WithAfterLockHook doc comment in services/appointment/internal/usecase/scheduling.go (lines under about 100 chars like its neighbours).",
-        "file": "services/appointment/docs/ARCHITECTURE.md",
-        "line": null
-      },
-      {
-        "summary": "Repeat of the current technician is a 200 no-op in any state (checked before the state rule in AssignTechnician). It is documented, but only the acknowledged case is tested: pin it with tests for a cancelled and a completed work order (use case and/or handler: 200, nothing written, no events) and state it as an explicit decision in the task decisions.",
-        "file": "services/appointment/internal/usecase/scheduling.go",
-        "line": null
-      },
-      {
-        "summary": "cmd/server/main_test.go topology test (outbox key sequence over HTTP, around line 334) does not assert evt.workorder.assigned and evt.appointment.reassigned: add a reassign step so both keys are asserted end to end.",
-        "file": "services/appointment/cmd/server/main_test.go",
-        "line": null
+        "line": 262
       }
     ],
-    "notes": "pr-decision override (round 0 accept): independent re-run confirmed 100% coverage with -race, assign/race tests -count=5, gofmt/vet/lint, check-modules-standalone and a clean merge-tree against origin/main; the code is sound. The reviewer's four non-blocking follow-ups are all small defects in what this PR adds (input validation of the new operation, a doc glitch, an unpinned documented behaviour, an unasserted event path), so per policy they are folded into this PR instead of a follow-up task; the followups task file was removed."
-  },
-  "stage": "in_review"
+    "notes": "Round 1 re-review: diff since the first verdict is only the four folded items plus the main merge. Verified: 400 for more than one technician entry or any non-technician role (customer before or after a valid tech), one tech 200, tech without id 400, service never called (handler tests); no other callers of PATCH workOrder relatedParty (demo-ui, scripts, e2e grepped). Repeat of the current technician is checked inside AssignTechnician before the state rule and the handler has no state pre-check, so the use case test (cancelled and completed: 200, no events, locks or moves; different tech 409) pins it at the right level. cmd/server main_test asserts evt.workorder.assigned and evt.appointment.reassigned end to end. 100% coverage with -race on all packages, assign/race tests -race -count=10, gofmt/vet/golangci-lint clean, check-modules-standalone ok, board validator clean, merge-tree with origin/main clean (main is one unrelated pocv commit ahead)."
+  }
 }

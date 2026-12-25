@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-appointment-workorder-assign review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-workorder-assign (PR #746, https://github.com/rohekood/tmf-ai-demo/pull/746).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-workorder-assign"
+  ],
+  "checklist": [
+    {
+      "step": "services/appointment handler patchWorkOrder: [{role:technician} without id, {id:TECH-002,role:technician}] is accepted (200, reassigns to TECH-002) because the \"more than one entry\" test is technician != \"\". Count the entries (reject len(relatedParty) > 1) instead, and add a handler test for an id-less entry before a valid one; the service must not be called",
+      "done": false
+    }
+  ]
+}
