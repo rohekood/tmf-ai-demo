@@ -122,8 +122,8 @@ export interface CheckoutRequest {
 }
 
 /** Saga statuses and steps as POCV reports them (services/pocv/internal/core/domain/saga.go). */
-export type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'COMPENSATING' | 'TIMED_OUT';
-export type SagaStep = 'INIT' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
+export type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'HELD' | 'COMPLETED' | 'FAILED' | 'COMPENSATING' | 'TIMED_OUT';
+export type SagaStep = 'INIT' | 'ORDER_HOLD' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
 
 /**
  * Body of GET /api/orders/saga/{sagaId}: the POCV saga instance (contract fixture:
@@ -131,6 +131,11 @@ export type SagaStep = 'INIT' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
  * step the saga is at (or failed at). POCV does not report a failure reason. `orderId` is
  * the order Order Management created; POCV sets it once the saga is COMPLETED and omits it
  * before, so OrderStatusPage redirects to the confirmation page only when it is present.
+ *
+ * A checkout whose credit check was referred is `HELD` at `ORDER_HOLD` (docs/design/04_order_capture_saga.md
+ * s.7): `orderId` is then the held order's id (present before COMPLETED), `payload.creditReferral.reasons` the
+ * credit reason codes, and an operator's rejection ends the saga FAILED with a `credit-review-rejected` entry in
+ * `history`.
  */
 export interface SagaStatusResponse {
     id: string;
@@ -138,4 +143,6 @@ export interface SagaStatusResponse {
     status: SagaStatus;
     currentStep: SagaStep;
     orderId?: string;
+    payload?: { creditReferral?: { reasons?: string[] } } | null;
+    history?: { event?: string; reason?: string }[] | null;
 }

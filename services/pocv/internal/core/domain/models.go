@@ -8,6 +8,19 @@ type SubmitOrderCommand struct {
 	CartID     string         `json:"cartId"`
 	CustomerID string         `json:"customerId"`
 	Items      []OrderItemDTO `json:"items"`
+	// CreditReferral is set by the BFF when its credit pre-check was referred: the checkout is not
+	// refused but its order is held for review (docs/design/04_order_capture_saga.md s.7). It can
+	// only add a hold, never remove one. Trust boundary: POCV cannot tell the BFF's referral from a
+	// client's (encoding/json matches keys case-insensitively and the command carries no signature),
+	// so the BFF builds the checkout command from an allow-list of fields and sets this only from
+	// Credit Check's answer (services/demo-ui/bff order_handlers.go Checkout). Anything else that
+	// can publish cmd.order.checkout.submit is trusted as the BFF is: broker access is the credential.
+	CreditReferral *CreditReferral `json:"creditReferral,omitempty"`
+}
+
+// CreditReferral is Credit Check's referral of a checkout: the reason codes of the decision.
+type CreditReferral struct {
+	Reasons []string `json:"reasons"`
 }
 
 type OrderItemDTO struct {

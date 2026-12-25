@@ -562,3 +562,181 @@ func TestCompleteOrder_FailureLeavesNothingBehind(t *testing.T) {
 		})
 	}
 }
+
+func newHeldOrder(sagaID string, at time.Time) domain.ProductOrder {
+	return domain.NewHeldOrder(domain.HoldCommand{CreateCommand: domain.CreateCommand{
+		SagaID: sagaID, CartID: "cart-1", CustomerID: "cust-1", Cart: []byte(`{"items":[]}`),
+	}}, at)
+}
+
+func reviewEvent(o domain.ProductOrder, result string) domain.OutboxEvent {
+	payload, _ := json.Marshal(map[string]string{"sagaId": o.SagaID, "orderId": o.ID, "state": o.State, "result": result})
+	return domain.OutboxEvent{ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementReviewed, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
+}
+
+// reviews returns "<result>:<state of the order in the answer>" of every answer queued for the saga.
+func reviews(t *testing.T, db *gorm.DB, sagaID string) []string {
+	t.Helper()
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("topic = ? AND payload->>'sagaId' = ?", rabbitmq.EvtOrderManagementReviewed, sagaID).Order("created_at, id").Find(&rows).Error)
+	var out []string
+	for _, r := range rows {
+		var p struct{ Result, State string }
+		require.NoError(t, json.Unmarshal(r.Payload, &p))
+		out = append(out, p.Result+":"+p.State)
+	}
+	return out
+}
+
+func orderState(t *testing.T, db *gorm.DB, id string) string {
+	t.Helper()
+	var state string
+	require.NoError(t, db.Raw(`SELECT state FROM product_orders WHERE id = ?`, id).Scan(&state).Error)
+	return state
+}
+
+func TestCreateOrder_AHeldOrderIsStoredHeld(t *testing.T) {
+	db := setupDB(t)
+	order := newHeldOrder(uuid.NewString(), t0)
+
+	got, err := repository.NewRepository(db).CreateOrder(context.Background(), order, eventFor)
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateHeld, got.State)
+	assert.Equal(t, domain.StateHeld, orderState(t, db, order.ID))
+}
+
+func TestReviewOrder_ApprovalResumesTheHeldOrderOnceAndIsAnsweredEveryTime(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newHeldOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "operator")
+
+	require.NoError(t, repo.ReviewOrder(ctx, order.ID, domain.DecisionApproved, t0.Add(time.Hour), reviewEvent))
+	assert.Equal(t, domain.StateInProgress, orderState(t, db, order.ID))
+	var firstUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&firstUpdate).Error)
+	assert.True(t, firstUpdate.Equal(t0.Add(time.Hour)), "updated_at is the time the caller passed")
+
+	require.NoError(t, repo.ReviewOrder(ctx, order.ID, domain.DecisionApproved, t0.Add(2*time.Hour), reviewEvent))
+	require.NoError(t, repo.ReviewOrder(ctx, order.ID, domain.DecisionRejected, t0.Add(3*time.Hour), reviewEvent))
+
+	assert.Equal(t, []string{"applied:inProgress", "already_applied:inProgress", "conflict:inProgress"}, reviews(t, db, order.SagaID))
+	assert.Equal(t, domain.StateInProgress, orderState(t, db, order.ID), "the opposite decision changes nothing")
+	var secondUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&secondUpdate).Error)
+	assert.True(t, firstUpdate.Equal(secondUpdate), "a repeat changes nothing")
+	var auditUser string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'U' AND new_data->>'id' = ?`, order.ID).Scan(&auditUser).Error)
+	assert.Equal(t, "operator", auditUser)
+}
+
+func TestReviewOrder_RejectionIsTerminalAndNeverCompletedOrCancelled(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newHeldOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+
+	require.NoError(t, repo.ReviewOrder(context.Background(), order.ID, domain.DecisionRejected, t0, reviewEvent))
+	require.NoError(t, repo.ReviewOrder(context.Background(), order.ID, domain.DecisionRejected, t0, reviewEvent))
+	require.NoError(t, repo.ReviewOrder(context.Background(), order.ID, domain.DecisionApproved, t0, reviewEvent))
+
+	assert.Equal(t, []string{"applied:rejected", "already_applied:rejected", "conflict:rejected"}, reviews(t, db, order.SagaID))
+	result, err := repo.CompleteOrder(context.Background(), order.ID, t0, completedEvent(order.SagaID, order.ID))
+	require.NoError(t, err)
+	assert.Equal(t, domain.CompleteResultRejected, result)
+	assert.Empty(t, completions(t, db, order.SagaID))
+	require.NoError(t, repo.CancelOrder(context.Background(), order.ID, t0, cancelEvent(order.SagaID, order.ID)))
+	assert.Equal(t, []string{"already_cancelled"}, answers(t, db, order.SagaID))
+	assert.Equal(t, domain.StateRejected, orderState(t, db, order.ID))
+}
+
+func TestReviewOrder_AnApprovedOrderCompletesAndAnOrderThatWasNeverHeldIsAConflict(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	held := newHeldOrder(uuid.NewString(), t0)
+	plain := newOrder(uuid.NewString(), t0)
+	for _, o := range []domain.ProductOrder{held, plain} {
+		_, err := repo.CreateOrder(context.Background(), o, eventFor)
+		require.NoError(t, err)
+	}
+	require.NoError(t, repo.ReviewOrder(context.Background(), held.ID, domain.DecisionApproved, t0, reviewEvent))
+	result, err := repo.CompleteOrder(context.Background(), held.ID, t0, completedEvent(held.SagaID, held.ID))
+	require.NoError(t, err)
+	assert.Equal(t, domain.CompleteResultCompleted, result, "an approved (inProgress) order completes with its saga")
+
+	require.NoError(t, repo.ReviewOrder(context.Background(), held.ID, domain.DecisionApproved, t0, reviewEvent))
+	require.NoError(t, repo.ReviewOrder(context.Background(), plain.ID, domain.DecisionApproved, t0, reviewEvent))
+
+	assert.Equal(t, []string{"applied:inProgress", "already_applied:completed"}, reviews(t, db, held.SagaID))
+	assert.Equal(t, []string{"conflict:acknowledged"}, reviews(t, db, plain.SagaID))
+}
+
+func TestReviewOrder_AnUnknownOrderIsNotFoundAndAnswersNothing(t *testing.T) {
+	db := setupDB(t)
+
+	err := repository.NewRepository(db).ReviewOrder(context.Background(), uuid.NewString(), domain.DecisionApproved, t0, reviewEvent)
+
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestReviewOrder_ConcurrentApprovalsApplyOnce(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newHeldOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			assert.NoError(t, repo.ReviewOrder(context.Background(), order.ID, domain.DecisionApproved, t0, reviewEvent))
+		}()
+	}
+	wg.Wait()
+
+	got := reviews(t, db, order.SagaID)
+	require.Len(t, got, 5)
+	applied := 0
+	for _, g := range got {
+		if strings.HasPrefix(g, "applied:") {
+			applied++
+		}
+	}
+	assert.Equal(t, 1, applied, "exactly one delivery moves the order: %v", got)
+}
+
+func TestReviewOrder_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"user setting", "raw", "set_config"},
+		{"lock", "query", "product_orders"},
+		{"update", "update", "product_orders"},
+		{"outbox insert", "create", "outbox_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db)
+			order := newHeldOrder(uuid.NewString(), t0)
+			_, err := repo.CreateOrder(context.Background(), order, eventFor)
+			require.NoError(t, err)
+			failWhen(t, db, tc.kind, tc.needle)
+
+			err = repo.ReviewOrder(context.Background(), order.ID, domain.DecisionApproved, t0, reviewEvent)
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db review order failed")
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			assert.Empty(t, reviews(t, clean, order.SagaID))
+			assert.Equal(t, domain.StateHeld, orderState(t, clean, order.ID))
+		})
+	}
+}

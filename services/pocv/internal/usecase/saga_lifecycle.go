@@ -56,13 +56,24 @@ func NewSagaUseCase(repo ports.SagaRepository, tm ports.TransactionManager, cart
 }
 
 func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
-	return u.start(ctx, cartID, sagaID, func(ctx context.Context) (map[string]any, error) {
+	return u.start(ctx, cartID, sagaID, u.loadCart(cartID), nil)
+}
+
+// StartReferredSaga starts the saga of a checkout whose credit check was referred (decided by the
+// BFF's pre-check, which passes the referral in cmd.order.checkout.submit). It is StartSaga with the
+// order held: see newSaga.
+func (u *sagaUseCase) StartReferredSaga(ctx context.Context, cartID, sagaID string, referral domain.CreditReferral) error {
+	return u.start(ctx, cartID, sagaID, u.loadCart(cartID), &referral)
+}
+
+func (u *sagaUseCase) loadCart(cartID string) func(context.Context) (map[string]any, error) {
+	return func(ctx context.Context) (map[string]any, error) {
 		cart, err := u.cartClient.GetCart(ctx, cartID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to fetch cart: %w", err)
 		}
 		return cart, nil
-	})
+	}
 }
 
 // StartSagaFromQuote starts the checkout saga for an accepted quote: the same saga as a cart
@@ -77,8 +88,9 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 //   - a cart that was already checked out (a COMPLETED saga) is refused, not ordered twice;
 //   - Credit Check must approve the customer for the quoted gross, as for a cart checkout. No
 //     answer (timeout, broker down, error) is an error that is returned, so the event is
-//     redelivered and nothing is started: it fails closed. A declined or referred customer ends
-//     the handover in a FAILED saga with the reason.
+//     redelivered and nothing is started: it fails closed. A declined customer ends the handover
+//     in a FAILED saga with the reason; a referred one starts the saga with its order held for
+//     review (see StartReferredSaga), like a referred cart checkout.
 //
 // A refusal is recorded as a saga with id = quote id, status FAILED, step INIT and the reason in
 // its history, plus an evt.order.saga.status.changed event, so it is visible (query.pocv.saga.get)
@@ -104,14 +116,15 @@ func (u *sagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQ
 	if done != nil {
 		return u.rejectQuote(ctx, q, domain.QuoteRejectedCartAlreadyOrdered, map[string]any{"completedSagaId": done.ID})
 	}
-	if reason, detail, err := u.creditGate(ctx, q); err != nil || reason != "" {
-		if err != nil {
-			return domain.QuoteHandover{}, err
-		}
-		return u.rejectQuote(ctx, q, reason, detail)
+	gate, err := u.creditGate(ctx, q)
+	if err != nil {
+		return domain.QuoteHandover{}, err
+	}
+	if gate.reason != "" {
+		return u.rejectQuote(ctx, q, gate.reason, gate.detail)
 	}
 
-	saga, events := u.newSaga(ctx, q.CartID, q.QuoteID, q.CartSnapshot())
+	saga, events := u.newSaga(ctx, q.CartID, q.QuoteID, q.CartSnapshot(), gate.referral)
 	if err := u.createSaga(ctx, saga, events); err != nil {
 		if errors.Is(err, domain.ErrActiveSagaExists) {
 			if active, lookupErr := u.repo.GetActiveByCartID(ctx, q.CartID); lookupErr == nil && active != nil {
@@ -158,15 +171,23 @@ func currencyOrDefault(c string) string {
 	return domain.CreditCurrency
 }
 
+// creditOutcome is what Credit Check's decision means for a quote handover: nothing (approved), a
+// rejection reason with detail (declined, currency), or a referral (the order is held).
+type creditOutcome struct {
+	reason   string
+	detail   map[string]any
+	referral *domain.CreditReferral
+}
+
 // creditGate asks Credit Check whether the quote's customer may be ordered for. It returns a
-// rejection reason (with detail) for a decision that is not an approval, and an error when there
-// is no decision. The quote's currency is sent as is (an unset one counts as EUR); a currency
-// Credit Check has no thresholds for is a permanent refusal (CREDIT_CURRENCY_UNSUPPORTED), not a
-// retry, as for the BFF.
-func (u *sagaUseCase) creditGate(ctx context.Context, q domain.AcceptedQuote) (string, map[string]any, error) {
+// rejection reason (with detail) for a refusal, a referral for a referred customer (the saga starts
+// with its order held), and an error when there is no decision. The quote's currency is sent as is
+// (an unset one counts as EUR); a currency Credit Check has no thresholds for is a permanent refusal
+// (CREDIT_CURRENCY_UNSUPPORTED), not a retry, as for the BFF.
+func (u *sagaUseCase) creditGate(ctx context.Context, q domain.AcceptedQuote) (creditOutcome, error) {
 	currency := currencyOrDefault(q.Totals.Currency)
 	if u.credit == nil {
-		return "", nil, errors.New("credit check is not configured; refusing to start an order unscored")
+		return creditOutcome{}, errors.New("credit check is not configured; refusing to start an order unscored")
 	}
 	callCtx, cancel := context.WithTimeout(ctx, u.creditTimeout)
 	defer cancel()
@@ -174,21 +195,20 @@ func (u *sagaUseCase) creditGate(ctx context.Context, q domain.AcceptedQuote) (s
 		CustomerID: q.CustomerID, MonthlyAmount: q.Totals.Gross, Currency: currency, CartID: q.CartID, OrderID: q.QuoteID,
 	})
 	if errors.Is(err, domain.ErrCreditCurrencyUnsupported) {
-		return domain.QuoteRejectedCreditCurrency, map[string]any{"currency": currency}, nil
+		return creditOutcome{reason: domain.QuoteRejectedCreditCurrency, detail: map[string]any{"currency": currency}}, nil
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("credit check: %w", err)
+		return creditOutcome{}, fmt.Errorf("credit check: %w", err)
 	}
-	detail := map[string]any{"decision": res.Decision, "reasons": res.Reasons}
 	switch res.Decision {
 	case domain.CreditApproved:
-		return "", nil, nil
+		return creditOutcome{}, nil
 	case domain.CreditDeclined:
-		return domain.QuoteRejectedCreditDeclined, detail, nil
+		return creditOutcome{reason: domain.QuoteRejectedCreditDeclined, detail: map[string]any{"decision": res.Decision, "reasons": res.Reasons}}, nil
 	case domain.CreditReferred:
-		return domain.QuoteRejectedCreditReferred, detail, nil
+		return creditOutcome{referral: &domain.CreditReferral{Reasons: res.Reasons}}, nil
 	}
-	return "", nil, fmt.Errorf("credit check: unknown decision %q", res.Decision)
+	return creditOutcome{}, fmt.Errorf("credit check: unknown decision %q", res.Decision)
 }
 
 // rejectQuote ends the handover of q without an order: a FAILED saga under the quote id whose
@@ -216,7 +236,24 @@ func (u *sagaUseCase) createSaga(ctx context.Context, saga *domain.SagaInstance,
 
 // newSaga builds the IN_PROGRESS saga of cart under sagaID and the events that start it: the
 // inventory reservation command and the status event.
-func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart map[string]any) (*domain.SagaInstance, []domain.OutboxEvent) {
+//
+// With a credit referral the saga starts at ORDER_HOLD instead: nothing is reserved or charged
+// before a person has reviewed the customer, so the first command asks Order Management to store the
+// order held (cmd.order.management.hold: the cart, the sagaId and the referral). The referral is
+// kept in the saga's cart payload, which the saga query returns to the UI.
+func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart map[string]any, referral *domain.CreditReferral) (*domain.SagaInstance, []domain.OutboxEvent) {
+	if referral != nil {
+		reasons := referral.Reasons
+		if reasons == nil {
+			reasons = []string{}
+		}
+		held := make(map[string]any, len(cart)+1)
+		for k, v := range cart {
+			held[k] = v
+		}
+		held["creditReferral"] = map[string]any{"reasons": reasons}
+		cart = held
+	}
 	cartJSON, _ := json.Marshal(cart)
 	cmdPayload := map[string]any{
 		"sagaId": sagaID,
@@ -239,6 +276,17 @@ func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart m
 		CreatedAt:   time.Now().UTC(),
 		UpdatedAt:   time.Now().UTC(),
 	}
+	if referral != nil {
+		saga.CurrentStep = domain.StepOrderHold
+		held := map[string]any{}
+		_ = json.Unmarshal(cartJSON, &held)
+		held["sagaId"] = sagaID
+		holdJSON, _ := json.Marshal(held)
+		return saga, []domain.OutboxEvent{
+			newOutboxEvent(ctx, rabbitmq.CmdOrderManagementHold, holdJSON, userID),
+			statusEvent(ctx, saga),
+		}
+	}
 	return saga, []domain.OutboxEvent{
 		newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceReserve, cmdJSON, userID),
 		statusEvent(ctx, saga),
@@ -246,8 +294,9 @@ func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart m
 }
 
 // start creates the saga of cartID under sagaID (generated when empty) from the cart that load
-// returns, unless sagaID already names a saga or the cart has a running one.
-func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID string, load func(context.Context) (map[string]any, error)) error {
+// returns (held for review when referral is set), unless sagaID already names a saga or the cart
+// has a running one.
+func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID string, load func(context.Context) (map[string]any, error), referral *domain.CreditReferral) error {
 	if sagaID != "" {
 		// Redelivery of a command whose saga was already created, under its own
 		// id or as an alias (the saga may have become terminal since).
@@ -271,7 +320,7 @@ func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID string, load fun
 	if sagaID == "" {
 		sagaID = uuid.New().String()
 	}
-	saga, events := u.newSaga(ctx, cartID, sagaID, cart)
+	saga, events := u.newSaga(ctx, cartID, sagaID, cart, referral)
 
 	if err := u.createSaga(ctx, saga, events); err != nil {
 		// Only a lost race for the cart's single active slot is folded into the
@@ -359,6 +408,8 @@ const (
 	replyPaymentDeclined   replyKind = "payment-declined"
 	replyInventoryReleased replyKind = "inventory-released"
 	replyOrderCreated      replyKind = "order-created"
+	replyOrderHeld         replyKind = "order-held"
+	replyOrderReviewed     replyKind = "order-reviewed"
 )
 
 // awaitingStep reports whether the saga is still waiting for a reply to the
@@ -472,8 +523,11 @@ func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.Sa
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
 
-	// No compensation needed for Inventory Fail (nothing reserved)
-	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+	// No inventory compensation needed for Inventory Fail (nothing reserved); a resumed saga's
+	// order (it exists since the review) is cancelled.
+	events := []domain.OutboxEvent{statusEvent(ctx, saga)}
+	events = append(events, cancelOrderIfAny(ctx, saga, "InventoryFailed")...)
+	return u.repo.Update(ctx, saga, events)
 }
 
 func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string) error {
@@ -486,9 +540,15 @@ func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.
 		return nil // Idempotency
 	}
 
-	// Transition to Order Creation
 	saga.CurrentStep = domain.StepOrderCreation
 	saga.UpdatedAt = time.Now().UTC()
+
+	// A saga resumed from a held order (credit review) already has its order: nothing is created,
+	// the payment is the last step.
+	if saga.OrderID != nil {
+		saga.Status = domain.SagaStatusCompleted
+		return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+	}
 
 	// Command: Create Order
 	// Pass the full cart payload to Order Management, plus the saga id it must
@@ -541,6 +601,7 @@ func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance)
 		newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
 		statusEvent(ctx, saga),
 	}
+	events = append(events, cancelOrderIfAny(ctx, saga, "PaymentDeclined")...)
 
 	return u.repo.Update(ctx, saga, events)
 }
@@ -585,6 +646,113 @@ func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaI
 	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
 }
 
+// HandleOrderHeld records the order Order Management stored held for a referred checkout and
+// leaves the saga HELD, waiting for the operator's review. A reply for a TIMED_OUT saga cancels
+// the late order, like a late created reply.
+func (u *sagaUseCase) HandleOrderHeld(ctx context.Context, sagaID, orderID string) error {
+	return u.inLockedTx(ctx, sagaID, replyOrderHeld, []any{"orderId", orderID}, func(ctx context.Context, saga *domain.SagaInstance) error {
+		return u.handleOrderHeld(ctx, saga, orderID)
+	}, func(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
+		return cancelLateOrder(ctx, saga, orderID)
+	})
+}
+
+func (u *sagaUseCase) handleOrderHeld(ctx context.Context, saga *domain.SagaInstance, orderID string) error {
+	if !awaitingStep(saga, domain.StepOrderHold) {
+		args := []any{"sagaId", saga.ID, "orderId", orderID, "status", string(saga.Status), "currentStep", saga.CurrentStep}
+		if saga.OrderID != nil && *saga.OrderID == orderID {
+			slog.WarnContext(ctx, "Ignoring a repeated held reply", args...)
+		} else {
+			slog.ErrorContext(ctx, "Order held for a saga that is not awaiting it; order not accounted for", args...)
+		}
+		return nil // Idempotency
+	}
+
+	saga.Status = domain.SagaStatusHeld
+	saga.OrderID = &orderID
+	saga.UpdatedAt = time.Now().UTC()
+	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "credit-review-held", "orderId": orderID})
+	slog.InfoContext(ctx, "Order held for credit review; saga waits for the operator", "sagaId", saga.ID, "orderId", orderID)
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+}
+
+// HandleOrderReviewed applies the operator's decision on a HELD saga's order, as Order Management
+// answered it: an approval resumes the saga at INVENTORY (the order exists and is inProgress, so no
+// order is created later), a rejection ends it FAILED (nothing was reserved or charged, and the order
+// is already rejected), and a conflict (the order is no longer held) ends it FAILED too. Only result applied, already_applied or conflict acts (an at-least-once answer may repeat);
+// the saga moves only out of HELD, so a repeat after the resume is a no-op.
+func (u *sagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result string) error {
+	return u.inLockedTx(ctx, sagaID, replyOrderReviewed, []any{"orderId", orderID, "decision", decision, "result", result}, func(ctx context.Context, saga *domain.SagaInstance) error {
+		return u.handleOrderReviewed(ctx, saga, orderID, decision, result)
+	}, nil)
+}
+
+func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.SagaInstance, orderID, decision, result string) error {
+	args := []any{"sagaId", saga.ID, "orderId", orderID, "decision", decision, "result", result, "status", string(saga.Status)}
+	conflict := result == orderResultConflict
+	if result != orderResultApplied && result != orderResultAlreadyApplied && !conflict {
+		slog.WarnContext(ctx, "Credit review not applied by Order Management; saga unchanged", args...)
+		return nil
+	}
+	if saga.Status != domain.SagaStatusHeld {
+		slog.WarnContext(ctx, "Ignoring a review answer for a saga that is not held", args...)
+		return nil // Idempotency: a repeated answer after the resume
+	}
+	if saga.OrderID == nil || *saga.OrderID != orderID {
+		slog.ErrorContext(ctx, "Review answer names an order other than the saga's held order; saga unchanged", args...)
+		return nil
+	}
+	now := time.Now().UTC()
+	saga.UpdatedAt = now
+	if conflict {
+		// The order is no longer held, so no review can resume this saga: end it rather than let it
+		// hold the cart's single active slot forever. The order is Order Management's to settle
+		// (it was cancelled or decided there), so nothing is compensated.
+		saga.Status = domain.SagaStatusFailed
+		saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": "credit-review-conflict", "reason": domain.CreditReviewConflict, "orderId": orderID, "decision": decision})
+		slog.ErrorContext(ctx, "Credit review conflicts with the order's state; saga failed", args...)
+		return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.CreditReviewConflict, nil))})
+	}
+	switch decision {
+	case orderDecisionApproved:
+		saga.Status = domain.SagaStatusInProgress
+		saga.CurrentStep = domain.StepInventory
+		saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": "credit-review-approved", "orderId": orderID})
+		var cart map[string]any
+		_ = json.Unmarshal(saga.Payload, &cart)
+		cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "items": cart["items"]})
+		slog.InfoContext(ctx, "Credit review approved; resuming the saga at INVENTORY", args...)
+		return u.repo.Update(ctx, saga, []domain.OutboxEvent{
+			newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceReserve, cmdJSON, saga.UserID),
+			statusEvent(ctx, saga),
+		})
+	case orderDecisionRejected:
+		saga.Status = domain.SagaStatusFailed
+		saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": "credit-review-rejected", "reason": domain.CreditReviewRejected, "orderId": orderID})
+		slog.InfoContext(ctx, "Credit review rejected; saga failed", args...)
+		return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.CreditReviewRejected, nil))})
+	}
+	slog.ErrorContext(ctx, "Review answer with an unknown decision; saga unchanged", args...)
+	return nil
+}
+
+// The review answer's vocabulary (docs/interfaces/order-management.json, evt.order.management.reviewed).
+const (
+	orderDecisionApproved     = "approved"
+	orderDecisionRejected     = "rejected"
+	orderResultApplied        = "applied"
+	orderResultAlreadyApplied = "already_applied"
+	orderResultConflict       = "conflict"
+)
+
+// appendHistory adds an entry to a saga's history (a JSON array; nil or unreadable counts as empty).
+func appendHistory(history json.RawMessage, entry map[string]any) json.RawMessage {
+	var entries []map[string]any
+	_ = json.Unmarshal(history, &entries)
+	out, _ := json.Marshal(append(entries, entry))
+	return out
+}
+
 // compensationReasonSagaTimedOut is the reason carried by the compensation commands
 // of a timed-out saga: those queued for a success reply that arrived after the
 // timeout and the payment void the TimeoutMonitor queues with the release. The value
@@ -597,8 +765,24 @@ const compensationReasonSagaTimedOut = "SagaTimedOut"
 // Management created after its saga timed out. The orderId comes from the late
 // reply: it is not recorded on the saga (TIMED_OUT never completes).
 func cancelLateOrder(ctx context.Context, saga *domain.SagaInstance, orderID string) domain.OutboxEvent {
-	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "orderId": orderID, "reason": compensationReasonSagaTimedOut})
+	return cancelOrder(ctx, saga, orderID, compensationReasonSagaTimedOut)
+}
+
+// cancelOrder builds cmd.order.management.cancel {sagaId, orderId, reason}.
+func cancelOrder(ctx context.Context, saga *domain.SagaInstance, orderID, reason string) domain.OutboxEvent {
+	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "orderId": orderID, "reason": reason})
 	return newOutboxEvent(ctx, rabbitmq.CmdOrderManagementCancel, body, saga.UserID)
+}
+
+// cancelOrderIfAny is the cancel of the order a saga already has, as a list so a caller can append
+// it: the order of a saga resumed from a held credit review exists (inProgress) while the later steps
+// run, so a saga that fails or times out after the review must not leave it behind. An ordinary
+// saga records its order only when it completes, so it has none to cancel.
+func cancelOrderIfAny(ctx context.Context, saga *domain.SagaInstance, reason string) []domain.OutboxEvent {
+	if saga.OrderID == nil {
+		return nil
+	}
+	return []domain.OutboxEvent{cancelOrder(ctx, saga, *saga.OrderID, reason)}
 }
 
 // voidTimedOutPayment builds cmd.payment.void for a payment of a timed-out saga:

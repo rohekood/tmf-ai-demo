@@ -45,6 +45,56 @@ func (h *OrderHandler) HandleCreate(ctx context.Context, payload []byte) error {
 	return err
 }
 
+// HandleHold handles cmd.order.management.hold: the cart payload, the sagaId and the credit
+// referral (its reasons) of a checkout whose credit check was referred. Failures are classified as
+// for HandleCreate (the hold is idempotent per sagaId).
+func (h *OrderHandler) HandleHold(ctx context.Context, payload []byte) error {
+	var cmd struct {
+		SagaID         string `json:"sagaId"`
+		CartID         string `json:"cartId"`
+		ID             string `json:"id"`
+		CustomerID     string `json:"customerId"`
+		CreditReferral struct {
+			Reasons []string `json:"reasons"`
+		} `json:"creditReferral"`
+	}
+	if err := json.Unmarshal(payload, &cmd); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	cartID := cmd.CartID
+	if cartID == "" {
+		cartID = cmd.ID
+	}
+	err := h.uc.HoldOrder(ctx, domain.HoldCommand{
+		CreateCommand: domain.CreateCommand{SagaID: cmd.SagaID, CartID: cartID, CustomerID: cmd.CustomerID, Cart: payload},
+		Reasons:       cmd.CreditReferral.Reasons,
+	})
+	if errors.Is(err, domain.ErrInvalidCommand) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
+// HandleReview handles cmd.order.management.review {orderId, decision, reason?}: the operator's
+// decision on a held order. A command that can never be processed (not JSON, an orderId that is not
+// a UUID, a decision other than approved/rejected, an order this service does not know) is
+// dead-lettered; any other failure is returned so the message is redelivered (a review is idempotent).
+func (h *OrderHandler) HandleReview(ctx context.Context, payload []byte) error {
+	var cmd struct {
+		OrderID  string `json:"orderId"`
+		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
+	}
+	if err := json.Unmarshal(payload, &cmd); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := h.uc.ReviewOrder(ctx, domain.ReviewCommand{OrderID: cmd.OrderID, Decision: cmd.Decision, Reason: cmd.Reason})
+	if errors.Is(err, domain.ErrInvalidCommand) || errors.Is(err, domain.ErrNotFound) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // HandleSagaStatusChanged handles evt.order.saga.status.changed (docs/interfaces/saga.json): only
 // COMPLETED matters, and only with the orderId the saga records once this service created the order.
 // A payload that can never be processed (not JSON, a COMPLETED event whose orderId is not a UUID, an

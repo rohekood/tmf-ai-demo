@@ -136,18 +136,20 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		return w.Code, body
 	}
-	assertSubmitted := func(want bool) {
+	assertSubmitted := func(want bool) []byte {
 		t.Helper()
 		select {
 		case d := <-submitted:
 			if !want {
 				t.Fatalf("checkout command reached the saga: %s", d.Body)
 			}
+			return d.Body
 		case <-time.After(1500 * time.Millisecond):
 			if want {
 				t.Fatal("approved checkout did not reach the saga")
 			}
 		}
+		return nil
 	}
 
 	// Credit Check answers on its own exchange from the customer id in the request (it holds the
@@ -180,14 +182,18 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 		if code != http.StatusAccepted || body["status"] != "PENDING" {
 			t.Fatalf("status %d body %v, want 202 PENDING", code, body)
 		}
-		assertSubmitted(true)
-	})
-	t.Run("ReferredIsUnderReviewAndNothingIsSubmitted", func(t *testing.T) {
-		code, body := checkout("c-referred")
-		if code != http.StatusUnprocessableEntity || body["decision"] != "referred" || body["reasons"].([]any)[0] != "ARREARS" {
-			t.Fatalf("status %d body %v, want 422 referred ARREARS", code, body)
+		if body := assertSubmitted(true); strings.Contains(string(body), "creditReferral") {
+			t.Errorf("an approved checkout carries no referral: %s", body)
 		}
-		assertSubmitted(false)
+	})
+	t.Run("ReferredIsSubmittedWithTheReferral", func(t *testing.T) {
+		code, body := checkout("c-referred")
+		if code != http.StatusAccepted || body["status"] != "PENDING" {
+			t.Fatalf("status %d body %v, want 202 PENDING: the order is held, not refused", code, body)
+		}
+		if got := assertSubmitted(true); !strings.Contains(string(got), `"creditReferral":{"reasons":["ARREARS"]}`) {
+			t.Errorf("submitted %s, want the referral with its reasons", got)
+		}
 	})
 	t.Run("DeclinedIsRefusedAndNothingIsSubmitted", func(t *testing.T) {
 		code, body := checkout("c-declined")

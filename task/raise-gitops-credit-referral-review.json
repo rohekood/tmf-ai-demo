@@ -1,0 +1,32 @@
+{
+  "title": "Raise the credit referral review items on the tmf-gitops board",
+  "description": "gap-025-credit-referral-review adds two commands to Order Management's queue: cmd.order.management.hold and cmd.order.management.review (ex.domain.order -> q.order.management), and POCV and Order Management exchange evt.order.management.held and evt.order.management.reviewed (POCV receives them through its '#' binding on q.pocv.saga, which needs nothing new). The cluster RabbitMQ topology and the Order Management deployment live in the tmf-gitops repository, which this board must not edit, and tmf-gitops is on hold (owner, 2026-12-24): this task tracks the items until a PR on that board can carry them. They must exist before a referral can be held in a cluster; until then a referred checkout would stop at ORDER_HOLD and time out (the hold command has no consumer).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-credit-referral-review"
+  ],
+  "checklist": [
+    {
+      "step": "List in a tmf-gitops task: the bindings ex.domain.order -> q.order.management for routing keys cmd.order.management.hold and cmd.order.management.review (they must match scripts/rabbitmq/definitions.json; verify with scripts/check-rabbitmq-gitops-sync.sh), next to the create/cancel/status bindings tracked on gap-002-order-management-chart",
+      "done": false
+    },
+    {
+      "step": "Same task: how a cluster operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and credentials of the cluster broker's management API, or a port-forward), until gap-025-credit-referral-review-api lands",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T01:29:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a follow-up of gap-025-credit-referral-review.",
+      "rationale": "Deploying topology is configuration in tmf-gitops (on hold), so it is tracked here per the owner rule."
+    }
+  ]
+}

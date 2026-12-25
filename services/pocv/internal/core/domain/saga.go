@@ -18,6 +18,11 @@ const (
 	SagaStatusCompleted    SagaStatus = "COMPLETED"
 	SagaStatusFailed       SagaStatus = "FAILED"
 	SagaStatusCompensating SagaStatus = "COMPENSATING"
+	// SagaStatusHeld is a checkout whose credit check was referred: Order Management stored its
+	// order held (TMF622) and the saga waits for an operator's review, which resumes it
+	// (IN_PROGRESS at INVENTORY) or fails it. It is not terminal (the cart's slot stays taken),
+	// not pending and not monitored: it waits for a person, not for a provider, so it never times out.
+	SagaStatusHeld SagaStatus = "HELD"
 	// SagaStatusTimedOut is terminal: the saga stayed pending past the timeout, the
 	// TimeoutMonitor gave up on it and queued the compensation (see usecase.TimeoutMonitor).
 	SagaStatusTimedOut SagaStatus = "TIMED_OUT"
@@ -26,7 +31,10 @@ const (
 type SagaStep string
 
 const (
-	StepInit          SagaStep = "INIT"
+	StepInit SagaStep = "INIT"
+	// StepOrderHold is the first step of a referred checkout: Order Management stores the order
+	// held (cmd.order.management.hold / evt.order.management.held). The saga then waits HELD.
+	StepOrderHold     SagaStep = "ORDER_HOLD"
 	StepInventory     SagaStep = "INVENTORY"
 	StepPayment       SagaStep = "PAYMENT"
 	StepOrderCreation SagaStep = "ORDER_CREATION"

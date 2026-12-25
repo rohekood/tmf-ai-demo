@@ -27,6 +27,18 @@ type fakeUC struct {
 	listErr   error
 	cancels   []domain.CancelCommand
 	completes []domain.CompleteCommand
+	holds     []domain.HoldCommand
+	reviews   []domain.ReviewCommand
+}
+
+func (f *fakeUC) HoldOrder(_ context.Context, c domain.HoldCommand) error {
+	f.holds = append(f.holds, c)
+	return f.err
+}
+
+func (f *fakeUC) ReviewOrder(_ context.Context, c domain.ReviewCommand) error {
+	f.reviews = append(f.reviews, c)
+	return f.err
 }
 
 func (f *fakeUC) CompleteOrder(_ context.Context, c domain.CompleteCommand) error {
@@ -252,4 +264,93 @@ func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
 	assert.NotPanics(t, func() {
 		h.ServeHTTP(&failingWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.BasePath, nil))
 	})
+}
+
+func TestHandleHold_PassesTheCartPayloadAndTheReferralReasonsToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	payload := []byte(`{"sagaId":"s1","id":"cart-9","customerId":"u1","items":[],"creditReferral":{"reasons":["ARREARS","PRIOR_DEFAULTS"]}}`)
+
+	require.NoError(t, handler.NewOrderHandler(uc).HandleHold(context.Background(), payload))
+
+	assert.Equal(t, []domain.HoldCommand{{
+		CreateCommand: domain.CreateCommand{SagaID: "s1", CartID: "cart-9", CustomerID: "u1", Cart: payload},
+		Reasons:       []string{"ARREARS", "PRIOR_DEFAULTS"},
+	}}, uc.holds)
+}
+
+func TestHandleHold_ACartIdWinsOverTheCartsOwnId(t *testing.T) {
+	uc := &fakeUC{}
+	require.NoError(t, handler.NewOrderHandler(uc).HandleHold(context.Background(), []byte(`{"sagaId":"s1","cartId":"c1","id":"cart-9"}`)))
+	assert.Equal(t, "c1", uc.holds[0].CartID)
+	assert.Empty(t, uc.holds[0].Reasons)
+}
+
+func TestHandleHold_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	for _, tc := range []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid command", `{"sagaId":"x"}`, domain.ErrInvalidCommand, true},
+		{"transient failure", `{"sagaId":"x"}`, boom, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleHold(context.Background(), []byte(tc.payload))
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestHandleReview_PassesTheDecisionToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	require.NoError(t, handler.NewOrderHandler(uc).HandleReview(context.Background(),
+		[]byte(`{"orderId":"o1","decision":"approved","reason":"verified by phone"}`)))
+	assert.Equal(t, []domain.ReviewCommand{{OrderID: "o1", Decision: "approved", Reason: "verified by phone"}}, uc.reviews)
+}
+
+func TestHandleReview_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	for _, tc := range []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid command", `{"orderId":"x"}`, domain.ErrInvalidCommand, true},
+		{"unknown order", `{"orderId":"o","decision":"approved"}`, domain.ErrNotFound, true},
+		{"transient failure", `{"orderId":"o","decision":"approved"}`, boom, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleReview(context.Background(), []byte(tc.payload))
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestRest_AHeldOrderCarriesTheReferralReasonsAsATMF622Note(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{
+		ID: "o1", SagaID: "s1", State: domain.StateHeld,
+		Cart: []byte(`{"creditReferral":{"reasons":["ARREARS","PRIOR_DEFAULTS"]}}`),
+	}}
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	assert.Contains(t, body, `"state":"held"`)
+	assert.Contains(t, body, `"note":[{"author":"credit-check","text":"Held for credit review: ARREARS, PRIOR_DEFAULTS"}]`)
+}
+
+func TestRest_AHeldOrderWithoutReasonsStillSaysWhyItIsHeld(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateHeld, Cart: []byte(`{}`)}}
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	assert.Contains(t, body, `"text":"Held for credit review"`)
+}
+
+func TestRest_OnlyAHeldOrderHasANote(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateInProgress, Cart: []byte(`{"creditReferral":{"reasons":["ARREARS"]}}`)}}
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	assert.NotContains(t, body, "note")
 }

@@ -18,6 +18,9 @@ type mockSagaUseCase struct {
 	handlePaymentDeclined   func(ctx context.Context, sagaID string) error
 	handleInventoryReleased func(ctx context.Context, sagaID string) error
 	handleOrderCreated      func(ctx context.Context, sagaID, orderID string) error
+	startReferredSaga       func(ctx context.Context, cartID, sagaID string, ref domain.CreditReferral) error
+	handleOrderHeld         func(ctx context.Context, sagaID, orderID string) error
+	handleOrderReviewed     func(ctx context.Context, sagaID, orderID, decision, result string) error
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
 	startSagaFromQuote      func(ctx context.Context, q domain.AcceptedQuote) error
 	quoteHandover           domain.QuoteHandover // reported when startSagaFromQuote succeeds
@@ -81,6 +84,27 @@ func (m *mockSagaUseCase) HandleOrderCreated(ctx context.Context, sagaID, orderI
 	return nil
 }
 
+func (m *mockSagaUseCase) StartReferredSaga(ctx context.Context, cartID, sagaID string, ref domain.CreditReferral) error {
+	if m.startReferredSaga != nil {
+		return m.startReferredSaga(ctx, cartID, sagaID, ref)
+	}
+	return nil
+}
+
+func (m *mockSagaUseCase) HandleOrderHeld(ctx context.Context, sagaID, orderID string) error {
+	if m.handleOrderHeld != nil {
+		return m.handleOrderHeld(ctx, sagaID, orderID)
+	}
+	return nil
+}
+
+func (m *mockSagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result string) error {
+	if m.handleOrderReviewed != nil {
+		return m.handleOrderReviewed(ctx, sagaID, orderID, decision, result)
+	}
+	return nil
+}
+
 func (m *mockSagaUseCase) GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error) {
 	if m.getSaga != nil {
 		return m.getSaga(ctx, id)
@@ -104,6 +128,8 @@ func TestHandleSagaEvent(t *testing.T) {
 		{"PaymentAuthorized", rabbitmq.EvtPaymentTransactionAuthorized, []byte(`{"sagaId": "s1"}`)},
 		{"PaymentDeclined", rabbitmq.EvtPaymentTransactionDeclined, []byte(`{"sagaId": "s1"}`)},
 		{"OrderCreated", rabbitmq.EvtOrderManagementCreated, []byte(`{"sagaId": "s1", "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"}`)},
+		{"OrderHeld", rabbitmq.EvtOrderManagementHeld, []byte(`{"sagaId": "s1", "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"}`)},
+		{"OrderReviewed", rabbitmq.EvtOrderManagementReviewed, []byte(`{"sagaId": "s1", "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22", "decision": "approved", "result": "applied"}`)},
 		{"Unknown", "unknown.key", []byte(`{}`)},
 	}
 
@@ -465,6 +491,92 @@ func TestHandleQuoteAccepted(t *testing.T) {
 			}
 			if tt.name == "Success" && (got.QuoteID != quoteID || got.CartID != "c1" || got.CartVersion != 2 || got.Totals.Gross != 12 || len(got.Items) != 1) {
 				t.Errorf("quote = %+v", got)
+			}
+		})
+	}
+}
+
+func TestHandleSubmitOrder_AReferredCheckoutStartsAHeldSaga(t *testing.T) {
+	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
+	var gotCart, gotSaga string
+	var gotRef domain.CreditReferral
+	uc := &mockSagaUseCase{
+		startSaga: func(context.Context, string, string) error {
+			t.Error("a referred checkout must not start an ordinary saga")
+			return nil
+		},
+		startReferredSaga: func(_ context.Context, cartID, sagaID string, ref domain.CreditReferral) error {
+			gotCart, gotSaga, gotRef = cartID, sagaID, ref
+			return nil
+		},
+	}
+	h := NewRabbitMQHandler(uc, &mockPublisher{})
+
+	payload := `{"cartId":"c1","sagaId":"` + sagaID + `","creditReferral":{"reasons":["ARREARS"]}}`
+	if err := h.HandleSubmitOrder(context.Background(), []byte(payload)); err != nil {
+		t.Fatal(err)
+	}
+	if gotCart != "c1" || gotSaga != sagaID || len(gotRef.Reasons) != 1 || gotRef.Reasons[0] != "ARREARS" {
+		t.Errorf("started %q %q %+v", gotCart, gotSaga, gotRef)
+	}
+
+	uc.startReferredSaga = func(context.Context, string, string, domain.CreditReferral) error { return errors.New("db") }
+	err := h.HandleSubmitOrder(context.Background(), []byte(payload))
+	if err == nil || rabbitmq.IsPermanent(err) {
+		t.Errorf("a failed start must be retried, got %v", err)
+	}
+}
+
+func TestHandleOrderHeldAndReviewed(t *testing.T) {
+	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
+	const orderID = "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
+	tests := []struct {
+		name        string
+		payload     string
+		mockErr     error
+		wantCalled  bool
+		expectError bool
+	}{
+		{"Success", `{"sagaId":"` + sagaID + `","orderId":"` + orderID + `","decision":"approved","result":"applied"}`, nil, true, false},
+		{"UnmarshalError", `invalid`, nil, false, true},
+		{"MissingSagaId", `{"orderId":"` + orderID + `"}`, nil, false, true},
+		{"MalformedOrderId", `{"sagaId":"` + sagaID + `","orderId":"o1"}`, nil, false, true},
+		{"UseCaseError", `{"sagaId":"` + sagaID + `","orderId":"` + orderID + `"}`, errors.New("err"), true, true},
+	}
+	for _, tt := range tests {
+		t.Run("held "+tt.name, func(t *testing.T) {
+			var called bool
+			var gotSaga, gotOrder string
+			uc := &mockSagaUseCase{handleOrderHeld: func(_ context.Context, s, o string) error {
+				called, gotSaga, gotOrder = true, s, o
+				return tt.mockErr
+			}}
+			err := NewRabbitMQHandler(uc, &mockPublisher{}).HandleOrderHeld(context.Background(), []byte(tt.payload))
+			if (err != nil) != tt.expectError {
+				t.Errorf("error = %v, expectError %v", err, tt.expectError)
+			}
+			assertRetryClass(t, tt.name, err)
+			if called != tt.wantCalled || (called && (gotSaga != sagaID || gotOrder != orderID)) {
+				t.Errorf("called = %v with %q %q", called, gotSaga, gotOrder)
+			}
+		})
+		t.Run("reviewed "+tt.name, func(t *testing.T) {
+			var called bool
+			var got [4]string
+			uc := &mockSagaUseCase{handleOrderReviewed: func(_ context.Context, s, o, d, r string) error {
+				called, got = true, [4]string{s, o, d, r}
+				return tt.mockErr
+			}}
+			err := NewRabbitMQHandler(uc, &mockPublisher{}).HandleOrderReviewed(context.Background(), []byte(tt.payload))
+			if (err != nil) != tt.expectError {
+				t.Errorf("error = %v, expectError %v", err, tt.expectError)
+			}
+			assertRetryClass(t, tt.name, err)
+			if called != tt.wantCalled {
+				t.Fatalf("called = %v", called)
+			}
+			if called && tt.name == "Success" && got != [4]string{sagaID, orderID, "approved", "applied"} {
+				t.Errorf("got %v", got)
 			}
 		})
 	}
