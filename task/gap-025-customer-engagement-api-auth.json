@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Communication and Loyalty APIs of Customer Engagement",
+  "description": "The TMF681 communicationMessage and TMF658 loyaltyAccount read endpoints of services/customer-engagement are unauthenticated and take the customer id from the query string (receiver.id, relatedParty.id), like the other first-slice services. Add authentication and authorisation so a customer reads only their own messages and balance and an operator role may read any, following gap-025-appointment-api-auth, gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused (a customer asking for another customer's id included), 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

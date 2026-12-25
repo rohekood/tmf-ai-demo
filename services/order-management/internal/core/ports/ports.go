@@ -47,7 +47,7 @@ type Repository interface {
 // OrderUseCase is the primary port.
 type OrderUseCase interface {
 	// CreateOrder handles cmd.order.management.create: it stores the order and queues
-	// evt.order.management.created {sagaId, orderId}.
+	// evt.order.management.created {sagaId, orderId, customerId}.
 	CreateOrder(ctx context.Context, cmd domain.CreateCommand) error
 	// HoldOrder handles cmd.order.management.hold: it stores the order in state held (idempotent
 	// per sagaId, like CreateOrder) and queues evt.order.management.held {sagaId, orderId, reasons}.

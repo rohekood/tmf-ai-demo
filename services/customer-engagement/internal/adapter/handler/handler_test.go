@@ -1,0 +1,266 @@
+package handler_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/customer-engagement/internal/adapter/handler"
+	"tmf/services/customer-engagement/internal/core/domain"
+)
+
+type fakeSvc struct {
+	created, completed []domain.OrderEvent
+	err                error
+	messages           []domain.Message
+	accounts           []domain.LoyaltyAccount
+	gotCustomer        string
+	gotOffset, gotLim  int
+}
+
+func (f *fakeSvc) OrderCreated(_ context.Context, e domain.OrderEvent) error {
+	f.created = append(f.created, e)
+	return f.err
+}
+
+func (f *fakeSvc) OrderCompleted(_ context.Context, e domain.OrderEvent) error {
+	f.completed = append(f.completed, e)
+	return f.err
+}
+
+func (f *fakeSvc) GetMessage(context.Context, string) (domain.Message, error) {
+	if f.err != nil {
+		return domain.Message{}, f.err
+	}
+	return f.messages[0], nil
+}
+
+func (f *fakeSvc) ListMessages(_ context.Context, c string, offset, limit int) ([]domain.Message, int64, error) {
+	f.gotCustomer, f.gotOffset, f.gotLim = c, offset, limit
+	return f.messages, 42, f.err
+}
+
+func (f *fakeSvc) GetAccount(context.Context, string) (domain.LoyaltyAccount, error) {
+	if f.err != nil {
+		return domain.LoyaltyAccount{}, f.err
+	}
+	return f.accounts[0], nil
+}
+
+func (f *fakeSvc) ListAccounts(_ context.Context, c string) ([]domain.LoyaltyAccount, error) {
+	f.gotCustomer = c
+	return f.accounts, f.err
+}
+
+var t0 = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+func newSvc() *fakeSvc {
+	sent := t0.Add(time.Second)
+	return &fakeSvc{
+		messages: []domain.Message{{ID: "m-1", Type: domain.TypeOrderCompleted, ChannelType: "log", State: domain.StateCompleted,
+			Subject: "s", Content: "c", CustomerID: "cust-1", OrderID: "o-1", CreatedAt: t0, SendTime: &sent},
+			{ID: "m-2", Type: domain.TypeOrderCreated, ChannelType: "log", State: domain.StateInitial, CustomerID: "cust-1", OrderID: "o-1", CreatedAt: t0}},
+		accounts: []domain.LoyaltyAccount{{ID: "a-1", CustomerID: "cust-1", Balance: 99, CreatedAt: t0, UpdatedAt: t0}},
+	}
+}
+
+func serve(svc *fakeSvc) http.Handler {
+	mux := http.NewServeMux()
+	handler.NewREST(svc).Register(mux)
+	return mux
+}
+
+func get(h http.Handler, path string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+func TestListMessages_ByReceiver(t *testing.T) {
+	svc := newSvc()
+	rec := get(serve(svc), handler.MessagePath+"?receiver.id=cust-1&offset=1&limit=5")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "42", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, "cust-1", svc.gotCustomer)
+	assert.Equal(t, 1, svc.gotOffset)
+	assert.Equal(t, 5, svc.gotLim)
+	var out []map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.Len(t, out, 2)
+	assert.Equal(t, "m-1", out[0]["id"])
+	assert.Equal(t, handler.MessagePath+"/m-1", out[0]["href"])
+	assert.Equal(t, "CommunicationMessage", out[0]["@type"])
+	assert.Equal(t, "orderCompleted", out[0]["type"])
+	assert.Equal(t, "log", out[0]["messageType"])
+	assert.Equal(t, "completed", out[0]["state"])
+	assert.Equal(t, "2026-12-25T10:00:01Z", out[0]["sendTime"])
+	assert.Equal(t, []any{map[string]any{"id": "cust-1", "role": "customer", "@referredType": "Customer"}}, out[0]["receiver"])
+	assert.Equal(t, []any{map[string]any{"name": "orderId", "value": "o-1"}}, out[0]["characteristic"])
+	assert.NotContains(t, out[1], "sendTime", "an unsent message has no sendTime")
+}
+
+func TestListMessages_DefaultsAndBadInput(t *testing.T) {
+	svc := newSvc()
+	require.Equal(t, http.StatusOK, get(serve(svc), handler.MessagePath+"?receiver.id=c").Code)
+	assert.Equal(t, 0, svc.gotOffset)
+	assert.Equal(t, 100, svc.gotLim)
+
+	for _, q := range []string{"offset=-1", "offset=x", "limit=0", "limit=501", "limit=x"} {
+		rec := get(serve(svc), handler.MessagePath+"?receiver.id=c&"+q)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, q)
+	}
+}
+
+func TestMissingCustomerIsABadRequest(t *testing.T) {
+	svc := newSvc()
+	svc.err = domain.ErrInvalidRequest
+	for _, path := range []string{handler.MessagePath, handler.AccountPath} {
+		rec := get(serve(svc), path)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		var body map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, "badRequest", body["code"])
+		assert.Equal(t, "400", body["status"])
+	}
+}
+
+func TestGetMessageAndAccount(t *testing.T) {
+	svc := newSvc()
+	rec := get(serve(svc), handler.MessagePath+"/m-1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"id":"m-1"`)
+
+	rec = get(serve(svc), handler.AccountPath+"/a-1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var a map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &a))
+	assert.Equal(t, "LoyaltyAccount", a["@type"])
+	assert.Equal(t, "active", a["status"])
+	assert.Equal(t, map[string]any{"amount": float64(99), "unit": "point"}, a["balance"])
+	assert.Equal(t, []any{map[string]any{"id": "cust-1", "role": "customer", "@referredType": "Customer"}}, a["relatedParty"])
+	assert.Equal(t, handler.AccountPath+"/a-1", a["href"])
+}
+
+func TestListAccounts_ByRelatedParty(t *testing.T) {
+	svc := newSvc()
+	rec := get(serve(svc), handler.AccountPath+"?relatedParty.id=cust-1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "1", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, "cust-1", svc.gotCustomer)
+	assert.Contains(t, rec.Body.String(), `"amount":99`)
+}
+
+func TestFailuresMapToStatuses(t *testing.T) {
+	svc := newSvc()
+	svc.err = domain.ErrNotFound
+	for _, path := range []string{handler.MessagePath + "/x", handler.AccountPath + "/x"} {
+		assert.Equal(t, http.StatusNotFound, get(serve(svc), path).Code)
+	}
+
+	svc.err = errors.New("secret database detail")
+	for _, path := range []string{handler.MessagePath + "/x", handler.AccountPath + "/x", handler.MessagePath + "?receiver.id=c", handler.AccountPath + "?relatedParty.id=c"} {
+		rec := get(serve(svc), path)
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.NotContains(t, rec.Body.String(), "secret", "the cause is never sent")
+	}
+}
+
+func TestUnknownPathIsAJSON404(t *testing.T) {
+	rec := get(serve(newSvc()), "/nope")
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, http.StatusNotFound, get(serve(newSvc()), handler.AccountPath+"/").Code)
+}
+
+// brokenWriter fails the body write, so the encode error path logs instead of panicking.
+type brokenWriter struct{ header http.Header }
+
+func (b *brokenWriter) Header() http.Header       { return b.header }
+func (b *brokenWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
+func (b *brokenWriter) WriteHeader(int)           {}
+
+func TestWriteFailureIsLogged(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+
+	serve(newSvc()).ServeHTTP(&brokenWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.AccountPath+"/a-1", nil))
+
+	assert.Contains(t, buf.String(), "failed to write the response")
+}
+
+func TestEvents_DecodeAndRoute(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+
+	require.NoError(t, ev.HandleOrderCreated(ctx, []byte(`{"sagaId":"s","orderId":"o-1","customerId":"c-1"}`)))
+	require.NoError(t, ev.HandleOrderCompleted(ctx, []byte(`{"orderId":"o-2","customerId":"c-2","items":[{"unitAmount":3}]}`)))
+
+	require.Len(t, svc.created, 1)
+	assert.Equal(t, domain.OrderEvent{OrderID: "o-1", CustomerID: "c-1"}, svc.created[0])
+	require.Len(t, svc.completed, 1)
+	assert.Equal(t, "o-2", svc.completed[0].OrderID)
+	assert.JSONEq(t, `[{"unitAmount":3}]`, string(svc.completed[0].Items))
+}
+
+func TestEvents_PermanentVersusTransientFailures(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+	isPermanent := func(err error) bool { return errors.Is(err, rabbitmq.ErrPermanent) }
+
+	assert.True(t, isPermanent(ev.HandleOrderCreated(ctx, []byte(`not json`))), "undecodable")
+	assert.True(t, isPermanent(ev.HandleOrderCompleted(ctx, []byte(`[]`))), "a JSON array is not an event")
+
+	svc.err = domain.ErrInvalidEvent
+	assert.True(t, isPermanent(ev.HandleOrderCompleted(ctx, []byte(`{}`))), "an invalid event is dead-lettered")
+
+	svc.err = errors.New("database down")
+	err := ev.HandleOrderCompleted(ctx, []byte(`{}`))
+	require.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err), "a transient failure is retried")
+}
+
+func TestMiddleware_EchoesTheCorrelationIdAndNeverLogsTheQuery(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	var seen any
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Context().Value(rabbitmq.ContextKeyCorrelationID)
+		w.WriteHeader(http.StatusTeapot)
+	})
+	h := handler.Middleware(next, logger)
+
+	req := httptest.NewRequest(http.MethodGet, "/x?receiver.id=cust-secret", nil)
+	req.Header.Set(rabbitmq.HeaderCorrelationID, "corr-1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	assert.Equal(t, "corr-1", rec.Header().Get(rabbitmq.HeaderCorrelationID))
+	assert.Equal(t, "corr-1", seen)
+	assert.Contains(t, buf.String(), `"status":418`)
+	assert.NotContains(t, buf.String(), "cust-secret")
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/other", nil))
+	assert.NotEmpty(t, rec.Header().Get(rabbitmq.HeaderCorrelationID), "one is generated")
+
+	buf.Reset()
+	for _, p := range []string{"/healthz", "/readyz", "/health"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+	}
+	assert.Empty(t, buf.String(), "probes are not logged")
+}

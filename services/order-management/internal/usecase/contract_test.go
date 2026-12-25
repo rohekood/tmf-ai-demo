@@ -36,15 +36,15 @@ func TestReplyMatchesTheDocumentedContract(t *testing.T) {
 	for k := range iface[rabbitmq.EvtOrderManagementCreated].Payload {
 		documented = append(documented, k)
 	}
-	assert.ElementsMatch(t, []string{"sagaId", "orderId"}, documented)
+	assert.ElementsMatch(t, []string{"sagaId", "orderId", "customerId"}, documented)
 
 	pocvDoc := string(repoFile(t, "services", "pocv", "docs", "ARCHITECTURE.md"))
-	assert.Contains(t, pocvDoc, "| `"+rabbitmq.EvtOrderManagementCreated+"` | `{\"sagaId\", \"orderId\"}`")
+	assert.Contains(t, pocvDoc, "| `"+rabbitmq.EvtOrderManagementCreated+"` | `{\"sagaId\", \"orderId\", \"customerId\"}`")
 	assert.Contains(t, pocvDoc, "`"+rabbitmq.CmdOrderManagementCreate+"`")
 
 	repo := &fakeRepo{}
 	sagaID := uuid.NewString()
-	require.NoError(t, NewOrderUseCase(repo).CreateOrder(context.Background(), domain.CreateCommand{SagaID: sagaID, Cart: []byte(`{}`)}))
+	require.NoError(t, NewOrderUseCase(repo).CreateOrder(context.Background(), domain.CreateCommand{SagaID: sagaID, CustomerID: "cust-1", Cart: []byte(`{}`)}))
 	require.Len(t, repo.events, 1)
 	assert.Equal(t, rabbitmq.EvtOrderManagementCreated, repo.events[0].Topic)
 	var reply map[string]string
@@ -55,6 +55,7 @@ func TestReplyMatchesTheDocumentedContract(t *testing.T) {
 	}
 	assert.ElementsMatch(t, documented, keys)
 	assert.Equal(t, sagaID, reply["sagaId"])
+	assert.Equal(t, "cust-1", reply["customerId"])
 
 	var completed struct {
 		OrderID string `json:"orderId"`

@@ -1,7 +1,7 @@
 {
   "title": "Communication Management and Loyalty Management (TMF681, TMF658)",
   "description": "New, grouped (both are event-driven customer side effects of orders, docs/ANALYSIS.md s.2.2). First slice: send order notifications (TMF681, log/mock channel) and accrue points from completed orders (TMF658). Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "skill": "harness:spec-review",
@@ -12,28 +12,72 @@
   "checklist": [
     {
       "step": "Order-created and order-completed notifications sent through a mock channel",
-      "done": false
+      "done": true
     },
     {
       "step": "Loyalty points accrued idempotently per completed order",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T09:40:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Points rule: 1 point per whole currency unit of the order's recurring NET amount (sum of recurring unit price x quantity over the items, rounded down); one-time fees earn nothing; points are currency-agnostic; an order under one unit earns 0 and still records its accrual.",
+      "rationale": "The task suggested the recurring gross, but evt.order.management.completed carries the items' net prices and no tax rate, and a points rule must not call back to the cart or order service. Rejected: adding cartTotalPrice/taxRate to the completed event (changes a contract three consumers pin, for a rule the owner has not asked to be gross), and computing gross with a guessed rate. Gross is listed in gap-025-customer-engagement-followups. Rejected a floor-per-item rule: summing first is fairer to multi-item orders. Documented in services/customer-engagement/docs/ARCHITECTURE.md s.4."
+    },
+    {
+      "timestamp": "2026-12-25T09:40:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Added customerId to evt.order.management.created (additive: {sagaId, orderId, customerId}) and updated its contract in docs/interfaces/order-management.json, the order-management and pocv ARCHITECTURE docs and order-management's contract test.",
+      "rationale": "The order-created notification needs a recipient, and the created event carried only sagaId and orderId; neither the saga status event nor any other event names the customer. Rejected: calling Order Management's REST API from the consumer (a new runtime dependency and failure mode for one field), and consuming cmd.order.management.create (a command, and it has no orderId). POCV reads only sagaId and orderId, so nothing breaks; order-management stays at 100% coverage."
+    },
+    {
+      "timestamp": "2026-12-25T09:40:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency by database unique keys per order: communication_messages UNIQUE (order_id, type) and loyalty_accruals UNIQUE (order_id); the accrual row and the account credit are one transaction. Sending is store, send, mark: at-least-once send, exactly-once record.",
+      "rationale": "Rejected the shared Redis-style idempotency helper in pkg/rabbitmq/idempotency.go (the task asks for a DB key, and a key store outside the transaction can drift from the balance) and an outbox for sends (the mock channel is a log line; a real channel's send protection is in gap-025-customer-engagement-followups)."
+    },
+    {
+      "timestamp": "2026-12-25T09:40:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Recipient is the opaque customer id only: no name, e-mail or phone is stored or logged, the mock channel logs {channel, messageId, type, customerId, orderId} and never the subject or content, and the request log omits the query string.",
+      "rationale": "The notification API is filtered by customer id, which is the only identifier in the events. Resolving a contact from Customer Management belongs to the real channel (follow-up) and must not store or log it. Rejected: logging the content (it would carry whatever a real template holds later)."
+    },
+    {
+      "timestamp": "2026-12-25T09:40:10Z",
+      "recorded_by": "task-worker",
+      "decision": "An order event without a customerId is logged (Warn, order id only) and acknowledged, not dead-lettered; an invalid event (non-UUID orderId, customerId over 128 chars, non-numeric or negative prices/quantities, undecodable JSON) is dead-lettered with rabbitmq.Permanent.",
+      "rationale": "A missing customer cannot be fixed by redelivery and older orders may lack one (product-inventory tolerates it too); filling the DLQ with them would hide real poison messages."
+    },
+    {
+      "timestamp": "2026-12-25T09:40:10Z",
+      "recorded_by": "task-worker",
+      "decision": "One service hosts both TMF681 and TMF658, with its own queue q.customer.engagement (+ .dlx fanout exchange and .dlq) bound to ex.domain.order for the two order events; the read APIs are GET communicationMessage?receiver.id= and GET loyaltyAccount?relatedParty.id= (the customer filter is required, no unfiltered list), plus GET by id.",
+      "rationale": "Both are driven by the same two events and one deploys cheaper than two; splitting later means moving two tables behind an event. A required filter keeps a list of customers' notifications from being enumerable. Broker topology is in definitions.json with a topology test; the tmf-gitops mirror is recorded in gap-025-customer-engagement-chart (gitops is on hold, not touched)."
+    },
+    {
+      "timestamp": "2026-12-25T09:40:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Follow-ups created instead of wiring: gap-025-customer-engagement-chart (chart, umbrella, gitops items), gap-025-customer-engagement-api-auth, gap-025-customer-engagement-followups (BFF/UI, real channel, gross basis, more triggers), and gap-025-geo-address-id-version-nonce (note from the PR #725 pr-decision: the SIV nonce HMAC covers the plaintext only, not the version byte, so a future id version must derive a new key or include the version in the nonce HMAC).",
+      "rationale": "The checklist item allows recording the chart wiring as a follow-up; the compose, go.work, Dockerfile and db-init wiring are done here. No existing task was edited."
+    }
+  ],
+  "stage": "implementing"
 }
