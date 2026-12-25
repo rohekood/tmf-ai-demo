@@ -1,7 +1,7 @@
 {
   "title": "Fix tests/e2e asserting order state acknowledged after the saga completes",
   "description": "tests/e2e TestE2ESuite (e2e_test.go:499) expects the stored order state acknowledged once the saga is COMPLETED, but Order Management now moves it to completed on the saga's COMPLETED event, so the suite fails on main-based branches (seen on gap-025-account-payment-saga-payment-step, unrelated to payment). Make the assertion accept or wait for the right state.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [],
@@ -45,17 +45,10 @@
     "pushed_at": "2026-12-25T08:57:42Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T09:10:44Z",
+    "reviewed_at": "2026-12-25T09:19:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/727",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "tests/e2e/e2e_test.go:502-508: data race on lastState/lastErr on the timeout path. testify v1.12.1 Eventually runs each condition call in its own goroutine and, when the timer fires, returns immediately without waiting for an in-flight condition goroutine (assertions.go:2026-2029). If a poll is mid-QueryRow at the deadline, the condition goroutine writes lastErr/lastState while the test goroutine reads them in the FailNow message: an unsynchronized read/write (go test -race can flag it, and a torn string read could garble the failure message). The success path is safe (the result is received over a channel after the writes). Fix: guard lastState/lastErr with a sync.Mutex (lock in the condition, lock when building the message) or hold them in an atomic.Value/atomic.Pointer snapshot.",
-        "file": "tests/e2e/e2e_test.go",
-        "line": 502
-      }
-    ],
-    "notes": "Re-review after round 1 (head 195b8c17). Diff since the last verdict is only the poll change in e2e_test.go plus the task JSON. The diagnosability intent is met. Verified green: full tests/e2e suite with -race (79.7s; the race is timing dependent on the failure path so -race passing does not clear it), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, branch up to date with origin/main. Only the data race blocks."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after round 2 (head 7f2faff2). Race closed: lastState/lastErr are written only under sync.Mutex (condition scans into locals, publishes under lock) and read under the lock on the timeout path; the condition writes no other shared state. Diff since last verdict is only that change plus task JSON; no racedemo or bogus target left. Verified: tests/e2e full suite green with -race (80s), gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, branch 0 behind origin/main. CI-for-e2e follow-up already tracked in e2e-order-state-completed-after-saga-followups. No visible surface (test-only), smoke not applicable."
+  }
 }
