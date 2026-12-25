@@ -22,6 +22,10 @@
       "done": false
     },
     {
+      "step": "Same tmf-gitops task: the RabbitMQ topology Credit Check's customer-event consumer needs (it must match scripts/rabbitmq/definitions.json; verify with scripts/check-rabbitmq-gitops-sync.sh): queues q.credit.customer (x-dead-letter-exchange=q.credit.customer.dlx), q.credit.customer.dlq; fanout exchange q.credit.customer.dlx; bindings customer.events -> q.credit.customer for routing keys evt.customer.created and evt.customer.updated, and q.credit.customer.dlx -> q.credit.customer.dlq. They must exist before credit-check.enabled=true (the consumer fails its health check without them)",
+      "done": false
+    },
+    {
       "step": "Same tmf-gitops task: ordering, the database and secret must exist before credit-check.enabled=true; and note that history is written by the operator with scripts/seed/seed-credit-history.sh (CREDIT_PSQL pointing at the cluster database) until gap-025-credit-history-admin-api lands; a customer with no row is a clean record, so production needs no initial data",
       "done": false
     },

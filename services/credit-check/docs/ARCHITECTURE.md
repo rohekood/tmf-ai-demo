@@ -77,16 +77,17 @@ One row per customer, `customer_id` the key:
 * **Customers that existed before this was deployed** have no row until Customer Management
   publishes an event for them. Either wait for their next `evt.customer.updated` (every update
   backfills that customer), or backfill by hand: one-off, with
-  `scripts/seed/seed-credit-history.sh <customerId> --since <the customer's validForStart>` (it
-  keeps the customer's other facts at their defaults, so run it only for customers with no row, or
-  add the facts too), or in bulk by republishing the customers' events. Until then such a customer is scored with
+  `scripts/seed/seed-credit-history.sh <customerId> --since <the customer's validForStart>` (a
+  new row gets no defaults and no arrears; on an existing row an option you leave out keeps its
+  stored value, so it never resets the other facts), or in bulk by republishing the customers' events. Until then such a customer is scored with
   tenure 0 (a customer older than 12 months is missing the +30 / +60 bonus).
 * **Arrears carry no currency**: the amount is scored against the thresholds of the request's
   currency (section 4). A customer belongs to one market; the store makes no conversion.
 * **Who writes it**: the customer events (only `customer_since`, above) and the platform operator, with
   `scripts/seed/seed-credit-history.sh <customerId> --defaults N --arrears X --since DATE` (an
-  upsert through psql; without `--since` it keeps the date already stored, with it the operator's
-  date replaces it). **There is no public write path**: no HTTP endpoint and no RabbitMQ command
+  upsert through psql; every option is optional: a new row gets 0 defaults, 0 arrears and an
+  unknown tenure, an existing row keeps the value of each option left out, and a given option
+  replaces the stored one, so `--arrears 150` alone leaves defaults and the date alone). **There is no public write path**: no HTTP endpoint and no RabbitMQ command
   writes it, because the platform has no authenticated owner/admin role for it yet (GAP-010,
   `gap-010-backend-scope-enforcement`); an owner-only write API is the follow-up
   `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,

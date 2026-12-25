@@ -157,9 +157,15 @@
       "recorded_by": "task-worker",
       "decision": "The two shellcheck SC2015 findings are rewritten as if/else (seed script guard and the test's option check).",
       "rationale": "Reviewer's blocking comment; the check must exit 0."
+    },
+    {
+      "timestamp": "2026-12-25T00:36:02Z",
+      "recorded_by": "task-worker",
+      "decision": "seed-credit-history.sh: --defaults and --arrears are optional like --since; omitted means NULL, 0 on insert, COALESCE to the stored value on conflict. The success line prints 'kept' for an omitted option.",
+      "rationale": "Review round 2 reproduced a partial re-run resetting the other facts. Rejected: reading the row first in bash (racy, two round trips) and keeping 0 defaults (the bug). Verified against compose Postgres."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-history-source",
     "pr_number": 696,

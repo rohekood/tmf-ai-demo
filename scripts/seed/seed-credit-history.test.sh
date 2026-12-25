@@ -18,20 +18,29 @@ SHIM
 chmod +x "$work/psql"
 export STUB_DIR="$work" CREDIT_PSQL="$work/psql"
 
-# Defaults: a clean row with unknown tenure.
+# No options: a clean new row (0, 0, unknown tenure) that keeps every stored fact on a re-run.
 out="$("$script" cust-1)"
 grep -qx 'customer=cust-1' "$work/args" || fail "customer variable: $(cat "$work/args")"
-grep -qx 'defaults=0' "$work/args" || fail "defaults variable"
-grep -qx 'arrears=0' "$work/args" || fail "arrears variable"
+grep -qx 'defaults=' "$work/args" || fail "defaults variable"
+grep -qx 'arrears=' "$work/args" || fail "arrears variable"
+grep -q 'COALESCE(NULLIF(:'"'"'defaults'"'"', '"''"')::int, credit_history.defaults_last_24_months)' "$work/sql" || fail "an omitted --defaults would overwrite the stored value"
+grep -q 'COALESCE(NULLIF(:'"'"'arrears'"'"', '"''"')::numeric, credit_history.arrears_amount)' "$work/sql" || fail "an omitted --arrears would overwrite the stored value"
+grep -q 'EXCLUDED.defaults_last_24_months\|EXCLUDED.arrears_amount' "$work/sql" && fail "defaults/arrears overwritten unconditionally"
 grep -qx 'since=' "$work/args" || fail "since variable"
 grep -q 'ON CONFLICT (customer_id) DO UPDATE' "$work/sql" || fail "not an upsert"
 grep -q 'COALESCE(EXCLUDED.customer_since, credit_history.customer_since)' "$work/sql" || fail "an empty --since would erase the stored date"
-case "$out" in *"cust-1 defaults=0 arrears=0 since=unknown"*) ;; *) fail "summary: $out" ;; esac
+case "$out" in *"cust-1 defaults=kept arrears=kept since=unknown"*) ;; *) fail "summary: $out" ;; esac
 
 # All options.
 "$script" cust-2 --defaults 2 --arrears 75.50 --since 2022-03-01 >/dev/null
 if ! { grep -qx 'defaults=2' "$work/args" && grep -qx 'arrears=75.50' "$work/args" && grep -qx 'since=2022-03-01' "$work/args"; }; then
   fail "options: $(cat "$work/args")"
+fi
+
+# A partial update passes only its own option; the others stay empty (kept by the COALESCE).
+"$script" cust-4 --arrears 150 >/dev/null
+if ! { grep -qx 'arrears=150' "$work/args" && grep -qx 'defaults=' "$work/args" && grep -qx 'since=' "$work/args"; }; then
+  fail "partial: $(cat "$work/args")"
 fi
 
 # A hostile id travels as a psql variable, never in the SQL text.
