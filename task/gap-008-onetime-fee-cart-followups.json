@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-cart review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-cart (PR https://github.com/rohekood/tmf-ai-demo/pull/699).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart, docs/interfaces",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "Normalise the item price shape: itemPrice[] is present only on an item with a one-time fee, which differs from TMF663 (always a list) and from cartTotalPrice (always present). Once gap-025-credit-referral-review has landed, make itemPrice[] always present (recurring first) and update the key-exact contract in docs/interfaces/inventory.json, services/pocv contract_test.go and the cart's cart_item_contract_test.go together.",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a test that runs migration 000005 down and up again on a populated carts/cart_items table (only the up migration is exercised by the repository tests today).",
-      "done": false
+      "done": true
     },
     {
       "step": "cmd.cart.price.update handler: when cart-level totalPrice.oneTime is present but no itemPrices[].oneTime (or the reverse), the cart stores an inconsistent pair; reject or log it, with a test.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T04:55:59Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd.cart.price.update with totalPrice.oneTime present but no itemPrices[].oneTime (or the reverse) is stored as sent and logged as a warning in the use case (after the stale-version check), not rejected.",
+      "rationale": "Pricing derives both from the same items, so a mismatch is a Pricing bug. Rejecting (Permanent -> dead letter) would leave the cart in status Pricing for good since no further answer comes; storing keeps the cart usable and the warning makes the bug visible. Rejected: dead-lettering (wedged cart), and logging in the handler (it does not know the cart is current, so stale answers would log too)."
+    },
+    {
+      "timestamp": "2026-12-25T04:55:59Z",
+      "recorded_by": "task-worker",
+      "decision": "The 000005 migration test runs in a fresh database it creates inside the test container (migrate to 5, populate, Steps(-1), assert, Up) instead of on the shared test database.",
+      "rationale": "Rolling the shared schema back would break other repository tests in the package; a private database isolates it. Documented in the test: down loses the fee values, up re-adds the columns as 0."
+    },
+    {
+      "timestamp": "2026-12-25T04:55:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Did the small docs/tests part of gap-008-onetime-fee-order-followups in this PR (order-management ARCHITECTURE.md and interfaces/order-management.json wording, the no-fee handler test now carries and asserts a recurring itemPrice per item). That task's file is untouched; the orchestrator should close its follow-up.",
+      "rationale": "Same files and tiny; the order read passes the cart item list through, so no code changed. Rejected: leaving it, which would leave the docs claiming itemPrice is fee-only right after this change."
+    },
+    {
+      "timestamp": "2026-12-25T04:55:59Z",
+      "recorded_by": "task-worker",
+      "decision": "The inventory contract lists itemPrice entries with the oneTime-only keys (taxRate, netAmount, taxAmount) as optional ('name?'), still key-exact otherwise; the cart contract test checks the recurring entry has exactly the required keys and the oneTime entry every key.",
+      "rationale": "One array element shape in the contract (contract.Validate checks every element against the first) must cover both entry kinds."
     }
   ]
 }

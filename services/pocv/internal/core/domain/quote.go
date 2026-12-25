@@ -57,8 +57,8 @@ type QuoteOneTimeTotal struct {
 // service marshals (docs/interfaces/inventory.json for the items), so the reserve, authorize and
 // order commands need no second shape. Prices are the quote's, never the live cart's; the gross
 // total is what is charged. cartTotalPrice is always present, as the shopping cart serialises it:
-// a recurring entry first, then a oneTime entry only when the quote has a fee; itemPrice rides on
-// an item with a fee only. So the order reads like the order of a cart checkout, fee or not.
+// a recurring entry first, then a oneTime entry only when the quote has a fee; itemPrice is always
+// present on an item: the recurring entry first, then a oneTime entry only on an item with a fee. So the order reads like the order of a cart checkout, fee or not.
 // quoteId is added so Order Management keeps the origin.
 func (q AcceptedQuote) CartSnapshot() map[string]any {
 	items := make([]any, 0, len(q.Items))
@@ -70,15 +70,14 @@ func (q AcceptedQuote) CartSnapshot() map[string]any {
 			"productConfig": map[string]any{},
 			"price":         map[string]any{"amount": it.UnitAmount, "currency": currency},
 		}
+		itemPrice := []any{map[string]any{"priceType": "recurring", "unitPrice": it.UnitAmount, "currency": currency}}
 		if it.OneTime != nil {
-			item["itemPrice"] = []any{
-				map[string]any{"priceType": "recurring", "unitPrice": it.UnitAmount, "currency": currency},
-				map[string]any{
-					"priceType": "oneTime", "unitPrice": it.OneTime.UnitAmount, "currency": currency,
-					"taxRate": it.OneTime.TaxRate, "netAmount": it.OneTime.Net, "taxAmount": it.OneTime.Tax,
-				},
-			}
+			itemPrice = append(itemPrice, map[string]any{
+				"priceType": "oneTime", "unitPrice": it.OneTime.UnitAmount, "currency": currency,
+				"taxRate": it.OneTime.TaxRate, "netAmount": it.OneTime.Net, "taxAmount": it.OneTime.Tax,
+			})
 		}
+		item["itemPrice"] = itemPrice
 		items = append(items, item)
 	}
 	cart := map[string]any{

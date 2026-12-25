@@ -60,6 +60,31 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 				"id": "i1", "cartId": "cart-1", "offeringId": "o1", "quantity": 1,
 				"unitPrice": 10.0, "unitAmount": 10.0, "currency": "EUR",
 				"productConfig": map[string]any{}, "price": map[string]any{"amount": 10.0, "currency": "EUR"},
+				"itemPrice": []any{map[string]any{"priceType": "recurring", "unitPrice": 10.0, "currency": "EUR"}},
+			}
+			return map[string]any{"items": []any{item}}, nil
+		}}
+		if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
+			t.Fatal(err)
+		}
+		requireContract(t, "inventory.json", eventFor(t, captured, rabbitmq.CmdInventoryResourceReserve), "payload")
+	})
+
+	// The item of a fee cart carries the oneTime entry too, with its tax keys (optional in the contract).
+	t.Run("reserve with a one-time fee", func(t *testing.T) {
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return nil, nil },
+			create:      capture,
+		}
+		cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
+			item := map[string]any{
+				"id": "i1", "cartId": "cart-1", "offeringId": "o1", "quantity": 1,
+				"unitPrice": 10.0, "unitAmount": 10.0, "currency": "EUR",
+				"productConfig": map[string]any{}, "price": map[string]any{"amount": 10.0, "currency": "EUR"},
+				"itemPrice": []any{
+					map[string]any{"priceType": "recurring", "unitPrice": 10.0, "currency": "EUR"},
+					map[string]any{"priceType": "oneTime", "unitPrice": 99.0, "currency": "EUR", "taxRate": 0.2, "netAmount": 99.0, "taxAmount": 19.8},
+				},
 			}
 			return map[string]any{"items": []any{item}}, nil
 		}}

@@ -18,7 +18,7 @@ import (
 
 const (
 	heldOrderID   = "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
-	cartWithItems = `{"id":"cart-1","items":[{"id":"i1","cartId":"cart-1","offeringId":"o1","quantity":1,"unitPrice":10,"unitAmount":10,"currency":"EUR","productConfig":{},"price":{"amount":10,"currency":"EUR"}}],"totalPriceAmount":10,"totalPriceCurrency":"EUR"}`
+	cartWithItems = `{"id":"cart-1","items":[{"id":"i1","cartId":"cart-1","offeringId":"o1","quantity":1,"unitPrice":10,"unitAmount":10,"currency":"EUR","productConfig":{},"price":{"amount":10,"currency":"EUR"},"itemPrice":[{"priceType":"recurring","unitPrice":10,"currency":"EUR"}]}],"totalPriceAmount":10,"totalPriceCurrency":"EUR"}`
 )
 
 func referral(reasons ...string) domain.CreditReferral {
