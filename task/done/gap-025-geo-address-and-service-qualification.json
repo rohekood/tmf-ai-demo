@@ -78,5 +78,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review (head d382fe2d). Blocking finding fixed: 404 body is now the fixed 'geographic address not found'. Mutation-verified: restoring the old message fails TestRetrieveUnknown and TestRetrieveUnknownDoesNotEchoTheAddressID; adding a log line with the street in the RPC handler fails TestHandlersNeverLogTheAddress (both reverted, not committed). Logging test swaps slog.Default, restores it in t.Cleanup, is not parallel; no t.Parallel anywhere in geo-address, and rpc_test only reads slog.Default at construction. Diff since last verdict is only this fix plus tests and task JSON. geo-address 100% all packages (-race -count=1), gofmt/vet/golangci-lint clean, pkg/rabbitmq (incl. topologytest) ok, check-modules-standalone ok, merge with origin/main clean. Earlier smoke and non-blocking findings stand; follow-ups tracked in gap-025-geo-address-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T07:09:54Z",
+    "verdict": "merge",
+    "notes": "Round 2 independent confirmation of head f1af8145. Read the full diff. Re-ran: go test -race -count=1 -cover ./... in services/geo-address (100% all 5 packages), gofmt/go vet/golangci-lint clean, go build all modules, pkg/rabbitmq topologytest ok, scripts/check-modules-standalone.sh ok, board validator clean (565 files), branch contains origin/main. Own compose smoke (project pdgap025, torn down with down -v): BFF qualification Berlin Qualified, Nowhere Unqualified, no street Unqualified; GET unknown address id returns 404 with fixed message 'geographic address not found' (no id echoed). Round-1 override (404 echo, log guard test) verified fixed in code and tests."
   }
 }
