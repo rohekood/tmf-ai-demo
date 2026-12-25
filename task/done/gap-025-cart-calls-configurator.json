@@ -28,7 +28,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "questions": [],
   "decisions": [
     {
@@ -63,17 +63,10 @@
     "pushed_at": "2026-12-25T22:03:29Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T22:12:10Z",
+    "reviewed_at": "2026-12-25T22:19:39Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/779",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: services/shopping-cart/docs/ARCHITECTURE.md:181-183 says a down configurator costs 'about 12s ... serially on the command queue'. Wrong: measured ~3.5s per add when refused and ~15.5s per add when hanging (3s x 4 attempts + 3.5s backoff). It also never says q.cart.commands is one serial consumer per replica, so a down or hanging configurator delays EVERY customer's cart commands (adds, removes), not just the failing add. Fix the number and state the all-customers blast radius (and that this is why the check is opt-in). Also fix the same gap in the DefaultTimeout comment at services/shopping-cart/internal/adapter/configurator/client.go:22-23 and the '12s' in decision 3's rationale in this task file. Circuit breaker, call-outside-transaction and chart value stay in gap-025-cart-calls-configurator-followups.",
-        "file": "services/shopping-cart/docs/ARCHITECTURE.md",
-        "line": 181
-      }
-    ],
-    "notes": "No blocking findings. shopping-cart go test -race 100% every package; gofmt/vet/golangci-lint/build/shellcheck/helm lint/check-modules-standalone pass; UI vitest ordering 368 pass, yarn lint clean. Fail-closed mutation-proved (4 mutants killed); timeout test asserts. Smoke in an isolated compose project through the dev-auth BFF with a real /ws/events socket: valid add accepted; invalid adds relayed as CONFIGURATION_INVALID with the configurator's readable message (offering names, no internal ids); configurator stopped -> CONFIGURATOR_UNAVAILABLE. The command queue is one serial consumer per replica, so a down configurator delays every customer's cart commands (measured), opt-in and documented as serial on the command queue; tracked with the lock/transaction and chart items in gap-025-cart-calls-configurator-followups. Branch is behind origin/main but merge-tree is clean. OVERRIDE by pr-decision: the accept is withdrawn because the docs shipped by this PR state a wrong delay and omit that a down configurator stalls all customers; the reviewer recorded the doc correction as a follow-up ('until then correct docs') but a known-false claim should not merge. Code, tests (100%), lint, merge-tree and a 5xx mutant were re-verified and are fine."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Doc corrections verified accurate and complete: ARCHITECTURE.md fails-closed bullet, client.go DefaultTimeout comment and decision 3 now say ~3.5s refused / ~15.5s hanging and that q.cart.commands is one serial consumer per replica so every customer's cart commands are delayed (hence opt-in); no remaining 12s / few-seconds claims. Since the pr-decision commit only the clean merge and a docs/comments/task-JSON commit (3 files). Post-merge: shopping-cart go test -race 100% every package, gofmt/vet clean, check-modules-standalone passes, merge-tree vs origin/main clean. No new smoke (no behaviour change). Circuit breaker / call-outside-transaction / chart value remain in gap-025-cart-calls-configurator-followups."
+  }
 }
