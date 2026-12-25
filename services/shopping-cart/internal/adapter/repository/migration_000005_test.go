@@ -109,7 +109,7 @@ func TestMigration000005_DownAndUpOnPopulatedTables(t *testing.T) {
 
 	// Up again: the columns return as NOT NULL DEFAULT 0 on the populated rows (the dropped fee is
 	// not recoverable: it is re-priced by the next cmd.cart.price.update), and a new row defaults to 0.
-	require.NoError(t, m.Up())
+	require.NoError(t, m.Migrate(5))
 	version, dirty, err = m.Version()
 	require.NoError(t, err)
 	assert.Equal(t, uint(5), version)

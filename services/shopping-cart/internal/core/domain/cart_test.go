@@ -75,17 +75,17 @@ func TestCart_MarshalJSON_NoFeeHasNoOneTimeEntry(t *testing.T) {
 	item := m["items"].([]any)[0].(map[string]any)
 	prices := item["itemPrice"].([]any)
 	require.Len(t, prices, 1, "an item without a fee has the recurring entry only")
-	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR"}, prices[0])
+	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR"}, prices[0], "an unknown rate (nil) is omitted, never emitted as 0")
 	assert.Contains(t, item, "price", "the flat recurring price stays")
 }
 
 func TestCartItem_MarshalJSON_ItemPrice(t *testing.T) {
-	item := domain.CartItem{ID: "i", UnitAmount: 40, Currency: "EUR", OneTimeUnitAmount: 99, OneTimeTaxRate: 0.1, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8}
+	item := domain.CartItem{ID: "i", UnitAmount: 40, Currency: "EUR", TaxRate: fp(0.24), OneTimeUnitAmount: 99, OneTimeTaxRate: 0.1, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8}
 	m := marshalMap(t, item)
 	assert.Equal(t, map[string]any{"amount": 40.0, "currency": "EUR"}, m["price"])
 	prices := m["itemPrice"].([]any)
 	require.Len(t, prices, 2)
-	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR"}, prices[0])
+	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR", "taxRate": 0.24}, prices[0], "the recurring entry carries the VAT rate Pricing answered, which Rating reads")
 	assert.Equal(t, map[string]any{"priceType": "oneTime", "unitPrice": 99.0, "currency": "EUR", "taxRate": 0.1, "netAmount": 198.0, "taxAmount": 19.8}, prices[1])
 }
 
@@ -100,4 +100,13 @@ func TestDomainPackageHasNoInfrastructureDependencies(t *testing.T) {
 			assert.NotContains(t, dep, banned, "domain must not depend on %s", dep)
 		}
 	}
+}
+
+// A real 0% rate is a known rate: the recurring entry carries taxRate 0, which Rating accepts,
+// unlike an unknown rate (omitted) that it dead-letters.
+func TestCartItem_MarshalJSON_RealZeroTaxRateIsEmitted(t *testing.T) {
+	m := marshalMap(t, domain.CartItem{ID: "i", UnitAmount: 40, Currency: "EUR", TaxRate: fp(0)})
+	prices := m["itemPrice"].([]any)
+	require.Len(t, prices, 1)
+	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR", "taxRate": 0.0}, prices[0])
 }

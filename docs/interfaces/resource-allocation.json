@@ -14,7 +14,7 @@
     }
   },
   "evt.resource.order.completed": {
-    "description": "Published by services/resource-allocation (ex.domain.resource, transactional outbox, at-least-once: consumers must be idempotent on resourceOrder.id) once every item of the order holds a resource. Carries the X-User-ID / X-Correlation-ID of the command or request. Consumed by services/service-ordering from q.service.ordering.resource (bound to ex.domain.resource with this routing key): the service order item completes, and the service order when every one of its resource orders has. An order that service ordering did not request is ignored there.",
+    "description": "Published by services/resource-allocation (ex.domain.resource, transactional outbox, at-least-once: consumers must be idempotent on resourceOrder.id) once every item of the order holds a resource. Carries the X-User-ID / X-Correlation-ID of the command or request. Consumed by services/service-ordering from q.service.ordering.resource (bound to ex.domain.resource with this routing key): the service order item completes, and the service order when every one of its resource orders has. An order that service ordering did not request is ignored there. Also consumed by services/resource-inventory from q.resource.inventory, which records one reserved TMF639 Resource per item (docs/interfaces/resource-inventory.json).",
     "payload": {
       "resourceOrder": "{id: uuid, externalId, state: completed, completionDate: RFC 3339, orderItem: [{id, action: add, state: completed, resource: {id: the pool resource's id, name: the port name, VLAN id or ONT serial, resourceSpecification: {id}}}]}"
     }
@@ -26,7 +26,7 @@
     }
   },
   "evt.resource.order.cancelled": {
-    "description": "Published by services/resource-allocation (ex.domain.resource, outbox) when a completed order was cancelled and its resources released. The items keep the resource they held, as history.",
+    "description": "Published by services/resource-allocation (ex.domain.resource, outbox) when a completed order was cancelled and its resources released. The items keep the resource they held, as history. Consumed by services/resource-inventory from q.resource.inventory, which retires the order's resources (docs/interfaces/resource-inventory.json).",
     "payload": {
       "resourceOrder": "{id: uuid, externalId, state: cancelled, cancellationReason?, cancellationDate: RFC 3339, orderItem: [{id, action: add, state: cancelled, resource: {id, name, resourceSpecification: {id}}}]}"
     }

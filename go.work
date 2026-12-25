@@ -21,8 +21,10 @@ use (
 	./services/product-inventory
 	./services/qualification
 	./services/quote
+	./services/rating
 	./services/recommendation
 	./services/resource-allocation
+	./services/resource-inventory
 	./services/service-activation
 	./services/service-catalog
 	./services/service-inventory

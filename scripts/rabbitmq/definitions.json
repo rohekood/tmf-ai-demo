@@ -346,7 +346,7 @@
       "arguments": {}
     },
     {
-      "name": "q.service.activation.dlx",
+      "name": "q.resource.inventory.dlx",
       "vhost": "/",
       "type": "fanout",
       "durable": true,
@@ -472,6 +472,15 @@
       "arguments": {}
     },
     {
+      "name": "q.rating.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "ex.domain.resource",
       "vhost": "/",
       "type": "topic",
@@ -518,6 +527,15 @@
     },
     {
       "name": "q.service.ordering.cancel.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.activation.dlx",
       "vhost": "/",
       "type": "fanout",
       "durable": true,
@@ -930,16 +948,16 @@
       "arguments": {}
     },
     {
-      "name": "q.service.activation",
+      "name": "q.resource.inventory",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
       "arguments": {
-        "x-dead-letter-exchange": "q.service.activation.dlx"
+        "x-dead-letter-exchange": "q.resource.inventory.dlx"
       }
     },
     {
-      "name": "q.service.activation.dlq",
+      "name": "q.resource.inventory.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1138,6 +1156,22 @@
       "arguments": {}
     },
     {
+      "name": "q.rating",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.rating.dlx"
+      }
+    },
+    {
+      "name": "q.rating.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
       "name": "q.resource.allocation",
       "vhost": "/",
       "durable": true,
@@ -1244,6 +1278,22 @@
     },
     {
       "name": "q.service.ordering.cancel.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.activation",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.activation.dlx"
+      }
+    },
+    {
+      "name": "q.service.activation.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1884,17 +1934,25 @@
       "arguments": {}
     },
     {
-      "source": "ex.domain.service",
+      "source": "ex.domain.resource",
       "vhost": "/",
-      "destination": "q.service.activation",
+      "destination": "q.resource.inventory",
       "destination_type": "queue",
-      "routing_key": "cmd.service.activation.create",
+      "routing_key": "evt.resource.order.completed",
       "arguments": {}
     },
     {
-      "source": "q.service.activation.dlx",
+      "source": "ex.domain.resource",
       "vhost": "/",
-      "destination": "q.service.activation.dlq",
+      "destination": "q.resource.inventory",
+      "destination_type": "queue",
+      "routing_key": "evt.resource.order.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "q.resource.inventory.dlx",
+      "vhost": "/",
+      "destination": "q.resource.inventory.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}
@@ -2188,6 +2246,22 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.rating",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.completed",
+      "arguments": {}
+    },
+    {
+      "source": "q.rating.dlx",
+      "vhost": "/",
+      "destination": "q.rating.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
       "source": "ex.domain.resource",
       "vhost": "/",
       "destination": "q.resource.allocation",
@@ -2319,6 +2393,22 @@
       "source": "q.service.ordering.cancel.dlx",
       "vhost": "/",
       "destination": "q.service.ordering.cancel.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.activation",
+      "destination_type": "queue",
+      "routing_key": "cmd.service.activation.create",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.activation.dlx",
+      "vhost": "/",
+      "destination": "q.service.activation.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

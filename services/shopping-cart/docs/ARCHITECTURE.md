@@ -100,6 +100,7 @@ internal/
 | `quantity` | INT | |
 | `product_config` | JSONB | Selected characteristics |
 | `item_price` | JSONB | Cached price details |
+| `tax_rate` | DECIMAL(7,4) NULL | Migration 000006. The VAT rate Pricing answered for the recurring unit price; NULL = unknown (priced before the migration, or Pricing sent none), a real 0% is 0. Emitted as `itemPrice[recurring].taxRate`, omitted when NULL |
 
 ### 4.3 `outbox_events` Table
 Standard Outbox table for reliable messaging. The `OutboxWorker` claims each batch (10 `PENDING` rows, oldest first) in one transaction with `SELECT ... FOR UPDATE SKIP LOCKED` and marks each published row in that transaction, so several replicas take disjoint rows and never publish the same event at once. A failed publish leaves its row `PENDING`; if the transaction cannot commit, the batch is published again (at-least-once).
