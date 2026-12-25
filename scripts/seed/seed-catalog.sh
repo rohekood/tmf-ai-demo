@@ -20,6 +20,10 @@
 # replaces the whole productOffering list, so the seed reads it, adds the id and writes the
 # union back: the migration's PO_WIFI6_ROUTER link is kept. A re-run finds the id linked and
 # does nothing (the one-spec-per-offering rule would answer 409 to a second link).
+# The two Fiber offerings are linked to CFS_HSI the same way (the migration's PO_FIBER_1G_BUNDLE
+# and PO_FIBER_SERVICE links are kept), so order decomposition (which follows the service
+# catalog's evt.service.specification.updated) decomposes Fiber orders to CFS_HSI + RFS_GPON
+# without an id copied into an environment variable.
 #
 # Idempotent: every entity is looked up by exact name first and created only when missing.
 # Opt out with SEED_CATALOG=false (the compose service then exits 0 at once).
@@ -34,7 +38,7 @@
 #
 # Environment: MGMT_URL (default http://rabbitmq:15672), MGMT_AUTH (guest:guest),
 # SEED_TIMEOUT seconds to wait for the catalog service (default 120), SERVICE_CATALOG_URL
-# (default http://service-catalog:8080) for the router link.
+# (default http://service-catalog:8080) for the CFS_HSI and RFS_CPE links.
 set -euo pipefail
 # Command substitutions (ensure, lookup) must fail the script too, not swallow errors.
 shopt -s inherit_errexit
@@ -209,6 +213,8 @@ link_offering() {
     { echo "seed-catalog: linking offering $offering to $spec failed (an offering links to one specification only)" >&2; return 1; }
   log "linked offering $offering to $spec"
 }
+link_offering CFS_HSI "$offering_id"
+link_offering CFS_HSI "$installed_offering_id"
 link_offering RFS_CPE "$router_offering_id"
 
 log "done: category=$category_id fiber=$fiber_id specification=$spec_id offering=$offering_id installed-offering=$installed_offering_id router-offering=$router_offering_id"

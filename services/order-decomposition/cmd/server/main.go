@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -63,9 +62,6 @@ const orderMaxRetries = 8
 // SERVICE_CATALOG_URL says where it is otherwise.
 const defaultCatalogURL = "http://localhost:8083"
 
-// defaultFiberCFS is the specification DECOMPOSITION_FIBER_OFFERING_IDS links its offerings to.
-const defaultFiberCFS = "CFS_HSI"
-
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
@@ -110,20 +106,6 @@ func main() {
 	}
 }
 
-// offeringLinks parses DECOMPOSITION_FIBER_OFFERING_IDS: a comma separated list of product
-// offering ids (the product catalog's generated ones, which no seed can name) that decompose like
-// the Fiber 1G bundle, as links to CFS_HSI. The service catalog's own offering links win over
-// them. The ids the service catalog seeds (PO_FIBER_1G_BUNDLE, PO_FIBER_SERVICE) need no entry.
-func offeringLinks(v string) map[string]string {
-	links := map[string]string{}
-	for _, id := range strings.Split(v, ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			links[id] = defaultFiberCFS
-		}
-	}
-	return links
-}
-
 // loadCatalog does the initial load of the catalog replica, retrying every delay while the
 // catalog is unreachable, until it succeeds or ctx ends. Orders that arrive meanwhile are
 // retried by the consumer (domain.ErrCatalogNotLoaded).
@@ -165,7 +147,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	links := offeringLinks(getEnv("DECOMPOSITION_FIBER_OFFERING_IDS"))
 	catalogURL := getEnv("SERVICE_CATALOG_URL")
 	if catalogURL == "" {
 		catalogURL = defaultCatalogURL
@@ -202,7 +183,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// 5. Layers
 	repo := repository.NewRepository(db)
 	catalogStore := repository.NewCatalogStore(db)
-	uc := usecase.NewDecompositionUseCase(repo, catalogStore, links)
+	uc := usecase.NewDecompositionUseCase(repo, catalogStore)
 	events := handler.NewEventHandler(uc)
 	catalogSync := usecase.NewCatalogSyncUseCase(catalogStore, newCatalogSource(catalogURL))
 	catalogEvents := handler.NewCatalogHandler(catalogSync)

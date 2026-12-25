@@ -86,7 +86,7 @@ func evt(items string) domain.OrderCompletedEvent {
 
 func TestOrderCompleted_QueuesTheServiceOrderCommand(t *testing.T) {
 	repo := &fakeRepo{stored: true}
-	uc := usecase.NewDecompositionUseCase(repo, broadband(), nil)
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
 	e := evt(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE"}]`)
 
 	require.NoError(t, uc.OrderCompleted(context.Background(), e))
@@ -106,7 +106,7 @@ func TestOrderCompleted_QueuesTheServiceOrderCommand(t *testing.T) {
 // The Fiber 1G bundle ordered with the Wifi 6 router: CFS_HSI, RFS_GPON and RFS_CPE, nothing unmapped.
 func TestOrderCompleted_ADeviceItemYieldsAnRFSCPEItem(t *testing.T) {
 	repo := &fakeRepo{stored: true}
-	uc := usecase.NewDecompositionUseCase(repo, broadband(), nil)
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
 
 	require.NoError(t, uc.OrderCompleted(context.Background(),
 		evt(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE"},{"id":"2","offeringId":"PO_WIFI6_ROUTER"}]`)))
@@ -123,7 +123,7 @@ func TestOrderCompleted_ADeviceItemYieldsAnRFSCPEItem(t *testing.T) {
 
 func TestOrderCompleted_NothingToDecomposeQueuesNoCommand(t *testing.T) {
 	repo := &fakeRepo{stored: true}
-	uc := usecase.NewDecompositionUseCase(repo, broadband(), nil)
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
 
 	require.NoError(t, uc.OrderCompleted(context.Background(), evt(`[{"id":"1","offeringId":"PO_UNLINKED"}]`)))
 
@@ -134,13 +134,13 @@ func TestOrderCompleted_NothingToDecomposeQueuesNoCommand(t *testing.T) {
 
 func TestOrderCompleted_RedeliveryIsNotAnError(t *testing.T) {
 	repo := &fakeRepo{stored: false}
-	uc := usecase.NewDecompositionUseCase(repo, broadband(), nil)
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
 
 	require.NoError(t, uc.OrderCompleted(context.Background(), evt(`[]`)))
 }
 
 func TestOrderCompleted_Errors(t *testing.T) {
-	uc := usecase.NewDecompositionUseCase(&fakeRepo{}, broadband(), nil)
+	uc := usecase.NewDecompositionUseCase(&fakeRepo{}, broadband())
 
 	err := uc.OrderCompleted(context.Background(), domain.OrderCompletedEvent{OrderID: "x"})
 	assert.ErrorIs(t, err, domain.ErrInvalidEvent)
@@ -149,18 +149,18 @@ func TestOrderCompleted_Errors(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidEvent)
 
 	boom := errors.New("db down")
-	uc = usecase.NewDecompositionUseCase(&fakeRepo{err: boom}, broadband(), nil)
+	uc = usecase.NewDecompositionUseCase(&fakeRepo{err: boom}, broadband())
 	assert.ErrorIs(t, uc.OrderCompleted(context.Background(), evt(`[]`)), boom)
 }
 
-// The replica is the source of the rules: a link configured for an offering the catalog does not
-// link decomposes it, and the matrix rides on the CFS item.
-func TestOrderCompleted_UsesTheCatalogRulesAndTheConfiguredLinks(t *testing.T) {
+// The replica is the source of the rules: an offering the catalog links decomposes, and the matrix
+// rides on the CFS item.
+func TestOrderCompleted_UsesTheCatalogRules(t *testing.T) {
 	repo := &fakeRepo{stored: true}
-	uc := usecase.NewDecompositionUseCase(repo, broadband(), map[string]string{"generated-1": "CFS_HSI"})
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
 
 	require.NoError(t, uc.OrderCompleted(context.Background(),
-		evt(`[{"id":"1","offeringId":"generated-1","productConfig":{"Speed":"1000"}}]`)))
+		evt(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE","productConfig":{"Speed":"1000"}}]`)))
 
 	items := repo.saved[0].ServiceOrder.Items
 	require.Len(t, items, 2)
@@ -172,7 +172,7 @@ func TestOrderCompleted_UsesTheCatalogRulesAndTheConfiguredLinks(t *testing.T) {
 // dead-lettered and not stored as "no rule".
 func TestOrderCompleted_ACatalogNotLoadedYetStoresNothingAndFailsTransiently(t *testing.T) {
 	repo := &fakeRepo{stored: true}
-	uc := usecase.NewDecompositionUseCase(repo, &fakeStore{catalog: domain.NewCatalog(false, nil)}, nil)
+	uc := usecase.NewDecompositionUseCase(repo, &fakeStore{catalog: domain.NewCatalog(false, nil)})
 
 	err := uc.OrderCompleted(context.Background(), evt(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE"}]`))
 
@@ -184,7 +184,7 @@ func TestOrderCompleted_ACatalogNotLoadedYetStoresNothingAndFailsTransiently(t *
 func TestOrderCompleted_ReplicaFailureIsReturnedForRetry(t *testing.T) {
 	boom := errors.New("db down")
 	repo := &fakeRepo{}
-	uc := usecase.NewDecompositionUseCase(repo, &fakeStore{err: boom}, nil)
+	uc := usecase.NewDecompositionUseCase(repo, &fakeStore{err: boom})
 
 	err := uc.OrderCompleted(context.Background(), evt(`[]`))
 

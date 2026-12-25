@@ -567,11 +567,6 @@ func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
 	}
 }
 
-func TestOfferingLinks(t *testing.T) {
-	assert.Empty(t, offeringLinks(""))
-	assert.Equal(t, map[string]string{"a": "CFS_HSI", "b": "CFS_HSI"}, offeringLinks(" a, ,b ,"))
-}
-
 type fakeLoader struct {
 	failures int
 	calls    int
@@ -666,8 +661,7 @@ func TestRun_WaitsForTheOutboxPruner(t *testing.T) {
 	})
 }
 
-// fiberOrder is a completed order with the Fiber 1G bundle, the Wifi 6 router (RFS_CPE) and an
-// item with a configured extra Fiber offering id.
+// fiberOrder is a completed order with the Fiber 1G bundle and the Wifi 6 router (RFS_CPE).
 func fiberOrder(orderID, sagaID, customer string) map[string]any {
 	return map[string]any{
 		"sagaId": sagaID, "orderId": orderID, "cartId": uuid.NewString(), "customerId": customer,
@@ -675,7 +669,6 @@ func fiberOrder(orderID, sagaID, customer string) map[string]any {
 			{"id": "i1", "offeringId": "PO_FIBER_1G_BUNDLE", "quantity": 1,
 				"productConfig": map[string]string{"Speed": "1000", "SLA": "BestEffort", "Place": "Addr_55"}},
 			{"id": "i2", "offeringId": "PO_WIFI6_ROUTER", "quantity": 1},
-			{"id": "i3", "offeringId": "generated-fiber-offering", "quantity": 1},
 		},
 	}
 }
@@ -683,8 +676,7 @@ func fiberOrder(orderID, sagaID, customer string) map[string]any {
 // TestRun_DecomposesAFiberOrderEndToEnd drives the real wiring: evt.order.management.completed
 // published to ex.domain.order is consumed, decomposed into CFS_HSI, RFS_GPON and RFS_CPE service order
 // items, stored, and relayed through the outbox as cmd.service.order.create on ex.domain.service.
-// Redeliveries store and publish nothing more. The test also exercises the relay's retention and
-// the extra Fiber offering ids.
+// Redeliveries store and publish nothing more. The test also exercises the relay's retention.
 func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "decomposition_e2e")
 	orderID, sagaID, customer := uuid.NewString(), uuid.NewString(), "cust-"+uuid.NewString()
@@ -694,8 +686,6 @@ func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 			return dbURL
 		case "HTTP_PORT":
 			return testProbePort
-		case "DECOMPOSITION_FIBER_OFFERING_IDS":
-			return "generated-fiber-offering"
 		}
 		return testEnv(k)
 	}
@@ -777,14 +767,14 @@ func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 	assert.Equal(t, orderID, cmd.ExternalID)
 	assert.Equal(t, sagaID, cmd.SagaID)
 	assert.Equal(t, customer, cmd.CustomerID)
-	require.Len(t, cmd.Items, 5, "two Fiber items with a CFS and an RFS each, and the router's RFS_CPE")
+	require.Len(t, cmd.Items, 3, "the Fiber item's CFS and RFS, and the router's RFS_CPE")
 	got := map[string]string{}
 	for _, it := range cmd.Items {
 		got[it.ID] = it.Service.Spec.ID
 		assert.Equal(t, "add", it.Action)
 	}
-	assert.Equal(t, map[string]string{"i1.1": "CFS_HSI", "i1.2": "RFS_GPON", "i2.1": "RFS_CPE", "i3.1": "CFS_HSI", "i3.2": "RFS_GPON"}, got)
-	// The matrix of docs/ANALYSIS_BROADBAND.md s.5.2 rides on the CFS item of the configured item.
+	assert.Equal(t, map[string]string{"i1.1": "CFS_HSI", "i1.2": "RFS_GPON", "i2.1": "RFS_CPE"}, got)
+	// The matrix of docs/ANALYSIS_BROADBAND.md s.5.2 rides on the CFS item.
 	chars := map[string]string{}
 	for _, c := range cmd.Items[0].Service.Characteristics {
 		chars[c.Name] = c.Value

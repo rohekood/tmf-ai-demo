@@ -1,0 +1,16 @@
+{
+  "title": "Order Decomposition chart: no DECOMPOSITION_FIBER_OFFERING_IDS value",
+  "description": "Follow-up of gap-025-order-decomposition-fiber-offering-seed-link, which removed DECOMPOSITION_FIBER_OFFERING_IDS from services/order-decomposition (the seed links the Fiber offerings in the service catalog instead). The open task gap-025-order-decomposition-chart still lists that env as a chart value in its description and first checklist item; the chart must not carry it. That task's checklist is not edited from outside, so this task checks the result once the chart exists.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-order-decomposition-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/order-decomposition has no DECOMPOSITION_FIBER_OFFERING_IDS value, template entry or doc mention (the service ignores it; offerings are linked in the service catalog by the seed); helm lint passes",
+      "done": false
+    }
+  ]
+}
