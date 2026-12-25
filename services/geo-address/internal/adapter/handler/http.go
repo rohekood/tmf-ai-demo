@@ -72,7 +72,7 @@ func (h *HTTP) retrieve(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	a, err := h.svc.Retrieve(id)
 	if errors.Is(err, domain.ErrUnknownAddress) {
-		writeError(w, http.StatusNotFound, "geographic address "+id+" not found")
+		writeError(w, http.StatusNotFound, "geographic address not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, h.resource(id, a))

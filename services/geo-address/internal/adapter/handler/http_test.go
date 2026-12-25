@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -80,7 +81,18 @@ func TestValidateBadRequests(t *testing.T) {
 func TestRetrieveUnknown(t *testing.T) {
 	rec, out := do(t, http.MethodGet, addressPath+"nope", "")
 	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assert.Equal(t, "geographic address nope not found", out["message"])
+	assert.Equal(t, "geographic address not found", out["message"])
+}
+
+// The id is the base64url of the full street address, so the 404 must not echo it back.
+func TestRetrieveUnknownDoesNotEchoTheAddressID(t *testing.T) {
+	id := base64.RawURLEncoding.EncodeToString([]byte("Secret Street|42|Berlin|10115|DE"))
+	rec, _ := do(t, http.MethodGet, addressPath+id, "")
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	body := rec.Body.String()
+	for _, leak := range []string{id, "Secret Street", "42", "Berlin", "10115"} {
+		assert.NotContains(t, body, leak)
+	}
 }
 
 func item(city string) string {

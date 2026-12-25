@@ -70,7 +70,7 @@
     "branch": "task/gap-025-geo-address-and-service-qualification",
     "pr_number": 720,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/720",
-    "pushed_at": "2026-12-25T06:46:34Z"
+    "pushed_at": "2026-12-25T06:58:37Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T06:54:40Z",
@@ -85,5 +85,5 @@
     ],
     "notes": "geo-address: 100% statements in all 5 packages (-race), pkg/rabbitmq topology tests, gofmt/vet/golangci-lint, check-modules-standalone, Dockerfile go-version, shellcheck pass; branch up to date with origin/main; no chart touched. Own compose smoke (project gaprev025): BFF /api/qualification/check Berlin Qualified, Nowhere Unqualified, no-street Unqualified; direct TMF673 validate ok/fail/400s, retrieve 200/404, TMF645 mixed 3-item check, probes UP; broker restart: consumers rebuilt; mock-gis + geo-address both running still 200. Non-blocking findings (double-answer guard, invalid reason dropped in qualification, dangling hrefs, address-as-id PII, auth) tracked in gap-025-geo-address-followups. Validation is syntactic (required street/city, zip pattern) and footprint is a city blocklist; ANALYSIS.md row says rule-based, honest. | pr-decision override: re-ran geo-address go test -race -cover (100% all packages), gofmt, vet; all fine, but the 404 echoes the PII-bearing id (http.go:75). Fix is small and in scope; the address-as-id design stays a follow-up, only the 404-echo part is removed from task/gap-025-geo-address-followups.json."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
