@@ -152,12 +152,17 @@ func TestOneTimeFeeMatchesTheCartContract(t *testing.T) {
 	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "shopping-cart.json"), &cartDoc))
 	items := cartDoc["query.cart.get"].Payload.Items
 	require.NotEmpty(t, items)
+	// The recurring entry is on every item; the oneTime entry only on items that have a fee.
+	withFee := 0
 	for i, item := range items {
-		require.NotNil(t, item.ItemPrice, "item %d: itemPrice is a present list", i)
-		require.GreaterOrEqual(t, len(item.ItemPrice), 2, "item %d: the recurring and the oneTime entry", i)
+		require.NotEmpty(t, item.ItemPrice, "item %d: itemPrice is a non-empty list", i)
 		assert.Contains(t, item.ItemPrice[0]["priceType"], "recurring", "item %d: the recurring entry is first", i)
-		assert.Contains(t, item.ItemPrice[1]["priceType"], "oneTime", "item %d: the oneTime entry follows", i)
+		if len(item.ItemPrice) > 1 {
+			withFee++
+			assert.Contains(t, item.ItemPrice[1]["priceType"], "oneTime", "item %d: the oneTime entry follows", i)
+		}
 	}
+	assert.Positive(t, withFee, "at least one example item carries a oneTime entry")
 
 	doc := string(repoFile(t, "docs", "interfaces", "quote.json"))
 	assert.Contains(t, doc, "oneTime")

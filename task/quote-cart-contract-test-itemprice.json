@@ -52,6 +52,12 @@
       "recorded_by": "task-worker",
       "decision": "TestOneTimeFeeMatchesTheCartContract is now structural: cart.go is parsed with go/parser (const PriceTypeOneTime value, json tags via reflect.StructTag.Lookup on the CartTotalPrice/ItemPrice fields), and every item of the shopping-cart.json query.cart.get example must carry an itemPrice list with a recurring priceType first and a oneTime second.",
       "rationale": "Replaces the doc-prose and gofmt-alignment greps; quote still does not import shopping-cart (only the source file is parsed). Mutations: itemPrice,omitempty in cart.go FAILS the test; rewording the doc \"_\" text and reformatting (4-space JSON, un-aligned const) do NOT fail it. All mutations reverted. Rejected: keeping Contains greps (brittle to wording/gofmt)."
+    },
+    {
+      "timestamp": "2026-12-25T09:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 2: the contract test now asserts, for every example item of shopping-cart.json query.cart.get, that itemPrice is a non-empty list with the recurring entry first; the oneTime entry is asserted only on items with a second entry; at least one example item must carry a oneTime entry.",
+      "rationale": "Per the contract the oneTime entry exists only on items with a fee, so requiring it on every item was brittle. Mutations run: appending a correct fee-less (recurring only) item to the doc example PASSES; rewording the doc '_' text PASSES; itemPrice,omitempty in shopping-cart cart.go FAILS (no omitempty assertion). All mutations reverted (git status clean apart from the test). Rejected: keeping len>=2 on every item (fails on valid docs)."
     }
   ],
   "git": {
@@ -73,5 +79,5 @@
     ],
     "notes": "Round 1 items fixed: cart.go parsed with go/parser, tags via reflect.StructTag.Lookup, const from the AST. Mutations repeated: itemPrice,omitempty in cart.go fails; rewording the doc text and 4-space reformatting pass; fee-less extra item in the doc example FAILS (the finding). Otherwise green: services/quote -race 100% all packages, gofmt, vet, golangci-lint, check-modules-standalone, tests/e2e on the merged tree, origin/main is an ancestor of HEAD. Follow-up file unchanged (CI gap item)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
