@@ -479,7 +479,8 @@ func TestRun_EndToEnd(t *testing.T) {
 	var cancelled map[string]any
 	require.Equal(t, http.StatusCreated, send(http.MethodPost, "/tmf-api/serviceOrdering/v4/cancelServiceOrder",
 		map[string]any{"serviceOrder": map[string]any{"id": second}, "cancellationReason": "customer cancelled"}, &cancelled))
-	assert.Equal(t, "cancelled", cancelled["state"])
+	assert.Equal(t, "done", cancelled["state"], "the cancel task is a TMF641 task state; the order's own state is cancelled")
+	assert.NotContains(t, cancelled, "href", "the task is not stored, so it has no link")
 	_, got = nextEvent()
 	assert.Equal(t, "cancelled", got["state"])
 	assert.Equal(t, "customer cancelled", got["cancellationReason"])

@@ -132,7 +132,7 @@ Unauthenticated until `gap-025-service-ordering-api-auth`, like the other first-
 | `POST /tmf-api/serviceOrdering/v4/serviceOrder` | store: 201 new (acknowledged), 200 stored order of that `externalId`, 400 invalid |
 | `GET .../serviceOrder`, `GET .../serviceOrder/{id}` | `?externalId=&orderId=&state=&offset=&limit=`; `X-Total-Count`; an `{id}` that is not a canonical lower-case UUID is a 404 before any lookup |
 | `PATCH .../serviceOrder/{id}` | `{state, reason?, cancellationReason?}`: 200, 400 unknown target state or a failure without reason, 404, 409 forbidden move |
-| `POST .../cancelServiceOrder` | 201 with the CancelServiceOrder (`serviceOrder.id` or the `externalId` extension); 404, 400, 409 once in progress |
+| `POST .../cancelServiceOrder` | 201 with the CancelServiceOrder task, state `done` (the cancel is applied synchronously; the task is not stored, so it has no href or GET route; the order's `cancelled` state is on `GET serviceOrder/{id}`); `serviceOrder.id` or the `externalId` extension; 404, 400, 409 once in progress |
 
 Probes on the same port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
 consumer). Request bodies are capped at 1 MiB, unknown fields ignored. `X-User-ID` is the acting

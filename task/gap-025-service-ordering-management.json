@@ -37,11 +37,11 @@
     },
     {
       "step": "Tests first: concurrent duplicate create through the real repository and transaction manager (one order, created once, one acknowledged outbox event) and two racing Transition use-case calls (one winner, loser ErrInvalidTransition, one outbox row); TestConcurrentTransitionsTakeTurns negative case uses a deterministic signal (pg_stat_activity Lock wait) with bounded waits, no sleep",
-      "done": false
+      "done": true
     },
     {
       "step": "cancelServiceOrder returns a TMF641 task state (done or acknowledged); its href resolves (stored task plus GET routes) or is dropped; interface doc and ARCHITECTURE.md updated; test added",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -68,6 +68,18 @@
       "recorded_by": "task-worker",
       "decision": "Reporting back to Order Management is split into gap-025-service-order-state-to-order-management; this PR delivers the event with externalId/orderId = the product order id and the sagaId for correlation. Chart and gitops items (gap-025-service-ordering-chart) and API authentication (gap-025-service-ordering-api-auth) are follow-up tasks, like the sibling services; the service is wired into go.work, Dockerfile, docker-compose.yml (port 8096, database in scripts/db-init.sql), definitions.json and the topology seams test.",
       "rationale": "Order Management completes the product order when the checkout saga reaches COMPLETED, which already triggers Product Inventory, Agreement and the decomposition: mapping service order states to product order states changes that ordering and its consumers, needs a queue, a consumer, a migration and a semantic decision there, so it is more than a small consumer. The tmf-gitops owner paused gitops work, so the topology mirror is recorded, not raised."
+    },
+    {
+      "timestamp": "2026-12-25T12:59:56Z",
+      "recorded_by": "task-worker",
+      "decision": "cancelServiceOrder answers with the TMF641 task state 'done' and drops the task href; the cancel task is not stored and gets no GET routes. The order's cancelled state stays on serviceOrder (href resolves to GET serviceOrder/{id}) and in the state-changed event.",
+      "rationale": "The cancel is applied synchronously in the request (acknowledged -> cancelled in one transaction), so the task is finished when the response is written: 'done', not 'acknowledged'. Rejected: storing the task with GET cancelServiceOrder and /{id}: a table, migration, routes and audit for a record that never changes after creation and duplicates the order's cancellation fields (id equals the order id). Rejected: 'acknowledged' with a stored task, which would suggest later progress that never comes. Docs (interface JSON, ARCHITECTURE.md) and the handler and end-to-end tests updated."
+    },
+    {
+      "timestamp": "2026-12-25T12:59:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Race tests use a gating event publisher plus pg_stat_activity Lock-wait detection instead of timing: the first racer holds its uncommitted transaction at the gate, the others are started, and the test proceeds once the expected number of backends wait on a Lock (or, if the lock is missing, once a second racer reaches the gate).",
+      "rationale": "Mutation-proved: removing FOR UPDATE fails the lock test and the racing-transition test on every run (-count=3, under 1s each); removing ON CONFLICT DO NOTHING fails the duplicate-create test every run. Rejected: sleeps and a start barrier alone, which only sometimes interleave. Every wait is bounded at 30s and opens the gate or releases the held transaction before t.Fatalf."
     }
   ],
   "git": {
@@ -109,5 +121,5 @@
     ],
     "notes": "Full review run in the task worktree. go test -race with coverage on services/service-ordering: 100.0% every package; -race -count=10 on internal/... passes; pkg/rabbitmq (incl. topologytest seams) passes; check-modules-standalone passes; gofmt, go vet, go build and golangci-lint clean on all modules; helm lint clean; shellcheck not installed (no shell script changed), ui checks not run (no ui change). scripts/check-rabbitmq-gitops-sync.sh against the tmf-gitops checkout: output identical with origin/main definitions and with the PR's (drift is pre-existing, nothing for service-ordering since gitops has no folder for it), so no new drift; the chart follow-up records the mirror. Moved note: honest and in the description (reporting back to Order Management is not in the slice; the first sentence of the description still lists it, with the Moved sentence at its end), the new task gap-025-service-order-state-to-order-management carries the mapping decision, consumer, queue, migration, docs and smoke. Smoke: compose project with unique names, decomposition -> service-ordering path, 16 concurrent duplicates (10 commands, 6 REST) -> one order and one acknowledged event, racing PATCHes -> one wins, one event, 409s for the loser, edge cases (acknowledged/bogus state, bad JSON, malformed/upper-case id, unknown order, empty cancel, bad limit) give 400/404, DLQ and queue empty, service logs free of errors; stack removed with down -v and the review images deleted. Branch is one commit behind origin/main (resource-allocation PR #743), merge is clean. PR-DECISION OVERRIDE: independent re-run was green (go test -race -count=1 100% in every package, -count=5 on internal/..., gofmt, vet, golangci-lint 0 issues, shellcheck on scripts/*.sh clean, merge-tree with origin/main clean), but follow-up items 1-3 are defects in code this PR adds (a sleep-based negative lock test at order_repo_test.go:165 contradicts the #741/#743 rule; the dangling cancel href and non-TMF641 task state are in dto.go) and are folded into this PR. Items 4 (PATCH semantics decision) and 5 (run-checks incl. shellcheck, now done) stay in the follow-ups task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

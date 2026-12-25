@@ -138,7 +138,6 @@ func (d patchDTO) toRequest(id string) domain.TransitionRequest {
 // effective cancellation. The order is named by serviceOrder.id, or by the externalId extension.
 type cancelDTO struct {
 	ID                        string      `json:"id,omitempty"`
-	Href                      string      `json:"href,omitempty"`
 	State                     string      `json:"state,omitempty"`
 	CancellationReason        string      `json:"cancellationReason,omitempty"`
 	EffectiveCancellationDate *string     `json:"effectiveCancellationDate,omitempty"`
@@ -160,9 +159,14 @@ func (d cancelDTO) toRequest() domain.TransitionRequest {
 	}
 }
 
+// taskDone is the TMF641 task state of a cancellation: it is applied in the request that carries
+// it, so by the time the response is written the task is done. The order's own state (cancelled)
+// is on serviceOrder, whose href resolves. The task is not stored, so it has no href of its own.
+const taskDone = "done"
+
 func fromCancel(o domain.Order) cancelDTO {
 	return cancelDTO{
-		ID: o.ID, Href: CancelPath + "/" + o.ID, State: o.State, CancellationReason: o.CancellationReason,
+		ID: o.ID, State: taskDone, CancellationReason: o.CancellationReason,
 		EffectiveCancellationDate: formatted(o.CancelledAt),
 		ServiceOrder:              orderRefDTO{ID: o.ID, Href: OrderPath + "/" + o.ID, ExternalID: o.ExternalID},
 		AtType:                    "CancelServiceOrder",

@@ -205,7 +205,7 @@ func TestCancelOrder(t *testing.T) {
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	assert.Equal(t, domain.TransitionRequest{Order: domain.OrderRef{ID: orderID}, To: "cancelled", Reason: "moved"}, svc.gotTransition)
-	assert.JSONEq(t, `{"id":"`+orderID+`","href":"`+handler.CancelPath+`/`+orderID+`","state":"cancelled","cancellationReason":"moved",
+	assert.JSONEq(t, `{"id":"`+orderID+`","state":"done","cancellationReason":"moved",
 		"effectiveCancellationDate":"2026-12-28T09:00:00Z","@type":"CancelServiceOrder",
 		"serviceOrder":{"id":"`+orderID+`","href":"`+handler.OrderPath+`/`+orderID+`","externalId":"po-1"}}`, rec.Body.String())
 

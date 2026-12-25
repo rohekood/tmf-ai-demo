@@ -3,6 +3,8 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -136,12 +138,20 @@ func TestSaveTransition_UnknownOrder(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+// lockTestTimeout bounds every wait of the lock test.
+const lockTestTimeout = 30 * time.Second
+
 func TestConcurrentTransitionsTakeTurns(t *testing.T) {
 	f := newFixture(t)
 	o := domain.NewOrder(request("ext-1"), t0)
 	create(t, f.repo, f.run, o)
 
 	holding, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(letGo)
+	var released atomic.Bool
+
 	first := make(chan error, 1)
 	go func() {
 		first <- f.run(func(ctx context.Context) error {
@@ -149,29 +159,76 @@ func TestConcurrentTransitionsTakeTurns(t *testing.T) {
 				return err
 			}
 			close(holding)
-			<-release
-			return nil
+			select {
+			case <-release:
+				return nil
+			case <-time.After(lockTestTimeout):
+				return errors.New("the test never released the first transaction")
+			}
 		})
 	}()
-	<-holding
-	second := make(chan time.Time, 1)
+	select {
+	case <-holding:
+	case err := <-first:
+		t.Fatalf("the first transaction ended before it held the lock: %v", err)
+	case <-time.After(lockTestTimeout):
+		letGo()
+		t.Fatal("timed out waiting for the first transaction to lock the order")
+	}
+
+	type outcome struct {
+		err          error
+		afterRelease bool
+	}
+	second := make(chan outcome, 1)
 	go func() {
-		_ = f.run(func(ctx context.Context) error {
+		err := f.run(func(ctx context.Context) error {
 			_, err := f.repo.FindOrder(ctx, domain.OrderRef{ID: o.ID}, true)
-			second <- time.Now()
+			second <- outcome{err: err, afterRelease: released.Load()}
 			return err
 		})
+		if err != nil {
+			second <- outcome{err: err}
+		}
 	}()
-	time.Sleep(300 * time.Millisecond)
-	select {
-	case <-second:
-		t.Fatal("the second reader got the row while the first held its lock")
-	default:
+
+	// Deterministic negative case: the second backend shows up in pg_stat_activity waiting for a
+	// lock (and has not returned) while the first still holds the row.
+	deadline := time.Now().Add(lockTestTimeout)
+	for {
+		var waiting int
+		require.NoError(t, f.db.Raw("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting).Error)
+		if waiting > 0 {
+			break
+		}
+		select {
+		case got := <-second:
+			letGo()
+			t.Fatalf("the second reader got the row while the first held its lock (err %v)", got.err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			letGo()
+			t.Fatal("timed out waiting for the second transaction to wait for the row lock")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	released := time.Now()
-	close(release)
-	require.NoError(t, <-first)
-	assert.False(t, (<-second).Before(released), "the second reader waited for the first transaction")
+
+	released.Store(true)
+	letGo()
+	select {
+	case err := <-first:
+		require.NoError(t, err)
+	case <-time.After(lockTestTimeout):
+		t.Fatal("timed out waiting for the first transaction to finish")
+	}
+	select {
+	case got := <-second:
+		require.NoError(t, got.err)
+		assert.True(t, got.afterRelease, "the second reader waited for the first transaction")
+	case <-time.After(lockTestTimeout):
+		t.Fatal("timed out waiting for the second transaction to get the row")
+	}
 }
 
 func TestListOrders(t *testing.T) {
