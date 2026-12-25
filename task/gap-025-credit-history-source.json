@@ -127,11 +127,29 @@
       "rationale": "Evidence: with history seeded by scripts/seed/seed-credit-history.sh, a checkout of a customer with since=2020 was approved (202, score 610 TENURE_24M), arrears 100 was referred (422 under review, ARREARS) and 2 defaults was declined (422, PRIOR_DEFAULTS); accepted quotes were handed over by pocv and scored on the same records: approved started the saga (INVENTORY), referred and declined ended FAILED at INIT. Credit Check's decision log lines and the audit rows of the seed inserts were seen; no errors or panics in credit-check, bff and pocv logs. Artifacts are in .smoke/ (not committed). Rejected: a Playwright run, which would only repeat the toast the unchanged UI already shows."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-credit-history-source",
     "pr_number": 696,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/696",
     "pushed_at": "2026-12-24T23:59:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T00:09:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/696",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The blocking check \"shellcheck -x scripts/*.sh scripts/seed/*.sh\" exits 1: SC2015 (A && B || C) on the guard line. Rewrite as an if/case so shellcheck exits 0.",
+        "file": "scripts/seed/seed-credit-history.sh",
+        "line": 23
+      },
+      {
+        "summary": "Same SC2015 finding in the test script (grep -qx ... && grep -qx ... && grep -qx ... || fail); split into separate \"grep ... || fail\" lines.",
+        "file": "scripts/seed/seed-credit-history.test.sh",
+        "line": 32
+      }
+    ],
+    "notes": "Everything else passed: 100% coverage credit-check/pocv/bff, gofmt, vet, golangci-lint, build, check-modules-standalone, helm lint (all charts). Smoke against compose (postgres, rabbitmq, credit-check; project g025rev, torn down): fresh customer with no row approved (550), 300 EUR referred (490, same as main for tenure 0); seeded defaulter declined; facts sent by an old caller ignored; unsupported currency envelope; store down -> {\"code\":\"internal\"} envelope (BFF maps to 502 via fallback; pocv returns a plain error so the quote handover retries, not Permanent), recovery after store returns; audit rows written. Migrations/audit match quote service pattern; db-init/compose additive; no other task file edited. Tenure note: a fresh customer behaves exactly as on main (tenure 0 there too); only customers older than 12/24 months lose the tenure bonus unless seeded (tracked in follow-ups)."
   }
 }

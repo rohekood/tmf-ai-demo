@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-credit-history-source review",
+  "description": "Non-blocking findings from the review of PR #696 (https://github.com/rohekood/tmf-ai-demo/pull/696) of gap-025-credit-history-source.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/credit-check, services/demo-ui/bff, services/pocv",
+  "depends_on": [
+    "gap-025-credit-history-source"
+  ],
+  "checklist": [
+    {
+      "step": "Tenure regression for long-standing customers: on main the BFF derived tenure from the customer validForStart/createdAt, now only credit_history.customer_since, so a customer with no row has tenure 0 and loses the 12/24-month bonus (e.g. 300 EUR/month at 24+ months was approved at 550, now referred at 490). Fresh customers are unchanged. Decide: backfill customer_since for existing customers (operator script/migration) or let Credit Check fall back to the customer creation date, and record it in decisions",
+      "done": false
+    },
+    {
+      "step": "Add a doc note (credit-check ARCHITECTURE s.2a) that tenure is no longer derived from the customer record and existing customers need customer_since seeded to keep the tenure bonus",
+      "done": false
+    }
+  ]
+}
