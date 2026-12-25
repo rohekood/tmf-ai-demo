@@ -24,8 +24,6 @@ mock-billing:
   enabled: false
 mock-gis:
   enabled: false
-mock-inventory:
-  enabled: false
 party-management:
   enabled: true
 pocv:

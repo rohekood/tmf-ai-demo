@@ -383,12 +383,12 @@ bindings `ex.domain.order -> q.service.ordering.cancel` for `evt.order.managemen
 answer ends at a step before it. Until then the first slice's honest end state is this one.
 
 ### The checkout hold is unchanged (decision)
-`cmd.inventory.resource.reserve` / `.release` and `mock-inventory` stay as the checkout's capacity
+`cmd.inventory.resource.reserve` / `.release` (and, then, `mock-inventory`) stay as the checkout's capacity
 hold: it is cart-keyed, stateless and holds nothing, so there is nothing for fulfilment to adopt or
 double count; real allocation is the per-RFS one above. Replacing the mock's answer by a real one
 (a capacity check, or a soft hold with a time limit) is `gap-025-checkout-capacity-hold`. What is
-retired from `mock-inventory` is nothing yet: its qualification capacity query stays until Resource
-Inventory (TMF639).
+retired from `mock-inventory` was nothing yet; it is gone now: Resource Allocation answers the
+qualification capacity query from its pools (`gap-025-resource-inventory-followups`).
 
 ### Tests
 `internal/usecase/resource_test.go` (every row of the table, redelivery, out of order, failed, release

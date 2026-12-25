@@ -395,22 +395,6 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # Stand-in Inventory provider: the qualification capacity query only. The POCV saga's reserve and release
-  # (cmd.inventory.resource.reserve / .release) are answered by resource-allocation (gap-025-checkout-capacity-hold).
-  mock-inventory:
-    build:
-      context: .
-      dockerfile: services/qualification/Dockerfile
-      args:
-        CMD_PATH: ./cmd/mock-inventory/main.go
-    container_name: tmf-mock-inventory
-    restart: unless-stopped
-    environment:
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-
   # Stand-in Billing provider: answers cmd.payment.transaction.authorize with
   # evt.payment.transaction.authorized, or .declined for amounts above 1000. Same pocv
   # image recipe as the saga, built from cmd/mock-billing. Compose-only (see
@@ -608,6 +592,9 @@ services:
     # (gap-025-checkout-capacity-hold): cmd.inventory.resource.reserve and .release on ex.domain.order ->
     # q.resource.checkout, a capacity check of the access pools (evt.inventory.resource.reserved |
     # .failed | .released back on ex.domain.order); an exhausted pool refuses the checkout before payment.
+    # It also answers qualification's capacity query (gap-025-resource-inventory-followups):
+    # query.inventory.resource.capacity on ex.domain.market -> q.resource.capacity, the RS_PORT pool as
+    # {total, used, reserved, free} on the caller's reply queue (mock-inventory is gone).
     # pocv's saga needs this service running (the compose stack starts it by default).
     build:
       context: .

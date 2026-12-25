@@ -1,6 +1,6 @@
 {
-  "title": "Publish mock-gis, mock-inventory and mock-billing images from CI",
-  "description": "Split from gap-028-mock-provider-charts-followups. The mock charts (releases/charts/mock-*) point at ghcr.io/rohekood/mock-gis, mock-inventory and mock-billing, which no CI job publishes, so the charts cannot be enabled. .github/workflows/ is a human-merge path: the PR must be merged by a human.",
+  "title": "Publish mock-gis and mock-billing images from CI",
+  "description": "mock-inventory was retired by gap-025-resource-inventory-followups (resource-allocation answers its query), so no image is needed for it. Split from gap-028-mock-provider-charts-followups. The mock charts (releases/charts/mock-*) point at ghcr.io/rohekood/mock-gis and mock-billing, which no CI job publishes, so the charts cannot be enabled. .github/workflows/ is a human-merge path: the PR must be merged by a human.",
   "status": "open",
   "milestone": "M2",
   "area": ".github/workflows",
@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Add jobs reusing .github/workflows/_service-ci-template.yml publishing ghcr.io/rohekood/mock-gis and mock-inventory (dockerfile_path services/qualification/Dockerfile, docker_context_path ., CMD_PATH build arg ./cmd/mock-gis/main.go and ./cmd/mock-inventory/main.go) and mock-billing (services/pocv/Dockerfile, CMD_PATH ./cmd/mock-billing/main.go); extend the template with a build-args input if needed.",
+      "step": "Add jobs reusing .github/workflows/_service-ci-template.yml publishing ghcr.io/rohekood/mock-gis (dockerfile_path services/qualification/Dockerfile, docker_context_path ., CMD_PATH build arg ./cmd/mock-gis/main.go) and mock-billing (services/pocv/Dockerfile, CMD_PATH ./cmd/mock-billing/main.go); extend the template with a build-args input if needed.",
       "done": false
     },
     {

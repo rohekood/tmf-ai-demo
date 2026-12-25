@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "A chart-deployed pocv has no INVENTORY responder: mock-inventory (chart, umbrella opt-in --set mock-inventory.enabled=true) no longer answers the saga and resource-allocation has no chart (gap-025-resource-allocation-chart). Make that task's umbrella wiring state the dependency (a chart deployment running the checkout saga must enable resource-allocation), and note it in releases/charts/tmf-platform/README.md, whose mock-inventory line does not say it only answers the capacity query now",
+      "step": "A chart-deployed pocv has no INVENTORY responder: the mock-inventory chart is retired (gap-025-resource-inventory-followups) and resource-allocation, which answers the saga and the qualification capacity query, has no chart (gap-025-resource-allocation-chart). Make that task's umbrella wiring state the dependency (a chart deployment running the checkout saga must enable resource-allocation), and note it in releases/charts/tmf-platform/README.md (its mock-inventory line is gone)",
       "done": false
     },
     {

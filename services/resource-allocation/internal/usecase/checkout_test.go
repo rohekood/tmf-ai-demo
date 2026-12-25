@@ -59,3 +59,58 @@ func TestCheckCapacity_ReadFailureIsReturned(t *testing.T) {
 
 	assert.ErrorIs(t, err, errBoom)
 }
+
+// namedPool serves GetPool for one specification and ErrNotFound for any other.
+type namedPool struct {
+	ports.Repository // unused methods panic
+	pool             domain.Pool
+	err              error
+	asked            []string
+}
+
+func (n *namedPool) GetPool(_ context.Context, id string) (domain.Pool, error) {
+	n.asked = append(n.asked, id)
+	if n.err != nil {
+		return domain.Pool{}, n.err
+	}
+	if id != n.pool.SpecificationID {
+		return domain.Pool{}, domain.ErrNotFound
+	}
+	return n.pool, nil
+}
+
+func TestPoolCapacity(t *testing.T) {
+	repo := &namedPool{pool: stocked("RS_PORT", 8, 3)}
+	svc := usecase.New(repo, nil, nil)
+
+	for _, typ := range []string{"OLT_PORT", "GPON_PORT"} {
+		c, err := svc.PoolCapacity(context.Background(), typ)
+
+		require.NoError(t, err)
+		assert.Equal(t, domain.Capacity{Total: 8, Used: 3, Free: 5}, c, typ)
+	}
+	assert.Equal(t, []string{"RS_PORT", "RS_PORT"}, repo.asked)
+}
+
+// A resource type no pool serves, and a pool that does not exist, have no capacity: zero, not an error.
+func TestPoolCapacity_NoPoolIsZero(t *testing.T) {
+	repo := &namedPool{pool: stocked("RS_VLAN", 8, 0)}
+	svc := usecase.New(repo, nil, nil)
+
+	c, err := svc.PoolCapacity(context.Background(), "VLAN")
+	require.NoError(t, err)
+	assert.Equal(t, domain.Capacity{}, c)
+	assert.Empty(t, repo.asked, "an unknown type reads no pool")
+
+	c, err = svc.PoolCapacity(context.Background(), "OLT_PORT")
+	require.NoError(t, err)
+	assert.Equal(t, domain.Capacity{}, c, "RS_PORT is not in the repo")
+}
+
+func TestPoolCapacity_ReadFailureIsReturned(t *testing.T) {
+	svc := usecase.New(&namedPool{err: errBoom}, nil, nil)
+
+	_, err := svc.PoolCapacity(context.Background(), "OLT_PORT")
+
+	assert.ErrorIs(t, err, errBoom)
+}

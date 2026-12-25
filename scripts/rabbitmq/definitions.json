@@ -508,6 +508,15 @@
       "arguments": {}
     },
     {
+      "name": "q.resource.capacity.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.service.ordering.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1221,6 +1230,22 @@
     },
     {
       "name": "q.resource.checkout.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.resource.capacity",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.resource.capacity.dlx"
+      }
+    },
+    {
+      "name": "q.resource.capacity.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2280,6 +2305,22 @@
       "source": "q.resource.checkout.dlx",
       "vhost": "/",
       "destination": "q.resource.checkout.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.market",
+      "vhost": "/",
+      "destination": "q.resource.capacity",
+      "destination_type": "queue",
+      "routing_key": "query.inventory.resource.capacity",
+      "arguments": {}
+    },
+    {
+      "source": "q.resource.capacity.dlx",
+      "vhost": "/",
+      "destination": "q.resource.capacity.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

@@ -41,8 +41,10 @@ publishes no events, so there is no outbox.
   have no `installed` or `retired`) and `resourceOrder` (the order item holding it). Not in the
   subset: relationships, `place`, `relatedParty` (the events carry no customer), notifications
   (`/hub`), `fields` selection, PATCH.
-* **Capacity query: moved, not implemented here.** The task also names replacing the capacity query
-  of `mock-inventory`. That mock now only answers qualification's `query.inventory.resource.capacity`
+* **Capacity query: moved, not implemented here; since done in `gap-025-resource-inventory-followups`:
+  Resource Allocation answers it from its pools (`services/resource-allocation/docs/ARCHITECTURE.md`
+  s.11) and `mock-inventory` is retired.** The task also named replacing the capacity query
+  of `mock-inventory`. That mock then only answered qualification's `query.inventory.resource.capacity`
   RPC (a constant 100 free ports; the checkout answer moved to Resource Allocation in
   `gap-025-checkout-capacity-hold`). The real data for "free ports" is the allocation pool, not this
   inventory (which records assignments, not stock), and qualification asks for `CABINET_BERLIN_05`

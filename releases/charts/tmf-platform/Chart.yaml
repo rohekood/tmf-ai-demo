@@ -41,11 +41,6 @@ dependencies:
     repository: file://../mock-gis
     alias: mock-gis
     condition: mock-gis.enabled
-  - name: mock-inventory
-    version: ">=0.0.0-0"
-    repository: file://../mock-inventory
-    alias: mock-inventory
-    condition: mock-inventory.enabled
   - name: party-management
     version: ">=0.0.0-0"
     repository: file://../party-management
