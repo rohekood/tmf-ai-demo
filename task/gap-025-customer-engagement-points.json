@@ -70,5 +70,11 @@
       "rationale": "Mirrors the existing communicationMessage list (same paging and total header). A stable second sort key (identity column seq) keeps pages deterministic for entries created in the same instant."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-points",
+    "pr_number": 773,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/773",
+    "pushed_at": "2026-12-25T19:26:19Z"
+  }
 }
