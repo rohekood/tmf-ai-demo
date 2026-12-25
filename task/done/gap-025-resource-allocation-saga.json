@@ -27,11 +27,11 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-checkout-capacity-hold: mock-inventory no longer answers reserve/release (it is the checkout's cart-keyed capacity hold, so retiring it needs a real replacement; the qualification capacity query stays)",
+      "step": "Moved, not implemented here — gap-025-checkout-capacity-hold: mock-inventory no longer answers reserve/release (it is the checkout's cart-keyed capacity hold, so retiring it needs a real replacement; the qualification capacity query stays)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-service-order-fulfilment-timeout: a timeout for a service order whose resource answer never comes, and the product order cancel reaching the service order",
+      "step": "Moved, not implemented here — gap-025-service-order-fulfilment-timeout: a timeout for a service order whose resource answer never comes, and the product order cancel reaching the service order",
       "done": true
     },
     {
@@ -101,5 +101,10 @@
       }
     ],
     "notes": "Coverage 100% with -race on service-ordering, service-catalog and order-management (fresh run); go fmt/vet/build, golangci-lint (changed modules), helm lint, shellcheck, check-modules-standalone pass; topology/definitions tests pass in every module that reads definitions.json. Mutations fail the gated race tests: removing the order row lock (FindOrder forUpdate=false) fails both race tests (one after its 30s bound), dropping the re-cancel of a late completed fails the race tests and unit tests. Race tests use gates with bounded waits. Unroutable mandatory publish keeps the row pending and retried, proved by the real-broker TestRun_ResourceAllocationEndToEnd. Migration 000004 meets POSTGRES_STANDARDS (audit trigger, timestamps, FKs, down). Residual risk (checkout can pass with empty pools, paid order without service) documented honestly; the two split tasks have real checklists. Smoke in an isolated compose project (rabbitmq, postgres, resource-allocation, service-ordering): 9 RFS_GPON orders, 8 completed and the 9th failed with 'resource allocation failed: no free resource of RS_PORT in the pool', pools 8/8 allocated, 9 creates published, no errors or panics. Branch is 2 commits behind origin/main (unrelated areas), merges cleanly."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T14:30:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran fresh: go test -race -count=1 -cover on service-ordering, service-catalog, order-management (all 100%); the two TestRace_ tests -count=5 pass; topology/definitions tests in product-inventory, order-decomposition, credit-check, resource-allocation, customer-management, pocv, demo-ui/bff pass; gofmt, go vet, golangci-lint on service-ordering/service-catalog/qualification clean; check-modules-standalone passes; board validator clean; merge-tree vs origin/main clean; reviewed_at is full RFC3339. Read the diff: ApplyResourceAnswer locks the order row (FindOrder forUpdate) before reading requests, Transition also locks and releases on failed/cancelled, release covers requested and completed, late completed for a released request re-cancels, migration 000004 has FKs, check, audit trigger, down; outbox relay route is per-prefix and mandatory. Both follow-ups (worker unit test for mandatory flag, gitops topology on hold) stay follow-ups: the real-broker e2e covers unroutable -> pending."
   }
 }
