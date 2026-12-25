@@ -1,7 +1,7 @@
 {
   "title": "User-facing cancel of a product order",
   "description": "Found while building gap-025-service-order-cancel-on-product-order-cancel: Order Management publishes evt.order.management.cancelled only as the answer to cmd.order.management.cancel, whose only sender is POCV's compensation for a saga that timed out (an order that is cancelled before it completes and is never decomposed). A customer or operator cannot cancel a product order that completed its checkout saga, so Service Ordering's consumer of that event (q.service.ordering.cancel) never has a service order to cancel in production. Decide and build the cancel of a product order (REST on Order Management, or a command; who may cancel, which states, a completed order whose service order is already completed, refunds/voids are out of scope unless the design says otherwise) so that it ends in the same evt.order.management.cancelled {sagaId?, orderId, customerId, result} that Service Ordering and Customer Engagement already consume. Mind that sagaId is required by the existing command and by the event's consumers (see docs/interfaces/order-management.json). Not done here because it is a product decision and a user-facing API.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/order-management",
   "depends_on": [
@@ -64,11 +64,17 @@
       "rationale": "Closing it would need Service Ordering to answer the cancel back (a new event and a reconciliation); out of scope, documented in order-management s.1.5 for the operator."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-order-cancel",
     "pr_number": 769,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/769",
     "pushed_at": "2026-12-25T18:03:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T18:17:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/769",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Evidence: go test -race all packages of order-management and service-ordering pass at 100.0% statements; mutation: removing CreateOrder's LockExternalID makes TestRace_ACancelThatFoundNoOrderMakesTheCreateWaitAndHonourIt fail (timed out waiting for the lock waiter), reverted; gofmt, go vet, go build all modules, golangci-lint on both changed modules (0 issues), helm lint all charts, shellcheck, check-modules-standalone pass; ui checks not run (no UI change, no node_modules). Merge: clean vs origin/main and vs #768; #767 conflicts with origin/main itself in topology_test.go files (not this PR). Security: no outside path reaches the unauthenticated cancel: BFF only does GET productOrder/{id} (no proxy/passthrough), nginx proxies only /api/, /ws/, /readyz to the BFF, Emissary maps only /api/ (BFF) and / (demo-ui), order-management is in no Helm chart (no Service/Ingress/NetworkPolicy exist to misconfigure) and compose publishes it on 127.0.0.1 only. Advisory lock key is hashtextextended 64-bit of 'service_orders:'+externalId, a collision only serialises two unrelated ids. Tombstone ids are order UUIDs so a recorded id cannot block a new order. Smoke (project tmf-rev769, own images, down -v): completed order with service order inProgress, cancel 201 done, product order cancelled, service order cancelled with reason, resource order cancelled and pool released (resource-allocation stopped during the cancel so the cancel really came mid-flight), repeat cancel 201 idempotent; cancel before create (order-decomposition stopped): no service order, then after start it is created cancelled at once with no resource order; 409 for acknowledged order and for completed service order, 404 unknown and non-UUID, 400 empty and no body. The smoke also hit the residual race naturally (cancel straight after inProgress, service order completed within the outbox lag): product order cancelled, service order completed, pools stay allocated, only an Info log. Documented, accepted as non-blocking given real fulfilment takes far longer, tracked with the downstream gaps (product inventory stays active, rating/loyalty not reversed, no payment void, no BFF caller, tombstone never pruned) in gap-025-product-order-cancel-followups."
   }
 }
