@@ -1,7 +1,7 @@
 {
   "title": "Qualification: GIS cache key without street and house number",
   "description": "services/qualification caches the GIS answer in Valkey for 24 h under a key that contains the zip, city, street and house number in the clear (cached_gis_client.go), so personal data sits in the cache and in any Valkey tooling output. Log lines were fixed in gap-025-geo-address-followups; the key is not a log. Key the cache by a hash (e.g. SHA-256 of the normalized address, with the key prefix). Note the entry also outlives a change of GEO_UNSERVED_CITIES for up to 24 h, which makes provider switches look stale: consider a shorter TTL or a provider tag in the key.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "Qualification does not know which provider (geo-address or mock-gis) answers, so a tag would need new config; a shorter TTL bounds staleness after a provider or GEO_UNSERVED_CITIES change. Version segment lets old-scheme entries be ignored and retired at once. Old plaintext keys are not migrated and expire within 24 h."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-qualification-gis-cache-key-pii",
     "pr_number": 735,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/735",
     "pushed_at": "2026-12-25T10:37:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T10:42:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/735",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Qualification -race 100% all packages; gofmt/vet/golangci-lint/check-modules-standalone clean; mutation (key reverted to plaintext) fails TestCachedGISClient_KeyIsHashedNormalizedAddress; own compose smoke: 3 checks (one a spelling variant) gave one v2 hashed key, TTL ~3600, 2 cache hits, no street/number in logs. SHA-256 and 1 h TTL decisions recorded and documented with residual risk; old plaintext keys: rollout note judged sufficient. Non-blocking findings in gap-025-qualification-gis-cache-key-pii-followups: 0x1f separator collision, normalization wider than GIS, purge one-liner."
   }
 }
