@@ -1,0 +1,85 @@
+{
+  "title": "Service order fulfilment timeout and product order cancel",
+  "description": "services/service-ordering (gap-025-resource-allocation-saga) leaves a service order inProgress until Resource Allocation answers. Two ways it stays there for good: the cmd.resource.order.create is dead-lettered after the contention worst case (3 re-attempts, 83.5s per delivery, services/resource-allocation/docs/ARCHITECTURE.md s.3) and nobody replays it, or the answer event is lost (it is not mandatory, and q.service.ordering.resource may not exist yet in a deployment). Add a fulfilment timeout: a monitor in Service Ordering (like pocv's saga timeout monitor, docs/design/04_order_capture_saga.md s.6) that fails an inProgress order older than a configured limit with a reason and releases its resource orders (the same release a REST cancel does), idempotent against a late answer (the table in services/service-ordering/docs/ARCHITECTURE.md s.9 already releases a late completed answer of a released request). Also decide how cancelling the product order after the saga completed reaches the service order (Order Management cancel -> cancelServiceOrder or an event), because the service order cancel already releases the resources. Decide whether the limit is a setting (the allocation budget is code) and record it. tmf-gitops work is on hold: record any topology items, do not edit that repository.",
+  "area": "services/service-ordering, services/order-management",
+  "depends_on": [
+    "gap-025-resource-allocation-saga"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the timeout, its limit and the product order cancel path, and record them as decisions (the product order cancel implementation: Moved, not implemented here — gap-025-service-order-cancel-on-product-order-cancel)",
+      "done": true
+    },
+    {
+      "step": "Tests first: an order past the limit fails and releases, a late answer after the timeout releases again, redelivery, concurrent answer and timeout with a bounded deterministic race; every Go file touched at 100% statement coverage",
+      "done": true
+    },
+    {
+      "step": "docs (service-ordering ARCHITECTURE s.8/s.9, docs/ANALYSIS.md) updated; compose smoke with resource-allocation stopped",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:46:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Timeout monitor in services/service-ordering (worker.FulfilmentMonitor calling Service.ExpireStale every SERVICE_ORDERING_FULFILMENT_INTERVAL, default 30s) fails an inProgress order older than the limit that still has a requested resource order, with reason 'fulfilment timed out: resource allocation gave no answer within <limit>', and releases every request through the existing move/releaseResources.",
+      "rationale": "Same release as a REST cancel, one transaction with the event. Restricting to orders with a requested request leaves operator-driven inProgress orders (REST, or RESOURCE_ALLOCATION=false) alone. Rejected: failing every old inProgress order (would fail manual ones)."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:53Z",
+      "recorded_by": "task-worker",
+      "decision": "The limit is a setting: SERVICE_ORDERING_FULFILMENT_TIMEOUT, default 30m (positive duration, invalid stops startup).",
+      "rationale": "The allocation budget is code, but the wait is operational: a replica handles up to 10 prefetched deliveries serially at up to 83.5s each (~14 min for the last), so 30m is over twice that. Too short only fails an order needlessly (a late answer is released). Rejected: hard-coded constant; per-resource-order limit."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Multi-replica and answer-vs-timeout safety: candidates listed without a lock, then each order taken with SELECT ... FOR UPDATE SKIP LOCKED re-checking state=inProgress and started_at < cutoff, then requests re-read for a requested one. Partial index on service_orders(started_at) WHERE state='inProgress' (migration 000005).",
+      "rationale": "Whoever holds the row (an answer, another replica) wins and the monitor never waits; a late completed answer finds the request released and queues cmd.resource.order.cancel again (existing table), a late failed answer does nothing. Rejected: lock wait plus re-check only (correct but blocks ticks). Proven by deterministic race tests (gate under the row lock, pg_stat_activity lock waiters) and by mutation: removing SKIP LOCKED, the state predicate, the cutoff predicate, the EXISTS requested predicate, the waiting re-check and the release-again branch each fail tests (race tests fail in ~0.2s)."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Product order cancel path: by an event. Service Ordering will consume Order Management's evt.order.management.cancelled {sagaId, orderId, result} from its own queue q.service.ordering.cancel (+ dlx/dlq, bound on ex.domain.order) and cancel the service order with externalId=orderId through Transition (same release as cancelServiceOrder), idempotently. Implementation moved to follow-up task gap-025-service-order-cancel-on-product-order-cancel.",
+      "rationale": "Rejected: Order Management calling cancelServiceOrder over HTTP (new synchronous dependency, retries, auth) and a second decomposition command. Split because it needs a new queue with dead-letter chain, a consumer, and a decision on a user-facing product order cancel that does not exist yet; this PR's scripts/rabbitmq/definitions.json is untouched (PR #752 edits it)."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Topology/gitops items (tmf-gitops on hold, nothing raised): the timeout adds no queue, exchange or binding, only the two settings SERVICE_ORDERING_FULFILMENT_TIMEOUT/_INTERVAL as chart values (gap-025-service-ordering-chart). The cancel follow-up will add the q.service.ordering.cancel topology, recorded in the follow-up task and the architecture doc.",
+      "rationale": "Keeps this change free of broker topology edits."
+    },
+    {
+      "timestamp": "2026-12-25T15:17:29Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd/server broker tests publish each command once with a mandatory, confirmed publish on a fresh channel (retried only while it is returned unroutable) and purge the shared queues in t.Cleanup.",
+      "rationale": "Republishing every 300ms left copies on q.service.ordering that the next test consumed, and polling ExchangeDeclarePassive on one channel never recovers after the first failure (it closes the channel). Rejected: sleeping until the queue exists (timing dependent) and a unique queue per test (the service declares fixed names)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-order-fulfilment-timeout",
+    "pr_number": 754,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/754",
+    "pushed_at": "2026-12-25T15:17:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T15:30:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/754",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Both flaky-test findings fixed: exchangeExists polls on a fresh channel per attempt and closes it; publishRouted is a single mandatory confirm-mode publish retried only while unroutable, bounded by a 30s Eventually (5s confirm wait per try), channel closed per try; purgeSharedQueues t.Cleanup is registered on all three TestRun_ tests and runs after each test's deferred cancel()+<-done, so run() has fully stopped before the purge (no race with the consumer), with a fresh channel per purge closed each time. Evidence: go test -race -count=5 -run TestRun_ ./cmd/server passed (269s); full cmd/server -race -count=3 passed (174s); all service-ordering packages -race 100.0% statements; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone pass; branch contains origin/main and merges clean. Compose smoke (unique project rev754, own images, resource-allocation stopped, timeout 20s/interval 2s): order went inProgress then failed with reason 'fulfilment timed out: resource allocation gave no answer within 20s', item failed, a release cmd.resource.order.cancel was published; starting resource-allocation afterwards processed the queued create, its late completed answer was logged by service-ordering ('releasing again', order stays failed) and a second cancel was published, resource order ended cancelled; no panics. Stack torn down (down -v, images removed). One new non-blocking hardening item added to gap-025-service-order-fulfilment-timeout-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T15:35:55Z",
+    "verdict": "merge",
+    "notes": "Re-ran after rework round 1: go test -race -count=3 -run TestRun_ ./cmd/server passed; go test -race -count=1 -cover ./... in services/service-ordering all 100.0%; mutation dropping SKIP LOCKED made repository tests fail (reverted); gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator clean; merge-tree vs origin/main (incl. #755) clean. Skimmed full diff (monitor, ExpireStale, lock/re-check query, migration 000005, config parsing, test helpers). Reviewer's publishRouted duplicate / purgeSharedQueues silent-return note is test-helper hardening only (create is idempotent by externalId), correctly left as follow-up."
+  }
+}

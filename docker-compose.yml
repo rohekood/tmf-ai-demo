@@ -598,6 +598,10 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_ordering_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - SERVICE_ORDERING_RESOURCE_ALLOCATION=${SERVICE_ORDERING_RESOURCE_ALLOCATION:-true}
+      # An order still inProgress after this long without the answers of its resource orders fails
+      # (with a reason) and releases them; the monitor looks every _INTERVAL.
+      - SERVICE_ORDERING_FULFILMENT_TIMEOUT=${SERVICE_ORDERING_FULFILMENT_TIMEOUT:-30m}
+      - SERVICE_ORDERING_FULFILMENT_INTERVAL=${SERVICE_ORDERING_FULFILMENT_INTERVAL:-30s}
     depends_on:
       postgres:
         condition: service_healthy

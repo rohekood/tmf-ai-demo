@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"tmf/services/service-ordering/internal/core/domain"
 )
@@ -20,6 +21,15 @@ type Repository interface {
 	// SaveTransition stores the state of o and of its items after domain.Order.Transition.
 	SaveTransition(ctx context.Context, o domain.Order) error
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+	// ListInProgressSince returns the ids of at most limit orders that have been inProgress since
+	// before cutoff and still have a resource order requested (they wait for an answer), oldest
+	// first. It reads without a lock: the ids are candidates, LockInProgressSince decides.
+	ListInProgressSince(ctx context.Context, cutoff time.Time, limit int) ([]string, error)
+	// LockInProgressSince returns the order with the id, locked until the transaction ends, when it
+	// is still inProgress since before cutoff, and domain.ErrNotFound when it is not (it moved on)
+	// or another transaction holds its lock (an answer or another replica is working on it: the
+	// next tick looks again, nothing waits).
+	LockInProgressSince(ctx context.Context, id string, cutoff time.Time) (domain.Order, error)
 	// CreateRequests stores the resource order requests of a new order.
 	CreateRequests(ctx context.Context, reqs []domain.ResourceRequest) error
 	// FindRequest returns the request with the external id, domain.ErrNotFound when this service
@@ -62,4 +72,12 @@ type Ordering interface {
 	ApplyResourceAnswer(ctx context.Context, a domain.ResourceAnswer) error
 	GetOrder(ctx context.Context, id string) (domain.Order, error)
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+}
+
+// FulfilmentTimeout is what the fulfilment timeout monitor calls.
+type FulfilmentTimeout interface {
+	// ExpireStale fails the orders that have waited longer than timeout for the answers of their
+	// resource orders, releasing the resources, and returns how many it failed. An order that
+	// moved on, or that another transaction is working on, is left alone.
+	ExpireStale(ctx context.Context, timeout time.Duration) (int, error)
 }

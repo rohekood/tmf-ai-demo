@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-service-order-fulfilment-timeout review",
+  "description": "Non-blocking findings from the review of PR #754 (https://github.com/rohekood/tmf-ai-demo/pull/754), parent task gap-025-service-order-fulfilment-timeout.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, services/order-management",
+  "depends_on": [
+    "gap-025-service-order-fulfilment-timeout"
+  ],
+  "checklist": [
+    {
+      "step": "started_at and the monitor cutoff both come from the Go clock of whichever replica wrote or ran them, not the database now(); note the skew assumption (negligible against 30m) in the architecture doc or move the cutoff to the DB clock, and add a test with two clocks if it is moved",
+      "done": false
+    },
+    {
+      "step": "Add a deterministic test that the monitor stops without leaking its goroutine (goleak or a done-channel assertion after context cancel) for FulfilmentMonitor.Run",
+      "done": false
+    },
+    {
+      "step": "cmd/server test helpers: publishRouted retries after a 5s no-confirm timeout and could then publish a duplicate if the first copy was merely slow, and purgeSharedQueues silently returns when the broker dial fails in cleanup; log or fail loudly in both cases (hardening only, no failure seen in 8 -race runs)",
+      "done": false
+    }
+  ]
+}
