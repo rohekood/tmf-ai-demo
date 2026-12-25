@@ -64,11 +64,29 @@
       "rationale": "Creating the chart here would pre-empt gap-025-geo-address-chart and touch the shared tmf-platform umbrella."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-geo-address-persistence",
     "pr_number": 751,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/751",
     "pushed_at": "2026-12-25T14:12:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T14:18:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/751",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The address leaks into the service log when a database write fails: gormpool.Open uses GORM's default logger, which logs a failed statement with its parameters inlined (reproduced: a Register that the schema refuses logs the street and city). The service's invariant (handlers never log the address, pinned by logging_test.go) is broken one layer down. Fix: open the pool with a logger that does not log SQL values (Silent, or ParameterizedQueries: true with the slow-query log off) and add a test that a failing Register writes no address field to stdout/log output.",
+        "file": "services/geo-address/cmd/server/main.go",
+        "line": 130
+      },
+      {
+        "summary": "The PR edits another task's file, task/gap-025-geo-address-chart.json (description, checklist step, depends_on and a decisions entry). The rule is never to edit another task's checklist: revert that file to origin/main and record the database/gitops items in a follow-up task instead (a new open task depending on gap-025-geo-address-chart, or an entry on this task's -followups file if the rule allows only follow-ups of the own task).",
+        "file": "task/gap-025-geo-address-chart.json",
+        "line": 1
+      }
+    ],
+    "notes": "Verified OK: 100% coverage with -race on geo-address; go-format/vet/lint/build, shellcheck, helm-lint, check-modules-standalone pass (ui checks not applicable, no UI change). Concurrency tests are deterministic (blocked insert proven via pg_stat_activity, commit and rollback variants) and fail under mutation (DoNothing removed: 7 tests fail; read-back id dropped: 3 fail). Fingerprint is case-sensitive and documented (domain.Key, ARCHITECTURE.md): 'Main St' and 'main st' get two ids, as seen in the smoke run; validation only trims, so it is consistent. Migrations/audit trigger/down files follow POSTGRES_STANDARDS. db-init.sql and compose additive. Smoke in isolated project: validate twice gives one id, GET by id works, survives restart, /readyz reports database connected, non-UUID id 404. Branch is one commit behind origin/main (task-file changes only); merge or rebase before the next review. Non-blocking finding tracked in gap-025-geo-address-persistence-followups."
   }
 }
