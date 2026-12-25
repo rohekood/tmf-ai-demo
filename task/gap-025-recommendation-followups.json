@@ -28,6 +28,14 @@
       "done": false
     },
     {
+      "step": "Review PR 724 finding: a priced offering whose price unit (currency) is empty is its own currency group; it sorts before every real currency in the starter/device lists and wins 'first currency alphabetically' for a holder. Decide (skip offerings without a currency, or rank them last) and test it (services/recommendation/internal/core/domain/domain.go currencyKey/byPrice/addPrice)",
+      "done": false
+    },
+    {
+      "step": "Review PR 724 finding: 'first currency alphabetically' for a customer holding access in several currencies is arbitrary (documented and deterministic); consider the currency of the dearest or most recent held offering, or the customer's billing currency once Customer Management exposes one",
+      "done": false
+    },
+    {
       "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
       "done": false
     }
