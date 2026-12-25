@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100% (pocv, bff -race; UI vitest 100% thresholds, 1894 tests); go fmt/vet/golangci-lint (all modules), build, helm lint, shellcheck, UI lint/lint:classes/build, check-modules-standalone pass. No merge conflicts (1 commit behind main). Exposure acceptable: decline codes are stable public codes in billing.json, shape-validated at pocv (ASCII alnum <=64), UI shows only fixed text; failureReason PAYMENT_FAILED unchanged so consumers unaffected; old sagas/events without reason read the same; extends #739 mechanism (history reason + failedWithReason). Screenshots AmountAboveThreshold, BillingAccountNotActive, SagaVoided inspected: neutral, say nothing charged. Compose smoke not re-run by reviewer. Follow-ups in gap-025-saga-payment-decline-reason-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T13:15:23Z",
+    "verdict": "merge",
+    "notes": "Re-ran: go test -race -count=1 -cover pocv and demo-ui/bff (all packages 100%), UI lint, lint:classes, build, coverage-gate.sh ui (100%), gofmt, go vet, golangci-lint (pocv, bff), check-modules-standalone, board validator (no violations); merge-tree vs origin/main clean. Read the full diff (pocv handler, NormalizeDeclineReason ASCII code-shape filter, history/FAILED event/query exposure, BFF pass-through with contract test, OrderStatusPage DECLINE_TEXT with generic fallback, docs). Viewed BillingAccountNotActive decline screenshot: neutral, says nothing charged, no internal detail. Follow-ups (unicode test, BFF allow-list decision, owner wording) are tracked on gap-025-saga-payment-decline-reason-followups; the BFF allow-list is an acceptable design follow-up since codes are the documented public contract and the UI shows only fixed text. Compose smoke not re-run by me; reviewer's screenshots inspected."
   }
 }
