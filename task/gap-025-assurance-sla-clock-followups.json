@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-assurance-sla-clock review",
+  "description": "Non-blocking findings from the review of PR #778 (https://github.com/rohekood/tmf-ai-demo/pull/778), parent task gap-025-assurance-sla-clock.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-assurance-sla-clock"
+  ],
+  "checklist": [
+    {
+      "step": "Label the default SLA durations as placeholders (not owner figures) in docs/ANALYSIS.md s.8 row, docs/ANALYSIS_BROADBAND.md and the evt.troubleticket.sla.breached description in docs/interfaces/assurance.json, as services/assurance/docs/ARCHITECTURE.md s.8 already does",
+      "done": false
+    },
+    {
+      "step": "Add a real Postgres test that runs a resolve (PATCH transition holding the row) concurrently with BreachOverdue and asserts no breach after the resolution commits, and make the SKIP LOCKED repository test fail by assertion (a bounded wait) instead of hanging when SKIP LOCKED is removed",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
