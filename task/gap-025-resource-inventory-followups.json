@@ -52,11 +52,29 @@
       "rationale": "rabbitmq.IsPermanent already treats JSON decoding errors as permanent, so the wrapper would be an equivalent mutant no test can distinguish (found by mutation run); the test asserts IsPermanent."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-resource-inventory-followups",
     "pr_number": 775,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/775",
     "pushed_at": "2026-12-25T20:28:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T20:53:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/775",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Owner rule: the PR edits another task's checklist step. task/gap-025-checkout-capacity-hold-followups.json first checklist step is rewritten (mock-inventory chart wording, README note). Revert the file to origin/main and record the needed change instead as a follow-up task or a decision here saying that task's step is stale (resource-allocation answers the saga and the capacity query; the mock-inventory chart/README line is gone).",
+        "file": "task/gap-025-checkout-capacity-hold-followups.json",
+        "line": 12
+      },
+      {
+        "summary": "Owner rule: the PR edits another task's title, description and checklist step (publishes mock-gis and mock-billing only). Revert task/gap-028-mock-images-ci.json to origin/main and record the change (drop mock-inventory from the image jobs) as a follow-up task or a decision noting that task needs updating.",
+        "file": "task/gap-028-mock-images-ci.json",
+        "line": 3
+      }
+    ],
+    "notes": "Everything else verified and passes. Coverage 100% (-race, fresh) in every resource-allocation package. gofmt, go vet, go build, golangci-lint (all modules), helm lint (all charts), shellcheck 0.10.0, check-helm-charts.sh, check-modules-standalone pass; pkg/rabbitmq (all) and the definitions-reading tests of every module (exact-set topology tests included) pass; tests/e2e passes without mock-inventory. Mutations proven: mapping GPON_PORT to RS_VLAN fails TestSpecificationForResourceType and TestPoolCapacity; making an unknown type read RS_PORT fails TestPoolCapacity_NoPoolIsZero; reverted. Chart.lock diff is exactly mock-inventory removed, account-payment added (account-payment is in the umbrella Chart.yaml with condition and its chart exists), digest/generated changed; helm dependency build leaves the lock unchanged. No stray mock-inventory references outside docs/analysis, docs/plans and historical done tasks. Docs are honest that feasibility is pool-global (ARCHITECTURE s.11: a drained pool reports no capacity everywhere); default seed is 8 RS_PORT, so the demo still qualifies until 8 are allocated. Smoke (isolated compose project, own images, down -v after, nothing left behind): real pools 8 free -> Qualified, 3 free -> Qualified, 0 free (all retired) -> Unqualified 'No network capacity available'. Item (3) moved honestly and gap-025-resource-inventory-lifecycle is valid (depends_on followups and gap-025-service-activation-and-test). Branch is up to date with origin/main. No non-blocking findings. Fix the two task-file edits and re-request review."
   }
 }
