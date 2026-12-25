@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -141,4 +142,14 @@ func (c Catalog) RuleFor(offeringID string) (Rule, bool) {
 		}
 	}
 	return rule, true
+}
+
+// Specifications returns the specifications of the snapshot ordered by id.
+func (c Catalog) Specifications() []ServiceSpec {
+	out := make([]ServiceSpec, 0, len(c.specs))
+	for _, s := range c.specs {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }

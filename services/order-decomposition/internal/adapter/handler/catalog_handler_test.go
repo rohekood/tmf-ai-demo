@@ -32,6 +32,7 @@ func (f *fakeSync) SpecificationDeleted(_ context.Context, id string, at time.Ti
 }
 
 func (f *fakeSync) EnsureLoaded(context.Context) error { return nil }
+func (f *fakeSync) Resync(context.Context) error       { return nil }
 
 const changedEvent = `{"serviceSpecification":{"id":"CFS_HSI","name":"x","@type":"CustomerFacingServiceSpecification",
 	"lifecycleStatus":"Active","lastUpdate":"2026-12-24T10:00:00Z","serviceSpecCharacteristic":[{"name":"ProfileID"}],

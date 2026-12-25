@@ -1,0 +1,24 @@
+{
+  "title": "Enable the shovel plugins in the tmf-gitops RabbitMQ broker",
+  "description": "Split from gap-025-order-decomposition-catalog-rules-followups. The compose RabbitMQ image now enables rabbitmq_shovel and rabbitmq_shovel_management so the DLQ replay runbook (services/order-decomposition/docs/ARCHITECTURE.md) primary path works without a manual step; the tmf-gitops broker (clusters/dev/release/rabbitmq) does not. ON HOLD with the other tmf-gitops work (owner paused it 2026-12-24): do not start until gitops work resumes.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "gap-025-order-decomposition-catalog-rules-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Enable rabbitmq_shovel and rabbitmq_shovel_management in the gitops broker (enabled_plugins / additionalPlugins of the RabbitmqCluster) in tmf-gitops, with a PR there",
+      "done": false
+    },
+    {
+      "step": "Verify the plugins load on the dev broker (rabbitmq-plugins list -E) and update the DLQ runbook line in services/order-decomposition/docs/ARCHITECTURE.md that says the gitops broker does not enable them",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops checks pass",
+      "done": false
+    }
+  ]
+}

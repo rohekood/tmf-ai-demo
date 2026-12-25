@@ -124,6 +124,110 @@ func TestCatalogStore_ADeleteForAnUnknownSpecificationLeavesATombstone(t *testin
 	assert.EqualValues(t, 1, n)
 }
 
+// A resync tombstone is an inference, stamped at the replica's own lastUpdate: the next listing
+// that carries the specification (same lastUpdate) proves it wrong and revives it.
+func TestCatalogStore_AResyncTombstonedSpecificationIsRevivedByTheNextListing(t *testing.T) {
+	db := setupDB(t)
+	store := repository.NewCatalogStore(db)
+	ctx := context.Background()
+	id := "RS_" + uuid.NewString()
+	require.NoError(t, store.UpsertSpecification(ctx, domain.ServiceSpec{ID: "RFS_" + id, Type: domain.TypeRFS, LifecycleStatus: "Active", LastUpdate: c0}))
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0)))
+
+	require.NoError(t, store.TombstoneAbsentSpecification(ctx, id, c0))
+	_, ok := lookup(t, store, "PO_"+id)
+	require.False(t, ok, "tombstoned")
+
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0)))
+	_, ok = lookup(t, store, "PO_"+id)
+	assert.True(t, ok, "a listing with the same lastUpdate revives a resync tombstone")
+	var src string
+	require.NoError(t, db.Raw("SELECT tombstone_source FROM catalog_service_specifications WHERE id = ?", id).Scan(&src).Error)
+	assert.Equal(t, "event", src, "a revived row carries the default source again")
+}
+
+func TestCatalogStore_AnOlderListingDoesNotReviveAResyncTombstone(t *testing.T) {
+	db := setupDB(t)
+	store := repository.NewCatalogStore(db)
+	ctx := context.Background()
+	id := "RSO_" + uuid.NewString()
+	require.NoError(t, store.UpsertSpecification(ctx, domain.ServiceSpec{ID: "RFS_" + id, Type: domain.TypeRFS, LifecycleStatus: "Active", LastUpdate: c0}))
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0.Add(time.Hour))))
+	require.NoError(t, store.TombstoneAbsentSpecification(ctx, id, c0.Add(time.Hour)))
+
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0)))
+	_, ok := lookup(t, store, "PO_"+id)
+	assert.False(t, ok, "a version older than the tombstone's stamp stays out")
+}
+
+// A delete event is authoritative: a listing that is not newer than the delete does not undo it.
+func TestCatalogStore_ADeleteEventTombstoneIsNotRevivedByAnOlderOrEqualListing(t *testing.T) {
+	db := setupDB(t)
+	store := repository.NewCatalogStore(db)
+	ctx := context.Background()
+	id := "EV_" + uuid.NewString()
+	require.NoError(t, store.UpsertSpecification(ctx, domain.ServiceSpec{ID: "RFS_" + id, Type: domain.TypeRFS, LifecycleStatus: "Active", LastUpdate: c0}))
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0)))
+	require.NoError(t, store.RemoveSpecification(ctx, id, c0.Add(time.Hour)))
+
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0)))
+	_, ok := lookup(t, store, "PO_"+id)
+	assert.False(t, ok, "an older listing does not revive a delete event")
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0.Add(time.Hour))))
+	_, ok = lookup(t, store, "PO_"+id)
+	assert.False(t, ok, "nor does one stamped at the delete's own time (the delete wins a tie)")
+
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0.Add(2*time.Hour))))
+	_, ok = lookup(t, store, "PO_"+id)
+	assert.True(t, ok, "a newer real update revives it")
+}
+
+func TestCatalogStore_ANewerUpdateRevivesAResyncTombstone(t *testing.T) {
+	db := setupDB(t)
+	store := repository.NewCatalogStore(db)
+	ctx := context.Background()
+	id := "RSN_" + uuid.NewString()
+	require.NoError(t, store.UpsertSpecification(ctx, domain.ServiceSpec{ID: "RFS_" + id, Type: domain.TypeRFS, LifecycleStatus: "Active", LastUpdate: c0}))
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0)))
+	require.NoError(t, store.TombstoneAbsentSpecification(ctx, id, c0))
+
+	require.NoError(t, store.UpsertSpecification(ctx, spec(id, c0.Add(time.Hour))))
+	_, ok := lookup(t, store, "PO_"+id)
+	assert.True(t, ok)
+}
+
+func TestCatalogStore_AResyncTombstoneNeverOverwritesADeleteEventOrANewerVersion(t *testing.T) {
+	db := setupDB(t)
+	store := repository.NewCatalogStore(db)
+	ctx := context.Background()
+	source := func(id string) string {
+		var src string
+		require.NoError(t, db.Raw("SELECT tombstone_source FROM catalog_service_specifications WHERE id = ?", id).Scan(&src).Error)
+		return src
+	}
+
+	deleted := "RSD_" + uuid.NewString()
+	require.NoError(t, store.RemoveSpecification(ctx, deleted, c0))
+	require.NoError(t, store.TombstoneAbsentSpecification(ctx, deleted, c0.Add(time.Hour)))
+	assert.Equal(t, "event", source(deleted), "the event's tombstone stays authoritative")
+
+	newer := "RSV_" + uuid.NewString()
+	require.NoError(t, store.UpsertSpecification(ctx, spec(newer, c0.Add(time.Hour))))
+	require.NoError(t, store.TombstoneAbsentSpecification(ctx, newer, c0))
+	var n int64
+	require.NoError(t, db.Table("catalog_service_specifications").Where("id = ? AND deleted_at IS NULL", newer).Count(&n).Error)
+	assert.EqualValues(t, 1, n, "a newer stored version is not tombstoned by an older stamp")
+
+	unknown := "RSU_" + uuid.NewString()
+	require.NoError(t, store.TombstoneAbsentSpecification(ctx, unknown, c0))
+	assert.Equal(t, "resync", source(unknown))
+
+	require.NoError(t, store.TombstoneAbsentSpecification(ctx, newer, c0.Add(time.Hour)))
+	assert.Equal(t, "resync", source(newer), "a live row at the stamp is tombstoned")
+	require.NoError(t, store.RemoveSpecification(ctx, newer, c0.Add(2*time.Hour)))
+	assert.Equal(t, "event", source(newer), "a delete event takes a resync tombstone over")
+}
+
 func TestCatalogStore_ReadyOnceMarkedLoaded(t *testing.T) {
 	db := setupDB(t)
 	require.NoError(t, db.Exec("DELETE FROM catalog_replica_state").Error)
@@ -170,6 +274,7 @@ func TestCatalogStore_ReportsStorageFailures(t *testing.T) {
 	}{
 		{"upsert", "raw", "", func(s domain.ServiceSpec, st repoStore) error { return st.UpsertSpecification(ctx, s) }, "upsert catalog specification"},
 		{"remove", "raw", "", func(s domain.ServiceSpec, st repoStore) error { return st.RemoveSpecification(ctx, s.ID, c0) }, "remove catalog specification"},
+		{"tombstone", "raw", "", func(s domain.ServiceSpec, st repoStore) error { return st.TombstoneAbsentSpecification(ctx, s.ID, c0) }, "tombstone absent catalog specification"},
 		{"mark", "raw", "", func(_ domain.ServiceSpec, st repoStore) error { return st.MarkCatalogLoaded(ctx, c0) }, "mark catalog loaded"},
 		{"state", "query", "catalog_replica_state", func(_ domain.ServiceSpec, st repoStore) error { _, err := st.LoadCatalog(ctx); return err }, "load catalog state"},
 		{"rows", "query", "catalog_service_specifications", func(_ domain.ServiceSpec, st repoStore) error { _, err := st.LoadCatalog(ctx); return err }, "load catalog failed"},
@@ -190,6 +295,7 @@ func TestCatalogStore_ReportsStorageFailures(t *testing.T) {
 
 type repoStore interface {
 	UpsertSpecification(context.Context, domain.ServiceSpec) error
+	TombstoneAbsentSpecification(context.Context, string, time.Time) error
 	RemoveSpecification(context.Context, string, time.Time) error
 	MarkCatalogLoaded(context.Context, time.Time) error
 	LoadCatalog(context.Context) (domain.Catalog, error)

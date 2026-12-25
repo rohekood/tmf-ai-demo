@@ -62,6 +62,10 @@ const orderMaxRetries = 8
 // SERVICE_CATALOG_URL says where it is otherwise.
 const defaultCatalogURL = "http://localhost:8083"
 
+// defaultCatalogResyncInterval is how often the catalog replica is reconciled with the service
+// catalog's REST listing (ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL).
+const defaultCatalogResyncInterval = 10 * time.Minute
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
@@ -124,6 +128,24 @@ func loadCatalog(ctx context.Context, uc ports.CatalogSyncUseCase, delay time.Du
 	}
 }
 
+// resyncCatalog reconciles the replica with the catalog's REST listing every interval until ctx
+// ends: an event lost (purged queue) or dead-lettered would otherwise leave a stale rule until the
+// replica is cleared by hand. A failed pass is logged and repeated at the next tick.
+func resyncCatalog(ctx context.Context, uc ports.CatalogSyncUseCase, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := uc.Resync(ctx); err != nil {
+				slog.Warn("service catalog replica resync failed", "error", err, "retryIn", interval.String())
+			}
+		}
+	}
+}
+
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -134,6 +156,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
 	}
 	outboxRetention, err := envconfig.PositiveDuration("ORDER_DECOMPOSITION_OUTBOX_RETENTION", getEnv("ORDER_DECOMPOSITION_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
+	}
+	resyncInterval, err := envconfig.PositiveDuration("ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL", getEnv("ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL"), defaultCatalogResyncInterval, "10m")
 	if err != nil {
 		return err
 	}
@@ -252,6 +278,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	go func() {
 		defer close(catalogDone)
 		loadCatalog(ctx, catalogSync, catalogRetryDelay)
+		resyncCatalog(ctx, catalogSync, resyncInterval)
 	}()
 	go func() {
 		defer close(outboxDone)

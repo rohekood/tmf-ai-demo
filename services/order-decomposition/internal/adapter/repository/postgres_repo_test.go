@@ -256,3 +256,38 @@ func TestMigrations_RoundTrip(t *testing.T) {
 	require.NoError(t, m.Down())
 	require.NoError(t, m.Up())
 }
+
+// Migration 5 (tombstone_source) applies to a populated table: existing rows, tombstones
+// included, read as event tombstones, and rolling back keeps them.
+func TestMigrations_TombstoneSourceOnAPopulatedTable(t *testing.T) {
+	admin := setupDB(t)
+	name := "decomposition_migration_populated"
+	require.NoError(t, admin.Exec("DROP DATABASE IF EXISTS "+name+" WITH (FORCE)").Error)
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
+	url := strings.Replace(strings.TrimSpace(dbURL), "/backstage?", "/"+name+"?", 1)
+
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	require.NoError(t, m.Migrate(4))
+	db, err := gorm.Open(gormPostgres.Open(url), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, db.Exec(`INSERT INTO catalog_service_specifications (id, spec_type, last_update, deleted_at)
+		VALUES ('live', 'CFS', now(), NULL), ('dead', '', now(), now())`).Error)
+
+	require.NoError(t, m.Up())
+	var rows []struct{ ID, TombstoneSource string }
+	require.NoError(t, db.Raw("SELECT id, tombstone_source FROM catalog_service_specifications ORDER BY id").Scan(&rows).Error)
+	assert.Equal(t, "event", rows[0].TombstoneSource)
+	assert.Equal(t, "event", rows[1].TombstoneSource)
+	assert.Error(t, db.Exec("UPDATE catalog_service_specifications SET tombstone_source = 'other'").Error, "only event or resync")
+
+	require.NoError(t, m.Migrate(4))
+	var n int64
+	require.NoError(t, db.Table("catalog_service_specifications").Count(&n).Error)
+	assert.EqualValues(t, 2, n, "rolling back drops the column, not the rows")
+}
