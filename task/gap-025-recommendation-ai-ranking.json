@@ -1,0 +1,30 @@
+{
+  "title": "Recommendation: AI ranking of the rule candidates behind a port",
+  "description": "ANALYSIS s.2.1 names AI-driven offers. The rules in services/recommendation stay the candidate generator and the guard rails (never recommend a held, unavailable, unpriced or other-currency offering); a model only re-ranks the candidates they produce. Needs a provider/model decision first. Recommended option (to confirm, not decided): a ports.Ranker (rank candidates given the customer's tier and holdings, returns an ordered id list), a rule-order Ranker as default and as the fallback on any error, timeout or an answer that names an unknown id; the model adapter is opt-in by configuration (provider URL and key from a secret, off by default), the prompt carries only the opaque customer id, tier and offering ids/categories/prices, never names or contact data. Rejected for the first step: training a model in-service (no behaviour data exists yet). No external call or key is added before the decision.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-management"
+  ],
+  "checklist": [
+    {
+      "step": "Record the provider/model decision (a question to the owner if it needs a credential) and the privacy boundary of the prompt",
+      "done": false
+    },
+    {
+      "step": "ports.Ranker with the rule order as default and as fallback; tests for both paths (model answer, model error/timeout/unknown ids -> rule order)",
+      "done": false
+    },
+    {
+      "step": "Model adapter behind configuration, off by default; no key in the repository",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}
