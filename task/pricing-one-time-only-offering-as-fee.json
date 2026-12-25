@@ -1,0 +1,29 @@
+{
+  "title": "Pricing: price a one_time-only offering as a fee (oneTime) once the fee is charged",
+  "description": "Follow-up of pricing-one-time-only-offering-fee-vs-unit-price. Owner decisions: a one-time fee is a separate line, VAT applies, discounts and campaigns do not, charged with the first bill. Pricing a one_time-only offering (device sold outright) as a fee means: pricing replica row with recurring amount 0 plus the OneTime fee (handler unitPriceTypes fallback, cart cartPriceTypes inline fallback), answer with itemPrice oneTime and totalPrice oneTime; the cart keeps its always-present recurring entry at 0 (do not omit it). Blocked until the fee is charged: today payment charges the recurring gross only and account-payment declines amount <= 0, the credit check sends the recurring gross as monthlyAmount, and demo-ui shows 'Total per month' 0 for a device-only cart. Depends on the owner answering whether a fee counts once per unit or once per cart line (current: fee x quantity per line); do not decide it here.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pricing, services/shopping-cart, services/pocv, services/demo-ui, docs",
+  "depends_on": [
+    "gap-008-onetime-fee-payment",
+    "pricing-one-time-only-offering-fee-vs-unit-price"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: a one_time-only offering is replicated with recurring 0 and the fee; Calculate answers oneTime only (recurring total 0, no tax); cart totals and itemPrice carry the zero recurring entry plus oneTime",
+      "done": false
+    },
+    {
+      "step": "Checkout of a fee-only cart works end to end: payment amount is the fee gross, credit check uses a sensible amount, order read shows the fee line; compose smoke",
+      "done": false
+    },
+    {
+      "step": "demo-ui cart and confirmation show a fee-only cart without a misleading 'Total per month 0' line",
+      "done": false
+    },
+    {
+      "step": "Docs updated (docs/design/03_cart_pricing_flow.md, services/pricing/docs/ARCHITECTURE.md, docs/interfaces/pricing.json); the router seed may become one_time-only; every touched file 100% covered; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

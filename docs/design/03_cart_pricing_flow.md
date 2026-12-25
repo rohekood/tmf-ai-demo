@@ -117,7 +117,11 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     category) beside the recurring one and the answer carries it as a separate `oneTime` price on the
     item and a `oneTime` entry in `totalPrice`, next to the recurring amounts (which never include it);
     VAT applies to it at the rate of the fee's own tax category, the tier discount and campaigns do
-    not; it is charged once, with the first bill. Wire shape: `docs/interfaces/pricing.json`. **Delivered in the
+    not; it is charged once, with the first bill. An offering with *only* a one_time price is still priced as its
+    recurring unit price (no fee): a fee-only cart would have a recurring total of 0, which payment
+    (amount > 0), the credit check and the UI cannot handle until the fee is charged
+    (`gap-008-onetime-fee-payment`); then `pricing-one-time-only-offering-as-fee` prices it as a fee
+    (`oneTime` only; the cart's always-present recurring entry carries 0). Wire shape: `docs/interfaces/pricing.json`. **Delivered in the
     cart** (`gap-008-onetime-fee-cart`): it stores the item and total fee next to the recurring
     price and exposes them in the TMF663 cart (`cartTotalPrice[]`, recurring first and a `oneTime`
     entry only when there is a fee, and `items[].itemPrice[]`, always present on an item: recurring first, a `oneTime` entry only with a fee; the flat recurring fields are
