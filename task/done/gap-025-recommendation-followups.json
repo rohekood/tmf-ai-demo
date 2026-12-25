@@ -8,7 +8,7 @@
   ],
   "checklist": [
     {
-      "step": "Moved, not implemented here \u2014 gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
+      "step": "Moved, not implemented here — gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
       "done": true
     },
     {
@@ -16,11 +16,11 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
+      "step": "Moved, not implemented here — gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
+      "step": "Moved, not implemented here — gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
       "done": true
     },
     {
@@ -98,5 +98,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 2 (5f5f264b). Read all of cache.go: lead() defers a func guarded by a returned flag set immediately after c.next.Offerings returns; on panic the defer takes the lock, clears c.flight, sets f.abandoned and closes f.done (once), nothing stored, existing entry untouched, panic propagates. Normal and error paths return early in the defer, so no double close, success results are still shared and error semantics (abandoned only when leader ctx cancelled) are unchanged. Verified: recommendation go test -race 100% on every package; cache -race -count=20 pass; gofmt, go vet, golangci-lint clean; check-modules-standalone pass; merge-tree vs origin/main clean (0 behind). Mutation (defer never abandons on panic) fails TestPanickingCatalogDoesNotWedgeFollowersOrLaterCallers (3s bound) and TestPanickedFlightStoresNothing; reverted, tree clean. No visible surface (backend cache), no smoke run. One non-blocking finding added to gap-025-recommendation-followups-followups: a panic after the RPC returns (clone/clock) is outside the guard and would leave followers waiting."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T14:04:29Z",
+    "verdict": "merge",
+    "notes": "Read cache.go in full (lead() panic guard: returned flag, defer abandons flight under lock, closes done once, stores nothing, panic propagates). Re-ran recommendation go test -race -cover ./... (100% every package), cache -race -count=10 pass, gofmt/vet/golangci-lint clean, check-modules-standalone pass, board validator clean, merge-tree vs origin/main clean (0 behind). reviewed_at is full RFC3339. Post-RPC panic gap (cloneOfferings/c.now) is tracked in gap-025-recommendation-followups-followups; accepted as non-blocking (pure in-process code)."
   }
 }
