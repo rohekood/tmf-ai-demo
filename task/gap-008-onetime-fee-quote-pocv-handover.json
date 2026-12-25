@@ -56,5 +56,11 @@
       "rationale": "Payment still charges totals.gross only (this task must not change it), so the fee is still not charged; the old sentence named this task as the remedy, which is no longer accurate. The referred (held) path needs no extra code: StartReferredSaga/newSaga take the same snapshot, covered by a test."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-quote-pocv-handover",
+    "pr_number": 708,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/708",
+    "pushed_at": "2026-12-25T03:55:22Z"
+  }
 }
