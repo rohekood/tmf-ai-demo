@@ -1,7 +1,7 @@
 {
   "title": "Appointment technician availability: shifts, coverage areas and work order assign",
   "description": "Split from gap-025-appointment-followups, which delivered cancel and reschedule. Slots are still a computed calendar (weekdays, four 2h windows) with two seeded technicians who are always available everywhere. Add per-technician shifts and coverage areas so search and booking offer only slots a technician with a matching shift and area can take, and a work order assign flow (assign or reassign a technician). See services/appointment/docs/ARCHITECTURE.md s.6.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -62,11 +62,17 @@
       "rationale": "The delivered scope already adds a migration, two tables, a technician domain model, an admin API, and a rewrite of search, book and reschedule; assign/reassign needs its own design (API shape, events, interaction with the lock order and the unique index) and a deterministic reassign-vs-book race test with WithAfterLockHook, which deserves its own review. Reschedule remains the way a visit changes technician meanwhile, and it keeps the no-double-booking guarantee."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-technician-availability",
     "pr_number": 742,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/742",
     "pushed_at": "2026-12-25T12:03:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T12:08:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/742",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% with -race (appointment module); -count=10 -race on all concurrency/reschedule tests pass; gofmt, vet, golangci-lint, check-modules-standalone clean; no merge conflicts with origin/main. API smoke in a unique compose project (search by city/postcode, 409/400 mappings, reschedule keeps area, no errors or city/postcode in logs); torn down. Non-blocking findings tracked in gap-025-appointment-technician-availability-followups: place-less request skips coverage (documented, but a bypass), unguarded shift edit window (documented), UTC/DST operator note, smoke podman workarounds. Split task checklist is real and the Moved line is honest."
   }
 }
