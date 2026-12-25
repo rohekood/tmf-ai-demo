@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Product Configurator: Helm chart, umbrella wiring and gitops items",
+  "description": "services/product-configurator (gap-025-configurator-and-policy) runs in docker-compose.yml but has no releases/charts/product-configurator and the tmf-platform umbrella does not know it. Add the chart modelled on a Postgres-backed REST chart (DB_URL from the secret, RABBITMQ_URL, probes on /healthz and /readyz, migrations ship in the image), enable it in the umbrella (default false until gitops items exist). It declares no queue but needs RabbitMQ permission to publish to catalog_events and use direct reply-to, and a tmf_configurator_db database. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-configurator-and-policy"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/product-configurator modelled on a Postgres-backed chart (agreement-like); helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: product-configurator dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (database and credentials, RabbitMQ user permissions for the catalog queries and direct reply-to; or PR opened once gitops work resumes)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "questions": [],
+  "decisions": []
+}

@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, rating, resource-allocation, service-ordering, order-management, order-decomposition, pocv): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, rating, resource-allocation, service-ordering, order-management, order-decomposition, pocv, product-configurator): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -347,6 +347,33 @@ services:
       customer-management:
         condition: service_started
       product-inventory:
+        condition: service_started
+
+  # Product Configurator (TMF C027) with its policy repository (TMF644 subset): validates a bundle
+  # configuration against compatibility and dependency rules kept as policies in PostgreSQL
+  # (tmf_configurator_db, migrations at start, three demo policies over the demo catalog seed). It
+  # reads the offerings over RabbitMQ request-reply (query.catalog.offering.list,
+  # query.catalog.category.list); no queue of its own, no events published.
+  #   POST http://localhost:${PRODUCT_CONFIGURATOR_PORT:-8099}/tmf-api/productConfigurationManagement/v4/checkProductConfiguration
+  #   body {"configurationItem":[{"productOffering":{"id":"<offering id>"},"quantity":1}]}
+  #   GET|POST http://localhost:${PRODUCT_CONFIGURATOR_PORT:-8099}/tmf-api/policyManagement/v4/policy
+  product-configurator:
+    build:
+      context: .
+      dockerfile: services/product-configurator/Dockerfile
+    container_name: tmf-product-configurator
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PRODUCT_CONFIGURATOR_PORT:-8099}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_configurator_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      product-catalog-management:
         condition: service_started
 
   # Stand-in GIS provider for qualification scatter-gather (query.gis.geography.check). Off by
