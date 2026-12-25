@@ -56,5 +56,11 @@
       "rationale": "The configurator has no chart yet (gap-025-configurator-chart, gitops on hold), so the cluster cart must keep working without it, and a release must not make every add depend on another service. A malformed URL that silently disabled the check would be a fail-open, so it is a startup error. The chart gets no value yet (empty default = off)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-cart-calls-configurator",
+    "pr_number": 779,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/779",
+    "pushed_at": "2026-12-25T22:03:29Z"
+  }
 }
