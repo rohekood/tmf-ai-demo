@@ -9,19 +9,19 @@
   ],
   "checklist": [
     {
-      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-bff-ui: BFF endpoints and demo-ui view of the customer's notifications and points, authorised per customer (needs gap-025-customer-engagement-api-auth first)",
+      "step": "Moved, not implemented here — gap-025-customer-engagement-bff-ui: BFF endpoints and demo-ui view of the customer's notifications and points, authorised per customer (needs gap-025-customer-engagement-api-auth first)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-real-channel: real channel resolving the contact at send time (nothing stored or logged), with at-most-once send protection. The failed state with a retry ceiling is done here (domain.MaxSendAttempts = 3, migration 000003, TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling)",
+      "step": "Moved, not implemented here — gap-025-customer-engagement-real-channel: real channel resolving the contact at send time (nothing stored or logged), with at-most-once send protection. The failed state with a retry ceiling is done here (domain.MaxSendAttempts = 3, migration 000003, TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-resend: operator re-send of a message left initial or failed (a write on an unauthenticated API: needs gap-025-customer-engagement-api-auth first)",
+      "step": "Moved, not implemented here — gap-025-customer-engagement-resend: operator re-send of a message left initial or failed (a write on an unauthenticated API: needs gap-025-customer-engagement-api-auth first)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-points: points gross basis, ledger read API, redemption/expiry and reversal",
+      "step": "Moved, not implemented here — gap-025-customer-engagement-points: points gross basis, ledger read API, redemption/expiry and reversal",
       "done": true
     },
     {
@@ -29,7 +29,7 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here \u2014 gap-025-customer-engagement-appointment-notifications: notifications for appointment booking and completion",
+      "step": "Moved, not implemented here — gap-025-customer-engagement-appointment-notifications: notifications for appointment booking and completion",
       "done": true
     },
     {
@@ -96,5 +96,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pkg and customer-engagement 100% with -race; repo-wide fmt, vet, build, shellcheck, helm lint, check-modules-standalone pass; lint 0 issues on pkg and customer-engagement; RecordSendFailure mutation-proven (state guard, ceiling, counter); smoke in isolated compose: cancelled and held paths delivered, held/rejected without customerId or earlier message logged (order id only), acked, queue and DLQ at 0. Held/rejected are inert in practice until gap-025-order-management-customer-id-on-order-events, and the PR says so (ANALYSIS row, ARCHITECTURE s.2, decision). Pre-existing: service-catalog TestDefinitionsDeclareTheEventsExchange fails on main too (PR #750 fixes). PR #750 merges cleanly with this branch (git merge-tree). Non-blocking findings in gap-025-customer-engagement-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T14:49:18Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -cover in services/customer-engagement and pkg (all 100%); on a scratch merge of origin/main (b435ef73, clean) ran every definitions.json topology test in all 25 modules incl. service-catalog and customer-engagement: pass; gofmt, vet, golangci-lint (0 issues), check-modules-standalone, board validator clean; reviewed_at is full RFC3339. Skimmed the full diff. Traced follow-up 2: ErrNotFound is retried in-process and then acked, no loop or DLQ, so it stays a nit. Follow-up 5 dropped (fixed by #750); held/rejected unknown-order acked/no-write is already asserted in TestHeldCancelledAndReviewedAreTriaged, a named test remains a follow-up."
   }
 }

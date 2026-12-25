@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "notify: when a concurrent consumer already completed or failed the message, RecordSendFailure returns domain.ErrNotFound, which sendFailed returns as a plain (retried) error; treat it as 'already settled' (return nil after a re-read) so the delivery is acked instead of retried",
+      "step": "notify (nit, not a defect): when a concurrent consumer already settled the message, RecordSendFailure returns domain.ErrNotFound, which sendFailed returns as a plain error. The consumer retries in-process (ErrNotFound is not Permanent), the retry sees a non-initial message and acks, so it neither loops nor dead-letters; it only costs one backoff and a transient-failure warning. Treat ErrNotFound as 'already settled' (return nil) to skip that",
       "done": false
     },
     {
@@ -22,10 +22,6 @@
     },
     {
       "step": "Add a use-case test that a held (and a rejected) event for an order with no stored message and no customerId is acknowledged (nil) and writes nothing, named after the 'inert until gap-025-order-management-customer-id-on-order-events' consequence, so the test fails loudly when that task makes it work",
-      "done": false
-    },
-    {
-      "step": "services/service-catalog TestDefinitionsDeclareTheEventsExchange fails on main as well as on this branch (ex.domain.service bindings gained q.order.management.fulfilment and q.service.ordering); PR #750 touches that test, so confirm it is fixed there and no other topology test lags definitions.json",
       "done": false
     }
   ],
