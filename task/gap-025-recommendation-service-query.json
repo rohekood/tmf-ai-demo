@@ -9,18 +9,26 @@
   "checklist": [
     {
       "step": "Decide (decision entry) whether queryServiceRecommendation is in scope and which rules and data it reads",
-      "done": false
+      "done": true
     },
     {
       "step": "If in scope: endpoint, rules in the domain package, adapters, tests at 100% coverage, docs and ANALYSIS.md row; if not: the decision recorded and the gap kept in services/recommendation/docs/ARCHITECTURE.md s.6",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T18:57:08Z",
+      "recorded_by": "task-worker",
+      "decision": "queryServiceRecommendation is NOT in scope. services/recommendation stays product-only; the gap is kept in its ARCHITECTURE s.6 with the reasons and the conditions to revisit.",
+      "rationale": "(1) No consumer and no rule set: no doc (ANALYSIS, ANALYSIS_BROADBAND, design/*) says who would ask for a service recommendation, for what, or by which rules; inventing a rule set would be a guess, not a decision. (2) A service specification (CFS/RFS, e.g. RFS_GPON) is a technical definition, not something sold: customers buy product offerings, and the offering to specification link lives in service-catalog (productOffering on the spec, read by order decomposition), so a customer-facing recommendation of a specification is already answered by queryProductRecommendation (the offering is recommended, its CFS/RFS follow by decomposition). (3) The data the description hints at, what is serviceable at an address, has no clean read contract: qualification answers per session (query.qual.session.get needs an existing session) and the address check lives in GIS (query.gis.geography.check); using either would couple this stateless service to qualification's flow, and qualification is being edited by another in-flight task. (4) Service-catalog's read API (GET /serviceSpecification) is usable but with no rules it would only echo the catalog. Rejected: recommending Active/Launched CFS specs the customer does not hold (no service inventory to read holdings from, and rule invented); an address-qualification driven recommendation (no contract, see 3); a stub endpoint returning an empty list (a false TMF680 conformance claim). Revisit when an owner defines a consumer and rules (for example a technician or channel tool that picks a service per qualified address) and qualification exposes an address-level serviceability query."
+    }
+  ],
+  "stage": "implementing"
 }
