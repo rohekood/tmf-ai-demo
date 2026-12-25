@@ -1,4 +1,4 @@
-// Package repository is the PostgreSQL adapter of ports.Register.
+// Package repository is the PostgreSQL adapter of ports.Register, ports.Gazetteer and ports.Records.
 package repository
 
 import "time"
@@ -18,3 +18,59 @@ type AddressTable struct {
 
 // TableName is the addresses table.
 func (AddressTable) TableName() string { return "addresses" }
+
+// ValidationTable is a row of address_validations.
+type ValidationTable struct {
+	ID             string `gorm:"primaryKey;type:uuid"`
+	State          string
+	Result         string
+	ValidationDate time.Time
+	Street         string
+	Number         string
+	City           string
+	Zip            string
+	Country        string
+	Failures       string `gorm:"type:jsonb"`
+	AddressID      *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// TableName is the address_validations table.
+func (ValidationTable) TableName() string { return "address_validations" }
+
+// CheckTable is a row of service_qualification_checks.
+type CheckTable struct {
+	ID            string `gorm:"primaryKey;type:uuid"`
+	State         string
+	EffectiveDate time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+// TableName is the service_qualification_checks table.
+func (CheckTable) TableName() string { return "service_qualification_checks" }
+
+// CheckItemTable is a row of service_qualification_items.
+type CheckItemTable struct {
+	CheckID         string `gorm:"primaryKey;type:uuid"`
+	Position        int    `gorm:"primaryKey;autoIncrement:false"`
+	ItemID          string
+	SpecificationID string
+	Role            string
+	Street          string
+	Number          string
+	City            string
+	Zip             string
+	Country         string
+	Result          string
+	ZoneID          string
+	Technology      string
+	ReasonCode      string
+	ReasonLabel     string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+// TableName is the service_qualification_items table.
+func (CheckItemTable) TableName() string { return "service_qualification_items" }

@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: stored CheckServiceQualification with GET, serviceSpecification filter and restored hrefs",
   "description": "CheckServiceQualification is answered synchronously and not stored, so it has no href and no GET, and the validation resource has no href either (dropped while they dangle). Store both in the register's database (migrations, audit trigger, repository with integration tests), add GET /checkServiceQualification/{id} and a list with filters, evaluate feasibility per serviceSpecification (today the specification is echoed and feasibility depends on the address only), and bring back the href of the check and of the validation (plus GET on the validation). Random opaque ids as for addresses. Moved from gap-025-geo-address-persistence.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "Schema, migrations and repositories for stored checks and validations with integration tests; ids random and opaque",
-      "done": false
+      "done": true
     },
     {
       "step": "GET and list with serviceSpecification filter; per-specification feasibility; hrefs restored on the check and the validation; tests including 404 for unknown ids",
-      "done": false
+      "done": true
     },
     {
       "step": "docs and ANALYSIS.md row updated; harness:run-checks passes; geo-address at 100% coverage",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,37 @@
       "recorded_by": "task-worker",
       "decision": "Split off gap-025-geo-address-persistence.",
       "rationale": "Stored checks are a separate API slice (new resources, GET, filters, per-specification feasibility) on top of the register's database."
+    },
+    {
+      "timestamp": "2026-12-25T15:09:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-specification feasibility is a configured table, GEO_SPEC_TECHNOLOGIES (spec=TECH,TECH;spec=TECH). A listed specification needs the address's technology (from the gazetteer or the default GPON) to be one of its technologies, else the item is unqualified with reason TECHNOLOGY_UNAVAILABLE; unlisted or absent specifications have no requirement; invalid and out-of-footprint reasons win. Default table is empty.",
+      "rationale": "Rejected a database table (loader and admin API for a handful of rows) and a catalog lookup at check time (a runtime dependency for a feasibility answer). Empty default keeps today's answers until an operator sets it. The RabbitMQ reply shape is unchanged: the RPC has no specification and does not use the table."
+    },
+    {
+      "timestamp": "2026-12-25T15:09:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Stored checks and validations are retained indefinitely for now; gap-025-geo-address-register-retention must decide the policy and cover address_validations, service_qualification_checks/_items and their audit.logged_actions copies. address_validations.address_id is not a foreign key and items cascade from checks, so that task needs no schema rework.",
+      "rationale": "The retention task already owns the policy decision (and a possible owner question); deciding periods here would pre-empt it. Its task file was not edited, as instructed."
+    },
+    {
+      "timestamp": "2026-12-25T15:09:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Ids of checks and validations are random UUIDv4 issued by the repository (domain.NewResourceID); malformed ids are 404 without a query. The validation id changed from 32-hex to UUID. The handler no longer takes an id source (NewHTTP(svc, now)).",
+      "rationale": "Same opacity as addresses. A validation href cannot dangle because the validation is stored in the same request."
+    },
+    {
+      "timestamp": "2026-12-25T15:09:01Z",
+      "recorded_by": "task-worker",
+      "decision": "List: GET checkServiceQualification with limit (1-100, default 20), offset (0-10000), serviceSpecification.id (1-200 chars) and qualificationResult; unknown, repeated or invalid parameters are 400; newest first, X-Total-Count and X-Result-Count headers. Spec filter and result filter must match the same item. Request id, role and specification id are limited to 200 characters (400).",
+      "rationale": "Rejected silently ignoring unknown parameters (hides typos) and unbounded offsets. Filtering by the name serviceSpecification.id follows the TMF645 attribute path shortened to the resource's item; a longer TMF path form was not added to keep the surface small."
+    },
+    {
+      "timestamp": "2026-12-25T15:09:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Check items store the normalized address in text columns and the validation stores failures as jsonb; address columns are text rather than varchar(200) because a validation of an over-long address is stored too.",
+      "rationale": "A varchar(200) column would make the storage of a failed validation for being too long itself fail."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

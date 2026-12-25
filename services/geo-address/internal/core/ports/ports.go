@@ -46,10 +46,35 @@ type Gazetteer interface {
 	Lookup(ctx context.Context, a domain.Address) (domain.Coverage, bool, error)
 }
 
-// AddressService is the use case surface: TMF673 validation and retrieval, and the TMF645
-// feasibility check.
+// Records is the store of the validations and checks the REST API has answered. Both hold
+// addresses (personal data). Ids are issued by the store, random and opaque.
+type Records interface {
+	// SaveValidation stores v (whatever its ID) under a new id and returns it with that id.
+	SaveValidation(ctx context.Context, v domain.Validation) (domain.Validation, error)
+	// FindValidation returns the validation, or domain.ErrUnknownResource (also for anything
+	// that is not an id SaveValidation can have issued).
+	FindValidation(ctx context.Context, id string) (domain.Validation, error)
+	// SaveCheck stores c under a new id and returns it with that id.
+	SaveCheck(ctx context.Context, c domain.Check) (domain.Check, error)
+	// FindCheck returns the check, or domain.ErrUnknownResource.
+	FindCheck(ctx context.Context, id string) (domain.Check, error)
+	// ListChecks returns the page f selects, newest first, and the number of checks f matches
+	// without paging.
+	ListChecks(ctx context.Context, f domain.CheckFilter) ([]domain.Check, int, error)
+}
+
+// AddressService is the use case surface: TMF673 validation and retrieval, the TMF645
+// feasibility check and the stored validations and checks.
 type AddressService interface {
 	Validate(ctx context.Context, a domain.Address) (Validation, error)
 	Retrieve(ctx context.Context, id string) (Registered, error)
 	CheckFeasibility(ctx context.Context, a domain.Address) (domain.Address, domain.Feasibility, error)
+	// AssessService is CheckFeasibility for a service specification (empty: none): the address
+	// must also be on a technology that can deliver the specification.
+	AssessService(ctx context.Context, spec string, a domain.Address) (domain.Address, domain.Feasibility, error)
+	SaveValidation(ctx context.Context, v domain.Validation) (domain.Validation, error)
+	GetValidation(ctx context.Context, id string) (domain.Validation, error)
+	SaveCheck(ctx context.Context, c domain.Check) (domain.Check, error)
+	GetCheck(ctx context.Context, id string) (domain.Check, error)
+	ListChecks(ctx context.Context, f domain.CheckFilter) ([]domain.Check, int, error)
 }

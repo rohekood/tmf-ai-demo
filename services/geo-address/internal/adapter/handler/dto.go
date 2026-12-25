@@ -27,12 +27,13 @@ type validationRequest struct {
 	Submitted *geographicAddress `json:"submittedGeographicAddress"`
 }
 
-// validationResponse is the TMF673 GeographicAddressValidation resource. It has no href: the
-// validation is not stored, so no GET could serve it. ValidationFailures is an extension: it
+// validationResponse is the TMF673 GeographicAddressValidation resource, stored, so it has an
+// href that serves it. ValidationFailures is an extension: it
 // names the fields that failed, the TMF resource has no place for them. Submitted is the
 // address as normalized, not as received.
 type validationResponse struct {
 	ID                 string             `json:"id"`
+	Href               string             `json:"href"`
 	Type               string             `json:"@type"`
 	ValidationState    string             `json:"validationState"`
 	ValidationResult   string             `json:"validationResult"`
@@ -74,10 +75,11 @@ type characteristic struct {
 	Value string `json:"value"`
 }
 
-// checkResponse is the TMF645 CheckServiceQualification resource. It has no href: the check is
-// answered synchronously and not stored, so no GET could serve it.
+// checkResponse is the TMF645 CheckServiceQualification resource, stored, so it has an href that
+// serves it.
 type checkResponse struct {
 	ID                         string       `json:"id"`
+	Href                       string       `json:"href"`
 	Type                       string       `json:"@type"`
 	State                      string       `json:"state"`
 	EffectiveQualificationDate string       `json:"effectiveQualificationDate"`

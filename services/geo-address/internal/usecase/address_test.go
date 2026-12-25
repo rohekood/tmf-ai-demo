@@ -59,7 +59,7 @@ func (m *memRegister) Find(_ context.Context, id string) (domain.Address, error)
 }
 
 func svc(reg *memRegister, legacy *domain.IDCodec) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, legacy)
+	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, &stubRecords{}, legacy)
 }
 
 var ctx = context.Background()
@@ -174,7 +174,7 @@ func (g *fakeGazetteer) Lookup(_ context.Context, a domain.Address) (domain.Cove
 }
 
 func gazetteerSvc(g *fakeGazetteer, strict bool) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), nil, usecase.WithGazetteer(g, strict))
+	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), &stubRecords{}, nil, usecase.WithGazetteer(g, strict))
 }
 
 func TestCheckFeasibilityTakesZoneAndTechnologyFromTheGazetteer(t *testing.T) {

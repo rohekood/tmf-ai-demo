@@ -298,12 +298,6 @@ func TestRun_DefaultsToRefusingNowhere(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
-func TestNewID(t *testing.T) {
-	a := newID()
-	assert.Len(t, a, 32)
-	assert.NotEqual(t, a, newID())
-}
-
 func TestMain_Signal(t *testing.T) {
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
 	t.Setenv("DB_URL", testDBURL)
@@ -741,5 +735,87 @@ func TestOpenDB_NeverLogsTheAddressOfAFailedGazetteerLookup(t *testing.T) {
 	for _, leak := range []string{"Secretstrasse", "7741", "Hiddenstadt"} {
 		assert.NotContains(t, out, leak)
 		assert.NotContains(t, lerr.Error(), leak)
+	}
+}
+
+// The stored checks end to end through the real wiring: a check and a validation are served again
+// from their hrefs, the list filters by specification, and the specification table decides
+// feasibility per specification (GPON on the default zone: CFS_HSI yes, CFS_DSL no).
+func TestRun_StoresChecksAndValidations(t *testing.T) {
+	base, stop := startService(t, map[string]string{
+		"DB_URL": newDatabase(t, "stored"), "GEO_SPEC_TECHNOLOGIES": "CFS_HSI=GPON,FTTH;CFS_DSL=VDSL",
+	})
+	defer stop()
+
+	item := func(spec string) string {
+		return `{"id":"` + spec + `","service":{"serviceSpecification":{"id":"` + spec + `"},"place":[{"streetName":"Main St","city":"Berlin"}]}}`
+	}
+	c := post(t, base+"/tmf-api/serviceQualificationManagement/v4/checkServiceQualification",
+		`{"serviceQualificationItem":[`+item("CFS_HSI")+`,`+item("CFS_DSL")+`]}`)
+	href := c["href"].(string)
+	assert.True(t, strings.HasSuffix(href, "/checkServiceQualification/"+c["id"].(string)))
+	items := c["serviceQualificationItem"].([]any)
+	assert.Equal(t, "qualified", items[0].(map[string]any)["qualificationResult"])
+	assert.Equal(t, "unqualified", items[1].(map[string]any)["qualificationResult"])
+
+	code, got := get(t, base+href)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, c, got)
+	code, _ = get(t, base+"/tmf-api/serviceQualificationManagement/v4/checkServiceQualification/"+domain.NewResourceID())
+	assert.Equal(t, http.StatusNotFound, code)
+
+	resp, err := http.Get(base + "/tmf-api/serviceQualificationManagement/v4/checkServiceQualification?serviceSpecification.id=CFS_DSL&qualificationResult=unqualified")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var list []map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&list))
+	require.Len(t, list, 1)
+	assert.Equal(t, c["id"], list[0]["id"])
+	assert.Equal(t, "1", resp.Header.Get("X-Total-Count"))
+
+	v := post(t, base+"/tmf-api/geographicAddressManagement/v4/geographicAddressValidation",
+		`{"submittedGeographicAddress":{"streetName":"Main St","city":"Berlin"}}`)
+	code, gotV := get(t, base+v["href"].(string))
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, v, gotV)
+}
+
+func TestRun_RejectsInvalidSpecTechnologies(t *testing.T) {
+	err := run(context.Background(), testEnv(map[string]string{"GEO_SPEC_TECHNOLOGIES": "CFS_HSI"}))
+	assert.ErrorContains(t, err, "specification technologies")
+}
+
+// The stored checks and validations hold addresses: when their statements fail (the tables are
+// gone) neither GORM's logger nor the errors name the street, the number or the city.
+func TestOpenDB_NeverLogsTheAddressOfAFailedCheckOrValidation(t *testing.T) {
+	url := newDatabase(t, "records_nolog")
+	require.NoError(t, migrateUp(url))
+	db, err := openDB(url, testEnv(nil))
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	require.NoError(t, db.Exec("DROP TABLE service_qualification_items, service_qualification_checks, address_validations").Error)
+
+	a := domain.Address{Street: "Secretstrasse", Number: "7741", City: "Hiddenstadt"}
+	recs := repository.NewRecords(db)
+	ctx := context.Background()
+	var errs []error
+	out := captureStdout(t, func() {
+		_, e1 := recs.SaveCheck(ctx, domain.Check{State: "done", Items: []domain.CheckItem{{Address: a, SpecificationID: "Secretspec"}}})
+		_, e2 := recs.SaveValidation(ctx, domain.Validation{State: "done", Result: "fail", Submitted: a})
+		_, e3 := recs.FindCheck(ctx, domain.NewResourceID())
+		_, e4 := recs.FindValidation(ctx, domain.NewResourceID())
+		_, _, e5 := recs.ListChecks(ctx, domain.CheckFilter{SpecificationID: "Secretspec", Limit: 5})
+		errs = []error{e1, e2, e3, e4, e5}
+	})
+	for _, e := range errs {
+		require.Error(t, e)
+		for _, leak := range []string{"Secretstrasse", "7741", "Hiddenstadt", "Secretspec"} {
+			assert.NotContains(t, e.Error(), leak)
+		}
+	}
+	for _, leak := range []string{"Secretstrasse", "7741", "Hiddenstadt", "Secretspec"} {
+		assert.NotContains(t, out, leak)
 	}
 }

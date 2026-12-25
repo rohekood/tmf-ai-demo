@@ -32,7 +32,7 @@ func (g streetGazetteer) Lookup(_ context.Context, a domain.Address) (domain.Cov
 }
 
 func gazetteerService(g streetGazetteer, strict bool) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newMemRegister(), nil, usecase.WithGazetteer(g, strict))
+	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newMemRegister(), newMemRecords(), nil, usecase.WithGazetteer(g, strict))
 }
 
 func TestRPCAnswersWithTheGazetteerCoverageInTheSameShape(t *testing.T) {
@@ -67,7 +67,7 @@ func TestRPCRetriesWhenTheGazetteerFails(t *testing.T) {
 func gazetteerServer(g streetGazetteer, strict bool) http.Handler {
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	handler.NewHTTP(gazetteerService(g, strict), now, func() string { return "res-1" }).Register(mux)
+	handler.NewHTTP(gazetteerService(g, strict), now).Register(mux)
 	return mux
 }
 

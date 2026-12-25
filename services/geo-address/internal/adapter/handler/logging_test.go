@@ -33,7 +33,7 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 	// HTTP: valid, invalid, malformed, unknown id, and an answer that cannot be written.
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	handler.NewHTTP(service(), now, func() string { return "res-1" }).Register(mux)
+	handler.NewHTTP(service(), now).Register(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(validBody)))
 	require.Equal(t, http.StatusCreated, rec.Code)
@@ -58,6 +58,38 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 	t.Cleanup(func() { reg.err = nil })
 	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(validBody)))
 
+	// Stored checks and validations: create, read, list, unknown, and a store that fails.
+	const spec = "ConfidentialSpec"
+	checkBody := `{"serviceQualificationItem":[{"id":"1","service":{"serviceSpecification":{"id":"` + spec + `"},"place":[{"streetName":"` + street + `","streetNr":"` + number + `","city":"Berlin"}]}}]}`
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, checkPath, strings.NewReader(checkBody)))
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var created struct {
+		ID   string `json:"id"`
+		Href string `json:"href"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	for _, r := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, created.Href, nil),
+		httptest.NewRequest(http.MethodGet, checkPath+"?serviceSpecification.id="+spec, nil),
+		httptest.NewRequest(http.MethodGet, checkPath+"?serviceSpecification.id="+spec+"&limit=0", nil),
+		httptest.NewRequest(http.MethodGet, checkPath+"/"+spec, nil),
+		httptest.NewRequest(http.MethodGet, validationPath+"/"+spec, nil),
+	} {
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	recs.err = errors.New("records are down")
+	t.Cleanup(func() { recs.err = nil })
+	for _, r := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, checkPath, strings.NewReader(checkBody)),
+		httptest.NewRequest(http.MethodPost, validationPath, strings.NewReader(validBody)),
+		httptest.NewRequest(http.MethodGet, created.Href, nil),
+		httptest.NewRequest(http.MethodGet, checkPath+"?serviceSpecification.id="+spec, nil),
+	} {
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	recs.err = nil
+
 	// RPC: in footprint, out of footprint, invalid, malformed.
 	pub := &fakePublisher{}
 	rpc := handler.NewRPC(service(), pub, log)
@@ -72,8 +104,9 @@ func TestHandlersNeverLogTheAddress(t *testing.T) {
 
 	logged := buf.String()
 	assert.Contains(t, logged, "register is down")
+	assert.Contains(t, logged, "records are down")
 	assert.NotEmpty(t, logged, "the guard is only meaningful if something was logged")
-	for _, leak := range []string{street, number, id} {
+	for _, leak := range []string{street, number, id, spec, created.ID} {
 		assert.NotContains(t, logged, leak)
 	}
 }

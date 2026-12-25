@@ -287,6 +287,10 @@ services:
   # The zone and technology of a street come from its gazetteer (table gazetteer_ranges), loaded
   # with scripts/seed/seed-gazetteer.sh; an address the gazetteer has no street for gets ZONE_A /
   # GPON (what mock-gis answers), or, with GEO_GAZETTEER_STRICT=true, is out of the footprint.
+  # GEO_SPEC_TECHNOLOGIES (CFS_HSI=GPON,FTTH;CFS_DSL=VDSL, default empty) says which technology
+  # delivers which service specification: a check for a specification the technology at the
+  # address cannot deliver is unqualified (TECHNOLOGY_UNAVAILABLE). The REST API stores its checks
+  # and validations, which have hrefs.
   # Address ids are random register keys. GEO_ADDRESS_ID_KEY (at least 16 characters) is only
   # the secret the sealed ids of the service's first version were issued under: with it those
   # ids keep resolving (they are registered on first read), without it they are 404. Compose
@@ -309,6 +313,7 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_geo_address_db?sslmode=disable
       - GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}
       - GEO_GAZETTEER_STRICT=${GEO_GAZETTEER_STRICT:-false}
+      - GEO_SPEC_TECHNOLOGIES=${GEO_SPEC_TECHNOLOGIES:-}
       # development only, never use outside compose
       - GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-dev-only-geo-address-id-key-never-use-outside-compose}
     depends_on:
