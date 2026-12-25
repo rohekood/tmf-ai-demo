@@ -185,6 +185,10 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   case's `links`) is gone: an offering is decomposed only when the service catalog links it, one source
   of truth. Rejected: keeping it for other deployments (only the compose stack sets it; the gitops
   repository does not, and an offering id is environment data that belongs in the catalog).
+  **Upgrade note**: a stack seeded before this change has no Fiber links on `CFS_HSI`, so Fiber orders
+  stay unmapped (`decompositions.unmapped_items`) until `docker compose run --rm catalog-seed` is re-run
+  once (idempotent; the replica follows the PATCH by event, no restart needed). A leftover
+  `DECOMPOSITION_FIBER_OFFERING_IDS` in `.env` or a compose override is ignored.
 * **Idempotency**: `decompositions.order_id` is unique and the outbox row is written only when the
   insert took place, in the same transaction (`ON CONFLICT DO NOTHING` and `RowsAffected`), so the
   command is queued exactly once per order however often the event is delivered. An order with

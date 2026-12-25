@@ -22,7 +22,7 @@
     },
     {
       "step": "Upgrade note in README.md seed paragraph and order-decomposition ARCHITECTURE.md config section: re-run catalog-seed once after upgrading; DECOMPOSITION_FIBER_OFFERING_IDS is no longer read",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -69,5 +69,5 @@
     ],
     "notes": "order-decomposition go test -count=1 all green, 100% coverage every package; gofmt, vet, golangci-lint 0 issues; check-modules-standalone ok; shellcheck ok; seed-catalog.test.sh ok. Removal complete: grep of repo and tmf-gitops finds the env/WithOfferingLinks only in the ARCHITECTURE decision text and historical done/ tasks plus the open chart task (covered by follow-up chart-no-fiber-env). git merge-tree clean vs origin/main and origin/task/gap-025-order-decomposition-followups-followups. Own compose smoke (project rev711, env unset, down -v after, logs in .smoke/rev): fresh seed linked both Fiber ids to CFS_HSI and router to RFS_CPE; second seed run all 'already linked'; order-decomposition replica logged evt.service.specification.updated and was never restarted; evt.order.management.completed published to ex.domain.order via the management API (not a cart checkout; cart path covered by the worker's smoke): Fiber 1000 + router -> CFS_HSI,RFS_GPON,RFS_CPE unmapped []; Fiber 500 -> CFS_HSI,RFS_GPON unmapped []; unknown offering -> no items, unmapped [0]. | pr-decision (2026-12-25): accepted verdict overridden. The upgrade gap is introduced by this PR and the note is a few lines, so it is folded into the PR rather than deferred. Everything else re-verified: go test -race -count=1 100% all packages, gofmt, vet, golangci-lint 0 issues, check-modules-standalone, shellcheck, seed-catalog.test.sh ok, merge-tree clean vs origin/main."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
