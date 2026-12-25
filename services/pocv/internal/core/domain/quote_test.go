@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -44,5 +45,55 @@ func TestAcceptedQuote_NoItemsRendersAnEmptyArray(t *testing.T) {
 	_ = json.Unmarshal(b, &got)
 	if got.Items == nil || len(got.Items) != 0 {
 		t.Errorf("items = %s, want []", b)
+	}
+}
+
+const feeQuoteEvent = `{"quoteId":"q1","cartId":"c1","cartVersion":3,"customerId":"u1",
+"items":[
+ {"id":"i1","offeringId":"o1","quantity":2,"unitAmount":50,"currency":"EUR","oneTime":{"unitAmount":99,"taxRate":0.2,"netAmount":198,"taxAmount":39.6}},
+ {"id":"i2","offeringId":"o2","quantity":1,"unitAmount":10,"currency":"EUR"}],
+"totals":{"net":110,"tax":22,"gross":132,"taxRate":0.2,"currency":"EUR","oneTime":{"net":198,"tax":39.6,"gross":237.6,"taxRate":0.2}}}`
+
+// The fee reaches the snapshot in the shapes the shopping cart serialises, so the order created
+// from a quote reads like the order of a cart checkout.
+func TestAcceptedQuote_TheOneTimeFeeBecomesTheCartsOneTimePrices(t *testing.T) {
+	var q AcceptedQuote
+	if err := json.Unmarshal([]byte(feeQuoteEvent), &q); err != nil {
+		t.Fatal(err)
+	}
+	snap := q.CartSnapshot()
+
+	if snap["totalPriceAmount"] != 132.0 {
+		t.Errorf("flat total = %v, want the recurring gross", snap["totalPriceAmount"])
+	}
+	wantTotal := []any{
+		map[string]any{"priceType": "recurring", "amount": 132.0, "netAmount": 110.0, "taxAmount": 22.0, "taxRate": 0.2, "currency": "EUR"},
+		map[string]any{"priceType": "oneTime", "amount": 237.6, "netAmount": 198.0, "taxAmount": 39.6, "taxRate": 0.2, "currency": "EUR"},
+	}
+	if !reflect.DeepEqual(snap["cartTotalPrice"], wantTotal) {
+		t.Errorf("cartTotalPrice = %v, want %v", snap["cartTotalPrice"], wantTotal)
+	}
+	items := snap["items"].([]any)
+	wantItem := []any{
+		map[string]any{"priceType": "recurring", "unitPrice": 50.0, "currency": "EUR"},
+		map[string]any{"priceType": "oneTime", "unitPrice": 99.0, "currency": "EUR", "taxRate": 0.2, "netAmount": 198.0, "taxAmount": 39.6},
+	}
+	if got := items[0].(map[string]any)["itemPrice"]; !reflect.DeepEqual(got, wantItem) {
+		t.Errorf("itemPrice = %v, want %v", got, wantItem)
+	}
+	if _, has := items[1].(map[string]any)["itemPrice"]; has {
+		t.Error("an item without a fee must not gain an itemPrice")
+	}
+}
+
+// A quote without a fee is unchanged: no cartTotalPrice, no itemPrice.
+func TestAcceptedQuote_WithoutAFeeTheSnapshotHasNoPriceLists(t *testing.T) {
+	q := AcceptedQuote{CartID: "c1", Items: []QuoteItem{{ID: "i1", OfferingID: "o1", Quantity: 1, UnitAmount: 10, Currency: "EUR"}}, Totals: QuoteTotals{Gross: 12}}
+	snap := q.CartSnapshot()
+	if _, has := snap["cartTotalPrice"]; has {
+		t.Error("cartTotalPrice must be absent without a fee")
+	}
+	if _, has := snap["items"].([]any)[0].(map[string]any)["itemPrice"]; has {
+		t.Error("itemPrice must be absent without a fee")
 	}
 }

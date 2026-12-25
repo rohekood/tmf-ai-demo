@@ -137,3 +137,61 @@ func TestOneTimeFee_ThePaymentStepStillChargesTheRecurringGrossOnly(t *testing.T
 		t.Errorf("authorised amount = %v, want the recurring gross 120 (the fee is not charged here)", amount["value"])
 	}
 }
+
+func feeQuote() domain.AcceptedQuote {
+	return domain.AcceptedQuote{
+		QuoteID: "11111111-1111-1111-1111-111111111111", CartID: "cart-1", CartVersion: 3, CustomerID: "cust-1",
+		Items: []domain.QuoteItem{{
+			ID: "i1", OfferingID: "off-1", Quantity: 2, UnitAmount: 50, Currency: "EUR",
+			OneTime: &domain.QuoteOneTime{UnitAmount: 99, TaxRate: 0.2, Net: 198, Tax: 39.6},
+		}},
+		Totals: domain.QuoteTotals{
+			Net: 100, Tax: 20, Gross: 120, TaxRate: 0.2, Currency: "EUR",
+			OneTime: &domain.QuoteOneTimeTotal{Net: 198, Tax: 39.6, Gross: 237.6, TaxRate: 0.2},
+		},
+	}
+}
+
+// A quote handover keeps the fee in the saga's snapshot, on the create path (inventory reserve
+// first) and on the hold command of a referred customer, and Credit Check is asked about the
+// recurring gross only, as the cart checkout asks it.
+func TestOneTimeFee_AQuoteHandoverCarriesTheFeeAndAssessesTheRecurringGross(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		decision string
+		topic    string
+	}{
+		{"approved", domain.CreditApproved, rabbitmq.CmdInventoryResourceReserve},
+		{"referred", domain.CreditReferred, rabbitmq.CmdOrderManagementHold},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newRejectionRepo()
+			credit := &mockCreditClient{decision: tc.decision}
+			if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(context.Background(), feeQuote()); err != nil {
+				t.Fatal(err)
+			}
+			if got := credit.calls[0].MonthlyAmount; got != 120 {
+				t.Errorf("credit assessed %v, want the recurring gross 120", got)
+			}
+			if repo.events[0].Topic != tc.topic {
+				t.Fatalf("first event = %s, want %s", repo.events[0].Topic, tc.topic)
+			}
+			var cart map[string]any
+			if err := json.Unmarshal(repo.saga.Payload, &cart); err != nil {
+				t.Fatal(err)
+			}
+			total := cart["cartTotalPrice"].([]any)
+			if total[1].(map[string]any)["amount"] != 237.6 {
+				t.Errorf("cartTotalPrice = %v", total)
+			}
+			if _, has := cart["items"].([]any)[0].(map[string]any)["itemPrice"]; !has {
+				t.Error("the fee item lost its itemPrice")
+			}
+			if tc.topic == rabbitmq.CmdOrderManagementHold {
+				if !reflect.DeepEqual(decode(t, repo.events[0])["cartTotalPrice"], cart["cartTotalPrice"]) {
+					t.Error("the hold command lost the fee")
+				}
+			}
+		})
+	}
+}
