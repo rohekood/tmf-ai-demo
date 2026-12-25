@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. The fix commit (51a00a37, 'Pricing: state one_time-only consequence plainly') came from pr-decision, not task-worker. Verified wording against code: pocv saga_lifecycle.go:490 captures cart totalPriceAmount (recurring gross) once; the quote credit check sends MonthlyAmount from Totals.Gross (saga_lifecycle.go:195); demo-ui CartPage.tsx:127 labels 'Total per month'; pricing rabbitmq_handler.go:93 unitPriceTypes = recurring, one_time. Docs (03_cart_pricing_flow.md, pricing ARCHITECTURE.md), the decision rationale and follow-up task pricing-one-time-only-offering-as-fee all say the same thing; the -followups file is gone and its content folded in. Diff is docs + task JSON only, no code change, so coverage and checks are unaffected. No visible surface to smoke. Branch is 1 commit behind origin/main, merge-tree clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T06:20:03Z",
+    "verdict": "merge",
+    "notes": "Docs + task JSON only (no code; coverage/checks unaffected). Verified against code: pocv saga_lifecycle.go:490 pays cart totalPriceAmount (recurring gross), credit check MonthlyAmount=Totals.Gross (:195), account-payment ParseAmount rejects amount not greater than zero (domain.go:138), CartPage.tsx:127 'Total per month', pricing unitPriceTypes (rabbitmq_handler.go:93), shopping-cart cartPriceTypes fallback (:186). Follow-up pricing-one-time-only-offering-as-fee is well-formed, depends on gap-008-onetime-fee-payment, leaves per-unit/per-line question open. No other task checklist edited (3 task files in diff). Board validator clean (560 files). merge-tree vs origin/main (1 behind) clean."
   }
 }
