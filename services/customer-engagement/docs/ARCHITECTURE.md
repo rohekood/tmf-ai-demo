@@ -47,6 +47,11 @@ be processed (not JSON, an `orderId` that is no UUID, a `customerId` over 128 ch
 quantities that are not non-negative numbers) is dead-lettered (`rabbitmq.Permanent`) into
 `q.customer.engagement.dlq`.
 
+**Rollout consequence:** `evt.order.management.created` events published (or still in flight) by an
+Order Management that predates the `customerId` change carry no `customerId`, so they are
+acknowledged with the warning above and those orders get no `orderCreated` notification. The
+`completed` event is unaffected. Accepted for the demo; no backfill is done.
+
 ## 3. Idempotency
 Every step is keyed by the order, in the database, so it holds across redeliveries, restarts and
 replicas:

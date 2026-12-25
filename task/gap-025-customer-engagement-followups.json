@@ -29,7 +29,7 @@
       "done": false
     },
     {
-      "step": "Review of gap-025-customer-engagement (PR #729): document in services/customer-engagement/docs/ARCHITECTURE.md s.2 the rollout consequence of the customerId-less drop: evt.order.management.created events already published (or in flight) by an Order Management that predates the customerId change are acknowledged with a warning, so those orders get no order-received notification; the completed event is unaffected. Accepted for the demo; decide whether a one-off backfill is wanted.",
+      "step": "Decide whether a one-off backfill of orderCreated notifications is wanted for evt.order.management.created events published before the customerId change (the rollout consequence is documented in services/customer-engagement/docs/ARCHITECTURE.md s.2)",
       "done": false
     },
     {

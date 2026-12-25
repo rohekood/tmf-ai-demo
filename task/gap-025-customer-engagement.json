@@ -79,7 +79,7 @@
       "rationale": "The checklist item allows recording the chart wiring as a follow-up; the compose, go.work, Dockerfile and db-init wiring are done here. No existing task was edited."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement",
     "pr_number": 729,
