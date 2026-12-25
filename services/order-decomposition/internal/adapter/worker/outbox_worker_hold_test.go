@@ -131,6 +131,39 @@ func TestOutboxWorker_HeldWarningIsRateLimited(t *testing.T) {
 	assert.Contains(t, logs.String(), "oldest_held_age=1h")
 }
 
+// A broker outage fails every due row each poll; the generic failure is logged when first seen
+// and then once a minute per routing key with the number of rows, not once per row per poll.
+func TestOutboxWorker_PublishFailureIsRateLimited(t *testing.T) {
+	db := setupDB(t)
+	require.NoError(t, db.Exec("DELETE FROM outbox_events").Error)
+	seedTopic(t, db, "down", 3, time.Hour)
+	logs := captureLogs(t)
+	pub := new(MockPublisher)
+	pub.On("Publish", mock.Anything, "ex", "down", mock.Anything).Return(errors.New("broker down"))
+	clock := time.Now()
+	w := worker.NewOutboxWorker(db, pub, "ex")
+	w.SetClock(func() time.Time { return clock })
+	due := func() { require.NoError(t, db.Exec("UPDATE outbox_events SET next_attempt_at = now()").Error) }
+	count := func() int { return strings.Count(logs.String(), "Failed to publish event") }
+
+	w.ProcessEvents(context.Background())
+	assert.Equal(t, 1, count(), "one error for the first failure, not one per row")
+	assert.Contains(t, logs.String(), "failed_rows=1")
+	for range 5 {
+		due()
+		w.ProcessEvents(context.Background())
+	}
+	assert.Equal(t, 1, count(), "retries inside the minute stay quiet")
+
+	clock = clock.Add(61 * time.Second)
+	due()
+	w.ProcessEvents(context.Background())
+	assert.Equal(t, 2, count())
+	assert.Contains(t, logs.String(), "failed_rows=3")
+	assert.Contains(t, logs.String(), "class=error")
+	assert.Contains(t, logs.String(), "oldest_failed_age=1h")
+}
+
 // If recording the backoff fails the transaction rolls back and the error is logged.
 func TestOutboxWorker_BackoffUpdateFailure(t *testing.T) {
 	for name, pubErr := range map[string]error{

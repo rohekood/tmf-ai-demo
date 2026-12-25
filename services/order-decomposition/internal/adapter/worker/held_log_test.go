@@ -1,10 +1,14 @@
 package worker
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"tmf/pkg/rabbitmq"
 )
 
 func TestHeldLog(t *testing.T) {
@@ -46,4 +50,46 @@ func TestHeldLog(t *testing.T) {
 	h.published("k")
 	log, _, _ = h.held("k", "e", t0, t0.Add(2*heldLogInterval+time.Second))
 	assert.True(t, log)
+}
+
+// Streams of one topic but different error classes are limited independently, and a publish
+// forgets all of the topic's streams.
+func TestHeldLog_ErrorClasses(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	var h heldLog
+	a, b := logKey{"k", "error"}, logKey{"k", "timeout"}
+
+	log, _, _ := h.seen(a, "1", t0, t0)
+	assert.True(t, log)
+	log, _, _ = h.seen(a, "1", t0, t0.Add(time.Second))
+	assert.False(t, log)
+	log, _, _ = h.seen(b, "1", t0, t0.Add(time.Second))
+	assert.True(t, log, "another class logs at once")
+
+	h.published("k")
+	log, _, _ = h.seen(a, "1", t0, t0.Add(2*time.Second))
+	assert.True(t, log)
+	log, _, _ = h.seen(b, "1", t0, t0.Add(2*time.Second))
+	assert.True(t, log)
+}
+
+// The id set is bounded: rows past maxTrackedRows are still counted.
+func TestHeldLog_BoundedIDs(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	var h heldLog
+	for i := range maxTrackedRows + 5 {
+		h.held("k", fmt.Sprint(i), t0, t0)
+	}
+	assert.Len(t, h.keys[logKey{topic: "k"}].ids, maxTrackedRows)
+	log, rows, _ := h.held("k", "0", t0, t0.Add(heldLogInterval))
+	assert.True(t, log)
+	assert.Equal(t, maxTrackedRows+5, rows)
+	assert.Zero(t, h.keys[logKey{topic: "k"}].overflow)
+}
+
+func TestPublishErrClass(t *testing.T) {
+	assert.Equal(t, "nacked", publishErrClass(fmt.Errorf("x: %w", rabbitmq.ErrNacked)))
+	assert.Equal(t, "timeout", publishErrClass(fmt.Errorf("x: %w", context.DeadlineExceeded)))
+	assert.Equal(t, "canceled", publishErrClass(fmt.Errorf("x: %w", context.Canceled)))
+	assert.Equal(t, "error", publishErrClass(errors.New("boom")))
 }

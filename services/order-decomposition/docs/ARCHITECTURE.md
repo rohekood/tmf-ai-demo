@@ -51,7 +51,16 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   The "No queue bound" warning is rate-limited per routing key (`held_log.go`): once when the key
   is first held, then at most once a minute with `held_rows` (distinct rows held in the window) and
   `oldest_held_age`; a successful publish of the key resets it. The state is in memory, so a
-  restart logs once more. The shared relay (`gap-025-outbox-relay-extraction`) should carry the
+  restart logs once more. The generic publish failure ("Failed to publish event", a broker error) uses
+  the same limiter per routing key and error class (`nacked`, `timeout`, `canceled`, `error`) with
+  `failed_rows` and `oldest_failed_age`, so an outage logs once a minute instead of once per due row
+  every 10s. Rows are counted once per window through a bounded id set (at most 2048 ids per stream;
+  past that rows are counted without being remembered). **Outage recovery and ordering**: a broker
+  outage backs every claimed row off by 10s per failed attempt, so after the broker returns each row
+  waits up to a further 10s (not only the unbound-queue case above). The relay does not order two
+  commands for one order: the claim is by `next_attempt_at, created_at`, and a retried row can be
+  published after a later one. That is harmless today because at most one command is created per
+  `orderId`; a second command per order would need per-order ordering in the relay. The shared relay (`gap-025-outbox-relay-extraction`) should carry the
   same two behaviours.
   The decomposition stays in `decompositions` for audit and replay. **Replay** of a command lost
   before this behaviour (rows already `PUBLISHED` with no consumer bound at the time; pick the
