@@ -62,5 +62,11 @@
       "rationale": "Order Management completes the product order when the checkout saga reaches COMPLETED, which already triggers Product Inventory, Agreement and the decomposition: mapping service order states to product order states changes that ordering and its consumers, needs a queue, a consumer, a migration and a semantic decision there, so it is more than a small consumer. The tmf-gitops owner paused gitops work, so the topology mirror is recorded, not raised."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-ordering-management",
+    "pr_number": 744,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/744",
+    "pushed_at": "2026-12-25T12:41:00Z"
+  }
 }
