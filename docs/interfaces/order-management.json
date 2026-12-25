@@ -29,7 +29,7 @@
     }
   },
   "evt.order.management.held": {
-    "description": "Reply to cmd.order.management.hold. POCV moves a saga that is waiting at ORDER_HOLD to status HELD and records orderId; for a TIMED_OUT saga it queues cmd.order.management.cancel instead. Replies missing the sagaId, or with a non-UUID orderId, are dropped by POCV.",
+    "description": "Reply to cmd.order.management.hold. POCV moves a saga that is waiting at ORDER_HOLD to status HELD and records orderId; for a TIMED_OUT saga it queues cmd.order.management.cancel instead. Replies missing the sagaId, or with a non-UUID orderId, are dropped by POCV. Also consumed by services/customer-engagement from q.customer.engagement (bound to ex.domain.order): one order-on-hold notification per order. The event carries no customerId yet, so the notification is only sent when the payload has one (gap-025-order-management-customer-id-on-order-events adds it, additively).",
     "payload": {
       "sagaId": "uuid (echoed from the command)",
       "orderId": "uuid",
@@ -45,7 +45,7 @@
     }
   },
   "evt.order.management.reviewed": {
-    "description": "Answer to cmd.order.management.review, always published once the command is processed, through the transactional outbox. POCV acts on it for a saga that is HELD: result applied or already_applied with decision approved resumes the saga (inventory, then payment; the order exists, so no order is created), with decision rejected fails it (FAILED, history credit-review-rejected). A conflict is only logged.",
+    "description": "Answer to cmd.order.management.review, always published once the command is processed, through the transactional outbox. POCV acts on it for a saga that is HELD: result applied or already_applied with decision approved resumes the saga (inventory, then payment; the order exists, so no order is created), with decision rejected fails it (FAILED, history credit-review-rejected). A conflict is only logged. Also consumed by services/customer-engagement from q.customer.engagement: decision rejected with result applied or already_applied sends one order-not-approved notification per order (the customer is the payload's customerId when present, else that of the order's earlier message); an approval or a conflict sends nothing.",
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",
@@ -63,7 +63,7 @@
     }
   },
   "evt.order.management.cancelled": {
-    "description": "Reply to cmd.order.management.cancel, always published once the command is processed. Published through Order Management's transactional outbox with the command's sagaId and orderId echoed. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded (Debug log); it is for operators and audit.",
+    "description": "Reply to cmd.order.management.cancel, always published once the command is processed. Published through Order Management's transactional outbox with the command's sagaId and orderId echoed. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded (Debug log); it is for operators and audit. Also consumed by services/customer-engagement from q.customer.engagement: result cancelled sends one order-cancelled notification per order (the customer is the payload's customerId when present, else that of the order's earlier message, e.g. its order-received notification); already_cancelled and not_found send nothing.",
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",

@@ -77,7 +77,10 @@ func TestDefinitionsBindTheEngagementFlow(t *testing.T) {
 	assert.Equal(t, map[string]bool{
 		"ex.domain.order : evt.order.management.created":   true,
 		"ex.domain.order : evt.order.management.completed": true,
-	}, fed, "the queue is bound to the two order events and nothing else")
+		"ex.domain.order : evt.order.management.held":      true,
+		"ex.domain.order : evt.order.management.cancelled": true,
+		"ex.domain.order : evt.order.management.reviewed":  true,
+	}, fed, "the queue is bound to the five order events and nothing else")
 
 	dead := false
 	for _, b := range defs.Bindings {

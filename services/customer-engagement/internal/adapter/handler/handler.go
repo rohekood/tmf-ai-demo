@@ -118,12 +118,15 @@ type Events struct{ svc ports.Engagement }
 // NewEvents returns the event handlers over svc.
 func NewEvents(svc ports.Engagement) *Events { return &Events{svc: svc} }
 
-// orderEvent is the part of evt.order.management.created and .completed
+// orderEvent is the part of the order events (created, completed, held, cancelled, reviewed)
 // (docs/interfaces/order-management.json) the service reads.
 type orderEvent struct {
 	OrderID    string          `json:"orderId"`
 	CustomerID string          `json:"customerId"`
 	Items      json.RawMessage `json:"items"`
+	// Result and Decision are those of evt.order.management.cancelled and .reviewed.
+	Result   string `json:"result"`
+	Decision string `json:"decision"`
 }
 
 // HandleOrderCreated handles evt.order.management.created.
@@ -136,6 +139,21 @@ func (e *Events) HandleOrderCompleted(ctx context.Context, payload []byte) error
 	return handle(ctx, payload, e.svc.OrderCompleted)
 }
 
+// HandleOrderHeld handles evt.order.management.held.
+func (e *Events) HandleOrderHeld(ctx context.Context, payload []byte) error {
+	return handle(ctx, payload, e.svc.OrderHeld)
+}
+
+// HandleOrderCancelled handles evt.order.management.cancelled.
+func (e *Events) HandleOrderCancelled(ctx context.Context, payload []byte) error {
+	return handle(ctx, payload, e.svc.OrderCancelled)
+}
+
+// HandleOrderReviewed handles evt.order.management.reviewed.
+func (e *Events) HandleOrderReviewed(ctx context.Context, payload []byte) error {
+	return handle(ctx, payload, e.svc.OrderReviewed)
+}
+
 // handle decodes the event and runs its use case. An event that can never be processed (not JSON,
 // an orderId that is no UUID, prices that are not numbers) is dead-lettered (rabbitmq.Permanent)
 // instead of retried; any other failure is returned, so the message is retried and then redelivered
@@ -145,7 +163,9 @@ func handle(ctx context.Context, payload []byte, fn func(context.Context, domain
 	if err := json.Unmarshal(payload, &evt); err != nil {
 		return rabbitmq.Permanent(err)
 	}
-	err := fn(ctx, domain.OrderEvent{OrderID: evt.OrderID, CustomerID: evt.CustomerID, Items: evt.Items})
+	err := fn(ctx, domain.OrderEvent{
+		OrderID: evt.OrderID, CustomerID: evt.CustomerID, Items: evt.Items, Result: evt.Result, Decision: evt.Decision,
+	})
 	if errors.Is(err, domain.ErrInvalidEvent) {
 		return rabbitmq.Permanent(err)
 	}

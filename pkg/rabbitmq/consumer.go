@@ -349,7 +349,7 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 				continue
 			}
 
-			c.process(d, handler, topic)
+			c.process(d, handler)
 		}
 		c.streamEnded()
 	}()
@@ -359,16 +359,18 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 	return nil
 }
 
-// process runs the handler for one delivery. Success acks. A permanent error, or a
+// process runs the handler for one delivery; its logs carry the delivery's routing key (a queue
+// bound to several keys has one loop, so the first subscribed topic says nothing about the
+// message). Success acks. A permanent error, or a
 // transient one that still fails after maxRetries retries (exponential backoff), is
 // rejected without requeue so the broker routes it to the queue's dead-letter exchange.
 // The message stays unacked while it is being retried, so a crash redelivers it.
-func (c *rabbitConsumer) process(d amqp.Delivery, handler ConsumerHandler, topic string) {
+func (c *rabbitConsumer) process(d amqp.Delivery, handler ConsumerHandler) {
 	policy := RetryPolicy{MaxRetries: c.maxRetries, Backoff: c.retryBackoff}
 	attempts, err := Retry(context.Background(), c.done, policy,
 		func() error { return c.invoke(d, handler) },
 		func(attempt int, err error, delay time.Duration) {
-			slog.Warn("Transient failure processing message, retrying", "error", err, "topic", topic,
+			slog.Warn("Transient failure processing message, retrying", "error", err, "routingKey", d.RoutingKey,
 				"queue", c.queueName, "attempt", attempt, "retryIn", delay.String())
 		})
 	switch {
@@ -377,7 +379,7 @@ func (c *rabbitConsumer) process(d amqp.Delivery, handler ConsumerHandler, topic
 	case errors.Is(err, ErrRetryAborted):
 		// closing: leave unacked, the broker redelivers it
 	default:
-		slog.Error("Failed to process message, dead-lettering", "error", err, "topic", topic,
+		slog.Error("Failed to process message, dead-lettering", "error", err, "routingKey", d.RoutingKey,
 			"queue", c.queueName, "attempts", attempts, "permanent", IsPermanent(err))
 		c.runDeadLetterHook(d, err)
 		_ = d.Nack(false, false)

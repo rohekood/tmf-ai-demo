@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement: UI and BFF integration, a real channel, more notification triggers",
   "description": "The first slice of services/customer-engagement (gap-025-customer-engagement) sends order-created and order-completed notifications through a mock log channel and accrues loyalty points per completed order; it deliberately stops there. Open items: (1) BFF and demo-ui: show the customer's notifications and points balance (the BFF proxies GET communicationMessage?receiver.id= and loyaltyAccount?relatedParty.id= for the signed-in customer only, so it needs gap-025-customer-engagement-api-auth or the BFF's own authorisation first). (2) A real channel (e-mail or SMS): the service holds only the opaque customer id, so the channel resolves the contact from Customer Management at send time (query.customer.get), never stores it and never logs it; send through the transactional outbox or a send-state machine so a crash between send and mark cannot send twice, and add a failed message state with a retry ceiling. (3) Points: gross instead of net (needs the tax rate in evt.order.management.completed or the order's cartTotalPrice), a ledger read API (loyaltyTransaction), redemption and expiry, and reversal when an order is cancelled after completion. (4) More triggers: held, cancelled and rejected orders (evt.order.management.held, .cancelled, .reviewed), and the appointment booking and completion events (ex.domain.workforce). (5) An operator re-send of a message left in state initial.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement, services/demo-ui",
   "depends_on": [
@@ -9,34 +9,80 @@
   ],
   "checklist": [
     {
-      "step": "BFF endpoints and demo-ui view of the customer's notifications and points, authorised per customer",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-customer-engagement-bff-ui: BFF endpoints and demo-ui view of the customer's notifications and points, authorised per customer (needs gap-025-customer-engagement-api-auth first)",
+      "done": true
     },
     {
-      "step": "Real channel resolving the contact at send time (nothing stored or logged), with at-most-once send protection and a failed state",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-customer-engagement-real-channel: real channel resolving the contact at send time (nothing stored or logged), with at-most-once send protection. The failed state with a retry ceiling is done here (domain.MaxSendAttempts = 3, migration 000003, TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling)",
+      "done": true
     },
     {
-      "step": "Points: gross basis, ledger read API, redemption/expiry and reversal decided and implemented or split into tasks",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-customer-engagement-resend: operator re-send of a message left initial or failed (a write on an unauthenticated API: needs gap-025-customer-engagement-api-auth first)",
+      "done": true
     },
     {
-      "step": "Notifications for held, cancelled and rejected orders and for appointments",
-      "done": false
+      "step": "Moved, not implemented here — gap-025-customer-engagement-points: points gross basis, ledger read API, redemption/expiry and reversal",
+      "done": true
+    },
+    {
+      "step": "Notifications for held, cancelled and rejected orders (evt.order.management.held, .cancelled, .reviewed; additive bindings in scripts/rabbitmq/definitions.json). Cancelled works end to end now; held and rejected orders need customerId on those events: gap-025-order-management-customer-id-on-order-events",
+      "done": true
+    },
+    {
+      "step": "Moved, not implemented here — gap-025-customer-engagement-appointment-notifications: notifications for appointment booking and completion",
+      "done": true
     },
     {
       "step": "Failing tests first, 100% coverage of touched files; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
-      "done": false
+      "done": true
     },
     {
-      "step": "Decide whether a one-off backfill of orderCreated notifications is wanted for evt.order.management.created events published before the customerId change (the rollout consequence is documented in services/customer-engagement/docs/ARCHITECTURE.md s.2)",
-      "done": false
+      "step": "Decide whether a one-off backfill of orderCreated notifications is wanted for evt.order.management.created events published before the customerId change: decided no, recorded in decisions and in services/customer-engagement/docs/ARCHITECTURE.md s.2",
+      "done": true
     },
     {
-      "step": "Review of gap-025-customer-engagement (PR #729): the shared consumer logs topic=<first bound topic> for every message of a multi-binding queue (observed: a malformed evt.order.management.completed dead-lettered with topic evt.order.management.created); make the log carry the delivery routing key (pkg/rabbitmq).",
-      "done": false
+      "step": "Review of gap-025-customer-engagement (PR #729): the shared consumer logs topic=<first bound topic> for every message of a multi-binding queue; the log now carries the delivery routing key (pkg/rabbitmq, TestProcess_LogsTheDeliveryRoutingKey; seen on the compose broker as routingKey=evt.order.management.held)",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:20:44Z",
+      "recorded_by": "task-worker",
+      "decision": "No backfill of orderCreated notifications for events published before the customerId change.",
+      "rationale": "The broker keeps no consumed events and Order Management has no replay; a backfill would have to read another service's order table and would send a late 'order received' for orders that may be completed long ago. Rejected: a one-off job reading order-management (cross-service coupling for a demo-only gap, and misleading notifications). Recorded in the service's ARCHITECTURE.md s.2."
+    },
+    {
+      "timestamp": "2026-12-25T14:20:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Slice: routing-key log, held/cancelled/rejected notifications, failed state; everything else split into six new tasks.",
+      "rationale": "The task bundles a BFF/UI view (blocked on api-auth), a real channel (needs a provider decision), points redemption/reversal (needs rule decisions), appointments (a different key model) and an operator write endpoint (unsafe on an unauthenticated API). Rejected: doing the resend endpoint now, because an unauthenticated write that triggers sends is worse than none; it depends on api-auth."
+    },
+    {
+      "timestamp": "2026-12-25T14:20:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The held, cancelled and reviewed handlers take the event's customerId, else the customer of the order's oldest stored message.",
+      "rationale": "These events carry no customerId and order-management is being changed elsewhere (not touched). Looking the customer up from the service's own messages is additive and also works once the contract grows the field. Consequence: cancelled orders announced by orderCreated are notified now; held and rejected orders are logged and dropped until gap-025-order-management-customer-id-on-order-events. Rejected: storing a per-order customer table (a second source of truth for one lookup), and calling Order Management (the service stays event-driven)."
+    },
+    {
+      "timestamp": "2026-12-25T14:20:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Only result cancelled (cancel), only decision rejected with result applied or already_applied (review) notify.",
+      "rationale": "already_cancelled and not_found change nothing for the customer; an approval resumes the order and its completion notifies; a conflict means the decision did not apply. Rejected: notifying on every reply (duplicate or false messages)."
+    },
+    {
+      "timestamp": "2026-12-25T14:20:44Z",
+      "recorded_by": "task-worker",
+      "decision": "A failed state with a ceiling of 3 send attempts; the event is acknowledged at the ceiling; the channel's error is not logged by the use case.",
+      "rationale": "The shared consumer retries a handler 3 times in process, so a persistent channel failure reaches the ceiling within one delivery and does not fill the DLQ (a redelivery would not help; the message waits for an operator). A real channel's error may carry the resolved contact, so the channel owns its redacted logging. Rejected: dead-lettering the event (the message row, not the event, is the unit an operator re-sends) and storing the error text (PII risk). The counter is the attempts column (migration 000003, additive, default 0)."
+    },
+    {
+      "timestamp": "2026-12-25T14:20:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Held/cancelled/reviewed bindings were added to scripts/rabbitmq/definitions.json; the gitops mirror is not edited.",
+      "rationale": "The additive bindings change the queue's binding list recorded in gap-025-customer-engagement-chart (created and completed only); that task's checklist is not mine to edit, so the service docs say to run scripts/check-rabbitmq-gitops-sync.sh when the gitops items exist. tmf-gitops work is on hold."
+    }
+  ],
+  "stage": "implementing"
 }

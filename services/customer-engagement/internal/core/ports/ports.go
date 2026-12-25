@@ -16,6 +16,12 @@ type Repository interface {
 	CreateMessage(ctx context.Context, m domain.Message) (stored domain.Message, inserted bool, err error)
 	// MarkMessageSent moves the message to completed at sentAt.
 	MarkMessageSent(ctx context.Context, id string, sentAt time.Time) error
+	// RecordSendFailure counts one failed channel send of the message and moves it to failed once
+	// the count reaches ceiling; it returns the message's state afterwards.
+	RecordSendFailure(ctx context.Context, id string, ceiling int) (state string, err error)
+	// OrderCustomer returns the customer of the order from any message already stored for it, or
+	// "" when the service has none (events other than created and completed carry no customerId).
+	OrderCustomer(ctx context.Context, orderID string) (string, error)
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
 	// ListMessages returns the customer's messages, newest first, and their total.
 	ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error)
@@ -46,6 +52,14 @@ type Engagement interface {
 	// OrderCompleted sends the order-completed notification and accrues the order's points, each
 	// once per order.
 	OrderCompleted(ctx context.Context, e domain.OrderEvent) error
+	// OrderHeld sends the order-on-hold notification (evt.order.management.held), once per order.
+	OrderHeld(ctx context.Context, e domain.OrderEvent) error
+	// OrderCancelled sends the order-cancelled notification when the cancel command really
+	// cancelled the order (evt.order.management.cancelled, result cancelled), once per order.
+	OrderCancelled(ctx context.Context, e domain.OrderEvent) error
+	// OrderReviewed sends the order-not-approved notification for a rejected review
+	// (evt.order.management.reviewed), once per order; an approval sends nothing.
+	OrderReviewed(ctx context.Context, e domain.OrderEvent) error
 
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
 	ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error)

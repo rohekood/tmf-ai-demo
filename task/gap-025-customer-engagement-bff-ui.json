@@ -1,0 +1,28 @@
+{
+  "title": "Customer Engagement in the demo-ui: the customer's notifications and points balance",
+  "description": "Split from gap-025-customer-engagement-followups. The demo-ui should show the signed-in customer's notifications (TMF681 communicationMessage?receiver.id=) and loyalty points balance (TMF658 loyaltyAccount?relatedParty.id=). The BFF proxies those two reads for the signed-in customer only (the customer id comes from the session, never from the browser), which needs the API's authentication first (gap-025-customer-engagement-api-auth) so a direct call cannot read another customer's data. Follow the BFF pattern of gap-025-recommendation-bff-integration and the customer-products view of gap-025-product-inventory-customer-products-ui.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/demo-ui, services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth",
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "BFF endpoints for the signed-in customer's messages and loyalty account, customer id from the session, refused for anyone else",
+      "done": false
+    },
+    {
+      "step": "demo-ui view of notifications (newest first, state shown) and points balance, empty states, screenshots checked",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke with the dev-auth profile; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

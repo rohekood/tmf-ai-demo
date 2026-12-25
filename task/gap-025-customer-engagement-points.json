@@ -1,0 +1,35 @@
+{
+  "title": "Customer Engagement points: gross basis, ledger read API, redemption, expiry and reversal",
+  "description": "Split from gap-025-customer-engagement-followups. Open items of the loyalty half: (1) gross instead of net (needs the tax rate in evt.order.management.completed or the order's cartTotalPrice; an Order Management contract change); (2) a ledger read API (TMF658 loyaltyTransaction, over loyalty_accruals); (3) redemption and expiry of points; (4) reversal of the points when an order is cancelled after completion (evt.order.management.cancelled arrives for a completed order only as a compensation; decide whether that can happen first). Each is a decision before it is code.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement, services/order-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record gross vs net, redemption and expiry rules, and whether a completed order can be cancelled",
+      "done": false
+    },
+    {
+      "step": "Ledger read API (loyaltyTransaction) per customer, newest first, paged",
+      "done": false
+    },
+    {
+      "step": "Redemption and expiry with a balance that never goes negative (concurrency test)",
+      "done": false
+    },
+    {
+      "step": "Reversal of an order's points on cancellation after completion, idempotent per order",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

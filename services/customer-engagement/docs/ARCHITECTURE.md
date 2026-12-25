@@ -5,7 +5,8 @@ Customer Engagement is the customer-facing side effects of orders (`docs/ANALYSI
 answer D to Q1 on `gap-025-order-to-cash-scope`). One service hosts two ODA components, because
 both are driven by the same two Order Management events and neither has another trigger yet:
 
-* **Communication Management** (TMF681): the order-created and order-completed notifications.
+* **Communication Management** (TMF681): the order-created, -completed, -held, -cancelled and
+  -rejected notifications.
 * **Loyalty Management** (TMF658): the points a completed order earns.
 
 This is the **first slice**: notifications go through a **mock channel** that writes a redacted
@@ -17,13 +18,18 @@ publishes no events (so it has no outbox).
 ex.domain.order  evt.order.management.created   -> q.customer.engagement -> notification "orderCreated"
                  evt.order.management.completed -> q.customer.engagement -> points accrued, then
                                                                             notification "orderCompleted"
+                 evt.order.management.held      -> q.customer.engagement -> notification "orderHeld"
+                 evt.order.management.cancelled -> q.customer.engagement -> "orderCancelled" (result cancelled)
+                 evt.order.management.reviewed  -> q.customer.engagement -> "orderRejected" (decision rejected)
                  (dead letters: q.customer.engagement.dlx -> q.customer.engagement.dlq)
 ```
 
 ## 1. Model (`internal/core/domain`)
-* **Message** (TMF681 `CommunicationMessage`): `type` (`orderCreated`, `orderCompleted`),
+* **Message** (TMF681 `CommunicationMessage`): `type` (`orderCreated`, `orderCompleted`,
+  `orderHeld`, `orderCancelled`, `orderRejected`),
   `channelType` (`log`, the mock channel; TMF `messageType`), `state` (`initial`, then `completed`
-  once the channel took it), `subject`, `content`, the receiver (the **opaque customer id**) and the
+  once the channel took it, or `failed` once it refused the send `MaxSendAttempts` = 3 times; the
+  count is `attempts`, not exposed), `subject`, `content`, the receiver (the **opaque customer id**) and the
   order id (a `characteristic`). **No name, e-mail address or phone number is stored or logged**:
   the real channel (follow-up) resolves the contact from Customer Management when it sends.
 * **LoyaltyAccount** (TMF658): one per customer, `balance` in points (`unit: point`). Created by the
@@ -31,7 +37,7 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
 * **Accrual**: the ledger row of one order: points, the basis they were computed from and its currency.
 
 ## 2. Events consumed (`internal/adapter/handler`, `cmd/server`)
-One queue, `q.customer.engagement`, bound to `ex.domain.order` for the two keys; contract in
+One queue, `q.customer.engagement`, bound to `ex.domain.order` for the five keys; contract in
 `docs/interfaces/order-management.json`. Delivery is at-least-once (the shared consumer retries a
 transient failure three times, then the broker redelivers; a permanent failure is dead-lettered).
 
@@ -39,6 +45,20 @@ transient failure three times, then the broker redelivers; a permanent failure i
 | --- | --- | --- |
 | `evt.order.management.created` | `orderId`, `customerId` | one `orderCreated` message, sent through the channel |
 | `evt.order.management.completed` | `orderId`, `customerId`, `items` | points accrued (section 4), then one `orderCompleted` message |
+| `evt.order.management.held` | `orderId`, `customerId` (optional) | one `orderHeld` message |
+| `evt.order.management.cancelled` | `orderId`, `result`, `customerId` (optional) | one `orderCancelled` message when `result` is `cancelled`; `already_cancelled`, `not_found` and any other result send nothing |
+| `evt.order.management.reviewed` | `orderId`, `decision`, `result`, `customerId` (optional) | one `orderRejected` message when `decision` is `rejected` and `result` is `applied` or `already_applied`; an approval (the order resumes and its completion notifies) and a `conflict` send nothing |
+
+**Customer of a held, cancelled or reviewed event.** These three events do not carry a
+`customerId` today (`docs/interfaces/order-management.json`). The use case takes the event's own
+`customerId` when there is one (so the contract can grow it additively) and otherwise the customer
+of any message already stored for the order (`communication_messages.customer_id`, the oldest).
+Consequence, accepted until `gap-025-order-management-customer-id-on-order-events`: a **cancelled**
+order that was announced by an `orderCreated` message is notified; a **held** order has no earlier
+message (a referred checkout publishes `held` instead of `created`), so it and its later rejection
+are logged (Warn, order id only) and dropped. A failed lookup (database) is an error, so the event
+is retried, not dropped. The message texts are placeholders of the mock channel
+(`domain.NewMessage`); product wording is for the real channel.
 
 `customerId` was added to `evt.order.management.created` for this service (additive: POCV reads
 `sagaId` and `orderId` only). An event **without** a `customerId` is logged (Warn, order id only)
@@ -50,7 +70,11 @@ quantities that are not non-negative numbers) is dead-lettered (`rabbitmq.Perman
 **Rollout consequence:** `evt.order.management.created` events published (or still in flight) by an
 Order Management that predates the `customerId` change carry no `customerId`, so they are
 acknowledged with the warning above and those orders get no `orderCreated` notification. The
-`completed` event is unaffected. Accepted for the demo; no backfill is done.
+`completed` event is unaffected. **Decision (`gap-025-customer-engagement-followups`): no backfill.**
+The broker does not retain consumed events and Order Management offers no replay, so a backfill
+would have to re-derive "order received" from the order table of another service, and would send
+a late "your order has been received" for orders that may long be completed. The demo accepts the
+gap; only orders created after the `customerId` change are notified.
 
 ## 3. Idempotency
 Every step is keyed by the order, in the database, so it holds across redeliveries, restarts and
@@ -64,7 +88,15 @@ replicas:
 * **Send** is store, send, mark: the row is committed `initial`, the channel is called, the row
   becomes `completed`. A failure in between returns an error, the event is redelivered and the send
   is repeated: **at-least-once send, exactly-once record**. For the log channel a repeat is one
-  more log line; a real channel needs the protection listed in `gap-025-customer-engagement-followups`.
+  more log line; a real channel needs the protection listed in `gap-025-customer-engagement-real-channel`.
+* **A channel that refuses the send** is counted (`RecordSendFailure`, one statement, only on an
+  `initial` row): below `MaxSendAttempts` (3) the error is returned and the event is retried; the
+  shared consumer retries a handler three times in process, so one delivery reaches the ceiling:
+  the message becomes `failed` and the event is **acknowledged** (an error log with ids only; the
+  channel's own cause is not logged here, it may hold a contact). A `failed` message is not sent
+  again by an event; re-sending it is an operator action (`gap-025-customer-engagement-resend`,
+  which needs the API's operator role first). Tests: `TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling`,
+  `TestRecordSendFailure_CountsAndFailsAtTheCeiling`.
 * For a completed order the points are accrued **before** the notification, so a retried
   notification never touches the balance.
 
@@ -115,12 +147,19 @@ HTTP request logs carry method, path, status and correlation id, **never the que
 Environment: `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080), the `DB_*` pool
 settings of `pkg/dbpool`. Compose: service `customer-engagement`, port
 `${CUSTOMER_ENGAGEMENT_PORT:-8094}`, database from `scripts/db-init.sql`. The broker topology is in
-`scripts/rabbitmq/definitions.json` (queue, dead-letter exchange and queue, three bindings; pinned
+`scripts/rabbitmq/definitions.json` (queue, dead-letter exchange and queue, six bindings; pinned
 by `TestDefinitionsBindTheEngagementFlow`); the tmf-gitops mirror is recorded in
-`gap-025-customer-engagement-chart`.
+`gap-025-customer-engagement-chart` (its binding list predates the held, cancelled and reviewed
+bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exist).
 
-## 9. Not in this slice
-No chart (`gap-025-customer-engagement-chart`); the API is unauthenticated
-(`gap-025-customer-engagement-api-auth`); no BFF or UI, no real channel, gross basis, ledger API,
-redemption or reversal, and no notification for held, cancelled or rejected orders
-(`gap-025-customer-engagement-followups`).
+## 9. Not here yet
+* No chart (`gap-025-customer-engagement-chart`); the API is unauthenticated
+  (`gap-025-customer-engagement-api-auth`).
+* BFF and demo-ui view: `gap-025-customer-engagement-bff-ui`.
+* A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
+  the operator re-send of a `failed` or `initial` message: `gap-025-customer-engagement-resend`.
+* Gross points basis, a ledger API, redemption, expiry and reversal:
+  `gap-025-customer-engagement-points`.
+* Appointment notifications: `gap-025-customer-engagement-appointment-notifications`.
+* `customerId` on the held, reviewed and cancelled events (so held and rejected orders are
+  notified): `gap-025-order-management-customer-id-on-order-events`.
