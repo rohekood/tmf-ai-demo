@@ -360,7 +360,27 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.order.management")
 	})
 
-	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged} {
+	t.Run("create fulfilment consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.order.management.fulfilment" {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.order.management.fulfilment")
+	})
+
+	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged, "evt.service.order.state.changed"} {
+		queue := "q.order.management"
+		if i == 5 {
+			queue = "q.order.management.fulfilment"
+		}
 		t.Run("subscribe "+key, func(t *testing.T) {
 			calls, failOn := 0, i+1
 			orig := newConsumerFunc
@@ -372,7 +392,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 			err := run(context.Background(), testEnv)
 
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "failed to subscribe q.order.management to "+key)
+			assert.Contains(t, err.Error(), "failed to subscribe "+queue+" to "+key)
 		})
 	}
 }
@@ -603,7 +623,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 				return false
 			}
 			defer func() { _ = conn.Close() }()
-			return consumerCount(conn, "q.order.management") == 1
+			return consumerCount(conn, "q.order.management") == 1 && consumerCount(conn, "q.order.management.fulfilment") == 1
 		}, 60*time.Second, 200*time.Millisecond, "the order queue must have a consumer")
 	}
 
@@ -1084,4 +1104,163 @@ func TestRun_HoldsAndReviewsAnOrderEndToEnd(t *testing.T) {
 	state, body = getOrder()
 	assert.Equal(t, "inProgress", state)
 	assert.NotContains(t, body, "note", "a released order is no longer held")
+}
+
+// TestRun_RecordsTheServiceOrderStateAsTheOrdersFulfilment drives evt.service.order.state.changed
+// from Service Ordering's exchange through the real wiring: the states, delivered out of order and
+// more than once, end as the order's fulfilment (the REST read) beside its unchanged state, one
+// evt.order.management.fulfilment.changed per recorded state with the correlation id kept, and an
+// event for an unknown product order is dead-lettered and answers nothing.
+func TestRun_RecordsTheServiceOrderStateAsTheOrdersFulfilment(t *testing.T) {
+	dbURL := newDatabase(t, "order_fulfilment_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	for _, key := range []string{prabbit.EvtOrderManagementCreated, "evt.order.management.fulfilment.changed"} {
+		require.NoError(t, ch.QueueBind(q.Name, key, "ex.domain.order", false, nil))
+	}
+	replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderCorrelationID), "corr-fulfil")
+
+	create := map[string]any{"sagaId": uuid.NewString(), "cartId": uuid.NewString(), "customerId": "cust-1", "items": []map[string]any{}}
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+	var orderID string
+	for orderID == "" {
+		select {
+		case <-tick.C:
+			_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, create)
+		case d := <-replies:
+			var evt struct {
+				OrderID string `json:"orderId"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			orderID = evt.OrderID
+		case <-timeout:
+			t.Fatal("the service did not answer with evt.order.management.created")
+		}
+	}
+
+	so := uuid.NewString()
+	event := func(order, state, reason string) map[string]any {
+		body := map[string]any{"id": so, "externalId": order, "state": state, "orderDate": "2026-12-02T09:00:00Z", "serviceOrderItem": []any{}}
+		if state != "acknowledged" {
+			body["startDate"] = "2026-12-02T09:05:00Z"
+		}
+		if reason != "" {
+			body["reason"] = reason
+		}
+		return map[string]any{"serviceOrder": body}
+	}
+	// The queue is bound by the consumer asynchronously, and an event published before that is
+	// dropped by the broker: wait for the consumer, so the sequence below arrives whole and in order.
+	require.Eventually(t, func() bool {
+		c, err := amqp.Dial(testRabbitURL)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = c.Close() }()
+		pch, err := c.Channel()
+		if err != nil {
+			return false
+		}
+		qs, err := pch.QueueDeclarePassive("q.order.management.fulfilment", true, false, false, false, nil)
+		return err == nil && qs.Consumers == 1
+	}, 30*time.Second, 200*time.Millisecond, "the fulfilment queue must have a consumer")
+	sequence := []map[string]any{
+		event(uuid.NewString(), "inProgress", ""), // an unknown product order: dead-lettered
+		event(orderID, "inProgress", ""),
+		event(orderID, "acknowledged", ""), // late: ignored
+		event(orderID, "inProgress", ""),   // redelivered
+		event(orderID, "failed", "no capacity"),
+	}
+	publishAll := func() {
+		for _, m := range sequence {
+			require.NoError(t, pub.Publish(pubCtx, "ex.domain.service", "evt.service.order.state.changed", m))
+		}
+	}
+	publishAll()
+
+	url := "http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID
+	var order struct {
+		State      string `json:"state"`
+		Fulfilment *struct {
+			ServiceOrderID string `json:"serviceOrderId"`
+			State          string `json:"state"`
+			Reason         string `json:"reason"`
+			Fallout        bool   `json:"fallout"`
+		} `json:"fulfilment"`
+	}
+	require.Eventually(t, func() bool {
+		resp, err := http.Get(url)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = resp.Body.Close() }()
+		order.Fulfilment = nil
+		return json.NewDecoder(resp.Body).Decode(&order) == nil && order.Fulfilment != nil && order.Fulfilment.State == "failed"
+	}, 30*time.Second, 200*time.Millisecond, "the failed state must be recorded")
+	assert.Equal(t, "acknowledged", order.State, "the order's own state is untouched")
+	assert.Equal(t, so, order.Fulfilment.ServiceOrderID)
+	assert.Equal(t, "no capacity", order.Fulfilment.Reason)
+	assert.True(t, order.Fulfilment.Fallout)
+
+	// One notification per recorded state: inProgress then failed (the late acknowledged and the
+	// repeats record nothing), the failed one flagged as fallout.
+	var states []string
+	deadline := time.After(3 * time.Second)
+collect:
+	for {
+		select {
+		case d := <-replies:
+			if d.RoutingKey != "evt.order.management.fulfilment.changed" {
+				continue
+			}
+			var evt struct {
+				OrderID         string `json:"orderId"`
+				FulfilmentState string `json:"fulfilmentState"`
+				Fallout         bool   `json:"fallout"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			assert.Equal(t, orderID, evt.OrderID, "the unknown product order answers nothing")
+			assert.Equal(t, evt.FulfilmentState == "failed", evt.Fallout)
+			assert.Equal(t, "corr-fulfil", d.Headers[prabbit.HeaderCorrelationID])
+			states = append(states, evt.FulfilmentState)
+		case <-deadline:
+			break collect
+		}
+	}
+	assert.Equal(t, []string{"inProgress", "failed"}, states)
 }

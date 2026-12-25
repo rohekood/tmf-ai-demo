@@ -110,19 +110,18 @@ ids and states, no characteristics. Contract: `docs/interfaces/service-ordering.
   filters on `state`, and a new state needs no new key, binding or gitops object. Rejected: per-state
   keys (`evt.service.order.completed`, ...) like resource allocation's (they suit a three-outcome
   order; here five states and a growing machine).
-* No queue is bound to it yet; the publisher is not mandatory, so an unrouted event is dropped by
-  the broker (as `evt.resource.order.completed`).
+* Order Management consumes it from its own queue `q.order.management.fulfilment` (s.5); the publisher is not
+  mandatory, so an unrouted event is dropped by the broker (as `evt.resource.order.completed`).
 
-## 5. Reporting back to Order Management (split)
-Moved: **Order Management does not consume the event yet**: `gap-025-service-order-state-to-order-management`
-(new task). What is delivered here is the producing side: the event with `externalId`/`orderId` =
-the product order id and `sagaId`, so Order Management can correlate. Why it is a task of its own:
-it is not a small consumer. Order Management completes the product order when the checkout saga
-reaches `COMPLETED` (`docs/design/04_order_capture_saga.md`), which already triggers Product
-Inventory, Agreement and the decomposition; mapping the service order's states onto product order
-states (a TMF622 `inProgress` while fulfilment runs, `completed` only when the service order is, a
-`failed` that raises fallout) changes that ordering and its consumers, needs a queue and a
-migration there and a decision about the product order's `completed` semantics.
+## 5. Reporting back to Order Management
+Done by `gap-025-service-order-state-to-order-management`: Order Management consumes the event (`externalId` = the product
+order id) from `q.order.management.fulfilment` and records the service order's state as the product order's **fulfilment**,
+beside its own state. The product order's `completed` keeps its meaning (the checkout saga completed) and its timing: it is
+what triggers the decomposition that creates this service order, so it cannot wait for it. A failed service order is
+recorded as fallout (`gap-025-assurance-sla-and-fallout` handles it). Events are applied idempotently on `(serviceOrder.id,
+state)` and in the state machine's order, so this service needs nothing more than publishing each state once, forward.
+Design, rejected alternatives and the new notification `evt.order.management.fulfilment.changed`:
+`services/order-management/docs/ARCHITECTURE.md` s.1.4.
 
 ## 6. REST API (`internal/adapter/handler`)
 Unauthenticated until `gap-025-service-ordering-api-auth`, like the other first-slice services.
@@ -158,5 +157,5 @@ user the audit trigger records (the system user for a command).
 
 ## 8. Not in this slice
 Per-item states and fulfilment reports, the TMF641 `modify` and `delete` actions, service order
-notifications over the TMF hub, reporting to Order Management (s.5), driving the state from
+notifications over the TMF hub, driving the state from
 resource allocation and activation, authentication, a chart.

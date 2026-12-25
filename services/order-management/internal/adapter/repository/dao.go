@@ -14,6 +14,11 @@ type OrderTable struct {
 	Cart       []byte `gorm:"type:jsonb;not null"`
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// The fulfilment (the service order's state): all NULL until the first report.
+	FulfilmentServiceOrderID *string `gorm:"type:uuid"`
+	FulfilmentState          *string
+	FulfilmentReason         *string
+	FulfilmentAt             *time.Time
 }
 
 // TableName is the order table.

@@ -41,6 +41,15 @@ const (
 	orderQueue    = "q.order.management"
 )
 
+// The queue that carries Service Ordering's state changes (ex.domain.service, provisioned in
+// scripts/rabbitmq/definitions.json). It is its own queue: the consumer is bound to one exchange,
+// and fulfilment progress must not queue behind (or hold up) the saga's commands.
+const (
+	serviceExchange             = "ex.domain.service"
+	fulfilmentQueue             = "q.order.management.fulfilment"
+	evtServiceOrderStateChanged = "evt.service.order.state.changed"
+)
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
@@ -183,6 +192,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			route{rabbitmq.CmdOrderManagementHold, h.HandleHold},
 			route{rabbitmq.CmdOrderManagementReview, h.HandleReview},
 			route{rabbitmq.EvtOrderSagaStatusChanged, h.HandleSagaStatusChanged}); err != nil {
+			return nil, err
+		}
+		// Service Ordering's state changes: recorded as the product order's fulfilment.
+		if err := listen(serviceExchange, fulfilmentQueue,
+			route{evtServiceOrderStateChanged, h.HandleServiceOrderStateChanged}); err != nil {
 			return nil, err
 		}
 		return stop, nil
