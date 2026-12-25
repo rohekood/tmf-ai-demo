@@ -58,5 +58,11 @@
       "rationale": "Both providers bound to the same keys would answer every command twice; the cluster (gitops on hold, not touched) still runs the mock and lacks the new queue, so the chart default must be off. Rejected: removing mock-billing (its e2e tests and chart exist and other tasks use it) and leaving both bound."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-payment-saga-payment-step",
+    "pr_number": 723,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/723",
+    "pushed_at": "2026-12-25T07:49:08Z"
+  }
 }
