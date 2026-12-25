@@ -73,5 +73,11 @@
       "rationale": "Sibling services (service-ordering, product-configurator) deferred their charts to their own tasks; the chart needs umbrella wiring and gitops items, and tmf-gitops is on hold. A terminated state needs a cancel-after-completion semantics decision that the first slice does not need."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-management",
+    "pr_number": 767,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/767",
+    "pushed_at": "2026-12-25T17:23:43Z"
+  }
 }
