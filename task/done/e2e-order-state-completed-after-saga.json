@@ -1,7 +1,7 @@
 {
   "title": "Fix tests/e2e asserting order state acknowledged after the saga completes",
   "description": "tests/e2e TestE2ESuite (e2e_test.go:499) expects the stored order state acknowledged once the saga is COMPLETED, but Order Management now moves it to completed on the saga's COMPLETED event, so the suite fails on main-based branches (seen on gap-025-account-payment-saga-payment-step, unrelated to payment). Make the assertion accept or wait for the right state.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [],
@@ -26,11 +26,17 @@
       "rationale": "grep of .github/workflows shows no go test / tests/e2e job; the suite needs a container runtime. Duplicating the follow-up was explicitly excluded."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/e2e-order-state-completed-after-saga",
     "pr_number": 727,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/727",
     "pushed_at": "2026-12-25T08:57:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T09:01:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/727",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Doc reading verified (04_order_capture_saga.md sequence and state list: inProgress -> completed when the saga completes; order-management ARCHITECTURE 1.2; TMF622 acknowledged -> inProgress -> completed). Mutation check: target state set to a wrong value failed after ~32s with 'Condition never satisfied / Order Management must complete the order once the saga is COMPLETED' (reverted, uncommitted). Full tests/e2e suite green (21 tests, 92s); gofmt, go vet, golangci-lint clean; check-modules-standalone passes; branch is up to date with origin/main; no other stale acknowledged assertion in the suite. Non-blocking: timeout message omits the last observed state and a DB error in the poll is swallowed; CI does not run tests/e2e (tracked in follow-ups)."
   }
 }
