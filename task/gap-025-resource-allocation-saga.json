@@ -72,5 +72,11 @@
       "rationale": "The repository rule is to record, not edit, gitops while it is on hold. The chart task owns the service-ordering gitops items; its checklist is not edited from here."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-saga",
+    "pr_number": 750,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/750",
+    "pushed_at": "2026-12-25T13:49:12Z"
+  }
 }
