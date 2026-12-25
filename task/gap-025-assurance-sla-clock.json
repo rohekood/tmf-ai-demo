@@ -1,0 +1,34 @@
+{
+  "title": "Assurance: SLA clock and breach event (TMF623)",
+  "description": "Moved from gap-025-assurance-sla-and-fallout, whose first slice delivered the trouble tickets and left the SLA clocks out: an SLA clock is a second component (a rule table, a clock per ticket and order, a monitor, a breach event) on top of the first slice. Add the TMF623 SLA clock to services/assurance: a due date per ticket (TMF621 expectedResolutionDate) from a rule table keyed by severity and ticket type, and for B2B orders (docs/ANALYSIS.md s.6) an order level clock; a monitor like Service Ordering's fulfilment monitor (row-locked, SKIP LOCKED, replica safe, deterministic clock in tests) that marks an unresolved ticket whose due date passed as breached once and publishes evt.troubleticket.sla.breached through the outbox to ex.domain.assurance; a resolved, closed or cancelled ticket never breaches. Read the TMF623 SLA resource for the rule table if a REST resource is wanted (decide and record). Record the decision on what a breach triggers (a notification belongs to customer-engagement, an escalation to a severity change) as a decisions entry; a product call goes to a question.",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: due date from the rule table, breach exactly once, no breach after resolution, replica safe, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "evt.troubleticket.sla.breached documented in docs/interfaces/assurance.json and the contract test",
+      "done": false
+    },
+    {
+      "step": "Migration for the due date and breach columns (up and down), audit and outbox unchanged",
+      "done": false
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: a ticket with a short SLA breaches and the event is published once; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

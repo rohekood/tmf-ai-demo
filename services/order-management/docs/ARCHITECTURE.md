@@ -146,7 +146,8 @@ product order (`externalId` = the product order id). Order Management records it
   completed event's consumers are untouched.
 * **A failed service order is recorded as fallout**: `fulfilment.state = failed`, `fallout: true`, the reason, a TMF622 `note`
   (`Fulfilment failed (fallout): <reason>`) and a Warn log. The order stays `completed`. Raising, tracking and resolving the
-  fallout (a work item, SLA clock, customer notice) is `gap-025-assurance-sla-and-fallout`, not done here.
+  fallout is `services/assurance` (it opens a ticket from the service order event, not from this record); the SLA clock is
+  `gap-025-assurance-sla-clock` and the customer notice of the delay (ANALYSIS s.6, TMF681) is not done anywhere yet: not done here.
 * Rejected: (a) mapping to the order state (`inProgress` while fulfilment runs, `completed` only when the service order is):
   the deadlock above, and it would change what Product Inventory and the others get and when, or make `completed` fire twice;
   (b) publishing a second `completed` or moving the existing one behind the service order: same consumers, same problem, and a

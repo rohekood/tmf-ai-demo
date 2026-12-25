@@ -24,6 +24,7 @@ const topologytestImportPath = "tmf/pkg/rabbitmq/topologytest"
 var recordedSeams = []string{
 	"account-payment/cmd/server/main.go",
 	"agreement/cmd/server/main.go",
+	"assurance/cmd/server/main.go",
 	"credit-check/cmd/server/main.go",
 	"customer-engagement/cmd/server/main.go",
 	"customer-management/cmd/server/main.go",

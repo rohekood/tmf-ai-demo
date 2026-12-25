@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Assurance API",
+  "description": "The TMF621 troubleTicket endpoints (POST, GET, PATCH) of services/assurance are unauthenticated: anyone who reaches the service can open a ticket or resolve any ticket, and resolving one publishes evt.troubleticket.resolved, which will resume an order process once the resume consumers exist. Add authentication and authorisation (create and PATCH restricted to an operator role, reads to operators), following gap-025-service-ordering-api-auth, gap-025-appointment-api-auth and gap-025-account-payment-api-auth.",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

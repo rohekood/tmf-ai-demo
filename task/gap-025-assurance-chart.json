@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Assurance: Helm chart, umbrella wiring and gitops items",
+  "description": "services/assurance exists (gap-025-assurance-sla-and-fallout) and runs in docker-compose.yml, but there is no releases/charts/assurance and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, ASSURANCE_OUTBOX_RETENTION) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the topic exchange ex.domain.assurance; the fanout exchanges q.assurance.service.dlx and q.assurance.order.dlx; the queues q.assurance.service and q.assurance.order (each with x-dead-letter-exchange its .dlx) and q.assurance.service.dlq and q.assurance.order.dlq; the bindings ex.domain.service -> q.assurance.service (evt.service.order.state.changed), ex.domain.order -> q.assurance.order (evt.order.management.held) and each .dlx -> .dlq (the topic exchanges ex.domain.service and ex.domain.order exist already); plus the database tmf_assurance_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/assurance modelled on releases/charts/service-catalog; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: assurance dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (three exchanges, four queues, five bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
