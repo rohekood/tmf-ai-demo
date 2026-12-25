@@ -38,10 +38,18 @@ type Register interface {
 	Find(ctx context.Context, id string) (domain.Address, error)
 }
 
+// Gazetteer is the street-level coverage of the network: the zone and technology offered at an
+// address, which the rule-based footprint does not know.
+type Gazetteer interface {
+	// Lookup returns the coverage of a normalized address, or false when the gazetteer has no
+	// entry for its street and house number. Only the city, street and number take part.
+	Lookup(ctx context.Context, a domain.Address) (domain.Coverage, bool, error)
+}
+
 // AddressService is the use case surface: TMF673 validation and retrieval, and the TMF645
 // feasibility check.
 type AddressService interface {
 	Validate(ctx context.Context, a domain.Address) (Validation, error)
 	Retrieve(ctx context.Context, id string) (Registered, error)
-	CheckFeasibility(a domain.Address) (domain.Address, domain.Feasibility)
+	CheckFeasibility(ctx context.Context, a domain.Address) (domain.Address, domain.Feasibility, error)
 }

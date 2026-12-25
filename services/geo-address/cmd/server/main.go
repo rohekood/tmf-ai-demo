@@ -1,7 +1,8 @@
 // Command server runs the Geographic Address service: the TMF673 address validation and
 // retrieval and the TMF645 technical feasibility check as a REST API, and the GIS geography
 // query qualification sends over RabbitMQ. The valid addresses are kept in a PostgreSQL register
-// (the address ids are random keys of it); the feasibility answer itself needs no state.
+// (the address ids are random keys of it); the zone and technology of a street come from its
+// gazetteer, loaded by the operator (scripts/seed/seed-gazetteer.sh).
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -99,7 +101,8 @@ func main() {
 // run wires the service and blocks until ctx is cancelled. Configuration: RABBITMQ_URL, HTTP_PORT
 // (default 8080), GEO_UNSERVED_CITIES, a comma-separated list of cities outside the footprint
 // (default "Nowhere", the city mock-gis refuses), DB_URL (required) and the DB_* pool settings,
-// and GEO_ADDRESS_ID_KEY, the secret (at least 16 bytes) the sealed address ids of the service's
+// GEO_GAZETTEER_STRICT (default false: a served address the gazetteer has no street for gets the
+// default zone and technology; true: it is out of the footprint), and GEO_ADDRESS_ID_KEY, the secret (at least 16 bytes) the sealed address ids of the service's
 // first version were issued under. It is optional: with it those ids keep resolving (they are
 // registered on first read), without it they are unknown; no new id is sealed any more.
 func run(ctx context.Context, getEnv func(string) string) error {
@@ -124,6 +127,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	strict, err := parseStrict(getEnv("GEO_GAZETTEER_STRICT"))
+	if err != nil {
+		return err
+	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return errors.New("DB_URL environment variable is required")
@@ -140,7 +147,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err := migrateUp(dbURL); err != nil {
 		return err
 	}
-	svc := usecase.New(domain.NewFootprint(strings.Split(unserved, ",")), repository.NewRegister(db), legacy)
+	svc := usecase.New(domain.NewFootprint(strings.Split(unserved, ",")), repository.NewRegister(db), legacy,
+		usecase.WithGazetteer(repository.NewGazetteer(db), strict))
 
 	pub, err := newPublisher(rabbitURL)
 	if err != nil {
@@ -230,6 +238,18 @@ func migrateUp(dbURL string) error {
 	}
 	slog.Info("database migrations applied successfully")
 	return nil
+}
+
+// parseStrict reads GEO_GAZETTEER_STRICT: unset or empty is false.
+func parseStrict(v string) (bool, error) {
+	if v == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("GEO_GAZETTEER_STRICT must be true or false, got %q", v)
+	}
+	return b, nil
 }
 
 // newLegacyCodec builds the codec that opens the sealed ids of the service's first version from

@@ -284,6 +284,9 @@ services:
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/geographicAddressManagement/v4/geographicAddressValidation
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/serviceQualificationManagement/v4/checkServiceQualification
   # GEO_UNSERVED_CITIES (comma-separated, default Nowhere) lists the cities outside the footprint.
+  # The zone and technology of a street come from its gazetteer (table gazetteer_ranges), loaded
+  # with scripts/seed/seed-gazetteer.sh; an address the gazetteer has no street for gets ZONE_A /
+  # GPON (what mock-gis answers), or, with GEO_GAZETTEER_STRICT=true, is out of the footprint.
   # Address ids are random register keys. GEO_ADDRESS_ID_KEY (at least 16 characters) is only
   # the secret the sealed ids of the service's first version were issued under: with it those
   # ids keep resolving (they are registered on first read), without it they are 404. Compose
@@ -305,6 +308,7 @@ services:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_geo_address_db?sslmode=disable
       - GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}
+      - GEO_GAZETTEER_STRICT=${GEO_GAZETTEER_STRICT:-false}
       # development only, never use outside compose
       - GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-dev-only-geo-address-id-key-never-use-outside-compose}
     depends_on:

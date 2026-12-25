@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMigrationsRoundTrip walks the schema up, down and up again: 000002 adds the audit trigger
-// and 000001 the table, and each down undoes exactly its own.
+// TestMigrationsRoundTrip walks the schema up, down and up again: 000003 adds the gazetteer,
+// 000002 the audit trigger and 000001 the table, and each down undoes exactly its own.
 func TestMigrationsRoundTrip(t *testing.T) {
 	url := freshDBURL(t, "geo_migration_roundtrip")
 	m, err := migrate.New(migrationsDir, url)
@@ -29,10 +29,21 @@ func TestMigrationsRoundTrip(t *testing.T) {
 		return count(`SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_addresses'`) == 1
 	}
 
+	hasFunction := func() bool {
+		return count(`SELECT count(*) FROM pg_proc WHERE proname = 'gazetteer_key'`) == 1
+	}
+
 	require.NoError(t, m.Up())
 	assert.True(t, hasTable("public", "addresses"))
 	assert.True(t, hasTable("audit", "logged_actions"))
 	assert.True(t, hasTrigger(), "the register is audited")
+	assert.True(t, hasTable("public", "gazetteer_ranges"))
+	assert.True(t, hasFunction())
+
+	require.NoError(t, m.Steps(-1), "000003 down")
+	assert.False(t, hasTable("public", "gazetteer_ranges"))
+	assert.False(t, hasFunction())
+	assert.True(t, hasTable("audit", "logged_actions"))
 
 	require.NoError(t, m.Steps(-1), "000002 down")
 	assert.True(t, hasTable("public", "addresses"))
@@ -45,6 +56,7 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	require.NoError(t, m.Up())
 	assert.True(t, hasTable("public", "addresses"))
 	assert.True(t, hasTrigger())
+	assert.True(t, hasTable("public", "gazetteer_ranges"))
 }
 
 // Every table of the public schema is audited: a table added later without the trigger fails here.

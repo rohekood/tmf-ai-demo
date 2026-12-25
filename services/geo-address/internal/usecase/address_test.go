@@ -147,10 +147,75 @@ func TestRetrieveALegacyIDReportsARegisterFailure(t *testing.T) {
 }
 
 func TestCheckFeasibilityNormalizesAndAssesses(t *testing.T) {
-	a, f := svc(newRegister(), nil).CheckFeasibility(domain.Address{Street: " S ", City: " Berlin "})
+	a, f, err := svc(newRegister(), nil).CheckFeasibility(ctx, domain.Address{Street: " S ", City: " Berlin "})
+	require.NoError(t, err)
 	assert.Equal(t, domain.Address{Street: "S", City: "Berlin"}, a)
 	assert.True(t, f.Feasible)
+	assert.Equal(t, domain.DefaultZone, f.Zone, "without a gazetteer a served address gets the default")
 
-	_, f = svc(newRegister(), nil).CheckFeasibility(domain.Address{Street: "S", City: "Nowhere"})
+	_, f, err = svc(newRegister(), nil).CheckFeasibility(ctx, domain.Address{Street: "S", City: "Nowhere"})
+	require.NoError(t, err)
 	assert.Equal(t, domain.ReasonOutOfFootprint, f.Reason)
+}
+
+// fakeGazetteer answers from a map keyed by street; err fails every lookup and calls counts them.
+type fakeGazetteer struct {
+	byStreet map[string]domain.Coverage
+	err      error
+	calls    int
+	last     domain.Address
+}
+
+func (g *fakeGazetteer) Lookup(_ context.Context, a domain.Address) (domain.Coverage, bool, error) {
+	g.calls++
+	g.last = a
+	c, ok := g.byStreet[a.Street]
+	return c, ok, g.err
+}
+
+func gazetteerSvc(g *fakeGazetteer, strict bool) *usecase.Address {
+	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), nil, usecase.WithGazetteer(g, strict))
+}
+
+func TestCheckFeasibilityTakesZoneAndTechnologyFromTheGazetteer(t *testing.T) {
+	g := &fakeGazetteer{byStreet: map[string]domain.Coverage{"Main St": {Zone: "ZONE_B", Technology: "FTTH"}}}
+	for _, strict := range []bool{false, true} {
+		_, f, err := gazetteerSvc(g, strict).CheckFeasibility(ctx, domain.Address{Street: " Main St ", Number: "4", City: "Berlin"})
+		require.NoError(t, err)
+		assert.True(t, f.Feasible)
+		assert.Equal(t, "ZONE_B", f.Zone)
+		assert.Equal(t, "FTTH", f.Technology)
+		assert.Equal(t, domain.Address{Street: "Main St", Number: "4", City: "Berlin"}, g.last, "the gazetteer sees the normalized address")
+	}
+}
+
+func TestCheckFeasibilityFallsBackForAnAddressTheGazetteerLacks(t *testing.T) {
+	g := &fakeGazetteer{}
+	_, f, err := gazetteerSvc(g, false).CheckFeasibility(ctx, domain.Address{Street: "Side St", City: "Berlin"})
+	require.NoError(t, err)
+	assert.True(t, f.Feasible)
+	assert.Equal(t, domain.Coverage{Zone: domain.DefaultZone, Technology: domain.DefaultTechnology}, domain.Coverage{Zone: f.Zone, Technology: f.Technology})
+
+	_, f, err = gazetteerSvc(g, true).CheckFeasibility(ctx, domain.Address{Street: "Side St", City: "Berlin"})
+	require.NoError(t, err)
+	assert.Equal(t, domain.Feasibility{Reason: domain.ReasonOutOfFootprint}, f, "strict: no entry, no service")
+}
+
+func TestCheckFeasibilityAsksTheGazetteerOnlyAboutServedValidAddresses(t *testing.T) {
+	g := &fakeGazetteer{}
+	s := gazetteerSvc(g, true)
+	_, f, err := s.CheckFeasibility(ctx, domain.Address{City: "Berlin"})
+	require.NoError(t, err)
+	assert.Equal(t, domain.ReasonInvalidAddress, f.Reason)
+	_, f, err = s.CheckFeasibility(ctx, domain.Address{Street: "S", City: "Nowhere"})
+	require.NoError(t, err)
+	assert.Equal(t, domain.ReasonOutOfFootprint, f.Reason)
+	assert.Zero(t, g.calls)
+}
+
+func TestCheckFeasibilityReportsAGazetteerFailure(t *testing.T) {
+	g := &fakeGazetteer{err: errors.New("db down")}
+	_, f, err := gazetteerSvc(g, false).CheckFeasibility(ctx, domain.Address{Street: "S", City: "Berlin"})
+	assert.ErrorContains(t, err, "look up gazetteer: db down")
+	assert.False(t, f.Feasible)
 }
