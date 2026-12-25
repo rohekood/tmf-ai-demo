@@ -19,6 +19,10 @@
     {
       "step": "Recurring tax is rounded per line while Pricing taxes per rate over summed nets, so the sum of charge taxes can differ by a cent from the cart's tax (documented). Reconcile or record the accepted tolerance when invoicing (gap-025-invoicing) consumes the charges",
       "done": false
+    },
+    {
+      "step": "services/rating/internal/core/domain/domain.go rateEntry: an item with unitPrice 0 (free) and no taxRate is dead-lettered by the unitPrice/taxRate presence check before the free-item rule applies, so a pre-migration cart with a free line blocks the whole order. Decide whether a zero-price entry needs no taxRate (docs say a free item has no charge) and test it",
+      "done": false
     }
   ],
   "questions": [],
