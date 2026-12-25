@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address: TMF673 partial validation results and provideAlternative",
   "description": "Validation answers success or fail only. TMF673 also defines validationResult partial (the address is understood but incomplete or ambiguous, e.g. a missing house number or zip where the gazetteer knows several) and provideAlternative (the request asks for alternatives; the response lists validGeographicAddress candidates). Implement both on POST geographicAddressValidation. Needs a gazetteer to know the candidates. Moved from gap-025-geo-address-persistence.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -60,11 +60,27 @@
       "rationale": "The stored validation must reflect partial and alternatives; the success/address_id constraint still holds because partial has no address id."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-partial-validation",
     "pr_number": 757,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/757",
     "pushed_at": "2026-12-25T15:33:54Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T15:37:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/757",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: a range starting at 0 offers house number 0 as alternative; tracked in gap-025-geo-address-partial-validation-followups"
+      },
+      {
+        "summary": "Non-blocking: alternatives cut at 5 with no truncation signal; tracked in follow-ups"
+      },
+      {
+        "summary": "Non-blocking: provideAlternative is not echoed on the resource and the repo has no TMF673 spec file to check against; tracked in follow-ups"
+      }
+    ],
+    "notes": "geo-address 100% with -race (-count=1, integration included); vet linux/darwin/windows, gofmt, golangci-lint, build, check-modules-standalone clean; mutations (partial rule: whole-street exemption forced off, ordering: sort removed, parity filter flipped) each killed by a test, reverted. No consumer besides the REST handler calls Validate (qualification uses the RabbitMQ check path, unchanged), so no consumer treats partial as error. Migration 000005: up adds NOT NULL jsonb defaults '[]' (existing rows fine), down deletes partial rows before restoring the two-value check, verified in a rolled-back transaction against the live schema. Smoke in isolated compose project rev757gap025: partial with and without provideAlternative, non-numeric number, range odd/even filtering (7, 20, 100; even-only 1-1 range skipped), range from 0, whole-street and unknown street (success, registered), numbered (success), case/blank variants, GET of stored partial/success; logs carry no address and no errors; project and images removed."
   }
 }
