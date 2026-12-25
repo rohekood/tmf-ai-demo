@@ -143,6 +143,18 @@ export interface CartWire {
     }>;
 }
 
+/**
+ * The TMF622 productOrder as GET /api/me/orders/{id} returns it (services/order-management rest_handler.go).
+ * `orderTotalPrice` is the cart's price list (recurring first, a oneTime entry only with a fee) and
+ * `productOrderItem` the cart's items as they were ordered; both are absent on an order stored without them.
+ */
+export interface OrderWire {
+    id: string;
+    state?: string;
+    orderTotalPrice?: PriceWire[];
+    productOrderItem?: CartWire['items'];
+}
+
 export interface CheckoutRequest {
     cartId: string;
     customerId: string;

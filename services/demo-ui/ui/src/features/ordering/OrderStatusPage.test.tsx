@@ -65,7 +65,7 @@ describe('OrderStatusPage', () => {
         );
 
         vi.runAllTimers();
-        expect(mockNavigate).toHaveBeenCalledWith('/order/confirmation/order123', { state: { cartId: 'cart9' } });
+        expect(mockNavigate).toHaveBeenCalledWith('/order/confirmation/order123');
         vi.useRealTimers();
     });
 

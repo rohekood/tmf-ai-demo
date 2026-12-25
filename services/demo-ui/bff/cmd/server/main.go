@@ -209,6 +209,7 @@ func run() error {
 	handler.EnableCreditPrecheck(cfg.CreditPrecheckEnabled)
 	slog.Info("checkout credit pre-check", "enabled", cfg.CreditPrecheckEnabled)
 	handler.EnableProductInventory(cfg.ProductInventoryURL)
+	handler.EnableOrderManagement(cfg.OrderManagementURL)
 	handler.RegisterRoutes(mux)
 
 	// 9. Construct Middleware Chain

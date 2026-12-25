@@ -1,16 +1,24 @@
-import { useLocation, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import './ordering.css';
 import { ButtonLink } from '../../components/button/Button';
 import { formatMoney } from '../../lib/format';
-import { useCart } from './api';
+import { useOrder } from './api';
 import { ItemFee, OneTimeFee, TaxBreakdown } from './cartTotals';
+
+const ORDER_SUMMARY_UNAVAILABLE =
+    'The order summary is not available right now. Your order is placed; keep the order ID above.';
 
 export default function OrderConfirmationPage() {
     const { orderId } = useParams<{ orderId: string }>();
-    // The status page passes the cart the order was placed from; a reload keeps it (history state),
-    // a direct visit has none and shows the order id alone.
-    const cartId = (useLocation().state as { cartId?: string } | null)?.cartId;
-    const { data: cart } = useCart(cartId);
+    // What was ordered comes from the TMF622 productOrder (owner-checked by the BFF), not from the
+    // cart: the cart expires after 24h, the order is always there, so a reload or a later visit
+    // still shows the summary.
+    const { data: cart, isError, isLoading } = useOrder(orderId);
+    // One polite live region, in the DOM from the first render, so a screen reader announces its
+    // text changes (loading, then the unavailable note) once each; it is empty when there is nothing to say.
+    const status = isLoading
+        ? 'Loading your order summary…'
+        : isError ? ORDER_SUMMARY_UNAVAILABLE : '';
 
     return (
         <div className="page page--narrow confirm">
@@ -42,6 +50,10 @@ export default function OrderConfirmationPage() {
                     <OneTimeFee cart={cart} />
                 </div>
             )}
+
+            <p className="field-hint" role="status" aria-live="polite" data-testid="order-summary-status">
+                {status}
+            </p>
 
             <div className="pt-4">
                 <ButtonLink variant="link" to="/order/qualify">Check availability for another address</ButtonLink>

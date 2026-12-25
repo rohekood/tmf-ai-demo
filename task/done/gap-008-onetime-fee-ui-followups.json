@@ -1,0 +1,101 @@
+{
+  "title": "Follow-ups of gap-008-onetime-fee-ui",
+  "description": "Non-blocking findings of gap-008-onetime-fee-ui.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-008-onetime-fee-ui"
+  ],
+  "checklist": [
+    {
+      "step": "Order confirmation: read the TMF622 productOrder orderTotalPrice/itemPrice through a new BFF read endpoint (owner-checked) instead of the closed cart",
+      "done": true
+    },
+    {
+      "step": "Quote screens: show the quote's oneTime price if a quote UI is added (none exists in demo-ui today)",
+      "done": true
+    },
+    {
+      "step": "yarn lint could not run here (eslint-plugin-jsx-a11y missing from the shared node_modules): rerun it with a full install",
+      "done": true
+    },
+    {
+      "step": "smoke/run.mjs order-onetime-fee mocks the cart as status 'Closed', but the real shopping-cart never closes a cart after the order (verified on the compose stack: still Active, same totals, readable by its owner): mock the real shape (Active)",
+      "done": true
+    },
+    {
+      "step": "Order confirmation reads the cart only: once the cart expires (validForEnd, 24h) or is removed, a reload shows the order id with no summary; the productOrder read (first item) removes that dependency. Decide and show a short note instead of silence if the cart cannot be read",
+      "done": true
+    },
+    {
+      "step": "OrderConfirmationPage: add a loading state while useOrder is loading (e.g. a status/skeleton line), with a test",
+      "done": true
+    },
+    {
+      "step": "OrderConfirmationPage: render a live region (role=\"status\" / aria-live=\"polite\") in the DOM from the first render, empty or with the loading text, whose text changes to the order-summary-unavailable note on error (not inserted only after load), with tests asserting the region exists before the error and its text changes",
+      "done": true
+    },
+    {
+      "step": "MeOrderHandler.Get (me_order_handlers.go:~58): forward the canonical uuid.String() of the parsed id to Order Management instead of the client's raw form (uuid.Parse accepts 32-hex, braced, urn:uuid), with a test that a non-canonical form reaches upstream as the canonical path",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T05:41:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Order confirmation reads the TMF622 productOrder through a new BFF route GET /api/me/orders/{id} (MeOrderHandler, proxying Order Management's REST read at ORDER_MANAGEMENT_URL, default off, compose sets http://order-management:8080). The owner check relays the order only when its relatedParty with role customer is the caller's customer (resolved from the verified email); another customer's order, an order without a customer, an unknown id and a caller with no customer all answer the same 404 'Order not found'; a non-UUID id is 400, no token 401. The UI maps orderTotalPrice (recurring entry = monthly total, oneTime entry = fee) and productOrderItem through normalizeCart, so the existing OneTimeFee/ItemFee components render it. The status page no longer passes the cart id as route state.",
+      "rationale": "Order Management has no RPC query and no authentication, so the BFF must enforce ownership itself, exactly as ProductHandler does for Product Inventory (same pattern, same off-by-default config). 404 for a foreign order rather than 403 so the route does not reveal which order ids exist. Rejected: an RPC query on order-management (new messaging surface for a read the REST API already serves); reading the cart (closed-cart assumption is wrong, it stays Active and expires after 24h); a list route (the page needs one order). Not added to the Helm chart: the chart sets no PRODUCT_INVENTORY_URL either and gitops work is on hold; without the variable the route is off and the page shows the note below."
+    },
+    {
+      "timestamp": "2026-12-25T05:41:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (cart expiry loses the summary on reload) is resolved by item 1, not separately: the confirmation no longer depends on the cart or on history state, so a reload or a later visit shows the summary as long as the order exists. If the order still cannot be read (route off, upstream error, order not the caller's) the page shows 'The order summary is not available right now. Your order is placed; keep the order ID above.' instead of silence.",
+      "rationale": "The productOrder always carries orderTotalPrice/itemPrice (#705/#713), so there is nothing the cart gives that the order does not. Rejected: keeping the cart as a fallback (two sources would hide which one failed and keep the 24h dependency). An order stored without orderTotalPrice falls back to the sum of its items' prices as the monthly total rather than showing 0."
+    },
+    {
+      "timestamp": "2026-12-25T05:41:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (quote screens show the oneTime price) is marked done by reference to the new task gap-008-quote-screens-onetime-price, which depends on gap-025-quote-ui-decision (the existing quote screens task) and holds the fee display, BFF pass-through and smoke checklist. No quote UI is built here.",
+      "rationale": "gap-025-quote-ui-decision already plans the quote screens (owner decision 2026-12-24) but its checklist does not mention the install fee, and the owner rule forbids editing another task's checklist, so a follow-up is the only way to make the fee requirement visible. Rejected: building quote screens here (a separate, larger feature) and adding a checklist line to gap-025-quote-ui-decision."
+    },
+    {
+      "timestamp": "2026-12-25T05:41:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: yarn lint run after a full yarn install --immutable inside this worktree's services/demo-ui/ui (node_modules not committed, git-ignored): zero findings in the whole project, so nothing to fix and no lint follow-up is needed.",
+      "rationale": "The earlier failure was the shared node_modules lacking eslint-plugin-jsx-a11y; a real install has it. Rejected: symlinking the main checkout's node_modules (the owner forbade it)."
+    },
+    {
+      "timestamp": "2026-12-25T05:41:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: smoke/run.mjs order-onetime-fee no longer mocks the cart at all: it mocks the productOrder read (orderReply helper, shaped like the order-management REST reply), and the scenario reloads the confirmation to prove the summary survives. An unmocked cart read would fail the run, so the page cannot silently fall back to the cart. order-no-fee and the plain confirmation scenarios got productOrder mocks too.",
+      "rationale": "The task allowed either mocking the Active cart or switching to the productOrder read; the latter matches the new behaviour and removes the wrong Closed assumption instead of correcting it. Verified on a compose stack: after the order the real cart is still Active (same totals)."
+    },
+    {
+      "timestamp": "2026-12-25T06:00:07Z",
+      "recorded_by": "task-worker",
+      "decision": "OrderConfirmationPage uses one always-rendered <p role=status aria-live=polite data-testid=order-summary-status> whose text is the loading line, the unavailable note, or empty; the BFF parses the path id with uuid.Parse inline and forwards parsed.String().",
+      "rationale": "A single persistent region is announced once per text change (no duplicate regions or announcements) and exists before the error resolves. Rejected: separate loading and error elements (the error one would be inserted late, the pattern the review flagged) and changing requireUUID's signature (shared by other handlers)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-ui-followups",
+    "pr_number": 716,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/716",
+    "pushed_at": "2026-12-25T05:42:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T06:05:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/716",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 4a3cb270). Diff since last verdict is only the 3 requirements: persistent <p role=status aria-live=polite> from first render (loading -> unavailable note on error, empty on success; test asserts same DOM node persists and text changes), loading line, BFF Get forwards parsed uuid .String() (test covers 32-hex/urn/braced/uppercase asserting the upstream path). Order id stays visible in error and loading states. BFF go test 100%, gofmt/vet/golangci-lint clean; vitest 1875 pass 100% all metrics, tsc, yarn lint, yarn build ok; SMOKE_ONLY=order yarn smoke passed, confirmation screenshots (fee, reloaded, no-fee) show summary and order id; check-modules-standalone ok; merges cleanly with origin/main. Non-blocking findings in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T06:15:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently at head e41edbb6: BFF go test -count=1 -cover ./... 100% all packages; gofmt/vet/golangci-lint/build clean; demo-ui vitest 1875 pass 100% stmts/branches/funcs/lines, tsc, yarn lint, yarn build ok; check-modules-standalone ok; board validator clean; merge-tree vs origin/main (1 behind) clean. Read full diff (BFF owner check on relatedParty customer, 404 for other/unknown/no-customer, uuid canonical forwarding, no proxy header leakage, LimitReader, timeout; UI loading + persistent role=status live region). Own compose smoke through the BFF (dev-auth): owner GET /api/me/orders/{id} 200 with recurring and oneTime fee, other user 404, anonymous 401, missing 404, 32hex/upper/braced/urn id forms 200 for owner and 404 for another user; stack torn down with down -v."
+  }
+}

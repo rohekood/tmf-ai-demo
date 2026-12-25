@@ -110,7 +110,18 @@ const feeCartReply = (id) => ({
         { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: { amount: 29.95, currency: 'EUR' } },
     ],
 });
+// The TMF622 productOrder the confirmation reads (GET /api/me/orders/{id}, owner-checked by the BFF): the cart's
+// items as productOrderItem and its price list as orderTotalPrice (recurring first, a oneTime entry only with a fee).
+// The cart behind it is not read at all, so it may be Active, expired or gone.
+const orderReply = (id, cart) => ({
+    id, state: 'completed', '@type': 'ProductOrder', relatedParty: [{ id: 'cust-1', role: 'customer' }],
+    productOrderItem: cart.items,
+    orderTotalPrice: cart.cartTotalPrice ?? [
+        { priceType: 'recurring', amount: cart.totalPriceAmount, netAmount: cart.totalNetAmount, taxAmount: cart.totalTaxAmount, taxRate: cart.taxRate, currency: cart.totalPriceCurrency },
+    ],
+});
 const apiRoutes = {
+    '/api/me/orders/ORD-1001': orderReply('ORD-1001', cartReply('cart-1', 'Active', pricedTotals)),
     '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
     '/api/me/products': [], // the sidebar's product count
     '/api/parties': [party, org],
@@ -1005,16 +1016,24 @@ const scenarios = [
         },
     },
     {
-        // The completed saga redirects to the confirmation, which shows what was ordered (the cart rides along as route state).
+        // The completed saga redirects to the confirmation, which shows what was ordered from the productOrder.
         name: 'order-onetime-fee', path: '/order/status/saga-fee', expect: 'Order Confirmed!', alsoExpect: 'Fiber Internet 500 Installed',
         routes: {
             '/api/orders/saga/saga-fee': { id: 'saga-fee', cartId: 'cart-fee', status: 'COMPLETED', currentStep: 'ORDER_CREATION', orderId: 'ord-fee' },
-            '/api/cart/cart-fee': { ...feeCartReply('cart-fee'), status: 'Closed' },
+            // The confirmation reads the order, never the cart (which the real service leaves Active after the order,
+            // and which expires after 24h): no /api/cart/cart-fee mock, so a cart read would fail the run as unmocked.
+            '/api/me/orders/ord-fee': orderReply('ord-fee', feeCartReply('cart-fee')),
         },
         async check(page, problems, requests, shot) {
             const text = plainSpaces((await page.getByTestId('order-summary').textContent()) ?? '');
             for (const want of ['Total per month', '€95.88', '€60.00', 'charged with first bill']) if (!text.includes(want)) problems.push(`order summary lacks ${want}`);
             await shot('order-onetime-fee-check');
+            // A reload (or a later visit) keeps the summary: it comes from the order, not from history state or the cart.
+            await page.reload();
+            await page.getByTestId('order-summary').waitFor({ timeout: 15_000 });
+            const again = plainSpaces((await page.getByTestId('order-summary').textContent()) ?? '');
+            if (!again.includes('€60.00')) problems.push('order summary lost the fee after a reload');
+            await shot('order-onetime-fee-reloaded');
         },
     },
     {
@@ -1022,6 +1041,7 @@ const scenarios = [
         name: 'order-no-fee', path: '/order/status/saga-nofee', expect: 'Order Confirmed!', alsoExpect: 'Fibre 500',
         routes: {
             '/api/orders/saga/saga-nofee': { id: 'saga-nofee', cartId: 'cart-1', status: 'COMPLETED', currentStep: 'ORDER_CREATION', orderId: 'ord-nofee' },
+            '/api/me/orders/ord-nofee': orderReply('ord-nofee', cartReply('cart-1', 'Active', pricedTotals)),
         },
         async check(page, problems, requests, shot) {
             const text = plainSpaces((await page.getByTestId('order-summary').textContent()) ?? '');

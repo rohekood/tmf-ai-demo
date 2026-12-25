@@ -33,6 +33,7 @@ type Handler struct {
 	orderHandler   *OrderHandler
 	meHandler      *MeHandler
 	productHandler *ProductHandler
+	meOrderHandler *MeOrderHandler
 	hub            *Hub
 }
 
@@ -45,6 +46,7 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 		orderHandler:   NewOrderHandler(client),
 		meHandler:      NewMeHandler(client),
 		productHandler: NewProductHandler(client),
+		meOrderHandler: NewMeOrderHandler(client),
 		hub:            hub,
 	}
 }
@@ -55,6 +57,10 @@ func (h *Handler) EnableCreditPrecheck(on bool) { h.orderHandler.EnableCreditPre
 // EnableProductInventory points /api/me/products at Product Inventory's base URL; empty keeps the
 // routes off.
 func (h *Handler) EnableProductInventory(baseURL string) { h.productHandler.Enable(baseURL) }
+
+// EnableOrderManagement points /api/me/orders/{id} at Order Management's base URL; empty keeps the
+// route off.
+func (h *Handler) EnableOrderManagement(baseURL string) { h.meOrderHandler.Enable(baseURL) }
 
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -80,6 +86,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 	// The caller's own products (auth required; registered only when Product Inventory is configured)
 	h.productHandler.RegisterRoutes(mux)
+
+	// The caller's own order (auth required; registered only when Order Management is configured)
+	h.meOrderHandler.RegisterRoutes(mux)
 }
 
 func getHeaders(r *http.Request) map[string]any {

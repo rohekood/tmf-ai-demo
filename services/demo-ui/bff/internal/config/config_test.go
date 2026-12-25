@@ -246,3 +246,15 @@ func TestLoad_ProductInventoryURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_OrderManagementURL(t *testing.T) {
+	for _, tc := range []struct{ env, want string }{
+		{"", ""}, // off by default
+		{"http://om:9/", "http://om:9"},
+	} {
+		t.Setenv("ORDER_MANAGEMENT_URL", tc.env)
+		if got := Load().OrderManagementURL; got != tc.want {
+			t.Errorf("ORDER_MANAGEMENT_URL %q: got %q, want %q", tc.env, got, tc.want)
+		}
+	}
+}

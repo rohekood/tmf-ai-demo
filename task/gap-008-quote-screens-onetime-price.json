@@ -1,0 +1,27 @@
+{
+  "title": "Quote screens show the one-time install fee next to the recurring total",
+  "description": "Follow-up of gap-008-onetime-fee-ui-followups (item: show the quote's oneTime price if a quote UI is added). Owner decision (2026-12-24): quotes get customer-facing screens, planned as gap-025-quote-ui-decision; that task's checklist does not mention the install fee, and the owner rule is never to edit another task's checklist, so the fee lives here. The quote already carries it (gap-008-onetime-fee-quote: quoteTotalPrice has a oneTime entry next to total, an item with a fee has a oneTime quoteItemPrice; none without a fee). When the quote screens exist, show the fee as its own line like the cart, checkout and order confirmation do (OneTimeFee and ItemFee in services/demo-ui/ui/src/features/ordering/cartTotals.tsx: net, tax and gross in the fee's own currency, 'charged with first bill', never part of the per-month total), and have the BFF quote routes pass the oneTime entries through unchanged.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-025-quote-ui-decision",
+    "gap-008-onetime-fee-ui-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Quote screen: map quoteTotalPrice and quoteItemPrice oneTime entries to the OneTimePrice shape (features/ordering/types.ts) and render them with the shared OneTimeFee and ItemFee components; the recurring total stays purely recurring; no fee line for a quote without one",
+      "done": false
+    },
+    {
+      "step": "BFF quote routes forward the oneTime entries unchanged (test with a quote that has a fee and one without)",
+      "done": false
+    },
+    {
+      "step": "Tests first at 100% of touched files; browser smoke scenario for a quote with a fee and one without (smoke/run.mjs), screenshots inspected",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
