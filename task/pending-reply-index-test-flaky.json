@@ -25,6 +25,12 @@
       "recorded_by": "task-worker",
       "decision": "The test now runs inside a rolled-back transaction that drops every other secondary index on outbox_events (all but the pkey and idx_outbox_pending_saga), sets enable_seqscan = off, and asserts the EXPLAIN plan names idx_outbox_pending_saga.",
       "rationale": "With no competing index and no seq scan, the planner's choice no longer depends on statistics or rows left by other tests, yet it still picks the partial index only if the index exists and its predicate/columns fit the lookup. Verified by mutating migration 000003 (predicate PENDING -> OTHER): test fails; reverted. Rejected: SET LOCAL alone (planner still picks idx_outbox_status, the original flake); a per-test database or DELETE + ANALYZE (heavier, and tiny-table costs can still favour other plans); asserting only pg_get_indexdef (does not prove the planner can use it for the lookup)."
+    },
+    {
+      "timestamp": "2026-12-25T13:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The test now runs EXPLAIN (FORMAT JSON), walks the plan tree for nodes whose Index Name is idx_outbox_pending_saga and asserts their Index Cond contains \"payload ->> 'sagaId'\". Mutations re-run and reverted uncommitted: (a) migration 000003 second column changed to (payload->>'other'): FAILS (Index Cond is only topic = 'x'); (b) predicate PENDING -> OTHER: FAILS (index not in plan).",
+      "rationale": "Reading the structured Index Cond is robust to EXPLAIN text layout and distinguishes an Index Cond from a Filter, which substring-matching the whole plan text cannot (the Filter line would also contain the expression). Rejected: substring on text EXPLAIN output (matches Filter lines too)."
     }
   ],
   "git": {
@@ -45,5 +51,5 @@
     ],
     "notes": "Tests -race -count=10 pass on package; old flake reproduced on origin/main (idx_outbox_status chosen); predicate mutation and missing index both fail the test; coverage 100%; fmt/vet/lint/modules-standalone ok; merge clean. No t.Parallel in package, goroutines are joined within tests, one postgres container per package; DROP INDEX tx is rolled back on every path (db.Transaction returns errRollback; deferred rollback on panic). Non-blocking: changing the index's sagaId expression column is not caught (tracked in follow-ups). pr-decision override: the non-blocking sagaId-column gap is folded into this PR (small, in the rewritten test's own purpose). Everything else re-verified: -race -count=10 test and -count=5 package pass, coverage 100%, gofmt/vet/golangci-lint clean, modules-standalone ok, board valid, merge-tree clean."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

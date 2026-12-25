@@ -392,7 +392,7 @@ var errRollback = errors.New("rollback test transaction")
 // index exists and its predicate and columns match the lookup.
 func TestPendingReplyLookup_UsesThePartialIndex(t *testing.T) {
 	db := setupDB(t)
-	var plan []string
+	var planJSON string
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var others []string
 		if err := tx.Raw(`SELECT indexname FROM pg_indexes WHERE tablename = 'outbox_events' AND indexname <> 'idx_outbox_pending_saga' AND indexname NOT LIKE '%_pkey'`).Scan(&others).Error; err != nil {
@@ -406,13 +406,39 @@ func TestPendingReplyLookup_UsesThePartialIndex(t *testing.T) {
 		if err := tx.Exec("SET LOCAL enable_seqscan = off").Error; err != nil {
 			return err
 		}
-		if err := tx.Raw(`EXPLAIN SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&plan).Error; err != nil {
+		if err := tx.Raw(`EXPLAIN (FORMAT JSON) SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&planJSON).Error; err != nil {
 			return err
 		}
 		return errRollback
 	})
 	require.ErrorIs(t, err, errRollback)
-	assert.Contains(t, strings.Join(plan, "\n"), "idx_outbox_pending_saga")
+	var plans []struct {
+		Plan map[string]any `json:"Plan"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(planJSON), &plans))
+	require.Len(t, plans, 1)
+	conds := indexConds(plans[0].Plan, "idx_outbox_pending_saga")
+	require.NotEmpty(t, conds, "the plan must scan idx_outbox_pending_saga: %s", planJSON)
+	// Postgres prints the expression as (payload ->> 'sagaId'::text); an index on another
+	// payload key would be used for topic only and leave sagaId as a filter.
+	assert.Contains(t, strings.Join(conds, " "), "payload ->> 'sagaId'", "sagaId must be an Index Cond, not a filter")
+}
+
+// indexConds collects the Index Cond of every node in the plan tree scanning the named index.
+func indexConds(node map[string]any, index string) []string {
+	var out []string
+	if name, _ := node["Index Name"].(string); name == index {
+		if cond, ok := node["Index Cond"].(string); ok {
+			out = append(out, cond)
+		}
+	}
+	children, _ := node["Plans"].([]any)
+	for _, c := range children {
+		if child, ok := c.(map[string]any); ok {
+			out = append(out, indexConds(child, index)...)
+		}
+	}
+	return out
 }
 
 func TestPruneOutbox_RemovesOnlyPublishedRowsOlderThanTheCutoff(t *testing.T) {
