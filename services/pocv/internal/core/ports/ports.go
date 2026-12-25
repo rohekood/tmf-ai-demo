@@ -48,6 +48,14 @@ type CartClient interface {
 
 type SagaUseCase interface {
 	StartSaga(ctx context.Context, cartID, sagaID string) error
+	// StartReferredSaga is StartSaga for a checkout whose credit check was referred: the saga starts
+	// at ORDER_HOLD and its order is stored held until an operator reviews it.
+	StartReferredSaga(ctx context.Context, cartID, sagaID string, referral domain.CreditReferral) error
+	// HandleOrderHeld handles evt.order.management.held: the saga waits HELD for the review.
+	HandleOrderHeld(ctx context.Context, sagaID, orderID string) error
+	// HandleOrderReviewed handles evt.order.management.reviewed: an approval resumes a HELD saga, a
+	// rejection fails it; a conflict or a decision that does not fit the saga is ignored.
+	HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result string) error
 	// StartSagaFromQuote starts the saga of an accepted quote, idempotent on the quote id.
 	StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) (domain.QuoteHandover, error)
 	HandleInventoryReserved(ctx context.Context, sagaID string) error

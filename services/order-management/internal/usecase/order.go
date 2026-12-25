@@ -45,6 +45,50 @@ func createdEvent(order domain.ProductOrder, now time.Time) domain.OutboxEvent {
 	}
 }
 
+func (u *orderUseCase) HoldOrder(ctx context.Context, cmd domain.HoldCommand) error {
+	if err := cmd.Validate(); err != nil {
+		return err
+	}
+	order := domain.NewHeldOrder(cmd, u.now())
+	reasons := cmd.Reasons
+	if reasons == nil {
+		reasons = []string{}
+	}
+	_, err := u.repo.CreateOrder(ctx, order, func(o domain.ProductOrder) domain.OutboxEvent {
+		// Marshalling strings and a string list cannot fail.
+		payload, _ := json.Marshal(map[string]any{"sagaId": o.SagaID, "orderId": o.ID, "reasons": reasons})
+		return domain.OutboxEvent{
+			ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementHeld, Payload: payload,
+			Status: domain.OutboxStatusPending, CreatedAt: u.now().UTC(),
+		}
+	})
+	return err
+}
+
+func (u *orderUseCase) ReviewOrder(ctx context.Context, cmd domain.ReviewCommand) error {
+	if err := cmd.Validate(); err != nil {
+		return err
+	}
+	now := u.now()
+	return u.repo.ReviewOrder(ctx, cmd.OrderID, cmd.Decision, now, func(o domain.ProductOrder, result string) domain.OutboxEvent {
+		return reviewedEvent(o, cmd, result, now)
+	})
+}
+
+// reviewedEvent is the answer to a review: the order's saga and id, the decision and what came of it.
+func reviewedEvent(order domain.ProductOrder, cmd domain.ReviewCommand, result string, now time.Time) domain.OutboxEvent {
+	body := map[string]string{"sagaId": order.SagaID, "orderId": order.ID, "decision": cmd.Decision, "result": result}
+	if cmd.Reason != "" {
+		body["reason"] = cmd.Reason
+	}
+	// Marshalling a map of strings cannot fail.
+	payload, _ := json.Marshal(body)
+	return domain.OutboxEvent{
+		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementReviewed, Payload: payload,
+		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
+	}
+}
+
 func (u *orderUseCase) CancelOrder(ctx context.Context, cmd domain.CancelCommand) error {
 	if err := cmd.Validate(); err != nil {
 		return err

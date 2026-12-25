@@ -165,17 +165,17 @@ func TestOutboxWorker_SagaLookupErrorAbortsBatch(t *testing.T) {
 
 // Each step command is published only while its saga is waiting (PENDING or IN_PROGRESS, the
 // two domain.PendingStatuses that SagaStatus.IsPending accepts) in the step that issues it
-// (reserve: INVENTORY, authorize: PAYMENT, order create: ORDER_CREATION) and skipped as
+// (reserve: INVENTORY, authorize: PAYMENT, order create: ORDER_CREATION, order hold: ORDER_HOLD) and skipped as
 // SKIPPED_STALE in every other step, and in every step once the saga is terminal, TIMED_OUT or
 // COMPENSATING. This pins every issuingStep entry and both waiting statuses. The current
 // lifecycle creates sagas IN_PROGRESS, but PENDING is a waiting state the domain, the timeout
 // monitor and its index all recognise, so the guard must treat it the same.
 func TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep(t *testing.T) {
 	db := startPostgres(t)
-	steps := []domain.SagaStep{domain.StepInit, domain.StepInventory, domain.StepPayment, domain.StepOrderCreation}
+	steps := []domain.SagaStep{domain.StepInit, domain.StepInventory, domain.StepPayment, domain.StepOrderCreation, domain.StepOrderHold}
 	statuses := []domain.SagaStatus{
 		domain.SagaStatusPending, domain.SagaStatusInProgress,
-		domain.SagaStatusCompleted, domain.SagaStatusFailed, domain.SagaStatusTimedOut, domain.SagaStatusCompensating,
+		domain.SagaStatusCompleted, domain.SagaStatusFailed, domain.SagaStatusTimedOut, domain.SagaStatusCompensating, domain.SagaStatusHeld,
 	}
 	for _, tc := range []struct {
 		topic string
@@ -184,6 +184,7 @@ func TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep(t *testing.T) {
 		{rabbitmq.CmdInventoryResourceReserve, domain.StepInventory},
 		{rabbitmq.CmdPaymentTransactionAuthorize, domain.StepPayment},
 		{rabbitmq.CmdOrderManagementCreate, domain.StepOrderCreation},
+		{rabbitmq.CmdOrderManagementHold, domain.StepOrderHold},
 	} {
 		for _, status := range statuses {
 			for _, current := range steps {
@@ -253,7 +254,7 @@ func TestCompensationCommandsAreDisjointFromGuardedStepCommands(t *testing.T) {
 		}
 	}
 	for _, topic := range []string{
-		rabbitmq.CmdInventoryResourceReserve, rabbitmq.CmdPaymentTransactionAuthorize, rabbitmq.CmdOrderManagementCreate,
+		rabbitmq.CmdInventoryResourceReserve, rabbitmq.CmdPaymentTransactionAuthorize, rabbitmq.CmdOrderManagementCreate, rabbitmq.CmdOrderManagementHold,
 	} {
 		if _, ok := issuingStep[topic]; !ok {
 			t.Errorf("%s must be a guarded step command", topic)

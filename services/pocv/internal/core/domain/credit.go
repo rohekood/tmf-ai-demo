@@ -38,11 +38,14 @@ type CreditAssessment struct {
 // Reasons a quote handover ends in a FAILED saga without an order, recorded on the saga.
 const (
 	QuoteRejectedCreditDeclined     = "CREDIT_DECLINED"
-	QuoteRejectedCreditReferred     = "CREDIT_REFERRED"
 	QuoteRejectedCreditCurrency     = "CREDIT_CURRENCY_UNSUPPORTED"
 	QuoteRejectedCartMismatch       = "CART_SAGA_MISMATCH"
 	QuoteRejectedCartAlreadyOrdered = "CART_ALREADY_ORDERED"
 )
+
+// CreditReviewRejected is the reason of a saga that ended FAILED because the operator rejected the
+// held order of a referred checkout (status event reason and history entry).
+const CreditReviewRejected = "CREDIT_REVIEW_REJECTED"
 
 // Outcomes of a quote handover (see QuoteHandover).
 const (

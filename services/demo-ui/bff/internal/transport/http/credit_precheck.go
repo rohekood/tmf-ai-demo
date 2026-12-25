@@ -18,7 +18,11 @@ import (
 // the BFF reads the cart, asks Credit Check over RPC and lets only an approved checkout through.
 // It sends the customer id, the amount and the currency; Credit Check looks the customer's credit
 // history up itself (gap-025-credit-history-source), so the BFF assembles no credit facts.
-// It is not a saga step: the saga contract (docs/design/04_order_capture_saga.md) is unchanged.
+// It is not a saga step. An approved checkout goes through unchanged; a declined one is refused; a
+// referred one is not refused but passed to the saga with the referral (the reason codes), which
+// starts with the order held for review (docs/design/04_order_capture_saga.md s.7,
+// gap-025-credit-referral-review): a held order must exist, so the referral reaches order creation
+// instead of stopping here.
 const (
 	salesExchange        = "ex.domain.sales" // Credit Check's exchange (q.credit.rpc)
 	cmdCreditCheckAssess = "cmd.credit.check.assess"
@@ -72,9 +76,16 @@ type creditRejectedBody struct {
 	Reasons       []string `json:"reasons"`
 }
 
+// creditReferral is the referral the BFF adds to cmd.order.checkout.submit for a referred checkout
+// (docs/interfaces/saga.json). It can only add a hold: POCV starts the saga with the order held.
+type creditReferral struct {
+	Reasons []string `json:"reasons"`
+}
+
 // creditPrecheck asks Credit Check whether the checkout may proceed. It reports true when the
-// checkout is approved; otherwise it has written the response and the caller must stop.
-func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter, headers map[string]any, cart []byte, customerID, cartID, sagaID string) bool {
+// checkout may go on to the saga: approved (nil referral) or referred (the referral to pass on, the
+// order is held); otherwise it has written the response and the caller must stop.
+func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter, headers map[string]any, cart []byte, customerID, cartID, sagaID string) (*creditReferral, bool) {
 	var cartFacts struct {
 		Amount   float64 `json:"totalPriceAmount"`
 		Currency string  `json:"totalPriceCurrency"`
@@ -96,7 +107,7 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 	respBytes, err := h.rpcClient.CallRPC(callCtx, salesExchange, cmdCreditCheckAssess, req, headers)
 	if err != nil {
 		writeRPCFailure(w, "check credit", err)
-		return false
+		return nil, false
 	}
 	// A currency without thresholds is a policy refusal, not a fault: the customer is told.
 	var envelope struct {
@@ -106,31 +117,35 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
 			Error: fmt.Sprintf("Credit check is not available for orders in %s yet, so this order cannot be placed.", cartFacts.Currency),
 			Code:  codeCreditCurrencyUnsupported})
-		return false
+		return nil, false
 	}
 	// An error envelope means Credit Check gave no decision: refuse, as for a timeout.
 	if writeServiceReply(w, "check credit", respBytes, http.StatusBadGateway) {
-		return false
+		return nil, false
 	}
 	var reply creditCheckReply
 	if err := json.Unmarshal(respBytes, &reply); err != nil {
 		writeBadGateway(w, "check credit", fmt.Errorf("unreadable credit check reply: %w", err))
-		return false
+		return nil, false
 	}
 
 	switch reply.Decision {
 	case decisionApproved:
-		return true
+		return nil, true
 	case decisionDeclined:
 		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
 			Error: "Credit check declined" + reasonSuffix(reply.Reasons) + ".", Decision: decisionDeclined, Reasons: reply.Reasons})
 	case decisionReferred:
-		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
-			Error: "Your order is under review and cannot be placed yet" + reasonSuffix(reply.Reasons) + ".", Decision: decisionReferred, Reasons: reply.Reasons})
+		reasons := reply.Reasons
+		if reasons == nil {
+			reasons = []string{}
+		}
+		slog.InfoContext(ctx, "credit pre-check referred the checkout; its order will be held for review", "cart_id", cartID, "saga_id", sagaID, "reasons", reasons)
+		return &creditReferral{Reasons: reasons}, true
 	default:
 		writeBadGateway(w, "check credit", fmt.Errorf("unknown credit decision %q", reply.Decision))
 	}
-	return false
+	return nil, false
 }
 
 // readReply makes an RPC whose reply must be a document: a transport error is a failure and an

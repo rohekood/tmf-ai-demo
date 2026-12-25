@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -359,7 +360,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.order.management")
 	})
 
-	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.EvtOrderSagaStatusChanged} {
+	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged} {
 		t.Run("subscribe "+key, func(t *testing.T) {
 			calls, failOn := 0, i+1
 			orig := newConsumerFunc
@@ -953,4 +954,134 @@ func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
 	require.Eventually(t, func() bool { return count("outbox_events", "status = 'PUBLISHED'") == 1 }, 30*time.Second, 100*time.Millisecond, "the reply was never relayed")
 	require.Eventually(t, func() bool { return count("outbox_events", "true") == 0 }, 30*time.Second, 200*time.Millisecond, "the published row was never pruned")
 	assert.EqualValues(t, 1, count("product_orders", "true"), "pruning the outbox leaves the order")
+}
+
+// TestRun_HoldsAndReviewsAnOrderEndToEnd drives the credit referral through the real wiring: a hold
+// stores the order held and is answered evt.order.management.held {sagaId, orderId, reasons} (the REST
+// API shows it held, with the reasons as a note); the operator's approval resumes it (inProgress), is
+// answered applied, and a repeat is answered already_applied while the opposite decision is a conflict;
+// a malformed review or one for an unknown order is dead-lettered without an answer.
+func TestRun_HoldsAndReviewsAnOrderEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "order_review_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	for _, key := range []string{prabbit.EvtOrderManagementHeld, prabbit.EvtOrderManagementReviewed} {
+		require.NoError(t, ch.QueueBind(q.Name, key, "ex.domain.order", false, nil))
+	}
+	replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderCorrelationID), "corr-review")
+
+	sagaID := uuid.NewString()
+	hold := map[string]any{
+		"sagaId": sagaID, "cartId": uuid.NewString(), "customerId": "cust-1",
+		"items":          []map[string]any{{"offeringId": "o"}},
+		"creditReferral": map[string]any{"reasons": []string{"ARREARS"}},
+	}
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementHold, hold)
+	var orderID string
+	for orderID == "" {
+		select {
+		case <-tick.C:
+			_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementHold, hold)
+		case d := <-replies:
+			var evt struct {
+				SagaID  string   `json:"sagaId"`
+				OrderID string   `json:"orderId"`
+				Reasons []string `json:"reasons"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			assert.Equal(t, prabbit.EvtOrderManagementHeld, d.RoutingKey)
+			assert.Equal(t, sagaID, evt.SagaID)
+			assert.Equal(t, []string{"ARREARS"}, evt.Reasons)
+			assert.Equal(t, "corr-review", d.Headers[prabbit.HeaderCorrelationID])
+			orderID = evt.OrderID
+		case <-timeout:
+			t.Fatal("the service did not answer with evt.order.management.held")
+		}
+	}
+
+	getOrder := func() (state string, body string) {
+		resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		var o struct {
+			State string `json:"state"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &o))
+		return o.State, string(raw)
+	}
+	state, body := getOrder()
+	assert.Equal(t, "held", state)
+	assert.Contains(t, body, "Held for credit review: ARREARS")
+
+	review := func(order, decision string) map[string]string {
+		return map[string]string{"orderId": order, "decision": decision, "reason": "checked"}
+	}
+	// Malformed and unknown-order reviews are dead-lettered and answer nothing; the three after are answered in order.
+	require.NoError(t, pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementReview, review(orderID, "maybe")))
+	require.NoError(t, pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementReview, review(uuid.NewString(), "approved")))
+	for _, d := range []string{"approved", "approved", "rejected"} {
+		require.NoError(t, pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementReview, review(orderID, d)))
+	}
+	want := []struct{ decision, result string }{{"approved", "applied"}, {"approved", "already_applied"}, {"rejected", "conflict"}}
+	for i := 0; i < len(want); {
+		select {
+		case d := <-replies:
+			if d.RoutingKey != prabbit.EvtOrderManagementReviewed {
+				continue // a late answer to a republished hold
+			}
+			var evt struct {
+				SagaID, OrderID, Decision, Result, Reason string
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			assert.Equal(t, sagaID, evt.SagaID)
+			assert.Equal(t, orderID, evt.OrderID)
+			assert.Equal(t, want[i].decision, evt.Decision)
+			assert.Equal(t, want[i].result, evt.Result)
+			assert.Equal(t, "checked", evt.Reason)
+			assert.Equal(t, "corr-review", d.Headers[prabbit.HeaderCorrelationID])
+			i++
+		case <-time.After(30 * time.Second):
+			t.Fatalf("answer %d (%v) did not arrive", i, want[i])
+		}
+	}
+	state, body = getOrder()
+	assert.Equal(t, "inProgress", state)
+	assert.NotContains(t, body, "note", "a released order is no longer held")
 }

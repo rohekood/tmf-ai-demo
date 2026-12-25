@@ -414,10 +414,20 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Credit pre-check: only an approved checkout reaches the saga. It has answered the request
-	// itself when it refuses.
-	if h.precheckOn && !h.creditPrecheck(ctx, w, headers, cart, customerID, cartID, sagaID) {
-		return
+	// The referral is Credit Check's to give (below), never the caller's: drop one from the body.
+	delete(payload, "creditReferral")
+
+	// Credit pre-check: an approved checkout reaches the saga as it is, a referred one with its
+	// referral (the saga holds the order for review), a declined one never. It has answered the
+	// request itself when it refuses.
+	if h.precheckOn {
+		referral, ok := h.creditPrecheck(ctx, w, headers, cart, customerID, cartID, sagaID)
+		if !ok {
+			return
+		}
+		if referral != nil {
+			payload["creditReferral"] = referral
+		}
 	}
 
 	// Fire-and-forget: publish the command without waiting for a reply.
