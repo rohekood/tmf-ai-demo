@@ -37,6 +37,26 @@ func (p *OutboxPublisher) PublishWorkOrderCompleted(ctx context.Context, w domai
 	return p.save(ctx, domain.EvtWorkOrderCompleted, toWorkOrder(w))
 }
 
+// PublishAppointmentCancelled records evt.appointment.cancelled.
+func (p *OutboxPublisher) PublishAppointmentCancelled(ctx context.Context, a domain.Appointment) error {
+	return p.save(ctx, domain.EvtAppointmentCancelled, toAppointment(a))
+}
+
+// PublishAppointmentRescheduled records evt.appointment.rescheduled, with the slot it left.
+func (p *OutboxPublisher) PublishAppointmentRescheduled(ctx context.Context, a, previous domain.Appointment) error {
+	return p.save(ctx, domain.EvtAppointmentRescheduled, toRescheduled(a, previous))
+}
+
+// PublishWorkOrderCancelled records evt.workorder.cancelled.
+func (p *OutboxPublisher) PublishWorkOrderCancelled(ctx context.Context, w domain.WorkOrder) error {
+	return p.save(ctx, domain.EvtWorkOrderCancelled, toWorkOrder(w))
+}
+
+// PublishWorkOrderRescheduled records evt.workorder.rescheduled.
+func (p *OutboxPublisher) PublishWorkOrderRescheduled(ctx context.Context, w domain.WorkOrder) error {
+	return p.save(ctx, domain.EvtWorkOrderRescheduled, toWorkOrder(w))
+}
+
 // save writes one row. Only the acting user and the correlation id are stored: the caller's
 // credentials never are (a token at rest in outbox_events could be replayed by anyone with
 // database access while it is valid, GAP-012). The relay re-attaches them as the X-User-ID and

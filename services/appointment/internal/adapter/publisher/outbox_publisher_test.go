@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -243,4 +245,403 @@ func TestConcurrentCompletions_RecordOneEvent(t *testing.T) {
 	var n int64
 	require.NoError(t, f.db.Model(&repository.OutboxEventModel{}).Where("routing_key = ?", domain.EvtWorkOrderCompleted).Count(&n).Error)
 	assert.EqualValues(t, 1, n)
+}
+
+var wed = tue.Add(24 * time.Hour)
+
+func TestCancel_FreesTheSlotAndRecordsEachEventOnce(t *testing.T) {
+	f := newFlow(t)
+	ctx := userCtx()
+	slot := ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001", OrderID: "ord-1"}
+	a, w, err := f.uc.Book(ctx, slot)
+	require.NoError(t, err)
+
+	got, err := f.uc.Cancel(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.AppointmentCancelled, got.Status)
+	rows := f.outbox(t)
+	require.Len(t, rows, 4)
+	assert.Equal(t, domain.EvtAppointmentCancelled, rows[2].RoutingKey)
+	assert.JSONEq(t, `{"appointment":{"id":"`+a.ID+`","status":"cancelled","technicianId":"TECH-001",
+		"startDateTime":"2026-12-29T10:00:00Z","endDateTime":"2026-12-29T12:00:00Z","productOrderId":"ord-1","workOrderId":"`+w.ID+`"}}`,
+		string(rows[2].Payload))
+	assert.JSONEq(t, `{"X-User-ID":"alice","X-Correlation-ID":"corr-1"}`, string(rows[2].Headers))
+	assert.Equal(t, domain.EvtWorkOrderCancelled, rows[3].RoutingKey)
+	assert.Contains(t, string(rows[3].Payload), `"state": "cancelled"`) // jsonb normalises the spacing
+
+	_, err = f.uc.Cancel(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Len(t, f.outbox(t), 4, "cancelling twice records no second event")
+
+	again, _, err := f.uc.Book(ctx, slot)
+	require.NoError(t, err, "the cancelled slot is bookable again")
+	assert.NotEqual(t, a.ID, again.ID)
+	free, err := f.uc.SearchTimeSlots(ctx, ports.SearchRequest{From: tue, To: tue.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	require.Len(t, free, 1)
+	assert.Equal(t, 1, free[0].Free, "only the new booking holds TECH-001")
+}
+
+func TestReschedule_MovesTheSlotAndTheWorkOrderAndRecordsEachEventOnce(t *testing.T) {
+	f := newFlow(t)
+	ctx := userCtx()
+	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	require.NoError(t, err)
+
+	got, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	assert.Equal(t, wed, got.Start)
+	assert.Equal(t, w.ID, got.WorkOrderID)
+	moved, err := f.uc.GetWorkOrder(ctx, w.ID)
+	require.NoError(t, err)
+	assert.Equal(t, wed, moved.ScheduledStart)
+
+	rows := f.outbox(t)
+	require.Len(t, rows, 4)
+	assert.Equal(t, domain.EvtAppointmentRescheduled, rows[2].RoutingKey)
+	assert.JSONEq(t, `{"appointment":{"id":"`+a.ID+`","status":"confirmed","technicianId":"TECH-001",
+		"startDateTime":"2026-12-30T10:00:00Z","endDateTime":"2026-12-30T12:00:00Z","workOrderId":"`+w.ID+`"},
+		"previous":{"technicianId":"TECH-001","startDateTime":"2026-12-29T10:00:00Z","endDateTime":"2026-12-29T12:00:00Z"}}`,
+		string(rows[2].Payload))
+	assert.Equal(t, domain.EvtWorkOrderRescheduled, rows[3].RoutingKey)
+	assert.Contains(t, string(rows[3].Payload), `"scheduledStartDateTime": "2026-12-30T10:00:00Z"`)
+
+	free, err := f.uc.SearchTimeSlots(ctx, ports.SearchRequest{From: tue, To: tue.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	require.Len(t, free, 1)
+	assert.Equal(t, 2, free[0].Free, "the old slot is free again")
+}
+
+func TestRefusedCancelAndReschedule_RecordNothing(t *testing.T) {
+	f := newFlow(t)
+	ctx := userCtx()
+	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
+	require.NoError(t, err)
+
+	_, err = f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+	require.NoError(t, err)
+	_, err = f.uc.Cancel(ctx, a.ID)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.Len(t, f.outbox(t), 3, "booked, created, completed: nothing for the refused calls")
+}
+
+// A reschedule and a booking racing for the same slot of the only technician allowed: exactly one
+// wins, the loser is a 409 and no technician holds the slot twice. Repeated so the interleavings vary.
+func TestConcurrentRescheduleAndBooking_OfOneSlotAdmitExactlyOne(t *testing.T) {
+	for round := 0; round < 5; round++ {
+		f := newFlow(t)
+		ctx := userCtx()
+		// TECH-002 is busy in the contested slot, so the contested resource is TECH-001's.
+		_, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: wed, End: wed.Add(2 * time.Hour), TechnicianID: "TECH-002"})
+		require.NoError(t, err)
+		a, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+		require.NoError(t, err)
+
+		errs := make(chan error, 2)
+		start := make(chan struct{})
+		go func() {
+			<-start
+			_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+			errs <- err
+		}()
+		go func() {
+			<-start
+			_, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: wed, End: wed.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+			errs <- err
+		}()
+		close(start)
+		var wins, refused int
+		for i := 0; i < 2; i++ {
+			switch err := <-errs; {
+			case err == nil:
+				wins++
+			case errors.Is(err, domain.ErrSlotUnavailable):
+				refused++
+			default:
+				t.Errorf("unexpected error: %v", err)
+			}
+		}
+		assert.Equal(t, 1, wins, "round %d", round)
+		assert.Equal(t, 1, refused, "round %d", round)
+		var n int64
+		require.NoError(t, f.db.Table("appointments").Where("technician_id = ? AND slot_start = ? AND status <> ?",
+			"TECH-001", wed, domain.AppointmentCancelled).Count(&n).Error)
+		assert.EqualValues(t, 1, n, "round %d: TECH-001 holds the slot once", round)
+	}
+}
+
+// Cancel racing completion of one appointment: they serialise on the work order lock, exactly one
+// wins, and the events recorded are those of the winner only.
+func TestConcurrentCancelAndCompletion_ExactlyOneWins(t *testing.T) {
+	f := newFlow(t)
+	ctx := userCtx()
+	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
+	require.NoError(t, err)
+
+	errs := make(chan error, 2)
+	start := make(chan struct{})
+	go func() { <-start; _, err := f.uc.Cancel(ctx, a.ID); errs <- err }()
+	go func() { <-start; _, err := f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted); errs <- err }()
+	close(start)
+	var failed int
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			failed++
+			assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+		}
+	}
+	assert.Equal(t, 1, failed)
+	var terminal int64
+	require.NoError(t, f.db.Model(&repository.OutboxEventModel{}).
+		Where("routing_key IN ?", []string{domain.EvtWorkOrderCancelled, domain.EvtWorkOrderCompleted}).Count(&terminal).Error)
+	assert.EqualValues(t, 1, terminal)
+}
+
+// finalState is the appointment and its work order as stored, read straight from the tables.
+type finalState struct {
+	ApptTech, ApptStatus string
+	ApptStart            time.Time
+	WOTech, WOState      string
+	WOStart              time.Time
+}
+
+func (f flow) finalState(t *testing.T, apptID string) finalState {
+	t.Helper()
+	var s finalState
+	require.NoError(t, f.db.Raw(`SELECT a.technician_id AS appt_tech, a.status AS appt_status, a.slot_start AS appt_start,
+		w.technician_id AS wo_tech, w.state AS wo_state, w.scheduled_start AS wo_start
+		FROM appointments a JOIN work_orders w ON w.appointment_id = a.id WHERE a.id = ?`, apptID).Scan(&s).Error)
+	s.ApptStart, s.WOStart = s.ApptStart.UTC(), s.WOStart.UTC()
+	return s
+}
+
+func (f flow) count(t *testing.T, routingKey string) int {
+	t.Helper()
+	var n int64
+	require.NoError(t, f.db.Model(&repository.OutboxEventModel{}).Where("routing_key = ?", routingKey).Count(&n).Error)
+	return int(n)
+}
+
+// assertSlotHeldOnce checks the partial unique index held: no (technician, slot) has two live rows.
+func (f flow) assertSlotHeldOnce(t *testing.T, msg string) {
+	t.Helper()
+	var dup int64
+	require.NoError(t, f.db.Raw(`SELECT count(*) FROM (SELECT 1 FROM appointments WHERE status <> 'cancelled'
+		GROUP BY technician_id, slot_start HAVING count(*) > 1) d`).Scan(&dup).Error)
+	assert.Zero(t, dup, msg)
+}
+
+type movePayload struct {
+	Appointment struct {
+		Start time.Time `json:"startDateTime"`
+	} `json:"appointment"`
+	Previous struct {
+		Start time.Time `json:"startDateTime"`
+	} `json:"previous"`
+}
+
+// lockGate holds the first reschedule attempt open, inside its transaction right after it locked the
+// work order, until release is closed. It makes a race deterministic: whatever starts meanwhile
+// either waits on the lock (as it must) or visibly gets past it.
+type lockGate struct {
+	calls   atomic.Int32
+	entered chan int32
+	release chan struct{}
+	once    sync.Once
+}
+
+func newLockGate() *lockGate {
+	return &lockGate{entered: make(chan int32, 16), release: make(chan struct{})}
+}
+
+func (g *lockGate) hook(_ context.Context, _ string) {
+	n := g.calls.Add(1)
+	g.entered <- n
+	if n == 1 {
+		<-g.release
+	}
+}
+
+func (g *lockGate) open() { g.once.Do(func() { close(g.release) }) }
+
+// leakWindow is how long the second call is watched while the first holds the lock. A correct
+// lock makes it wait for the whole window; without the lock it is through within milliseconds.
+const leakWindow = 750 * time.Millisecond
+
+// newGatedFlow is newFlow with the gate's hook installed.
+func newGatedFlow(t *testing.T) (flow, *lockGate) {
+	t.Helper()
+	g := newLockGate()
+	db := newDB(t)
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
+		usecase.WithClock(func() time.Time { return now }), usecase.WithAfterLockHook(g.hook))
+	return flow{db: db, uc: uc}, g
+}
+
+// raceHeld runs first, waits until it holds the work order lock inside its transaction, then starts
+// second and watches it for leakWindow: second must neither reach the lock point nor finish while
+// first is held. It then lets first go and returns both results.
+func raceHeld(t *testing.T, g *lockGate, first, second func() error) (firstErr, secondErr error) {
+	t.Helper()
+	defer g.open()
+	res1, res2 := make(chan error, 1), make(chan error, 1)
+	go func() { res1 <- first() }()
+	select {
+	case n := <-g.entered:
+		require.EqualValues(t, 1, n)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the first call never reached the lock point")
+	}
+	go func() { res2 <- second() }()
+	var got2 bool
+	select {
+	case <-g.entered:
+		t.Error("the second transaction got past the work order lock while the first was open")
+	case secondErr = <-res2:
+		got2 = true
+		t.Error("the second call finished while the first transaction was open")
+	case <-time.After(leakWindow):
+	}
+	g.open()
+	timeout := time.After(30 * time.Second)
+	select {
+	case firstErr = <-res1:
+	case <-timeout:
+		t.Fatal("the first call did not finish: deadlock")
+	}
+	if !got2 {
+		select {
+		case secondErr = <-res2:
+		case <-timeout:
+			t.Fatal("the second call did not finish: deadlock")
+		}
+	}
+	return firstErr, secondErr
+}
+
+// A reschedule holding the work order lock, a cancel arriving meanwhile: the cancel waits, then
+// applies to the moved appointment. Deterministic: the reschedule is held open until the cancel has
+// been watched not to get through. The appointment and work order agree, each event is recorded
+// once. The opposite order (the cancel first) is refused with no trace.
+func TestConcurrentRescheduleAndCancel_OfOneAppointmentEndConsistent(t *testing.T) {
+	f, g := newGatedFlow(t)
+	ctx := userCtx()
+	a, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	require.NoError(t, err)
+	require.Len(t, f.outbox(t), 2)
+
+	rescheduleErr, cancelErr := raceHeld(t, g,
+		func() error {
+			_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
+			return err
+		},
+		func() error { _, err := f.uc.Cancel(ctx, a.ID); return err },
+	)
+	require.NoError(t, rescheduleErr)
+	require.NoError(t, cancelErr)
+
+	s := f.finalState(t, a.ID)
+	assert.Equal(t, domain.AppointmentCancelled, s.ApptStatus)
+	assert.Equal(t, domain.WorkCancelled, s.WOState)
+	assert.Equal(t, s.ApptTech, s.WOTech, "technician agrees")
+	assert.Equal(t, s.ApptStart, s.WOStart, "slot agrees")
+	assert.Equal(t, wed, s.ApptStart, "the applied move is what was cancelled")
+	assert.Equal(t, 1, f.count(t, domain.EvtAppointmentRescheduled))
+	assert.Equal(t, 1, f.count(t, domain.EvtWorkOrderRescheduled))
+	assert.Equal(t, 1, f.count(t, domain.EvtAppointmentCancelled))
+	assert.Equal(t, 1, f.count(t, domain.EvtWorkOrderCancelled))
+	f.assertSlotHeldOnce(t, "partial unique index")
+
+	// The cancel first: the reschedule is refused and records nothing.
+	f2, g2 := newGatedFlow(t)
+	g2.open()
+	a2, _, err := f2.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	require.NoError(t, err)
+	_, err = f2.uc.Cancel(ctx, a2.ID)
+	require.NoError(t, err)
+	_, err = f2.uc.Reschedule(ctx, a2.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.Equal(t, tue, f2.finalState(t, a2.ID).ApptStart, "the refused move left the slot")
+	assert.Zero(t, f2.count(t, domain.EvtAppointmentRescheduled))
+	assert.Zero(t, f2.count(t, domain.EvtWorkOrderRescheduled))
+	assert.Zero(t, g2.calls.Load(), "refused up front: no transaction reached the lock")
+}
+
+// Two reschedules of one appointment to different free slots both apply, one after the other (last
+// writer wins, by design): the second waits for the first's lock, so the events form one chain, the
+// final state is the later move, and nothing is held twice.
+func TestConcurrentReschedules_ToDifferentSlotsApplySeriallyAndAgree(t *testing.T) {
+	thu := tue.Add(48 * time.Hour)
+	f, g := newGatedFlow(t)
+	ctx := userCtx()
+	a, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	require.NoError(t, err)
+
+	err1, err2 := raceHeld(t, g,
+		func() error {
+			_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
+			return err
+		},
+		func() error {
+			_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: thu, End: thu.Add(2 * time.Hour)})
+			return err
+		},
+	)
+	require.NoError(t, err1)
+	require.NoError(t, err2)
+
+	s := f.finalState(t, a.ID)
+	assert.Equal(t, domain.AppointmentConfirmed, s.ApptStatus)
+	assert.Equal(t, domain.WorkAcknowledged, s.WOState)
+	assert.Equal(t, s.ApptTech, s.WOTech)
+	assert.Equal(t, thu, s.ApptStart, "the second move is the last writer")
+	assert.Equal(t, s.ApptStart, s.WOStart, "appointment and work order agree")
+	assert.Equal(t, 2, f.count(t, domain.EvtAppointmentRescheduled), "one per applied move")
+	assert.Equal(t, 2, f.count(t, domain.EvtWorkOrderRescheduled))
+
+	// The two moves chain: tue -> wed, then wed -> thu.
+	var rows []repository.OutboxEventModel
+	require.NoError(t, f.db.Where("routing_key = ?", domain.EvtAppointmentRescheduled).Find(&rows).Error)
+	require.Len(t, rows, 2)
+	moves := map[time.Time]time.Time{} // previous start -> new start
+	for _, r := range rows {
+		var p movePayload
+		require.NoError(t, json.Unmarshal(r.Payload, &p))
+		moves[p.Previous.Start.UTC()] = p.Appointment.Start.UTC()
+	}
+	assert.Equal(t, map[time.Time]time.Time{tue: wed, wed: thu}, moves, "the events chain")
+	f.assertSlotHeldOnce(t, "partial unique index")
+}
+
+// Two reschedules of one appointment to the same slot: the first moves it, the second waits for its
+// lock, then finds the appointment already there and is a no-op, so exactly one event set is
+// recorded and the slot is held once.
+func TestConcurrentReschedules_ToTheSameSlotApplyOnce(t *testing.T) {
+	f, g := newGatedFlow(t)
+	ctx := userCtx()
+	a, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	require.NoError(t, err)
+
+	move := func() error {
+		_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
+		return err
+	}
+	err1, err2 := raceHeld(t, g, move, move)
+	require.NoError(t, err1)
+	require.NoError(t, err2)
+
+	s := f.finalState(t, a.ID)
+	assert.Equal(t, wed, s.ApptStart)
+	assert.Equal(t, wed, s.WOStart)
+	assert.Equal(t, "TECH-001", s.ApptTech)
+	assert.Equal(t, s.ApptTech, s.WOTech)
+	assert.Equal(t, 1, f.count(t, domain.EvtAppointmentRescheduled), "the second call emits nothing")
+	assert.Equal(t, 1, f.count(t, domain.EvtWorkOrderRescheduled))
+	f.assertSlotHeldOnce(t, "partial unique index")
 }

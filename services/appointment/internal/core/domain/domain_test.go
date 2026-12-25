@@ -56,7 +56,11 @@ func TestTransition(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
 
 	_, _, err = ack.Transition("cancelled", later)
-	assert.True(t, domain.IsValidation(err))
+	assert.True(t, domain.IsValidation(err), "cancelling goes through the appointment, not the work order PATCH")
+	cancelled, _, _ := ack.Cancel(later)
+	_, _, err = cancelled.Transition(domain.WorkInProgress, later)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "a cancelled work order cannot be started")
+	assert.Contains(t, err.Error(), "cancelled work order")
 	_, _, err = ack.Transition(domain.WorkAcknowledged, later)
 	assert.True(t, domain.IsValidation(err))
 }
@@ -97,4 +101,41 @@ func TestCalendar_Offers(t *testing.T) {
 	assert.False(t, cal.Offers(sat, sat.Add(2*time.Hour), t0))
 	far := t0.AddDate(0, 1, 0)
 	assert.False(t, cal.Offers(far, far.Add(2*time.Hour), t0), "beyond the horizon")
+}
+
+func TestWorkOrder_Cancel(t *testing.T) {
+	later := t0.Add(time.Hour)
+	for _, state := range []string{domain.WorkAcknowledged, domain.WorkInProgress} {
+		got, changed, err := domain.WorkOrder{State: state}.Cancel(later)
+		require.NoError(t, err, state)
+		assert.True(t, changed, state)
+		assert.Equal(t, domain.WorkCancelled, got.State)
+		assert.Equal(t, later, got.UpdatedAt)
+	}
+	got, changed, err := domain.WorkOrder{State: domain.WorkCancelled}.Cancel(later)
+	require.NoError(t, err)
+	assert.False(t, changed, "cancelling twice is a no-op")
+	assert.Equal(t, domain.WorkCancelled, got.State)
+
+	_, changed, err = domain.WorkOrder{State: domain.WorkCompleted}.Cancel(later)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.False(t, changed)
+}
+
+func TestWorkOrder_Reschedule(t *testing.T) {
+	later := t0.Add(time.Hour)
+	start := t0.Add(24 * time.Hour)
+	w, err := domain.WorkOrder{State: domain.WorkAcknowledged, TechnicianID: "TECH-001"}.
+		Reschedule("TECH-002", start, start.Add(2*time.Hour), later)
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", w.TechnicianID)
+	assert.Equal(t, start, w.ScheduledStart)
+	assert.Equal(t, start.Add(2*time.Hour), w.ScheduledEnd)
+	assert.Equal(t, later, w.UpdatedAt)
+	assert.Equal(t, domain.WorkAcknowledged, w.State)
+
+	for _, state := range []string{domain.WorkInProgress, domain.WorkCompleted, domain.WorkCancelled} {
+		_, err = domain.WorkOrder{State: state}.Reschedule("TECH-001", start, start, later)
+		assert.ErrorIs(t, err, domain.ErrInvalidTransition, state)
+	}
 }
