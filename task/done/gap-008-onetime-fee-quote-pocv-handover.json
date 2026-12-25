@@ -40,7 +40,7 @@
     {
       "timestamp": "2026-12-25T03:54:59Z",
       "recorded_by": "task-worker",
-      "decision": "The quote's fee enters the saga through AcceptedQuote.CartSnapshot as cartTotalPrice[] (recurring entry, then oneTime) and itemPrice[] on fee items, in exactly the shapes the shopping cart serialises; a quote without a fee gets neither list (snapshot unchanged).",
+      "decision": "SUPERSEDED by the later decision (the one beginning 'Supersedes the first decision': always emit cartTotalPrice): The quote's fee enters the saga through AcceptedQuote.CartSnapshot as cartTotalPrice[] (recurring entry, then oneTime) and itemPrice[] on fee items, in exactly the shapes the shopping cart serialises; a quote without a fee gets neither list (snapshot unchanged).",
       "rationale": "pocv forwards the whole snapshot (create and hold commands), and Order Management reads orderTotalPrice from cartTotalPrice, so the order reads like a cart-checkout order with no change outside the domain mapping. Rejected: always emitting cartTotalPrice with a recurring entry (would change every no-fee order, which the checklist says stays unchanged); a separate oneTime payload key (a second shape Order Management would need to learn)."
     },
     {

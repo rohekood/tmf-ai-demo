@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-quote-pocv-handover review",
+  "description": "Non-blocking findings from the round-1 re-review of PR #708 (task gap-008-onetime-fee-quote-pocv-handover).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/pocv, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-quote-pocv-handover"
+  ],
+  "checklist": [
+    {
+      "step": "In task/done/gap-008-onetime-fee-quote-pocv-handover.json the first decision ('a quote without a fee gets neither list', rejecting an always-present cartTotalPrice) is left as-is next to the decision that supersedes it. Prefix it with 'SUPERSEDED by the later decision' so the record does not read as contradictory.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-quote-pocv-handover-followups",
+    "pr_number": 734,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/734",
+    "pushed_at": "2026-12-25T10:27:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T10:27:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/734",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Diff to done/gap-008-onetime-fee-quote-pocv-handover.json is only the SUPERSEDED prefix on the first decision. The 4th decision supersedes it; quote.go (cart[\"cartTotalPrice\"] always set), pocv ARCHITECTURE.md and docs/interfaces/quote.json agree. JSON parses, board validator clean (595 files), merges cleanly with origin/main. No code change, so no code checks or smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:28:21Z",
+    "verdict": "merge",
+    "notes": "Re-checked: git diff origin/main...HEAD touches only the two task JSONs (followups moved to done, plus the done file); the gap-008-onetime-fee-quote-pocv-handover.json change is exactly the SUPERSEDED prefix on the first decision. review.reviewed_at is full RFC3339. The 4th decision (always emit cartTotalPrice, recurring first) matches CartSnapshot in services/pocv/internal/core/domain/quote.go (cart[\"cartTotalPrice\"] always set). Board validator clean (595 files). Merges cleanly, 0 commits behind origin/main. No code change, so no tests or smoke run."
+  }
+}
