@@ -220,6 +220,15 @@ describe('OrderStatusPage', () => {
         expect(alert).not.toHaveTextContent('Order processing failed');
     });
 
+    it('does not tell the customer to check payment details when no payment was attempted', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_NOT_ATTEMPTED' }, isLoading: false, error: null });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('We could not process your order');
+        expect(alert).toHaveTextContent(/Nothing was charged/);
+        expect(alert).not.toHaveTextContent(/payment details/);
+        expect(alert).not.toHaveTextContent('Order processing failed');
+    });
+
     it('keeps the generic failure for a saga that failed without a review reason', () => {
         renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(screen.getByRole('alert')).toHaveTextContent('Order processing failed');

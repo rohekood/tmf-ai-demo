@@ -28,6 +28,16 @@ type callerCustomerEntry struct {
 // provisioning shows on the next poll) and is keyed by token subject plus verified email, never by
 // the raw token: another subject, or the same subject under a changed email, can never be served
 // someone else's entry. It stores ids, nothing from the token itself.
+//
+// The token issuer is not part of the key, and that is safe only because the uncached lookup
+// (resolveCallerCustomerID) uses the verified email alone: the cached value is a function of the
+// email, so two issuers sharing a subject cannot see different customers. If the lookup ever uses
+// the subject (or anything else the issuer scopes), add the issuer to the key.
+//
+// Staleness: an entry lives callerCustomerTTL, so a customer link that changed or was revoked is
+// still honoured for up to that long on the status poll. The saga's own customer is compared with
+// the cached id on every poll, so a stale entry can only show the saga to the customer it was
+// started for.
 type callerCustomerCache struct {
 	mu      sync.Mutex
 	entries map[string]callerCustomerEntry

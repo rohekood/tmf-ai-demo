@@ -1015,6 +1015,21 @@ const scenarios = [
             await shot('checkout-onetime-fee-check');
         },
     },
+    ...[
+        // A declined payment asks for the payment details; an unusable cart total (no payment sent) must not.
+        ['order-status-payment-failed', 'saga-pay-failed', 'PAYMENT_FAILED', 'Your payment could not be completed', /check your payment details/i, true],
+        ['order-status-payment-not-attempted', 'saga-pay-none', 'PAYMENT_NOT_ATTEMPTED', 'We could not process your order', /payment details/i, false],
+    ].map(([name, id, failureReason, title, pattern, wantMatch]) => ({
+        name, path: `/order/status/${id}`, expect: title,
+        routes: { [`/api/orders/saga/${id}`]: { id, cartId: 'cart-1', status: 'FAILED', currentStep: 'PAYMENT', failureReason } },
+        async check(page, problems, requests, shot) {
+            const alert = page.getByRole('alert');
+            await expectAlertDanger(alert, problems, 'order status terminal alert', shot);
+            const text = (await alert.textContent()) ?? '';
+            if (pattern.test(text) !== wantMatch) problems.push(`payment text unexpected for ${failureReason}: ${text}`);
+            if (!/nothing was charged/i.test(text)) problems.push(`alert must say nothing was charged: ${text}`);
+        },
+    })),
     {
         // The completed saga redirects to the confirmation, which shows what was ordered from the productOrder.
         name: 'order-onetime-fee', path: '/order/status/saga-fee', expect: 'Order Confirmed!', alsoExpect: 'Fiber Internet 500 Installed',

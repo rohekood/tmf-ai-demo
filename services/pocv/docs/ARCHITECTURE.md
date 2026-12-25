@@ -128,7 +128,7 @@ payload for the saga query); nothing is reserved or charged yet.
   `orderId`, `customerId` and `reasons`. An alert or a log search matches that message; the `orderId` is what
   `scripts/review-held-order.sh` takes.
 * **Failure reason.** `query.pocv.saga.get` returns `failureReason` for a `FAILED` saga: the reason of the newest history entry
-  that has one (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE` from history `inventory-failed`, `PAYMENT_FAILED` from history `payment-failed`, a refused quote handover's reason; a timed-out saga is `TIMED_OUT` and has none). It is derived on
+  that has one (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE` from history `inventory-failed`, `PAYMENT_FAILED` (a decline) or `PAYMENT_NOT_ATTEMPTED` (an unusable cart total, nothing sent) from history `payment-failed`, a refused quote handover's reason; a timed-out saga is `TIMED_OUT` and has none). It is derived on
   read (`SagaInstance.MarshalJSON`), not stored, and omitted for any other status or when no entry names a reason.
 
 Full design, sequence and idempotency rules: `docs/design/04_order_capture_saga.md` s.7.

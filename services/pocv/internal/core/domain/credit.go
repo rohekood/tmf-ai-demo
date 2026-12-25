@@ -77,7 +77,12 @@ type QuoteHandover struct {
 // provider could not reserve the ordered resource (history entry and status event reason).
 const FailureInventoryUnavailable = "INVENTORY_UNAVAILABLE"
 
-// FailurePaymentFailed is the reason of a saga that ended FAILED because its payment was declined or
-// could not be attempted (an unusable cart total). It is a stable code only: why a payment was
-// declined stays in the provider's reply and logs, never in what the customer is shown.
+// FailurePaymentFailed is the reason of a saga that ended FAILED because its payment was declined. It
+// is a stable code only: why a payment was declined stays in the provider's reply and logs, never in
+// what the customer is shown.
 const FailurePaymentFailed = "PAYMENT_FAILED"
+
+// FailurePaymentNotAttempted is the reason of a saga that ended FAILED because the cart total could
+// not be charged (missing, negative, or still being priced), so no payment was sent. Nothing about
+// the cart's internals is exposed with it.
+const FailurePaymentNotAttempted = "PAYMENT_NOT_ATTEMPTED"

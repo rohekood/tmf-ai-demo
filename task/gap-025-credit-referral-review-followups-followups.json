@@ -29,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Cache the caller's customer id in the BFF for 30 s, keyed by token subject plus verified email, only for GET /api/orders/saga/{id}; max 1024 entries; only found customers are cached; a request without subject is never cached.",
       "rationale": "Measured on compose (RabbitMQ exchange counters, 10 polls): an uncached poll costs 3 RPCs (party, customer, saga) = 30 for 10 polls; with the cache 1 + 9 = 12 (cold poll +1 party +1 customer +1 saga, then 0/0/+1 per poll). Key is subject+email (never the raw token), so another subject or a changed email cannot be served another caller's entry; the entry is checked against the saga's customer on every poll, so a hit still cannot show another customer's order. The auth middleware validates the token before the handler, so an expired token never reaches the cache. A customer id changing for a subject is picked up within the 30 s TTL. Not cached: callers without a customer, so provisioning shows at once. Rejected: caching in resolveCallerCustomerID for all endpoints (checkout and cart paths act on the id, so staleness there has a bigger blast radius), and a client-side resolve-once (the BFF must not trust a client-supplied customer)."
+    },
+    {
+      "timestamp": "2026-12-25T11:54:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: compensation-timeout FAILED event now carries the history reason; unusable cart total gets its own code PAYMENT_NOT_ATTEMPTED with its own page text; cache comment and design 04 s.7 state issuer-not-in-key and the 30 s revoked-link window; added a parallel get/put/evict race test.",
+      "rationale": "Emitting the reason (rather than rewording the docs) keeps saga.json true for every FAILED event. A separate code (rather than neutral wording) lets the decline text keep asking for payment details while the not-attempted text sends the customer to their cart without internal detail. Rejected: neutral shared wording, which is vaguer for the common decline case."
     }
   ],
   "git": {
@@ -65,5 +71,5 @@
     ],
     "notes": "Go (-race) pocv and demo-ui/bff 100 percent, UI vitest 100 percent, lint, lint:classes, build, gofmt, vet, golangci-lint, check-modules-standalone pass; merge clean vs origin/main. Own compose smoke (declined payment): FAILED, failureReason PAYMENT_FAILED, page shows the payment text; 10 polls cost 10 saga RPCs and 0 party/customer RPCs once cached (30 uncached). Inventory screenshot viewed: text correct. Cache key is subject+email (not the raw token); value depends on email alone, so no cross-issuer exposure; saga customer compared every poll. Non-blocking findings tracked in gap-025-credit-referral-review-followups-followups-followups. OVERRIDE by pr-decision: re-ran go test -race -cover (pocv, demo-ui/bff 100 percent, merge-tree clean). The four non-blocking findings are small defects in what this PR itself introduces (docs vs code mismatch, misleading customer text, missing cache comment/doc, missing race test); policy folds them into the PR, so the follow-up task was deleted and its items are now requirements."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -200,3 +200,42 @@ func TestCallerCustomerCache_IsBounded(t *testing.T) {
 		t.Error("unknown key hit")
 	}
 }
+
+// Concurrent get/put (including fills past the bound, which evict) must be race free and keep the
+// cache within its bound; run with -race.
+func TestCallerCustomerCache_ConcurrentGetPutEvict(t *testing.T) {
+	c := newCallerCustomerCache()
+	var mu sync.Mutex
+	now := time.Now()
+	c.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+
+	const workers = 8
+	perWorker := callerCustomerMaxEntries/2 + 100 // together far past the bound
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < perWorker; i++ {
+				key := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
+				c.put(key, "cust-"+key)
+				if id, ok := c.get(key); ok && id != "cust-"+key {
+					t.Errorf("get(%s) = %q", key, id)
+				}
+				c.put("shared", "cust-shared") // overwrite of an existing key under contention
+				if i%200 == 0 {
+					mu.Lock() // let some entries expire so the expired-first eviction runs too
+					now = now.Add(callerCustomerTTL + time.Second)
+					mu.Unlock()
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n := len(c.entries); n > callerCustomerMaxEntries {
+		t.Errorf("cache holds %d entries, bound is %d", n, callerCustomerMaxEntries)
+	}
+}
