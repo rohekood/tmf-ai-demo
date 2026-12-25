@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/634).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T06:47:47Z",
@@ -39,26 +38,16 @@
     "pushed_at": "2026-12-25T06:48:14Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T07:12:46Z",
+    "reviewed_at": "2026-12-25T08:05:39Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/721",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Same -race data race remains on the releaseConnHook seam: releaseConn (called by leftover watcher goroutines) reads it while TestReleaseConnIsAtomicAgainstRacingTrackConsumer writes it unlocked. Reproduced: go test -race -count=3 -shuffle=on -cpu=1 in pkg/rabbitmq failed with DATA RACE, write progress_test.go:77 vs read progress.go:71 via trackConsumer.func1. Capture the hook at arming too (or guard it with the registry lock) and/or make tests wait for watcher exit.",
+        "summary": "Non-blocking: activeWatchers (sync.WaitGroup) lives in production progress.go but is only waited on by tests; tracked in follow-ups.",
         "file": "pkg/rabbitmq/progress.go",
-        "line": 71
-      },
-      {
-        "summary": "Non-blocking: TestWatcherReportsToSeamCapturedAtArming hangs on <-armedDone instead of failing when the capture is reverted; add a timeout select.",
-        "file": "pkg/rabbitmq/progress_test.go",
-        "line": 128
-      },
-      {
-        "summary": "Non-blocking: a -race -count=3 -cpu=1,4 run of pkg/rabbitmq takes >500s; leftover watchers from real connections stay blocked for minutes, document a suitable timeout/count.",
-        "file": "pkg/rabbitmq/progress_test.go",
-        "line": 1
+        "line": 33
       }
     ],
-    "notes": "Race report in .smoke/rabbitmq-run1.json matches the worker's diagnosis; watcherDone fix itself correct, production unchanged, fmt/vet/lint/modules-standalone clean, cpu=4 count=3 passes. Blocking: sibling seam releaseConnHook still races."
+    "notes": "Reproduced fix: go test -race -count=3 -shuffle=on -cpu=1 passed twice (258s, 273s) and -cpu=4 once (274s, coverage 100.0%); mutation (armSeams writes without the registry lock and without waiting for earlier watchers) brings back 3 DATA RACE reports under -cpu=1. Seam audit covers watcherDone, releaseConnHook, notifyConnClose. gofmt/vet/golangci-lint and check-modules-standalone clean."
   }
 }
