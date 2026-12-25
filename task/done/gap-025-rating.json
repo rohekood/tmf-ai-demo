@@ -111,5 +111,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 0807f395, merged origin/main f9ccbd41 is an ancestor, merge-tree clean). Both blockers fixed: unknown recurring rate is NULL end to end, omitted from itemPrice and dead-lettered by Rating, a real 0 is emitted and rated; branch merges cleanly and docker-compose.yml keeps assurance, product-configurator and rating. Rating and shopping-cart 100.0% statements with -race; all definitions-reading topology tests, check-modules-standalone, golangci-lint, vet, gofmt pass. Compose smoke (isolated project): rate 0.2 -> 100.00/20.00/120.00, real 0 -> 100.00/0.00/100.00, absent -> no charge, ERROR log, q.rating.dlq=1, redelivery adds nothing. Other cart itemPrice consumers (quote, customer-engagement, pocv, product-inventory, order-management, demo-ui) never read or default the recurring taxRate. Clearing a stored rate on a reprice without a rate is right: the rate belongs to the unit price in the same message, so keeping the old one would pair a new price with a stale rate; dead-letter is the safe failure. Non-blocking finding in gap-025-rating-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T18:38:16Z",
+    "verdict": "merge",
+    "notes": "Head 86c577e7; merge-tree against current origin/main clean. Re-ran go test -race -count=1 -cover in services/rating and services/shopping-cart (all 100.0%), pkg/rabbitmq and rating topology tests, gofmt/vet/golangci-lint on both, check-modules-standalone, board validator (no violations). Skimmed rework diff (nullable tax_rate dao/domain/ports/handler/update_price, MarshalJSON omit/emit, migration 000006, rateEntry). Mutation: always emitting taxRate in CartItem.MarshalJSON was killed by the shopping-cart domain tests; reverted. Free item with no taxRate dead-lettered: non-blocking, already tracked in gap-025-rating-followups (visible, replayable, never a wrong charge, pre-migration carts only); stays a follow-up."
   }
 }
