@@ -7,6 +7,10 @@ image:
 
 imagePullSecrets: []
 
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
 # credit-check answers a RabbitMQ request-reply command (cmd.credit.check.assess); it has no
 # business HTTP endpoint, only the probe server below
 service:

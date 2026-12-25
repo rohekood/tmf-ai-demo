@@ -1,48 +1,48 @@
 dependencies:
 - name: account-payment
   repository: file://../account-payment
-  version: 0.1.0
+  version: 0.2.0
 - name: bff
   repository: file://../bff
-  version: 0.5.0
+  version: 0.6.0
 - name: credit-check
   repository: file://../credit-check
-  version: 0.1.0
+  version: 0.2.0
 - name: customer-management
   repository: file://../customer-management
-  version: 0.2.0
+  version: 0.3.0
 - name: demo-ui
   repository: file://../demo-ui
-  version: 0.3.0
+  version: 0.4.0
 - name: mock-billing
   repository: file://../mock-billing
-  version: 0.2.0
+  version: 0.3.0
 - name: mock-gis
   repository: file://../mock-gis
-  version: 0.2.0
+  version: 0.3.0
 - name: party-management
   repository: file://../party-management
-  version: 0.2.0
+  version: 0.3.0
 - name: pocv
   repository: file://../pocv
-  version: 0.2.0
+  version: 0.3.0
 - name: pricing
   repository: file://../pricing
-  version: 0.2.0
+  version: 0.3.0
 - name: product-catalog-management
   repository: file://../product-catalog-management
-  version: 0.2.0
+  version: 0.3.0
 - name: qualification
   repository: file://../qualification
-  version: 0.2.0
+  version: 0.3.0
 - name: quote
   repository: file://../quote
-  version: 0.1.0
+  version: 0.2.0
 - name: service-catalog
   repository: file://../service-catalog
-  version: 0.1.0
+  version: 0.2.0
 - name: shopping-cart
   repository: file://../shopping-cart
-  version: 0.2.0
-digest: sha256:39ece092043923e4daf23b5ac56a922ef41d9b1b5b7656645c3957072cbccb4e
-generated: "2026-12-25T19:33:38.032081361Z"
+  version: 0.3.0
+digest: sha256:8b1068c1c6bbb10fe0016ed94872b0ef1c6361a095d14c4d202025425b7b4c50
+generated: "2026-12-25T22:40:47.707146884Z"

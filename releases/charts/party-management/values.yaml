@@ -7,6 +7,10 @@ image:
 
 imagePullSecrets: []
 
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
 service:
   type: ClusterIP
   port: 8080

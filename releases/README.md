@@ -122,6 +122,12 @@ Each chart ships default resource requests and a memory limit, and opt-in (`enab
 for the defaults, the RabbitMQ/Postgres isolation rules and the GitOps notes; `scripts/check-helm-charts.sh`
 verifies them.
 
+## Service account token
+
+No service calls the Kubernetes API, so every chart sets `automountServiceAccountToken: false` on its
+pod spec (value `automountServiceAccountToken`, default `false`). `scripts/check-helm-charts.sh` fails
+when a chart mounts the token by default.
+
 ## Customising Values
 
 Override Helm values in each service's HelmRelease (`spec.values`, in the `tmf-gitops` repository) or with `--set`, for example:

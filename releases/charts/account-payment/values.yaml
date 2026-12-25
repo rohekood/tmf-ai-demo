@@ -7,6 +7,10 @@ image:
 
 imagePullSecrets: []
 
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
 # The TMF666 (/tmf-api/accountManagement/v4/billingAccount) and TMF676
 # (/tmf-api/paymentManagement/v4/payment) REST APIs and the probes share one port, service.port,
 # which the container serves as HTTP_PORT. The APIs have NO authentication yet

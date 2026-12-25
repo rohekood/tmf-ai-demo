@@ -17,6 +17,7 @@ spec:
         {{- include "demo-ui.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/endpoint-revision: "2"
     spec:
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
