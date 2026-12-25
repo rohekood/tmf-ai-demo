@@ -1,0 +1,36 @@
+{
+  "title": "POCV: consume the one-time fee of evt.quote.accepted and carry it into the saga order",
+  "description": "services/quote now publishes the install fee additively in evt.quote.accepted (items[].oneTime {unitAmount, taxRate, netAmount, taxAmount} and totals.oneTime {net, tax, gross, taxRate}; absent without a fee; totals.gross stays the recurring gross, see docs/interfaces/quote.json). services/pocv's quote-accepted consumer ignores them, so an order started from an accepted quote loses the fee. Read them and carry them into the saga the same way a cart checkout carries the cart's oneTime price (task gap-008-onetime-fee-order), so the order has the oneTime price and the fee is part of what the checkout charges as that task decides. Owner decision 2026-12-24: a separate oneTime line, VAT applies, no tier discount or campaigns, charged once with the first bill. Start only after PR #700 (credit referral, changes pocv) has merged.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-quote",
+    "gap-008-onetime-fee-order",
+    "gap-025-credit-referral-review"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: how the quote's oneTime fee enters the saga (same shape as the cart checkout path) and whether credit check assesses recurring gross or gross plus fee",
+      "done": false
+    },
+    {
+      "step": "pocv quote-accepted consumer reads items[].oneTime and totals.oneTime and the saga/order carries them, tests first; a quote without a fee is unchanged",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for each new behaviour; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: accept a quote with an install fee, the resulting order shows both prices",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

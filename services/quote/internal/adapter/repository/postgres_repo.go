@@ -33,6 +33,27 @@ func encodeItems(items []domain.Item) []byte {
 	return b
 }
 
+// encodeOneTime is nil (SQL NULL) for a cart without a fee. It cannot fail: OneTimeTotal holds only
+// numbers.
+func encodeOneTime(t *domain.OneTimeTotal) []byte {
+	if t == nil {
+		return nil
+	}
+	b, _ := json.Marshal(t)
+	return b
+}
+
+func decodeOneTime(raw []byte) (*domain.OneTimeTotal, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var t domain.OneTimeTotal
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return nil, fmt.Errorf("decode stored one-time total: %w", err)
+	}
+	return &t, nil
+}
+
 func decodeItems(raw []byte) ([]domain.Item, error) {
 	var items []domain.Item
 	if err := json.Unmarshal(raw, &items); err != nil {
@@ -45,7 +66,7 @@ func (r *postgresRepo) UpsertPricedCart(ctx context.Context, c domain.PricedCart
 	row := PricedCartTable{
 		CartID: c.CartID, CustomerID: c.CustomerID, Version: c.Version, Items: encodeItems(c.Items),
 		NetAmount: c.Totals.Net, TaxAmount: c.Totals.Tax, GrossAmount: c.Totals.Gross,
-		TaxRate: c.Totals.TaxRate, Currency: c.Totals.Currency,
+		TaxRate: c.Totals.TaxRate, Currency: c.Totals.Currency, OneTime: encodeOneTime(c.Totals.OneTime),
 	}
 	// A row is replaced only by the same or a newer version: a redelivered older event is a no-op.
 	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
@@ -53,7 +74,7 @@ func (r *postgresRepo) UpsertPricedCart(ctx context.Context, c domain.PricedCart
 		Where:   clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "priced_carts.version <= excluded.version"}}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"customer_id", "version", "items", "net_amount", "tax_amount", "gross_amount",
-			"tax_rate", "currency", "updated_at",
+			"tax_rate", "currency", "one_time", "updated_at",
 		}),
 	}).Create(&row).Error
 	if err != nil {
@@ -77,9 +98,13 @@ func (r *postgresRepo) GetPricedCart(ctx context.Context, cartID string) (domain
 	if err != nil {
 		return domain.PricedCart{}, err
 	}
+	oneTime, err := decodeOneTime(row.OneTime)
+	if err != nil {
+		return domain.PricedCart{}, err
+	}
 	return domain.PricedCart{
 		CartID: row.CartID, CustomerID: row.CustomerID, Version: row.Version, Items: items,
-		Totals: domain.Totals{Net: row.NetAmount, Tax: row.TaxAmount, Gross: row.GrossAmount, TaxRate: row.TaxRate, Currency: row.Currency},
+		Totals: domain.Totals{Net: row.NetAmount, Tax: row.TaxAmount, Gross: row.GrossAmount, TaxRate: row.TaxRate, Currency: row.Currency, OneTime: oneTime},
 	}, nil
 }
 
@@ -88,10 +113,14 @@ func toDomain(row QuoteTable) (domain.Quote, error) {
 	if err != nil {
 		return domain.Quote{}, err
 	}
+	oneTime, err := decodeOneTime(row.OneTime)
+	if err != nil {
+		return domain.Quote{}, err
+	}
 	q := domain.Quote{
 		ID: row.ID, CartID: row.CartID, CartVersion: row.CartVersion, CustomerID: row.CustomerID,
 		State: row.State, Items: items,
-		Totals:    domain.Totals{Net: row.NetAmount, Tax: row.TaxAmount, Gross: row.GrossAmount, TaxRate: row.TaxRate, Currency: row.Currency},
+		Totals:    domain.Totals{Net: row.NetAmount, Tax: row.TaxAmount, Gross: row.GrossAmount, TaxRate: row.TaxRate, Currency: row.Currency, OneTime: oneTime},
 		CreatedAt: row.CreatedAt.UTC(), ValidUntil: row.ValidUntil.UTC(),
 	}
 	if row.AcceptedAt != nil {
@@ -117,7 +146,7 @@ func (r *postgresRepo) CreateQuote(ctx context.Context, q domain.Quote) error {
 	row := QuoteTable{
 		ID: q.ID, CartID: q.CartID, CartVersion: q.CartVersion, CustomerID: q.CustomerID, State: q.State,
 		Items: encodeItems(q.Items), NetAmount: q.Totals.Net, TaxAmount: q.Totals.Tax, GrossAmount: q.Totals.Gross,
-		TaxRate: q.Totals.TaxRate, Currency: q.Totals.Currency, ValidUntil: q.ValidUntil,
+		TaxRate: q.Totals.TaxRate, Currency: q.Totals.Currency, OneTime: encodeOneTime(q.Totals.OneTime), ValidUntil: q.ValidUntil,
 		AcceptedAt: q.AcceptedAt, CreatedAt: q.CreatedAt, UpdatedAt: q.CreatedAt,
 	}
 	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error { return tx.Create(&row).Error })

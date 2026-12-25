@@ -1,7 +1,7 @@
 {
   "title": "Quote: carry the one-time fee next to the recurring total (TMF648)",
   "description": "services/quote prices a quote with totalPrice. Where the quote carries prices from the cart/Pricing, carry the one-time fee as its own oneTime price next to the recurring total, and hand it over unchanged when a quote is accepted into an order (gap-025-quote-accepted-order-handover). If the quote carries no prices of this kind, close this task by recording that as a decision and checking the box. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/quote, docs/interfaces",
   "depends_on": [
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "Decision recorded: whether the quote carries prices from Pricing and if so the shape of the oneTime entry in quoteTotalPrice and quote item price",
-      "done": false
+      "done": true
     },
     {
       "step": "Quote item price and quoteTotalPrice carry the oneTime entry, accepted-quote handover passes it on, tests first (or the decision shows nothing to carry)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for each new behaviour; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     },
     {
       "step": "Compose smoke: create and accept a quote for an offering with an install fee, response inspected",
@@ -31,5 +31,19 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T02:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The quote carries prices, taken from the evt.cart.session.priced replica it already keeps (cart events), not from Pricing. The cart's cartTotalPrice[] oneTime entry becomes Totals.OneTime (net, tax, gross, taxRate) and items[].itemPrice[] oneTime becomes Item.OneTime (unitAmount, taxRate, netAmount, taxAmount); both nil without a fee. REST: quoteTotalPrice gets a oneTime entry (dutyFreeAmount net, taxIncludedAmount gross, taxRate) after total; an item with a fee gets a oneTime quoteItemPrice (net fee of one unit, taxRate) after unitPrice; no entries without a fee. total stays the recurring price.",
+      "rationale": "docs/ARCHITECTURE.md s.1 already rejects a synchronous Pricing/cart read (pure EDA), and the cart now publishes the fee additively, so the replica only has to keep it. Rejected: folding the fee into total or unit price (owner wants a separate line and a purely recurring total); a new migration-free storage by widening columns (a nullable one_time JSONB column on priced_carts and quotes plus the existing items JSONB is additive and keeps old rows valid); per-item taxIncludedAmount in quoteItemPrice (per-unit gross would need rounding, the line gross is in the total)."
+    },
+    {
+      "timestamp": "2026-12-25T02:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The accepted-quote handover evt.quote.accepted publishes the fee additively (items[].oneTime, totals.oneTime, omitted without a fee; payload top-level keys unchanged). services/pocv is NOT edited (PR #700 changes it); a follow-up task gap-008-onetime-fee-quote-pocv-handover is created for pocv to consume it.",
+      "rationale": "Owner instruction: do not edit pocv while #700 is open, and never edit another task's checklist, so the pocv side is a new task instead of an item on gap-008-onetime-fee-order. Rejected: a new event or a separate fee message (the fee belongs to the same snapshot, additive fields keep totals.gross and existing consumers working)."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -1,6 +1,6 @@
 {
   "evt.cart.session.priced": {
-    "description": "Consumed by services/quote from q.quote.cart.priced (bound to ex.domain.commerce with this routing key); published by services/shopping-cart (transactional outbox) when Pricing's cmd.cart.price.update for the cart's current version has been applied (docs/design/03_cart_pricing_flow.md). The payload is the cart as the cart service marshals it. Quote keeps one replica row per cart (priced_carts), replaced only by the same or a newer version, so a redelivery or an older event changes nothing. Only emitted with CART_PRICING_SOURCE=pricing (the compose default). A payload that is not JSON or has no cart id is dead-lettered (q.quote.cart.priced.dlq); a database failure is retried.",
+    "description": "Consumed by services/quote from q.quote.cart.priced (bound to ex.domain.commerce with this routing key); published by services/shopping-cart (transactional outbox) when Pricing's cmd.cart.price.update for the cart's current version has been applied (docs/design/03_cart_pricing_flow.md). The payload is the cart as the cart service marshals it. Quote keeps one replica row per cart (priced_carts), replaced only by the same or a newer version, so a redelivery or an older event changes nothing. Only emitted with CART_PRICING_SOURCE=pricing (the compose default). A payload that is not JSON or has no cart id is dead-lettered (q.quote.cart.priced.dlq); a database failure is retried. The install fee (decided 2026-12-24: a separate oneTime price, VAT applies, no tier discount or campaign, charged once with the first bill) is read from cartTotalPrice[] and items[].itemPrice[] with priceType oneTime, additively: a cart without a fee has no such entry and the replica row loses a fee a repricing no longer has.",
     "payload": {
       "id": "string (cart id, required)",
       "customerId": "string",
@@ -11,7 +11,9 @@
       "totalNetAmount": "number",
       "totalTaxAmount": "number",
       "taxRate": "number (fraction)",
-      "totalPriceCurrency": "string"
+      "totalPriceCurrency": "string",
+      "cartTotalPrice": "[{priceType: recurring ...}, {priceType: oneTime, amount (gross), netAmount, taxAmount, taxRate, currency}] (optional oneTime entry, only when the cart has an install fee; the flat fields stay the recurring price)",
+      "items[].itemPrice": "[{priceType: recurring ...}, {priceType: oneTime, unitPrice (net, one unit), taxRate, netAmount, taxAmount}] (only on an item with a fee)"
     }
   },
   "evt.cart.session.updated": {
@@ -22,7 +24,7 @@
     }
   },
   "evt.quote.accepted": {
-    "description": "Published by services/quote to ex.domain.sales when a quote becomes accepted. It is written to the outbox_events table in the transaction that accepts the quote (transactional outbox, relayed at-least-once, so a consumer must be idempotent on quoteId) and only by the request that performed the transition: a repeated or concurrent accept publishes nothing more. Consumed by services/pocv from q.pocv.quote.accepted (bound to ex.domain.sales with this routing key; dead-letter queue q.pocv.quote.accepted.dlq), which starts the checkout saga from this snapshot under sagaId = quoteId (so a redelivery, or an event for a quote whose saga already finished, starts nothing) and charges totals.gross. Before reserving anything it asks Credit Check (cmd.credit.check.assess) about customerId and totals.gross and fails closed: no answer is retried and starts nothing. A payload that is not JSON, has a quoteId that is no UUID, no cartId, no customerId, no items or a negative gross is dead-lettered; a database or Credit Check failure is retried. If the cart already has a running saga that is for the same cartVersion and totals, the quote id is recorded as an alias of it and no second saga starts. Otherwise the handover ends without an order in a FAILED saga under the quoteId whose history and evt.order.saga.status.changed (reason) say why: credit declined or referred, a currency Credit Check has no thresholds for (CREDIT_CURRENCY_UNSUPPORTED; pocv sends the quote currency as is and keeps no currency policy), a running saga for a different cart state, or a cart that was already checked out (docs/interfaces/saga.json).",
+    "description": "Published by services/quote to ex.domain.sales when a quote becomes accepted. It is written to the outbox_events table in the transaction that accepts the quote (transactional outbox, relayed at-least-once, so a consumer must be idempotent on quoteId) and only by the request that performed the transition: a repeated or concurrent accept publishes nothing more. Consumed by services/pocv from q.pocv.quote.accepted (bound to ex.domain.sales with this routing key; dead-letter queue q.pocv.quote.accepted.dlq), which starts the checkout saga from this snapshot under sagaId = quoteId (so a redelivery, or an event for a quote whose saga already finished, starts nothing) and charges totals.gross. Before reserving anything it asks Credit Check (cmd.credit.check.assess) about customerId and totals.gross and fails closed: no answer is retried and starts nothing. A payload that is not JSON, has a quoteId that is no UUID, no cartId, no customerId, no items or a negative gross is dead-lettered; a database or Credit Check failure is retried. If the cart already has a running saga that is for the same cartVersion and totals, the quote id is recorded as an alias of it and no second saga starts. Otherwise the handover ends without an order in a FAILED saga under the quoteId whose history and evt.order.saga.status.changed (reason) say why: credit declined or referred, a currency Credit Check has no thresholds for (CREDIT_CURRENCY_UNSUPPORTED; pocv sends the quote currency as is and keeps no currency policy), a running saga for a different cart state, or a cart that was already checked out (docs/interfaces/saga.json). The install fee rides along additively as items[].oneTime and totals.oneTime (absent without a fee; totals.gross stays the recurring gross and never includes it); a consumer that ignores them keeps working, and charging the fee is for the consumer to add.",
     "payload": {
       "quoteId": "uuid",
       "cartId": "string",
@@ -30,12 +32,12 @@
       "customerId": "string",
       "acceptedAt": "date-time",
       "validUntil": "date-time",
-      "items": "[{id, offeringId, quantity, unitAmount (net), currency}]",
-      "totals": "{net, tax, gross, taxRate, currency}"
+      "items": "[{id, offeringId, quantity, unitAmount (net), currency, oneTime?{unitAmount (net, one unit), taxRate, netAmount, taxAmount}}]",
+      "totals": "{net, tax, gross, taxRate, currency, oneTime?{net, tax, gross, taxRate}}"
     }
   },
   "POST /tmf-api/quoteManagement/v4/quote": {
-    "description": "Creates a TMF648 Quote from the replica of a cart Pricing priced. Body {cartId}. 201 with Location; state approved, validFor = now .. now + QUOTE_VALIDITY (default 720h). 400 for a missing cartId or body, 409 cartNotPriced when no priced cart is known or it has no items, 409 cartPricingPending when the cart changed after the version Pricing priced (retry once Pricing answered; compare cartVersion with the cart's version). The quote is a snapshot: later cart changes do not alter it.",
+    "description": "Creates a TMF648 Quote from the replica of a cart Pricing priced. Body {cartId}. 201 with Location; state approved, validFor = now .. now + QUOTE_VALIDITY (default 720h). 400 for a missing cartId or body, 409 cartNotPriced when no priced cart is known or it has no items, 409 cartPricingPending when the cart changed after the version Pricing priced (retry once Pricing answered; compare cartVersion with the cart's version). The quote is a snapshot: later cart changes do not alter it. A cart with an install fee gives the quote a oneTime entry next to the total in quoteTotalPrice and, on the item that has the fee, in quoteItemPrice; without a fee neither entry exists.",
     "request": {
       "cartId": "string (required)"
     },
@@ -49,8 +51,8 @@
       "cartId": "string (vendor extension)",
       "cartVersion": "int (vendor extension: the cart version the quote's prices are for)",
       "relatedParty": "[{id, role: customer}]",
-      "quoteItem": "[{id, action: add, quantity, productOffering{id}, quoteItemPrice[{priceType: unitPrice, price{dutyFreeAmount{unit, value}}}]}]",
-      "quoteTotalPrice": "[{priceType: total, price{dutyFreeAmount (net), taxIncludedAmount (gross), taxRate}}]",
+      "quoteItem": "[{id, action: add, quantity, productOffering{id}, quoteItemPrice[{priceType: unitPrice, price{dutyFreeAmount{unit, value}}}, {priceType: oneTime, price{dutyFreeAmount (net fee of one unit), taxRate}} (only on an item with a fee)]}]",
+      "quoteTotalPrice": "[{priceType: total, price{dutyFreeAmount (net), taxIncludedAmount (gross), taxRate}}, {priceType: oneTime, price{dutyFreeAmount (net), taxIncludedAmount (gross), taxRate}} (only when the cart has a fee)]",
       "@type": "Quote"
     }
   },
