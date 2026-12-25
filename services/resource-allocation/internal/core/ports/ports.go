@@ -22,7 +22,9 @@ type Repository interface {
 	CreateOrder(ctx context.Context, o domain.Order) (stored domain.Order, inserted bool, err error)
 	// Allocate takes the first free resource of the specification out of its pool for the order
 	// item, atomically: two concurrent calls never get the same resource. It returns
-	// domain.ErrPoolExhausted when none is free.
+	// domain.ErrPoolExhausted only when none is free and none is held by a transaction that may still
+	// roll back (a free resource locked by a concurrent transaction is waited for), and
+	// domain.ErrAllocationContended when that wait deadlocks or times out.
 	Allocate(ctx context.Context, itemUID, specificationID string, now time.Time) (domain.Allocation, error)
 	// FindOrder returns the order by id or external id; forUpdate locks its row until the
 	// transaction ends, so concurrent cancellations of it take turns.

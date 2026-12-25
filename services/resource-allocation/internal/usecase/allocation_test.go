@@ -279,6 +279,46 @@ func TestCreateOrder_Failures(t *testing.T) {
 	})
 }
 
+// contendedRepo fails the first n allocations as contended (a deadlock victim, a wait timed out).
+type contendedRepo struct {
+	*fakeRepo
+	n int
+}
+
+func (r *contendedRepo) Allocate(ctx context.Context, uid, spec string, at time.Time) (domain.Allocation, error) {
+	if r.n > 0 {
+		r.n--
+		return domain.Allocation{}, domain.ErrAllocationContended
+	}
+	return r.fakeRepo.Allocate(ctx, uid, spec, at)
+}
+
+func TestCreateOrder_ARoundLostToContentionIsRunAgainNotFailed(t *testing.T) {
+	r := newRig("P1", "P2")
+	svc := usecase.New(&contendedRepo{fakeRepo: r.repo, n: 2}, r.tm, r.pub, usecase.WithClock(func() time.Time { return now }))
+
+	o, created, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_PORT"))
+
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, domain.StateCompleted, o.State)
+	assert.Equal(t, []string{"completed"}, r.pub.events)
+	assert.Equal(t, 3, r.tm.runs, "two lost attempts and the one that completed")
+	assert.Equal(t, "P1", o.Items[0].Resource.Value)
+	assert.Equal(t, "P2", o.Items[1].Resource.Value)
+}
+
+func TestCreateOrder_ContentionThatPersistsIsAnErrorNeverAFailedOrder(t *testing.T) {
+	r := newRig("P1")
+	svc := usecase.New(&contendedRepo{fakeRepo: r.repo, n: 99}, r.tm, r.pub)
+
+	_, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+	require.ErrorIs(t, err, domain.ErrAllocationContended)
+	assert.Equal(t, 3, r.tm.runs, "three attempts, no failure transaction")
+	assert.Empty(t, r.pub.events)
+}
+
 // failingSecond fails the second CreateOrder, the one that stores the failed order.
 type failingSecond struct {
 	*fakeRepo

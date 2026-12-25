@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"time"
+
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/source"
 )
@@ -24,4 +26,20 @@ func Steps(dsn string, n int) error {
 	}
 	defer func() { _, _ = m.Close() }()
 	return m.Steps(n)
+}
+
+// SetContentionTimeout replaces the wait bound of an allocation and returns the function that
+// restores it.
+func SetContentionTimeout(d time.Duration) (restore func()) {
+	old := contentionTimeout
+	contentionTimeout = d
+	return func() { contentionTimeout = old }
+}
+
+// SetMaxRounds replaces the bound on the rounds of an allocation and returns the function that
+// restores it.
+func SetMaxRounds(n int) (restore func()) {
+	old := maxRounds
+	maxRounds = n
+	return func() { maxRounds = old }
 }

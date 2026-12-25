@@ -5,8 +5,10 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -117,24 +119,88 @@ WHERE id = (SELECT id FROM pool_items WHERE resource_specification_id = @spec AN
             ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED)
 RETURNING id, value`
 
+// SKIP LOCKED finds nothing both when the pool is empty and when its free-looking resources are all
+// locked by transactions that may yet roll back (their allocation is invisible until they commit).
+// freeLookingSQL tells the two apart: it counts the rows a plain read sees as free, locked or not.
+// waitSQL then waits (no SKIP LOCKED) for the oldest of them, until its holder commits (the row is
+// taken: the round repeats) or rolls back (the row is ours: the round takes it).
+const (
+	freeLookingSQL = `SELECT count(*) FROM pool_items WHERE resource_specification_id = ? AND allocated_item_id IS NULL`
+	waitSQL        = `SELECT id FROM pool_items WHERE resource_specification_id = ? AND allocated_item_id IS NULL
+ORDER BY seq LIMIT 1 FOR UPDATE`
+)
+
+// maxRounds bounds the rounds of try, wait for the contenders, try again. A round that waits ends
+// when its contender does, so more than a few rounds means the pool keeps changing under the
+// request: ErrAllocationContended (retried by the caller) rather than an unbounded wait.
+var maxRounds = 5
+
+// contentionTimeout bounds one wait for a contending transaction (lock_timeout): a holder stuck
+// with its transaction open must not hold the request for ever.
+var contentionTimeout = 10 * time.Second
+
 type allocated struct{ ID, Value string }
 
+// Allocate takes a free resource of the pool for the order item. ErrPoolExhausted means the pool
+// has no resource that is free or might still become so; a resource that is free but locked by a
+// concurrent transaction is waited for, so a contender that rolls back never turns a request into
+// a false exhaustion. The wait can deadlock with another allocation that waits the other way
+// round, or time out: both are ErrAllocationContended, to retry the whole order.
 func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, now time.Time) (domain.Allocation, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return domain.Allocation{}, err
 	}
-	var got []allocated
-	if err := tx.Raw(allocateSQL, map[string]any{"item": itemUID, "now": now, "spec": specificationID}).Scan(&got).Error; err != nil {
-		return domain.Allocation{}, err
+	args := map[string]any{"item": itemUID, "now": now, "spec": specificationID}
+	for round := 0; round < maxRounds; round++ {
+		var got []allocated
+		if err := tx.Raw(allocateSQL, args).Scan(&got).Error; err != nil {
+			return domain.Allocation{}, contended(err)
+		}
+		if len(got) > 0 {
+			if err := tx.Model(&OrderItemModel{}).Where("id = ?", itemUID).Update("pool_item_id", got[0].ID).Error; err != nil {
+				return domain.Allocation{}, err
+			}
+			return domain.Allocation{ID: got[0].ID, Value: got[0].Value}, nil
+		}
+		var free int64
+		if err := tx.Raw(freeLookingSQL, specificationID).Scan(&free).Error; err != nil {
+			return domain.Allocation{}, err
+		}
+		if free == 0 {
+			return domain.Allocation{}, domain.ErrPoolExhausted
+		}
+		if err := r.waitForContender(tx, specificationID); err != nil {
+			return domain.Allocation{}, err
+		}
 	}
-	if len(got) == 0 {
-		return domain.Allocation{}, domain.ErrPoolExhausted
+	return domain.Allocation{}, fmt.Errorf("%w: the pool of %s kept changing for %d rounds", domain.ErrAllocationContended, specificationID, maxRounds)
+}
+
+// waitForContender blocks until the transaction holding the oldest free-looking resource of the
+// pool ends, bounded by contentionTimeout.
+func (r *Repo) waitForContender(tx *gorm.DB, specificationID string) error {
+	if err := tx.Exec("SELECT set_config('lock_timeout', ?, true)", fmt.Sprint(contentionTimeout.Milliseconds())).Error; err != nil {
+		return err
 	}
-	if err := tx.Model(&OrderItemModel{}).Where("id = ?", itemUID).Update("pool_item_id", got[0].ID).Error; err != nil {
-		return domain.Allocation{}, err
+	var ids []string
+	return contended(tx.Raw(waitSQL, specificationID).Scan(&ids).Error)
+}
+
+// Postgres error codes of a wait that cannot go on: the transaction was chosen as the victim of a
+// deadlock, or waited longer than lock_timeout.
+const (
+	pgDeadlockDetected = "40P01"
+	pgLockNotAvailable = "55P03"
+)
+
+// contended maps a deadlock or lock timeout to ErrAllocationContended and passes any other error on.
+func contended(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (pgErr.Code == pgDeadlockDetected || pgErr.Code == pgLockNotAvailable) {
+		return fmt.Errorf("%w: %w", domain.ErrAllocationContended, err)
 	}
-	return domain.Allocation{ID: got[0].ID, Value: got[0].Value}, nil
+	return err
 }
 
 func (r *Repo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
