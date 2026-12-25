@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:11:00Z",
@@ -39,5 +39,11 @@
       "decision": "The smoke driver is not committed; the compose run was verified ad hoc through real product catalog ids.",
       "rationale": "Compose smoke (project gap025rs, torn down with down -v): seed run twice (second run all 'already exists', 'already linked'), RFS_CPE productOffering = [PO_WIFI6_ROUTER, <generated router id>], order-decomposition restarted with DECOMPOSITION_FIBER_OFFERING_IDS=<seeded Fiber 1000 id>, Fiber 1000 + router in one cart priced (148.78) and checked out, saga COMPLETED; decompositions row holds CFS_HSI (reliesOn), RFS_GPON, RFS_CPE and unmapped_items []. Logs in .smoke/ (not committed). A committed e2e script would duplicate smoke-pocv-saga-payment.sh with a postgres dependency; rejected for this scope."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-router-offering-seed",
+    "pr_number": 709,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/709",
+    "pushed_at": "2026-12-25T04:11:47Z"
+  }
 }
