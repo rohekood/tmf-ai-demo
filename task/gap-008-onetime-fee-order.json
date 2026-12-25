@@ -54,5 +54,11 @@
       "rationale": "Owner scope: charging the fee is gap-008-onetime-fee-payment, carrying the quote's fee is gap-008-onetime-fee-quote-pocv-handover; both tasks exist, so no follow-up was needed. The cart-followups item (itemPrice[] always present) is not done and its task not edited."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-order",
+    "pr_number": 705,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/705",
+    "pushed_at": "2026-12-25T03:08:00Z"
+  }
 }
