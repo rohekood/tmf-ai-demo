@@ -12,7 +12,7 @@
       "done": true
     },
     {
-      "step": "Failing tests first: activation command after the last allocation answer; completion only on passing results; failure on a refused or failed result with the reason",
+      "step": "Tests for: activation command after the last allocation answer; completion only on passing results; failure on a refused or failed result with the reason (written together with the code, not before it: shown to fail against the old behaviour by mutation, see the tests-first decision)",
       "done": true
     },
     {
@@ -32,7 +32,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -91,11 +91,28 @@
       "rationale": "Recorded so the checklist item is not read as a strict red-green history."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-ordering-activation",
     "pr_number": 777,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/777",
     "pushed_at": "2026-12-25T21:18:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T21:42:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/777",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: no deterministic race test for two activation results racing (completed vs failed; the last two completed); correct by construction (same FOR UPDATE order lock, results re-listed after the lock) but unpinned. Tracked in gap-025-service-ordering-activation-followups.",
+        "file": "services/service-ordering/internal/adapter/publisher/activation_test.go",
+        "line": 175
+      },
+      {
+        "summary": "Non-blocking: a late completed activation after failure/cancel leaves its configuration on the network (documented, Warn log, deactivation pending in gap-025-service-activation-followups); the follow-up must also make Service Ordering send the deactivation. Tracked.",
+        "file": "services/service-ordering/internal/usecase/activation.go",
+        "line": 112
+      }
+    ],
+    "notes": "Full review: service-ordering 100% (-race) all packages; vet/lint/gofmt/build/shellcheck/helm lint/check-modules-standalone clean; all definitions-reading topology tests pass (order-management and mock-billing failed once under machine load and passed alone). Mutation: FindOrder lock off in ApplyActivationResult makes the cancel-vs-result and timeout-vs-result race tests fail. Isolated compose smoke (project rev777): pass completes (GPON+CPE both activated); FAIL_TEST and FAIL_APPLY fail the order with the reason, Assurance opens a fulfilmentFallout ticket for each, the resource pools show only the passed order allocated (failed orders released, resource-inventory retire path via evt.resource.order.cancelled unchanged). Tests-first: honestly disclosed (decision and PR body), proven by mutation; the checklist step wording was corrected by the reviewer. Branch is one commit behind main (#774) and merges cleanly."
   }
 }
