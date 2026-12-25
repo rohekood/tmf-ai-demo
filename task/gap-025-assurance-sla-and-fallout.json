@@ -85,5 +85,11 @@
       "rationale": "An operator needs to raise a ticket for a problem no event reports, and the resolution is the only way to drive the resolved event in the compose smoke."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-sla-and-fallout",
+    "pr_number": 765,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/765",
+    "pushed_at": "2026-12-25T16:13:46Z"
+  }
 }
