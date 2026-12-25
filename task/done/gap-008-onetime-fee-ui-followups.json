@@ -92,5 +92,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 4a3cb270). Diff since last verdict is only the 3 requirements: persistent <p role=status aria-live=polite> from first render (loading -> unavailable note on error, empty on success; test asserts same DOM node persists and text changes), loading line, BFF Get forwards parsed uuid .String() (test covers 32-hex/urn/braced/uppercase asserting the upstream path). Order id stays visible in error and loading states. BFF go test 100%, gofmt/vet/golangci-lint clean; vitest 1875 pass 100% all metrics, tsc, yarn lint, yarn build ok; SMOKE_ONLY=order yarn smoke passed, confirmation screenshots (fee, reloaded, no-fee) show summary and order id; check-modules-standalone ok; merges cleanly with origin/main. Non-blocking findings in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T06:15:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently at head e41edbb6: BFF go test -count=1 -cover ./... 100% all packages; gofmt/vet/golangci-lint/build clean; demo-ui vitest 1875 pass 100% stmts/branches/funcs/lines, tsc, yarn lint, yarn build ok; check-modules-standalone ok; board validator clean; merge-tree vs origin/main (1 behind) clean. Read full diff (BFF owner check on relatedParty customer, 404 for other/unknown/no-customer, uuid canonical forwarding, no proxy header leakage, LimitReader, timeout; UI loading + persistent role=status live region). Own compose smoke through the BFF (dev-auth): owner GET /api/me/orders/{id} 200 with recurring and oneTime fee, other user 404, anonymous 401, missing 404, 32hex/upper/braced/urn id forms 200 for owner and 404 for another user; stack torn down with down -v."
   }
 }
