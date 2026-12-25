@@ -91,5 +91,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head b8463d5f, origin/main merged). pathID validates UUIDs before any service call: GET /appointment/{id} and GET+PATCH /workOrder/{id} answer 404 notFound, appointment.id filter answers 400; decision recorded. Mutation: removing the pathID check from getWorkOrder makes TestMalformedIDs_AreRefusedBeforeTheService fail (service was called); reverted. Consistent with agreement (404 for non-UUID id; there in the use case). Existing tests only swapped short ids for UUID literals, assertions unchanged. Diff since the last verdict is the handler change, its tests and the main merge. services/appointment 100% with -race, gofmt/vet/golangci-lint clean, pkg/rabbitmq tests pass, check-modules-standalone passes, no conflict with origin/main. One non-blocking finding added to gap-025-appointment-and-workforce-followups (uuid.Parse accepts non-canonical forms unlike the BFF; peers service-catalog/geo-address do no UUID validation)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T07:47:33Z",
+    "verdict": "merge",
+    "notes": "Round-1 rework re-checked. Read the handler diff (pathID UUID guard on GET appointment, GET/PATCH workOrder, appointment.id filter 400). Fresh go test -race -count=1 -cover in services/appointment: 100% in every package. gofmt, go vet, golangci-lint clean; pkg/rabbitmq tests pass; check-modules-standalone passes; board validator clean (573 files); no conflict with origin/main (0 behind). Own compose smoke (isolated project, torn down with -v): searchTimeSlot returns slots, book 201 with work order, duplicate 409, PATCH completed -> exactly one message on q.workforce.completed (repeat completion 200, still 1), abc ids -> 404 (appointment GET, workOrder GET and PATCH) and appointment.id=abc -> 400, zero error lines in the service log."
   }
 }
