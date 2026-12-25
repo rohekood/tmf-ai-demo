@@ -20,7 +20,7 @@
     },
     {
       "step": "Rebase onto origin/main after PR #765 (gap-025-assurance-sla-and-fallout) merges, or the reverse: both edit docker-compose.yml, service-catalog and order-management topology_test.go exact-set assertions (conflicts found by git merge-tree). Keep both queues in the Routes/bound sets.",
-      "done": false
+      "done": true
     }
   ],
   "status": "open",

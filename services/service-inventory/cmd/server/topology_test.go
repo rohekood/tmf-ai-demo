@@ -33,8 +33,9 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	require.NoError(t, <-done)
 
 	topologytest.AssertConsumes(t, &rec, "q.service.inventory")
-	// The service order state events reach this queue and Order Management's fulfilment queue, and nothing else.
-	assert.ElementsMatch(t, []string{"q.service.inventory", "q.order.management.fulfilment"},
+	// The service order state events reach this queue, Order Management's fulfilment queue and
+	// Assurance's fallout queue, and nothing else.
+	assert.ElementsMatch(t, []string{"q.service.inventory", "q.order.management.fulfilment", "q.assurance.service"},
 		topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
 }
 
