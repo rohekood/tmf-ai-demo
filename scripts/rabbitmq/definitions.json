@@ -416,6 +416,24 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "ex.domain.resource",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.resource.allocation.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -976,6 +994,22 @@
     },
     {
       "name": "q.customer.engagement.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.resource.allocation",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.resource.allocation.dlx"
+      }
+    },
+    {
+      "name": "q.resource.allocation.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1843,6 +1877,30 @@
       "source": "q.customer.engagement.dlx",
       "vhost": "/",
       "destination": "q.customer.engagement.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.resource",
+      "vhost": "/",
+      "destination": "q.resource.allocation",
+      "destination_type": "queue",
+      "routing_key": "cmd.resource.order.create",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.resource",
+      "vhost": "/",
+      "destination": "q.resource.allocation",
+      "destination_type": "queue",
+      "routing_key": "cmd.resource.order.cancel",
+      "arguments": {}
+    },
+    {
+      "source": "q.resource.allocation.dlx",
+      "vhost": "/",
+      "destination": "q.resource.allocation.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

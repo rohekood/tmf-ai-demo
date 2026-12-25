@@ -1,0 +1,382 @@
+package usecase_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/resource-allocation/internal/core/domain"
+	"tmf/services/resource-allocation/internal/core/ports"
+	"tmf/services/resource-allocation/internal/usecase"
+)
+
+var (
+	now     = time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	errBoom = errors.New("boom")
+)
+
+// fakeRepo is an in-memory repository: one pool of two ports and an order store.
+type fakeRepo struct {
+	ports.Repository // unused methods panic
+
+	specsErr, createErr, allocErr, findErr, releaseErr error
+	free                                               []string
+	orders                                             map[string]domain.Order
+	created, released                                  []domain.Order
+	// existing, when set, is returned by CreateOrder as the stored order of the external id.
+	existing *domain.Order
+}
+
+func newFakeRepo(free ...string) *fakeRepo {
+	return &fakeRepo{free: free, orders: map[string]domain.Order{}}
+}
+
+func (f *fakeRepo) ListSpecifications(context.Context) ([]domain.Specification, error) {
+	return []domain.Specification{{ID: "RS_PORT"}, {ID: "RS_VLAN"}}, f.specsErr
+}
+func (f *fakeRepo) GetSpecification(_ context.Context, id string) (domain.Specification, error) {
+	return domain.Specification{ID: id}, errBoom
+}
+func (f *fakeRepo) ListPools(context.Context) ([]domain.Pool, error) { return nil, errBoom }
+func (f *fakeRepo) GetPool(_ context.Context, id string) (domain.Pool, error) {
+	return domain.Pool{SpecificationID: id}, errBoom
+}
+func (f *fakeRepo) ListOrders(_ context.Context, fl domain.OrderFilter) ([]domain.Order, int64, error) {
+	return []domain.Order{{ExternalID: fl.ExternalID}}, 7, errBoom
+}
+
+func (f *fakeRepo) CreateOrder(_ context.Context, o domain.Order) (domain.Order, bool, error) {
+	if f.createErr != nil {
+		return domain.Order{}, false, f.createErr
+	}
+	if f.existing != nil {
+		return *f.existing, false, nil
+	}
+	f.created = append(f.created, o)
+	f.orders[o.ID] = o
+	return o, true, nil
+}
+
+func (f *fakeRepo) Allocate(_ context.Context, _, spec string, _ time.Time) (domain.Allocation, error) {
+	if f.allocErr != nil {
+		return domain.Allocation{}, f.allocErr
+	}
+	if spec != "RS_PORT" || len(f.free) == 0 {
+		return domain.Allocation{}, domain.ErrPoolExhausted
+	}
+	v := f.free[0]
+	f.free = f.free[1:]
+	return domain.Allocation{ID: "id-" + v, Value: v}, nil
+}
+
+func (f *fakeRepo) FindOrder(_ context.Context, ref domain.OrderRef, _ bool) (domain.Order, error) {
+	if f.findErr != nil {
+		return domain.Order{}, f.findErr
+	}
+	for _, o := range f.orders {
+		if o.ID == ref.ID || o.ExternalID == ref.ExternalID {
+			return o, nil
+		}
+	}
+	return domain.Order{}, domain.ErrNotFound
+}
+
+func (f *fakeRepo) Release(_ context.Context, o domain.Order) error {
+	f.released = append(f.released, o)
+	return f.releaseErr
+}
+
+type fakeTM struct{ runs int }
+
+func (t *fakeTM) Run(ctx context.Context, fn func(context.Context) error) error {
+	t.runs++
+	return fn(ctx)
+}
+
+type fakePub struct {
+	err    error
+	events []string
+	orders []domain.Order
+}
+
+func (p *fakePub) record(kind string, o domain.Order) error {
+	p.events, p.orders = append(p.events, kind), append(p.orders, o)
+	return p.err
+}
+func (p *fakePub) PublishOrderCompleted(_ context.Context, o domain.Order) error {
+	return p.record("completed", o)
+}
+func (p *fakePub) PublishOrderFailed(_ context.Context, o domain.Order) error {
+	return p.record("failed", o)
+}
+func (p *fakePub) PublishOrderCancelled(_ context.Context, o domain.Order) error {
+	return p.record("cancelled", o)
+}
+
+type rig struct {
+	repo *fakeRepo
+	tm   *fakeTM
+	pub  *fakePub
+	svc  *usecase.Service
+}
+
+func newRig(free ...string) rig {
+	r := rig{repo: newFakeRepo(free...), tm: &fakeTM{}, pub: &fakePub{}}
+	r.svc = usecase.New(r.repo, r.tm, r.pub, usecase.WithClock(func() time.Time { return now }))
+	return r
+}
+
+func request(external string, specs ...string) domain.OrderRequest {
+	r := domain.OrderRequest{ExternalID: external}
+	for _, s := range specs {
+		r.Items = append(r.Items, domain.ItemRequest{SpecificationID: s})
+	}
+	return r
+}
+
+func TestNew_DefaultsTheClock(t *testing.T) {
+	svc := usecase.New(newFakeRepo("P1"), &fakeTM{}, &fakePub{})
+	o, _, err := svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now(), o.CreatedAt, time.Minute)
+}
+
+func TestCreateOrder_AllocatesEveryItemAndRecordsTheCompletedEvent(t *testing.T) {
+	r := newRig("P1", "P2")
+
+	o, created, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_PORT"))
+
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, domain.StateCompleted, o.State)
+	assert.Equal(t, now, o.CreatedAt)
+	require.Len(t, o.Items, 2)
+	assert.Equal(t, "P1", o.Items[0].Resource.Value)
+	assert.Equal(t, "P2", o.Items[1].Resource.Value)
+	assert.Equal(t, []string{"completed"}, r.pub.events)
+	assert.Equal(t, o, r.pub.orders[0], "the event carries the allocations")
+	assert.Equal(t, 1, r.tm.runs, "one transaction")
+}
+
+func TestCreateOrder_ARepeatedExternalIDChangesNothing(t *testing.T) {
+	r := newRig("P1")
+	stored := domain.NewOrder(request("rfs-1", "RS_PORT"), now)
+	r.repo.existing = &stored
+
+	o, created, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, stored, o)
+	assert.Equal(t, []string{"P1"}, r.repo.free, "nothing was allocated")
+	assert.Empty(t, r.pub.events, "and no event recorded")
+}
+
+func TestCreateOrder_AnExhaustedPoolStoresAFailedOrderThatHoldsNothing(t *testing.T) {
+	r := newRig("P1")
+
+	o, created, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_VLAN"))
+
+	require.NoError(t, err)
+	assert.True(t, created, "the failed order is new")
+	assert.Equal(t, domain.StateFailed, o.State)
+	assert.Equal(t, "no free resource of RS_VLAN in the pool", o.Reason, "the item that found its pool empty")
+	assert.Equal(t, "no free resource of RS_VLAN in the pool", o.Items[1].Reason)
+	assert.Empty(t, o.Items[0].Reason)
+	for _, it := range o.Items {
+		assert.Nil(t, it.Resource)
+	}
+	assert.Equal(t, []string{"failed"}, r.pub.events)
+	assert.Equal(t, 2, r.tm.runs, "the allocation attempt and the failure are two transactions")
+	assert.Equal(t, o.ID, r.repo.created[len(r.repo.created)-1].ID)
+}
+
+func TestCreateOrder_AFailureStoredMeanwhileByAConcurrentRequestWins(t *testing.T) {
+	r := newRig()
+	winner := domain.NewOrder(request("rfs-1", "RS_PORT"), now)
+	winner.Fail(0, "from the other request", now)
+	// The first transaction finds the pool empty; the second finds the external id taken.
+	calls := 0
+	svc := usecase.New(&racingRepo{fakeRepo: r.repo, winner: winner, calls: &calls}, r.tm, r.pub, usecase.WithClock(func() time.Time { return now }))
+
+	o, created, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, winner, o)
+	assert.Empty(t, r.pub.events)
+}
+
+// racingRepo stores the order of the first CreateOrder and answers the second (the failure) with
+// the order a concurrent request stored.
+type racingRepo struct {
+	*fakeRepo
+	winner domain.Order
+	calls  *int
+}
+
+func (r *racingRepo) CreateOrder(ctx context.Context, o domain.Order) (domain.Order, bool, error) {
+	*r.calls++
+	if *r.calls == 2 {
+		return r.winner, false, nil
+	}
+	return r.fakeRepo.CreateOrder(ctx, o)
+}
+
+func TestCreateOrder_Failures(t *testing.T) {
+	t.Run("invalid request", func(t *testing.T) {
+		_, _, err := newRig().svc.CreateOrder(context.Background(), request(""))
+		assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+	})
+	t.Run("catalog unreadable", func(t *testing.T) {
+		r := newRig("P1")
+		r.repo.specsErr = errBoom
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("unknown specification", func(t *testing.T) {
+		r := newRig("P1")
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT", "RS_GHOST"))
+		require.ErrorIs(t, err, domain.ErrInvalidRequest)
+		assert.ErrorContains(t, err, `"RS_GHOST" is not in the catalog`)
+		assert.Zero(t, r.tm.runs, "nothing was started")
+	})
+	t.Run("order not stored", func(t *testing.T) {
+		r := newRig("P1")
+		r.repo.createErr = errBoom
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("allocation fails otherwise", func(t *testing.T) {
+		r := newRig("P1")
+		r.repo.allocErr = errBoom
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+		assert.Empty(t, r.pub.events, "a database failure is no failed order: the command is retried")
+	})
+	t.Run("event not recorded", func(t *testing.T) {
+		r := newRig("P1")
+		r.pub.err = errBoom
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("failed order not stored", func(t *testing.T) {
+		r := newRig()
+		calls := 0
+		svc := usecase.New(&failingSecond{fakeRepo: r.repo, calls: &calls}, &fakeTM{}, r.pub)
+		_, _, err := svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("failed event not recorded", func(t *testing.T) {
+		r := newRig()
+		r.pub.err = errBoom
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+	})
+}
+
+// failingSecond fails the second CreateOrder, the one that stores the failed order.
+type failingSecond struct {
+	*fakeRepo
+	calls *int
+}
+
+func (r *failingSecond) CreateOrder(ctx context.Context, o domain.Order) (domain.Order, bool, error) {
+	*r.calls++
+	if *r.calls == 2 {
+		return domain.Order{}, false, errBoom
+	}
+	return r.fakeRepo.CreateOrder(ctx, o)
+}
+
+func TestCancelOrder_ReleasesACompletedOrderAndRecordsTheEvent(t *testing.T) {
+	r := newRig("P1")
+	o, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+	require.NoError(t, err)
+	r.pub.events = nil
+
+	got, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}, Reason: "moved"})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCancelled, got.State)
+	assert.Equal(t, "moved", got.CancellationReason)
+	assert.Equal(t, o.ID, got.ID)
+	require.Len(t, r.repo.released, 1)
+	assert.Equal(t, got, r.repo.released[0])
+	assert.Equal(t, []string{"cancelled"}, r.pub.events)
+	assert.Equal(t, "P1", got.Items[0].Resource.Value, "the allocation is kept on the cancelled order")
+}
+
+func TestCancelOrder_IsIdempotentAndIgnoresAnOrderThatHoldsNothing(t *testing.T) {
+	r := newRig()
+	failed, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+	require.NoError(t, err)
+	require.Equal(t, domain.StateFailed, failed.State)
+	r.pub.events = nil
+
+	got, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: failed.ID}})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, got.State, "nothing to release: the order is unchanged")
+	assert.Empty(t, r.repo.released)
+	assert.Empty(t, r.pub.events)
+}
+
+func TestCancelOrder_Failures(t *testing.T) {
+	ref := domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}}
+	t.Run("invalid", func(t *testing.T) {
+		_, err := newRig().svc.CancelOrder(context.Background(), domain.CancelRequest{})
+		assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+	})
+	t.Run("unknown order", func(t *testing.T) {
+		_, err := newRig().svc.CancelOrder(context.Background(), ref)
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+	t.Run("lookup fails", func(t *testing.T) {
+		r := newRig()
+		r.repo.findErr = errBoom
+		_, err := r.svc.CancelOrder(context.Background(), ref)
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("release fails", func(t *testing.T) {
+		r := newRig("P1")
+		_, _, _ = r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+		r.repo.releaseErr = errBoom
+		_, err := r.svc.CancelOrder(context.Background(), ref)
+		assert.ErrorIs(t, err, errBoom)
+	})
+	t.Run("event not recorded", func(t *testing.T) {
+		r := newRig("P1")
+		_, _, _ = r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+		r.pub.err = errBoom
+		_, err := r.svc.CancelOrder(context.Background(), ref)
+		assert.ErrorIs(t, err, errBoom)
+	})
+}
+
+func TestReads_AreDelegatedToTheRepository(t *testing.T) {
+	r := newRig()
+	ctx := context.Background()
+
+	_, err := r.svc.GetOrder(ctx, "x")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	orders, total, err := r.svc.ListOrders(ctx, domain.OrderFilter{ExternalID: "e"})
+	assert.ErrorIs(t, err, errBoom)
+	assert.EqualValues(t, 7, total)
+	assert.Equal(t, "e", orders[0].ExternalID)
+	specs, err := r.svc.ListSpecifications(ctx)
+	require.NoError(t, err)
+	assert.Len(t, specs, 2)
+	s, err := r.svc.GetSpecification(ctx, "RS_PORT")
+	assert.ErrorIs(t, err, errBoom)
+	assert.Equal(t, "RS_PORT", s.ID)
+	_, err = r.svc.ListPools(ctx)
+	assert.ErrorIs(t, err, errBoom)
+	p, err := r.svc.GetPool(ctx, "RS_VLAN")
+	assert.ErrorIs(t, err, errBoom)
+	assert.Equal(t, "RS_VLAN", p.SpecificationID)
+}

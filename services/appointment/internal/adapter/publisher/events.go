@@ -24,6 +24,27 @@ type appointmentPayload struct {
 	WorkOrderID  string    `json:"workOrderId,omitempty"`
 }
 
+// rescheduledEvent is the appointment as it is now and where it was.
+type rescheduledEvent struct {
+	Appointment appointmentPayload `json:"appointment"`
+	Previous    previousPayload    `json:"previous"`
+}
+
+type previousPayload struct {
+	TechnicianID string    `json:"technicianId"`
+	StartTime    time.Time `json:"startDateTime"`
+	EndTime      time.Time `json:"endDateTime"`
+}
+
+func toRescheduled(a, previous domain.Appointment) rescheduledEvent {
+	return rescheduledEvent{
+		Appointment: toAppointment(a).Appointment,
+		Previous: previousPayload{
+			TechnicianID: previous.TechnicianID, StartTime: previous.Start.UTC(), EndTime: previous.End.UTC(),
+		},
+	}
+}
+
 type workOrderEvent struct {
 	WorkOrder workOrderPayload `json:"workOrder"`
 }

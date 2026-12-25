@@ -1,0 +1,230 @@
+// Package repository stores the resource catalog, the pools and the resource orders in PostgreSQL
+// through GORM.
+package repository
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"tmf/services/resource-allocation/internal/core/domain"
+	"tmf/services/resource-allocation/internal/core/ports"
+)
+
+// Repo implements ports.Repository.
+type Repo struct{ db *gorm.DB }
+
+// NewRepo returns a repository over db.
+func NewRepo(db *gorm.DB) *Repo { return &Repo{db: db} }
+
+var _ ports.Repository = (*Repo)(nil)
+
+func notFound(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
+func (r *Repo) ListSpecifications(ctx context.Context) ([]domain.Specification, error) {
+	var rows []SpecificationModel
+	if err := GetTx(ctx, r.db).Order("id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Specification, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+func (r *Repo) GetSpecification(ctx context.Context, id string) (domain.Specification, error) {
+	var m SpecificationModel
+	if err := GetTx(ctx, r.db).First(&m, "id = ?", id).Error; err != nil {
+		return domain.Specification{}, notFound(err)
+	}
+	return m.toDomain(), nil
+}
+
+// poolQuery counts each specification's pool: its resources, and those held by an order item.
+const poolQuery = `SELECT s.id, s.name, s.resource_type, count(p.id) AS total, count(p.allocated_item_id) AS allocated
+FROM resource_specifications s LEFT JOIN pool_items p ON p.resource_specification_id = s.id`
+
+func (r *Repo) ListPools(ctx context.Context) ([]domain.Pool, error) {
+	var rows []PoolModel
+	if err := GetTx(ctx, r.db).Raw(poolQuery + " GROUP BY s.id ORDER BY s.id").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Pool, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+func (r *Repo) GetPool(ctx context.Context, specificationID string) (domain.Pool, error) {
+	var rows []PoolModel
+	if err := GetTx(ctx, r.db).Raw(poolQuery+" WHERE s.id = ? GROUP BY s.id", specificationID).Scan(&rows).Error; err != nil {
+		return domain.Pool{}, err
+	}
+	if len(rows) == 0 {
+		return domain.Pool{}, domain.ErrNotFound
+	}
+	return rows[0].toDomain(), nil
+}
+
+// CreateOrder inserts the order and its items unless the external id has an order already (the
+// unique key on external_id), in which case that order is returned. A concurrent insert of the
+// same external id waits for the first transaction, then inserts nothing.
+func (r *Repo) CreateOrder(ctx context.Context, o domain.Order) (domain.Order, bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Order{}, false, err
+	}
+	row := orderModel(o)
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	if res.Error != nil {
+		return domain.Order{}, false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		existing, err := r.FindOrder(ctx, domain.OrderRef{ExternalID: o.ExternalID}, false)
+		return existing, false, err
+	}
+	items := make([]OrderItemModel, len(o.Items))
+	for i, it := range o.Items {
+		items[i] = OrderItemModel{
+			ID: it.UID, ResourceOrderID: o.ID, Position: i, ItemID: it.ID, Action: it.Action,
+			ResourceSpecificationID: it.SpecificationID, State: it.State, Reason: it.Reason,
+		}
+	}
+	if err := tx.Create(&items).Error; err != nil {
+		return domain.Order{}, false, err
+	}
+	return o, true, nil
+}
+
+// allocateSQL takes the first free resource of a specification (oldest first) for an order item in
+// one statement. FOR UPDATE SKIP LOCKED lets concurrent allocations take different resources
+// instead of waiting for, or choosing, the same one; the row is checked again once locked, so one
+// that a committed allocation took meanwhile is not taken twice. The unique indexes on
+// pool_items.allocated_item_id and on the live resource_order_items.pool_item_id are the
+// database's own refusal of a double allocation should this statement ever be bypassed.
+const allocateSQL = `UPDATE pool_items SET allocated_item_id = @item, allocated_at = @now
+WHERE id = (SELECT id FROM pool_items WHERE resource_specification_id = @spec AND allocated_item_id IS NULL
+            ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED)
+RETURNING id, value`
+
+type allocated struct{ ID, Value string }
+
+func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, now time.Time) (domain.Allocation, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Allocation{}, err
+	}
+	var got []allocated
+	if err := tx.Raw(allocateSQL, map[string]any{"item": itemUID, "now": now, "spec": specificationID}).Scan(&got).Error; err != nil {
+		return domain.Allocation{}, err
+	}
+	if len(got) == 0 {
+		return domain.Allocation{}, domain.ErrPoolExhausted
+	}
+	if err := tx.Model(&OrderItemModel{}).Where("id = ?", itemUID).Update("pool_item_id", got[0].ID).Error; err != nil {
+		return domain.Allocation{}, err
+	}
+	return domain.Allocation{ID: got[0].ID, Value: got[0].Value}, nil
+}
+
+func (r *Repo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
+	q := GetTx(ctx, r.db)
+	if forUpdate {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var m OrderModel
+	var err error
+	if ref.ID != "" {
+		err = q.First(&m, "id = ?", ref.ID).Error
+	} else {
+		err = q.First(&m, "external_id = ?", ref.ExternalID).Error
+	}
+	if err != nil {
+		return domain.Order{}, notFound(err)
+	}
+	orders, err := r.withItems(ctx, []OrderModel{m})
+	if err != nil {
+		return domain.Order{}, err
+	}
+	return orders[0], nil
+}
+
+// itemsQuery reads the items of orders with the pool resource each holds (or held).
+const itemsQuery = `SELECT i.*, p.value AS pool_value FROM resource_order_items i
+LEFT JOIN pool_items p ON p.id = i.pool_item_id WHERE i.resource_order_id IN ? ORDER BY i.position`
+
+// withItems reads the items of the orders in one query and assembles the domain orders.
+func (r *Repo) withItems(ctx context.Context, rows []OrderModel) ([]domain.Order, error) {
+	ids := make([]string, len(rows))
+	for i, m := range rows {
+		ids[i] = m.ID
+	}
+	var items []itemRow
+	if err := GetTx(ctx, r.db).Raw(itemsQuery, ids).Scan(&items).Error; err != nil {
+		return nil, err
+	}
+	byOrder := map[string][]domain.OrderItem{}
+	for _, it := range items {
+		byOrder[it.ResourceOrderID] = append(byOrder[it.ResourceOrderID], it.toDomain())
+	}
+	out := make([]domain.Order, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain(byOrder[m.ID])
+	}
+	return out, nil
+}
+
+// Release stores the cancelled order and frees the pool resources of its items.
+func (r *Repo) Release(ctx context.Context, o domain.Order) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	uids := make([]string, len(o.Items))
+	for i, it := range o.Items {
+		uids[i] = it.UID
+	}
+	if err := tx.Model(&PoolItemModel{}).Where("allocated_item_id IN ?", uids).
+		Updates(map[string]any{"allocated_item_id": nil, "allocated_at": nil}).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&OrderItemModel{}).Where("resource_order_id = ?", o.ID).Update("state", domain.StateCancelled).Error; err != nil {
+		return err
+	}
+	return tx.Model(&OrderModel{}).Where("id = ?", o.ID).Updates(map[string]any{
+		"state": o.State, "cancellation_reason": o.CancellationReason, "updated_at": o.UpdatedAt, "cancelled_at": o.CancelledAt,
+	}).Error
+}
+
+func (r *Repo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
+	q := GetTx(ctx, r.db).Model(&OrderModel{})
+	if f.ExternalID != "" {
+		q = q.Where("external_id = ?", f.ExternalID)
+	}
+	if f.State != "" {
+		q = q.Where("state = ?", f.State)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []OrderModel
+	if err := q.Order("created_at DESC, id").Offset(f.Offset).Limit(f.Limit).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	if len(rows) == 0 {
+		return []domain.Order{}, total, nil
+	}
+	orders, err := r.withItems(ctx, rows)
+	return orders, total, err
+}

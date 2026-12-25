@@ -20,6 +20,7 @@ use (
 	./services/qualification
 	./services/quote
 	./services/recommendation
+	./services/resource-allocation
 	./services/service-catalog
 	./services/shopping-cart
 	./tests/e2e

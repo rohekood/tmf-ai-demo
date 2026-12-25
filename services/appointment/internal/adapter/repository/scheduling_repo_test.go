@@ -11,6 +11,7 @@ import (
 	"github.com/golang-migrate/migrate/v4/source"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"tmf/services/appointment/internal/adapter/repository"
 	"tmf/services/appointment/internal/core/domain"
@@ -41,7 +42,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -3))
+	require.NoError(t, repository.Steps(url, -4))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('technicians', 'appointments', 'work_orders', 'outbox_events')`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -241,7 +242,13 @@ func TestWorkOrders_NotFound(t *testing.T) {
 
 	err = run(t, db, func(ctx context.Context) error { _, err := repo.LockWorkOrder(ctx, uid("99")); return err })
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+	err = run(t, db, func(ctx context.Context) error { _, err := repo.LockWorkOrderByAppointment(ctx, uid("99")); return err })
+	assert.ErrorIs(t, err, domain.ErrNotFound)
 	err = run(t, db, func(ctx context.Context) error { return repo.UpdateWorkOrder(ctx, &domain.WorkOrder{ID: uid("99")}) })
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	err = run(t, db, func(ctx context.Context) error {
+		return repo.MoveAppointment(ctx, uid("99"), "TECH-001", slot, slot.Add(2*time.Hour), time.Now())
+	})
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	err = run(t, db, func(ctx context.Context) error {
 		return repo.SetAppointmentStatus(ctx, uid("99"), domain.AppointmentCompleted, time.Now())
@@ -300,6 +307,13 @@ func TestRepositoryReportsStorageFailuresUnchanged(t *testing.T) {
 			_, _, err := r.ListWorkOrders(ctx, ports.WorkOrderFilter{Limit: 5})
 			return err
 		}},
+		{"lock work order by appointment", "query", works, func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.LockWorkOrderByAppointment(ctx, uid("05"))
+			return err
+		}},
+		{"move appointment", "update", apps, func(r *repository.Repo, ctx context.Context) error {
+			return r.MoveAppointment(ctx, uid("05"), "TECH-001", slot, slot.Add(2*time.Hour), time.Now())
+		}},
 		{"update work order", "update", works, func(r *repository.Repo, ctx context.Context) error {
 			return r.UpdateWorkOrder(ctx, &domain.WorkOrder{ID: uid("05")})
 		}},
@@ -330,9 +344,145 @@ func TestWritesOutsideRunFailAndWriteNothing(t *testing.T) {
 	_, err := repo.LockWorkOrder(ctx, w.ID)
 	assert.ErrorIs(t, err, repository.ErrNoTransaction)
 	assert.ErrorIs(t, repo.UpdateWorkOrder(ctx, w), repository.ErrNoTransaction)
+	_, err = repo.LockWorkOrderByAppointment(ctx, a.ID)
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.MoveAppointment(ctx, a.ID, "TECH-001", slot, slot, time.Now()), repository.ErrNoTransaction)
 	assert.ErrorIs(t, repo.SetAppointmentStatus(ctx, a.ID, domain.AppointmentCompleted, time.Now()), repository.ErrNoTransaction)
 
 	var n int64
 	require.NoError(t, db.Table("appointments").Count(&n).Error)
 	assert.Zero(t, n)
+}
+
+// cancel marks the appointment and its work order cancelled, as the use case does.
+func cancel(t *testing.T, db *gorm.DB, repo *repository.Repo, a *domain.Appointment) {
+	t.Helper()
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		w, err := repo.LockWorkOrderByAppointment(ctx, a.ID)
+		require.NoError(t, err)
+		cw, _, err := w.Cancel(slot)
+		require.NoError(t, err)
+		if err := repo.UpdateWorkOrder(ctx, &cw); err != nil {
+			return err
+		}
+		return repo.SetAppointmentStatus(ctx, a.ID, domain.AppointmentCancelled, slot)
+	}))
+}
+
+// The cancel model: a cancelled appointment stays as history but no longer holds its slot, because
+// the unique index only covers the appointments that are not cancelled.
+func TestCancelledAppointmentFreesItsSlotAndStaysAsHistory(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	a, _ := mustBook(t, db, repo, "01", "TECH-001", slot)
+
+	dup, dupW := booking(uid("02"), "TECH-001", slot)
+	err := run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, dup, dupW) })
+	require.ErrorIs(t, err, domain.ErrSlotUnavailable, "held while live")
+
+	cancel(t, db, repo, a)
+	booked, err := repo.BookedSlots(ctx, slot, slot.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, booked, "a cancelled appointment is not a booked slot")
+
+	dup, dupW = booking(uid("02"), "TECH-001", slot)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, dup, dupW) }),
+		"the slot is bookable again")
+
+	got, err := repo.GetAppointment(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.AppointmentCancelled, got.Status, "the cancelled one is still there")
+	gotW, err := repo.GetWorkOrder(ctx, got.WorkOrderID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.WorkCancelled, gotW.State)
+
+	// Two cancelled appointments of one slot may coexist.
+	again, againW := booking(uid("03"), "TECH-001", slot)
+	cancel(t, db, repo, dup)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, again, againW) }))
+	cancel(t, db, repo, again)
+	var n int64
+	require.NoError(t, db.Table("appointments").Where("status = ?", domain.AppointmentCancelled).Count(&n).Error)
+	assert.EqualValues(t, 3, n)
+}
+
+func TestMoveAppointment_MovesTheSlotAndTheTechnicianAndTheUniqueIndexRefusesATakenOne(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	a, w := mustBook(t, db, repo, "01", "TECH-001", slot)
+	mustBook(t, db, repo, "02", "TECH-001", slot.Add(2*time.Hour))
+
+	next := slot.Add(24 * time.Hour)
+	at := slot.Add(time.Minute)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		locked, err := repo.LockWorkOrderByAppointment(ctx, a.ID)
+		require.NoError(t, err)
+		assert.Equal(t, w.ID, locked.ID)
+		moved, err := locked.Reschedule("TECH-002", next, next.Add(2*time.Hour), at)
+		require.NoError(t, err)
+		if err := repo.MoveAppointment(ctx, a.ID, "TECH-002", next, next.Add(2*time.Hour), at); err != nil {
+			return err
+		}
+		return repo.UpdateWorkOrder(ctx, &moved)
+	}))
+	got, err := repo.GetAppointment(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", got.TechnicianID)
+	assert.Equal(t, next, got.Start)
+	assert.Equal(t, next.Add(2*time.Hour), got.End)
+	assert.Equal(t, at, got.UpdatedAt)
+	gotW, err := repo.GetWorkOrder(ctx, w.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", gotW.TechnicianID)
+	assert.Equal(t, next, gotW.ScheduledStart)
+	assert.Equal(t, domain.WorkAcknowledged, gotW.State)
+
+	err = run(t, db, func(ctx context.Context) error {
+		return repo.MoveAppointment(ctx, a.ID, "TECH-001", slot.Add(2*time.Hour), slot.Add(4*time.Hour), at)
+	})
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable, "TECH-001 is booked in that slot")
+}
+
+// A reschedule and a booking racing for one free slot of one technician: the unique index lets
+// exactly one through.
+func TestMoveAppointment_RacingABookingForTheSameSlotAdmitsExactlyOne(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	a, _ := mustBook(t, db, repo, "01", "TECH-001", slot.Add(2*time.Hour))
+	target := slot
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		errs[0] = run(t, db, func(ctx context.Context) error {
+			return repo.MoveAppointment(ctx, a.ID, "TECH-001", target, target.Add(2*time.Hour), target)
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		b, bw := booking(uid("02"), "TECH-001", target)
+		errs[1] = run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, b, bw) })
+	}()
+	close(start)
+	wg.Wait()
+
+	wins := 0
+	for _, err := range errs {
+		if err == nil {
+			wins++
+		} else {
+			assert.ErrorIs(t, err, domain.ErrSlotUnavailable)
+		}
+	}
+	assert.Equal(t, 1, wins)
+	var n int64
+	require.NoError(t, db.Table("appointments").Where("technician_id = ? AND slot_start = ?", "TECH-001", target).Count(&n).Error)
+	assert.EqualValues(t, 1, n)
 }

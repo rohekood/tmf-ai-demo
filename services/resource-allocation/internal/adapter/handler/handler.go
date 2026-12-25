@@ -1,0 +1,333 @@
+// Package handler is the northbound adapters: the REST API (TMF652 resourceOrder and
+// cancelResourceOrder, TMF634 resourceSpecification, the pool capacity of TMF685) and the handlers
+// of the commands the service consumes.
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/resource-allocation/internal/core/domain"
+	"tmf/services/resource-allocation/internal/core/ports"
+)
+
+const (
+	// OrderPath is the TMF652 resourceOrder collection.
+	OrderPath = "/tmf-api/resourceOrderingManagement/v4/resourceOrder"
+	// CancelPath is the TMF652 cancelResourceOrder collection.
+	CancelPath = "/tmf-api/resourceOrderingManagement/v4/cancelResourceOrder"
+	// SpecificationPath is the TMF634 resourceSpecification collection.
+	SpecificationPath = "/tmf-api/resourceCatalogManagement/v4/resourceSpecification"
+	// PoolPath is the pool collection (resource pool management, TMF685).
+	PoolPath = "/tmf-api/resourcePoolManagement/v1/pool"
+
+	maxBodyBytes = 1 << 20
+	defaultLimit = 100
+	maxLimit     = 500
+)
+
+// REST serves the API.
+type REST struct{ svc ports.Allocation }
+
+// NewREST returns the REST handler over svc.
+func NewREST(svc ports.Allocation) *REST { return &REST{svc: svc} }
+
+// Register mounts the routes and a JSON 404 for every other path on mux.
+func (h *REST) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+OrderPath, h.createOrder)
+	mux.HandleFunc("GET "+OrderPath, h.listOrders)
+	mux.HandleFunc("GET "+OrderPath+"/{id}", h.getOrder)
+	mux.HandleFunc("POST "+CancelPath, h.cancelOrder)
+	mux.HandleFunc("GET "+SpecificationPath, h.listSpecifications)
+	mux.HandleFunc("GET "+SpecificationPath+"/{id}", h.getSpecification)
+	mux.HandleFunc("GET "+PoolPath, h.listPools)
+	mux.HandleFunc("GET "+PoolPath+"/{id}", h.getPool)
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	})
+}
+
+// createOrder allocates the resources: 201 for a new order, completed or failed (the pool had no
+// free resource), 200 with the stored order when the external id already has one.
+func (h *REST) createOrder(w http.ResponseWriter, r *http.Request) {
+	var in resourceOrderDTO
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	o, created, err := h.svc.CreateOrder(r.Context(), in.toRequest())
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+		w.Header().Set("Location", OrderPath+"/"+o.ID)
+	}
+	writeJSON(w, status, fromOrder(o))
+}
+
+func (h *REST) cancelOrder(w http.ResponseWriter, r *http.Request) {
+	var in cancelDTO
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	o, err := h.svc.CancelOrder(r.Context(), in.toRequest())
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, fromCancel(o))
+}
+
+func (h *REST) getOrder(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	// Orders are keyed by UUID (the service hands out canonical ones), so any other spelling names
+	// nothing: it answers 404 without reaching the database, whose uuid column cast would fail.
+	if !domain.IsCanonicalUUID(id) {
+		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+		return
+	}
+	o, err := h.svc.GetOrder(r.Context(), id)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromOrder(o))
+}
+
+func (h *REST) listOrders(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
+		return
+	}
+	items, total, err := h.svc.ListOrders(r.Context(), domain.OrderFilter{
+		ExternalID: q.Get("externalId"), State: q.Get("state"), Offset: offset, Limit: limit,
+	})
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]resourceOrderDTO, len(items))
+	for i, o := range items {
+		out[i] = fromOrder(o)
+	}
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *REST) listSpecifications(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListSpecifications(r.Context())
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]specificationDTO, len(items))
+	for i, s := range items {
+		out[i] = fromSpecification(s)
+	}
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(out)))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *REST) getSpecification(w http.ResponseWriter, r *http.Request) {
+	s, err := h.svc.GetSpecification(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromSpecification(s))
+}
+
+func (h *REST) listPools(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListPools(r.Context())
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]poolDTO, len(items))
+	for i, p := range items {
+		out[i] = fromPool(p)
+	}
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(out)))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *REST) getPool(w http.ResponseWriter, r *http.Request) {
+	p, err := h.svc.GetPool(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromPool(p))
+}
+
+// writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause
+// is logged and never sent to the client.
+func writeFailure(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, domain.ErrInvalidRequest):
+		writeError(w, http.StatusBadRequest, "invalidBody", err.Error())
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	default:
+		slog.Error("resource allocation request failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internalError", "internal error")
+	}
+}
+
+// Events handles the commands.
+type Events struct{ svc ports.Allocation }
+
+// NewEvents returns the command handlers over svc.
+func NewEvents(svc ports.Allocation) *Events { return &Events{svc: svc} }
+
+// HandleCreate handles cmd.resource.order.create: a TMF652 ResourceOrder (externalId and
+// orderItem[].resource.resourceSpecification.id are read). The outcome is not an error: an
+// order the pools could not serve is stored as failed and answered with evt.resource.order.failed.
+// A command that can never be processed (not JSON, invalid, an unknown specification) is
+// dead-lettered (rabbitmq.Permanent) instead of retried; any other failure is returned, so the
+// message is retried (the order is idempotent per external id).
+func (e *Events) HandleCreate(ctx context.Context, payload []byte) error {
+	var in resourceOrderDTO
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	_, _, err := e.svc.CreateOrder(ctx, in.toRequest())
+	return permanentIfInvalid(err)
+}
+
+// HandleCancel handles cmd.resource.order.cancel: a TMF652 CancelResourceOrder naming the order
+// by resourceOrder.id or resourceOrder.externalId. A cancellation of an order that does not exist
+// is logged and dropped: no resource is held for it, and a retry would not create one.
+func (e *Events) HandleCancel(ctx context.Context, payload []byte) error {
+	var in cancelDTO
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	_, err := e.svc.CancelOrder(ctx, in.toRequest())
+	if errors.Is(err, domain.ErrNotFound) {
+		slog.WarnContext(ctx, "cancellation of an unknown resource order dropped",
+			"orderId", in.ResourceOrder.ID, "externalId", in.ResourceOrder.ExternalID)
+		return nil
+	}
+	return permanentIfInvalid(err)
+}
+
+func permanentIfInvalid(err error) error {
+	if errors.Is(err, domain.ErrInvalidRequest) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
+// Middleware carries the request's identity into its context and logs it. X-Correlation-ID is
+// echoed (or generated when absent) and X-User-ID is the acting user the audit trigger records;
+// the probe paths are not logged.
+func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		correlationID := r.Header.Get(rabbitmq.HeaderCorrelationID)
+		if correlationID == "" {
+			correlationID = uuid.NewString()
+		}
+		user := r.Header.Get(rabbitmq.HeaderUserID)
+		w.Header().Set(rabbitmq.HeaderCorrelationID, correlationID)
+		ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyCorrelationID, correlationID)
+		if user != "" {
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, user)
+		}
+
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		start := time.Now()
+		next.ServeHTTP(rec, r.WithContext(ctx))
+
+		switch r.URL.Path {
+		case "/healthz", "/readyz", "/health":
+			return
+		}
+		logger.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID, "user", user)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// paging parses offset (default 0) and limit (default 100, at most 500); ok is false for a value
+// that is not an integer in range.
+func paging(offsetRaw, limitRaw string) (offset, limit int, ok bool) {
+	offset, limit = 0, defaultLimit
+	var err error
+	if offsetRaw != "" {
+		if offset, err = strconv.Atoi(offsetRaw); err != nil || offset < 0 {
+			return 0, 0, false
+		}
+	}
+	if limitRaw != "" {
+		if limit, err = strconv.Atoi(limitRaw); err != nil || limit < 1 || limit > maxLimit {
+			return 0, 0, false
+		}
+	}
+	return offset, limit, true
+}
+
+// decodeBody reads one JSON document of at most maxBodyBytes into v. Unknown fields are
+// ignored, as TMF clients send read-only and extension fields. It answers the error itself and
+// reports false when the body is unusable.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	err := dec.Decode(v)
+	if err == nil {
+		// A second document is not a valid request.
+		if _, extra := dec.Token(); !errors.Is(extra, io.EOF) {
+			err = errors.New("unexpected data after the JSON document")
+		}
+	}
+	if err == nil {
+		return true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "payloadTooLarge", "request body is larger than 1 MiB")
+		return false
+	}
+	writeError(w, http.StatusBadRequest, "badRequest", "request body is not valid JSON for this resource")
+	return false
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+	Status  string `json:"status"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, errorBody{Code: code, Reason: http.StatusText(status), Message: message, Status: strconv.Itoa(status)})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("failed to write the response", "error", err)
+	}
+}
