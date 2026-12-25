@@ -659,7 +659,7 @@ func TestRun_EndToEnd(t *testing.T) {
 	require.Len(t, list, 1)
 	assert.Equal(t, ticket, list[0]["id"])
 
-	// Resolving the ticket resumes the process: one evt.troubleticket.resolved, however often it is repeated.
+	// Resolving the ticket announces it: one evt.troubleticket.resolved, however often it is repeated (nothing consumes it yet, so the process is not resumed).
 	path := "/tmf-api/troubleTicket/v4/troubleTicket/" + ticket
 	var tk map[string]any
 	require.Equal(t, http.StatusConflict, send(http.MethodPatch, path, map[string]any{"status": "closed"}, nil), "a ticket is resolved before it is closed")

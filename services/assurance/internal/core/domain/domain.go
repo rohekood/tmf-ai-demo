@@ -37,8 +37,9 @@ const (
 // Ticket statuses (TMF621 TroubleTicketStatusType, the subset of this slice). A ticket is
 // acknowledged when opened, inProgress once somebody works on it, resolved with a resolution,
 // then closed; it can be cancelled before it is resolved. closed and cancelled are final, and a
-// resolved ticket is never reopened: its resolution has resumed the process already, and a second
-// resolution would resume it twice.
+// resolved ticket is never reopened: its resolution has been announced already, and a second
+// resolution would announce it twice (nothing consumes the announcement yet, so the process is
+// not resumed by it).
 const (
 	StatusAcknowledged = "acknowledged"
 	StatusInProgress   = "inProgress"

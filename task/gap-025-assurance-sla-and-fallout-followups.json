@@ -22,7 +22,7 @@
     },
     {
       "step": "Go comments still describe resuming in present tense: services/assurance/cmd/server/main_test.go:662 ('Resolving the ticket resumes the process'), internal/core/domain/domain.go:40-41 and internal/usecase/assurance.go:69 ('has resumed the process already'), internal/adapter/publisher/outbox_publisher_test.go:161; reword to 'signals the resume (no consumer yet)'",
-      "done": false
+      "done": true
     }
   ]
 }

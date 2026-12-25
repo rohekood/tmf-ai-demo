@@ -11,11 +11,11 @@
   ],
   "checklist": [
     {
-      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process: tickets for a failed service order and a held order (order, service order, saga, customer context), evt.troubleticket.resolved published once on resolution; the consumers that act on it are moved, not implemented here \u2014 gap-025-assurance-resume-failed-service-order (Service Ordering retry) and gap-025-assurance-resume-held-order (Order Management credit review)",
+      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process: tickets for a failed service order and a held order (order, service order, saga, customer context), evt.troubleticket.resolved published once on resolution; the consumers that act on it are moved, not implemented here — gap-025-assurance-resume-failed-service-order (Service Ordering retry) and gap-025-assurance-resume-held-order (Order Management credit review)",
       "done": true
     },
     {
-      "step": "SLA clock on a ticket/order with breach event. Moved, not implemented here \u2014 gap-025-assurance-sla-clock",
+      "step": "SLA clock on a ticket/order with breach event. Moved, not implemented here — gap-025-assurance-sla-clock",
       "done": true
     },
     {
@@ -23,7 +23,7 @@
       "done": true
     },
     {
-      "step": "harness:run-checks passes; new service wired per the service template: go.work, Dockerfile, docker-compose.yml, migrations, outbox, definitions.json; the Helm chart is moved, not implemented here \u2014 gap-025-assurance-chart (with the tmf-gitops items, gitops is on hold), API auth \u2014 gap-025-assurance-api-auth",
+      "step": "harness:run-checks passes; new service wired per the service template: go.work, Dockerfile, docker-compose.yml, migrations, outbox, definitions.json; the Helm chart is moved, not implemented here — gap-025-assurance-chart (with the tmf-gitops items, gitops is on hold), API auth — gap-025-assurance-api-auth",
       "done": true
     },
     {
@@ -104,5 +104,5 @@
     ],
     "notes": "Docs fix verified: ARCHITECTURE.md (sections 2, 3, decision table, orderHeld/serviceOrderFailed rows), docs/ANALYSIS.md Trouble Ticket row, docs/interfaces/assurance.json (evt.order.management.held, evt.troubleticket.resolved), docker-compose comments all now say plainly that resolving a ticket does not approve/reject/retry today, that nothing consumes the event, and name gap-025-assurance-resume-held-order / gap-025-assurance-resume-failed-service-order. Re-run on current head: services/assurance go test -race -count=1 -cover ./... 100.0% in every package, golangci-lint 0 issues, definitions.json valid JSON, pkg/rabbitmq, topologytest, account-payment, agreement, appointment topology tests pass (the rest of the cross-module sweep was stopped because the merge must be redone anyway and results would be stale). Only blocker is the stale merge with main (#764). No code changed by the merge, so no new smoke. Non-blocking nits recorded in gap-025-assurance-sla-and-fallout-followups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -66,7 +66,7 @@ func (s *Service) OpenTicket(ctx context.Context, r domain.TicketRequest) (domai
 // Transition moves the ticket under its row lock, so two requests take turns, and records
 // evt.troubleticket.resolved in the same transaction when it is resolved. A request for the status
 // the ticket is in changes and announces nothing (idempotent), so a repeated resolution never
-// resumes the process twice; one the machine forbids is domain.ErrInvalidTransition.
+// announces it twice (nothing consumes evt.troubleticket.resolved yet, so the process is not resumed); one the machine forbids is domain.ErrInvalidTransition.
 func (s *Service) Transition(ctx context.Context, r domain.TransitionRequest) (domain.Ticket, error) {
 	if err := r.Validate(); err != nil {
 		return domain.Ticket{}, err

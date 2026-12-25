@@ -158,7 +158,7 @@ func lockWaiters(t *testing.T, db *gorm.DB) int {
 
 // Two resolutions of one ticket take turns on its row lock: the second is seen to wait for the
 // first (pg_stat_activity, no sleeping on a guess), then finds the ticket resolved and records
-// nothing, so the process is resumed once.
+// nothing, so the resolution is announced once.
 func TestRacingResolutionsRecordOneEvent(t *testing.T) {
 	db := newDB(t)
 	gate := gatedPublisher{OutboxPublisher: publisher.NewOutboxPublisher(), entered: make(chan struct{}, 2), release: make(chan struct{})}
