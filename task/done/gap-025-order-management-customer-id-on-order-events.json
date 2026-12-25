@@ -1,7 +1,7 @@
 {
   "title": "Order Management: carry customerId on the held, reviewed and cancelled events",
   "description": "Customer Engagement (gap-025-customer-engagement-followups) notifies the customer of held, cancelled and rejected orders, but evt.order.management.held, .reviewed and .cancelled carry no customerId (docs/interfaces/order-management.json). It resolves the customer from the order's earlier message, which does not exist for a held order (the created reply is never published for it), so held and rejected orders cannot be notified until the events carry the customer. Add customerId additively to the three events (the order has it), update docs/interfaces/order-management.json and the contract tests. Consumers ignore unknown fields (POCV reads sagaId and orderId).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/order-management, docs/interfaces",
   "skill": "service-architecture-review",
@@ -31,11 +31,17 @@
       "rationale": "Matches how created/completed already publish customerId, so consumers see one shape. Rejected: omitting the key when empty (two shapes, and the contract tests compare documented to published keys) and carrying customerId on cmd.order.management.cancel (POCV does not know it for every path; the stored order is authoritative). Customer Engagement already prefers the payload's customerId and falls back to its stored message, so older events still work. Consumers checked: POCV, e2e, BFF decode into structs without DisallowUnknownFields."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-order-management-customer-id-on-order-events",
     "pr_number": 755,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/755",
     "pushed_at": "2026-12-25T15:00:54Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T15:07:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/755",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (-race) on order-management and customer-engagement; repo-wide gofmt, vet, build, golangci-lint (0 issues), shellcheck, helm lint, check-modules-standalone pass (ui lint/build not run: no UI change, no node_modules). CancelOrder keeps the conditional UPDATE (row lock) and reads the order back in the same tx before writing the outbox row; already_cancelled and not_found are answered (customerId of the stored order / empty). Mutation (drop customerId from held, from reviewed+cancelled) fails TestHeldAndReviewedMatchTheDocumentedContract and 2 more tests. customerId is an opaque UUID, no new logging in order-management. Smoke in isolated compose project: held, reviewed(rejected), cancelled (already_cancelled, not_found with empty customerId) events carry customerId and customer-engagement sent orderHeld and orderRejected; no errors in logs. Merges cleanly with origin/main. Two doc follow-ups filed."
   }
 }
