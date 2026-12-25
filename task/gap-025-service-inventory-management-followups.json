@@ -1,0 +1,30 @@
+{
+  "title": "Follow-ups from gap-025-service-inventory-management review",
+  "description": "Non-blocking findings from the review of PR #767 (https://github.com/rohekood/tmf-ai-demo/pull/767) of gap-025-service-inventory-management.",
+  "area": "services/service-inventory",
+  "depends_on": [
+    "gap-025-service-inventory-management"
+  ],
+  "checklist": [
+    {
+      "step": "Log (DEBUG or INFO, with serviceOrderId and item id) each item skipped because its action is not add, and a completed order that creates no service; today modify/delete items are dropped silently (documented in ARCHITECTURE.md only), so an operator cannot tell why a completed order has no service. Test it.",
+      "done": false
+    },
+    {
+      "step": "TMF638 shape: decide and document whether the Service should reference the product (productOrderId is stored but not exposed; a link to the product inventory item or order item would let a consumer join product to service), and state in ARCHITECTURE.md/docs/interfaces that serviceCharacteristic, supportingResource and serviceType are intentionally omitted in this slice; check the field name serviceOrderItem against the TMF638 v4 Service schema (RelatedServiceOrderItem list).",
+      "done": false
+    },
+    {
+      "step": "Unrouted verbs on the collection (POST, PUT, DELETE) answer 404 from the catch-all; return 405 with an Allow: GET header for the two known paths.",
+      "done": false
+    },
+    {
+      "step": "Rebase onto origin/main after PR #765 (gap-025-assurance-sla-and-fallout) merges, or the reverse: both edit docker-compose.yml, service-catalog and order-management topology_test.go exact-set assertions (conflicts found by git merge-tree). Keep both queues in the Routes/bound sets.",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M5",
+  "questions": [],
+  "decisions": []
+}

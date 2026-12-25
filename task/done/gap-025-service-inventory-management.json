@@ -1,7 +1,7 @@
 {
   "title": "Service Inventory Management (TMF638)",
   "description": "New. docs/ANALYSIS.md s.2.4 TMF638. First slice: persist active service instances created when a service order completes and expose the TMF638 read API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-inventory",
   "skill": "harness:spec-review",
@@ -73,11 +73,17 @@
       "rationale": "Sibling services (service-ordering, product-configurator) deferred their charts to their own tasks; the chart needs umbrella wiring and gitops items, and tmf-gitops is on hold. A terminated state needs a cancel-after-completion semantics decision that the first slice does not need."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-management",
     "pr_number": 767,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/767",
     "pushed_at": "2026-12-25T17:23:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T17:42:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/767",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (-race, all service-inventory packages); repo-wide fmt/vet/lint/build (26 modules), helm-lint, shellcheck, check-modules-standalone and every definitions-reading topology test pass; mutations (ON CONFLICT DO NOTHING off, completed guard removed, add-action guard removed) each fail tests; isolated compose smoke: inProgress/failed create nothing, completed creates one active Service per add item (modify ignored), redelivery adds none, filters/paging/400/404 as documented, non-UUID completed event dead-lettered (1 in dlq). No BFF/gateway route to the service. Merge state: up to date with origin/main; conflicts with PR #765 in docker-compose.yml and the order-management and service-catalog topology_test.go (whoever merges second rebases). Non-blocking findings in gap-025-service-inventory-management-followups."
   }
 }
