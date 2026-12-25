@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 5543ee30). Diff since last verdict is only the rework (migration_000005_test.go DROP DATABASE ... WITH (FORCE) cleanup with pg_database assertion; quote.go CartSnapshot comment rewrap; follow-ups file removed) plus the clean origin/main merge; branch contains origin/main. Cleanup order verified LIFO: test db conn close, m.Close, DROP DATABASE (admin conn still open), admin conn close; FORCE makes the drop independent of stray connections and the count assertion is deterministic. go test -count=1 -cover 100% in shopping-cart, pocv, order-management; migration test passes; gofmt, vet, golangci-lint clean; check-modules-standalone OK."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T05:29:00Z",
+    "verdict": "merge",
+    "notes": "Round 2 confirm. Read the whole PR diff incl. demo-ui types/test and the ARCHITECTURE.md/interfaces docs (consistent: itemPrice always present, recurring first). Fresh go test -race -count=1 -cover in shopping-cart, pocv, order-management: all packages 100%. gofmt, go vet, golangci-lint (3 modules), check-modules-standalone, board validator clean; vitest api.test.tsx 28 passed and tsc clean. Own compose smoke through the BFF (dev-auth, isolated project, torn down): cart Fiber 500 Installed + Fiber 1000 -> both items carry itemPrice, recurring first, oneTime only on the 500 Installed (99 net, 9.9 tax); cartTotalPrice recurring then oneTime; checkout saga COMPLETED through inventory; TMF622 productOrder state completed with orderTotalPrice and per-item itemPrice correct; no errors/panics in service logs. Quote path not smoked (covered by pocv unit tests). origin/main is 1 commit ahead (task files only), merges cleanly."
   }
 }
