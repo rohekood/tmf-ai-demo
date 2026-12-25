@@ -7,28 +7,54 @@
   ],
   "checklist": [
     {
-      "step": "Failing tests first: due date from the rule table, breach exactly once, no breach after resolution, replica safe, 100% coverage of touched files",
-      "done": false
+      "step": "Failing tests first: due date from the rule table, breach exactly once, no breach after resolution, replica safe, 100% coverage of touched files (usecase/domain/repository/publisher/worker/main tests, 100% on every package; replica safety and SKIP LOCKED on a real Postgres)",
+      "done": true
     },
     {
       "step": "evt.troubleticket.sla.breached documented in docs/interfaces/assurance.json and the contract test",
-      "done": false
+      "done": true
     },
     {
       "step": "Migration for the due date and breach columns (up and down), audit and outbox unchanged",
-      "done": false
+      "done": true
     },
     {
-      "step": "Service docs and docs/ANALYSIS.md row updated",
-      "done": false
+      "step": "Service docs and docs/ANALYSIS.md row updated (services/assurance/docs/ARCHITECTURE.md s.8, docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md)",
+      "done": true
     },
     {
-      "step": "Compose smoke: a ticket with a short SLA breaches and the event is published once; harness:run-checks passes",
-      "done": false
+      "step": "Compose smoke: a ticket with a short SLA breaches and the event is published once; harness:run-checks passes (compose smoke: major ticket with a 20s rule breached once, resolved ticket and minor ticket did not)",
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The rule table is configuration, not a database table or REST resource: defaults in domain.DefaultSLARules (critical 4h, major 8h, minor 72h, major fulfilmentFallout 4h, minor creditReview 24h), overridable with ASSURANCE_SLA_RULES (severity/type=duration, type * = any). The due date is stored per ticket when it is opened, so a rule change never moves an open ticket; tickets from before the migration have no due date and never breach. No TMF623 REST resource.",
+      "rationale": "docs/ANALYSIS.md and ANALYSIS_BROADBAND.md name no durations, so they are defaults, labelled as placeholders in the docs, not owner figures (a decision, not a question: they are one env var to change). Rejected: an sla_rules table with a REST resource (nothing needs to edit rules at runtime, it would be a second API needing auth, revisit on demand); recomputing the due date from the current rules at every scan (a config change would silently breach or rescue open tickets)."
+    },
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "A breach triggers only evt.troubleticket.sla.breached: no status change, no notification, no escalation. The breach is marked in sla_breached_at (REST: slaBreachDate) in the same transaction as the outbox row, under FOR UPDATE SKIP LOCKED with a re-check, so it happens once and a resolved, closed or cancelled ticket never breaches.",
+      "rationale": "A customer notice belongs to customer-engagement (a consumer of the event, none exists) and an escalation (a severity change that would restart the clock) is a product decision for later; both are recorded in ARCHITECTURE.md s.8. Rejected: moving the ticket to a new status (TMF621 has none for a breach and the status machine would need a breached state that resolution must leave) and bumping updated_at (the status change date would lie)."
+    },
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The B2B order level clock is not built here: moved to the new task gap-025-assurance-b2b-order-sla.",
+      "rationale": "docs/ANALYSIS.md s.6 has no order level SLA and no B2B marker, and the events assurance consumes carry no customer segment or contract, so an order clock would invent both the data and the durations. Delivering a fake B2B flag was rejected; the follow-up records what to settle (source of the marker and the terms)."
+    },
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "No new binding or definitions.json change: the breach event is publish only, like the other ticket events (the relay does not publish mandatory, so the broker drops it until a consumer binds a queue). The topology test is unchanged and still passes.",
+      "rationale": "The task said none was expected; adding a queue nobody consumes would only collect messages."
+    }
+  ],
+  "stage": "implementing"
 }
