@@ -35,6 +35,13 @@ type Repository interface {
 	// queued, in every case, so a repeated decision re-answers. It returns domain.ErrNotFound for an
 	// unknown order.
 	ReviewOrder(ctx context.Context, orderID, decision string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) error
+	// RecordFulfilment records the service order state in cmd on the order cmd.OrderID names:
+	// the order row is locked, domain.ApplyFulfilment decides, and when it is domain.FulfilmentApplied
+	// the fulfilment columns are updated (updated_at = at) and, in the same transaction, the outbox
+	// event built by changed for the updated order and the fulfilment state it replaced ("" when none)
+	// is queued. It returns the result; a duplicate or stale event changes and queues nothing. An
+	// unknown order is domain.ErrNotFound. The order's own state never changes.
+	RecordFulfilment(ctx context.Context, cmd domain.FulfilmentCommand, at time.Time, changed func(order domain.ProductOrder, previous string) domain.OutboxEvent) (string, error)
 	// GetOrder returns the order with the id, or domain.ErrNotFound.
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	// ListOrders returns orders newest first.
@@ -63,6 +70,11 @@ type OrderUseCase interface {
 	// order idempotently and queues evt.order.management.completed {sagaId, orderId, cartId,
 	// customerId, items}. An unknown order is domain.ErrNotFound.
 	CompleteOrder(ctx context.Context, cmd domain.CompleteCommand) error
+	// RecordFulfilment handles evt.service.order.state.changed: it records the service order's state
+	// on the product order (idempotent on service order id and state, older states ignored) and
+	// queues evt.order.management.fulfilment.changed when it moved. An unknown order is
+	// domain.ErrNotFound, an event that can never be processed domain.ErrInvalidCommand.
+	RecordFulfilment(ctx context.Context, cmd domain.FulfilmentCommand) error
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
 }

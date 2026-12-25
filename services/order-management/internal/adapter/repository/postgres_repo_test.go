@@ -12,6 +12,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/adapter/repository"
 	"tmf/services/order-management/internal/core/domain"
+	"tmf/services/order-management/internal/core/ports"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -755,4 +756,187 @@ func TestCreateOrder_ACartWithAOneTimeFeeIsPersistedWhole(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.JSONEq(t, cart, string(got.Cart), "the oneTime entries of the items and of the total are stored as received")
+}
+
+func fulfilCmd(order domain.ProductOrder, so, state string, at time.Time) domain.FulfilmentCommand {
+	return domain.FulfilmentCommand{ServiceOrderID: so, OrderID: order.ID, State: state, At: at}
+}
+
+func fulfilChanged(o domain.ProductOrder, previous string) domain.OutboxEvent {
+	payload, _ := json.Marshal(map[string]string{"sagaId": o.SagaID, "orderId": o.ID, "state": o.State, "fulfilmentState": o.Fulfilment.State, "previous": previous, "reason": o.Fulfilment.Reason})
+	return domain.OutboxEvent{ID: uuid.NewString(), Topic: domain.EvtFulfilmentChanged, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
+}
+
+func fulfilments(t *testing.T, db *gorm.DB, sagaID string) []repository.OutboxTable {
+	t.Helper()
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("topic = ? AND payload->>'sagaId' = ?", domain.EvtFulfilmentChanged, sagaID).Order("created_at, id").Find(&rows).Error)
+	return rows
+}
+
+func storedOrder(t *testing.T, db *gorm.DB) (ports.Repository, domain.ProductOrder) {
+	t.Helper()
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+	return repo, order
+}
+
+func TestRecordFulfilment_RecordsEachForwardStateOnceAndNeverTouchesTheOrderState(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	_, err := repo.CompleteOrder(context.Background(), order.ID, t0, completedEvent(order.SagaID, order.ID))
+	require.NoError(t, err)
+	so := uuid.NewString()
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1")
+
+	got := map[string]string{}
+	for i, state := range []string{"acknowledged", "inProgress", "failed"} {
+		cmd := fulfilCmd(order, so, state, t0.Add(time.Duration(i+1)*time.Minute))
+		cmd.Reason = map[bool]string{true: "no capacity"}[state == "failed"]
+		result, err := repo.RecordFulfilment(ctx, cmd, t0.Add(time.Hour), fulfilChanged)
+		require.NoError(t, err)
+		got[state] = result
+	}
+
+	assert.Equal(t, map[string]string{"acknowledged": "applied", "inProgress": "applied", "failed": "applied"}, got)
+	stored, err := repo.GetOrder(ctx, order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, stored.State, "the product order's own state is untouched")
+	require.NotNil(t, stored.Fulfilment)
+	assert.Equal(t, domain.Fulfilment{ServiceOrderID: so, State: "failed", Reason: "no capacity", At: t0.Add(3 * time.Minute)}, *stored.Fulfilment)
+	assert.True(t, stored.Fulfilment.Fallout())
+
+	rows := fulfilments(t, db, order.SagaID)
+	require.Len(t, rows, 3)
+	var previous []string
+	for _, r := range rows {
+		var p map[string]string
+		require.NoError(t, json.Unmarshal(r.Payload, &p))
+		assert.Equal(t, "completed", p["state"])
+		previous = append(previous, p["previous"])
+	}
+	assert.ElementsMatch(t, []string{"", "acknowledged", "inProgress"}, previous)
+	assert.JSONEq(t, `{"user":"auth0|u1","X-User-ID":"auth0|u1"}`, string(rows[0].Headers))
+	var auditUser string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'U' AND new_data->>'fulfilment_state' = 'failed' AND new_data->>'id' = ?`, order.ID).Scan(&auditUser).Error)
+	assert.Equal(t, "auth0|u1", auditUser)
+}
+
+func TestRecordFulfilment_RedeliveryAndOutOfOrderEventsChangeAndQueueNothing(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	so := uuid.NewString()
+	record := func(state string) string {
+		result, err := repo.RecordFulfilment(context.Background(), fulfilCmd(order, so, state, t0), t0, fulfilChanged)
+		require.NoError(t, err)
+		return result
+	}
+
+	// The inProgress event overtakes the acknowledged one.
+	assert.Equal(t, domain.FulfilmentApplied, record("inProgress"))
+	assert.Equal(t, domain.FulfilmentStale, record("acknowledged"), "an older state arriving late is ignored")
+	assert.Equal(t, domain.FulfilmentDuplicate, record("inProgress"), "a redelivery")
+	assert.Equal(t, domain.FulfilmentApplied, record("completed"))
+	assert.Equal(t, domain.FulfilmentDuplicate, record("completed"))
+	assert.Equal(t, domain.FulfilmentStale, record("inProgress"))
+	assert.Equal(t, domain.FulfilmentStale, record("failed"), "a final state is never replaced")
+	other, err := repo.RecordFulfilment(context.Background(), fulfilCmd(order, uuid.NewString(), "completed", t0), t0, fulfilChanged)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentStale, other, "another service order does not take over")
+
+	stored, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentCompleted, stored.Fulfilment.State)
+	assert.Equal(t, so, stored.Fulfilment.ServiceOrderID)
+	assert.Empty(t, stored.Fulfilment.Reason)
+	assert.Len(t, fulfilments(t, db, order.SagaID), 2, "one notification per recorded state")
+}
+
+func TestRecordFulfilment_AnOrderWithoutAReportHasNoFulfilmentAndAnUnknownOrderIsNotFound(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	stored, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Nil(t, stored.Fulfilment)
+
+	_, err = repo.RecordFulfilment(context.Background(), domain.FulfilmentCommand{ServiceOrderID: uuid.NewString(), OrderID: uuid.NewString(), State: "inProgress", At: t0}, t0, fulfilChanged)
+
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+// Concurrent deliveries of every event, in both orders, end in the final state with one
+// notification per state: the row lock makes each see what the previous recorded.
+func TestRecordFulfilment_ConcurrentDeliveriesRecordEachStateOnce(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	so := uuid.NewString()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		for _, state := range []string{"completed", "inProgress", "acknowledged"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := repo.RecordFulfilment(context.Background(), fulfilCmd(order, so, state, t0), t0, fulfilChanged)
+				assert.NoError(t, err)
+			}()
+		}
+	}
+	wg.Wait()
+
+	stored, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentCompleted, stored.Fulfilment.State)
+	rows := fulfilments(t, db, order.SagaID)
+	seen := map[string]int{}
+	for _, r := range rows {
+		var p map[string]string
+		require.NoError(t, json.Unmarshal(r.Payload, &p))
+		seen[p["fulfilmentState"]]++
+	}
+	assert.Equal(t, 1, seen["completed"])
+	assert.LessOrEqual(t, seen["inProgress"], 1)
+	assert.LessOrEqual(t, seen["acknowledged"], 1)
+}
+
+func TestRecordFulfilment_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"user setting", "raw", "set_config"},
+		{"lock", "query", "product_orders"},
+		{"update", "update", "product_orders"},
+		{"outbox insert", "create", "outbox_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo, order := storedOrder(t, db)
+			failWhen(t, db, tc.kind, tc.needle)
+
+			_, err := repo.RecordFulfilment(context.Background(), fulfilCmd(order, uuid.NewString(), "inProgress", t0), t0, fulfilChanged)
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db record fulfilment failed")
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			assert.Empty(t, fulfilments(t, clean, order.SagaID))
+			var state *string
+			require.NoError(t, clean.Raw(`SELECT fulfilment_state FROM product_orders WHERE id = ?`, order.ID).Scan(&state).Error)
+			assert.Nil(t, state)
+		})
+	}
+}
+
+// The fulfilment columns are set together or not at all, and only to a service order state.
+func TestFulfilmentColumns_AreConstrained(t *testing.T) {
+	db := setupDB(t)
+	_, order := storedOrder(t, db)
+
+	partial := db.Exec(`UPDATE product_orders SET fulfilment_state = 'inProgress' WHERE id = ?`, order.ID).Error
+	assert.ErrorContains(t, partial, "product_orders_fulfilment_all_or_none")
+	unknown := db.Exec(`UPDATE product_orders SET fulfilment_service_order_id = ?, fulfilment_state = 'held', fulfilment_at = now() WHERE id = ?`, uuid.NewString(), order.ID).Error
+	assert.ErrorContains(t, unknown, "product_orders_fulfilment_state_valid")
 }

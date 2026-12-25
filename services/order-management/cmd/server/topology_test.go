@@ -28,11 +28,13 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.order.management")
+	topologytest.AssertConsumes(t, &rec, "q.order.management", "q.order.management.fulfilment")
+	// The fulfilment queue is fed by Service Ordering's state changes from ex.domain.service, and by nothing else.
+	assert.Equal(t, []string{"q.order.management.fulfilment"}, topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -69,16 +71,21 @@ func TestDefinitionsBindTheOrderFlow(t *testing.T) {
 		// The saga's COMPLETED status completes the order, which publishes evt.order.management.completed.
 		"ex.domain.order -> q.order.management : evt.order.saga.status.changed",
 		"q.order.management.dlx -> q.order.management.dlq : ",
+		// The service order's state, recorded as the product order's fulfilment.
+		"ex.domain.service -> q.order.management.fulfilment : evt.service.order.state.changed",
+		"q.order.management.fulfilment.dlx -> q.order.management.fulfilment.dlq : ",
 		// The reply: the service publishes it to ex.domain.order, POCV consumes q.pocv.saga.
 		"ex.domain.order -> q.pocv.saga : #",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
+	dlx := map[string]any{}
 	for _, q := range defs.Queues {
-		if q.Name == "q.order.management" {
-			assert.Equal(t, "q.order.management.dlx", q.Arguments["x-dead-letter-exchange"])
-			return
-		}
+		dlx[q.Name] = q.Arguments["x-dead-letter-exchange"]
 	}
-	t.Error("definitions.json lacks the queue q.order.management")
+	assert.Equal(t, "q.order.management.dlx", dlx["q.order.management"])
+	assert.Equal(t, "q.order.management.fulfilment.dlx", dlx["q.order.management.fulfilment"])
+	assert.Contains(t, dlx, "q.order.management.fulfilment.dlq")
+	assert.Equal(t, "evt.service.order.state.changed", evtServiceOrderStateChanged)
+	assert.Equal(t, "ex.domain.service", serviceExchange)
 }

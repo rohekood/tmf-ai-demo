@@ -112,3 +112,60 @@ func TestReview_Transitions(t *testing.T) {
 		assert.Equal(t, tc.wantResult, result, "%s + %s", tc.state, tc.decision)
 	}
 }
+
+func TestFulfilmentCommand_Validate(t *testing.T) {
+	ok := domain.FulfilmentCommand{ServiceOrderID: uuid.NewString(), OrderID: uuid.NewString(), State: domain.FulfilmentInProgress, At: time.Now()}
+	require.NoError(t, ok.Validate())
+
+	for name, mutate := range map[string]func(*domain.FulfilmentCommand){
+		"service order id": func(c *domain.FulfilmentCommand) { c.ServiceOrderID = "so-1" },
+		"order id":         func(c *domain.FulfilmentCommand) { c.OrderID = "" },
+		"state":            func(c *domain.FulfilmentCommand) { c.State = "held" },
+		"no date":          func(c *domain.FulfilmentCommand) { c.At = time.Time{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := ok
+			mutate(&c)
+			assert.ErrorIs(t, c.Validate(), domain.ErrInvalidCommand)
+		})
+	}
+}
+
+func TestFulfilment_FalloutIsAFailedServiceOrder(t *testing.T) {
+	assert.True(t, domain.Fulfilment{State: domain.FulfilmentFailed}.Fallout())
+	for _, s := range []string{domain.FulfilmentAcknowledged, domain.FulfilmentInProgress, domain.FulfilmentCompleted, domain.FulfilmentCancelled} {
+		assert.False(t, domain.Fulfilment{State: s}.Fallout(), s)
+	}
+}
+
+// ApplyFulfilment: the service order's states only move forward; whatever order the events
+// arrive in, an older one or a repeat changes nothing.
+func TestApplyFulfilment(t *testing.T) {
+	so := uuid.NewString()
+	rec := func(state string) *domain.Fulfilment { return &domain.Fulfilment{ServiceOrderID: so, State: state} }
+	cases := []struct {
+		name    string
+		current *domain.Fulfilment
+		state   string
+		so      string
+		want    string
+	}{
+		{"first report", nil, domain.FulfilmentInProgress, so, domain.FulfilmentApplied},
+		{"ack to in progress", rec("acknowledged"), "inProgress", so, domain.FulfilmentApplied},
+		{"in progress to completed", rec("inProgress"), "completed", so, domain.FulfilmentApplied},
+		{"in progress to failed", rec("inProgress"), "failed", so, domain.FulfilmentApplied},
+		{"ack to cancelled", rec("acknowledged"), "cancelled", so, domain.FulfilmentApplied},
+		{"skipping a state is applied", rec("acknowledged"), "completed", so, domain.FulfilmentApplied},
+		{"redelivery", rec("inProgress"), "inProgress", so, domain.FulfilmentDuplicate},
+		{"redelivered final", rec("failed"), "failed", so, domain.FulfilmentDuplicate},
+		{"older after newer", rec("inProgress"), "acknowledged", so, domain.FulfilmentStale},
+		{"older after final", rec("completed"), "inProgress", so, domain.FulfilmentStale},
+		{"another final never replaces a final", rec("completed"), "failed", so, domain.FulfilmentStale},
+		{"another service order", rec("inProgress"), "completed", uuid.NewString(), domain.FulfilmentStale},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, domain.ApplyFulfilment(tc.current, domain.FulfilmentCommand{ServiceOrderID: tc.so, State: tc.state}))
+		})
+	}
+}

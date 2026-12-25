@@ -45,6 +45,26 @@ type fakeRepo struct {
 	reviewedBy   []string
 	reviewedAt   []time.Time
 	reviewEvents []domain.OutboxEvent
+
+	fulfilErr    error
+	fulfilResult string
+	fulfilOrder  domain.ProductOrder
+	fulfilPrev   string
+	fulfilCmds   []domain.FulfilmentCommand
+	fulfilAt     []time.Time
+	fulfilEvents []domain.OutboxEvent
+}
+
+func (f *fakeRepo) RecordFulfilment(_ context.Context, cmd domain.FulfilmentCommand, at time.Time, changed func(domain.ProductOrder, string) domain.OutboxEvent) (string, error) {
+	if f.fulfilErr != nil {
+		return "", f.fulfilErr
+	}
+	f.fulfilCmds = append(f.fulfilCmds, cmd)
+	f.fulfilAt = append(f.fulfilAt, at)
+	if f.fulfilResult == domain.FulfilmentApplied {
+		f.fulfilEvents = append(f.fulfilEvents, changed(f.fulfilOrder, f.fulfilPrev))
+	}
+	return f.fulfilResult, nil
 }
 
 func (f *fakeRepo) ReviewOrder(_ context.Context, id, decision string, at time.Time, answer func(domain.ProductOrder, string) domain.OutboxEvent) error {
@@ -404,4 +424,103 @@ func TestHeldAndReviewedMatchTheDocumentedContract(t *testing.T) {
 	require.NoError(t, uc.ReviewOrder(context.Background(), domain.ReviewCommand{OrderID: orderID, Decision: domain.DecisionRejected, Reason: "r"}))
 	assert.ElementsMatch(t, documented(rabbitmq.EvtOrderManagementReviewed, false), keys(repo.reviewEvents[0].Payload))
 	assert.ElementsMatch(t, documented(rabbitmq.EvtOrderManagementReviewed, true), keys(repo.reviewEvents[1].Payload))
+}
+
+func fulfilCmd(state string) domain.FulfilmentCommand {
+	return domain.FulfilmentCommand{
+		ServiceOrderID: uuid.NewString(), OrderID: uuid.NewString(), State: state, Reason: "no capacity",
+		At: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC),
+	}
+}
+
+func TestRecordFulfilment_AppliedQueuesTheNotification(t *testing.T) {
+	now := time.Date(2026, 12, 2, 9, 5, 0, 0, time.UTC)
+	cmd := fulfilCmd(domain.FulfilmentFailed)
+	order := domain.ProductOrder{
+		ID: cmd.OrderID, SagaID: uuid.NewString(), CustomerID: "cust-1", State: domain.StateCompleted,
+		Fulfilment: &domain.Fulfilment{ServiceOrderID: cmd.ServiceOrderID, State: cmd.State, Reason: cmd.Reason, At: cmd.At},
+	}
+	repo := &fakeRepo{fulfilResult: domain.FulfilmentApplied, fulfilOrder: order, fulfilPrev: domain.FulfilmentInProgress}
+	uc := &orderUseCase{repo: repo, now: func() time.Time { return now }}
+
+	require.NoError(t, uc.RecordFulfilment(context.Background(), cmd))
+
+	assert.Equal(t, []domain.FulfilmentCommand{cmd}, repo.fulfilCmds)
+	assert.Equal(t, []time.Time{now}, repo.fulfilAt)
+	require.Len(t, repo.fulfilEvents, 1)
+	evt := repo.fulfilEvents[0]
+	assert.Equal(t, domain.EvtFulfilmentChanged, evt.Topic)
+	assert.Equal(t, domain.OutboxStatusPending, evt.Status)
+	assert.True(t, evt.CreatedAt.Equal(now))
+	assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`","customerId":"cust-1","state":"completed",
+		"serviceOrderId":"`+cmd.ServiceOrderID+`","fulfilmentState":"failed","previousFulfilmentState":"inProgress",
+		"reason":"no capacity","fallout":true,"date":"2026-12-02T09:00:00Z"}`, string(evt.Payload))
+}
+
+func TestRecordFulfilment_TheFirstReportHasNoPreviousStateAndOnlyAFailedOneIsFallout(t *testing.T) {
+	cmd := fulfilCmd(domain.FulfilmentAcknowledged)
+	cmd.Reason = ""
+	order := domain.ProductOrder{ID: cmd.OrderID, State: domain.StateCompleted,
+		Fulfilment: &domain.Fulfilment{ServiceOrderID: cmd.ServiceOrderID, State: cmd.State, At: cmd.At}}
+	repo := &fakeRepo{fulfilResult: domain.FulfilmentApplied, fulfilOrder: order}
+
+	require.NoError(t, NewOrderUseCase(repo).RecordFulfilment(context.Background(), cmd))
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(repo.fulfilEvents[0].Payload, &body))
+	assert.NotContains(t, body, "previousFulfilmentState")
+	assert.NotContains(t, body, "reason")
+	assert.Equal(t, false, body["fallout"])
+}
+
+func TestRecordFulfilment_ARepeatOrAnOlderStateQueuesNothingAndIsNotAnError(t *testing.T) {
+	for _, result := range []string{domain.FulfilmentDuplicate, domain.FulfilmentStale} {
+		repo := &fakeRepo{fulfilResult: result}
+
+		require.NoError(t, NewOrderUseCase(repo).RecordFulfilment(context.Background(), fulfilCmd(domain.FulfilmentInProgress)), result)
+
+		assert.Len(t, repo.fulfilCmds, 1)
+		assert.Empty(t, repo.fulfilEvents, result)
+	}
+}
+
+func TestRecordFulfilment_RejectsAnInvalidEventAndReturnsRepositoryFailures(t *testing.T) {
+	repo := &fakeRepo{}
+	bad := fulfilCmd(domain.FulfilmentInProgress)
+	bad.OrderID = "x"
+	assert.ErrorIs(t, NewOrderUseCase(repo).RecordFulfilment(context.Background(), bad), domain.ErrInvalidCommand)
+	assert.Empty(t, repo.fulfilCmds)
+
+	boom := errors.New("db down")
+	assert.ErrorIs(t, NewOrderUseCase(&fakeRepo{fulfilErr: boom}).RecordFulfilment(context.Background(), fulfilCmd(domain.FulfilmentInProgress)), boom)
+}
+
+// TestFulfilmentChangedMatchesTheDocumentedContract pins evt.order.management.fulfilment.changed:
+// the keys docs/interfaces/order-management.json documents are exactly the keys the service
+// publishes (for a failed order after an inProgress one, which carries every optional key).
+func TestFulfilmentChangedMatchesTheDocumentedContract(t *testing.T) {
+	var iface map[string]struct {
+		Payload map[string]string `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "order-management.json"), &iface))
+	var documented []string
+	for k := range iface[domain.EvtFulfilmentChanged].Payload {
+		documented = append(documented, k)
+	}
+	require.NotEmpty(t, documented)
+
+	cmd := fulfilCmd(domain.FulfilmentFailed)
+	repo := &fakeRepo{fulfilResult: domain.FulfilmentApplied, fulfilPrev: domain.FulfilmentInProgress, fulfilOrder: domain.ProductOrder{
+		ID: cmd.OrderID, SagaID: uuid.NewString(), State: domain.StateCompleted,
+		Fulfilment: &domain.Fulfilment{ServiceOrderID: cmd.ServiceOrderID, State: cmd.State, Reason: cmd.Reason, At: cmd.At},
+	}}
+	require.NoError(t, NewOrderUseCase(repo).RecordFulfilment(context.Background(), cmd))
+
+	var published map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(repo.fulfilEvents[0].Payload, &published))
+	keys := make([]string, 0, len(published))
+	for k := range published {
+		keys = append(keys, k)
+	}
+	assert.ElementsMatch(t, documented, keys)
 }
