@@ -42,7 +42,7 @@
       "rationale": "Consistent with the BFF, which forwards only the canonical form; the service only returns canonical ids. Rejected normalising instead of refusing: the BFF normalises at the edge, and a second spelling of one resource in logs/caches is worse than a 404. Alignment of service-catalog, geo-address and agreement is out of this task's area (parallel PRs touch them), so follow-up task malformed-id-handling-alignment was created."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-and-workforce-followups",
     "pr_number": 730,
