@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Resource Allocation API",
+  "description": "The TMF652 resourceOrder and cancelResourceOrder, TMF634 resourceSpecification and pool endpoints of services/resource-allocation are unauthenticated: anyone who reaches the service can allocate every port, VLAN and ONT of a pool or cancel any order. Add authentication and authorisation (the allocating and cancelling calls restricted to the fulfilment service identity or an operator role, reads to operators), following gap-025-appointment-api-auth, gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

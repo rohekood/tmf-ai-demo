@@ -1,0 +1,320 @@
+package handler_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/resource-allocation/internal/adapter/handler"
+	"tmf/services/resource-allocation/internal/core/domain"
+)
+
+const orderID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+var (
+	at      = time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	errBoom = errors.New("boom")
+)
+
+func completedOrder() domain.Order {
+	done := at
+	return domain.Order{
+		ID: orderID, ExternalID: "rfs-1", State: domain.StateCompleted, CreatedAt: at, UpdatedAt: at, CompletedAt: &done,
+		Items: []domain.OrderItem{
+			{UID: "u1", ID: "1", Action: "add", SpecificationID: "RS_PORT", State: domain.StateCompleted, Resource: &domain.Allocation{ID: "p1", Value: "OLT-01/1/1"}},
+			{UID: "u2", ID: "2", Action: "add", SpecificationID: "RS_VLAN", State: domain.StateFailed, Reason: "why"},
+		},
+	}
+}
+
+// fakeSvc records the calls and answers with what the test set up.
+type fakeSvc struct {
+	order   domain.Order
+	created bool
+	err     error
+
+	gotRequest domain.OrderRequest
+	gotCancel  domain.CancelRequest
+	gotID      string
+	gotFilter  domain.OrderFilter
+}
+
+func (f *fakeSvc) CreateOrder(_ context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
+	f.gotRequest = r
+	return f.order, f.created, f.err
+}
+func (f *fakeSvc) CancelOrder(_ context.Context, r domain.CancelRequest) (domain.Order, error) {
+	f.gotCancel = r
+	return f.order, f.err
+}
+func (f *fakeSvc) GetOrder(_ context.Context, id string) (domain.Order, error) {
+	f.gotID = id
+	return f.order, f.err
+}
+func (f *fakeSvc) ListOrders(_ context.Context, fl domain.OrderFilter) ([]domain.Order, int64, error) {
+	f.gotFilter = fl
+	return []domain.Order{f.order}, 42, f.err
+}
+func (f *fakeSvc) ListSpecifications(context.Context) ([]domain.Specification, error) {
+	return []domain.Specification{{ID: "RS_PORT", Name: "Port", Type: "port"}, {ID: "RS_VLAN", Name: "VLAN", Type: "vlan"}}, f.err
+}
+func (f *fakeSvc) GetSpecification(_ context.Context, id string) (domain.Specification, error) {
+	return domain.Specification{ID: id, Name: "Port", Type: "port", Description: "d"}, f.err
+}
+func (f *fakeSvc) ListPools(context.Context) ([]domain.Pool, error) {
+	return []domain.Pool{{SpecificationID: "RS_PORT", Name: "Port", Total: 8, Allocated: 3}}, f.err
+}
+func (f *fakeSvc) GetPool(_ context.Context, id string) (domain.Pool, error) {
+	return domain.Pool{SpecificationID: id, Name: "Port", Total: 8, Allocated: 3}, f.err
+}
+
+func serve(svc *fakeSvc) http.Handler {
+	mux := http.NewServeMux()
+	handler.NewREST(svc).Register(mux)
+	return mux
+}
+
+func call(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+const createBody = `{"externalId":"rfs-1","orderItem":[
+	{"id":"1","action":"add","resource":{"resourceSpecification":{"id":"RS_PORT"}}},
+	{"resource":{"resourceSpecification":{"id":"RS_VLAN"}}}],"state":"ignored","id":"ignored"}`
+
+func TestCreateOrder_AnswersWithTheOrder(t *testing.T) {
+	svc := &fakeSvc{order: completedOrder(), created: true}
+
+	rec := call(serve(svc), http.MethodPost, handler.OrderPath, createBody)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, handler.OrderPath+"/"+orderID, rec.Header().Get("Location"))
+	assert.Equal(t, domain.OrderRequest{ExternalID: "rfs-1", Items: []domain.ItemRequest{
+		{ID: "1", Action: "add", SpecificationID: "RS_PORT"}, {SpecificationID: "RS_VLAN"},
+	}}, svc.gotRequest)
+	assert.JSONEq(t, `{"id":"`+orderID+`","href":"`+handler.OrderPath+`/`+orderID+`","externalId":"rfs-1","state":"completed",
+		"orderDate":"2026-12-28T09:00:00Z","completionDate":"2026-12-28T09:00:00Z","@type":"ResourceOrder","orderItem":[
+		{"id":"1","action":"add","state":"completed","resource":{"id":"p1","name":"OLT-01/1/1","resourceSpecification":{"id":"RS_PORT","href":"`+handler.SpecificationPath+`/RS_PORT"}}},
+		{"id":"2","action":"add","state":"failed","reason":"why","resource":{"resourceSpecification":{"id":"RS_VLAN","href":"`+handler.SpecificationPath+`/RS_VLAN"}}}]}`, rec.Body.String())
+}
+
+func TestCreateOrder_ARepeatIsA200WithoutLocation(t *testing.T) {
+	rec := call(serve(&fakeSvc{order: completedOrder()}), http.MethodPost, handler.OrderPath, createBody)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, rec.Header().Get("Location"))
+}
+
+func TestCreateOrder_Refusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body   string
+		err    error
+		status int
+		code   string
+	}{
+		"not json":       {"{", nil, http.StatusBadRequest, "badRequest"},
+		"two documents":  {`{} {}`, nil, http.StatusBadRequest, "badRequest"},
+		"too large":      {`{"externalId":"` + strings.Repeat("x", 1<<20) + `"}`, nil, http.StatusRequestEntityTooLarge, "payloadTooLarge"},
+		"invalid":        {createBody, domain.ErrInvalidRequest, http.StatusBadRequest, "invalidBody"},
+		"internal error": {createBody, errBoom, http.StatusInternalServerError, "internalError"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := call(serve(&fakeSvc{err: tc.err}), http.MethodPost, handler.OrderPath, tc.body)
+			assert.Equal(t, tc.status, rec.Code)
+			assert.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
+			assert.NotContains(t, rec.Body.String(), "boom", "an internal cause is never sent to the client")
+		})
+	}
+}
+
+func TestCancelOrder(t *testing.T) {
+	cancelled := completedOrder()
+	cancelled.State, cancelled.CancellationReason, cancelled.CancelledAt = domain.StateCancelled, "moved", &at
+	svc := &fakeSvc{order: cancelled}
+
+	rec := call(serve(svc), http.MethodPost, handler.CancelPath, `{"resourceOrder":{"id":"`+orderID+`","externalId":""},"cancellationReason":"moved"}`)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, domain.CancelRequest{Order: domain.OrderRef{ID: orderID}, Reason: "moved"}, svc.gotCancel)
+	assert.JSONEq(t, `{"id":"`+orderID+`","href":"`+handler.CancelPath+`/`+orderID+`","state":"cancelled","cancellationReason":"moved",
+		"effectiveCancellationDate":"2026-12-28T09:00:00Z","@type":"CancelResourceOrder",
+		"resourceOrder":{"id":"`+orderID+`","href":"`+handler.OrderPath+`/`+orderID+`","externalId":"rfs-1"}}`, rec.Body.String())
+
+	byExternal := &fakeSvc{order: cancelled}
+	call(serve(byExternal), http.MethodPost, handler.CancelPath, `{"resourceOrder":{"externalId":"rfs-1"}}`)
+	assert.Equal(t, domain.OrderRef{ExternalID: "rfs-1"}, byExternal.gotCancel.Order)
+
+	assert.Equal(t, http.StatusBadRequest, call(serve(svc), http.MethodPost, handler.CancelPath, "[").Code)
+	assert.Equal(t, http.StatusNotFound, call(serve(&fakeSvc{err: domain.ErrNotFound}), http.MethodPost, handler.CancelPath, "{}").Code)
+}
+
+func TestGetOrder(t *testing.T) {
+	svc := &fakeSvc{order: completedOrder()}
+
+	rec := call(serve(svc), http.MethodGet, handler.OrderPath+"/"+orderID, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, orderID, svc.gotID)
+	assert.Contains(t, rec.Body.String(), `"state":"completed"`)
+
+	assert.Equal(t, http.StatusNotFound, call(serve(&fakeSvc{err: domain.ErrNotFound}), http.MethodGet, handler.OrderPath+"/"+orderID, "").Code)
+	assert.Equal(t, http.StatusInternalServerError, call(serve(&fakeSvc{err: errBoom}), http.MethodGet, handler.OrderPath+"/"+orderID, "").Code)
+}
+
+// A path id that is not a canonical lower-case UUID names nothing: 404 without a lookup.
+func TestGetOrder_MalformedIDsAreNotFoundWithoutALookup(t *testing.T) {
+	for _, id := range []string{"nope", "7C9E6679-7425-40DE-944B-E07FC1F90AE7", "7c9e6679742540de944be07fc1f90ae7",
+		"%7B7c9e6679-7425-40de-944b-e07fc1f90ae7%7D", "urn:uuid:7c9e6679-7425-40de-944b-e07fc1f90ae7"} {
+		svc := &fakeSvc{}
+		rec := call(serve(svc), http.MethodGet, handler.OrderPath+"/"+id, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, id)
+		assert.Empty(t, svc.gotID, "%s must not reach the use case", id)
+	}
+}
+
+func TestListOrders(t *testing.T) {
+	svc := &fakeSvc{order: completedOrder()}
+
+	rec := call(serve(svc), http.MethodGet, handler.OrderPath+"?externalId=rfs-1&state=completed&offset=2&limit=5", "")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "42", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, domain.OrderFilter{ExternalID: "rfs-1", State: "completed", Offset: 2, Limit: 5}, svc.gotFilter)
+	assert.Contains(t, rec.Body.String(), `"externalId":"rfs-1"`)
+
+	call(serve(svc), http.MethodGet, handler.OrderPath, "")
+	assert.Equal(t, domain.OrderFilter{Limit: 100}, svc.gotFilter, "paging defaults")
+	for _, q := range []string{"offset=-1", "offset=x", "limit=0", "limit=501", "limit=x"} {
+		assert.Equal(t, http.StatusBadRequest, call(serve(svc), http.MethodGet, handler.OrderPath+"?"+q, "").Code, q)
+	}
+	assert.Equal(t, http.StatusInternalServerError, call(serve(&fakeSvc{err: errBoom}), http.MethodGet, handler.OrderPath, "").Code)
+}
+
+func TestCatalogAndPools(t *testing.T) {
+	h := serve(&fakeSvc{})
+
+	rec := call(h, http.MethodGet, handler.SpecificationPath, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "2", rec.Header().Get("X-Total-Count"))
+	assert.Contains(t, rec.Body.String(), `"@type":"PhysicalResourceSpecification"`)
+	assert.Contains(t, rec.Body.String(), `"@type":"LogicalResourceSpecification"`, "a VLAN id is a logical resource")
+
+	rec = call(h, http.MethodGet, handler.SpecificationPath+"/RS_PORT", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"id":"RS_PORT","href":"`+handler.SpecificationPath+`/RS_PORT","name":"Port","description":"d","lifecycleStatus":"Active","category":"port","@type":"PhysicalResourceSpecification"}`, rec.Body.String())
+
+	rec = call(h, http.MethodGet, handler.PoolPath, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "1", rec.Header().Get("X-Total-Count"))
+	rec = call(h, http.MethodGet, handler.PoolPath+"/RS_PORT", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"id":"RS_PORT","href":"`+handler.PoolPath+`/RS_PORT","name":"Port","@type":"ResourcePool",
+		"resourceSpecification":{"id":"RS_PORT","href":"`+handler.SpecificationPath+`/RS_PORT"},"capacity":{"total":8,"allocated":3,"available":5}}`, rec.Body.String())
+
+	failing := serve(&fakeSvc{err: errBoom})
+	for _, p := range []string{handler.SpecificationPath, handler.SpecificationPath + "/x", handler.PoolPath, handler.PoolPath + "/x"} {
+		assert.Equal(t, http.StatusInternalServerError, call(failing, http.MethodGet, p, "").Code, p)
+	}
+	missing := serve(&fakeSvc{err: domain.ErrNotFound})
+	assert.Equal(t, http.StatusNotFound, call(missing, http.MethodGet, handler.PoolPath+"/x", "").Code)
+}
+
+func TestUnknownPathIsAJSON404(t *testing.T) {
+	rec := call(serve(&fakeSvc{}), http.MethodGet, "/nope", "")
+
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"code":"notFound"`)
+}
+
+func TestEvents_Create(t *testing.T) {
+	svc := &fakeSvc{order: completedOrder(), created: true}
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandleCreate(context.Background(), []byte(createBody)))
+	assert.Equal(t, "rfs-1", svc.gotRequest.ExternalID)
+	assert.Len(t, svc.gotRequest.Items, 2)
+
+	err := ev.HandleCreate(context.Background(), []byte("not json"))
+	assert.True(t, rabbitmq.IsPermanent(err), "a command that is not JSON is dead-lettered")
+
+	svc.err = domain.ErrInvalidRequest
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleCreate(context.Background(), []byte(createBody))), "an invalid order can never be processed")
+
+	svc.err = errBoom
+	err = ev.HandleCreate(context.Background(), []byte(createBody))
+	assert.ErrorIs(t, err, errBoom)
+	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
+}
+
+func TestEvents_Cancel(t *testing.T) {
+	svc := &fakeSvc{order: completedOrder()}
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandleCancel(context.Background(), []byte(`{"resourceOrder":{"externalId":"rfs-1"},"cancellationReason":"moved"}`)))
+	assert.Equal(t, domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}, Reason: "moved"}, svc.gotCancel)
+
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleCancel(context.Background(), []byte("[]"))))
+
+	svc.err = domain.ErrNotFound
+	assert.NoError(t, ev.HandleCancel(context.Background(), []byte(`{"resourceOrder":{"id":"`+orderID+`"}}`)), "an unknown order is dropped")
+
+	svc.err = domain.ErrInvalidRequest
+	assert.True(t, rabbitmq.IsPermanent(ev.HandleCancel(context.Background(), []byte(`{}`))))
+
+	svc.err = errBoom
+	assert.ErrorIs(t, ev.HandleCancel(context.Background(), []byte(`{}`)), errBoom)
+}
+
+func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
+	var logs bytes.Buffer
+	var gotCtx context.Context
+	h := handler.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCtx = r.Context()
+		w.WriteHeader(http.StatusTeapot)
+	}), slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	req := httptest.NewRequest(http.MethodGet, "/x?secret=1", nil)
+	req.Header.Set(rabbitmq.HeaderCorrelationID, "corr-1")
+	req.Header.Set(rabbitmq.HeaderUserID, "alice")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	assert.Equal(t, "corr-1", rec.Header().Get(rabbitmq.HeaderCorrelationID))
+	assert.Equal(t, "corr-1", gotCtx.Value(rabbitmq.ContextKeyCorrelationID))
+	assert.Equal(t, "alice", gotCtx.Value(rabbitmq.ContextKeyUserID))
+	assert.Contains(t, logs.String(), `"status":418`)
+	assert.Contains(t, logs.String(), `"user":"alice"`)
+	assert.NotContains(t, logs.String(), "secret", "only the path is logged")
+
+	// Without headers a correlation id is generated and no user is carried; probes are not logged.
+	logs.Reset()
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	assert.Len(t, rec.Header().Get(rabbitmq.HeaderCorrelationID), 36)
+	assert.Nil(t, gotCtx.Value(rabbitmq.ContextKeyUserID))
+	assert.Empty(t, logs.String())
+}
+
+type brokenWriter struct{ http.ResponseWriter }
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestWriteJSON_ALostClientIsOnlyLogged(t *testing.T) {
+	rec := httptest.NewRecorder()
+	serve(&fakeSvc{}).ServeHTTP(brokenWriter{rec}, httptest.NewRequest(http.MethodGet, handler.PoolPath, nil))
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+}

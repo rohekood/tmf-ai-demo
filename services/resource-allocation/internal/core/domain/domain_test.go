@@ -1,0 +1,131 @@
+package domain_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/resource-allocation/internal/core/domain"
+)
+
+var now = time.Date(2026, 12, 28, 9, 0, 0, 0, time.FixedZone("EET", 2*3600))
+
+func item(id, spec string) domain.ItemRequest {
+	return domain.ItemRequest{ID: id, Action: "add", SpecificationID: spec}
+}
+
+func TestOrderRequest_Validate(t *testing.T) {
+	ok := domain.OrderRequest{ExternalID: "rfs-1", Items: []domain.ItemRequest{item("a", "RS_PORT"), {SpecificationID: "RS_VLAN"}}}
+	require.NoError(t, ok.Validate(), "an item without id or action is valid")
+
+	many := make([]domain.ItemRequest, 21)
+	for i := range many {
+		many[i] = domain.ItemRequest{SpecificationID: "RS_PORT"}
+	}
+	for name, tc := range map[string]struct {
+		req  domain.OrderRequest
+		want string
+	}{
+		"no external id":       {domain.OrderRequest{Items: ok.Items}, "externalId is required"},
+		"long external id":     {domain.OrderRequest{ExternalID: strings.Repeat("x", 129), Items: ok.Items}, "externalId is required"},
+		"no items":             {domain.OrderRequest{ExternalID: "x"}, "1 to 20 order items"},
+		"too many items":       {domain.OrderRequest{ExternalID: "x", Items: many}, "1 to 20 order items"},
+		"long item id":         {domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{item(strings.Repeat("i", 65), "RS_PORT")}}, "item id is at most 64"},
+		"duplicate item id":    {domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{item("a", "RS_PORT"), item("a", "RS_VLAN")}}, `"a" is used twice`},
+		"positional collision": {domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{item("2", "RS_PORT"), {SpecificationID: "RS_VLAN"}}}, `"2" is used twice`},
+		"unknown action":       {domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{{ID: "a", Action: "delete", SpecificationID: "RS_PORT"}}}, `action "delete" is not supported`},
+		"no specification":     {domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{{ID: "a"}}}, "needs a resourceSpecification id"},
+		"long specification":   {domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{item("a", strings.Repeat("s", 65))}}, "needs a resourceSpecification id"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.req.Validate()
+			require.ErrorIs(t, err, domain.ErrInvalidRequest)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestNewOrder_BuildsACompletedUnallocatedOrder(t *testing.T) {
+	o := domain.NewOrder(domain.OrderRequest{ExternalID: "rfs-1", Items: []domain.ItemRequest{item("a", "RS_PORT"), {SpecificationID: "RS_VLAN"}}}, now)
+
+	assert.True(t, domain.IsCanonicalUUID(o.ID))
+	assert.Equal(t, "rfs-1", o.ExternalID)
+	assert.Equal(t, domain.StateCompleted, o.State)
+	assert.Equal(t, now.UTC(), o.CreatedAt)
+	assert.Equal(t, time.UTC, o.CreatedAt.Location())
+	require.NotNil(t, o.CompletedAt)
+	require.Len(t, o.Items, 2)
+	assert.Equal(t, "a", o.Items[0].ID)
+	assert.Equal(t, "2", o.Items[1].ID, "an item without id gets its position")
+	assert.Equal(t, domain.ActionAdd, o.Items[1].Action, "an item without action means add")
+	assert.NotEqual(t, o.Items[0].UID, o.Items[1].UID)
+	assert.Equal(t, domain.StateCompleted, o.Items[0].State)
+	assert.Nil(t, o.Items[0].Resource)
+}
+
+func TestOrder_FailAndCancel(t *testing.T) {
+	req := domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{item("a", "RS_PORT"), item("b", "RS_VLAN")}}
+
+	failed := domain.NewOrder(req, now)
+	failed.Items[0].Resource = &domain.Allocation{ID: "p", Value: "v"}
+	failed.Fail(1, domain.ExhaustedReason("RS_VLAN"), now.Add(time.Minute))
+	assert.Equal(t, domain.StateFailed, failed.State)
+	assert.Equal(t, "no free resource of RS_VLAN in the pool", failed.Reason)
+	assert.Nil(t, failed.CompletedAt)
+	assert.Equal(t, now.Add(time.Minute).UTC(), failed.UpdatedAt)
+	for _, it := range failed.Items {
+		assert.Equal(t, domain.StateFailed, it.State)
+		assert.Nil(t, it.Resource, "a failed order holds nothing")
+	}
+	assert.Empty(t, failed.Items[0].Reason)
+	assert.Equal(t, failed.Reason, failed.Items[1].Reason, "the reason sits on the item that found its pool empty")
+
+	done := domain.NewOrder(req, now)
+	done.Items[0].Resource = &domain.Allocation{ID: "p", Value: "v"}
+	done.Cancel("customer cancelled", now.Add(time.Hour))
+	assert.Equal(t, domain.StateCancelled, done.State)
+	assert.Equal(t, "customer cancelled", done.CancellationReason)
+	require.NotNil(t, done.CancelledAt)
+	assert.Equal(t, now.Add(time.Hour).UTC(), *done.CancelledAt)
+	assert.Equal(t, domain.StateCancelled, done.Items[1].State)
+	assert.Equal(t, "v", done.Items[0].Resource.Value, "the allocation stays as history")
+}
+
+func TestPool_Available(t *testing.T) {
+	assert.Equal(t, 5, domain.Pool{Total: 8, Allocated: 3}.Available())
+}
+
+func TestCancelRequest_Validate(t *testing.T) {
+	id := "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+	require.NoError(t, domain.CancelRequest{Order: domain.OrderRef{ID: id}}.Validate())
+	require.NoError(t, domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}, Reason: "why"}.Validate())
+
+	for name, tc := range map[string]struct {
+		req  domain.CancelRequest
+		want string
+	}{
+		"neither":          {domain.CancelRequest{}, "exactly one of id and externalId"},
+		"both":             {domain.CancelRequest{Order: domain.OrderRef{ID: id, ExternalID: "x"}}, "exactly one of id and externalId"},
+		"upper-case id":    {domain.CancelRequest{Order: domain.OrderRef{ID: strings.ToUpper(id)}}, "canonical UUID"},
+		"not a uuid":       {domain.CancelRequest{Order: domain.OrderRef{ID: "nope"}}, "canonical UUID"},
+		"long external id": {domain.CancelRequest{Order: domain.OrderRef{ExternalID: strings.Repeat("x", 129)}}, "externalId is at most 128"},
+		"long reason":      {domain.CancelRequest{Order: domain.OrderRef{ID: id}, Reason: strings.Repeat("r", 257)}, "cancellationReason is at most 256"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.req.Validate()
+			require.ErrorIs(t, err, domain.ErrInvalidRequest)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestIsCanonicalUUID(t *testing.T) {
+	assert.True(t, domain.IsCanonicalUUID("7c9e6679-7425-40de-944b-e07fc1f90ae7"))
+	for _, s := range []string{"", "7C9E6679-7425-40DE-944B-E07FC1F90AE7", "7c9e6679742540de944be07fc1f90ae7",
+		"{7c9e6679-7425-40de-944b-e07fc1f90ae7}", "urn:uuid:7c9e6679-7425-40de-944b-e07fc1f90ae7"} {
+		assert.False(t, domain.IsCanonicalUUID(s), s)
+	}
+}

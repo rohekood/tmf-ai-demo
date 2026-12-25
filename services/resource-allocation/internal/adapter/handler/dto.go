@@ -1,0 +1,162 @@
+package handler
+
+import (
+	"time"
+
+	"tmf/services/resource-allocation/internal/core/domain"
+)
+
+const rfc3339 = time.RFC3339
+
+type specRefDTO struct {
+	ID   string `json:"id"`
+	Href string `json:"href,omitempty"`
+}
+
+// resourceDTO is the TMF652 ResourceRefOrValue of an order item: the resource specification it
+// asks for and, once allocated, the pool resource (id and name: the port name, VLAN id or ONT
+// serial).
+type resourceDTO struct {
+	ID                    string     `json:"id,omitempty"`
+	Name                  string     `json:"name,omitempty"`
+	ResourceSpecification specRefDTO `json:"resourceSpecification"`
+}
+
+type orderItemDTO struct {
+	ID       string      `json:"id"`
+	Action   string      `json:"action"`
+	State    string      `json:"state,omitempty"`
+	Reason   string      `json:"reason,omitempty"`
+	Resource resourceDTO `json:"resource"`
+}
+
+// resourceOrderDTO is a TMF652 ResourceOrder, in the request (externalId and orderItem are read,
+// the rest is ignored) and in the response. reason (why an order failed) is an extension.
+type resourceOrderDTO struct {
+	ID                 string         `json:"id,omitempty"`
+	Href               string         `json:"href,omitempty"`
+	ExternalID         string         `json:"externalId"`
+	State              string         `json:"state,omitempty"`
+	Reason             string         `json:"reason,omitempty"`
+	CancellationReason string         `json:"cancellationReason,omitempty"`
+	OrderDate          string         `json:"orderDate,omitempty"`
+	CompletionDate     *string        `json:"completionDate,omitempty"`
+	CancellationDate   *string        `json:"cancellationDate,omitempty"`
+	OrderItem          []orderItemDTO `json:"orderItem"`
+	AtType             string         `json:"@type,omitempty"`
+}
+
+func (d resourceOrderDTO) toRequest() domain.OrderRequest {
+	r := domain.OrderRequest{ExternalID: d.ExternalID}
+	for _, it := range d.OrderItem {
+		r.Items = append(r.Items, domain.ItemRequest{ID: it.ID, Action: it.Action, SpecificationID: it.Resource.ResourceSpecification.ID})
+	}
+	return r
+}
+
+func fromOrder(o domain.Order) resourceOrderDTO {
+	d := resourceOrderDTO{
+		ID: o.ID, Href: OrderPath + "/" + o.ID, ExternalID: o.ExternalID, State: o.State, Reason: o.Reason,
+		CancellationReason: o.CancellationReason, OrderDate: o.CreatedAt.Format(rfc3339),
+		CompletionDate: formatted(o.CompletedAt), CancellationDate: formatted(o.CancelledAt),
+		OrderItem: make([]orderItemDTO, len(o.Items)), AtType: "ResourceOrder",
+	}
+	for i, it := range o.Items {
+		res := resourceDTO{ResourceSpecification: specRefDTO{ID: it.SpecificationID, Href: SpecificationPath + "/" + it.SpecificationID}}
+		if it.Resource != nil {
+			res.ID, res.Name = it.Resource.ID, it.Resource.Value
+		}
+		d.OrderItem[i] = orderItemDTO{ID: it.ID, Action: it.Action, State: it.State, Reason: it.Reason, Resource: res}
+	}
+	return d
+}
+
+func formatted(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format(rfc3339)
+	return &s
+}
+
+// cancelDTO is the TMF652 CancelResourceOrder task, in the request and, in the response, with the
+// effective cancellation. The order is named by resourceOrder.id, or by the externalId extension.
+type cancelDTO struct {
+	ID                        string      `json:"id,omitempty"`
+	Href                      string      `json:"href,omitempty"`
+	State                     string      `json:"state,omitempty"`
+	CancellationReason        string      `json:"cancellationReason,omitempty"`
+	EffectiveCancellationDate *string     `json:"effectiveCancellationDate,omitempty"`
+	ResourceOrder             orderRefDTO `json:"resourceOrder"`
+	AtType                    string      `json:"@type,omitempty"`
+}
+
+type orderRefDTO struct {
+	ID         string `json:"id,omitempty"`
+	Href       string `json:"href,omitempty"`
+	ExternalID string `json:"externalId,omitempty"`
+}
+
+func (d cancelDTO) toRequest() domain.CancelRequest {
+	return domain.CancelRequest{
+		Order:  domain.OrderRef{ID: d.ResourceOrder.ID, ExternalID: d.ResourceOrder.ExternalID},
+		Reason: d.CancellationReason,
+	}
+}
+
+func fromCancel(o domain.Order) cancelDTO {
+	return cancelDTO{
+		ID: o.ID, Href: CancelPath + "/" + o.ID, State: o.State, CancellationReason: o.CancellationReason,
+		EffectiveCancellationDate: formatted(o.CancelledAt),
+		ResourceOrder:             orderRefDTO{ID: o.ID, Href: OrderPath + "/" + o.ID, ExternalID: o.ExternalID},
+		AtType:                    "CancelResourceOrder",
+	}
+}
+
+// specificationDTO is a TMF634 ResourceSpecification. Ports and ONTs are physical, a VLAN id is
+// logical.
+type specificationDTO struct {
+	ID              string `json:"id"`
+	Href            string `json:"href"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	LifecycleStatus string `json:"lifecycleStatus"`
+	Category        string `json:"category"`
+	AtType          string `json:"@type"`
+}
+
+func fromSpecification(s domain.Specification) specificationDTO {
+	typ := "PhysicalResourceSpecification"
+	if s.Type == domain.TypeVLAN {
+		typ = "LogicalResourceSpecification"
+	}
+	return specificationDTO{
+		ID: s.ID, Href: SpecificationPath + "/" + s.ID, Name: s.Name, Description: s.Description,
+		LifecycleStatus: "Active", Category: s.Type, AtType: typ,
+	}
+}
+
+type capacityDTO struct {
+	Total     int `json:"total"`
+	Allocated int `json:"allocated"`
+	Available int `json:"available"`
+}
+
+// poolDTO is the pool of one resource specification with its capacity.
+type poolDTO struct {
+	ID                    string      `json:"id"`
+	Href                  string      `json:"href"`
+	Name                  string      `json:"name"`
+	ResourceSpecification specRefDTO  `json:"resourceSpecification"`
+	Capacity              capacityDTO `json:"capacity"`
+	AtType                string      `json:"@type"`
+}
+
+func fromPool(p domain.Pool) poolDTO {
+	return poolDTO{
+		ID: p.SpecificationID, Href: PoolPath + "/" + p.SpecificationID, Name: p.Name,
+		ResourceSpecification: specRefDTO{ID: p.SpecificationID, Href: SpecificationPath + "/" + p.SpecificationID},
+		Capacity:              capacityDTO{Total: p.Total, Allocated: p.Allocated, Available: p.Available()},
+		AtType:                "ResourcePool",
+	}
+}
