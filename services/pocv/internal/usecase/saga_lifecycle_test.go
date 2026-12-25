@@ -1663,7 +1663,6 @@ func TestStartSagaFromQuote_CreditCheck(t *testing.T) {
 
 	for _, tt := range []struct{ decision, reason string }{
 		{domain.CreditDeclined, domain.QuoteRejectedCreditDeclined},
-		{domain.CreditReferred, domain.QuoteRejectedCreditReferred},
 	} {
 		t.Run(tt.decision+" ends in a FAILED saga with the reason and no side effects", func(t *testing.T) {
 			repo := newRejectionRepo()

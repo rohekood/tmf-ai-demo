@@ -17,7 +17,13 @@ const (
 	// late success reply after the saga TIMED_OUT (an order was created, a payment authorised);
 	// EvtOrderManagementCancelled and EvtPaymentVoided are the providers' confirmations. The
 	// saga does not consume the confirmations: a timed-out saga stays TIMED_OUT.
-	CmdOrderManagementCancel        = "cmd.order.management.cancel"
+	CmdOrderManagementCancel = "cmd.order.management.cancel"
+	// CmdOrderManagementHold stores the order of a checkout whose credit check was referred in
+	// state held (TMF622); EvtOrderManagementHeld is the reply. CmdOrderManagementReview is the
+	// operator's decision on that order (approve resumes it, reject rejects it) and
+	// EvtOrderManagementReviewed the answer (docs/interfaces/order-management.json).
+	CmdOrderManagementHold          = "cmd.order.management.hold"
+	CmdOrderManagementReview        = "cmd.order.management.review"
 	CmdPaymentVoid                  = "cmd.payment.void"
 	CmdCartItemAdd                  = "cmd.cart.item.add"
 	CmdCartItemRemove               = "cmd.cart.item.remove"
@@ -30,6 +36,8 @@ const (
 	EvtInventoryResourceReleased    = "evt.inventory.resource.released"
 	EvtOrderManagementCreated       = "evt.order.management.created"
 	EvtOrderManagementCancelled     = "evt.order.management.cancelled"
+	EvtOrderManagementHeld          = "evt.order.management.held"
+	EvtOrderManagementReviewed      = "evt.order.management.reviewed"
 	EvtOrderManagementCompleted     = "evt.order.management.completed"
 	EvtPaymentVoided                = "evt.payment.voided"
 	// EvtQuoteAccepted is published by services/quote (transactional outbox, ex.domain.sales) when

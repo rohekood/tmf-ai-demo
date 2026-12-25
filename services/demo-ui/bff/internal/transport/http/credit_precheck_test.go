@@ -132,40 +132,106 @@ func TestCheckoutCreditPrecheck_ApprovedProceedsWithTheCustomerAndCorrelation(t 
 	}
 }
 
-func TestCheckoutCreditPrecheck_DeclinedAndReferredStopTheCheckout(t *testing.T) {
-	cases := []struct {
-		name, reply, wantText string
-		wantReasons           []any
-	}{
-		{"declined", `{"decision":"declined","score":310,"reasons":["PRIOR_DEFAULTS","ARREARS"],"ruleSet":"rules-v1"}`,
-			"declined", []any{"PRIOR_DEFAULTS", "ARREARS"}},
-		{"referred", `{"decision":"referred","score":430,"reasons":["PRIOR_DEFAULTS"],"ruleSet":"rules-v1"}`,
-			"under review", []any{"PRIOR_DEFAULTS"}},
+func TestCheckoutCreditPrecheck_DeclinedStopsTheCheckout(t *testing.T) {
+	s := newStub()
+	s.credit = []byte(`{"decision":"declined","score":310,"reasons":["PRIOR_DEFAULTS","ARREARS"],"ruleSet":"rules-v1"}`)
+	w := s.post(s.handler(), checkoutBody)
+
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d (%s)", w.Code, w.Body)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	body := decode(t, w)
+	msg, _ := body["error"].(string)
+	for _, want := range []string{"declined", "PRIOR_DEFAULTS", "ARREARS"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error = %q, want it to say %q", msg, want)
+		}
+	}
+	if body["decision"] != "declined" || fmt.Sprint(body["reasons"]) != "[PRIOR_DEFAULTS ARREARS]" || body["correlationId"] == "" {
+		t.Errorf("body = %v", body)
+	}
+	s.assertNothingPublished(t)
+}
+
+// A referral is not a refusal: a held order must exist, so the checkout is accepted and the saga
+// command carries the referral (the reason codes), which makes POCV hold the order for review.
+func TestCheckoutCreditPrecheck_ReferredGoesToTheSagaWithTheReferral(t *testing.T) {
+	for name, tc := range map[string]struct{ reply, wantReasons string }{
+		"with reasons":    {`{"decision":"referred","score":430,"reasons":["PRIOR_DEFAULTS"],"ruleSet":"rules-v1"}`, `["PRIOR_DEFAULTS"]`},
+		"without reasons": {`{"decision":"referred"}`, `[]`},
+	} {
+		t.Run(name, func(t *testing.T) {
 			s := newStub()
 			s.credit = []byte(tc.reply)
 			w := s.post(s.handler(), checkoutBody)
 
-			if w.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("status = %d (%s)", w.Code, w.Body)
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("status = %d (%s), want 202: the order is held, not refused", w.Code, w.Body)
 			}
-			body := decode(t, w)
-			msg, _ := body["error"].(string)
-			if !strings.Contains(msg, tc.wantText) {
-				t.Errorf("error = %q, want it to say %q", msg, tc.wantText)
-			}
-			for _, r := range tc.wantReasons {
-				if !strings.Contains(msg, r.(string)) {
-					t.Errorf("error = %q, want reason %v in it", msg, r)
-				}
-			}
-			if body["decision"] != tc.name || fmt.Sprint(body["reasons"]) != fmt.Sprint(tc.wantReasons) || body["correlationId"] == "" {
+			if body := decode(t, w); body["status"] != "PENDING" || body["sagaId"] != s.pubPayld["sagaId"] {
 				t.Errorf("body = %v", body)
 			}
-			s.assertNothingPublished(t)
+			if len(s.published) != 1 || s.published[0] != cmdOrderCheckoutSubmit {
+				t.Fatalf("published = %v", s.published)
+			}
+			raw, _ := json.Marshal(s.pubPayld["creditReferral"])
+			if string(raw) != `{"reasons":`+tc.wantReasons+`}` {
+				t.Errorf("creditReferral = %s, want the reasons", raw)
+			}
 		})
+	}
+}
+
+// Only Credit Check can refer a checkout. The command is built from an allow-list of fields, so a
+// referral smuggled in the caller's body in any casing (POCV decodes case-insensitively), nested,
+// duplicated or beside other unknown fields never reaches the saga: an approved checkout carries
+// exactly cartId, customerId and sagaId.
+func TestCheckoutCreditPrecheck_TheCallerCannotSupplyAReferral(t *testing.T) {
+	forged := `{"reasons":["FORGED"]}`
+	for name, body := range map[string]string{
+		"exact key":     `"creditReferral":` + forged,
+		"capitalised":   `"CreditReferral":` + forged,
+		"upper case":    `"CREDITREFERRAL":` + forged,
+		"mixed case":    `"cReDiTrEfErRaL":` + forged,
+		"duplicate":     `"creditReferral":` + forged + `,"CreditReferral":` + forged + `,"creditReferral":null`,
+		"nested":        `"x":{"creditReferral":` + forged + `},"order":{"CreditReferral":` + forged + `}`,
+		"cased id keys": `"CartID":"22222222-2222-4222-8222-222222222222","SagaId":"s","CustomerId":"other","CreditReferral":` + forged,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStub()
+			w := s.post(s.handler(), `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1",`+body+`}`)
+
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("status = %d (%s)", w.Code, w.Body)
+			}
+			if len(s.pubPayld) != 3 {
+				t.Errorf("published %v, want only cartId, customerId and sagaId", s.pubPayld)
+			}
+			raw, _ := json.Marshal(s.pubPayld)
+			if strings.Contains(strings.ToLower(string(raw)), "referral") || strings.Contains(string(raw), "FORGED") {
+				t.Errorf("published %s, want no referral for an approved checkout", raw)
+			}
+			if s.pubPayld["cartId"] != "11111111-1111-4111-8111-111111111111" || s.pubPayld["customerId"] != "cust1" || s.pubPayld["sagaId"] != decode(t, w)["sagaId"] {
+				t.Errorf("published %v, want the checked cart, the caller's customer and the issued saga id", s.pubPayld)
+			}
+		})
+	}
+}
+
+// A referred checkout carries Credit Check's reasons, not the forged ones the caller sent.
+func TestCheckoutCreditPrecheck_AReferralIsCreditChecksNotTheCallers(t *testing.T) {
+	s := newStub()
+	s.credit = []byte(`{"decision":"referred","reasons":["ARREARS"]}`)
+	w := s.post(s.handler(), `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1","CreditReferral":{"reasons":["FORGED"]}}`)
+
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d (%s)", w.Code, w.Body)
+	}
+	if raw, _ := json.Marshal(s.pubPayld["creditReferral"]); string(raw) != `{"reasons":["ARREARS"]}` {
+		t.Errorf("creditReferral = %s, want Credit Check's reasons", raw)
+	}
+	if len(s.pubPayld) != 4 {
+		t.Errorf("published %v, want cartId, customerId, sagaId and creditReferral", s.pubPayld)
 	}
 }
 

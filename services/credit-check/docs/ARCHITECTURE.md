@@ -153,13 +153,14 @@ when the EUR defaults change; configured limits are the operator's policy and ar
 ## 5. How the result reaches checkout (delivered by `gap-025-credit-check-checkout-precheck`)
 **A pre-check, not a saga step.** The BFF's checkout endpoint (`POST /api/orders/checkout`,
 `services/demo-ui/bff/internal/transport/http/credit_precheck.go`) reads the cart, asks Credit
-Check (customer id, amount, currency) and only publishes `cmd.order.checkout.submit` when the answer is `approved`:
+Check (customer id, amount, currency) and publishes `cmd.order.checkout.submit` when the answer is `approved` or `referred`
+(a referral is carried in the command and the saga holds the order, below):
 
 | Answer | Checkout response |
 |--------|-------------------|
 | `approved` | proceeds: 202 and the saga command is published |
 | `declined` | 422, `{"error": "Credit check declined (REASONS).", "decision", "reasons", "correlationId"}` |
-| `referred` | 422, `{"error": "Your order is under review and cannot be placed yet (REASONS).", ...}` (no referral workflow exists yet) |
+| `referred` | proceeds: 202 and the saga command is published with `creditReferral {reasons}`; the saga starts with the order **held** until an operator approves or rejects it (`gap-025-credit-referral-review`, `docs/design/04_order_capture_saga.md` s.7; review with `scripts/review-held-order.sh`) |
 | no answer in 10 s | 504, nothing published (**fail closed**) |
 | error envelope, unreadable or unknown answer | 502, nothing published |
 | cart in a currency without thresholds | 422, code `CREDIT_CURRENCY_UNSUPPORTED`, "Credit check is not available for orders in USD yet, so this order cannot be placed." (Credit Check answered `unsupported_currency`; nothing published) |
@@ -190,8 +191,8 @@ customer-management, where they were free-form characteristics nobody validated;
 effect). Credit history lives in Credit Check's store (section 2a).
 
 **Demo flow.** A customer with no history row (a fresh demo customer) scores 550 and is approved, but
-a cart total above 250 EUR adds the high-commitment penalty (550 - 60 = 490) and is `referred` (422
-"under review"). The seeded catalog (`scripts/seed/seed-catalog.sh`) has one offering, Fiber Internet
+a cart total above 250 EUR adds the high-commitment penalty (550 - 60 = 490) and is `referred` (the order is
+held and the checkout page says it is under review). The seeded catalog (`scripts/seed/seed-catalog.sh`) has one offering, Fiber Internet
 1000 at 49.90 EUR per month, so a typical demo cart (one to five units, up to 249.50 EUR) is approved;
 only six or more units trip the referral. To drive the other outcomes, seed the customer's history:
 
@@ -205,9 +206,10 @@ on the same record (it used to send zero facts and so scored every quote as a cl
 
 Why not a saga step: the owner decision on Q1 keeps the saga at three steps (reserve resource,
 authorize payment, create order); a credit step would add a state, a timeout and a compensation
-for an outcome that is a business rule known before any resource is reserved, and `referred` has
-no saga meaning (a human review is asynchronous). The pre-check leaves the saga contract
-(`docs/design/04_order_capture_saga.md`) and `docs/interfaces/` untouched.
+for an outcome that is a business rule known before any resource is reserved. The pre-check stays out of the saga
+for `approved` and `declined`. A `referred` answer is the exception (owner decision 2026-12-24, the TMF622 way): a human review
+is asynchronous, so the saga gets a `ORDER_HOLD` step and a `HELD` status, Order Management stores the order `held`, and the review
+resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check itself stores no review case: the order is the case.
 
 ## 6. Operations
 * Config: `DB_URL` (required, the credit-history store; chart secret key `CREDIT_CHECK_DB_URL`),
@@ -224,5 +226,5 @@ no saga meaning (a human review is asynchronous). The pre-check leaves the saga 
   database and the `CREDIT_CHECK_DB_URL` secret key) belong to tmf-gitops
   (`raise-gitops-credit-check-deployment-items`, `raise-gitops-credit-check-history-database`).
 * Known limits of this slice: rules are fixed in code (a rule-set change is a release),
-  persisted decision history, referral workflow and Prometheus metrics are not built, and the
+  persisted decision history and Prometheus metrics are not built (the referral review lives in Order Management and the saga, not here), and the
   history has no write API yet.

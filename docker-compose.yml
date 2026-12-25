@@ -393,6 +393,9 @@ services:
     # also consumes the saga's evt.order.saga.status.changed (same queue): on COMPLETED the order
     # becomes completed and evt.order.management.completed {sagaId, orderId, cartId, customerId,
     # items} is published for Product Inventory.
+    # A referred credit check holds the order instead: cmd.order.management.hold stores it in state held
+    # (evt.order.management.held) and an operator's cmd.order.management.review, published with
+    # scripts/review-held-order.sh, approves (inProgress) or rejects it (docs/design/04_order_capture_saga.md s.7).
     # Read API: GET http://localhost:${ORDER_MANAGEMENT_PORT:-8084}/tmf-api/productOrderingManagement/v4/productOrder
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_order_management_db by hand on an existing one).

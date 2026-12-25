@@ -180,6 +180,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err := listen(orderExchange, orderQueue,
 			route{rabbitmq.CmdOrderManagementCreate, h.HandleCreate},
 			route{rabbitmq.CmdOrderManagementCancel, h.HandleCancel},
+			route{rabbitmq.CmdOrderManagementHold, h.HandleHold},
+			route{rabbitmq.CmdOrderManagementReview, h.HandleReview},
 			route{rabbitmq.EvtOrderSagaStatusChanged, h.HandleSagaStatusChanged}); err != nil {
 			return nil, err
 		}

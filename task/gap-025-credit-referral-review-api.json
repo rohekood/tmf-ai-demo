@@ -1,0 +1,37 @@
+{
+  "title": "An authenticated API for the credit referral review (approve or reject a held order)",
+  "description": "gap-025-credit-referral-review lets an operator approve or reject the held order of a referred checkout only through scripts/review-held-order.sh, which publishes cmd.order.management.review through the RabbitMQ management API: there is no HTTP write path because the backends do not validate the caller's JWT yet (gap-010), so an endpoint could not tell an operator from a customer. Once backends enforce roles and scopes, expose the decision (and the list of held orders) behind an operator/admin scope, and give the operator a back-office screen, so a review needs no broker credentials. Never a customer-facing path: customers must not be able to approve their own order.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-management, services/demo-ui",
+  "depends_on": [
+    "gap-025-credit-referral-review",
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the interface following the conventions gap-010 settles (a TMF622 PATCH of the order state on order-management, or a POST action resource, or the BFF publishing the command on behalf of an authenticated operator) and record it in decisions; the scope or role is the one gap-010-jwt-roles-scopes-authorization defines for operators",
+      "done": false
+    },
+    {
+      "step": "Implement approve and reject behind that scope, reusing the existing idempotent review (domain.Review, results applied | already_applied | conflict) and recording the reviewer's identity (the audit user) on the order and in the reviewed event; failing tests first, 100% coverage; calls without the scope are refused and change nothing",
+      "done": false
+    },
+    {
+      "step": "List held orders for the operator (TMF622 GET .../productOrder?state=held, with the referral reasons note) and add a back-office screen to approve or reject with a reason; UI tests, smoke with an operator token and a customer token (refused)",
+      "done": false
+    },
+    {
+      "step": "Update docs/design/04_order_capture_saga.md s.7, services/order-management/docs/ARCHITECTURE.md and docs/interfaces/order-management.json; decide whether scripts/review-held-order.sh stays as a break-glass tool",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T01:29:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a follow-up of gap-025-credit-referral-review.",
+      "rationale": "Out of scope of that task (needs authenticated roles); tracked as its own task per the owner rule (follow-up tasks, never edits to another task's checklist)."
+    }
+  ]
+}

@@ -179,6 +179,7 @@ var issuingStep = map[string]domain.SagaStep{
 	rabbitmq.CmdInventoryResourceReserve:    domain.StepInventory,
 	rabbitmq.CmdPaymentTransactionAuthorize: domain.StepPayment,
 	rabbitmq.CmdOrderManagementCreate:       domain.StepOrderCreation,
+	rabbitmq.CmdOrderManagementHold:         domain.StepOrderHold,
 }
 
 // compensationCommands are the saga's compensation commands. They are issued precisely for a

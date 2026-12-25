@@ -1,0 +1,44 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review: review expiry and operator visibility",
+  "description": "Known limits of the first slice of the credit referral review (docs/design/04_order_capture_saga.md s.7): a HELD saga waits for a person indefinitely (the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews), the operator is not told that an order is held (it is visible only in the TMF622 read API and the saga status), and the review records no reviewer beyond the broker user.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, services/order-management",
+  "depends_on": [
+    "gap-025-credit-referral-review"
+  ],
+  "checklist": [
+    {
+      "step": "Decide a review SLA and what happens when it passes (a reminder event for the operator, or an automatic reject/cancel of the held order and a FAILED saga with a reason) and record it in decisions; implement it in the saga monitor with failing tests first",
+      "done": false
+    },
+    {
+      "step": "Tell the operator when an order is held: publish a notification event (or log line with the order id, customer and reasons at a level an alert can match) and document how an operator finds held orders without the saga id",
+      "done": false
+    },
+    {
+      "step": "Let the customer on the checkout page reach their held order again after leaving it (the saga id is in the URL only; the cart is kept while HELD): decide whether a held order shows on /api/me/orders or the cart page",
+      "done": false
+    },
+    {
+      "step": "Update gap-025-quote-ui-decision (owned by another task; its checklist must not be edited from here): its item names the saga refusal reason CREDIT_REFERRED, which no longer exists. A referred accepted quote now starts a HELD saga under the quote id (order held, no FAILED saga), so the quote UI must show 'under review' following that saga (HELD, history credit-review-held) instead of a refusal, and the 'can a referred customer retry' question is answered by this task; record that on that task through its owner or a new task",
+      "done": false
+    },
+    {
+      "step": "The order status page shows the generic 'Order processing failed' for a saga that ended FAILED on a review conflict (history credit-review-conflict, the order was cancelled meanwhile); show a specific message (the order is no longer under review; check your orders) the way credit-review-rejected gets 'not approved', with a test",
+      "done": false
+    },
+    {
+      "step": "The saga status API (BFF /api/orders/saga/{id}) returns no failure reason for any FAILED saga (CREDIT_REVIEW_REJECTED and CREDIT_REVIEW_CONFLICT only appear in history and the status event); decide whether to expose it, and if so update the UI to use it instead of matching history events",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T01:29:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a follow-up of gap-025-credit-referral-review.",
+      "rationale": "Known limits of the first slice, split out so that task stays reviewable."
+    }
+  ]
+}

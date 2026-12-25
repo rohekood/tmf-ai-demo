@@ -1430,6 +1430,22 @@
       "vhost": "/",
       "destination": "q.order.management",
       "destination_type": "queue",
+      "routing_key": "cmd.order.management.hold",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.management",
+      "destination_type": "queue",
+      "routing_key": "cmd.order.management.review",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.management",
+      "destination_type": "queue",
       "routing_key": "evt.order.saga.status.changed",
       "arguments": {}
     },

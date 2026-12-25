@@ -11,7 +11,11 @@ migrations, transactional outbox.
 ## 1. Flow
 
 ```
-ex.domain.order  cmd.order.management.create  -> q.order.management  -> store ProductOrder
+ex.domain.order  cmd.order.management.hold    -> q.order.management  -> store ProductOrder held (referred checkout, 1.3)
+                 evt.order.management.held    <- outbox {sagaId, orderId, reasons}
+                 cmd.order.management.review  -> q.order.management  -> approve (held -> inProgress) / reject (held -> rejected)
+                 evt.order.management.reviewed <- outbox {sagaId, orderId, decision, result, reason?}
+                 cmd.order.management.create  -> q.order.management  -> store ProductOrder
                  evt.order.management.created <- outbox {sagaId, orderId}  (consumed by POCV's q.pocv.saga)
                  cmd.order.management.cancel  -> q.order.management  -> cancel the ProductOrder
                  evt.order.management.cancelled <- outbox {sagaId, orderId, result}
@@ -91,11 +95,32 @@ customer nor items. Order Management now completes the order itself:
 * Consumers: Product Inventory (`q.product.inventory`, one product per item) and Agreement
   Management (`q.agreement`, one agreement per order); neither calls this service back.
 
+### 1.3 Hold and review (`cmd.order.management.hold`, `cmd.order.management.review`)
+The credit referral review (`gap-025-credit-referral-review`, `docs/design/04_order_capture_saga.md` s.7). For a
+checkout whose credit check was referred POCV sends `cmd.order.management.hold` (the cart payload, `sagaId`, and
+`creditReferral {reasons}`) instead of `create`, before anything is reserved or charged:
+* The order is stored in TMF622 state **`held`** (acknowledged by the saga and held in the same transaction), idempotent per
+  `sagaId` exactly like `create`, and `evt.order.management.held {sagaId, orderId, reasons}` is queued. A held order is not
+  fulfilled: `evt.order.management.completed` is only published after the saga completes it. The reasons stay in the stored
+  cart payload and are shown by the read API as a TMF622 `note` (`Held for credit review: ARREARS`).
+* `cmd.order.management.review {orderId, decision: approved|rejected, reason?}` (published by `scripts/review-held-order.sh`;
+  no HTTP write API until the backends validate the JWT, `gap-010`): under the order's row lock `domain.Review` moves
+  `held -> inProgress` (approved) or `held -> rejected` (rejected, terminal) and **every** review is answered with
+  `evt.order.management.reviewed {sagaId, orderId, decision, result, reason?}` in the same transaction. `result`:
+  `applied` (the order moved), `already_applied` (the decision was taken before, also an approval of an order that went on
+  to complete: nothing changes, the answer is repeated), `conflict` (the opposite decision, or an order that was never
+  held: nothing changes). Concurrent decisions cannot both apply. An unknown orderId, a non-UUID orderId, a decision other than
+  approved/rejected or a payload that is not JSON is dead-lettered (`q.order.management.dlq`) without an answer.
+* `inProgress` completes with the saga (`COMPLETED` status -> `completed`) like an acknowledged order; a `rejected` order is
+  terminal like a cancelled one: never completed, never cancelled (a cancel is answered `already_cancelled`).
+* Rejected alternative: a `PATCH` on the TMF622 resource to change the state. Without caller authentication it would let
+  anyone release a held order.
+
 ## 2. REST API (read only)
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,
-`href`, `externalId` (the saga id), `state` (`acknowledged`, `completed`, `cancelled`), `orderDate`, `cartId`, `relatedParty` (the customer),
-`productOrderItem` (the cart's items). There is no POST: orders exist only as the result of a
+`href`, `externalId` (the saga id), `state` (`acknowledged`, `held`, `inProgress`, `rejected`, `completed`, `cancelled`), `orderDate`, `cartId`, `relatedParty` (the customer),
+`productOrderItem` (the cart's items), and for a held order a `note` with the referral reasons. There is no POST: orders exist only as the result of a
 saga. The API has no authentication and no gateway route yet (published on `127.0.0.1` in the
 compose stack only); the BFF/UI integration is a follow-up.
 
