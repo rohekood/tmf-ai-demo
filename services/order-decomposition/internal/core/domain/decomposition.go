@@ -57,42 +57,6 @@ type ServiceRef struct {
 	Type string
 }
 
-// Rule decomposes one product offering: the customer facing service it maps to, then the resource
-// facing services that realise it.
-type Rule struct {
-	CFS ServiceRef
-	RFS []ServiceRef
-}
-
-// Rules maps a product offering id to its decomposition rule.
-type Rules map[string]Rule
-
-// The service specifications of the broadband first slice, as seeded by services/service-catalog
-// (docs/ANALYSIS_BROADBAND.md s.3.2) and mapped by its s.5.2.
-const (
-	SpecCFSHSI  = "CFS_HSI"
-	SpecRFSGPON = "RFS_GPON"
-)
-
-// FiberOfferingIDs are the product offerings that decompose to CFS_HSI realised by RFS_GPON: the
-// Fiber 1G bundle and its connectivity part (docs/ANALYSIS_BROADBAND.md s.3.1.2).
-var FiberOfferingIDs = []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}
-
-// DefaultRules returns the rule table of the first slice: every Fiber offering (FiberOfferingIDs
-// plus extraFiber, the ids of the catalog's generated offerings) decomposes to CFS_HSI realised by
-// RFS_GPON. Any other offering (the Wifi 6 router of the bundle, for one) has no rule yet.
-func DefaultRules(extraFiber ...string) Rules {
-	rule := Rule{
-		CFS: ServiceRef{ID: SpecCFSHSI, Type: TypeCFS},
-		RFS: []ServiceRef{{ID: SpecRFSGPON, Type: TypeRFS}},
-	}
-	rules := Rules{}
-	for _, id := range append(append([]string{}, FiberOfferingIDs...), extraFiber...) {
-		rules[id] = rule
-	}
-	return rules
-}
-
 // ServiceSpecificationRef is TMF641 ServiceSpecificationRef: the catalog specification a service is
 // ordered from.
 type ServiceSpecificationRef struct {
@@ -100,10 +64,12 @@ type ServiceSpecificationRef struct {
 	ReferredType string `json:"@referredType"`
 }
 
-// ServiceRefOrValue is the service a service order item adds: the specification only, since the
-// service does not exist yet.
+// ServiceRefOrValue is the service a service order item adds: the specification it is ordered
+// from, since the service does not exist yet, and the characteristics the order sets for it (the
+// matrix of docs/ANALYSIS_BROADBAND.md s.5.2; matrix.go).
 type ServiceRefOrValue struct {
-	ServiceSpecification ServiceSpecificationRef `json:"serviceSpecification"`
+	ServiceSpecification  ServiceSpecificationRef `json:"serviceSpecification"`
+	ServiceCharacteristic []ServiceCharacteristic `json:"serviceCharacteristic,omitempty"`
 }
 
 // OrderItemRef names another item of the same service order.
@@ -153,20 +119,27 @@ type Decomposition struct {
 	CreatedAt     time.Time
 }
 
-// Decompose decomposes the items of a completed order with rules (docs/ANALYSIS_BROADBAND.md
-// s.5.2): per product order item with a rule, one CFS service order item that relies on one item
-// per RFS of the rule; an item without a rule is listed as unmapped. An item's id is the order
-// item's own id, else its position; its service items are numbered <id>.1 (the CFS), <id>.2, ...
-// An order whose items are not a JSON array of objects can never be decomposed (ErrInvalidEvent).
-func Decompose(o OrderCompletedEvent, rules Rules, now time.Time) (Decomposition, error) {
+// Decompose decomposes the items of a completed order with the rules of the catalog
+// (docs/ANALYSIS_BROADBAND.md s.5.2): per product order item with a rule, one service order item
+// for the service the offering is (a CFS) that relies on one item per RFS of the rule, and the
+// matrix characteristics of the item's configuration on the first; an item without a rule is
+// listed as unmapped. An item's id is the order item's own id, else its position; its service
+// items are numbered <id>.1 (the CFS), <id>.2, ... An order whose items are not a JSON array of
+// objects can never be decomposed (ErrInvalidEvent); a catalog that was never loaded cannot
+// decompose anything yet (ErrCatalogNotLoaded, transient).
+func Decompose(o OrderCompletedEvent, catalog Catalog, now time.Time) (Decomposition, error) {
 	var raw []struct {
-		ID         string `json:"id"`
-		OfferingID string `json:"offeringId"`
+		ID         string         `json:"id"`
+		OfferingID string         `json:"offeringId"`
+		Config     map[string]any `json:"productConfig"`
 	}
 	if len(o.Items) > 0 {
 		if err := json.Unmarshal(o.Items, &raw); err != nil {
 			return Decomposition{}, fmt.Errorf("%w: order %s items: %v", ErrInvalidEvent, o.OrderID, err)
 		}
+	}
+	if !catalog.Ready {
+		return Decomposition{}, ErrCatalogNotLoaded
 	}
 	so := ServiceOrder{ExternalID: o.OrderID, OrderID: o.OrderID, SagaID: o.SagaID, CustomerID: o.CustomerID, Items: []ServiceOrderItem{}}
 	unmapped := []string{}
@@ -175,12 +148,12 @@ func Decompose(o OrderCompletedEvent, rules Rules, now time.Time) (Decomposition
 		if id == "" {
 			id = strconv.Itoa(i)
 		}
-		rule, ok := rules[it.OfferingID]
+		rule, ok := catalog.RuleFor(it.OfferingID)
 		if !ok {
 			unmapped = append(unmapped, id)
 			continue
 		}
-		so.Items = append(so.Items, serviceItems(id, it.OfferingID, rule)...)
+		so.Items = append(so.Items, serviceItems(id, it.OfferingID, rule, it.Config)...)
 	}
 	return Decomposition{
 		ID: uuid.NewString(), OrderID: o.OrderID, SagaID: o.SagaID, CustomerID: o.CustomerID,
@@ -188,9 +161,9 @@ func Decompose(o OrderCompletedEvent, rules Rules, now time.Time) (Decomposition
 	}, nil
 }
 
-// serviceItems expands one product order item by its rule: the CFS item first, relying on the
-// RFS items that follow it.
-func serviceItems(productItemID, offeringID string, rule Rule) []ServiceOrderItem {
+// serviceItems expands one product order item by its rule: the service's item first, relying on
+// the RFS items that follow it, and carrying the matrix characteristics of the configuration.
+func serviceItems(productItemID, offeringID string, rule Rule, config map[string]any) []ServiceOrderItem {
 	item := func(n int, ref ServiceRef) ServiceOrderItem {
 		return ServiceOrderItem{
 			ID: productItemID + idSeparator + strconv.Itoa(n), Action: ActionAdd,
@@ -198,8 +171,8 @@ func serviceItems(productItemID, offeringID string, rule Rule) []ServiceOrderIte
 			Service: ServiceRefOrValue{ServiceSpecification: ServiceSpecificationRef{ID: ref.ID, ReferredType: ref.Type}},
 		}
 	}
-	cfs := item(1, rule.CFS)
-	items := []ServiceOrderItem{cfs}
+	items := []ServiceOrderItem{item(1, rule.Service)}
+	items[0].Service.ServiceCharacteristic = MatrixCharacteristics(config, rule.Characteristics)
 	for n, ref := range rule.RFS {
 		rfs := item(n+2, ref)
 		items[0].Relationships = append(items[0].Relationships,

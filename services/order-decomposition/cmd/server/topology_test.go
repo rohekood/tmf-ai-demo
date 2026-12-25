@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.order.decomposition")
+	topologytest.AssertConsumes(t, &rec, "q.order.decomposition", "q.order.decomposition.catalog")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -64,6 +64,10 @@ func TestDefinitionsBindTheDecompositionFlow(t *testing.T) {
 	for _, want := range []string{
 		"ex.domain.order -> q.order.decomposition : evt.order.management.completed",
 		"q.order.decomposition.dlx -> q.order.decomposition.dlq : ",
+		"ex.domain.service -> q.order.decomposition.catalog : evt.service.specification.created",
+		"ex.domain.service -> q.order.decomposition.catalog : evt.service.specification.updated",
+		"ex.domain.service -> q.order.decomposition.catalog : evt.service.specification.deleted",
+		"q.order.decomposition.catalog.dlx -> q.order.decomposition.catalog.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
@@ -74,6 +78,9 @@ func TestDefinitionsBindTheDecompositionFlow(t *testing.T) {
 	require.Contains(t, queues, "q.order.decomposition")
 	assert.Equal(t, "q.order.decomposition.dlx", queues["q.order.decomposition"]["x-dead-letter-exchange"])
 	assert.Contains(t, queues, "q.order.decomposition.dlq")
+	require.Contains(t, queues, "q.order.decomposition.catalog")
+	assert.Equal(t, "q.order.decomposition.catalog.dlx", queues["q.order.decomposition.catalog"]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, "q.order.decomposition.catalog.dlq")
 	exchanges := map[string]bool{}
 	for _, e := range defs.Exchanges {
 		exchanges[e.Name] = true
@@ -81,4 +88,5 @@ func TestDefinitionsBindTheDecompositionFlow(t *testing.T) {
 	// The command is published to ex.domain.service, which must exist for the relay to publish.
 	assert.True(t, exchanges["ex.domain.service"])
 	assert.True(t, exchanges["q.order.decomposition.dlx"])
+	assert.True(t, exchanges["q.order.decomposition.catalog.dlx"])
 }

@@ -5,7 +5,7 @@ Service Catalog Management (TMF633) defines the **services a product is delivere
 Customer Facing Service (CFS) the customer buys and the Resource Facing Services (RFS) that realise
 it. It is the Service Domain "Service Catalog" component of the order-to-cash scope
 (`docs/ANALYSIS.md` s.2.4 and s.2.6, `docs/ANALYSIS_BROADBAND.md` s.3.2; owner answer D to Q1 on
-`gap-025-order-to-cash-scope`). This is the **first two slices** (REST and the events): the
+`gap-025-order-to-cash-scope`). This is the **first two slices** (REST and the events, plus the product offering link of section 1): the
 specifications can be created, read, patched, listed and deleted over REST, and the broadband
 specifications are seeded. Nothing calls it yet: order decomposition (`gap-025-order-decomposition`)
 is the first consumer, and it maps a product offering to the CFS/RFS it needs. Every change of a
@@ -38,6 +38,17 @@ service instance carries, for `CFS_HSI` the `ProfileID` and `VlanID`) and a list
     `exclusivity` is symmetric by nature and is not checked;
   * a specification other ones still relate to cannot be deleted (409): the database enforces it with
     a foreign key too, so two concurrent writes cannot leave a dangling relationship.
+* **Product offering link** (`productOffering`, `ProductOfferings` in the model): the ids of the TMF620
+  product offerings the specification is the service of, shaped like a TMF620 `ProductOfferingRef`
+  (`[{"id": "PO_FIBER_1G_BUNDLE"}]`). It is an extension of TMF633 (which has no offering
+  reference) and the **home of the offering to service link** order decomposition reads: an order
+  for a linked offering is decomposed into this specification and, for a CFS, the RFSs it depends on
+  (`docs/ANALYSIS_BROADBAND.md` s.5.2). The link may sit on a CFS or an RFS: an RFS linked straight to
+  an offering is a service with nothing under it (how a Device offering reaches `RFS_CPE`, task
+  `gap-025-order-decomposition-rfs-cpe-rule`). An offering is linked to **one specification at most**:
+  linking it to a second is a 409 (the primary key of the link table enforces it, so two concurrent
+  writes cannot both win), a blank or repeated id in one list is a 400. Absent from a PATCH the
+  list is left alone, present it replaces the whole list; deleting a specification drops its links.
 * The id is **server-assigned** (a random UUID; TMF treats it as read-only), so a client-supplied `id`
   is ignored. The seeded specifications have the fixed ids `CFS_HSI` and `RFS_GPON`.
 
@@ -80,6 +91,13 @@ PostgreSQL through GORM; the schema is owned by SQL migrations, embedded in the 
   and the `CFS_HSI` -> `RFS_GPON` dependency, from `docs/ANALYSIS_BROADBAND.md` s.3.2. Idempotent
   (`ON CONFLICT DO NOTHING`), so a restart never duplicates or resets them; a deleted seed is not
   restored. It runs before the audit triggers exist, so the seed is not in the audit log.
+* `000005_product_offering_links`: `service_specification_offerings` (`offering_id` primary key,
+  `spec_id` cascading on delete, `position`), seeded with `PO_FIBER_1G_BUNDLE` and
+  `PO_FIBER_SERVICE` linked to `CFS_HSI`, and `QoS` and `SiteID` added to the characteristics of
+  `CFS_HSI` (the matrix of `docs/ANALYSIS_BROADBAND.md` s.5.2 sets `ProfileID`, `QoS` and `SiteID`;
+  the seed of 000002 declared `ProfileID` and `VlanID` only). Idempotent; the seed and the
+  characteristics update are not audited (the trigger is created after the seed and switched off for
+  the update), like 000002.
 * `000003_audit`: the `audit.logged_actions` table and trigger on both tables
   (`docs/architecture/POSTGRES_STANDARDS.md` s.5).
 * `000004_outbox_events`: the transactional outbox (section 6). It has no audit trigger, on purpose.
@@ -163,12 +181,13 @@ caches the catalog (order decomposition, later) needs no call back. This is the 
   cancelled context so it is not published twice on restart. To replay a DEAD row, set its `status`
   back to `PENDING` and `attempts` to 0.
 * **Topology**: the exchange is declared in `scripts/rabbitmq/definitions.json` (pinned by
-  `cmd/server/topology_test.go`). No queue is bound to it: nothing consumes the events yet, and the
-  relay publishes non-mandatory, so the broker drops them silently and the rows go `PUBLISHED`. The
-  consumer that needs them adds its queue and binding there, and in tmf-gitops, and a consumer that
-  starts after events were published does not see them (read over REST for the initial state). The
-  service itself consumes nothing, so it has no entry in the consumer seam guard
-  (`pkg/rabbitmq/topologytest`).
+  `cmd/server/topology_test.go`). One consumer binds a queue to it: order decomposition's
+  `q.order.decomposition.catalog` (the three `evt.service.specification.*` keys), which keeps the
+  replica its decomposition rules are read from. The relay publishes non-mandatory, so an event
+  published while no queue is bound is dropped and its row goes `PUBLISHED`: a consumer that starts
+  after events were published reads the initial state over REST (order decomposition does, once, at
+  startup). The service itself consumes nothing, so it has no entry in the consumer seam guard
+  (`pkg/rabbitmq/topologytest`). The event payload carries `productOffering` like the REST body.
 
 ### Decisions
 * **No TMF633 `/hub` subscription; delivery is left to the broker.** `/hub` is HTTP callback
@@ -190,6 +209,16 @@ caches the catalog (order decomposition, later) needs no call back. This is the 
 * **The event payload is its own struct in the publisher adapter**, not the REST DTO of the handler:
   an adapter must not import another, and the event is a published contract that should not change
   because the REST body does. The two are the same fields today.
+* **The offering to service link lives here, as `productOffering` on the specification, not in
+  the product catalog (task `gap-025-order-decomposition-catalog-rules`).** The alternatives were a
+  TMF620 reference to the CFS on the offering or a characteristic of the product specification, both in
+  `product-catalog-management`, which would make the commercial catalog name internal service
+  specifications and make a decomposition rule a two-service change; and a table inside order
+  decomposition, which would keep the rules in the consumer. Here the owner of the service
+  specifications also owns which offerings they serve, a rule is one write (and one event), and the
+  link is validated against the specifications it names. Cost: an offering id is a plain string the
+  service cannot check against the product catalog (no service reads it synchronously), so a link to
+  an offering that does not exist just never matches.
 * **The seeded specifications emit no events; a consumer that caches the catalog loads it over
   REST first.** `CFS_HSI` and `RFS_GPON` come from migration 000002, which writes rows directly and
   publishes nothing, so a consumer that only listens to `ex.domain.service` never learns them. Such

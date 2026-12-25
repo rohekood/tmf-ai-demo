@@ -34,3 +34,21 @@ type OutboxTable struct {
 
 // TableName is the outbox table.
 func (OutboxTable) TableName() string { return "outbox_events" }
+
+// CatalogSpecTable is a row of the replica of the service catalog. Dependencies, Offerings and
+// Characteristics are JSON arrays of strings. A non-nil DeletedAt marks a tombstone.
+type CatalogSpecTable struct {
+	ID              string `gorm:"primaryKey"`
+	SpecType        string
+	LifecycleStatus string
+	LastUpdate      time.Time
+	DeletedAt       *time.Time
+	Dependencies    string `gorm:"type:jsonb"`
+	Offerings       string `gorm:"type:jsonb"`
+	Characteristics string `gorm:"type:jsonb"`
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+// TableName is the replica's specifications table.
+func (CatalogSpecTable) TableName() string { return "catalog_service_specifications" }

@@ -365,9 +365,10 @@ services:
   service-catalog:
     # TMF633 Service Catalog Management: ServiceSpecification (CFS/RFS) REST API over PostgreSQL,
     #   GET/POST http://localhost:${SERVICE_CATALOG_PORT:-8083}/tmf-api/serviceCatalogManagement/v4/serviceSpecification
-    # Seeds CFS_HSI and RFS_GPON. Publishes evt.service.specification.created|updated|deleted to
-    # ex.domain.service through its transactional outbox (no queue is bound yet: nothing consumes
-    # them). The database comes from scripts/db-init.sql, which only runs on a fresh postgres
+    # Seeds CFS_HSI and RFS_GPON and the product offering links (PO_FIBER_1G_BUNDLE,
+    # PO_FIBER_SERVICE -> CFS_HSI). Publishes evt.service.specification.created|updated|deleted to
+    # ex.domain.service through its transactional outbox (order-decomposition binds a queue).
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres
     # volume (docker compose down -v, or CREATE DATABASE tmf_service_catalog_db by hand on an
     # existing one).
     build:
@@ -514,7 +515,9 @@ services:
   order-decomposition:
     # Order Decomposition (TMF622 to TMF641): consumes evt.order.management.completed
     # (ex.domain.order -> q.order.decomposition), maps each product order item to its service
-    # specifications by a static rule table (the Fiber 1G bundle: CFS_HSI realised by RFS_GPON)
+    # specifications by the rules of the service catalog (a local replica: the offering to service link
+    # and the RFS dependencies; the Fiber 1G bundle: CFS_HSI realised by RFS_GPON; the replica is loaded
+    # once from SERVICE_CATALOG_URL and followed by evt.service.specification.*)
     # and publishes the decomposed service order as cmd.service.order.create to ex.domain.service
     # through its transactional outbox (no queue is bound yet: Service Ordering Management does not
     # exist). Only the probes are served (/healthz, /readyz). DECOMPOSITION_FIBER_OFFERING_IDS
@@ -532,11 +535,14 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_order_decomposition_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - DECOMPOSITION_FIBER_OFFERING_IDS=${DECOMPOSITION_FIBER_OFFERING_IDS:-}
+      - SERVICE_CATALOG_URL=http://service-catalog:8080
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      service-catalog:
+        condition: service_started
 
   credit-check:
     # Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc). It looks the customer's

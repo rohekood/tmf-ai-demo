@@ -58,6 +58,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, table string) {
 		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+table, fn)
 	case "delete":
 		err = db.Callback().Delete().Before("gorm:delete").Register("fail:delete:"+table, fn)
+	case "query":
+		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+table, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+table, func(tx *gorm.DB) { _ = tx.AddError(errInjected) })
 	default:

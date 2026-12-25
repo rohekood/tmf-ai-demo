@@ -32,6 +32,13 @@ type specPayload struct {
 	ValidFor        *periodPayload        `json:"validFor,omitempty"`
 	Characteristics []characteristicEvent `json:"serviceSpecCharacteristic"`
 	Relationships   []relationshipEvent   `json:"serviceSpecRelationship"`
+	// ProductOfferings are the product offerings the specification is the service of (the
+	// offering to service link order decomposition replicates).
+	ProductOfferings []offeringEvent `json:"productOffering"`
+}
+
+type offeringEvent struct {
+	ID string `json:"id"`
 }
 
 type periodPayload struct {
@@ -57,8 +64,12 @@ func toPayload(s domain.ServiceSpecification) specPayload {
 	out := specPayload{
 		ID: s.ID, Name: s.Name, Description: s.Description, Version: s.Version, Type: s.Type,
 		LifecycleStatus: s.LifecycleStatus, IsBundle: s.IsBundle, LastUpdate: s.LastUpdate.UTC().Format(time.RFC3339),
-		Characteristics: make([]characteristicEvent, len(s.Characteristics)),
-		Relationships:   make([]relationshipEvent, len(s.Relationships)),
+		Characteristics:  make([]characteristicEvent, len(s.Characteristics)),
+		Relationships:    make([]relationshipEvent, len(s.Relationships)),
+		ProductOfferings: make([]offeringEvent, len(s.ProductOfferings)),
+	}
+	for i, id := range s.ProductOfferings {
+		out.ProductOfferings[i] = offeringEvent{ID: id}
 	}
 	if s.ValidFor.StartDateTime != nil || s.ValidFor.EndDateTime != nil {
 		out.ValidFor = &periodPayload{StartDateTime: formatTime(s.ValidFor.StartDateTime), EndDateTime: formatTime(s.ValidFor.EndDateTime)}

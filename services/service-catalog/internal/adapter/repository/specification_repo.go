@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 
@@ -32,7 +33,10 @@ func (r *SpecificationRepo) Create(ctx context.Context, spec *domain.ServiceSpec
 		}
 		return err
 	}
-	return insertRelationships(tx, spec)
+	if err := insertRelationships(tx, spec); err != nil {
+		return err
+	}
+	return insertOfferings(tx, spec)
 }
 
 // writeLockKey is the fixed key of the advisory lock that serialises writes that read the
@@ -63,7 +67,11 @@ func (r *SpecificationRepo) Get(ctx context.Context, id string) (*domain.Service
 	if err := db.Where("source_id = ?", id).Order("position").Find(&rels).Error; err != nil {
 		return nil, err
 	}
-	return model.toDomain(rels), nil
+	var offerings []OfferingModel
+	if err := db.Where("spec_id = ?", id).Order("position").Find(&offerings).Error; err != nil {
+		return nil, err
+	}
+	return model.toDomain(rels, offerings), nil
 }
 
 // List returns one page ordered by name and version, and the number of matches. The relationships
@@ -93,13 +101,21 @@ func (r *SpecificationRepo) List(ctx context.Context, f ports.ListFilter) ([]*do
 	if err := db.Where("source_id IN ?", ids).Order("source_id, position").Find(&rels).Error; err != nil {
 		return nil, 0, err
 	}
+	var offerings []OfferingModel
+	if err := db.Where("spec_id IN ?", ids).Order("spec_id, position").Find(&offerings).Error; err != nil {
+		return nil, 0, err
+	}
+	offeringsBySpec := map[string][]OfferingModel{}
+	for _, o := range offerings {
+		offeringsBySpec[o.SpecID] = append(offeringsBySpec[o.SpecID], o)
+	}
 	bySource := map[string][]RelationshipModel{}
 	for _, rel := range rels {
 		bySource[rel.SourceID] = append(bySource[rel.SourceID], rel)
 	}
 	specs := make([]*domain.ServiceSpecification, len(models))
 	for i, m := range models {
-		specs[i] = m.toDomain(bySource[m.ID])
+		specs[i] = m.toDomain(bySource[m.ID], offeringsBySpec[m.ID])
 	}
 	return specs, int(total), nil
 }
@@ -127,7 +143,13 @@ func (r *SpecificationRepo) Update(ctx context.Context, spec *domain.ServiceSpec
 	if err := tx.Delete(&RelationshipModel{}, "source_id = ?", spec.ID).Error; err != nil {
 		return err
 	}
-	return insertRelationships(tx, spec)
+	if err := insertRelationships(tx, spec); err != nil {
+		return err
+	}
+	if err := tx.Delete(&OfferingModel{}, "spec_id = ?", spec.ID).Error; err != nil {
+		return err
+	}
+	return insertOfferings(tx, spec)
 }
 
 // Delete removes the specification and, by cascade, its own relationships. One that another
@@ -146,6 +168,22 @@ func (r *SpecificationRepo) Delete(ctx context.Context, id string) error {
 	}
 	if result.RowsAffected == 0 {
 		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// insertOfferings links the specification's product offerings; one already linked to another
+// specification is refused with domain.ErrOfferingLinked.
+func insertOfferings(tx *gorm.DB, spec *domain.ServiceSpecification) error {
+	if len(spec.ProductOfferings) == 0 {
+		return nil
+	}
+	offerings := offeringModels(spec)
+	if err := tx.Create(&offerings).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return fmt.Errorf("%w (productOffering of %q)", domain.ErrOfferingLinked, spec.ID)
+		}
+		return err
 	}
 	return nil
 }

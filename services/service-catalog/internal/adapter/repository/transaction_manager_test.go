@@ -56,7 +56,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
 	// outbox_events is the one table that is not audited, on purpose (migration 000004,
 	// POSTGRES_STANDARDS.md s.5 "except outbox_events usually"): it is transient relay bookkeeping.
-	require.ElementsMatch(t, []string{"service_specifications", "service_specification_relationships", "outbox_events"}, tables)
+	require.ElementsMatch(t, []string{"service_specifications", "service_specification_relationships", "service_specification_offerings", "outbox_events"}, tables)
 	for _, table := range tables {
 		if table == "outbox_events" {
 			continue

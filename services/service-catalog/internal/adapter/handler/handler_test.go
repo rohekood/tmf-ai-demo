@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -69,9 +70,10 @@ func sample() *domain.ServiceSpecification {
 	return &domain.ServiceSpecification{
 		ID: "CFS_HSI", Name: "High Speed Internet CFS", Description: "d", Version: "1.0", Type: domain.TypeCFS,
 		LifecycleStatus: domain.StatusActive, IsBundle: true, ValidFor: domain.TimePeriod{StartDateTime: &start},
-		LastUpdate:      time.Date(2026, 12, 24, 1, 2, 3, 0, time.UTC),
-		Characteristics: []domain.Characteristic{{Name: "VlanID", Description: "C-VLAN tag", ValueType: "string", Configurable: true}},
-		Relationships:   []domain.Relationship{{ID: "RFS_GPON", Name: "uses", RelationshipType: domain.RelDependency, Role: "access"}},
+		LastUpdate:       time.Date(2026, 12, 24, 1, 2, 3, 0, time.UTC),
+		Characteristics:  []domain.Characteristic{{Name: "VlanID", Description: "C-VLAN tag", ValueType: "string", Configurable: true}},
+		Relationships:    []domain.Relationship{{ID: "RFS_GPON", Name: "uses", RelationshipType: domain.RelDependency, Role: "access"}},
+		ProductOfferings: []string{"PO_FIBER_1G_BUNDLE"},
 	}
 }
 
@@ -114,6 +116,7 @@ func TestCreate_Returns201WithTheSpecificationAndItsLocation(t *testing.T) {
 	  "isBundle":true,"validFor":{"startDateTime":"2026-01-01T00:00:00Z"},
 	  "serviceSpecCharacteristic":[{"name":"VlanID","description":"C-VLAN tag","valueType":"string","configurable":true}],
 	  "serviceSpecRelationship":[{"id":"RFS_GPON","name":"uses","relationshipType":"dependency","role":"access","href":"x"}],
+	  "productOffering":[{"id":"PO_FIBER_1G_BUNDLE"}],
 	  "unknownField":1}`
 
 	rec := serve(t, svc, http.MethodPost, base, body, "X-User-ID", "alice")
@@ -134,6 +137,7 @@ func TestCreate_Returns201WithTheSpecificationAndItsLocation(t *testing.T) {
 	rels := out["serviceSpecRelationship"].([]any)
 	assert.Equal(t, map[string]any{"id": "RFS_GPON", "href": base + "/RFS_GPON", "name": "uses",
 		"relationshipType": "dependency", "role": "access"}, rels[0])
+	assert.Equal(t, []any{map[string]any{"id": "PO_FIBER_1G_BUNDLE"}}, out["productOffering"])
 
 	// What the use case received: the writable fields only (the id is the server's), plus the user.
 	assert.Empty(t, svc.gotSpec.ID)
@@ -143,6 +147,7 @@ func TestCreate_Returns201WithTheSpecificationAndItsLocation(t *testing.T) {
 	require.NotNil(t, svc.gotSpec.ValidFor.StartDateTime)
 	assert.Equal(t, []domain.Characteristic{{Name: "VlanID", Description: "C-VLAN tag", ValueType: "string", Configurable: true}}, svc.gotSpec.Characteristics)
 	assert.Equal(t, []domain.Relationship{{ID: "RFS_GPON", Name: "uses", RelationshipType: domain.RelDependency, Role: "access"}}, svc.gotSpec.Relationships)
+	assert.Equal(t, []string{"PO_FIBER_1G_BUNDLE"}, svc.gotSpec.ProductOfferings)
 	assert.Equal(t, "alice", svc.gotUser)
 }
 
@@ -153,6 +158,7 @@ func TestResponses_AlwaysCarryArraysAndOmitUnsetPeriods(t *testing.T) {
 
 	assert.Equal(t, []any{}, out["serviceSpecCharacteristic"])
 	assert.Equal(t, []any{}, out["serviceSpecRelationship"])
+	assert.Equal(t, []any{}, out["productOffering"])
 	assert.NotContains(t, out, "validFor")
 	assert.NotContains(t, out, "description")
 }
@@ -201,6 +207,7 @@ func TestErrors_MapToTheTMFErrorEnvelope(t *testing.T) {
 		{"not found", domain.ErrNotFound, 404, "notFound", "service specification not found"},
 		{"duplicate", domain.ErrAlreadyExists, 409, "conflict", "already exists"},
 		{"in use", domain.ErrInUse, 409, "conflict", "still referenced"},
+		{"offering linked", fmt.Errorf("%w (productOffering of %q)", domain.ErrOfferingLinked, "x"), 409, "conflict", "already linked"},
 		{"wrapped", errors.Join(errors.New("ctx"), domain.ErrNotFound), 404, "notFound", ""},
 		{"internal", errors.New("pq: password authentication failed for user secret"), 500, "internalError", "internal error"},
 	}
@@ -277,6 +284,7 @@ func TestPatch_MapsOnlyTheFieldsPresent(t *testing.T) {
 	rec := serve(t, svc, http.MethodPatch, base+"/CFS_HSI",
 		`{"description":"","lifecycleStatus":"Retired","@type":"CustomerFacingServiceSpecification",
 		  "validFor":{"endDateTime":"2031-01-01T00:00:00Z"},"serviceSpecCharacteristic":[],
+		  "productOffering":[{"id":"PO_X"}],
 		  "serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency"}]}`, "Content-Type", "application/merge-patch+json")
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -296,11 +304,15 @@ func TestPatch_MapsOnlyTheFieldsPresent(t *testing.T) {
 	require.NotNil(t, p.Relationships)
 	assert.Equal(t, []domain.Relationship{{ID: "RFS_GPON", RelationshipType: domain.RelDependency}}, *p.Relationships)
 
+	require.NotNil(t, p.ProductOfferings)
+	assert.Equal(t, []string{"PO_X"}, *p.ProductOfferings)
+
 	svc2 := &fakeService{spec: sample()}
 	serve(t, svc2, http.MethodPatch, base+"/CFS_HSI", `{"name":"n","version":"2.0","isBundle":false}`, "Content-Type", "application/json; charset=utf-8")
 	assert.Equal(t, "n", *svc2.gotPatch.Name)
 	assert.Equal(t, "2.0", *svc2.gotPatch.Version)
 	assert.False(t, *svc2.gotPatch.IsBundle)
+	assert.Nil(t, svc2.gotPatch.ProductOfferings, "an absent list leaves the links as they are")
 }
 
 func TestPatch_RejectsBadBodies(t *testing.T) {
