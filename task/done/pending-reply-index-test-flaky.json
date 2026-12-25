@@ -1,0 +1,54 @@
+{
+  "title": "Make TestPendingReplyLookup_UsesThePartialIndex deterministic",
+  "description": "services/order-management/internal/adapter/repository/postgres_repo_test.go TestPendingReplyLookup_UsesThePartialIndex asserts an EXPLAIN plan contains idx_outbox_pending_saga. It passes on a fresh database but fails when the package runs repeatedly (go test -count=5 ./internal/adapter/repository/) on origin/main as well as on the gap-025-service-order-state-to-order-management branch: after earlier tests have inserted outbox rows the planner picks idx_outbox_status (Index Scan, cost 8.17) instead of the partial index. It is a pre-existing flake of the plan assertion (found while validating PR #747), not caused by that PR's migration.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/order-management",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Reproduce: go test -race -count=5 ./internal/adapter/repository/ in services/order-management fails the test on origin/main (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal)",
+      "done": true
+    },
+    {
+      "step": "Make the assertion independent of table statistics and leftover rows (for example run it in a transaction on an emptied or private table, or assert the index definition and predicate instead of the chosen plan, or disable the competing index with SET LOCAL), keeping a check that the lookup predicate can use idx_outbox_pending_saga",
+      "done": true
+    },
+    {
+      "step": "go test -race -count=10 of the test and of the whole package passes; coverage stays 100%",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T13:42:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The test now runs inside a rolled-back transaction that drops every other secondary index on outbox_events (all but the pkey and idx_outbox_pending_saga), sets enable_seqscan = off, and asserts the EXPLAIN plan names idx_outbox_pending_saga.",
+      "rationale": "With no competing index and no seq scan, the planner's choice no longer depends on statistics or rows left by other tests, yet it still picks the partial index only if the index exists and its predicate/columns fit the lookup. Verified by mutating migration 000003 (predicate PENDING -> OTHER): test fails; reverted. Rejected: SET LOCAL alone (planner still picks idx_outbox_status, the original flake); a per-test database or DELETE + ANALYZE (heavier, and tiny-table costs can still favour other plans); asserting only pg_get_indexdef (does not prove the planner can use it for the lookup)."
+    },
+    {
+      "timestamp": "2026-12-25T13:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The test now runs EXPLAIN (FORMAT JSON), walks the plan tree for nodes whose Index Name is idx_outbox_pending_saga and asserts their Index Cond contains \"payload ->> 'sagaId'\". Mutations re-run and reverted uncommitted: (a) migration 000003 second column changed to (payload->>'other'): FAILS (Index Cond is only topic = 'x'); (b) predicate PENDING -> OTHER: FAILS (index not in plan).",
+      "rationale": "Reading the structured Index Cond is robust to EXPLAIN text layout and distinguishes an Index Cond from a Filter, which substring-matching the whole plan text cannot (the Filter line would also contain the expression). Rejected: substring on text EXPLAIN output (matches Filter lines too)."
+    }
+  ],
+  "git": {
+    "branch": "task/pending-reply-index-test-flaky",
+    "pr_number": 748,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/748",
+    "pushed_at": "2026-12-25T13:44:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:53:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/748",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review of 68b1ac47. Both mutations re-run and reverted uncommitted: second column -> (payload->>'other') fails (Index Cond only topic = 'x'); predicate PENDING -> OTHER fails (index not in plan). indexConds recurses through Plans (nested nodes handled) and require.NotEmpty fails with the full plan JSON when no node matches. The substring payload ->> 'sagaId' matches Postgres's real deparse (test passes on the real index, fails when the column differs). -race -count=10 test and -count=5 package pass; coverage 100%; gofmt/vet/golangci-lint clean; check-modules-standalone ok; board valid; branch up to date with origin/main, merge-tree clean. No non-blocking findings, no follow-ups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T13:56:38Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check of 68b1ac47. Read the diff (EXPLAIN FORMAT JSON, recursive indexConds, require.NotEmpty with plan). Repeated the second-column mutation (payload->>'other' in migration 000003): test fails (Index Cond only topic = 'x'); reverted, tree clean. test -race -count=10 and package -race -count=5 pass; module coverage 100% in every package; gofmt, go vet, golangci-lint clean; check-modules-standalone ok; board validator clean; merge-tree vs origin/main clean; reviewed_at is full RFC3339."
+  }
+}

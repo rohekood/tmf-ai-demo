@@ -382,18 +382,63 @@ func TestCancelOrder_FailureLeavesNothingBehind(t *testing.T) {
 	}
 }
 
+// errRollback aborts a test transaction on purpose so its DDL never reaches the shared database.
+var errRollback = errors.New("rollback test transaction")
+
+// The planner's choice between idx_outbox_pending_saga and idx_outbox_status depends on table
+// statistics and on rows other tests left behind, so the plan itself is not asserted as-is. Inside a
+// rolled-back transaction every other secondary index on outbox_events is dropped and seq scans are
+// disabled: the planner can then only pick idx_outbox_pending_saga, and does so exactly when the
+// index exists and its predicate and columns match the lookup.
 func TestPendingReplyLookup_UsesThePartialIndex(t *testing.T) {
 	db := setupDB(t)
-	var plan []string
-	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
-		// Force the planner off a seq scan: the table is empty, so only the index's existence and
-		// applicability to the lookup predicate are under test.
+	var planJSON string
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var others []string
+		if err := tx.Raw(`SELECT indexname FROM pg_indexes WHERE tablename = 'outbox_events' AND indexname <> 'idx_outbox_pending_saga' AND indexname NOT LIKE '%_pkey'`).Scan(&others).Error; err != nil {
+			return err
+		}
+		for _, name := range others {
+			if err := tx.Exec(`DROP INDEX "` + name + `"`).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Exec("SET LOCAL enable_seqscan = off").Error; err != nil {
 			return err
 		}
-		return tx.Raw(`EXPLAIN SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&plan).Error
-	}))
-	assert.Contains(t, strings.Join(plan, "\n"), "idx_outbox_pending_saga")
+		if err := tx.Raw(`EXPLAIN (FORMAT JSON) SELECT count(*) FROM outbox_events WHERE topic = 'x' AND status = 'PENDING' AND payload->>'sagaId' = 'y'`).Scan(&planJSON).Error; err != nil {
+			return err
+		}
+		return errRollback
+	})
+	require.ErrorIs(t, err, errRollback)
+	var plans []struct {
+		Plan map[string]any `json:"Plan"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(planJSON), &plans))
+	require.Len(t, plans, 1)
+	conds := indexConds(plans[0].Plan, "idx_outbox_pending_saga")
+	require.NotEmpty(t, conds, "the plan must scan idx_outbox_pending_saga: %s", planJSON)
+	// Postgres prints the expression as (payload ->> 'sagaId'::text); an index on another
+	// payload key would be used for topic only and leave sagaId as a filter.
+	assert.Contains(t, strings.Join(conds, " "), "payload ->> 'sagaId'", "sagaId must be an Index Cond, not a filter")
+}
+
+// indexConds collects the Index Cond of every node in the plan tree scanning the named index.
+func indexConds(node map[string]any, index string) []string {
+	var out []string
+	if name, _ := node["Index Name"].(string); name == index {
+		if cond, ok := node["Index Cond"].(string); ok {
+			out = append(out, cond)
+		}
+	}
+	children, _ := node["Plans"].([]any)
+	for _, c := range children {
+		if child, ok := c.(map[string]any); ok {
+			out = append(out, indexConds(child, index)...)
+		}
+	}
+	return out
 }
 
 func TestPruneOutbox_RemovesOnlyPublishedRowsOlderThanTheCutoff(t *testing.T) {
