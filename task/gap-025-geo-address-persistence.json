@@ -68,6 +68,12 @@
       "recorded_by": "task-worker",
       "decision": "GORM's logger is off (logger.Discard) for the register's pool, via openDB in cmd/server/main.go.",
       "rationale": "Review: the default logger prints a failed statement with its parameters (street, city). Same choice as the other GORM services (GormConfig with logger.Discard). Rejected ParameterizedQueries: true: it keeps unstructured error lines for expected errors and still logs SQL text; the HTTP adapter logs unexpected errors as JSON without values. The migration runner (golang-migrate) has no logger set and logs nothing. Pinned by TestOpenDB_NeverLogsTheAddressOfAFailedWrite (fails with logger.Default)."
+    },
+    {
+      "timestamp": "2026-12-25T14:31:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Added cmd/server/stdout_other_test.go (//go:build !linux) whose captureStdout takes t and calls t.Skip.",
+      "rationale": "Test package must compile on darwin/windows (verified with GOOS=darwin/windows go vet). Rejected a portable capture via os.Pipe: GORM's logger holds the original *os.File so only fd-level redirection (dup3, linux-only) works; the test still runs on linux."
     }
   ],
   "git": {
@@ -89,5 +95,5 @@
     ],
     "notes": "Round 2. Both round-1 blockers fixed. (1) openDB opens the pool with logger.Discard; TestOpenDB_NeverLogsTheAddressOfAFailedWrite redirects fd 1 (restored in a defer, serial tests, passes with -race); mutation logger.Default makes it fail with the street and city in stdout (reverted). No other log path can print an address: slog goes to stdout as JSON from handlers that log only errors without parameters, migrations log nothing of their own, readyz only pings, pgx errors carry no parameters and the only unique key is the fingerprint hash. (2) task/gap-025-geo-address-chart.json is identical to origin/main; new task gap-025-geo-address-chart-database is well-formed. 100% coverage on all geo-address packages with -race; gofmt, vet, golangci-lint, check-modules-standalone pass; origin/main is merged into the branch. Non-blocking, tracked in gap-025-geo-address-persistence-followups: the linux-only stdout test makes the package's tests not compile on other OSes, and the write-guard test question. PR decision override: the cross-platform compile break is a small defect this PR introduced, so it is folded in rather than left as a follow-up; the rest of the PR re-verified (coverage 100% with -race, gofmt/vet/lint, standalone modules, chart task file unchanged vs origin/main, merge-tree clean)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
