@@ -128,7 +128,7 @@ func (c *Catalog) Offerings(ctx context.Context) ([]domain.Offering, error) {
 				o.Categories = append(o.Categories, name)
 			}
 		}
-		o.Recurring, o.Currency = price(r)
+		o.Recurring, o.Currency, o.Priced = price(r)
 		o.Available = r.LifecycleStatus == statusActiveOffer && r.IsSellable &&
 			(r.ValidFor.Start == nil || !now.Before(*r.ValidFor.Start)) &&
 			(r.ValidFor.End == nil || now.Before(*r.ValidFor.End))
@@ -138,17 +138,18 @@ func (c *Catalog) Offerings(ctx context.Context) ([]domain.Offering, error) {
 }
 
 // price is the first recurring price, else the first price (Pricing reads a one-time-only
-// offering as its unit price the same way), else zero.
-func price(r rawOffering) (float64, string) {
+// offering as its unit price the same way). The bool is false when the offering has no price at
+// all: that is "unpriced", which the rules skip, not a price of zero.
+func price(r rawOffering) (float64, string, bool) {
 	for _, p := range r.Prices {
 		if p.PriceType == priceTypeRecurring {
-			return p.Price.Value, p.Price.Unit
+			return p.Price.Value, p.Price.Unit, true
 		}
 	}
 	if len(r.Prices) > 0 {
-		return r.Prices[0].Price.Value, r.Prices[0].Price.Unit
+		return r.Prices[0].Price.Value, r.Prices[0].Price.Unit, true
 	}
-	return 0, ""
+	return 0, "", false
 }
 
 // Customers reads a customer's tier and status from Customer Management.

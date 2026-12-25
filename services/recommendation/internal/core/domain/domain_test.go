@@ -10,7 +10,7 @@ import (
 )
 
 func off(id string, price float64, available bool, cats ...string) domain.Offering {
-	return domain.Offering{ID: id, Name: "name-" + id, Categories: cats, Recurring: price, Currency: "EUR", Available: available}
+	return domain.Offering{ID: id, Name: "name-" + id, Categories: cats, Recurring: price, Currency: "EUR", Priced: true, Available: available}
 }
 
 // The demo catalog: two access lines, a premium one, a router and a retired line.
@@ -139,4 +139,85 @@ func TestInputIsNotMutated(t *testing.T) {
 	cat := []domain.Offering{off("b", 10, true, "Fiber"), off("a", 5, true, "Fiber")}
 	domain.Recommend(domain.Input{Customer: active("Standard"), Catalog: cat}, 10)
 	assert.Equal(t, "b", cat[0].ID)
+}
+
+func offIn(id, currency string, price float64, cats ...string) domain.Offering {
+	o := off(id, price, true, cats...)
+	o.Currency = currency
+	return o
+}
+
+func unpriced(id string, cats ...string) domain.Offering {
+	o := off(id, 0, true, cats...)
+	o.Priced = false
+	return o
+}
+
+func TestUnpricedOfferingsAreNeverRecommended(t *testing.T) {
+	cat := append([]domain.Offering{unpriced("free-line", "Fiber"), unpriced("free-router", "Devices")}, catalog...)
+	// Acquisition: the unpriced line is not the starter offer.
+	assert.Equal(t, []string{"fiber-500", "fiber-1000", "fiber-2500"}, ids(domain.Recommend(domain.Input{Customer: active("Standard"), Catalog: cat}, 10)))
+	// Up-sell and cross-sell skip it too.
+	items := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"fiber-500"}, Catalog: cat}, 10)
+	assert.Equal(t, []string{"fiber-1000", "router", "router-pro"}, ids(items))
+}
+
+func TestHeldUnpricedAccessCountsAsHeldButGivesNoUpSellBaseline(t *testing.T) {
+	cat := append([]domain.Offering{unpriced("legacy", "Fiber")}, catalog...)
+	items := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"legacy"}, Catalog: cat}, 10)
+	// Holds access (no starter offer), cannot be compared (no up-sell), still gets devices.
+	assert.Equal(t, []string{"router", "router-pro"}, ids(items))
+	assert.Equal(t, domain.TypeCrossSell, items[0].Type)
+}
+
+func TestUpSellComparesOnlyWithinTheHeldCurrency(t *testing.T) {
+	cat := []domain.Offering{
+		offIn("eur-low", "EUR", 30, "Fiber"),
+		offIn("usd-cheap", "USD", 35, "Fiber"), // dearer by raw value, other currency
+		offIn("eur-mid", "EUR", 50, "Fiber"),
+		offIn("usd-high", "usd", 900, "Fiber"),
+		offIn("eur-top", "EUR", 80, "Fiber"),
+	}
+	next := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"eur-low"}, Catalog: cat}, 1)
+	assert.Equal(t, []string{"eur-mid"}, ids(next))
+	top := domain.Recommend(domain.Input{Customer: active("VIP"), Owned: []string{"eur-low"}, Catalog: cat}, 1)
+	assert.Equal(t, []string{"eur-top"}, ids(top))
+	// Held in USD: the EUR lines are not comparable.
+	usd := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"usd-cheap"}, Catalog: cat}, 1)
+	assert.Equal(t, []string{"usd-high"}, ids(usd))
+	// Nothing dearer in the held currency: no up-sell although other currencies have bigger numbers.
+	none := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"eur-top"}, Catalog: cat}, 10)
+	assert.Empty(t, none)
+}
+
+func TestHeldInSeveralCurrenciesUsesTheFirstCurrencyAlphabetically(t *testing.T) {
+	cat := []domain.Offering{
+		offIn("usd-1", "USD", 10, "Fiber"), offIn("usd-2", "USD", 20, "Fiber"),
+		offIn("eur-1", "EUR", 100, "Fiber"), offIn("eur-2", "EUR", 200, "Fiber"), offIn("eur-0", "EUR", 50, "Fiber"),
+	}
+	items := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"usd-1", "eur-0", "eur-1"}, Catalog: cat}, 1)
+	assert.Equal(t, []string{"eur-2"}, ids(items))
+}
+
+func TestListsAreRankedPerCurrency(t *testing.T) {
+	cat := []domain.Offering{
+		offIn("usd-a", "USD", 5, "Fiber"), offIn("eur-b", "EUR", 90, "Fiber"), offIn("eur-a", "EUR", 40, "Fiber"),
+		offIn("usd-r", "USD", 1, "Devices"), offIn("eur-r", "EUR", 7, "Devices"),
+	}
+	assert.Equal(t, []string{"eur-a", "eur-b", "usd-a"}, ids(domain.Recommend(domain.Input{Customer: active("Standard"), Catalog: cat}, 10)))
+	held := append(cat, offIn("held", "EUR", 1, "Fiber"))
+	items := domain.Recommend(domain.Input{Customer: active("Standard"), Owned: []string{"held"}, Catalog: held}, 10)
+	assert.Equal(t, []string{"eur-a", "eur-r", "usd-r"}, ids(items))
+}
+
+func TestTierMatchIsCaseInsensitiveAndReasonUsesTheCanonicalName(t *testing.T) {
+	for tier, canonical := range map[string]string{"premium": "Premium", "PREMIUM": "Premium", "vip": "VIP", "Vip": "VIP", "VIP": "VIP"} {
+		items := domain.Recommend(domain.Input{Customer: active(tier), Owned: []string{"fiber-500"}, Catalog: catalog}, 1)
+		require.Len(t, items, 1, tier)
+		assert.Equal(t, domain.RulePremiumTier, items[0].Rule, tier)
+		assert.Equal(t, "fiber-2500", items[0].Offering.ID, tier)
+		assert.Equal(t, "a "+canonical+" customer is offered the top access tier", items[0].Reason, tier)
+	}
+	items := domain.Recommend(domain.Input{Customer: active("standard"), Owned: []string{"fiber-500"}, Catalog: catalog}, 1)
+	assert.Equal(t, domain.RuleNextTier, items[0].Rule)
 }

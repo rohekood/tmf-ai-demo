@@ -29,7 +29,8 @@ to a customer whose holdings could not be read would be a wrong answer, not a pa
 
 An offering is **available** when it is `Active`, sellable and inside its `validFor` period.
 Its price is the first `recurring` price (else the first price, as Pricing reads a one-time-only
-offering). Categories are matched by name, case-insensitively.
+offering). An offering with no price at all is **unpriced** (`Offering.Priced` false), which is not
+the same as a price of 0. Categories are matched by name, case-insensitively.
 
 ## 2. Rules (`internal/core/domain`)
 Terms: *access* offering = in category `Internet` or `Fiber`; *device* offering = in category
@@ -39,8 +40,8 @@ part).
 
 | Rule id (`reasonCode`) | Type | Applies when | Recommends |
 |------------------------|------|--------------|------------|
-| `UPSELL_NEXT_TIER` | up-sell | holds access; tier is not Premium or VIP | the cheapest available access offering dearer than the dearest access offering held |
-| `UPSELL_PREMIUM_TIER` | up-sell | holds access; tier is `Premium` or `VIP` | the dearest available access offering, if dearer than the dearest held |
+| `UPSELL_NEXT_TIER` | up-sell | holds access; tier is not Premium or VIP | the cheapest available access offering dearer than the dearest access offering held, in the held currency |
+| `UPSELL_PREMIUM_TIER` | up-sell | holds access; tier is `Premium` or `VIP` (any letter case) | the dearest available access offering, if dearer than the dearest held, in the held currency |
 | `CROSSSELL_DEVICE` | cross-sell | holds access, holds no device | every available device offering, cheapest first |
 | `STARTER_ACCESS` | acquisition | holds no access offering (a customer with no products, or with devices only) | every available access offering, cheapest first |
 
@@ -49,10 +50,23 @@ Common to all rules:
 * Order: up-sell, then cross-sell, then acquisition (the last two never both apply); within a rule
   cheapest first, ties by offering id, so the answer is deterministic. `priority` is the 1-based
   position.
+* **Unpriced offerings are skipped**: an offering without a price is never recommended (it would
+  rank as the cheapest and be offered first as the starter line, and never be up-sold). A held
+  unpriced access offering still counts as holding access (no starter offer, device cross-sell
+  applies) but gives no price baseline, so there is no up-sell for a customer whose only access
+  offering is unpriced. Rejected: ranking unpriced offerings last (still offers something Pricing
+  cannot quote).
+* **Prices are compared only within one currency** (codes compared case-insensitively). The
+  up-sell looks only at offerings in the held access offering's currency; a customer holding access
+  in several currencies is compared in the first currency alphabetically (deterministic). The
+  starter-access and device lists are ranked per currency: currency code first, then price, then
+  id. Rejected: converting currencies (no rates available) and filtering the catalog to one
+  currency (the service has no home currency).
 * A customer whose status is not `Active` (`Suspended`, `Closed`) gets an empty list.
 * The result is cut to `limit` (default 5, 1 to 20).
 * Tiers are the ones Customer Management stores and Pricing discounts (`Standard`, `Premium`,
-  `VIP`); an unknown or missing tier is treated as `Standard`.
+  `VIP`), matched case-insensitively (the reason text uses the canonical spelling); an unknown or
+  missing tier is treated as `Standard`.
 
 Each rule is covered by `internal/core/domain/domain_test.go`.
 
@@ -98,6 +112,16 @@ cluster deployment are `gap-025-recommendation-chart` (gitops on hold); the BFF 
 the service yet (`gap-025-recommendation-bff-integration`).
 
 ## 6. Not in this slice
+TMF680 gaps against the standard:
+* The query resource is not stored: the 201 has no `href`, there is no `GET` of it and no
+  `Location` header.
+* `queryServiceRecommendation` is not implemented (`gap-025-recommendation-followups`).
+* The customer is the `relatedParty` with role `customer`, else (fallback) the first party
+  without a role; a party with another role is never taken.
+* `limit` and the item's `priority`, `reasonCode`, `reason`, `recommendationType` and
+  `recurringPrice` are extensions of the standard schema.
+
+Also out:
 AI or learned ranking, per-customer history and behaviour signals, promotions and campaigns as
 inputs, a rules table kept in Policy Management or configuration (the rules are code), caching of
 the catalog read (every request reads it), `queryServiceRecommendation`, authentication.

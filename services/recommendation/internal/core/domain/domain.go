@@ -34,7 +34,7 @@ const (
 )
 
 // Customer tiers that get the premium up-sell rule instead of the next-tier one (the tiers
-// Pricing grants a discount).
+// Pricing grants a discount). They are matched case-insensitively; reasons use these spellings.
 const (
 	TierPremium = "Premium"
 	TierVIP     = "VIP"
@@ -57,8 +57,11 @@ type Offering struct {
 	Name       string
 	Categories []string // category names
 	// Recurring is the monthly price (the first recurring price, else the first price) in Currency.
+	// It means something only when Priced: an offering without any price is not "free", it is
+	// unpriced and is never recommended.
 	Recurring float64
 	Currency  string
+	Priced    bool
 	// Available: Active, sellable and inside its validity period now.
 	Available bool
 }
@@ -104,14 +107,17 @@ type Item struct {
 // Recommend applies the rules and returns up to limit items, best first.
 //
 //	Rule              Applies when                                Recommends
-//	UPSELL_NEXT_TIER  holds access, tier Standard or unknown      the cheapest available access offering dearer than the dearest held
-//	UPSELL_PREMIUM    holds access, tier Premium or VIP           the dearest available access offering, if dearer than the dearest held
+//	UPSELL_NEXT_TIER  holds access, tier Standard or unknown      the cheapest available access offering dearer than the dearest held, same currency
+//	UPSELL_PREMIUM    holds access, tier Premium or VIP           the dearest available access offering, if dearer than the dearest held, same currency
 //	CROSSSELL_DEVICE  holds access, holds no device               every available device offering, cheapest first
 //	STARTER_ACCESS    holds no access product                     every available access offering, cheapest first
 //
-// An offering the customer holds, or that is not available, is never recommended. The order is
-// the table's: up-sell, cross-sell, acquisition (the last two never both apply); within a rule
-// cheapest first, ties by id. A customer that is not Active gets nothing.
+// An offering the customer holds, that is not available, or that has no price is never
+// recommended. Prices are compared only within one currency: an up-sell looks at the held
+// offering's currency (the first one alphabetically if several are held; no up-sell when no held
+// access offering is priced), and the cross-sell and acquisition lists are ranked per currency
+// (currency code, then price). The order is the table's: up-sell, cross-sell, acquisition (the
+// last two never both apply); within a rule cheapest first, ties by id. A customer that is not Active gets nothing.
 func Recommend(in Input, limit int) []Item {
 	if in.Customer.Status != StatusActive || limit < 1 {
 		return nil
@@ -119,7 +125,7 @@ func Recommend(in Input, limit int) []Item {
 	held := holdings(in)
 	var candidates []Offering
 	for _, o := range in.Catalog {
-		if o.Available && !slices.Contains(in.Owned, o.ID) {
+		if o.Available && o.Priced && !slices.Contains(in.Owned, o.ID) {
 			candidates = append(candidates, o)
 		}
 	}
@@ -150,7 +156,11 @@ func Recommend(in Input, limit int) []Item {
 
 type holding struct {
 	access, device bool
-	topAccess      float64 // the dearest held access offering's recurring price
+	// priced: a held access offering has a price; currency and topAccess are then the baseline
+	// the up-sell compares with (the dearest held price in the first currency alphabetically).
+	priced    bool
+	currency  string
+	topAccess float64
 }
 
 func holdings(in Input) holding {
@@ -161,32 +171,55 @@ func holdings(in Input) holding {
 		}
 		if o.IsAccess() {
 			h.access = true
-			h.topAccess = max(h.topAccess, o.Recurring)
+			h.addPrice(o)
 		}
 		h.device = h.device || o.IsDevice()
 	}
 	return h
 }
 
+func (h *holding) addPrice(o Offering) {
+	if !o.Priced {
+		return
+	}
+	switch c := strings.Compare(currencyKey(o.Currency), currencyKey(h.currency)); {
+	case !h.priced || c < 0:
+		h.priced, h.currency, h.topAccess = true, o.Currency, o.Recurring
+	case c == 0:
+		h.topAccess = max(h.topAccess, o.Recurring)
+	}
+}
+
 // upSell picks the single up-sell offer (candidates are sorted cheapest first).
 func upSell(c Customer, h holding, candidates []Offering) []Item {
+	if !h.priced {
+		return nil
+	}
 	var dearer []Offering
 	for _, o := range candidates {
-		if o.IsAccess() && o.Recurring > h.topAccess {
+		if o.IsAccess() && currencyKey(o.Currency) == currencyKey(h.currency) && o.Recurring > h.topAccess {
 			dearer = append(dearer, o)
 		}
 	}
 	if len(dearer) == 0 {
 		return nil
 	}
-	if c.Tier == TierPremium || c.Tier == TierVIP {
-		return []Item{{dearer[len(dearer)-1], TypeUpSell, RulePremiumTier, "a " + c.Tier + " customer is offered the top access tier"}}
+	for _, tier := range []string{TierPremium, TierVIP} {
+		if strings.EqualFold(c.Tier, tier) {
+			return []Item{{dearer[len(dearer)-1], TypeUpSell, RulePremiumTier, "a " + tier + " customer is offered the top access tier"}}
+		}
 	}
 	return []Item{{dearer[0], TypeUpSell, RuleNextTier, "the next access tier above the one the customer holds"}}
 }
 
-// byPrice orders cheapest first, ties by id (a stable, deterministic order).
+func currencyKey(c string) string { return strings.ToUpper(c) }
+
+// byPrice orders by currency, then cheapest first, ties by id (a stable, deterministic order
+// that never ranks one currency's number against another's).
 func byPrice(a, b Offering) int {
+	if c := strings.Compare(currencyKey(a.Currency), currencyKey(b.Currency)); c != 0 {
+		return c
+	}
 	switch {
 	case a.Recurring < b.Recurring:
 		return -1

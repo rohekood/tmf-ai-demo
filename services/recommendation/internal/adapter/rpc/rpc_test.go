@@ -59,11 +59,14 @@ func TestOfferingsMapsAvailabilityCategoriesAndPrice(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 8)
 
-	assert.Equal(t, domain.Offering{ID: "o1", Name: "Fiber 1000", Categories: []string{"Internet", "Fiber"}, Recurring: 49.9, Currency: "EUR", Available: true}, got[0])
+	assert.Equal(t, domain.Offering{ID: "o1", Name: "Fiber 1000", Categories: []string{"Internet", "Fiber"}, Recurring: 49.9, Currency: "EUR", Priced: true, Available: true}, got[0])
 	assert.Equal(t, 5.0, got[1].Recurring)
 	assert.Equal(t, "USD", got[1].Currency)
+	assert.True(t, got[0].Priced)
+	assert.True(t, got[1].Priced)
 	assert.Zero(t, got[2].Recurring)
 	assert.Empty(t, got[2].Currency)
+	assert.False(t, got[2].Priced, "no price entry is unpriced, not a price of 0")
 	avail := make([]bool, len(got))
 	for i, o := range got {
 		avail[i] = o.Available
@@ -127,4 +130,18 @@ func TestAnObjectWithoutAnErrorFieldIsDecodedNormally(t *testing.T) {
 	got, err := rpc.NewCustomers(f).Customer(context.Background(), "c9")
 	require.NoError(t, err)
 	assert.Equal(t, "Closed", got.Status)
+}
+
+func TestAZeroPriceEntryIsPricedButAMissingOneIsNot(t *testing.T) {
+	f := &fakeRequester{replies: map[string]string{
+		"query.catalog.category.list": categories,
+		"query.catalog.offering.list": `[
+		 {"id":"free","lifecycleStatus":"Active","isSellable":true,"productOfferingPrice":[{"priceType":"recurring","price":{"value":0,"unit":"EUR"}}]},
+		 {"id":"none","lifecycleStatus":"Active","isSellable":true,"productOfferingPrice":[]}
+		]`,
+	}}
+	got, err := rpc.NewCatalog(f, time.Now).Offerings(context.Background())
+	require.NoError(t, err)
+	assert.True(t, got[0].Priced)
+	assert.False(t, got[1].Priced)
 }
