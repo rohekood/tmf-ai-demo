@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-quote review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-quote (PR #703, https://github.com/rohekood/tmf-ai-demo/pull/703).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/quote, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-quote"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/quote.json: say in the create-quote description and in the evt.quote.accepted description that the install fee is shown but not yet charged (pocv still charges totals.gross) until gap-008-onetime-fee-quote-pocv-handover lands; remove the sentence in that task",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
