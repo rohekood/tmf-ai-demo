@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Residual race is real and wide enough to hit in a compose smoke, and its trace is only an Info log: with resource allocation auto-completing, a cancel sent right after the service order showed inProgress (Order Management's recorded fulfilment still inProgress, because the evt.service.order.state.changed outbox lags about 1 s) ended with the product order cancelled, the service order completed and the three pools still allocated (RS_ONT/RS_PORT/RS_VLAN stayed at 1); the only trace is Service Ordering's Info 'product order cancelled, its service order is final and stays'. Make it findable and closable: log it at Warn with customerId and both ids, add a metric or an event (or have Service Ordering answer the cancel back so Order Management records the product order's cancel as refused/needs-reconciliation), and add a smoke or integration test of the interleaving; keep the documented limit (order-management s.1.5, service-ordering s.9) in step",
+      "step": "Residual race is real and wide enough to hit in a compose smoke, and its trace is only an Info log: with resource allocation auto-completing, a cancel sent right after the service order showed inProgress (Order Management's recorded fulfilment still inProgress, because the evt.service.order.state.changed outbox lags about 1 s) ended with the product order cancelled, the service order completed and the three pools still allocated (RS_ONT/RS_PORT/RS_VLAN stayed at 1); the only trace is Service Ordering's Info 'product order cancelled, its service order is final and stays'. Make it findable and closable: (rework 1 already logs it at Warn with orderId, serviceOrderId and state, no customerId) add customerId to that log if wanted, add a metric or an event (or have Service Ordering answer the cancel back so Order Management records the product order's cancel as refused/needs-reconciliation), and add a smoke or integration test of the interleaving; keep the documented limit (order-management s.1.5, service-ordering s.9) in step",
       "done": false
     },
     {
@@ -34,6 +34,10 @@
     },
     {
       "step": "The previous follow-ups file gap-025-service-order-cancel-on-product-order-cancel-followups has an open first item (a cancel before the service order exists is lost) that this PR resolves; tick it when this merges. Its e2e item (tests/e2e case for the cancel path) can now cover the API cancel too (cancel a completed product order, SO cancelled and pools released; cancel before decomposition)",
+      "done": false
+    },
+    {
+      "step": "CancelForProductOrder re-reads the final service order only to build the Warn log: a persistent read failure now retries the event 3 times and dead-letters it (rabbitmq DefaultMaxRetries 3, then DLQ) although the cancel itself needs nothing more. Consider logging the Warn without serviceOrderId/state when the re-read fails instead of failing the event, or have Transition return the order with ErrInvalidTransition so no second read exists",
       "done": false
     }
   ],
