@@ -365,8 +365,8 @@ services:
   service-catalog:
     # TMF633 Service Catalog Management: ServiceSpecification (CFS/RFS) REST API over PostgreSQL,
     #   GET/POST http://localhost:${SERVICE_CATALOG_PORT:-8083}/tmf-api/serviceCatalogManagement/v4/serviceSpecification
-    # Seeds CFS_HSI and RFS_GPON and the product offering links (PO_FIBER_1G_BUNDLE,
-    # PO_FIBER_SERVICE -> CFS_HSI). Publishes evt.service.specification.created|updated|deleted to
+    # Seeds CFS_HSI, RFS_GPON and RFS_CPE and the product offering links (PO_FIBER_1G_BUNDLE,
+    # PO_FIBER_SERVICE -> CFS_HSI, PO_WIFI6_ROUTER -> RFS_CPE). Publishes evt.service.specification.created|updated|deleted to
     # ex.domain.service through its transactional outbox (order-decomposition binds a queue).
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres
     # volume (docker compose down -v, or CREATE DATABASE tmf_service_catalog_db by hand on an

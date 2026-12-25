@@ -31,7 +31,7 @@ func TestCatalog_RuleForAnOfferingLinkedToACFS(t *testing.T) {
 
 func TestCatalog_NoRule(t *testing.T) {
 	c := broadband()
-	for name, offering := range map[string]string{"an offering nobody links": "PO_WIFI6_ROUTER", "empty": ""} {
+	for name, offering := range map[string]string{"an offering nobody links": "PO_UNLINKED", "empty": ""} {
 		_, ok := c.RuleFor(offering)
 		assert.False(t, ok, name)
 	}

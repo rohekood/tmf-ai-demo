@@ -1,7 +1,7 @@
 {
   "title": "Order Decomposition: map a Device offering to an RFS_CPE service item",
   "description": "docs/ANALYSIS_BROADBAND.md s.5.2 step 4: a Device offering decomposes to RFS_CPE; the first slice leaves the Wifi 6 router (PO_WIFI6_ROUTER) unmapped, recorded in decompositions.unmapped_items. gap-025-order-decomposition-catalog-rules does not cover it (its checklist names only the offering-to-CFS link, RFS from the catalog and the s.5.2 matrix characteristics). Split from gap-025-order-decomposition-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "Decide how a Device offering maps to RFS_CPE (static rule or via the catalog rules of gap-025-order-decomposition-catalog-rules; record a decisions entry) and check RFS_CPE exists in the service catalog seed",
-      "done": false
+      "done": true
     },
     {
       "step": "A Device item yields an RFS_CPE service order item (failing-first test); the Wifi 6 router is no longer unmapped; contract docs/interfaces/order-decomposition.json and docs/ARCHITECTURE.md updated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; order-decomposition at 100% coverage",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T03:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The Device rule is data: service-catalog migration 000006_seed_rfs_cpe seeds RFS_CPE (Active, RFS, DeviceModel characteristic, no dependency) and links PO_WIFI6_ROUTER to it; no order-decomposition code change. RFS_CPE sets no order item characteristic.",
+      "rationale": "RuleFor already decomposes an RFS linked straight to an offering to one item (decision of #704). Rejected: a static 'offering type == Device' rule in code (the order item carries no offering type, and rules live in the catalog), and a matrix row for the shipping address (the s.5.2 matrix has no Device row and there is no address source). Only the seeded id PO_WIFI6_ROUTER is linked: the product catalog generates ids for offerings created through its API, DECOMPOSITION_FIBER_OFFERING_IDS links to CFS_HSI only, and scripts/seed/seed-catalog.sh creates no router offering at all (PO_WIFI6_ROUTER exists only in docs), so the demo flow has no router offering yet; recorded as follow-up gap-025-order-decomposition-router-offering-seed instead of inventing a mechanism."
     }
   ]
 }

@@ -44,8 +44,8 @@ service instance carries, for `CFS_HSI` the `ProfileID` and `VlanID`) and a list
   reference) and the **home of the offering to service link** order decomposition reads: an order
   for a linked offering is decomposed into this specification and, for a CFS, the RFSs it depends on
   (`docs/ANALYSIS_BROADBAND.md` s.5.2). The link may sit on a CFS or an RFS: an RFS linked straight to
-  an offering is a service with nothing under it (how a Device offering reaches `RFS_CPE`, task
-  `gap-025-order-decomposition-rfs-cpe-rule`). An offering is linked to **one specification at most**:
+  an offering is a service with nothing under it (how a Device offering reaches `RFS_CPE`: migration
+  000006 links `PO_WIFI6_ROUTER` to it). An offering is linked to **one specification at most**:
   linking it to a second is a 409 (the primary key of the link table enforces it, so two concurrent
   writes cannot both win), a blank or repeated id in one list is a 400. Absent from a PATCH the
   list is left alone, present it replaces the whole list; deleting a specification drops its links.
@@ -98,6 +98,11 @@ PostgreSQL through GORM; the schema is owned by SQL migrations, embedded in the 
   the seed of 000002 declared `ProfileID` and `VlanID` only). Idempotent; the seed and the
   characteristics update are not audited (the trigger is created after the seed and switched off for
   the update), like 000002.
+* `000006_seed_rfs_cpe`: `RFS_CPE` (`ResourceFacingServiceSpecification`, `Active`, one `DeviceModel`
+  characteristic) and `PO_WIFI6_ROUTER` linked to it, the Device rule of `docs/ANALYSIS_BROADBAND.md`
+  s.5.2 step 4 as data (task `gap-025-order-decomposition-rfs-cpe-rule`). `RFS_CPE` has no
+  dependency: an RFS linked straight to an offering decomposes to one item. Idempotent, and not
+  audited (both triggers are switched off for the statements), like 000002 and 000005.
 * `000003_audit`: the `audit.logged_actions` table and trigger on both tables
   (`docs/architecture/POSTGRES_STANDARDS.md` s.5).
 * `000004_outbox_events`: the transactional outbox (section 6). It has no audit trigger, on purpose.

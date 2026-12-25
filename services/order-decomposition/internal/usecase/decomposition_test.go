@@ -76,6 +76,7 @@ func broadband() *fakeStore {
 		{ID: "CFS_HSI", Type: domain.TypeCFS, LifecycleStatus: "Active", Dependencies: []string{"RFS_GPON"},
 			Offerings: []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}, Characteristics: []string{"ProfileID", "QoS", "SiteID"}},
 		{ID: "RFS_GPON", Type: domain.TypeRFS, LifecycleStatus: "Active"},
+		{ID: "RFS_CPE", Type: domain.TypeRFS, LifecycleStatus: "Active", Offerings: []string{"PO_WIFI6_ROUTER"}},
 	})}
 }
 
@@ -102,11 +103,29 @@ func TestOrderCompleted_QueuesTheServiceOrderCommand(t *testing.T) {
 	assert.Equal(t, e.OrderID, payload.OrderID)
 }
 
+// The Fiber 1G bundle ordered with the Wifi 6 router: CFS_HSI, RFS_GPON and RFS_CPE, nothing unmapped.
+func TestOrderCompleted_ADeviceItemYieldsAnRFSCPEItem(t *testing.T) {
+	repo := &fakeRepo{stored: true}
+	uc := usecase.NewDecompositionUseCase(repo, broadband(), nil)
+
+	require.NoError(t, uc.OrderCompleted(context.Background(),
+		evt(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE"},{"id":"2","offeringId":"PO_WIFI6_ROUTER"}]`)))
+
+	require.Len(t, repo.saved, 1)
+	got := []string{}
+	for _, it := range repo.saved[0].ServiceOrder.Items {
+		got = append(got, it.ID+"="+it.Service.ServiceSpecification.ID)
+	}
+	assert.Equal(t, []string{"1.1=CFS_HSI", "1.2=RFS_GPON", "2.1=RFS_CPE"}, got)
+	assert.Empty(t, repo.saved[0].UnmappedItems)
+	assert.NotNil(t, repo.events[0], "the command is queued")
+}
+
 func TestOrderCompleted_NothingToDecomposeQueuesNoCommand(t *testing.T) {
 	repo := &fakeRepo{stored: true}
 	uc := usecase.NewDecompositionUseCase(repo, broadband(), nil)
 
-	require.NoError(t, uc.OrderCompleted(context.Background(), evt(`[{"id":"1","offeringId":"PO_WIFI6_ROUTER"}]`)))
+	require.NoError(t, uc.OrderCompleted(context.Background(), evt(`[{"id":"1","offeringId":"PO_UNLINKED"}]`)))
 
 	require.Len(t, repo.saved, 1, "the decomposition is stored for the redelivery check")
 	assert.Nil(t, repo.events[0])

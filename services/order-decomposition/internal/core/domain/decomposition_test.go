@@ -79,7 +79,7 @@ func TestDecompose_CarriesTheMatrixCharacteristicsOnTheCFSItem(t *testing.T) {
 
 func TestDecompose_ItemsWithoutARuleAreUnmapped(t *testing.T) {
 	// An item without an id is named by its position; without an offering it has no rule.
-	e := event(`[{"offeringId":"PO_WIFI6_ROUTER"},{"id":"b","offeringId":"PO_FIBER_SERVICE"},{"id":"c"}]`)
+	e := event(`[{"offeringId":"PO_UNLINKED"},{"id":"b","offeringId":"PO_FIBER_SERVICE"},{"id":"c"}]`)
 
 	d, err := domain.Decompose(e, broadband(), now)
 
