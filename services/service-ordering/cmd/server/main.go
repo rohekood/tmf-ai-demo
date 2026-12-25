@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -40,6 +41,13 @@ const (
 	// orderingQueue the queue bound to the command (scripts/rabbitmq/definitions.json).
 	serviceExchange = "ex.domain.service"
 	orderingQueue   = "q.service.ordering"
+	// resourceExchange is where Resource Allocation takes its commands (cmd.resource.order.*) and
+	// publishes its answers, and resourceAnswerQueue the queue this service consumes the answers
+	// from (scripts/rabbitmq/definitions.json).
+	resourceExchange    = "ex.domain.resource"
+	resourceAnswerQueue = "q.service.ordering.resource"
+	// resourceCommandPrefix is the routing key prefix of the commands sent to Resource Allocation.
+	resourceCommandPrefix = "cmd.resource."
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -131,7 +139,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
+	allocate, err := resourceAllocationEnabled(getEnv("SERVICE_ORDERING_RESOURCE_ALLOCATION"))
+	if err != nil {
+		return err
+	}
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
+		usecase.WithResourceAllocation(allocate))
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
@@ -145,7 +158,22 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", orderingQueue, domain.CmdServiceOrderCreate, err)
 		}
-		return func() { _ = c.Close() }, nil
+		answers, err := newConsumerFunc(conn, resourceExchange, resourceAnswerQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", resourceAnswerQueue, err)
+		}
+		for key, h := range map[string]rabbitmq.ConsumerHandler{
+			domain.EvtResourceOrderCompleted: events.HandleResourceCompleted,
+			domain.EvtResourceOrderFailed:    events.HandleResourceFailed,
+		} {
+			if err := answers.Subscribe(key, h); err != nil {
+				_ = answers.Close()
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", resourceAnswerQueue, key, err)
+			}
+		}
+		return func() { _ = answers.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
@@ -175,7 +203,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
 	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
-	outboxWorker := worker.NewOutboxWorker(db, pub, serviceExchange)
+	outboxWorker := worker.NewOutboxWorker(db, pub, serviceExchange).WithRoute(resourceCommandPrefix, resourceExchange)
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(ctx)
@@ -190,4 +218,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// resourceAllocationEnabled reads SERVICE_ORDERING_RESOURCE_ALLOCATION: whether a new service order
+// requests its resources from Resource Allocation (the default) or waits for REST to drive its
+// states (false).
+func resourceAllocationEnabled(value string) (bool, error) {
+	if value == "" {
+		return true, nil
+	}
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("SERVICE_ORDERING_RESOURCE_ALLOCATION must be true or false, got %q", value)
+	}
+	return enabled, nil
 }

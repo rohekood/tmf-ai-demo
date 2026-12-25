@@ -25,6 +25,14 @@ var (
 const (
 	CmdServiceOrderCreate       = "cmd.service.order.create"
 	EvtServiceOrderStateChanged = "evt.service.order.state.changed"
+
+	// CmdResourceOrderCreate and CmdResourceOrderCancel are the commands this service sends to
+	// Resource Allocation (ex.domain.resource -> q.resource.allocation); EvtResourceOrderCompleted
+	// and EvtResourceOrderFailed are the answers it consumes (q.service.ordering.resource).
+	CmdResourceOrderCreate    = "cmd.resource.order.create"
+	CmdResourceOrderCancel    = "cmd.resource.order.cancel"
+	EvtResourceOrderCompleted = "evt.resource.order.completed"
+	EvtResourceOrderFailed    = "evt.resource.order.failed"
 )
 
 // ActionAdd is the only service order item action of the first slice.
@@ -61,12 +69,12 @@ const (
 )
 
 // transitions is the state machine: from -> the states it may move to. completed, failed and
-// cancelled are final. An order can be cancelled only before fulfilment starts: undoing started
-// work (releasing resources, deactivating a service) is the fulfilment components' compensation,
-// not a state flip here.
+// cancelled are final. An order in progress can be cancelled or failed: the use case then gives
+// back the resources its resource orders hold (cmd.resource.order.cancel, resource.go); undoing
+// other started work (deactivating a service) belongs to the activation task.
 var transitions = map[string][]string{
 	StateAcknowledged: {StateInProgress, StateFailed, StateCancelled},
-	StateInProgress:   {StateCompleted, StateFailed},
+	StateInProgress:   {StateCompleted, StateFailed, StateCancelled},
 }
 
 // CanTransition reports whether the state machine allows from -> to.

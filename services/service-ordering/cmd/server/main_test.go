@@ -264,6 +264,36 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering")
 	})
 
+	t.Run("create answer consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.service.ordering.resource" {
+				return nil, errors.New("channel refused")
+			}
+			return orig(conn, ex, queue, opts...)
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.resource")
+	})
+
+	t.Run("subscribe to an answer", func(t *testing.T) {
+		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.resource to evt.resource.order.")
+	})
+
 	t.Run("subscribe", func(t *testing.T) {
 		calls, failOn := 0, 1
 		orig := newConsumerFunc
@@ -331,7 +361,8 @@ func TestRun_EndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort}))
+		// With the flag off nothing requests resources, so REST drives the states.
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort, "SERVICE_ORDERING_RESOURCE_ALLOCATION": "false"}))
 	}()
 	defer func() {
 		cancel()
@@ -458,11 +489,9 @@ func TestRun_EndToEnd(t *testing.T) {
 	assert.Equal(t, "inProgress", got["state"])
 	assert.Equal(t, "acknowledged", got["previousState"])
 
-	// Repeating a move, a move the machine forbids and a cancellation after the start announce nothing.
+	// Repeating a move announces nothing.
 	require.Equal(t, http.StatusOK, send(http.MethodPatch, order, map[string]any{"state": "inProgress"}, nil))
-	require.Equal(t, http.StatusConflict, send(http.MethodPatch, order, map[string]any{"state": "cancelled"}, nil))
-	require.Equal(t, http.StatusConflict, send(http.MethodPost, "/tmf-api/serviceOrdering/v4/cancelServiceOrder", map[string]any{"serviceOrder": map[string]any{"id": id}}, nil))
-	noEvent("a repeated or forbidden move")
+	noEvent("a repeated move")
 
 	require.Equal(t, http.StatusOK, send(http.MethodPatch, order, map[string]any{"state": "completed"}, &o))
 	key, got = nextEvent()
@@ -471,6 +500,11 @@ func TestRun_EndToEnd(t *testing.T) {
 	assert.Equal(t, "inProgress", got["previousState"])
 	assert.NotEmpty(t, got["completionDate"])
 	assert.Equal(t, "completed", o["serviceOrderItem"].([]any)[0].(map[string]any)["state"])
+
+	// A completed order is final: neither a cancel nor a move out of it is allowed, and neither announces anything.
+	require.Equal(t, http.StatusConflict, send(http.MethodPatch, order, map[string]any{"state": "cancelled"}, nil))
+	require.Equal(t, http.StatusConflict, send(http.MethodPost, "/tmf-api/serviceOrdering/v4/cancelServiceOrder", map[string]any{"serviceOrder": map[string]any{"id": id}}, nil))
+	noEvent("a forbidden move")
 
 	// A second order is cancelled before it starts.
 	command(decomposed("po-" + uuid.NewString()))
@@ -556,6 +590,20 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	}
 }
 
+func TestRun_InvalidResourceAllocationSetting(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"SERVICE_ORDERING_RESOURCE_ALLOCATION": "maybe"}))
+
+	assert.EqualError(t, err, `SERVICE_ORDERING_RESOURCE_ALLOCATION must be true or false, got "maybe"`)
+}
+
+func TestResourceAllocationEnabled(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "true": true, "1": true, "false": false, "0": false} {
+		got, err := resourceAllocationEnabled(value)
+		require.NoError(t, err, value)
+		assert.Equal(t, want, got, value)
+	}
+}
+
 func TestRun_InvalidOutboxRetention(t *testing.T) {
 	err := run(context.Background(), envWith(map[string]string{"SERVICE_ORDERING_OUTBOX_RETENTION": "soon"}))
 
@@ -592,4 +640,173 @@ func TestRun_StartsTheOutboxPruner(t *testing.T) {
 	}
 	cancel()
 	require.NoError(t, <-done)
+}
+
+// TestRun_ResourceAllocationEndToEnd drives the fulfilment step through the broker, with the test
+// playing Resource Allocation: a decomposed order with two GPON access services becomes inProgress
+// and sends one cmd.resource.order.create per service on ex.domain.resource (mandatory, so it waits
+// in the outbox until a queue is bound), the answers evt.resource.order.completed|failed drive the
+// state, a failure gives the other service's resources back with cmd.resource.order.cancel, and a
+// redelivered or unknown answer changes nothing.
+func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "ordering_alloc")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool {
+		return ch.ExchangeDeclarePassive("ex.domain.service", "topic", true, false, false, false, nil) == nil
+	}, 30*time.Second, 100*time.Millisecond)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.resource", "topic", true, false, false, false, nil))
+
+	// Nobody takes resource commands yet: the create is returned as unroutable and kept for a retry.
+	ext := "po-" + uuid.NewString()
+	rfs := func(id string) map[string]any {
+		return map[string]any{"id": id, "action": "add", "productOrderItemId": "i1",
+			"service": map[string]any{"serviceSpecification": map[string]any{"id": "RFS_GPON", "@referredType": "ResourceFacingServiceSpecification"}}}
+	}
+	order, err := json.Marshal(map[string]any{"externalId": ext, "orderId": ext, "sagaId": "saga-1",
+		"serviceOrderItem": []map[string]any{rfs("i1.2"), rfs("i1.3")}})
+	require.NoError(t, err)
+	publish := func(exchange, key string, body []byte) {
+		t.Helper()
+		require.NoError(t, ch.PublishWithContext(context.Background(), exchange, key, false, false,
+			amqp.Publishing{ContentType: "application/json", Body: body}))
+	}
+	var id string
+	require.Eventually(t, func() bool {
+		publish("ex.domain.service", "cmd.service.order.create", order)
+		return db.Raw("SELECT id FROM service_orders WHERE external_id = ?", ext).Scan(&id).Error == nil && id != ""
+	}, 30*time.Second, 200*time.Millisecond, "the create command was not consumed")
+	require.Eventually(t, func() bool {
+		var n int64
+		_ = db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'cmd.resource.order.create' AND attempts > 0").Scan(&n).Error
+		return n == 2
+	}, 30*time.Second, 100*time.Millisecond, "an unroutable resource command must be retried, not dropped")
+
+	// Resource Allocation's queue appears: the retries are delivered (backoff 5s).
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, "cmd.resource.order.#", "ex.domain.resource", false, nil))
+	cmds, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+	type resourceCmd struct {
+		ExternalID string `json:"externalId"`
+		OrderItem  []struct {
+			Resource struct {
+				ResourceSpecification struct{ ID string } `json:"resourceSpecification"`
+			} `json:"resource"`
+		} `json:"orderItem"`
+		ResourceOrder struct {
+			ExternalID string `json:"externalId"`
+		} `json:"resourceOrder"`
+		CancellationReason string `json:"cancellationReason"`
+	}
+	next := func() (string, resourceCmd) {
+		t.Helper()
+		select {
+		case d := <-cmds:
+			var c resourceCmd
+			require.NoError(t, json.Unmarshal(d.Body, &c))
+			return d.RoutingKey, c
+		case <-time.After(30 * time.Second):
+			t.Fatal("no resource command within 30s")
+			return "", resourceCmd{}
+		}
+	}
+	keys := map[string]bool{}
+	for range 2 {
+		key, c := next()
+		assert.Equal(t, "cmd.resource.order.create", key)
+		require.Len(t, c.OrderItem, 3)
+		assert.Equal(t, "RS_PORT", c.OrderItem[0].Resource.ResourceSpecification.ID)
+		keys[c.ExternalID] = true
+	}
+	assert.Equal(t, map[string]bool{id + ":i1.2": true, id + ":i1.3": true}, keys)
+
+	state := func() (state, reason string) {
+		var row struct{ State, Reason string }
+		require.NoError(t, db.Raw("SELECT state, reason FROM service_orders WHERE id = ?", id).Scan(&row).Error)
+		return row.State, row.Reason
+	}
+	answer := func(key, externalID, reason string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"resourceOrder": map[string]any{"id": uuid.NewString(), "externalId": externalID, "reason": reason}})
+		require.NoError(t, err)
+		publish("ex.domain.resource", key, body)
+	}
+	waitState := func(want, reason string) {
+		t.Helper()
+		require.Eventually(t, func() bool { s, r := state(); return s == want && r == reason }, 30*time.Second, 50*time.Millisecond,
+			"service order did not reach %s %q", want, reason)
+	}
+	s, _ := state()
+	assert.Equal(t, "inProgress", s)
+
+	// An answer for an order somebody else requested, and the first of two answers, change nothing.
+	answer("evt.resource.order.completed", "somebody-elses", "")
+	answer("evt.resource.order.completed", id+":i1.3", "")
+	answer("evt.resource.order.completed", id+":i1.3", "")
+	require.Eventually(t, func() bool {
+		var n int64
+		_ = db.Raw("SELECT count(*) FROM resource_requests WHERE external_id = ? AND state = 'completed'", id+":i1.3").Scan(&n).Error
+		return n == 1
+	}, 30*time.Second, 50*time.Millisecond)
+	s, _ = state()
+	assert.Equal(t, "inProgress", s)
+
+	// The other one fails: the order fails and the completed one is given back.
+	answer("evt.resource.order.failed", id+":i1.2", "no free resource of RS_ONT in the pool")
+	waitState("failed", "resource allocation failed: no free resource of RS_ONT in the pool")
+	key, c := next()
+	assert.Equal(t, "cmd.resource.order.cancel", key)
+	assert.Equal(t, id+":i1.3", c.ResourceOrder.ExternalID)
+	assert.Equal(t, "resource allocation failed: no free resource of RS_ONT in the pool", c.CancellationReason)
+
+	// A second order whose only service completes.
+	ext2 := "po-" + uuid.NewString()
+	order2, err := json.Marshal(map[string]any{"externalId": ext2, "serviceOrderItem": []map[string]any{rfs("i1.2")}})
+	require.NoError(t, err)
+	publish("ex.domain.service", "cmd.service.order.create", order2)
+	key, c = next()
+	assert.Equal(t, "cmd.resource.order.create", key)
+	var id2 string
+	require.NoError(t, db.Raw("SELECT id FROM service_orders WHERE external_id = ?", ext2).Scan(&id2).Error)
+	require.Equal(t, id2+":i1.2", c.ExternalID)
+	answer("evt.resource.order.completed", c.ExternalID, "")
+	require.Eventually(t, func() bool {
+		resp, err := http.Get(base + "/tmf-api/serviceOrdering/v4/serviceOrder/" + id2)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var o struct{ State string }
+		return json.NewDecoder(resp.Body).Decode(&o) == nil && o.State == "completed"
+	}, 30*time.Second, 50*time.Millisecond)
+
+	// A malformed answer is dead-lettered, not retried forever.
+	publish("ex.domain.resource", "evt.resource.order.completed", []byte("not json"))
+	require.Eventually(t, func() bool {
+		dlq, err := ch.QueueDeclarePassive("q.service.ordering.resource.dlq", true, false, false, false, nil)
+		return err == nil && dlq.Messages == 1
+	}, 60*time.Second, 200*time.Millisecond)
 }

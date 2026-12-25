@@ -98,7 +98,7 @@ func TestTimesAreKeptAsTheDatabaseKeepsThem(t *testing.T) {
 func TestStateMachine(t *testing.T) {
 	allowed := map[[2]string]bool{
 		{"acknowledged", "inProgress"}: true, {"acknowledged", "failed"}: true, {"acknowledged", "cancelled"}: true,
-		{"inProgress", "completed"}: true, {"inProgress", "failed"}: true,
+		{"inProgress", "completed"}: true, {"inProgress", "failed"}: true, {"inProgress", "cancelled"}: true,
 	}
 	states := []string{"acknowledged", "inProgress", "completed", "failed", "cancelled", "unknown"}
 	for _, from := range states {

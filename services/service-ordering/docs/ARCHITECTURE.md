@@ -5,9 +5,10 @@ Service Ordering Management (TMF641) is the service-domain step of the order-to-
 (`docs/ANALYSIS.md` s.2.4 and s.5, `docs/ANALYSIS_BROADBAND.md` s.5.2; owner answer D to Q1 on
 `gap-025-order-to-cash-scope`). Order Decomposition turns an accepted product order into a TMF641
 service order and commands it; this service **owns** that service order from then on: it stores it,
-keeps its state machine, and announces every state. The fulfilment components (resource allocation,
-service activation and test) plug in later and drive the state (`gap-025-resource-allocation-saga`,
-`gap-025-service-activation-and-test`).
+keeps its state machine, and announces every state. It also **requests the resources** of the order's
+resource facing services from Resource Allocation and is driven by the answers (section 9,
+`gap-025-resource-allocation-saga`); service activation and test plugs in later
+(`gap-025-service-activation-and-test`).
 
 This is the **first slice**: the ServiceOrder and its state machine over REST and over the
 decomposition's command, with the state changes as events. Hexagonal layout like the other Postgres
@@ -16,10 +17,14 @@ golang-migrate migrations, the transactional outbox for publishing, a RabbitMQ c
 command.
 
 ```
-ex.domain.service  cmd.service.order.create -> q.service.ordering -> store (acknowledged) + outbox row (one tx)
+ex.domain.service  cmd.service.order.create -> q.service.ordering -> store (acknowledged), start fulfilment: inProgress
+                   + one resource request per RFS item + outbox rows (one tx)
                    (dead letters: q.service.ordering.dlx -> q.service.ordering.dlq)
+ex.domain.resource evt.resource.order.completed | .failed -> q.service.ordering.resource -> apply the answer (one tx)
+                   (dead letters: q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq)
 REST               POST serviceOrder (the same use case), PATCH serviceOrder/{id} (state), POST cancelServiceOrder
-outbox relay       -> ex.domain.service  evt.service.order.state.changed
+outbox relay       -> ex.domain.service   evt.service.order.state.changed
+                   -> ex.domain.resource  cmd.resource.order.create | cmd.resource.order.cancel (mandatory)
 ```
 
 ## 1. How the decomposition output reaches this service (decision)
@@ -77,22 +82,22 @@ acknowledged --> inProgress --> completed
 * **acknowledged** when stored. **inProgress** when fulfilment starts. **completed** / **failed**
   when it ends (a failed order needs a reason, at most 256 characters). `acknowledged -> failed`
   lets the service refuse an order it can not start (no capacity found before starting).
-* **Cancel is cheap and is in, before the start only** (`acknowledged -> cancelled`). Once an order
-  is `inProgress` it holds work in the resource and activation domains; undoing it is their
-  compensation (`cmd.resource.order.cancel`, deactivation), which belongs to the saga and
-  activation tasks, not to a state flip here. Over REST a cancel of an in-progress order is a 409.
+* **Cancel is in before the end** (`acknowledged -> cancelled`, `inProgress -> cancelled`). Cancelling
+  an order in progress gives back what its resource orders hold: the state change queues
+  `cmd.resource.order.cancel` for each of them in the same transaction (section 9). A `completed`,
+  `failed` or `cancelled` order is final: a cancel of it is a 409. Undoing activation (deactivation)
+  belongs to `gap-025-service-activation-and-test`.
 * **Idempotent**: a request for the state the order is in changes nothing and records no event
   (REST 200), so a redelivered "start" or "complete" from a fulfilment component is harmless.
   A move the machine does not allow is `ErrInvalidTransition` (409).
 * **Concurrency**: `Transition` reads the order `FOR UPDATE` in the transaction that saves the new
   state and the outbox row, so two requests take turns and the second sees the first's state.
-* **Who drives the states.** In this slice the REST API only (`PATCH serviceOrder/{id}` with
-  `{"state": ...}`, and the TMF641 `cancelServiceOrder`): operators and tests. The fulfilment
-  components will call the same `Transition` use case from their own events (the resource order's
-  `evt.resource.order.completed|failed`, activation's result); no command for it is invented before
-  there is a sender (YAGNI, and the shape depends on what activation reports).
-  Rejected: starting automatically on creation (it would claim fulfilment began with nothing doing
-  it; `acknowledged` is the honest state until a component takes the order).
+* **Who drives the states.** Creation starts fulfilment when the order has resource facing items
+  that need resources (`acknowledged -> inProgress`, section 9); the answers of Resource Allocation
+  end it (`completed` or `failed`); operators and tests use REST (`PATCH serviceOrder/{id}` with
+  `{"state": ...}`, the TMF641 `cancelServiceOrder`). Activation's result will drive the last step
+  later. An order with no item that needs a pool resource stays `acknowledged`: it starts when a
+  component takes it, not before (starting it would claim fulfilment began with nothing doing it).
 
 ## 4. Events (`internal/adapter/publisher`, `adapter/worker`)
 One event, **`evt.service.order.state.changed`**, on `ex.domain.service` through the transactional
@@ -120,7 +125,12 @@ beside its own state. The product order's `completed` keeps its meaning (the che
 what triggers the decomposition that creates this service order, so it cannot wait for it. A failed service order is
 recorded as fallout (`gap-025-assurance-sla-and-fallout` handles it). Events are applied idempotently on `(serviceOrder.id,
 state)` and in the state machine's order, so this service needs nothing more than publishing each state once, forward.
-Design, rejected alternatives and the new notification `evt.order.management.fulfilment.changed`:
+Interaction with the saga of section 9: a new order with resource facing items is stored and started in one
+transaction, so it writes two outbox rows (`acknowledged`, then `inProgress`, each `created_at` stamped by the
+insert in that order; the relay publishes oldest first). Order Management does not depend on that order: it ranks
+the states, so an `inProgress` that overtakes `acknowledged` is recorded and the `acknowledged` is then stale. It
+accepts `cancelled` after `inProgress` (both are forward moves, `cancelled` final), and records `completed` as
+"resources allocated" (section 9). Design, rejected alternatives and the new notification `evt.order.management.fulfilment.changed`:
 `services/order-management/docs/ARCHITECTURE.md` s.1.4.
 
 ## 6. REST API (`internal/adapter/handler`)
@@ -138,11 +148,12 @@ consumer). Request bodies are capped at 1 MiB, unknown fields ignored. `X-User-I
 user the audit trigger records (the system user for a command).
 
 ## 7. Persistence and operations
-* Tables: `service_orders`, `service_order_items`, `outbox_events`; the first two have the audit
-  trigger (`audit.logged_actions`), the outbox does not. Migrations are embedded and applied at
+* Tables: `service_orders`, `service_order_items`, `resource_requests`, `outbox_events`; the first
+  three have the audit trigger (`audit.logged_actions`), the outbox does not. Migrations are embedded and applied at
   startup.
 * Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
-  `pkg/dbpool`, `SERVICE_ORDERING_OUTBOX_RETENTION`.
+  `pkg/dbpool`, `SERVICE_ORDERING_OUTBOX_RETENTION`, `SERVICE_ORDERING_RESOURCE_ALLOCATION` (default
+  `true`; `false` leaves a new order `acknowledged` for REST to drive, as before section 9).
 * Compose: port 8096 (`SERVICE_ORDERING_PORT`), database `tmf_service_ordering_db` from
   `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
 * **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
@@ -151,11 +162,119 @@ user the audit trigger records (the system user for a command).
   the queue `q.service.ordering` (`x-dead-letter-exchange: q.service.ordering.dlx`), the queue
   `q.service.ordering.dlq`, the bindings `ex.domain.service -> q.service.ordering` for
   `cmd.service.order.create` and `q.service.ordering.dlx -> q.service.ordering.dlq` (the exchange
-  `ex.domain.service` exists already), the database `tmf_service_ordering_db` with its role and the
+  `ex.domain.service` exists already), **the answer queue of section 9**: the fanout exchange
+  `q.service.ordering.resource.dlx`, the queues `q.service.ordering.resource`
+  (`x-dead-letter-exchange: q.service.ordering.resource.dlx`) and `q.service.ordering.resource.dlq`, the
+  bindings `ex.domain.resource -> q.service.ordering.resource` for `evt.resource.order.completed` and
+  `evt.resource.order.failed` and `q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq`
+  (and, from `gap-025-resource-allocation-chart`, Resource Allocation's own `q.resource.allocation`
+  bindings for the two commands, which the relay publishes mandatory), the database `tmf_service_ordering_db` with its role and the
   secret key. They are recorded in that task. Until the cluster runs this service, the decomposition
   there keeps holding its commands (it is unroutable and retried every 10s).
 
 ## 8. Not in this slice
 Per-item states and fulfilment reports, the TMF641 `modify` and `delete` actions, service order
-notifications over the TMF hub, driving the state from
-resource allocation and activation, authentication, a chart.
+notifications over the TMF hub, driving the last step from
+activation, authentication, a chart, a timeout for an order whose resource answer never comes and
+the cancellation of the service order when the product order is cancelled
+(`gap-025-service-order-fulfilment-timeout`).
+
+## 9. Resource allocation (`gap-025-resource-allocation-saga`)
+### Decision: who requests the allocation, and when
+**Service Ordering requests it, once per resource facing (RFS) item, when it stores the service
+order** (the order moves `acknowledged -> inProgress` in that transaction), and finishes the order
+from the answers. Rejected alternatives:
+
+* **The checkout saga's inventory step** (`cmd.inventory.resource.reserve` answered by Resource
+  Allocation). At checkout there is no RFS yet: Order Decomposition runs after the product order
+  exists (the saga `COMPLETED`), and what a cart needs (a port, a VLAN id, an ONT per access service)
+  is the decomposition's output, not the cart's. It would also put a call that may wait for the
+  pool's last resource (up to **83.5s per delivery**, `services/resource-allocation/docs/ARCHITECTURE.md`
+  s.3) inside the step that holds the customer's screen and whose timeout monitor compensates and
+  voids: a slow allocation would time the saga out and a late answer would need its own compensation
+  (the late-reply machinery of `docs/design/04_order_capture_saga.md` s.4.4). The saga's reserve stays
+  what it is, a capacity hold at checkout (below).
+* **A consumer of the decomposition's service order that is not Service Ordering** (a new component, or
+  the decomposition itself). TMF641 gives the service order, and its fulfilment, to Service Ordering;
+  a second consumer of `cmd.service.order.create` would have to track the order's state to know when it
+  may complete it, which is this service's state machine.
+* **Service Ordering on `acknowledged`/`inProgress` through REST** (an operator PATCH starts it). The
+  state machine's `inProgress` means fulfilment is under way: starting it by the creation is what keeps
+  `inProgress` truthful, and a flag (`SERVICE_ORDERING_RESOURCE_ALLOCATION=false`) keeps the manual way.
+
+*Why the answer, not a wait.* The command goes through the transactional outbox and the answer is an
+event consumed from a queue, so no HTTP request or saga step waits on the pool. The 83.5s worst case
+becomes the time the service order stays `inProgress`, and the dead-lettered command of an allocation
+that stayed contended is what an operator replays (a timeout that fails such an order is
+`gap-025-service-order-fulfilment-timeout`).
+
+### What is requested
+`domain.PlanResourceRequests`: one **resource request** per item whose specification needs pool
+resources. `RFS_GPON` needs `RS_PORT`, `RS_VLAN` and `RS_ONT` (one resource order with three items);
+the CFS and `RFS_CPE` (a device that is shipped, not taken from a pool) need none, and the mapping is
+code, like the decomposition matrix (the catalogs hold neither side of it). The command is the TMF652
+ResourceOrder (`docs/interfaces/resource-allocation.json`) with `externalId = <service order id>:<item id>`
+(`domain.ResourceExternalID`; an item id that would exceed Resource Allocation's 128 characters is
+replaced by its SHA-256). The key is **stable for the item**, unique across orders (item ids are not),
+and the idempotency key on the other side: a redelivered `cmd.service.order.create` finds the stored
+order and queues nothing; a redelivered `cmd.resource.order.create` allocates nothing again. The
+requests are stored in `resource_requests` (`requested`, `completed`, `failed`, `released`).
+
+The relay publishes `cmd.resource.*` to `ex.domain.resource` **mandatory**: when no queue is bound the
+broker returns the message, the outbox row is retried with backoff (5s, 10s, ...) and is delivered once
+Resource Allocation's queue exists, instead of vanishing (same as the decomposition's commands).
+
+### The answers
+`q.service.ordering.resource` is bound to `evt.resource.order.completed` and `.failed` only. Applying
+an answer (`Service.ApplyResourceAnswer`) runs in one transaction under the **service order's row lock**,
+so the answers of its several resource orders and a REST state change take turns:
+
+| Answer | Request | Effect |
+| :--- | :--- | :--- |
+| completed | `requested` | `completed`; when every request is, the order is `completed` |
+| completed | `completed` | nothing (redelivery) |
+| completed | `released` | the order failed or was cancelled while the resources were being allocated: they are held now, so `cmd.resource.order.cancel` is queued again |
+| failed | `requested` | `failed`; the order is `failed` with `resource allocation failed: <reason>`, and every other `requested` or `completed` request is released |
+| failed | `failed`, `released` | nothing |
+| either | not ours | ignored (Resource Allocation also serves REST callers) |
+
+A malformed event (not JSON, no `externalId`) is dead-lettered; a database failure is retried, and
+applying an answer is idempotent. Out-of-order answers are safe because the state is per request and the
+order is moved only while `inProgress`.
+
+### Compensation
+* **A resource order fails** (a pool was empty): the service order fails and the *other* resource orders
+  of it are released (the completed ones hold resources; the still-requested ones are cancelled behind
+  their create on the same queue, and if one completes anyway its answer is released again, see the
+  table). `cancelServiceOrder`, or `PATCH` to `failed` or `cancelled`, of an order in progress does the
+  same release, in the transaction of the state change.
+* **Payment failure and checkout cancel need no release here**: the decomposition starts after the saga
+  is `COMPLETED`, so nothing is allocated before payment succeeds. The saga's `cmd.inventory.resource.release`
+  compensates only the checkout hold.
+* **A failed allocation after payment** is a paid order without service. The saga is terminal; the
+  service order's `failed` event (with its `reason`) is what Order Management will turn into fallout
+  (`gap-025-service-order-state-to-order-management`, `gap-025-assurance-sla-and-fallout`). Nothing
+  refunds from here.
+* The release is `cmd.resource.order.cancel` by `resourceOrder.externalId`, idempotent on the other side
+  (a cancel of an order that holds nothing is left as it is; of an unknown one it is logged and dropped).
+
+### Completion
+`completed` means **resources allocated**. Service activation and test is not built
+(`gap-025-service-activation-and-test`); when it is, `completed` moves to its result and the allocation
+answer ends at a step before it. Until then the first slice's honest end state is this one.
+
+### The checkout hold is unchanged (decision)
+`cmd.inventory.resource.reserve` / `.release` and `mock-inventory` stay as the checkout's capacity
+hold: it is cart-keyed, stateless and holds nothing, so there is nothing for fulfilment to adopt or
+double count; real allocation is the per-RFS one above. Replacing the mock's answer by a real one
+(a capacity check, or a soft hold with a time limit) is `gap-025-checkout-capacity-hold`. What is
+retired from `mock-inventory` is nothing yet: its qualification capacity query stays until Resource
+Inventory (TMF639).
+
+### Tests
+`internal/usecase/resource_test.go` (every row of the table, redelivery, out of order, failed, release
+on compensation, every failure path), `internal/adapter/publisher/resource_test.go` (the same against
+PostgreSQL, the command bodies, and deterministic race tests that hold the first racer at a gate under
+the order's lock: answer against cancel in both orders, a failure against a sibling's late answer),
+`cmd/server/main_test.go` (`TestRun_ResourceAllocationEndToEnd` through a real broker, including the
+mandatory publish waiting for a queue and a dead-lettered answer).

@@ -30,3 +30,6 @@ func Steps(dsn string, n int) error {
 
 // ToDomain exposes the item row conversion.
 func (m OrderItemModel) ToDomain() (domain.OrderItem, error) { return m.toDomain() }
+
+// ToDomain exposes the resource request row conversion.
+func (m ResourceRequestModel) ToDomain() (domain.ResourceRequest, error) { return m.toDomain() }

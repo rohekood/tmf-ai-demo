@@ -20,6 +20,15 @@ type Repository interface {
 	// SaveTransition stores the state of o and of its items after domain.Order.Transition.
 	SaveTransition(ctx context.Context, o domain.Order) error
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+	// CreateRequests stores the resource order requests of a new order.
+	CreateRequests(ctx context.Context, reqs []domain.ResourceRequest) error
+	// FindRequest returns the request with the external id, domain.ErrNotFound when this service
+	// asked for no such resource order.
+	FindRequest(ctx context.Context, externalID string) (domain.ResourceRequest, error)
+	// ListRequests returns the requests of a service order in item order.
+	ListRequests(ctx context.Context, serviceOrderID string) ([]domain.ResourceRequest, error)
+	// SaveRequest stores the state and reason of r.
+	SaveRequest(ctx context.Context, r domain.ResourceRequest) error
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -33,6 +42,10 @@ type EventPublisher interface {
 	// PublishStateChanged records evt.service.order.state.changed: o is the order in its new
 	// state, previous the state it left ("" for a new order).
 	PublishStateChanged(ctx context.Context, o domain.Order, previous string) error
+	// PublishResourceCreate records cmd.resource.order.create for the request.
+	PublishResourceCreate(ctx context.Context, r domain.ResourceRequest) error
+	// PublishResourceCancel records cmd.resource.order.cancel for the resource order of r.
+	PublishResourceCancel(ctx context.Context, r domain.ResourceRequest, reason string) error
 }
 
 // Ordering is what the command handlers and the REST handlers call.
@@ -43,6 +56,10 @@ type Ordering interface {
 	// Transition moves the order to the requested state; a request for the state it is in is
 	// answered with the order unchanged and announces nothing.
 	Transition(ctx context.Context, r domain.TransitionRequest) (domain.Order, error)
+	// ApplyResourceAnswer applies evt.resource.order.completed or .failed to the service order
+	// that asked for the resource order: the answer of an order this service did not ask for is
+	// ignored, a redelivery changes nothing.
+	ApplyResourceAnswer(ctx context.Context, a domain.ResourceAnswer) error
 	GetOrder(ctx context.Context, id string) (domain.Order, error)
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
 }
