@@ -140,6 +140,44 @@ func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.
 	return nil
 }
 
+func (r *postgresRepo) RequestCancel(ctx context.Context, orderID string, at time.Time, answer func(domain.ProductOrder, string) domain.OutboxEvent) (string, error) {
+	var result string
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// The row lock takes turns with a completion, a fulfilment report and another cancel of the
+		// order, so the rule reads the state and the fulfilment as they are when it decides.
+		var row OrderTable
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", orderID).Error; err != nil {
+			return err
+		}
+		var err error
+		if result, err = domain.RequestCancel(toDomain(row)); err != nil {
+			return err
+		}
+		if result == domain.CancelResultCancelled {
+			if err := tx.Model(&OrderTable{}).Where("id = ?", orderID).
+				Updates(map[string]any{"state": domain.StateCancelled, "updated_at": at.UTC()}).Error; err != nil {
+				return err
+			}
+			row.State = domain.StateCancelled
+		}
+		evt := answer(toDomain(row), result)
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", domain.ErrNotFound
+	}
+	if errors.Is(err, domain.ErrNotCancellable) {
+		return "", err
+	}
+	if err != nil {
+		return "", fmt.Errorf("db request cancel failed: %w", err)
+	}
+	return result, nil
+}
+
 func (r *postgresRepo) CompleteOrder(ctx context.Context, orderID string, at time.Time, completed func(domain.ProductOrder) domain.OutboxEvent) (string, error) {
 	result := domain.CompleteResultCompleted
 	err := r.withUser(ctx, func(tx *gorm.DB) error {

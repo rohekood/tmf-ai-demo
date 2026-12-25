@@ -25,7 +25,9 @@ type published struct {
 type fakeRepo struct {
 	orders                             map[string]domain.Order
 	createErr, findErr, saveErr, lsErr error
-	locked                             []bool
+	// findErrFrom makes the nth FindOrder call and the later ones fail (0: never).
+	findErrFrom, findCalls int
+	locked                 []bool
 	// requests are the resource order requests in creation order; the err fields make one call fail.
 	requests                                         []domain.ResourceRequest
 	reqCreateErr, reqFindErr, reqListErr, reqSaveErr error
@@ -37,6 +39,32 @@ type fakeRepo struct {
 	// list that went stale), and lockHook runs at the start of every LockInProgressSince.
 	staleIDs []string
 	lockHook func(id string)
+	// cancelled holds the recorded product order cancels (external id -> time); the err fields make
+	// one call fail and lockedIDs lists the external ids locked, in call order.
+	cancelled                           map[string]time.Time
+	lockExtErr, recordErr, cancelledErr error
+	lockedIDs                           []string
+}
+
+func (r *fakeRepo) LockExternalID(_ context.Context, id string) error {
+	r.lockedIDs = append(r.lockedIDs, id)
+	return r.lockExtErr
+}
+
+func (r *fakeRepo) RecordProductCancel(_ context.Context, id string, at time.Time) error {
+	if r.recordErr != nil {
+		return r.recordErr
+	}
+	if r.cancelled == nil {
+		r.cancelled = map[string]time.Time{}
+	}
+	r.cancelled[id] = at
+	return nil
+}
+
+func (r *fakeRepo) ProductCancelled(_ context.Context, id string) (bool, error) {
+	_, ok := r.cancelled[id]
+	return ok, r.cancelledErr
 }
 
 func (r *fakeRepo) ListInProgressSince(_ context.Context, cutoff time.Time, limit int) ([]string, error) {
@@ -141,6 +169,10 @@ func (r *fakeRepo) CreateOrder(_ context.Context, o domain.Order) (domain.Order,
 
 func (r *fakeRepo) FindOrder(_ context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error) {
 	r.locked = append(r.locked, forUpdate)
+	r.findCalls++
+	if r.findErrFrom > 0 && r.findCalls >= r.findErrFrom {
+		return domain.Order{}, errBoom
+	}
 	if r.findErr != nil {
 		return domain.Order{}, r.findErr
 	}

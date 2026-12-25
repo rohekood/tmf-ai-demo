@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,6 +34,14 @@ type fakeUC struct {
 	holds     []domain.HoldCommand
 	reviews   []domain.ReviewCommand
 	fulfils   []domain.FulfilmentCommand
+	requests  []domain.CancelRequest
+	requested []context.Context
+}
+
+func (f *fakeUC) RequestCancel(ctx context.Context, r domain.CancelRequest) (string, error) {
+	f.requests = append(f.requests, r)
+	f.requested = append(f.requested, ctx)
+	return domain.CancelResultCancelled, f.err
 }
 
 func (f *fakeUC) RecordFulfilment(_ context.Context, c domain.FulfilmentCommand) error {
@@ -585,3 +596,85 @@ func TestRest_AnOrderWithoutFulfilmentHasNone(t *testing.T) {
 }
 
 func t0() time.Time { return time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC) }
+
+func post(t *testing.T, h http.Handler, path, body string, headers map[string]string) (*http.Response, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	out, err := io.ReadAll(rec.Result().Body)
+	require.NoError(t, err)
+	return rec.Result(), string(out)
+}
+
+func TestRest_CancelProductOrderIsTMF622AndCarriesTheCallersIdentity(t *testing.T) {
+	uc := &fakeUC{}
+	h := handler.NewRestHandler(uc).Handler()
+
+	resp, body := post(t, h, handler.CancelPath,
+		`{"productOrder":{"id":"o1"},"cancellationReason":"moved","requestedCancellationDate":"2026-12-25T10:00:00Z"}`,
+		map[string]string{rabbitmq.HeaderUserID: "auth0|u1", rabbitmq.HeaderCorrelationID: "corr-1"})
+
+	assert.Equal(t, http.StatusCreated, resp.StatusCode)
+	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+	var out map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body), &out))
+	_, err := uuid.Parse(out["id"].(string))
+	require.NoError(t, err)
+	delete(out, "id")
+	assert.Equal(t, map[string]any{
+		"state": "done", "cancellationReason": "moved", "requestedCancellationDate": "2026-12-25T10:00:00Z",
+		"productOrder": map[string]any{"id": "o1", "href": handler.BasePath + "/o1"}, "@type": "CancelProductOrder",
+	}, out)
+	assert.Equal(t, []domain.CancelRequest{{OrderID: "o1", Reason: "moved"}}, uc.requests)
+	assert.Equal(t, "auth0|u1", uc.requested[0].Value(rabbitmq.ContextKeyUserID))
+	assert.Equal(t, "corr-1", uc.requested[0].Value(rabbitmq.ContextKeyCorrelationID))
+}
+
+func TestRest_CancelProductOrderWithoutIdentityOrOptionalFields(t *testing.T) {
+	uc := &fakeUC{}
+	resp, body := post(t, handler.NewRestHandler(uc).Handler(), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
+
+	assert.Equal(t, http.StatusCreated, resp.StatusCode)
+	assert.NotContains(t, body, "cancellationReason")
+	assert.NotContains(t, body, "requestedCancellationDate")
+	assert.Nil(t, uc.requested[0].Value(rabbitmq.ContextKeyUserID))
+	assert.Nil(t, uc.requested[0].Value(rabbitmq.ContextKeyCorrelationID))
+}
+
+func TestRest_CancelProductOrderRejectsABadRequestWithoutCancelling(t *testing.T) {
+	for name, body := range map[string]string{
+		"not JSON": `nope`, "no productOrder": `{}`, "empty id": `{"productOrder":{"id":""}}`,
+		"bad date": `{"productOrder":{"id":"o1"},"requestedCancellationDate":"yesterday"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			uc := &fakeUC{}
+			resp, out := post(t, handler.NewRestHandler(uc).Handler(), handler.CancelPath, body, nil)
+
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			assert.Contains(t, out, `"code":"badRequest"`)
+			assert.Empty(t, uc.requests)
+		})
+	}
+}
+
+func TestRest_CancelProductOrderMapsTheOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{domain.ErrNotFound, http.StatusNotFound, "notFound"},
+		{fmt.Errorf("%w: it is held", domain.ErrNotCancellable), http.StatusConflict, "conflict"},
+		{errors.New("boom"), http.StatusInternalServerError, "internalError"},
+	} {
+		resp, out := post(t, handler.NewRestHandler(&fakeUC{err: tc.err}).Handler(), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
+		assert.Equal(t, tc.status, resp.StatusCode)
+		assert.Contains(t, out, `"code":"`+tc.code+`"`)
+	}
+	_, out := post(t, handler.NewRestHandler(&fakeUC{err: fmt.Errorf("%w: it is held", domain.ErrNotCancellable)}).Handler(), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
+	assert.Contains(t, out, "it is held", "the reason tells why the cancel does not apply")
+}

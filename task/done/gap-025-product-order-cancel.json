@@ -1,0 +1,91 @@
+{
+  "title": "User-facing cancel of a product order",
+  "description": "Found while building gap-025-service-order-cancel-on-product-order-cancel: Order Management publishes evt.order.management.cancelled only as the answer to cmd.order.management.cancel, whose only sender is POCV's compensation for a saga that timed out (an order that is cancelled before it completes and is never decomposed). A customer or operator cannot cancel a product order that completed its checkout saga, so Service Ordering's consumer of that event (q.service.ordering.cancel) never has a service order to cancel in production. Decide and build the cancel of a product order (REST on Order Management, or a command; who may cancel, which states, a completed order whose service order is already completed, refunds/voids are out of scope unless the design says otherwise) so that it ends in the same evt.order.management.cancelled {sagaId?, orderId, customerId, result} that Service Ordering and Customer Engagement already consume. Mind that sagaId is required by the existing command and by the event's consumers (see docs/interfaces/order-management.json). Not done here because it is a product decision and a user-facing API.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/order-management",
+  "depends_on": [
+    "gap-025-service-order-cancel-on-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the cancel (API shape, allowed states, auth) in services/order-management/docs/ARCHITECTURE.md and docs/interfaces/order-management.json; record the decision",
+      "done": true
+    },
+    {
+      "step": "Service Ordering drops a cancel for an orderId it has no service order for yet (lost cancel if the cancel overtakes cmd.service.order.create after evt.order.management.completed); decide how the cancel of a completed order avoids that (see gap-025-service-order-cancel-on-product-order-cancel-followups) and test it",
+      "done": true
+    },
+    {
+      "step": "Implement it so it queues evt.order.management.cancelled in the cancelling transaction (result cancelled or already_cancelled, customerId carried); tests first, 100% statement coverage on every touched module",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; compose smoke cancels a completed product order and its service order ends cancelled with the resources released",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T18:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The cancel is the TMF622 v4 CancelProductOrder resource: POST /tmf-api/productOrderingManagement/v4/cancelProductOrder {productOrder:{id}, cancellationReason?, requestedCancellationDate?}, answered 201 state done (applied synchronously, not stored, no href); 400 bad body, 404 unknown/non-UUID, 409 refused with the reason.",
+      "rationale": "TMF622 v4 models a cancel as its own resource. Rejected: a PATCH of state (lets a caller set any state; order-management already rejected it for review) and a command only (cmd.order.management.cancel needs a saga and cancels any non-terminal order, so it cannot carry the allowed-state rule, and the BFF needs a request/response)."
+    },
+    {
+      "timestamp": "2026-12-25T18:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Allowed states (safe minimal rule, domain.RequestCancel): only a completed order (checkout saga finished) whose recorded fulfilment is not completed is cancelled; a cancelled order answers already_cancelled; acknowledged/inProgress (still in the saga), held (use the review), rejected, and a completed order whose service order completed are 409.",
+      "rationale": "Cancelling mid-saga would leave payment and inventory behind and the saga would still complete; a held order has the review; once resources are allocated the cancel is a return/disconnect, which is not built. Owner product calls NOT decided and left out: may a customer cancel after installation/activation, cancellation fees, refund or void of the authorised payment (the cancel does not touch the payment; follow-up). No question raised: the minimal rule is safe and extensible."
+    },
+    {
+      "timestamp": "2026-12-25T18:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Authentication: none in the service, like the rest of order-management and every other backend (no backend validates a JWT yet, gap-010); the API stays cluster/compose-internal and the BFF checks the caller's rights when it exposes the cancel (follow-up, not built here). X-User-ID/X-Correlation-ID are carried into the audit trigger and the outbox headers.",
+      "rationale": "Consistent with how order-management's API is protected today (not at all, 127.0.0.1 publish only). The docs said no HTTP write API for review until gap-010; the cancel is documented as the one write because it only moves a finished order to a terminal state the saga compensation already produces. Rejected: an env switch to disable the route (extra config for no stated need) and a command-only cancel (see above)."
+    },
+    {
+      "timestamp": "2026-12-25T18:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.order.management.cancelled for an API cancel carries the order's own sagaId, orderId, customerId, result (cancelled or already_cancelled) and an additive reason; it is queued in the cancelling transaction through the outbox, and nothing is queued for a refused or unknown cancel.",
+      "rationale": "The existing consumers need a sagaId (service-ordering ignores it, customer-engagement notifies on cancelled only, POCV discards it for a finished saga). Rejected: a new event name (consumers already bind this one) and omitting sagaId (the contract and command path require it)."
+    },
+    {
+      "timestamp": "2026-12-25T18:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Lost cancel in service-ordering: a cancel that finds no service order is recorded in a new table cancelled_product_orders (migration 6, audited) in the same transaction; CreateOrder cancels the order it then stores at once (announced acknowledged then cancelled, no resource order requested). Cancel and create both take pg_advisory_xact_lock on the external id first.",
+      "rationale": "A row lock cannot serialise them because the order row does not exist yet, and under read committed each transaction would miss the other's uncommitted write; the advisory lock does, and two deterministic race tests (both orders, mutation-proven by removing either lock) hold the first racer inside its transaction. Rejected: order-management refusing the cancel while decomposition is pending (it cannot see it, the window always exists), order-decomposition checking the product order state (extra synchronous call, same window), retrying the cancel until the order exists (never ends for an order that does not exist). Records are never pruned: one small row per cancel that found no order."
+    },
+    {
+      "timestamp": "2026-12-25T18:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The race between the service order completing and the cancel reaching Service Ordering is left as a documented limit: the product order can end cancelled while its service order is completed (Service Ordering leaves a final order alone).",
+      "rationale": "Closing it would need Service Ordering to answer the cancel back (a new event and a reconciliation); out of scope, documented in order-management s.1.5 for the operator."
+    },
+    {
+      "timestamp": "2026-12-25T18:27:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: the Warn log in CancelForProductOrder re-reads the final service order (FindOrder, no lock) to get serviceOrderId and state, and returns a read failure so the event is retried; the message is the exported constant usecase.CancelledButFinalMessage.",
+      "rationale": "Transition returns an empty order on ErrInvalidTransition, so the fields need a read. Rejected: parsing the state out of the error text (fragile) and logging without the id (not findable). The order is final and the row lock is held, so the read cannot be stale. Known limitations documented in order-management s.1.5 and docs/interfaces/order-management.json (no schema test reads that text)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-order-cancel",
+    "pr_number": 769,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/769",
+    "pushed_at": "2026-12-25T18:03:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T18:30:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/769",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. Both pr-decision requirements met: Known limitations in order-management s.1.5 and docs/interfaces/order-management.json (inventory, rating/loyalty, assurance tickets, payment; names the followups task); Warn log in cancel.go with the exported message, fields orderId/serviceOrderId/state, quoted verbatim in both ARCHITECTURE docs. Re-read failure returns the error: the handler leaves it transient, pkg/rabbitmq retries 3 times with backoff then dead-letters (no infinite requeue); acceptable, a cheaper variant is a follow-up. Evidence: go test -race 100.0% on every package of order-management and service-ordering; mutation Warn->Info killed by TestCancelForProductOrder_AFinalOrderStaysAsItIs (level+msg+fields asserted), reverted; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone pass; merge clean vs current origin/main. No new smoke: log-only change, covered by the test asserting the emitted record."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T18:35:41Z",
+    "verdict": "merge",
+    "notes": "Round 2 confirm. Re-ran go test -race -count=1 -cover in order-management and service-ordering (100.0% every package); both cancel/create race tests -count=2 pass; gofmt, go vet, golangci-lint (0 issues), go build, check-modules-standalone, board validator clean; merge-tree vs origin/main clean. Read cancel.go and its Warn test (level, msg, fields asserted); Known limitations present in order-management ARCHITECTURE s.1.5 and docs/interfaces/order-management.json; service-ordering ARCHITECTURE s.9 quotes the Warn message and fields. Re-read failure in the Warn branch is bounded (3 retries then DLQ) and a DB read failure is already an outage: follow-up is the right call, not blocking."
+  }
+}

@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -395,4 +396,102 @@ func TestRepositoryFailures(t *testing.T) {
 		_, _, err := f.repo.ListOrders(ctx, domain.OrderFilter{Limit: 10})
 		assert.ErrorIs(t, err, boom)
 	})
+}
+
+func TestProductCancel_IsRecordedOnceAndAuditedAndReadBack(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	known, err := f.repo.ProductCancelled(ctx, "po-9")
+	require.NoError(t, err)
+	assert.False(t, known)
+
+	for _, at := range []time.Time{t0, t0.Add(time.Hour)} {
+		require.NoError(t, f.run(func(ctx context.Context) error { return f.repo.RecordProductCancel(ctx, "po-9", at) }))
+	}
+
+	known, err = f.repo.ProductCancelled(ctx, "po-9")
+	require.NoError(t, err)
+	assert.True(t, known)
+	other, err := f.repo.ProductCancelled(ctx, "po-10")
+	require.NoError(t, err)
+	assert.False(t, other)
+	var row repository.ProductCancelModel
+	require.NoError(t, f.db.First(&row, "external_id = ?", "po-9").Error)
+	assert.True(t, row.CancelledAt.Equal(t0), "a repeat keeps the first record")
+	var n int64
+	require.NoError(t, f.db.Table("audit.logged_actions").Where("table_name = ?", "cancelled_product_orders").Count(&n).Error)
+	assert.EqualValues(t, 1, n)
+}
+
+func TestProductCancel_AndTheExternalIDLockNeedATransaction(t *testing.T) {
+	f := newFixture(t)
+	assert.ErrorIs(t, f.repo.RecordProductCancel(context.Background(), "po-9", t0), repository.ErrNoTransaction)
+	assert.ErrorIs(t, f.repo.LockExternalID(context.Background(), "po-9"), repository.ErrNoTransaction)
+}
+
+func TestLockExternalID_ASecondTransactionWaitsForTheFirstToEnd(t *testing.T) {
+	f := newFixture(t)
+	held, release := make(chan struct{}), make(chan struct{})
+	first := make(chan error, 1)
+	go func() {
+		first <- f.run(func(ctx context.Context) error {
+			if err := f.repo.LockExternalID(ctx, "po-9"); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	var other, same atomic.Bool
+	second := make(chan error, 1)
+	go func() {
+		second <- f.run(func(ctx context.Context) error {
+			if err := f.repo.LockExternalID(ctx, "po-10"); err != nil {
+				return err
+			}
+			other.Store(true)
+			if err := f.repo.LockExternalID(ctx, "po-9"); err != nil {
+				return err
+			}
+			same.Store(true)
+			return nil
+		})
+	}()
+
+	require.Eventually(t, other.Load, 10*time.Second, 5*time.Millisecond, "another external id is not held back")
+	var waiting int
+	require.Eventually(t, func() bool {
+		require.NoError(t, f.db.Raw("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting).Error)
+		return waiting == 1
+	}, 10*time.Second, 5*time.Millisecond, "the same external id waits")
+	assert.False(t, same.Load())
+	close(release)
+
+	require.NoError(t, <-first)
+	require.NoError(t, <-second)
+	assert.True(t, same.Load())
+}
+
+func TestProductCancel_StorageFailures(t *testing.T) {
+	f := newFixture(t)
+	boom := failOn(f.db, "query", "cancelled_product_orders")
+	_, err := f.repo.ProductCancelled(context.Background(), "po-9")
+	assert.ErrorIs(t, err, boom)
+
+	f = newFixture(t)
+	boom = failOn(f.db, "create", "cancelled_product_orders")
+	err = f.run(func(ctx context.Context) error { return f.repo.RecordProductCancel(ctx, "po-9", t0) })
+	assert.ErrorIs(t, err, boom)
+
+	f = newFixture(t)
+	lockBoom := errors.New("no advisory lock")
+	require.NoError(t, f.db.Callback().Raw().Before("gorm:raw").Register("fail-lock", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "pg_advisory_xact_lock") {
+			_ = tx.AddError(lockBoom)
+		}
+	}))
+	err = f.run(func(ctx context.Context) error { return f.repo.LockExternalID(ctx, "po-9") })
+	assert.ErrorIs(t, err, lockBoom)
 }
