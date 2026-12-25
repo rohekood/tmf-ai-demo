@@ -1,7 +1,7 @@
 {
   "title": "Manual-review workflow for a referred credit check",
   "description": "A checkout the credit pre-check refers is refused as 'under review' and nothing records or follows it up (the checkout page now shows an under-review state, gap-025-credit-check-checkout-precheck-followups). Split from that task: who reviews a referral and how is a workflow-ownership decision.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/credit-check, services/order-management, services/demo-ui",
   "depends_on": [
@@ -125,7 +125,6 @@
       "rationale": "A conflict means the order is no longer held, so no review can resume the saga; leaving it HELD held the cart's single active slot forever. FAILED is terminal and frees the slot. Rejected: also queueing cmd.order.management.cancel (the order is already settled in Order Management, and the cancel contract lists no such reason) and a new CANCELLED saga status (not in the saga vocabulary the UI and contracts use)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-referral-review",
     "pr_number": 700,
@@ -133,16 +132,10 @@
     "pushed_at": "2026-12-25T01:46:03Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T02:09:34Z",
+    "reviewed_at": "2026-12-25T02:42:17Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/700",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING (security): the client-supplied creditReferral is not dropped. Checkout deletes only the exact key 'creditReferral' from the body map, but POCV decodes cmd.order.checkout.submit with encoding/json, which matches field names case-insensitively. A body {\"cartId\":..,\"CreditReferral\":{\"reasons\":[\"FORGED\"]}} survives, reaches POCV and holds the customer's own approved order, and the forged text is stored and shown to the operator as a note authored by 'credit-check'. Reproduced in compose (cart total 0, credit-check approved, saga HELD, note 'Held for credit review: FORGED_REASON'). Fix: strip every key that case-folds to creditReferral (or build the command from an allow-list of fields) and add a BFF test with 'CreditReferral', 'CREDITREFERRAL'; consider decoding strictly in POCV too.",
-        "file": "services/demo-ui/bff/internal/transport/http/order_handlers.go",
-        "line": 418
-      }
-    ],
-    "notes": "Everything else verified: Go coverage gate passed 100% for all modules (order-management, pocv, BFF included); UI 100% (1838 tests) via node_modules/.bin/vitest because 'yarn vitest' cannot find the script in this environment (no yarn install state), so scripts/coverage-gate.sh ui fails here for environmental reasons only; tsc clean; eslint clean except the jsx-a11y rules, which could not run (main checkout node_modules lacks eslint-plugin-jsx-a11y); gofmt, vet, golangci-lint, check-modules-standalone, topology tests (in go test), shellcheck and the script test pass. Compose smoke: referral held, approve -> completed (order completed), repeat approve/approve-after-reject are no-ops, reject -> saga FAILED CREDIT_REVIEW_REJECTED (order rejected), reject-then-approve conflict, concurrent approve+reject decided by the first, resumed saga with payment declined cancels the order, no pocv errors. HELD is not in MonitoredStatuses (test present). Non-blocking findings tracked in gap-025-credit-referral-review-followups (quote-ui-decision update, saga stuck HELD on a conflict answer)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 56ce2790). (1) Security finding fixed: the BFF builds the cmd.order.checkout.submit command from an allow-list (cartId, token customerId, sagaId) plus the server-set creditReferral. Repro in compose with a forged 'CreditReferral' key: 202, saga COMPLETED, not held. Mutation (deny-list restored) fails TestCheckoutCreditPrecheck_TheCallerCannotSupplyAReferral and _AReferralIsCreditChecksNotTheCallers. (2) Conflict: referred checkout (qty 5, total 309.38) held, order cancelled by another party, then approve -> saga FAILED at ORDER_HOLD, history credit-review-held, credit-review-conflict, no compensation commands, nothing reserved/charged (no reserve or payment activity for the saga in inventory/billing), terminal status frees the cart slot. The saga status API returns reason:null for the rejected saga too (reasons live in history and the status event), so there is no inconsistency introduced. The UI renders FAILED as a terminal 'Order processing failed' alert (not stuck on under review). Coverage 100% pocv, order-management, BFF; gofmt, vet, golangci-lint clean on touched modules; check-modules-standalone passes. UI untouched this round. Non-blocking findings tracked in gap-025-credit-referral-review-followups (generic UI message for conflict, no failure reason in the saga API)."
   }
 }

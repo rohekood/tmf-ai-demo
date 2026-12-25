@@ -23,6 +23,14 @@
     {
       "step": "Update gap-025-quote-ui-decision (owned by another task; its checklist must not be edited from here): its item names the saga refusal reason CREDIT_REFERRED, which no longer exists. A referred accepted quote now starts a HELD saga under the quote id (order held, no FAILED saga), so the quote UI must show 'under review' following that saga (HELD, history credit-review-held) instead of a refusal, and the 'can a referred customer retry' question is answered by this task; record that on that task through its owner or a new task",
       "done": false
+    },
+    {
+      "step": "The order status page shows the generic 'Order processing failed' for a saga that ended FAILED on a review conflict (history credit-review-conflict, the order was cancelled meanwhile); show a specific message (the order is no longer under review; check your orders) the way credit-review-rejected gets 'not approved', with a test",
+      "done": false
+    },
+    {
+      "step": "The saga status API (BFF /api/orders/saga/{id}) returns no failure reason for any FAILED saga (CREDIT_REVIEW_REJECTED and CREDIT_REVIEW_CONFLICT only appear in history and the status event); decide whether to expose it, and if so update the UI to use it instead of matching history events",
+      "done": false
     }
   ],
   "decisions": [
