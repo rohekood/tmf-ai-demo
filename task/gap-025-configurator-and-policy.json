@@ -84,7 +84,7 @@
       "rationale": "Nothing consumes an event and a rule replica in the cart is the follow-up's concern; names are labels, ids identify. Rejected: outbox now (dead code and a relay worker for no consumer), If-Match versioning (the version is returned and bumped, optimistic locking can come with the first concurrent editor)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-configurator-and-policy",
     "pr_number": 766,
