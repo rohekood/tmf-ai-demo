@@ -1,7 +1,7 @@
 {
   "title": "Assurance: Trouble Ticket, SLA and fallout handling (TMF621, TMF623)",
   "description": "New, grouped (docs/ANALYSIS.md s.6 fallout, s.2.2; BROADBAND Assurance: SLA logic, Trouble Ticket creation on failure). First slice: open a TMF621 TroubleTicket when an order/service order fails or is held and resume on resolution; SLA clocks (TMF623) for B2B orders as the second part of this task or a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/assurance",
   "skill": "harness:spec-review",
@@ -94,7 +94,7 @@
   "review": {
     "reviewed_at": "2026-12-25T16:30:35Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/765",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: doc wording in the held-order section can be read as if resolving the ticket already drives the credit review; state explicitly it does not yet (tracked in gap-025-assurance-sla-and-fallout-followups)",
@@ -110,8 +110,14 @@
         "summary": "Note: PR #764 conflicts textually with this PR in scripts/rabbitmq/definitions.json (same insertion anchors at the queues and bindings arrays); whichever merges second needs a keep-both rebase. #763 merges cleanly. origin/main merges cleanly.",
         "file": "scripts/rabbitmq/definitions.json",
         "line": 1085
+      },
+      {
+        "summary": "Blocking (pr-decision override): the PR's own docs describe resolving a creditReview ticket as what 'will drive' the held order's credit review, readable as already true; an operator could believe resolving the ticket approves/rejects the order, which does not happen until gap-025-assurance-resume-held-order. Fold the held-order docs fix into this PR (reviewer deferred it to gap-025-assurance-sla-and-fallout-followups, but this PR introduces the misleading wording, so it must not land). Wherever the creditReview ticket or evt.troubleticket.resolved is described, say plainly that resolving the ticket does NOT approve or reject the held order: nothing consumes the event yet, the order stays held, and the operator still decides via Order Management's credit review (scripts/review-held-order.sh / cmd.order.management.review) until gap-025-assurance-resume-held-order lands; and that afterwards the ticket's resolutionCode drives the review. Places: (a) services/assurance/docs/ARCHITECTURE.md line 46 ('its resolution is what will drive that command') and the section 3 heading/intro ('Resolution resumes the process') and the orderHeld table row, so section 3 reads as the designed target, not current behaviour; (b) docs/ANALYSIS.md Trouble Ticket row (line 87: 'a held order's credit review is decided by ...' -> state the order is not approved/rejected by resolving the ticket today); (c) docs/interfaces/assurance.json evt.order.management.held (creditReview ticket) and evt.troubleticket.resolved (orderHeld) descriptions; also check docs/interfaces/order-management.json and services/order-management/docs/ARCHITECTURE.md edits for the same ambiguity. Then remove that step from the followups task if it becomes done.",
+        "file": "services/assurance/docs/ARCHITECTURE.md",
+        "line": 46
       }
     ],
-    "notes": "Coverage 100% (-race) on all assurance packages; go vet/gofmt/golangci-lint/shellcheck/helm lint/build/check-modules-standalone/check-dockerfile-go-version pass; all definitions.json-reading tests across modules pass; mutation-proved idempotency (no ON CONFLICT DO NOTHING) and the single resolved event (no row lock, no changed-guard) are each killed by tests; compose smoke (isolated project): failed service order twice -> one ticket and one created event, non-failed state ignored, held order twice -> one ticket, resolve -> one evt.troubleticket.resolved, repeat resolve 200 no new event, reopen 409, no errors in logs, DLQs empty. API unauthenticated with no ingress: compose port bound to 127.0.0.1 only, no BFF/nginx route, same precedent as service-ordering, resource-allocation, recommendation (each documents unauthenticated + a follow-up auth task). tests/e2e not run (tracked in followups)."
-  }
+    "notes": "Coverage 100% (-race) on all assurance packages; go vet/gofmt/golangci-lint/shellcheck/helm lint/build/check-modules-standalone/check-dockerfile-go-version pass; all definitions.json-reading tests across modules pass; mutation-proved idempotency (no ON CONFLICT DO NOTHING) and the single resolved event (no row lock, no changed-guard) are each killed by tests; compose smoke (isolated project): failed service order twice -> one ticket and one created event, non-failed state ignored, held order twice -> one ticket, resolve -> one evt.troubleticket.resolved, repeat resolve 200 no new event, reopen 409, no errors in logs, DLQs empty. API unauthenticated with no ingress: compose port bound to 127.0.0.1 only, no BFF/nginx route, same precedent as service-ordering, resource-allocation, recommendation (each documents unauthenticated + a follow-up auth task). tests/e2e not run (tracked in followups). PR-DECISION OVERRIDE: independent re-run confirmed coverage 100% (-race), topology tests (order-management, service-catalog, pkg/rabbitmq), gofmt/vet/golangci-lint, check-modules-standalone, merge-tree clean vs origin/main; the code is sound. Verdict changed to needs_work only for the misleading held-order doc wording this PR introduces (cheap to fix, not worth landing and following up). Follow-ups (verbatim upstream reason text in ticket descriptions; tests/e2e on main after topology lands) stay in the followups task."
+  },
+  "stage": "needs_work"
 }
