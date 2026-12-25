@@ -121,9 +121,8 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   forms and upper case; the handler now requires `uuid.String() == id`, so those answer 404 (400 for
   the `appointment.id` filter). Consistent with the BFF (`me_order_handlers.go`, which forwards only
   the canonical form) and harmless to clients, since the service only ever returns canonical ids.
-  Alignment of the other services (service-catalog and geo-address validate no UUID id at all;
-  agreement answers 404 in the use case instead of the handler) is the follow-up
-  `malformed-id-handling-alignment`.
+  The other services follow the same rule where their ids are UUIDs (agreement, since
+  `malformed-id-handling-alignment`); service-catalog and geo-address ids are not UUIDs (see their docs).
 * **TMF646/TMF697 conformance gaps, decided out of scope for the demo** (none is needed by a
   consumer in this repository; each can be added without breaking the current API):
   * *Event hub and listeners* (`/hub`, `/listener`): events go through the RabbitMQ outbox

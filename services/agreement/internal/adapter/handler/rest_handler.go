@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"tmf/services/agreement/internal/core/domain"
 	"tmf/services/agreement/internal/core/ports"
 )
@@ -138,7 +140,11 @@ func fromDomain(a domain.Agreement) agreement {
 }
 
 func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
-	a, err := h.uc.GetAgreement(r.Context(), r.PathValue("id"))
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, err := h.uc.GetAgreement(r.Context(), id)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -151,6 +157,10 @@ func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
 // is signed or declined; the representation (digital or written) is optional. Nothing else of
 // the agreement can be patched, so any other field is refused.
 func (h *RestHandler) patch(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
 	var body struct {
 		Authorization []struct {
 			State          string `json:"state"`
@@ -166,7 +176,7 @@ func (h *RestHandler) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth := body.Authorization[0]
-	a, err := h.uc.SignAgreement(r.Context(), r.PathValue("id"), auth.State, auth.Representation)
+	a, err := h.uc.SignAgreement(r.Context(), id, auth.State, auth.Representation)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -179,6 +189,10 @@ func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "badRequest", "offset must be >= 0 and limit between 1 and "+strconv.Itoa(maxLimit))
+		return
+	}
+	if order := q.Get(OrderFilter); order != "" && !isCanonicalUUID(order) {
+		writeError(w, http.StatusBadRequest, "badRequest", OrderFilter+" must be a canonical UUID")
 		return
 	}
 	agreements, err := h.uc.ListAgreements(r.Context(), ports.Filter{CustomerID: q.Get(CustomerFilter), OrderID: q.Get(OrderFilter)}, offset, limit)
@@ -213,6 +227,25 @@ func paging(offsetStr, limitStr string) (offset, limit int, ok bool) {
 		limit = n
 	}
 	return offset, limit, true
+}
+
+// isCanonicalUUID reports whether s is a UUID in its canonical form: 36 characters, lower-case
+// hex with hyphens. uuid.Parse alone also accepts 32-hex, braced, urn:uuid and upper-case forms.
+func isCanonicalUUID(s string) bool {
+	u, err := uuid.Parse(s)
+	return err == nil && u.String() == s
+}
+
+// pathID returns the {id} path value when it is a canonical UUID. Agreements are keyed by UUID
+// (the service hands out canonical ones), so any other spelling names nothing: it answers 404
+// here, before the use case, and never reaches the database (whose uuid column would reject it).
+func pathID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := r.PathValue("id")
+	if !isCanonicalUUID(id) {
+		writeFailure(w, domain.ErrNotFound)
+		return "", false
+	}
+	return id, true
 }
 
 func writeFailure(w http.ResponseWriter, err error) {

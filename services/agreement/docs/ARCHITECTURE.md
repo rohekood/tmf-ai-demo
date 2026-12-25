@@ -83,10 +83,15 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
 ## 3. REST API
 `GET /tmf-api/agreementManagement/v4/agreement` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`, `engagedParty.id=<customerId>`, `productOrder.id=<orderId>`),
-`GET .../agreement/{id}` (an unknown or non-UUID id is 404) and
+`GET .../agreement/{id}` (an unknown id is 404, and so is anything that is not a **canonical UUID**:
+lower-case, 36 characters with hyphens, the form the service returns; 32-hex, braced, `urn:uuid:` and
+upper-case spellings are 404 too) and
 `PATCH .../agreement/{id}` with
 `{"agreementAuthorization":[{"state":"signed"|"declined","signatureRepresentation":"digital"|"written"}]}`;
-any other field or shape is 400. There is no POST and no DELETE: an agreement exists as the result of
+any other field or shape is 400 (a non-canonical path id is 404, as for GET). A `productOrder.id`
+filter that is not a canonical UUID is 400. The checks sit in the handler, before the use case and
+the database (the `id` and `order_id` columns are `uuid`; the use case no longer guards the id: the
+REST handler is the only entry point that takes one). There is no POST and no DELETE: an agreement exists as the result of
 an order and is a record, so TMF651's create and delete are deliberately not offered; there is no
 PATCH of terms or validity either (a changed agreement would be a new version, a later slice).
 

@@ -42,7 +42,10 @@ rule-based and stateless.
   address that was not validated (a forged, altered, truncated or foreign id fails
   authentication and is unknown, 404); replicas with the same secret retrieve each other's ids.
   Only the holder of the secret can recover the address (the service itself does, on GET): the id
-  is opaque, not one-way. A one-way id needs a stored register (`gap-025-geo-address-persistence`).
+  is opaque, not one-way. **Malformed ids**: the id is not a UUID, so the platform's canonical-UUID
+  path rule (appointment, agreement) does not apply here; the rule is "opaque id, anything that is
+  not an id this service sealed is 404" (a UUID in any spelling included), with no database or
+  use case work beyond the codec's own checks. A one-way id needs a stored register (`gap-025-geo-address-persistence`).
   **Compatibility**: the first version issued the plain base64url JSON of the address as id;
   those ids are no longer accepted (404). Nothing stores them: qualification, the BFF and the
   cart and order snapshots pass the address by value (`query.gis.geography.check`, `place`) and

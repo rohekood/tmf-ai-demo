@@ -5,8 +5,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
-
 	"tmf/services/agreement/internal/core/domain"
 	"tmf/services/agreement/internal/core/ports"
 )
@@ -38,9 +36,6 @@ func (u *agreementUseCase) OrderCompleted(ctx context.Context, evt domain.OrderC
 }
 
 func (u *agreementUseCase) GetAgreement(ctx context.Context, id string) (domain.Agreement, error) {
-	if _, err := uuid.Parse(id); err != nil {
-		return domain.Agreement{}, domain.ErrNotFound
-	}
 	return u.repo.GetAgreement(ctx, id)
 }
 

@@ -50,7 +50,11 @@ service instance carries, for `CFS_HSI` the `ProfileID` and `VlanID`) and a list
   writes cannot both win), a blank or repeated id in one list is a 400. Absent from a PATCH the
   list is left alone, present it replaces the whole list; deleting a specification drops its links.
 * The id is **server-assigned** (a random UUID; TMF treats it as read-only), so a client-supplied `id`
-  is ignored. The seeded specifications have the fixed ids `CFS_HSI` and `RFS_GPON`.
+  is ignored. The seeded specifications have the fixed ids `CFS_HSI`, `RFS_GPON` and `RFS_CPE`.
+* **Path ids are opaque text, not UUIDs** (the `id` column is `text`: the seeded slugs above are not
+  UUIDs, and the seed script and order-decomposition address them by slug). The platform's
+  canonical-UUID path rule (appointment, agreement) therefore does not apply: the handler passes the
+  id to the use case verbatim and any id that names nothing, whatever its spelling, is 404.
 
 ## 2. REST API (`internal/adapter/handler`)
 Base path `/tmf-api/serviceCatalogManagement/v4` (the TMF633 v4 path), resource `serviceSpecification`:

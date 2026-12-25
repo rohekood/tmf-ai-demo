@@ -21,7 +21,12 @@ import (
 	"tmf/services/agreement/internal/core/ports"
 )
 
+// agreementID is a canonical UUID: the handler refuses any other spelling of a path id.
+const orderID = "5c1f0e7a-2b3d-4a6c-9d8e-1f2a3b4c5d6e"
+const agreementID = "0b9a3f5e-6c1d-4e0a-8f2b-7d4c1a9e5b30"
+
 type fakeUC struct {
+	getCalls  int
 	events    []domain.OrderCompletedEvent
 	err       error
 	agreement domain.Agreement
@@ -32,6 +37,8 @@ type fakeUC struct {
 	listErr   error
 	signed    [3]string
 	signErr   error
+
+	signedCalls int
 }
 
 func (f *fakeUC) OrderCompleted(_ context.Context, e domain.OrderCompletedEvent) error {
@@ -40,6 +47,7 @@ func (f *fakeUC) OrderCompleted(_ context.Context, e domain.OrderCompletedEvent)
 }
 
 func (f *fakeUC) GetAgreement(context.Context, string) (domain.Agreement, error) {
+	f.getCalls++
 	return f.agreement, f.err
 }
 
@@ -49,6 +57,7 @@ func (f *fakeUC) ListAgreements(_ context.Context, flt ports.Filter, offset, lim
 }
 
 func (f *fakeUC) SignAgreement(_ context.Context, id, state, representation string) (domain.Agreement, error) {
+	f.signedCalls++
 	f.signed = [3]string{id, state, representation}
 	return f.agreement, f.signErr
 }
@@ -147,7 +156,7 @@ var (
 
 func sampleAgreement() domain.Agreement {
 	return domain.Agreement{
-		ID: "a1", OrderID: "o1", CustomerID: "u1", Name: "Customer agreement for order o1", Type: domain.TypeCustomer,
+		ID: agreementID, OrderID: "o1", CustomerID: "u1", Name: "Customer agreement for order o1", Type: domain.TypeCustomer,
 		Version: 1, Items: []domain.Item{{ID: "i1", OfferingID: "off"}, {ID: "i2"}},
 		Terms:     []domain.Term{{ID: "t1", Description: "be nice"}},
 		ValidFrom: created, ValidUntil: created.Add(24 * time.Hour),
@@ -158,11 +167,11 @@ func sampleAgreement() domain.Agreement {
 func TestRest_GetAgreementIsTMF651(t *testing.T) {
 	uc := &fakeUC{agreement: sampleAgreement()}
 
-	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/a1")
+	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/"+agreementID)
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-	assert.JSONEq(t, `{"id":"a1","href":"`+handler.BasePath+`/a1","name":"Customer agreement for order o1",
+	assert.JSONEq(t, `{"id":"`+agreementID+`","href":"`+handler.BasePath+`/`+agreementID+`","name":"Customer agreement for order o1",
 		"agreementType":"customer","status":"inProgress","version":1,
 		"validFor":{"startDateTime":"2026-12-01T10:00:00Z","endDateTime":"2026-12-02T10:00:00Z"},
 		"engagedParty":[{"id":"u1","role":"customer"}],
@@ -178,7 +187,7 @@ func TestRest_ASignedAgreementShowsTheSignature(t *testing.T) {
 	a := sampleAgreement()
 	a.SignatureState, a.SignatureRepresentation, a.SignedAt = domain.SignatureSigned, domain.RepresentationWritten, &signedAt
 
-	_, body := get(t, handler.NewRestHandler(&fakeUC{agreement: a}).Handler(), handler.BasePath+"/a1")
+	_, body := get(t, handler.NewRestHandler(&fakeUC{agreement: a}).Handler(), handler.BasePath+"/"+agreementID)
 
 	assert.Contains(t, body, `"status":"approved"`)
 	assert.Contains(t, body, `"agreementAuthorization":[{"state":"signed","signatureRepresentation":"written","date":"2026-12-01T11:00:00Z"}]`)
@@ -188,7 +197,7 @@ func TestRest_AnAgreementWithoutCustomerOrItemsStillCarriesItsTerms(t *testing.T
 	a := sampleAgreement()
 	a.CustomerID, a.Items = "", nil
 
-	_, body := get(t, handler.NewRestHandler(&fakeUC{agreement: a}).Handler(), handler.BasePath+"/a1")
+	_, body := get(t, handler.NewRestHandler(&fakeUC{agreement: a}).Handler(), handler.BasePath+"/"+agreementID)
 
 	assert.NotContains(t, body, "engagedParty")
 	assert.Contains(t, body, `"agreementItem":[{"termOrCondition":[{"id":"t1","description":"be nice"}]}]`)
@@ -197,11 +206,11 @@ func TestRest_AnAgreementWithoutCustomerOrItemsStillCarriesItsTerms(t *testing.T
 func TestRest_GetAgreementFailures(t *testing.T) {
 	h := func(err error) http.Handler { return handler.NewRestHandler(&fakeUC{err: err}).Handler() }
 
-	resp, body := get(t, h(domain.ErrNotFound), handler.BasePath+"/a1")
+	resp, body := get(t, h(domain.ErrNotFound), handler.BasePath+"/"+agreementID)
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	assert.JSONEq(t, `{"code":"notFound","reason":"agreement not found"}`, body)
 
-	resp, body = get(t, h(errors.New("db password leaked")), handler.BasePath+"/a1")
+	resp, body = get(t, h(errors.New("db password leaked")), handler.BasePath+"/"+agreementID)
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 	assert.NotContains(t, body, "leaked")
 }
@@ -218,10 +227,39 @@ func TestRest_ListAgreementsPagesFiltersAndCounts(t *testing.T) {
 	assert.Equal(t, 0, uc.offset)
 	assert.Equal(t, 100, uc.limit)
 
-	_, _ = get(t, h, handler.BasePath+"?offset=5&limit=7&engagedParty.id=cust-1&productOrder.id=ord-1")
+	_, _ = get(t, h, handler.BasePath+"?offset=5&limit=7&engagedParty.id=cust-1&productOrder.id="+orderID)
 	assert.Equal(t, 5, uc.offset)
 	assert.Equal(t, 7, uc.limit)
-	assert.Equal(t, ports.Filter{CustomerID: "cust-1", OrderID: "ord-1"}, uc.filter)
+	assert.Equal(t, ports.Filter{CustomerID: "cust-1", OrderID: orderID}, uc.filter)
+}
+
+func TestRest_ListAgreementsRejectsAMalformedOrderFilter(t *testing.T) {
+	uc := &fakeUC{}
+	h := handler.NewRestHandler(uc).Handler()
+	for _, v := range []string{"ord-1", strings.ToUpper(orderID), strings.ReplaceAll(orderID, "-", "")} {
+		resp, body := get(t, h, handler.BasePath+"?productOrder.id="+v)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, v)
+		assert.JSONEq(t, `{"code":"badRequest","reason":"productOrder.id must be a canonical UUID"}`, body)
+	}
+	assert.Equal(t, ports.Filter{}, uc.filter, "the use case is never called")
+}
+
+func TestRest_MalformedPathIDIsA404BeforeTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	h := handler.NewRestHandler(uc).Handler()
+	for _, id := range []string{
+		strings.ToUpper(agreementID), strings.ReplaceAll(agreementID, "-", ""), "{" + agreementID + "}",
+		"urn:uuid:" + agreementID, "not-a-uuid", "a1",
+	} {
+		resp, body := get(t, h, handler.BasePath+"/"+id)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, id)
+		assert.JSONEq(t, `{"code":"notFound","reason":"agreement not found"}`, body)
+
+		resp, _ = patch(t, h, handler.BasePath+"/"+id, `{"agreementAuthorization":[{"state":"signed"}]}`)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, id)
+	}
+	assert.Zero(t, uc.getCalls)
+	assert.Zero(t, uc.signedCalls)
 }
 
 func TestRest_ListAgreementsRejectsBadPaging(t *testing.T) {
@@ -251,15 +289,15 @@ func TestRest_PatchAnswersTheSignature(t *testing.T) {
 	a.SignatureState, a.SignatureRepresentation, a.SignedAt = domain.SignatureSigned, domain.RepresentationDigital, &signedAt
 	uc := &fakeUC{agreement: a}
 
-	resp, body := patch(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/a1",
+	resp, body := patch(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/"+agreementID,
 		`{"agreementAuthorization":[{"state":"signed","signatureRepresentation":"digital"}]}`)
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, [3]string{"a1", "signed", "digital"}, uc.signed)
+	assert.Equal(t, [3]string{agreementID, "signed", "digital"}, uc.signed)
 	assert.Contains(t, body, `"status":"approved"`)
 
-	_, _ = patch(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/a1", `{"agreementAuthorization":[{"state":"declined"}]}`)
-	assert.Equal(t, [3]string{"a1", "declined", ""}, uc.signed, "the representation is optional")
+	_, _ = patch(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/"+agreementID, `{"agreementAuthorization":[{"state":"declined"}]}`)
+	assert.Equal(t, [3]string{agreementID, "declined", ""}, uc.signed, "the representation is optional")
 }
 
 func TestRest_PatchRejectsAMalformedBody(t *testing.T) {
@@ -272,7 +310,7 @@ func TestRest_PatchRejectsAMalformedBody(t *testing.T) {
 		"another field":      `{"name":"renamed","agreementAuthorization":[{"state":"signed"}]}`,
 		"unknown field":      `{"agreementAuthorization":[{"state":"signed","date":"2026-01-01T00:00:00Z"}]}`,
 	} {
-		resp, _ := patch(t, h, handler.BasePath+"/a1", body)
+		resp, _ := patch(t, h, handler.BasePath+"/"+agreementID, body)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, name)
 	}
 }
@@ -291,7 +329,7 @@ func TestRest_PatchFailures(t *testing.T) {
 		{errors.New("db password leaked"), http.StatusInternalServerError, "internalError"},
 	}
 	for _, tc := range cases {
-		resp, out := patch(t, handler.NewRestHandler(&fakeUC{signErr: tc.err}).Handler(), handler.BasePath+"/a1", body)
+		resp, out := patch(t, handler.NewRestHandler(&fakeUC{signErr: tc.err}).Handler(), handler.BasePath+"/"+agreementID, body)
 		assert.Equal(t, tc.status, resp.StatusCode, tc.err)
 		assert.Contains(t, out, `"code":"`+tc.code+`"`)
 		assert.NotContains(t, out, "leaked")
