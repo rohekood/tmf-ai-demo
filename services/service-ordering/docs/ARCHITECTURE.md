@@ -117,7 +117,8 @@ ids and states, no characteristics. Contract: `docs/interfaces/service-ordering.
   filters on `state`, and a new state needs no new key, binding or gitops object. Rejected: per-state
   keys (`evt.service.order.completed`, ...) like resource allocation's (they suit a three-outcome
   order; here five states and a growing machine).
-* Order Management consumes it from its own queue `q.order.management.fulfilment` (s.5); the publisher is not
+* Order Management consumes it from its own queue `q.order.management.fulfilment` (s.5) and Service Inventory
+  from `q.service.inventory` (a `completed` order creates its services); the publisher is not
   mandatory, so an unrouted event is dropped by the broker (as `evt.resource.order.completed`).
 
 ## 5. Reporting back to Order Management

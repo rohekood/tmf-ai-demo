@@ -310,6 +310,15 @@
       "arguments": {}
     },
     {
+      "name": "q.service.inventory.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.agreement.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -863,6 +872,22 @@
     },
     {
       "name": "q.order.management.fulfilment.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.inventory",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.inventory.dlx"
+      }
+    },
+    {
+      "name": "q.service.inventory.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1754,6 +1779,22 @@
       "source": "q.order.management.fulfilment.dlx",
       "vhost": "/",
       "destination": "q.order.management.fulfilment.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.inventory",
+      "destination_type": "queue",
+      "routing_key": "evt.service.order.state.changed",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.inventory.dlx",
+      "vhost": "/",
+      "destination": "q.service.inventory.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

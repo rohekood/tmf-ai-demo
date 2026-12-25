@@ -1,0 +1,70 @@
+// Package handler adapts RabbitMQ events and the TMF638 REST API to the service use cases.
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/service-inventory/internal/core/domain"
+	"tmf/services/service-inventory/internal/core/ports"
+)
+
+// EventHandler consumes the events Service Inventory reacts to.
+type EventHandler struct{ uc ports.ServiceUseCase }
+
+// NewEventHandler wires the handler to its use case.
+func NewEventHandler(uc ports.ServiceUseCase) *EventHandler { return &EventHandler{uc: uc} }
+
+// HandleServiceOrderStateChanged handles evt.service.order.state.changed
+// (docs/interfaces/service-ordering.json): the service order with its customer, state and items.
+// An event that can never be processed (not JSON, a completed order whose id is not a UUID or one
+// of whose items has no id) is dead-lettered (rabbitmq.Permanent) instead of retried; any other
+// failure is returned so the message is redelivered (the creation is idempotent per service order
+// item).
+func (h *EventHandler) HandleServiceOrderStateChanged(ctx context.Context, payload []byte) error {
+	var evt struct {
+		ServiceOrder struct {
+			ID               string `json:"id"`
+			OrderID          string `json:"orderId"`
+			SagaID           string `json:"sagaId"`
+			CustomerID       string `json:"customerId"`
+			State            string `json:"state"`
+			ServiceOrderItem []struct {
+				ID      string `json:"id"`
+				Action  string `json:"action"`
+				Service struct {
+					ServiceSpecification struct {
+						ID string `json:"id"`
+					} `json:"serviceSpecification"`
+				} `json:"service"`
+			} `json:"serviceOrderItem"`
+		} `json:"serviceOrder"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	so := evt.ServiceOrder
+	items := make([]domain.ServiceOrderItem, len(so.ServiceOrderItem))
+	for i, it := range so.ServiceOrderItem {
+		items[i] = domain.ServiceOrderItem{ID: it.ID, Action: it.Action, SpecificationID: it.Service.ServiceSpecification.ID}
+	}
+	domainEvt := domain.ServiceOrderEvent{
+		ServiceOrderID: so.ID, ProductOrderID: so.OrderID, SagaID: so.SagaID, CustomerID: so.CustomerID,
+		State: so.State, Items: items,
+	}
+	err := h.uc.ServiceOrderStateChanged(ctx, domainEvt)
+	if errors.Is(err, domain.ErrInvalidEvent) {
+		return rabbitmq.Permanent(err)
+	}
+	if err == nil && domainEvt.Completed() && so.CustomerID == "" {
+		// Warned only once the event has been accepted. Still accepted (a service order created over
+		// REST may carry no customer): the services stay reachable by id, but have no owner, so no
+		// customer can list them.
+		slog.WarnContext(ctx, "service order completed without a customerId: services created without an owner",
+			"serviceOrderId", so.ID, "sagaId", so.SagaID)
+	}
+	return err
+}

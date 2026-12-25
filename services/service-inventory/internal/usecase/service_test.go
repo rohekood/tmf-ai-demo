@@ -1,0 +1,120 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/service-inventory/internal/core/domain"
+)
+
+type fakeRepo struct {
+	created   []domain.Service
+	calls     int
+	createEr  error
+	service   domain.Service
+	getErr    error
+	list      []domain.Service
+	listArgs  [3]any
+	listTotal int
+}
+
+func (f *fakeRepo) CreateServices(_ context.Context, s []domain.Service) error {
+	f.calls++
+	f.created = append(f.created, s...)
+	return f.createEr
+}
+func (f *fakeRepo) GetService(context.Context, string) (domain.Service, error) {
+	return f.service, f.getErr
+}
+func (f *fakeRepo) ListServices(_ context.Context, flt domain.Filter, o, l int) ([]domain.Service, int, error) {
+	f.listArgs = [3]any{flt, o, l}
+	return f.list, f.listTotal, f.getErr
+}
+
+var fixed = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+func newUC(repo *fakeRepo) *serviceUseCase {
+	return &serviceUseCase{repo: repo, now: func() time.Time { return fixed }}
+}
+
+func serviceOrder(state, id string) domain.ServiceOrderEvent {
+	return domain.ServiceOrderEvent{
+		ServiceOrderID: id, ProductOrderID: uuid.NewString(), SagaID: uuid.NewString(), CustomerID: "c1", State: state,
+		Items: []domain.ServiceOrderItem{{ID: "1", Action: "add", SpecificationID: "CFS_HSI"}},
+	}
+}
+
+func TestStateChanged_ACompletedOrderCreatesItsServices(t *testing.T) {
+	repo := &fakeRepo{}
+
+	require.NoError(t, newUC(repo).ServiceOrderStateChanged(context.Background(), serviceOrder("completed", uuid.NewString())))
+
+	require.Len(t, repo.created, 1)
+	assert.Equal(t, "c1", repo.created[0].CustomerID)
+	assert.Equal(t, "1", repo.created[0].ServiceOrderItemID)
+	assert.Equal(t, domain.StateActive, repo.created[0].State)
+	assert.Equal(t, fixed, repo.created[0].CreatedAt)
+}
+
+// Every state but completed is ignored, an invalid id included: only a completed order can ever
+// create a service, so nothing else is worth dead-lettering.
+func TestStateChanged_OtherStatesCreateNothing(t *testing.T) {
+	for _, state := range []string{"acknowledged", "inProgress", "failed", "cancelled", ""} {
+		repo := &fakeRepo{}
+		require.NoError(t, newUC(repo).ServiceOrderStateChanged(context.Background(), serviceOrder(state, "not-a-uuid")), state)
+		assert.Zero(t, repo.calls, state)
+	}
+}
+
+func TestStateChanged_FailuresArePropagated(t *testing.T) {
+	boom := errors.New("boom")
+
+	t.Run("invalid service order id", func(t *testing.T) {
+		repo := &fakeRepo{}
+		err := newUC(repo).ServiceOrderStateChanged(context.Background(), serviceOrder("completed", "nope"))
+		assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
+		assert.Zero(t, repo.calls)
+	})
+	t.Run("item without an id", func(t *testing.T) {
+		evt := serviceOrder("completed", uuid.NewString())
+		evt.Items[0].ID = ""
+		repo := &fakeRepo{}
+		err := newUC(repo).ServiceOrderStateChanged(context.Background(), evt)
+		assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
+		assert.Zero(t, repo.calls)
+	})
+	t.Run("repository", func(t *testing.T) {
+		err := newUC(&fakeRepo{createEr: boom}).ServiceOrderStateChanged(context.Background(), serviceOrder("completed", uuid.NewString()))
+		assert.Equal(t, boom, err)
+	})
+}
+
+func TestGetService(t *testing.T) {
+	repo := &fakeRepo{service: domain.Service{ID: "s"}}
+	uc := NewServiceUseCase(repo)
+
+	_, err := uc.GetService(context.Background(), "not-a-uuid")
+	assert.True(t, errors.Is(err, domain.ErrNotFound), "a non-UUID id never reaches the database")
+
+	s, err := uc.GetService(context.Background(), uuid.NewString())
+	require.NoError(t, err)
+	assert.Equal(t, "s", s.ID)
+}
+
+func TestListServices_PassesTheFilterAndPaging(t *testing.T) {
+	repo := &fakeRepo{list: []domain.Service{{ID: "s"}}, listTotal: 9}
+	f := domain.Filter{CustomerID: "c1", State: "active"}
+
+	got, total, err := NewServiceUseCase(repo).ListServices(context.Background(), f, 5, 10)
+
+	require.NoError(t, err)
+	assert.Len(t, got, 1)
+	assert.Equal(t, 9, total)
+	assert.Equal(t, [3]any{f, 5, 10}, repo.listArgs)
+}
