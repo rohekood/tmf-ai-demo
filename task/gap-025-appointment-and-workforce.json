@@ -1,7 +1,7 @@
 {
   "title": "Appointment Management and Work Force Management (TMF646, TMF697)",
   "description": "New, grouped (technician scheduling and work orders, docs/ANALYSIS.md s.2.1 TMF646 and s.2.5 TMF697). First slice: offer and book an installation slot during ordering and create the field work order from it. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "skill": "harness:spec-review",
@@ -82,8 +82,15 @@
   "review": {
     "reviewed_at": "2026-12-25T07:31:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/722",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Ran: go test -race 100% coverage, fmt/vet/lint, standalone modules, helm, dockerfile check; compose smoke (search, book, duplicate 409, 12 concurrent bookings = 2 created/10 conflict, 10 concurrent completions = one message on q.workforce.completed, invalid transition 409, invalid slots 400). Non-blocking findings in gap-025-appointment-and-workforce-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Validate UUID ids before any DB call: GET /appointment/{id}, GET /workOrder/{id}, PATCH /workOrder/{id} and the appointment.id filter of GET /workOrder return 500 and log an ERROR (SQLSTATE 22P02) for a non-UUID value. Return 400 (or 404, consistently with peer services) with the standard error body, no ERROR log, with handler tests per route.",
+        "file": "services/appointment/internal/adapter/handler/handler.go",
+        "line": 100
+      }
+    ],
+    "notes": "Ran: go test -race 100% coverage, fmt/vet/lint, standalone modules, helm, dockerfile check; compose smoke (search, book, duplicate 409, 12 concurrent bookings = 2 created/10 conflict, 10 concurrent completions = one message on q.workforce.completed, invalid transition 409, invalid slots 400). Non-blocking findings in gap-025-appointment-and-workforce-followups. pr-decision override: the reviewer filed the non-UUID id 500 as a non-blocking follow-up, but it is a defect in code this PR adds, so it is blocking here; the item is removed from the follow-ups file. Everything else was re-run and holds (go test -race 100% in services/appointment, gofmt/vet/golangci-lint, pkg/rabbitmq tests, check-modules-standalone, no conflict with origin/main)."
+  },
+  "stage": "needs_work"
 }
