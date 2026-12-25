@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: resource ordering, pool and catalog (TMF652, TMF691, TMF634)",
   "description": "New, grouped (tiny neighbours of the resource domain, docs/ANALYSIS.md s.2.5; docs/ANALYSIS_BROADBAND.md Resource Allocation). First slice: allocate a port/VLAN/ONT from a pool for an RFS and release it on cancel, with a minimal resource catalog; replaces the allocation part of the inventory mock. Real Resource Inventory (TMF639) replaces mock-inventory as a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/resource-allocation",
   "skill": "harness:spec-review",
@@ -74,21 +74,10 @@
     "pushed_at": "2026-12-25T10:47:57Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T10:55:28Z",
+    "reviewed_at": "2026-12-25T11:13:04Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/737",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Rename the pool API from TMF691 to TMF685 (Resource Pool Management; TMF691 is Federated ID) in every file this PR adds or edits: docker-compose.yml:521, docs/ANALYSIS.md row for Resource Allocation (line 94: 'Resource Pool (TMF691)', which this PR rewrote), docs/interfaces/resource-allocation.json:35, services/resource-allocation/internal/adapter/handler/handler.go:2 and :30, internal/core/domain/domain.go:2 and :71, migrations/000001_init_schema.up.sql:1. Keep the deliberate note in services/resource-allocation/docs/ARCHITECTURE.md:13 that ANALYSIS.md used the wrong number; do not touch other tasks' files, the task title may stay. Re-run grep TMF691 over the PR's files: only that note (and, optionally, the pre-existing ANALYSIS.md line 59 component list entry, which may be corrected too) may remain."
-      },
-      {
-        "summary": "In task/gap-025-resource-allocation-followups.json: drop the checklist item 'replace the TMF691 naming' (fixed in this PR) and change 'the TMF691/TMF685 write side' in the description to TMF685."
-      },
-      {
-        "summary": "In task/gap-025-resource-allocation-saga.json (created by this PR): add a prerequisite checklist item (or depends_on gap-025-resource-allocation-followups) that resolves the SKIP LOCKED false-exhaustion edge (a request refused as exhausted while a racing transaction that later rolls back holds the last free resource is stored failed permanently for its externalId) before the saga is wired, so the saga cannot be wired first. The followups task already carries the item; the saga task must reference it."
-      }
-    ],
-    "notes": "100% coverage under -race, concurrency tests green at -count=5, all checks and pkg rabbitmq tests pass, compose smoke (REST and RabbitMQ commands, exhaustion, cancel and re-allocate) clean. Non-blocking findings tracked in gap-025-resource-allocation-followups: SKIP LOCKED false exhaustion before saga wiring, TMF691 vs TMF685 naming, copied outbox relay. PR-decision override: the accept is overridden, not on code correctness (re-run: 100% coverage under -race, concurrency tests green at -count=3, pkg/rabbitmq tests, gofmt/vet/golangci-lint, helm lint, check-modules-standalone and check-dockerfile-go-version pass; the allocation SQL and migrations are sound; merge-tree with origin/main is clean) but because the PR contradicts itself on the standard number of the pool API (TMF691 in the files it adds, TMF685 in its own ARCHITECTURE.md and decision), a small defect in what the PR introduces, to be folded into the PR; and because the saga follow-up it creates does not gate on the false-exhaustion edge. The outbox relay copy stays a follow-up."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (8e718fdc + main merge). TMF691 grep: only the deliberate ARCHITECTURE.md note and this task title/decision/history remain; no other task references TMF691; ANALYSIS.md :59 and :94 now TMF685. New task gap-025-resource-allocation-exhaustion-retry is well formed (open, depends_on the parent, 3 checklist items incl. decision and test-first); saga depends_on it, no cycle; followups task trimmed correctly. Diff since the needs_work verdict is only the rename, the task edits and the main merge. merge-tree with origin/main clean. Fresh: resource-allocation go test -race -count=1 -cover 100% in every package, pkg/rabbitmq tests, gofmt, vet, golangci-lint 0 issues, helm charts, check-modules-standalone, check-dockerfile-go-version pass. Non-blocking: docker-compose.yml:521 comment line became very long after the rename (tracked in followups)."
+  }
 }

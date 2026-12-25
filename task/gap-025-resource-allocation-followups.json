@@ -35,6 +35,10 @@
     {
       "step": "From the review: the outbox relay and pruner in internal/adapter/worker are copied from services/appointment; switch to the shared package when gap-025-outbox-relay-extraction lands and delete the copy",
       "done": false
+    },
+    {
+      "step": "From the re-review: re-wrap the docker-compose.yml comment above the resource-allocation service (line 521), which became one very long line after the TMF691 to TMF685 rename",
+      "done": false
     }
   ],
   "questions": [],
