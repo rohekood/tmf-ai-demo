@@ -96,5 +96,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after merging origin/main c0c26ec0. Merge resolution verified: docs/ANALYSIS.md keeps main's Resource Inventory/Allocation rows and this PR's Configurator row; docker-compose.yml and scripts/db-init.sql have no markers and only this PR's additions; git diff origin/main...HEAD holds only intended changes; merge-tree against current origin/main is clean. services/product-configurator go test -race -count=1 -cover ./... 100% in every package; check-modules-standalone and board validator pass. No code change in the merge, so the earlier lint/mutation/smoke results stand. Non-blocking findings stay tracked in gap-025-configurator-and-policy-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T16:57:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover ./... in services/product-configurator (100% every package); gofmt, go vet, golangci-lint clean; check-modules-standalone and board validator pass; merge-tree vs origin/main clean. Mutation on the excludes guard (t.o.ID != s.o.ID -> true) killed by TestCheck_ExcludesNeverClashesAnOfferingWithItself, reverted. Skimmed rule engine, catalog RPC client (ErrDependency -> 502 path), migrations incl. demo policies matching the catalog seed. Self-excluding rule and unknown-offering rule follow-ups are tracked in gap-025-configurator-and-policy-followups with decide-and-record checklist items; non-blocking (demo policy store, admin API unreachable externally, api-auth task filed)."
   }
 }
