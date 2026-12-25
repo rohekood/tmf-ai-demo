@@ -1,0 +1,336 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/golang-migrate/migrate/v4/source"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/appointment/internal/adapter/repository"
+	"tmf/services/appointment/internal/core/domain"
+	"tmf/services/appointment/internal/core/ports"
+)
+
+func TestMigrate_SeedsTheTechniciansAndIsIdempotent(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Migrate(url), "a second run has nothing to apply")
+
+	techs, err := repository.NewRepo(openDB(t, url)).ListTechnicians(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Technician{{ID: "TECH-001", Name: "Field technician 1"}, {ID: "TECH-002", Name: "Field technician 2"}}, techs)
+
+	assert.ErrorContains(t, repository.Migrate("postgres://nobody@127.0.0.1:1/none?sslmode=disable"), "failed to initialize migrations")
+	restore := repository.SetNewSource(func() (source.Driver, error) { return nil, errors.New("no files") })
+	defer restore()
+	assert.ErrorContains(t, repository.Migrate(url), "failed to read the embedded migrations")
+}
+
+func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, openDB(t, url).Exec("CREATE TABLE technicians (id int)").Error)
+	assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")
+}
+
+func TestMigrations_DownAndUpAgain(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -3))
+	var n int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('technicians', 'appointments', 'work_orders', 'outbox_events')`).Scan(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, repository.Migrate(url))
+}
+
+func TestGetTechnician(t *testing.T) {
+	repo := repository.NewRepo(newDB(t))
+	got, err := repo.GetTechnician(context.Background(), "TECH-002")
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", got.ID)
+	_, err = repo.GetTechnician(context.Background(), "nobody")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestCreateAppointment_RoundTripsAndRefusesTheSameTechnicianAndSlot(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+
+	a, w := mustBook(t, db, repo, "01", "TECH-001", slot)
+	assert.Equal(t, w.ID, a.WorkOrderID)
+
+	got, err := repo.GetAppointment(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, a, got)
+	gotW, err := repo.GetWorkOrder(ctx, w.ID)
+	require.NoError(t, err)
+	assert.Equal(t, w, gotW)
+
+	dup, dupW := booking(uid("02"), "TECH-001", slot)
+	err = run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, dup, dupW) })
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable)
+
+	other, otherW := booking(uid("03"), "TECH-002", slot)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, other, otherW) }),
+		"another technician is free in the same slot")
+	next, nextW := booking(uid("04"), "TECH-001", slot.Add(2*time.Hour))
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, next, nextW) }),
+		"the same technician in the next slot")
+
+	var n int64
+	require.NoError(t, db.Table("appointments").Count(&n).Error)
+	assert.EqualValues(t, 3, n, "the refused booking left nothing behind")
+}
+
+func TestCreateAppointment_ForeignAndCheckViolationsAreReportedAsIs(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	a, w := booking(uid("05"), "nobody", slot)
+	err := run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, a, w) })
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, domain.ErrSlotUnavailable)
+}
+
+// Many requests for the same technician and slot at once: the unique constraint lets exactly one
+// through, however they interleave.
+func TestCreateAppointment_ConcurrentBookingsOfOneSlotAdmitExactlyOne(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	const racers = 12
+	var wins, refused atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < racers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a, w := booking(uid("01"), "TECH-001", slot)
+			a.ID = "22222222-2222-2222-2222-2222222222" + twoDigits(i)
+			w.ID = "33333333-3333-3333-3333-3333333333" + twoDigits(i)
+			w.AppointmentID = a.ID
+			<-start
+			err := run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, a, w) })
+			switch {
+			case err == nil:
+				wins.Add(1)
+			case errors.Is(err, domain.ErrSlotUnavailable):
+				refused.Add(1)
+			default:
+				t.Errorf("unexpected error: %v", err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	assert.EqualValues(t, 1, wins.Load(), "exactly one booking wins")
+	assert.EqualValues(t, racers-1, refused.Load())
+	var n int64
+	require.NoError(t, db.Table("appointments").Count(&n).Error)
+	assert.EqualValues(t, 1, n)
+	require.NoError(t, db.Table("work_orders").Count(&n).Error)
+	assert.EqualValues(t, 1, n, "the losers' work orders rolled back with their appointments")
+}
+
+func twoDigits(i int) string { return string(rune('0'+i/10)) + string(rune('0'+i%10)) }
+
+func TestBookedSlots(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	mustBook(t, db, repo, "01", "TECH-001", slot)
+	mustBook(t, db, repo, "02", "TECH-002", slot)
+	mustBook(t, db, repo, "03", "TECH-001", slot.Add(2*time.Hour))
+
+	got, err := repo.BookedSlots(context.Background(), slot, slot.Add(2*time.Hour))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []domain.BookedSlot{{Start: slot, TechnicianID: "TECH-001"}, {Start: slot, TechnicianID: "TECH-002"}}, got,
+		"the range is [from, to): the later slot is outside")
+}
+
+func TestListAppointments_FiltersPagesAndCounts(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	mustBook(t, db, repo, "01", "TECH-001", slot)
+	mustBook(t, db, repo, "02", "TECH-001", slot.Add(2*time.Hour))
+	mustBook(t, db, repo, "03", "TECH-001", slot.Add(4*time.Hour))
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		return repo.SetAppointmentStatus(ctx, uid("01"), domain.AppointmentCompleted, time.Now())
+	}))
+
+	all, total, err := repo.ListAppointments(ctx, ports.AppointmentFilter{Limit: 2})
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	require.Len(t, all, 2)
+	assert.Equal(t, uid("03"), all[0].ID, "latest slot first")
+	assert.NotEmpty(t, all[0].WorkOrderID)
+
+	page2, _, err := repo.ListAppointments(ctx, ports.AppointmentFilter{Offset: 2, Limit: 2})
+	require.NoError(t, err)
+	require.Len(t, page2, 1)
+	assert.Equal(t, uid("01"), page2[0].ID)
+
+	byOrder, total, err := repo.ListAppointments(ctx, ports.AppointmentFilter{OrderID: "ord-" + uid("02"), Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	assert.Equal(t, uid("02"), byOrder[0].ID)
+
+	done, total, err := repo.ListAppointments(ctx, ports.AppointmentFilter{Status: domain.AppointmentCompleted, Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	assert.Equal(t, uid("01"), done[0].ID)
+}
+
+func TestGetAppointment_NotFound(t *testing.T) {
+	_, err := repository.NewRepo(newDB(t)).GetAppointment(context.Background(), uid("99"))
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestWorkOrders_UpdateListLock(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	_, w1 := mustBook(t, db, repo, "01", "TECH-001", slot)
+	_, w2 := mustBook(t, db, repo, "02", "TECH-001", slot.Add(2*time.Hour))
+
+	done := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		locked, err := repo.LockWorkOrder(ctx, w1.ID)
+		require.NoError(t, err)
+		upd, _, err := locked.Transition(domain.WorkCompleted, done)
+		require.NoError(t, err)
+		return repo.UpdateWorkOrder(ctx, &upd)
+	}))
+	got, err := repo.GetWorkOrder(ctx, w1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.WorkCompleted, got.State)
+	require.NotNil(t, got.CompletedAt)
+	assert.Equal(t, done, *got.CompletedAt)
+
+	all, total, err := repo.ListWorkOrders(ctx, ports.WorkOrderFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Len(t, all, 2)
+	byState, total, err := repo.ListWorkOrders(ctx, ports.WorkOrderFilter{State: domain.WorkAcknowledged, Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	assert.Equal(t, w2.ID, byState[0].ID)
+	byApp, _, err := repo.ListWorkOrders(ctx, ports.WorkOrderFilter{AppointmentID: uid("01"), OrderID: w1.OrderID, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, byApp, 1)
+	assert.Equal(t, w1.ID, byApp[0].ID)
+	page, _, err := repo.ListWorkOrders(ctx, ports.WorkOrderFilter{Offset: 1, Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, page, 1)
+}
+
+func TestWorkOrders_NotFound(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	_, err := repo.GetWorkOrder(ctx, uid("99"))
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	err = run(t, db, func(ctx context.Context) error { _, err := repo.LockWorkOrder(ctx, uid("99")); return err })
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	err = run(t, db, func(ctx context.Context) error { return repo.UpdateWorkOrder(ctx, &domain.WorkOrder{ID: uid("99")}) })
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	err = run(t, db, func(ctx context.Context) error {
+		return repo.SetAppointmentStatus(ctx, uid("99"), domain.AppointmentCompleted, time.Now())
+	})
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestRepositoryReportsStorageFailuresUnchanged(t *testing.T) {
+	const apps, works, techs = "appointments", "work_orders", "technicians"
+	tests := []struct {
+		name, kind, tbl string
+		call            func(repo *repository.Repo, ctx context.Context) error
+	}{
+		{"list technicians", "query", techs, func(r *repository.Repo, ctx context.Context) error { _, err := r.ListTechnicians(ctx); return err }},
+		{"get technician", "query", techs, func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.GetTechnician(ctx, "TECH-001")
+			return err
+		}},
+		{"booked slots", "query", apps, func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.BookedSlots(ctx, slot, slot.Add(time.Hour))
+			return err
+		}},
+		{"create appointment", "create", apps, func(r *repository.Repo, ctx context.Context) error {
+			a, w := booking(uid("05"), "TECH-001", slot)
+			return r.CreateAppointment(ctx, a, w)
+		}},
+		{"create work order", "create", works, func(r *repository.Repo, ctx context.Context) error {
+			a, w := booking(uid("05"), "TECH-001", slot)
+			return r.CreateAppointment(ctx, a, w)
+		}},
+		{"get appointment", "query", apps, func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.GetAppointment(ctx, uid("05"))
+			return err
+		}},
+		{"list appointments count", "count", apps, func(r *repository.Repo, ctx context.Context) error {
+			_, _, err := r.ListAppointments(ctx, ports.AppointmentFilter{Limit: 5})
+			return err
+		}},
+		{"list appointments page", "query", apps, func(r *repository.Repo, ctx context.Context) error {
+			_, _, err := r.ListAppointments(ctx, ports.AppointmentFilter{Limit: 5})
+			return err
+		}},
+		{"get work order", "query", works, func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.GetWorkOrder(ctx, uid("05"))
+			return err
+		}},
+		{"lock work order", "query", works, func(r *repository.Repo, ctx context.Context) error {
+			_, err := r.LockWorkOrder(ctx, uid("05"))
+			return err
+		}},
+		{"list work orders count", "count", works, func(r *repository.Repo, ctx context.Context) error {
+			_, _, err := r.ListWorkOrders(ctx, ports.WorkOrderFilter{Limit: 5})
+			return err
+		}},
+		{"list work orders page", "query", works, func(r *repository.Repo, ctx context.Context) error {
+			_, _, err := r.ListWorkOrders(ctx, ports.WorkOrderFilter{Limit: 5})
+			return err
+		}},
+		{"update work order", "update", works, func(r *repository.Repo, ctx context.Context) error {
+			return r.UpdateWorkOrder(ctx, &domain.WorkOrder{ID: uid("05")})
+		}},
+		{"set appointment status", "update", apps, func(r *repository.Repo, ctx context.Context) error {
+			return r.SetAppointmentStatus(ctx, uid("05"), domain.AppointmentCompleted, time.Now())
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newDB(t)
+			boom := failOn(db, tc.kind, tc.tbl)
+			repo := repository.NewRepo(db)
+
+			err := run(t, db, func(ctx context.Context) error { return tc.call(repo, ctx) })
+
+			assert.ErrorIs(t, err, boom)
+		})
+	}
+}
+
+func TestWritesOutsideRunFailAndWriteNothing(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	a, w := booking(uid("05"), "TECH-001", slot)
+
+	assert.ErrorIs(t, repo.CreateAppointment(ctx, a, w), repository.ErrNoTransaction)
+	_, err := repo.LockWorkOrder(ctx, w.ID)
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.UpdateWorkOrder(ctx, w), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.SetAppointmentStatus(ctx, a.ID, domain.AppointmentCompleted, time.Now()), repository.ErrNoTransaction)
+
+	var n int64
+	require.NoError(t, db.Table("appointments").Count(&n).Error)
+	assert.Zero(t, n)
+}

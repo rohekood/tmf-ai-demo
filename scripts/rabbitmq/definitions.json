@@ -389,6 +389,24 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "ex.domain.workforce",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.workforce.completed.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -917,6 +935,22 @@
     },
     {
       "name": "q.pocv.quote.accepted.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.workforce.completed",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.workforce.completed.dlx"
+      }
+    },
+    {
+      "name": "q.workforce.completed.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1744,6 +1778,22 @@
       "source": "q.pocv.quote.accepted.dlx",
       "vhost": "/",
       "destination": "q.pocv.quote.accepted.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.workforce",
+      "vhost": "/",
+      "destination": "q.workforce.completed",
+      "destination_type": "queue",
+      "routing_key": "evt.workorder.completed",
+      "arguments": {}
+    },
+    {
+      "source": "q.workforce.completed.dlx",
+      "vhost": "/",
+      "destination": "q.workforce.completed.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}
