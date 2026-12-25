@@ -50,9 +50,10 @@ func TestCreatePatchDelete_EachWritesOneOutboxRowWithTheUserAndCorrelation(t *te
 
 	created, err := f.uc.Create(ctx, domain.ServiceSpecification{
 		Name: "Voice CFS", Type: domain.TypeCFS, IsBundle: true,
-		ValidFor:        domain.TimePeriod{StartDateTime: ptr(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))},
-		Characteristics: []domain.Characteristic{{Name: "Number", ValueType: "string", Configurable: true}},
-		Relationships:   []domain.Relationship{{ID: "RFS_GPON", RelationshipType: domain.RelDependency, Role: "access"}},
+		ValidFor:         domain.TimePeriod{StartDateTime: ptr(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))},
+		Characteristics:  []domain.Characteristic{{Name: "Number", ValueType: "string", Configurable: true}},
+		Relationships:    []domain.Relationship{{ID: "RFS_GPON", RelationshipType: domain.RelDependency, Role: "access"}},
+		ProductOfferings: []string{"PO_VOICE"},
 	})
 	require.NoError(t, err)
 	rows := f.outbox(t)
@@ -65,7 +66,8 @@ func TestCreatePatchDelete_EachWritesOneOutboxRowWithTheUserAndCorrelation(t *te
 		"lifecycleStatus":"In design","isBundle":true,"lastUpdate":"2026-12-24T10:00:00Z",
 		"validFor":{"startDateTime":"2026-01-02T03:04:05Z"},
 		"serviceSpecCharacteristic":[{"name":"Number","valueType":"string","configurable":true}],
-		"serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency","role":"access"}]}}`, string(rows[0].Payload))
+		"serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency","role":"access"}],
+		"productOffering":[{"id":"PO_VOICE"}]}}`, string(rows[0].Payload))
 
 	desc := "patched"
 	_, err = f.uc.Patch(ctx, created.ID, domain.SpecificationPatch{Description: &desc})

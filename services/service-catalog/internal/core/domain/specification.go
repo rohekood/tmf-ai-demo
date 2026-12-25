@@ -57,6 +57,9 @@ var (
 	ErrNotFound      = errors.New("service specification not found")
 	ErrAlreadyExists = errors.New("a service specification with this name and version already exists")
 	ErrInUse         = errors.New("service specification is still referenced by other specifications")
+	// ErrOfferingLinked is returned (wrapped with the offering id) when a product offering is
+	// already linked to another specification: an offering decomposes through exactly one.
+	ErrOfferingLinked = errors.New("a product offering is already linked to another service specification")
 )
 
 // ValidationError reports input that breaks a rule of the model; Message names the field.
@@ -112,6 +115,11 @@ type ServiceSpecification struct {
 	LastUpdate      time.Time
 	Characteristics []Characteristic
 	Relationships   []Relationship
+	// ProductOfferings are the ids of the TMF620 product offerings this specification is the
+	// service of: an order for one of them is decomposed into a service of this specification
+	// and, for a CFS, the RFSs it depends on. An offering is linked to at most one specification
+	// (the repository enforces it across the catalog).
+	ProductOfferings []string
 }
 
 // ApplyDefaults fills what a create request may leave out: version 1.0, lifecycle "In design"
@@ -159,7 +167,24 @@ func (s *ServiceSpecification) Validate() error {
 	if err := s.validateCharacteristics(); err != nil {
 		return err
 	}
-	return s.validateRelationships()
+	if err := s.validateRelationships(); err != nil {
+		return err
+	}
+	return s.validateProductOfferings()
+}
+
+func (s *ServiceSpecification) validateProductOfferings() error {
+	seen := map[string]bool{}
+	for i, id := range s.ProductOfferings {
+		switch {
+		case strings.TrimSpace(id) == "":
+			return invalid("productOffering[%d].id is required", i)
+		case seen[id]:
+			return invalid("duplicate productOffering %q", id)
+		}
+		seen[id] = true
+	}
+	return nil
 }
 
 func (s *ServiceSpecification) validateCharacteristics() error {
@@ -218,6 +243,8 @@ type SpecificationPatch struct {
 	ValidFor        *TimePeriod
 	Characteristics *[]Characteristic
 	Relationships   *[]Relationship
+	// ProductOfferings replaces the whole list of linked product offering ids.
+	ProductOfferings *[]string
 }
 
 // Apply returns s with the patch's fields replaced; s itself is not modified.
@@ -245,6 +272,9 @@ func (p SpecificationPatch) Apply(s ServiceSpecification) ServiceSpecification {
 	}
 	if p.Relationships != nil {
 		s.Relationships = append([]Relationship(nil), *p.Relationships...)
+	}
+	if p.ProductOfferings != nil {
+		s.ProductOfferings = append([]string(nil), *p.ProductOfferings...)
 	}
 	return s
 }

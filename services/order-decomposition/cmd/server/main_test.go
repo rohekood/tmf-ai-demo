@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -34,9 +35,28 @@ import (
 )
 
 var (
-	testDBURL     string
-	testRabbitURL string
+	testDBURL      string
+	testRabbitURL  string
+	testCatalogURL string
 )
+
+// seededCatalog is the service catalog as services/service-catalog seeds it, as its REST API
+// lists it (the initial load of the replica).
+const seededCatalog = `[
+ {"id":"CFS_HSI","name":"High Speed Internet CFS","@type":"CustomerFacingServiceSpecification","lifecycleStatus":"Active",
+  "lastUpdate":"2026-12-24T09:00:00Z",
+  "serviceSpecCharacteristic":[{"name":"ProfileID"},{"name":"VlanID"},{"name":"QoS"},{"name":"SiteID"}],
+  "serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency","role":"RFS"}],
+  "productOffering":[{"id":"PO_FIBER_1G_BUNDLE"},{"id":"PO_FIBER_SERVICE"}]},
+ {"id":"RFS_GPON","name":"GPON Port Service","@type":"ResourceFacingServiceSpecification","lifecycleStatus":"Active",
+  "lastUpdate":"2026-12-24T09:00:00Z","serviceSpecCharacteristic":[{"name":"OltID"}],"serviceSpecRelationship":[],"productOffering":[]}
+]`
+
+// catalogHandler serves seededCatalog the way the service catalog lists it.
+func catalogHandler(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("X-Total-Count", "2")
+	_, _ = w.Write([]byte(seededCatalog))
+}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -98,6 +118,10 @@ func runTests(m *testing.M) int {
 		log.Print("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
 		return 1
 	}
+
+	catalog := httptest.NewServer(http.HandlerFunc(catalogHandler))
+	defer catalog.Close()
+	testCatalogURL = catalog.URL
 
 	defaultHealthPort = testProbePort
 	listenProbes = kernelAssignedPort(listenProbes)
@@ -193,6 +217,9 @@ func TestMainExecution(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return testRabbitURL
 		}
+		if k == "SERVICE_CATALOG_URL" {
+			return testCatalogURL
+		}
 		return ""
 	})
 
@@ -238,6 +265,7 @@ func TestRun_BadRabbitURL(t *testing.T) {
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("DB_URL", testDBURL)
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
+	_ = os.Setenv("SERVICE_CATALOG_URL", testCatalogURL)
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -256,6 +284,8 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "SERVICE_CATALOG_URL":
+		return testCatalogURL
 	}
 	return ""
 }
@@ -360,6 +390,24 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.order.decomposition")
 	})
 
+	t.Run("create the catalog consumer", func(t *testing.T) {
+		calls := 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			calls++
+			if calls == 2 {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.order.decomposition.catalog")
+	})
+
 	t.Run("subscribe", func(t *testing.T) {
 		calls, failOn := 0, 1
 		orig := newConsumerFunc
@@ -372,6 +420,20 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to subscribe q.order.decomposition to evt.order.management.completed")
+	})
+
+	t.Run("subscribe the catalog events", func(t *testing.T) {
+		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.order.decomposition.catalog to evt.service.specification.")
 	})
 }
 
@@ -502,9 +564,47 @@ func TestRun_RejectsAnInvalidOutboxRetention(t *testing.T) {
 	}
 }
 
-func TestExtraFiberOfferings(t *testing.T) {
-	assert.Nil(t, extraFiberOfferings(""))
-	assert.Equal(t, []string{"a", "b"}, extraFiberOfferings(" a, ,b ,"))
+func TestOfferingLinks(t *testing.T) {
+	assert.Empty(t, offeringLinks(""))
+	assert.Equal(t, map[string]string{"a": "CFS_HSI", "b": "CFS_HSI"}, offeringLinks(" a, ,b ,"))
+}
+
+type fakeLoader struct {
+	failures int
+	calls    int
+}
+
+func (f *fakeLoader) SpecificationChanged(context.Context, domain.ServiceSpec) error { return nil }
+func (f *fakeLoader) SpecificationDeleted(context.Context, string, time.Time) error  { return nil }
+func (f *fakeLoader) EnsureLoaded(context.Context) error {
+	f.calls++
+	if f.calls <= f.failures {
+		return errors.New("catalog unreachable")
+	}
+	return nil
+}
+
+func TestLoadCatalog_RetriesUntilTheCatalogAnswers(t *testing.T) {
+	uc := &fakeLoader{failures: 2}
+
+	loadCatalog(context.Background(), uc, time.Millisecond)
+
+	assert.Equal(t, 3, uc.calls)
+}
+
+func TestLoadCatalog_StopsWhenTheContextEnds(t *testing.T) {
+	uc := &fakeLoader{failures: 1 << 30}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); loadCatalog(ctx, uc, time.Hour) }()
+
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("loadCatalog kept retrying after its context ended")
+	}
 }
 
 // waitsFor runs the service with the background loop replaced by a stub (via set) and checks that
@@ -569,7 +669,8 @@ func fiberOrder(orderID, sagaID, customer string) map[string]any {
 	return map[string]any{
 		"sagaId": sagaID, "orderId": orderID, "cartId": uuid.NewString(), "customerId": customer,
 		"items": []map[string]any{
-			{"id": "i1", "offeringId": "PO_FIBER_1G_BUNDLE", "quantity": 1},
+			{"id": "i1", "offeringId": "PO_FIBER_1G_BUNDLE", "quantity": 1,
+				"productConfig": map[string]string{"Speed": "1000", "SLA": "BestEffort", "Place": "Addr_55"}},
 			{"id": "i2", "offeringId": "PO_WIFI6_ROUTER", "quantity": 1},
 			{"id": "i3", "offeringId": "generated-fiber-offering", "quantity": 1},
 		},
@@ -655,6 +756,10 @@ func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 					ID   string `json:"id"`
 					Type string `json:"@referredType"`
 				} `json:"serviceSpecification"`
+				Characteristics []struct {
+					Name  string `json:"name"`
+					Value string `json:"value"`
+				} `json:"serviceCharacteristic"`
 			} `json:"service"`
 			Relationships []struct {
 				Type string `json:"relationshipType"`
@@ -676,6 +781,13 @@ func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 		assert.Equal(t, "add", it.Action)
 	}
 	assert.Equal(t, map[string]string{"i1.1": "CFS_HSI", "i1.2": "RFS_GPON", "i3.1": "CFS_HSI", "i3.2": "RFS_GPON"}, got)
+	// The matrix of docs/ANALYSIS_BROADBAND.md s.5.2 rides on the CFS item of the configured item.
+	chars := map[string]string{}
+	for _, c := range cmd.Items[0].Service.Characteristics {
+		chars[c.Name] = c.Value
+	}
+	assert.Equal(t, map[string]string{"ProfileID": "PROFILE_1G_GOLD", "QoS": "BE", "SiteID": "Addr_55"}, chars)
+	assert.Empty(t, cmd.Items[1].Service.Characteristics)
 	assert.Equal(t, "CustomerFacingServiceSpecification", cmd.Items[0].Service.Spec.Type)
 	assert.Equal(t, "ResourceFacingServiceSpecification", cmd.Items[1].Service.Spec.Type)
 	require.Len(t, cmd.Items[0].Relationships, 1)
@@ -823,4 +935,170 @@ func TestRun_HoldsTheCommandUntilAQueueIsBound(t *testing.T) {
 	}
 	require.Eventually(t, func() bool { return count("PUBLISHED") == 1 }, 10*time.Second, 100*time.Millisecond)
 	assert.EqualValues(t, 0, count("PENDING"))
+}
+
+// serviceOrderCommands binds a probe queue to the command on ex.domain.service, as the Service
+// Ordering consumer will, and returns its deliveries.
+func serviceOrderCommands(t *testing.T) (*amqp.Channel, <-chan amqp.Delivery) {
+	t.Helper()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.service", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, domain.TopicServiceOrderCreate, "ex.domain.service", false, nil))
+	msgs, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+	return ch, msgs
+}
+
+// A rule the catalog changes by event takes effect without a restart: evt.service.specification.updated
+// links a new offering to CFS_HSI and an order for it then decomposes like the Fiber 1G bundle.
+func TestRun_ACatalogEventChangesTheRules(t *testing.T) {
+	dbURL := newDatabase(t, "decomposition_events")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	_, msgs := serviceOrderCommands(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	updated := map[string]any{"serviceSpecification": map[string]any{
+		"id": "CFS_HSI", "@type": domain.TypeCFS, "lifecycleStatus": "Active", "lastUpdate": "2026-12-25T09:00:00Z",
+		"serviceSpecCharacteristic": []map[string]string{{"name": "ProfileID"}},
+		"serviceSpecRelationship":   []map[string]string{{"id": "RFS_GPON", "relationshipType": "dependency"}},
+		"productOffering":           []map[string]string{{"id": "PO_FIBER_SERVICE"}, {"id": "PO_NEW_FIBER"}},
+	}}
+	orderID := uuid.NewString()
+	order := map[string]any{"sagaId": uuid.NewString(), "orderId": orderID, "customerId": "c",
+		"items": []map[string]any{{"id": "n1", "offeringId": "PO_NEW_FIBER"}}}
+	// The event is republished until the catalog consumer is bound (idempotent: same lastUpdate),
+	// and the order with it: an order before the update is stored as unmapped, which is then final,
+	// so the order is only sent once the rule is known to be in the replica.
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(context.Background(), "ex.domain.service", "evt.service.specification.updated", updated)
+		var n int64
+		db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+		if err != nil {
+			return false
+		}
+		sqlDB, _ := db.DB()
+		defer func() { _ = sqlDB.Close() }()
+		_ = db.Table("catalog_service_specifications").Where("id = 'CFS_HSI' AND offerings ? 'PO_NEW_FIBER'").Count(&n).Error
+		return n == 1
+	}, 30*time.Second, 200*time.Millisecond, "the specification event was not replicated")
+
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(context.Background(), "ex.domain.order", prabbit.EvtOrderManagementCompleted, order)
+		select {
+		case msg := <-msgs:
+			assert.Contains(t, string(msg.Body), `"n1.1"`)
+			assert.Contains(t, string(msg.Body), `"RFS_GPON"`)
+			return true
+		case <-time.After(500 * time.Millisecond):
+			return false
+		}
+	}, 30*time.Second, 100*time.Millisecond, "the order for the newly linked offering was not decomposed")
+}
+
+// An unreachable service catalog is retried, never dead-lettered: the orders that arrive before
+// the replica could be loaded wait (the consumer retries them), nothing is stored as unmapped, and
+// they decompose once the catalog answers.
+func TestRun_AnUnreachableCatalogDelaysOrdersInsteadOfLosingThem(t *testing.T) {
+	var up atomic.Bool
+	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		catalogHandler(w, r)
+	}))
+	defer catalog.Close()
+	old := catalogRetryDelay
+	catalogRetryDelay = 200 * time.Millisecond
+	defer func() { catalogRetryDelay = old }()
+
+	dbURL := newDatabase(t, "decomposition_unreachable")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		case "SERVICE_CATALOG_URL":
+			return catalog.URL
+		}
+		return testEnv(k)
+	}
+	_, msgs := serviceOrderCommands(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	// An event published before the consumer's queue exists is dropped: wait for the consumer.
+	probe, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = probe.Close() }()
+	require.Eventually(t, func() bool {
+		ch, err := probe.Channel()
+		if err != nil {
+			return false
+		}
+		q, err := ch.QueueDeclarePassive("q.order.decomposition", false, true, false, false, nil)
+		if err != nil {
+			return false // the failed passive declare closed ch
+		}
+		_ = ch.Close()
+		return q.Consumers == 1
+	}, 30*time.Second, 100*time.Millisecond, "the order consumer did not start")
+	orderID := uuid.NewString()
+	require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", prabbit.EvtOrderManagementCompleted,
+		fiberOrder(orderID, uuid.NewString(), "c")))
+
+	time.Sleep(2 * time.Second)
+	var stored int64
+	require.NoError(t, db.Table("decompositions").Where("order_id = ?", orderID).Count(&stored).Error)
+	assert.Zero(t, stored, "no decomposition is stored while the replica is not loaded")
+	select {
+	case msg := <-msgs:
+		t.Fatalf("a command was published without a catalog: %s", msg.Body)
+	default:
+	}
+
+	up.Store(true)
+	select {
+	case msg := <-msgs:
+		assert.Contains(t, string(msg.Body), orderID)
+		assert.Contains(t, string(msg.Body), "CFS_HSI")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the order was not decomposed once the catalog became reachable")
+	}
 }

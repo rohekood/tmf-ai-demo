@@ -1,0 +1,34 @@
+{
+  "title": "Order Decomposition catalog replica: deployment bindings (chart, queue topology, service catalog access)",
+  "description": "gap-025-order-decomposition-catalog-rules made services/order-decomposition read its decomposition rules from a local replica of the service catalog. That adds deployment needs that gap-025-order-decomposition-chart (checklist not to be edited here) and tmf-gitops (ON HOLD since 2026-12-24: record the needs only, do not raise or edit tmf-gitops) do not list yet: (1) the chart must set SERVICE_CATALOG_URL (scheme and host of the service-catalog Service, for the one initial load; default http://localhost:8083 is a local-stack value) and the pods need egress to the service-catalog Service on its HTTP port when network policies are on, and releases/charts/service-catalog's networkPolicy.ingress.from must list the order-decomposition pods (the catalog trusts its caller by network policy); (2) the RabbitMQ topology must add what scripts/rabbitmq/definitions.json now holds: queue q.order.decomposition.catalog (x-dead-letter-exchange q.order.decomposition.catalog.dlx), the fanout exchange q.order.decomposition.catalog.dlx, queue q.order.decomposition.catalog.dlq bound to it, and three bindings from ex.domain.service to q.order.decomposition.catalog (evt.service.specification.created, .updated and .deleted); scripts/check-rabbitmq-gitops-sync.sh compares them; (3) tmf-gitops needs service-catalog deployed (raise-gitops-service-catalog-deployment-items) before order-decomposition can finish its first load, otherwise orders are retried for about two minutes and then dead-lettered.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-order-decomposition-catalog-rules",
+    "gap-025-order-decomposition-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/order-decomposition (from gap-025-order-decomposition-chart) sets SERVICE_CATALOG_URL from a value, and its networkPolicy egress allows the service-catalog Service; releases/charts/service-catalog networkPolicy.ingress.from accepts the order-decomposition pods; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "When tmf-gitops work resumes: open a PR on the tmf-gitops board for the RabbitMQ topology of q.order.decomposition.catalog (queue, dlx, dlq, three bindings on ex.domain.service) and for service-catalog deployed before order-decomposition; scripts/check-rabbitmq-gitops-sync.sh passes against it. Until then this step stays open (owner rule 2026-12-24: tmf-gitops on hold)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; link the tmf-gitops PR here and close when merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T02:53:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Deployment bindings of the catalog replica are their own task, not edits of gap-025-order-decomposition-chart or a tmf-gitops change.",
+      "rationale": "Owner rule 2026-12-24: never edit another task's checklist, and tmf-gitops is on hold. Rejected: adding items to gap-025-order-decomposition-chart (another task's checklist) and raising a raise-gitops-* task (gitops paused)."
+    }
+  ]
+}

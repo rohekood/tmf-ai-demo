@@ -190,6 +190,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "notFound", domain.ErrNotFound.Error())
 	case errors.Is(err, domain.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, "conflict", domain.ErrAlreadyExists.Error())
+	case errors.Is(err, domain.ErrOfferingLinked):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, domain.ErrInUse):
 		writeError(w, http.StatusConflict, "conflict", domain.ErrInUse.Error())
 	default:

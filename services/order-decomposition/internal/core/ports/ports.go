@@ -26,3 +26,38 @@ type DecompositionUseCase interface {
 	// event that can never succeed.
 	OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error
 }
+
+// CatalogStore is the replica of the service catalog (TMF633 ServiceSpecification) the
+// decomposition rules are read from. Every change is ordered by the catalog's own clock, so the
+// events (at-least-once, possibly out of order) and the initial load can be applied in any order.
+type CatalogStore interface {
+	// UpsertSpecification stores spec unless the replica holds a newer version of it (a
+	// LastUpdate after spec's) or a delete newer than spec.
+	UpsertSpecification(ctx context.Context, spec domain.ServiceSpec) error
+	// RemoveSpecification records the delete of id at the catalog's time, unless the replica
+	// holds a newer version of it; a delete for an unknown id is kept so a late older update
+	// cannot bring it back.
+	RemoveSpecification(ctx context.Context, id string, at time.Time) error
+	// LoadCatalog returns the replica: the specifications not deleted, and whether the initial
+	// load completed (Catalog.Ready).
+	LoadCatalog(ctx context.Context) (domain.Catalog, error)
+	// MarkCatalogLoaded records that the initial load completed at the given time.
+	MarkCatalogLoaded(ctx context.Context, at time.Time) error
+}
+
+// CatalogSource reads the service catalog's current specifications, all of them.
+type CatalogSource interface {
+	ListSpecifications(ctx context.Context) ([]domain.ServiceSpec, error)
+}
+
+// CatalogSyncUseCase keeps the replica of the service catalog current.
+type CatalogSyncUseCase interface {
+	// SpecificationChanged applies evt.service.specification.created|updated.
+	SpecificationChanged(ctx context.Context, spec domain.ServiceSpec) error
+	// SpecificationDeleted applies evt.service.specification.deleted.
+	SpecificationDeleted(ctx context.Context, id string, at time.Time) error
+	// EnsureLoaded does the initial load from the catalog when the replica has none; it does
+	// nothing when the replica was loaded before. An unreachable catalog is returned as an
+	// error: the caller retries.
+	EnsureLoaded(ctx context.Context) error
+}

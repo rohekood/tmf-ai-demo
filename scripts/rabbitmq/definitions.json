@@ -328,6 +328,15 @@
       "arguments": {}
     },
     {
+      "name": "q.order.decomposition.catalog.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.product.inventory.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -777,7 +786,23 @@
       }
     },
     {
+      "name": "q.order.decomposition.catalog",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.order.decomposition.catalog.dlx"
+      }
+    },
+    {
       "name": "q.order.decomposition.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.order.decomposition.catalog.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1533,6 +1558,38 @@
       "source": "q.order.decomposition.dlx",
       "vhost": "/",
       "destination": "q.order.decomposition.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog",
+      "destination_type": "queue",
+      "routing_key": "evt.service.specification.created",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog",
+      "destination_type": "queue",
+      "routing_key": "evt.service.specification.updated",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog",
+      "destination_type": "queue",
+      "routing_key": "evt.service.specification.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.order.decomposition.catalog.dlx",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

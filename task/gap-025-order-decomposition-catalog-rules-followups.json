@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-catalog-rules review",
+  "description": "Non-blocking findings from the review of gap-025-order-decomposition-catalog-rules (PR #704).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition-catalog-rules"
+  ],
+  "checklist": [
+    {
+      "step": "Reconcile the catalog replica after the first load: it is loaded over REST once and then follows events only, so a lost or dead-lettered specification event (purged queue, DLQ) leaves a stale rule until the replica table is cleared by hand. Decide and implement a periodic or on-demand REST resync (the lastUpdate/tombstone ordering already makes it safe) with a test, or record the decision to accept the gap",
+      "done": false
+    },
+    {
+      "step": "Record in services/service-catalog/docs/ARCHITECTURE.md that PATCH/POST of productOffering now steers order decomposition while the service-catalog write API is still unauthenticated (gap-010-backend-scope-enforcement): no new hole (same network-policy trust as other writes), but the link is a more sensitive write; make sure gap-010 covers service-catalog writes",
+      "done": false
+    },
+    {
+      "step": "Decision note: one specification per offering (offering_id primary key, 409 on a second link) is acceptable for TMF633 (an offering maps to one CFS) but forbids an offering delivered by two CFSs; revisit if a bundle offering needs more than one CFS",
+      "done": false
+    },
+    {
+      "step": "Enable rabbitmq_shovel and rabbitmq_shovel_management in the RabbitMQ image (compose Dockerfile enabled_plugins) and in the gitops broker so the DLQ replay runbook's primary path (UI Move messages / shovel) works without a manual rabbitmq-plugins enable; gitops part waits until tmf-gitops work resumes",
+      "done": false
+    }
+  ]
+}

@@ -79,6 +79,12 @@ func TestValidate_RejectsInvalidSpecifications(t *testing.T) {
 			s.Relationships = []domain.Relationship{
 				{ID: "x", RelationshipType: domain.RelDependency}, {ID: "x", RelationshipType: domain.RelDependency}}
 		}, "duplicate serviceSpecRelationship"},
+		{"blank product offering", func(s *domain.ServiceSpecification) {
+			s.ProductOfferings = []string{"PO_A", " "}
+		}, "productOffering[1].id is required"},
+		{"duplicate product offering", func(s *domain.ServiceSpecification) {
+			s.ProductOfferings = []string{"PO_A", "PO_A"}
+		}, "duplicate productOffering \"PO_A\""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,7 +130,8 @@ func TestPatchApply_ChangesOnlyTheGivenFields(t *testing.T) {
 	period := domain.TimePeriod{}
 	chars := []domain.Characteristic{{Name: "n"}}
 	rels := []domain.Relationship{}
-	got := domain.SpecificationPatch{
+	offerings := []string{"PO_NEW"}
+	got := domain.SpecificationPatch{ProductOfferings: &offerings,
 		Name: &name, Description: &desc, Version: &version, LifecycleStatus: &status, IsBundle: &bundle,
 		ValidFor: &period, Characteristics: &chars, Relationships: &rels,
 	}.Apply(base)
@@ -137,6 +144,7 @@ func TestPatchApply_ChangesOnlyTheGivenFields(t *testing.T) {
 	assert.True(t, got.IsBundle)
 	assert.Equal(t, []domain.Characteristic{{Name: "n", ValueType: "string"}}, got.Characteristics)
 	assert.Empty(t, got.Relationships)
+	assert.Equal(t, []string{"PO_NEW"}, got.ProductOfferings)
 	assert.Equal(t, domain.TypeCFS, got.Type, "the type is not patchable")
 	assert.Len(t, base.Relationships, 1, "Apply must not modify its receiver's input")
 
@@ -147,6 +155,7 @@ func TestPatchApply_ChangesOnlyTheGivenFields(t *testing.T) {
 func TestErrors_AreDistinct(t *testing.T) {
 	assert.NotErrorIs(t, domain.ErrNotFound, domain.ErrAlreadyExists)
 	assert.NotErrorIs(t, domain.ErrInUse, domain.ErrNotFound)
+	assert.NotErrorIs(t, domain.ErrOfferingLinked, domain.ErrAlreadyExists)
 	verr := &domain.ValidationError{Message: "boom"}
 	assert.Equal(t, "boom", verr.Error())
 	assert.True(t, domain.IsValidation(verr))
