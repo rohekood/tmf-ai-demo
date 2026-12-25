@@ -179,3 +179,20 @@ func TestPoolResourceFilter_Validate(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrInvalidRequest)
 	assert.ErrorContains(t, err, "state must be")
 }
+
+func TestCheckoutPlan_IsWhatAnAccessServiceTakes(t *testing.T) {
+	assert.Equal(t, []string{"RS_PORT", "RS_VLAN", "RS_ONT"}, domain.CheckoutPlan)
+}
+
+func TestCheckCapacity(t *testing.T) {
+	pool := func(spec string, total, allocated int) domain.Pool {
+		return domain.Pool{SpecificationID: spec, Total: total, Allocated: allocated}
+	}
+	assert.True(t, domain.CheckCapacity([]domain.Pool{pool("RS_PORT", 1, 0), pool("RS_VLAN", 2, 1), pool("RS_ONT", 8, 0)}).Granted())
+
+	v := domain.CheckCapacity([]domain.Pool{pool("RS_PORT", 1, 1), pool("RS_VLAN", 2, 1), pool("RS_ONT", 0, 0)})
+	assert.False(t, v.Granted())
+	assert.Equal(t, []string{"RS_PORT", "RS_ONT"}, v.Short)
+
+	assert.Equal(t, []string{"RS_PORT", "RS_VLAN", "RS_ONT"}, domain.CheckCapacity(nil).Short, "a missing pool is short")
+}

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-checkout-capacity-hold review",
+  "description": "Non-blocking findings from the review of gap-025-checkout-capacity-hold (PR #764, https://github.com/rohekood/tmf-ai-demo/pull/764).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation, services/qualification, services/pocv",
+  "depends_on": [
+    "gap-025-checkout-capacity-hold"
+  ],
+  "checklist": [
+    {
+      "step": "A chart-deployed pocv has no INVENTORY responder: mock-inventory (chart, umbrella opt-in --set mock-inventory.enabled=true) no longer answers the saga and resource-allocation has no chart (gap-025-resource-allocation-chart). Make that task's umbrella wiring state the dependency (a chart deployment running the checkout saga must enable resource-allocation), and note it in releases/charts/tmf-platform/README.md, whose mock-inventory line does not say it only answers the capacity query now",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects (definitions.json may hold more than gitops): when tmf-gitops work resumes, add q.resource.checkout, its dlx/dlq and the two ex.domain.order bindings to the gitops broker definitions (decision 3 of the parent task) and confirm the script is clean",
+      "done": false
+    },
+    {
+      "step": "scripts/smoke-pocv-saga-payment.sh has no exhausted-pool scenario (only e2e Test3b covers it): add one once its tooling runs, or record that e2e is the only cover",
+      "done": false
+    }
+  ]
+}

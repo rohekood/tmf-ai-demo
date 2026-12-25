@@ -80,3 +80,11 @@ type Allocation interface {
 	// RetirePoolResource takes a resource out of service: it is never handed out again (idempotent).
 	RetirePoolResource(ctx context.Context, specificationID, id string) (domain.PoolResource, error)
 }
+
+// CheckoutCapacity answers the checkout saga's capacity hold (cmd.inventory.resource.reserve).
+type CheckoutCapacity interface {
+	// CheckCapacity reads the pools of domain.CheckoutPlan and says which have no free resource.
+	// It is one read without locks: it never waits for a contended pool, whatever its callers
+	// hold.
+	CheckCapacity(ctx context.Context) (domain.CapacityVerdict, error)
+}
