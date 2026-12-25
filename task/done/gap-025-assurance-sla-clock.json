@@ -1,0 +1,83 @@
+{
+  "title": "Assurance: SLA clock and breach event (TMF623)",
+  "description": "Moved from gap-025-assurance-sla-and-fallout, whose first slice delivered the trouble tickets and left the SLA clocks out: an SLA clock is a second component (a rule table, a clock per ticket and order, a monitor, a breach event) on top of the first slice. Add the TMF623 SLA clock to services/assurance: a due date per ticket (TMF621 expectedResolutionDate) from a rule table keyed by severity and ticket type, and for B2B orders (docs/ANALYSIS.md s.6) an order level clock; a monitor like Service Ordering's fulfilment monitor (row-locked, SKIP LOCKED, replica safe, deterministic clock in tests) that marks an unresolved ticket whose due date passed as breached once and publishes evt.troubleticket.sla.breached through the outbox to ex.domain.assurance; a resolved, closed or cancelled ticket never breaches. Read the TMF623 SLA resource for the rule table if a REST resource is wanted (decide and record). Record the decision on what a breach triggers (a notification belongs to customer-engagement, an escalation to a severity change) as a decisions entry; a product call goes to a question.",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: due date from the rule table, breach exactly once, no breach after resolution, replica safe, 100% coverage of touched files (usecase/domain/repository/publisher/worker/main tests, 100% on every package; replica safety and SKIP LOCKED on a real Postgres)",
+      "done": true
+    },
+    {
+      "step": "evt.troubleticket.sla.breached documented in docs/interfaces/assurance.json and the contract test",
+      "done": true
+    },
+    {
+      "step": "Migration for the due date and breach columns (up and down), audit and outbox unchanged",
+      "done": true
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated (services/assurance/docs/ARCHITECTURE.md s.8, docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md)",
+      "done": true
+    },
+    {
+      "step": "Compose smoke: a ticket with a short SLA breaches and the event is published once; harness:run-checks passes (compose smoke: major ticket with a 20s rule breached once, resolved ticket and minor ticket did not)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The rule table is configuration, not a database table or REST resource: defaults in domain.DefaultSLARules (critical 4h, major 8h, minor 72h, major fulfilmentFallout 4h, minor creditReview 24h), overridable with ASSURANCE_SLA_RULES (severity/type=duration, type * = any). The due date is stored per ticket when it is opened, so a rule change never moves an open ticket; tickets from before the migration have no due date and never breach. No TMF623 REST resource.",
+      "rationale": "docs/ANALYSIS.md and ANALYSIS_BROADBAND.md name no durations, so they are defaults, labelled as placeholders in the docs, not owner figures (a decision, not a question: they are one env var to change). Rejected: an sla_rules table with a REST resource (nothing needs to edit rules at runtime, it would be a second API needing auth, revisit on demand); recomputing the due date from the current rules at every scan (a config change would silently breach or rescue open tickets)."
+    },
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "A breach triggers only evt.troubleticket.sla.breached: no status change, no notification, no escalation. The breach is marked in sla_breached_at (REST: slaBreachDate) in the same transaction as the outbox row, under FOR UPDATE SKIP LOCKED with a re-check, so it happens once and a resolved, closed or cancelled ticket never breaches.",
+      "rationale": "A customer notice belongs to customer-engagement (a consumer of the event, none exists) and an escalation (a severity change that would restart the clock) is a product decision for later; both are recorded in ARCHITECTURE.md s.8. Rejected: moving the ticket to a new status (TMF621 has none for a breach and the status machine would need a breached state that resolution must leave) and bumping updated_at (the status change date would lie)."
+    },
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The B2B order level clock is not built here: moved to the new task gap-025-assurance-b2b-order-sla.",
+      "rationale": "docs/ANALYSIS.md s.6 has no order level SLA and no B2B marker, and the events assurance consumes carry no customer segment or contract, so an order clock would invent both the data and the durations. Delivering a fake B2B flag was rejected; the follow-up records what to settle (source of the marker and the terms)."
+    },
+    {
+      "timestamp": "2026-12-25T21:38:25Z",
+      "recorded_by": "task-worker",
+      "decision": "No new binding or definitions.json change: the breach event is publish only, like the other ticket events (the relay does not publish mandatory, so the broker drops it until a consumer binds a queue). The topology test is unchanged and still passes.",
+      "rationale": "The task said none was expected; adding a queue nobody consumes would only collect messages."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-sla-clock",
+    "pr_number": 778,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/778",
+    "pushed_at": "2026-12-25T21:38:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T21:52:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/778",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: no Postgres test races a real resolve against BreachOverdue, and the SKIP LOCKED mutation is caught by a hang rather than an assertion (tracked in gap-025-assurance-sla-clock-followups; the placeholder-label item is done and removed)",
+        "file": "services/assurance/internal/adapter/repository/ticket_repo_test.go",
+        "line": 0
+      }
+    ],
+    "notes": "Re-review after rework round 1. ANALYSIS.md SLA row, ANALYSIS_BROADBAND.md SLA row and assurance.json breach description now say the default durations are placeholders chosen by the implementation, to be replaced by the owner via ASSURANCE_SLA_RULES; ARCHITECTURE.md s.8 and sla.go comment already did. Grep of the durations finds no other place presenting them as owner figures. Follow-up file holds only the concurrency-test item. Non-merge commits since 34f1dbbe touch docs and task JSON only. Merge of main (#775/#776/#777) clean; merge-tree vs origin/main clean. services/assurance go test -race 100% every package (contract test reads assurance.json), jq valid, board validator clean. No code change, no new smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T21:54:13Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover ./... in services/assurance (all packages 100%), gofmt, go vet, go build, golangci-lint (0 issues), board validator (no violations), jq on all task files. Confirmed placeholder wording and ASSURANCE_SLA_RULES in docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md, docs/interfaces/assurance.json; follow-up file holds only the concurrency-test item; changes since 34f1dbbe besides the main merge are docs and task JSON only; diff against origin/main holds only this PR intent; merge-tree with origin/main 480deb82 clean; reviewed_at is full RFC3339."
+  }
+}

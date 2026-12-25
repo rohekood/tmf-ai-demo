@@ -789,7 +789,10 @@ services:
     # evt.troubleticket.resolved through the transactional outbox to ex.domain.assurance. Resolving a
     # ticket is the signal to resume the process; nothing consumes it yet (Service Ordering retry:
     # gap-025-assurance-resume-failed-service-order, Order Management credit review:
-    # gap-025-assurance-resume-held-order). SLA clocks (TMF623): gap-025-assurance-sla-clock.
+    # gap-025-assurance-resume-held-order). Every ticket has an SLA due date (expectedResolutionDate) from
+    # a rule table by severity and type; an open ticket past it is marked breached once and
+    # evt.troubleticket.sla.breached is published (ASSURANCE_SLA_RULES overrides the durations, for
+    # example ASSURANCE_SLA_RULES=major/*=2m, ASSURANCE_SLA_INTERVAL how often the monitor looks).
     #   GET   http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket
     #   POST  http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket   {"name":"..."}
     #   PATCH http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket/{id}   {"status":"resolved","resolution":"...","resolutionCode":"retry"}
@@ -806,6 +809,8 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_assurance_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - ASSURANCE_SLA_RULES=${ASSURANCE_SLA_RULES:-}
+      - ASSURANCE_SLA_INTERVAL=${ASSURANCE_SLA_INTERVAL:-30s}
     depends_on:
       postgres:
         condition: service_healthy
