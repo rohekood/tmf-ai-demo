@@ -1,6 +1,6 @@
 {
   "title": "Carry the recurring VAT rate on orders started from an accepted quote",
-  "description": "services/rating dead-letters an order whose recurring itemPrice entry has no taxRate. Orders started from an accepted quote have none: pocv's AcceptedQuote.CartSnapshot (services/pocv/internal/core/domain/quote.go) builds the recurring entry from the quote item's unit price only, and the quote keeps one tax rate for its totals, not per item. Carry Pricing's per-item rate through the quote (services/quote stores the priced cart snapshot; evt.quote.accepted, docs/interfaces/quote.json) and into the snapshot's recurring entry, additively, so quote-started orders are rated like cart-started ones. Until then they sit in q.rating.dlq and can be replayed once fixed.",
+  "description": "services/rating dead-letters an order whose recurring itemPrice entry has no taxRate. Orders started from an accepted quote have none: pocv's AcceptedQuote.CartSnapshot (services/pocv/internal/core/domain/quote.go) builds the recurring entry from the quote item's unit price only, and the quote keeps one tax rate for its totals, not per item. Carry Pricing's per-item rate through the quote (services/quote stores the priced cart snapshot; evt.quote.accepted, docs/interfaces/quote.json) and into the snapshot's recurring entry, additively, so quote-started orders are rated like cart-started ones. Orders of quotes accepted before the rate existed sit in q.rating.dlq; replay cannot fix them (the order carries no rate), an operator rates them by hand.",
   "status": "inprogress",
   "milestone": "M6",
   "area": "services/quote, services/pocv",
@@ -52,7 +52,7 @@
       "rationale": "A rate different from the default proves the per-item rate travels, rather than a fallback."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-quote-order-tax-rate",
     "pr_number": 780,

@@ -76,7 +76,7 @@ stays `approved`), while rejecting it is 409 `quoteExpired` like accepting it.
   unknown (never 0, which is a real 0% rate; VAT comes from the catalog's tax category, so an unknown
   rate is not invented). `evt.quote.accepted` carries it as `items[].taxRate`, omitted when unknown;
   POCV puts it on the order's recurring entry, which Rating needs (an unknown rate leaves the order
-  dead-lettered there). A cart without items cannot be quoted.
+  dead-lettered there; replaying the dead letter cannot fix it, an operator rates that order by hand). A cart without items cannot be quoted.
 * **Validity.** `QUOTE_VALIDITY` (Go duration, default `720h`, must be positive; an invalid value
   stops the service at start). Expiry is evaluated on read, not by a job: the stored state stays
   `approved` and the API reports `cancelled` (TMF648 has no expired state). The end of the window

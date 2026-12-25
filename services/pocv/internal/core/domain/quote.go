@@ -23,7 +23,7 @@ type QuoteItem struct {
 	Currency   string  `json:"currency"`
 	// TaxRate is the VAT rate (a fraction) Pricing answered for the recurring UnitAmount; nil =
 	// unknown (a quote accepted before the quote service carried it): never read as 0%.
-	TaxRate *float64 `json:"taxRate,omitempty"`
+	TaxRate *float64 `json:"taxRate"`
 	// OneTime is the item's one-time fee (an install fee), absent without one.
 	OneTime *QuoteOneTime `json:"oneTime,omitempty"`
 }
