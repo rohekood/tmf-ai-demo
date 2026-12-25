@@ -1,7 +1,7 @@
 {
   "title": "Order Decomposition: take the decomposition rules from the service catalog",
   "description": "The first slice of services/order-decomposition maps product offerings to CFS/RFS with a static rule table in code (domain.DefaultRules, plus DECOMPOSITION_FIBER_OFFERING_IDS for the catalog's generated offering ids), because the service catalog holds CFS to RFS relationships but not which product offering needs which CFS. Move the rules out of code: record the offering to CFS link in the catalog (TMF620 offering to TMF633 CFS, or a characteristic of the product specification), read the RFS side from the service catalog's relationships, and carry the matrix characteristics of docs/ANALYSIS_BROADBAND.md s.5.2 (ProfileID, QoS, SiteID) on the service order items.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -91,8 +91,16 @@
   "review": {
     "reviewed_at": "2026-12-25T03:14:53Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/704",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Rework round 1 re-review. DLQ replay runbook (services/order-decomposition/docs/ARCHITECTURE.md, 'Replaying the dead letters') verified by running it against the compose broker (project gap025rv2, rabbitmq 3.12 image with definitions.json, torn down with -v): published an order-completed event on ex.domain.order and a specification.updated event on ex.domain.service, rejected both without requeue so they dead-lettered to q.order.decomposition.dlq and q.order.decomposition.catalog.dlq; `rabbitmqadmin get queue=<dlq> ackmode=ack_requeue_false count=100` returned them, `rabbitmqadmin publish exchange=amq.default routing_key=<consumer queue> payload=...` put each back on its own queue only, and `get` on q.order.decomposition / q.order.decomposition.catalog returned them (DLQs empty afterwards). Replay through the default exchange is the better choice: the same domain-exchange publish also lands in q.agreement, q.pocv.saga and q.product.inventory, so ex.domain.* replay would duplicate for them; the doc states the ex.domain.* alternative and its cost. No decisions entry was recorded for this choice (the doc carries the rationale; judged acceptable). Main merged cleanly. go test -count=1 -cover ./... 100% in every package of order-decomposition and service-catalog; gofmt, go vet and golangci-lint clean. Two small non-blocking findings added to the follow-ups task."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/order-decomposition/docs/ARCHITECTURE.md",
+        "line": 103,
+        "summary": "services/order-decomposition/docs/ARCHITECTURE.md:103-105 'Replaying the dead letters': `rabbitmqadmin get ... ackmode=ack_requeue_false` removes the messages from the DLQ before they are republished, so an operator following the runbook can lose the orders it exists to recover. Required: (1) make the management UI 'Move messages' (or a shovel), which is atomic per message, the primary path; (2) for the rabbitmqadmin path, save the get output to a file first, or inspect with ack_requeue_true and purge only after the publish succeeded; (3) state the commands are rabbitmqadmin v1 as shipped in the rabbitmq:3.12-management image; (4) remove the 'Runbook hardening' item from task/gap-025-order-decomposition-catalog-rules-followups.json; (5) add a one-line decisions entry for the replay route (default exchange to the consumer's own queue, not ex.domain.*, so other bound queues get no duplicate) and remove that item from the follow-ups file too.",
+        "severity": "blocking"
+      }
+    ],
+    "notes": "Rework round 1 re-review. DLQ replay runbook (services/order-decomposition/docs/ARCHITECTURE.md, 'Replaying the dead letters') verified by running it against the compose broker (project gap025rv2, rabbitmq 3.12 image with definitions.json, torn down with -v): published an order-completed event on ex.domain.order and a specification.updated event on ex.domain.service, rejected both without requeue so they dead-lettered to q.order.decomposition.dlq and q.order.decomposition.catalog.dlq; `rabbitmqadmin get queue=<dlq> ackmode=ack_requeue_false count=100` returned them, `rabbitmqadmin publish exchange=amq.default routing_key=<consumer queue> payload=...` put each back on its own queue only, and `get` on q.order.decomposition / q.order.decomposition.catalog returned them (DLQs empty afterwards). Replay through the default exchange is the better choice: the same domain-exchange publish also lands in q.agreement, q.pocv.saga and q.product.inventory, so ex.domain.* replay would duplicate for them; the doc states the ex.domain.* alternative and its cost. No decisions entry was recorded for this choice (the doc carries the rationale; judged acceptable). Main merged cleanly. go test -count=1 -cover ./... 100% in every package of order-decomposition and service-catalog; gofmt, go vet and golangci-lint clean. Two small non-blocking findings added to the follow-ups task. PR-decision override: the reviewer filed the destructive-get defect as a non-blocking follow-up, but it is a defect in the runbook this PR adds and a few lines to fix; fold it. Tests (100%), gofmt, vet, merge state (0 behind origin/main) re-run and fine."
+  },
+  "stage": "needs_work"
 }
