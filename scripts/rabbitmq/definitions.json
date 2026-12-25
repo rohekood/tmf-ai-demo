@@ -1965,6 +1965,30 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.customer.engagement",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.held",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.customer.engagement",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.customer.engagement",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.reviewed",
+      "arguments": {}
+    },
+    {
       "source": "q.customer.engagement.dlx",
       "vhost": "/",
       "destination": "q.customer.engagement.dlq",

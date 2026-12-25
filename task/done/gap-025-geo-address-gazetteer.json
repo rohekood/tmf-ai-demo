@@ -1,0 +1,85 @@
+{
+  "title": "Geographic Address: gazetteer with street-level coverage, zone and technology per address",
+  "description": "The service answers every address of a served city with the fixed zone ZONE_A and technology GPON (domain.Footprint). Add a gazetteer in the address register's database: street-level coverage with zone and technology per address (or per street range), used by CheckFeasibility and the query.gis.geography.check answer instead of the fixed values, migrations per docs/architecture/POSTGRES_STANDARDS.md, and a way to load it (seed script or admin API; decide). The qualification reply shape must not change (inFootprint, zoneId, technology). Moved from gap-025-geo-address-persistence, which delivered the register and random ids only.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "Gazetteer schema and migration (next number after 000002), repository with integration tests; decide how it is loaded and record a decisions entry",
+      "done": true
+    },
+    {
+      "step": "CheckFeasibility and the RPC answer use it; an address absent from the gazetteer falls back as decided (record it); mock-gis answers stay the compatible default for the demo seed",
+      "done": true
+    },
+    {
+      "step": "docs (services/geo-address/docs/ARCHITECTURE.md, ANALYSIS.md row) updated; harness:run-checks passes; geo-address at 100% coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Split off gap-025-geo-address-persistence.",
+      "rationale": "The gazetteer is a separate coherent slice from the register (its own tables, loading story and feasibility semantics); the register and random ids landed first."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Loading mechanism: the gazetteer is read-only to the service and loaded by the operator with scripts/seed/seed-gazetteer.sh (one entry per run, upsert or --delete, psql variables), no admin write API and no data in the migration.",
+      "rationale": "An admin write API would need authentication and authorization, and the service API is unauthenticated until gap-025-geo-address-api-auth; a seed script is the established pattern (seed-credit-history.sh). Rejected: loading demo data in a migration (fallback already keeps the demo answers, and migrations should carry schema, not tenant data). Bulk import is not built; looping the script is enough for now."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Street-range modelling: table gazetteer_ranges with city, street, optional inclusive house-number range (number_from/number_to, both NULL = whole street), parity all/odd/even, zone_id, technology; generated city_key/street_key through the SQL function gazetteer_key (lower, trim, collapse whitespace), and the lookup normalizes the submitted names with the same function. Narrowest range wins, then a side over all, then lowest id.",
+      "rationale": "A street is the grain a network is surveyed at and keeps the table small; odd/even covers the common cabinet split and a one-house range carves out exceptions. Rejected: one row per address (huge, needs a full address list, and the register's fingerprint is exact-match only); normalizing keys in Go (Go and Postgres lower-casing can differ, one SQL definition cannot); exclusion constraints against overlaps (needs btree_gist, and deterministic precedence is more useful than refusing overlaps). Postal code and country take no part in matching."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Fallback for an address not in the gazetteer: keep the footprint default (served city -> ZONE_A / GPON, still in footprint); GEO_GAZETTEER_STRICT=true (default false) makes it OUT_OF_FOOTPRINT instead. Unserved cities and invalid addresses are decided before the gazetteer is asked.",
+      "rationale": "The task asks that mock-gis-compatible answers stay the default for the demo: with an empty gazetteer or an unlisted street the service answers exactly as before, so no demo flow breaks. Strict mode gives the operator real street-level coverage once the gazetteer is complete. Rejected: out-of-footprint by default (would turn every demo address unqualified until seeded) and a city-level default table (a second concept with no user for it). This is a deployment default, not a product call, so no question is raised."
+    },
+    {
+      "timestamp": "2026-12-25T14:46:55Z",
+      "recorded_by": "task-worker",
+      "decision": "CheckFeasibility now takes a context and returns an error (ports.AddressService); a failed lookup is a 500 on REST and a returned error (retry) on the RPC, never a made-up answer. The reply shape (inFootprint, zoneId, technology, reason) is unchanged.",
+      "rationale": "A DB failure must not be reported as 'out of footprint' to qualification, which would cache it for an hour; retrying is safe because the check only reads. The error and log carry no address (GORM logger discarded; tests TestOpenDB_NeverLogsTheAddressOfAFailedGazetteerLookup and TestHandlersNeverLogTheAddress)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-gazetteer",
+    "pr_number": 753,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/753",
+    "pushed_at": "2026-12-25T14:47:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T14:53:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/753",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: strict-mode default is a product question for the owner, tracked in gap-025-geo-address-gazetteer-followups"
+      },
+      {
+        "summary": "Non-blocking: persistent-outage behaviour (3 retries then DLQ, qualification times out) is undocumented; tracked in follow-ups"
+      },
+      {
+        "summary": "Non-blocking: seed script changes are audited as the DB login; cosmetic long comment lines; tracked in follow-ups"
+      }
+    ],
+    "notes": "geo-address 100% with -race; mutations of the lookup ORDER BY (narrowest, side over all, id asc/desc) and the odd/even filter (dropped, flipped) are each killed by a test; shellcheck, vet (linux/darwin/windows), lint, build, helm lint, standalone modules and board validator clean; merge with origin/main is conflict-free. Smoke in an isolated compose project: seeded whole street, odd range, 40-60 range, a hostile street name (stored as data, no injection); in-range, odd/even, case/blank variants, 12A, empty number, unlisted street (ZONE_A/GPON), unserved city (OUT_OF_FOOTPRINT) all answered as designed; with Postgres stopped REST returns 500 and the logged error carries no address."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T14:55:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover ./... in services/geo-address (all packages 100%); go vet linux/darwin/windows, gofmt, golangci-lint (0 issues), shellcheck on seed-gazetteer.sh and its test, seed-gazetteer.test.sh, check-modules-standalone, board validator: all clean; merge-tree vs origin/main conflict-free. Read the diff: migration 000003 (generated keys, checks, unique index, audit trigger), lookup SQL (narrowest range, side over all, id; odd/even logic correct), HouseNumber (9-digit bound), seed script (psql variable quoting), CheckFeasibility error paths (error returned, not made-up answer) and logging. Follow-ups judged non-blocking: strict default is a deployment/product question; outage path is a documentation gap; seed audit user matches the existing seed-credit-history.sh precedent (no set_config there either) and POSTGRES_STANDARDS only binds service transaction code; over-long comments are cosmetic."
+  }
+}

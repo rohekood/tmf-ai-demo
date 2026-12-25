@@ -12,8 +12,6 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/geo-address/internal/adapter/handler"
-	"tmf/services/geo-address/internal/core/domain"
-	"tmf/services/geo-address/internal/usecase"
 )
 
 type published struct {
@@ -35,7 +33,7 @@ func (f *fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) err
 func (f *fakePublisher) Close() error                                              { return nil }
 
 func rpcOver(pub *fakePublisher) *handler.RPC {
-	return handler.NewRPC(usecase.New(domain.NewFootprint([]string{"Nowhere"}), testCodec()), pub, slog.Default())
+	return handler.NewRPC(service(), pub, slog.Default())
 }
 
 func replyCtx() context.Context {

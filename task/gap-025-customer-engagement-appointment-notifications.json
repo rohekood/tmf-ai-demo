@@ -1,0 +1,27 @@
+{
+  "title": "Customer Engagement: appointment booking and completion notifications",
+  "description": "Split from gap-025-customer-engagement-followups. Notify the customer when an appointment is booked and when it is completed (events on ex.domain.workforce; check docs/interfaces for the exact evt.appointment.* / evt.workforce.* names and whether they carry the customer id, else resolve it as the held/cancelled handlers do from the order's earlier message). One message per (appointment, type): the messages table is keyed (order_id, type), so decide whether to widen the key or key the new types by the order the appointment belongs to. Additive bindings of q.customer.engagement only.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement, scripts/rabbitmq/definitions.json",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the key of an appointment notification and record it",
+      "done": false
+    },
+    {
+      "step": "Handlers, use cases, bindings and message texts for booked and completed, idempotent per appointment",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke of the new triggers; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

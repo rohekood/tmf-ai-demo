@@ -41,6 +41,11 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -1))
+	var cols int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
+		WHERE table_name = 'communication_messages' AND column_name = 'attempts'`).Scan(&cols).Error)
+	assert.Zero(t, cols, "the attempts migration is reverted on its own")
 	require.NoError(t, repository.Steps(url, -2))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables
@@ -119,6 +124,58 @@ func TestMessages_AreCreatedOncePerOrderAndTypeAndMarkedSent(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&repository.MessageModel{}).Where("order_id = ?", orderID).Count(&count).Error)
 	assert.EqualValues(t, 2, count)
+}
+
+func TestRecordSendFailure_CountsAndFailsAtTheCeiling(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	m := domain.NewMessage(domain.TypeOrderCreated, "c1", uuid.NewString(), t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+
+	failure := func() (state string, err error) {
+		err = run(t, db, func(ctx context.Context) (e error) { state, e = repo.RecordSendFailure(ctx, m.ID, 3); return })
+		return
+	}
+	for i := 1; i <= 2; i++ {
+		state, err := failure()
+		require.NoError(t, err)
+		assert.Equal(t, domain.StateInitial, state, "attempt %d is below the ceiling", i)
+		got, err := repo.GetMessage(ctx, m.ID)
+		require.NoError(t, err)
+		assert.Equal(t, i, got.Attempts)
+	}
+	state, err := failure()
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, state, "the third failure reaches the ceiling")
+	got, err := repo.GetMessage(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Equal(t, 3, got.Attempts)
+
+	_, err = failure()
+	assert.ErrorIs(t, err, domain.ErrNotFound, "only an initial message is counted: a failed one stays failed")
+	_, err = repo.RecordSendFailure(ctx, m.ID, 3)
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+}
+
+func TestOrderCustomer_IsTheCustomerOfTheOrdersFirstMessage(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	orderID := uuid.NewString()
+
+	got, err := repo.OrderCustomer(ctx, orderID)
+	require.NoError(t, err)
+	assert.Empty(t, got, "no message, no customer")
+
+	for i, typ := range []string{domain.TypeOrderCreated, domain.TypeOrderCompleted} {
+		m := domain.NewMessage(typ, "c"+string(rune('1'+i)), orderID, t0.Add(time.Duration(i)*time.Minute))
+		require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+	}
+	got, err = repo.OrderCustomer(ctx, orderID)
+	require.NoError(t, err)
+	assert.Equal(t, "c1", got)
 }
 
 func TestCreateMessage_ConcurrentDuplicatesInsertOne(t *testing.T) {
@@ -321,6 +378,21 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 		db := newDB(t)
 		boom := failOn(db, "update", "communication_messages")
 		err := run(t, db, func(ctx context.Context) error { return repository.NewRepo(db).MarkMessageSent(ctx, msg.ID, t0) })
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("record a send failure", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "update", "communication_messages")
+		err := run(t, db, func(ctx context.Context) error {
+			_, err := repository.NewRepo(db).RecordSendFailure(ctx, msg.ID, 3)
+			return err
+		})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("look up the order's customer", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "communication_messages")
+		_, err := repository.NewRepo(db).OrderCustomer(ctx, orderID)
 		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("list and get messages", func(t *testing.T) {

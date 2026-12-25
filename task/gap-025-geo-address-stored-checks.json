@@ -1,0 +1,33 @@
+{
+  "title": "Geographic Address: stored CheckServiceQualification with GET, serviceSpecification filter and restored hrefs",
+  "description": "CheckServiceQualification is answered synchronously and not stored, so it has no href and no GET, and the validation resource has no href either (dropped while they dangle). Store both in the register's database (migrations, audit trigger, repository with integration tests), add GET /checkServiceQualification/{id} and a list with filters, evaluate feasibility per serviceSpecification (today the specification is echoed and feasibility depends on the address only), and bring back the href of the check and of the validation (plus GET on the validation). Random opaque ids as for addresses. Moved from gap-025-geo-address-persistence.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "Schema, migrations and repositories for stored checks and validations with integration tests; ids random and opaque",
+      "done": false
+    },
+    {
+      "step": "GET and list with serviceSpecification filter; per-specification feasibility; hrefs restored on the check and the validation; tests including 404 for unknown ids",
+      "done": false
+    },
+    {
+      "step": "docs and ANALYSIS.md row updated; harness:run-checks passes; geo-address at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Split off gap-025-geo-address-persistence.",
+      "rationale": "Stored checks are a separate API slice (new resources, GET, filters, per-specification feasibility) on top of the register's database."
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -54,7 +55,11 @@ func (h *HTTP) validate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "submittedGeographicAddress is required")
 		return
 	}
-	v := h.svc.Validate(req.Submitted.domain())
+	v, err := h.svc.Validate(r.Context(), req.Submitted.domain())
+	if err != nil {
+		internalError(w, "failed to validate address", err)
+		return
+	}
 	id := h.newID()
 	resp := validationResponse{
 		ID: id, Type: "GeographicAddressValidation",
@@ -69,13 +74,23 @@ func (h *HTTP) validate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTP) retrieve(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	a, err := h.svc.Retrieve(id)
+	got, err := h.svc.Retrieve(r.Context(), r.PathValue("id"))
 	if errors.Is(err, domain.ErrUnknownAddress) {
 		writeError(w, http.StatusNotFound, "geographic address not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.resource(id, a))
+	if err != nil {
+		internalError(w, "failed to retrieve address", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.resource(got.ID, got.Address))
+}
+
+// internalError answers 500 without detail and logs the failure; the error is the repository's
+// and carries no address (the logging test pins that).
+func internalError(w http.ResponseWriter, what string, err error) {
+	slog.Error(what, "error", err)
+	writeError(w, http.StatusInternalServerError, "internal error")
 }
 
 // resource is the TMF673 GeographicAddress with its id and href.
@@ -100,7 +115,12 @@ func (h *HTTP) check(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "serviceQualificationItem["+strconv.Itoa(i)+"].service.place is required")
 			return
 		}
-		items = append(items, h.assess(in))
+		item, err := h.assess(r.Context(), in)
+		if err != nil {
+			internalError(w, "failed to check feasibility", err)
+			return
+		}
+		items = append(items, item)
 	}
 	id := h.newID()
 	writeJSON(w, http.StatusCreated, checkResponse{
@@ -109,18 +129,21 @@ func (h *HTTP) check(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *HTTP) assess(in checkItem) resultItem {
+func (h *HTTP) assess(ctx context.Context, in checkItem) (resultItem, error) {
 	p := in.Service.Place[0]
-	a, f := h.svc.CheckFeasibility(p.domain())
+	a, f, err := h.svc.CheckFeasibility(ctx, p.domain())
+	if err != nil {
+		return resultItem{}, err
+	}
 	out := resultItem{ID: in.ID, State: itemStateDone, QualificationResult: resultQualified,
 		Service: checkService{Specification: in.Service.Specification, Place: []place{{Role: p.Role, geographicAddress: fromDomain(a)}}}}
 	if f.Feasible {
 		out.Service.Characteristic = []characteristic{{Name: "zoneId", Value: f.Zone}, {Name: "technology", Value: f.Technology}}
-		return out
+		return out, nil
 	}
 	out.QualificationResult = resultUnqualified
 	out.Unavailability = []reason{{Code: f.Reason, Label: reasonLabel(f)}}
-	return out
+	return out, nil
 }
 
 func reasonLabel(f domain.Feasibility) string {

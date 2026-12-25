@@ -261,7 +261,10 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.customer.engagement")
 	})
 
-	for failOn, key := range map[int]string{1: "evt.order.management.created", 2: "evt.order.management.completed"} {
+	for failOn, key := range map[int]string{
+		1: "evt.order.management.created", 2: "evt.order.management.completed", 3: "evt.order.management.held",
+		4: "evt.order.management.cancelled", 5: "evt.order.management.reviewed",
+	} {
 		t.Run("subscribe "+key, func(t *testing.T) {
 			calls, failOn := 0, failOn
 			orig := newConsumerFunc
@@ -414,6 +417,38 @@ func TestRun_EndToEnd(t *testing.T) {
 	var msg map[string]any
 	getJSON(byType["orderCreated"]["href"].(string), &msg)
 	assert.Equal(t, "orderCreated", msg["type"])
+
+	// Held, cancelled and rejected orders. The cancelled and reviewed events carry no customerId:
+	// the customer is the one of the order's earlier message. Results that change nothing for the
+	// customer (an approval, a repeated cancel, an unknown order) send nothing.
+	cancelOrder, heldOrder := uuid.NewString(), uuid.NewString()
+	createdCancel := map[string]any{"sagaId": sagaID, "orderId": cancelOrder, "customerId": customer}
+	cancelled := map[string]any{"sagaId": sagaID, "orderId": cancelOrder, "result": "cancelled"}
+	held := map[string]any{"sagaId": sagaID, "orderId": heldOrder, "customerId": customer, "reasons": []string{"credit"}}
+	rejected := map[string]any{"sagaId": sagaID, "orderId": heldOrder, "decision": "rejected", "result": "applied"}
+	require.Eventually(t, func() bool {
+		publish("evt.order.management.created", createdCancel)
+		publish("evt.order.management.cancelled", cancelled)
+		publish("evt.order.management.held", held)
+		publish("evt.order.management.reviewed", rejected)
+		return len(messages()) == 6
+	}, 30*time.Second, 500*time.Millisecond, "the cancelled, held and rejected notifications were not created")
+	for i := 0; i < 2; i++ {
+		publish("evt.order.management.cancelled", map[string]any{"orderId": cancelOrder, "result": "already_cancelled"})
+		publish("evt.order.management.cancelled", map[string]any{"orderId": uuid.NewString(), "result": "not_found"})
+		publish("evt.order.management.reviewed", map[string]any{"orderId": heldOrder, "decision": "approved", "result": "applied"})
+		publish("evt.order.management.reviewed", map[string]any{"orderId": heldOrder, "decision": "rejected", "result": "conflict"})
+		publish("evt.order.management.held", held)
+	}
+	time.Sleep(2 * time.Second)
+	types := map[string]int{}
+	for _, m := range messages() {
+		types[m["type"].(string)]++
+		assert.Equal(t, "completed", m["state"])
+	}
+	assert.Equal(t, map[string]int{
+		"orderCreated": 2, "orderCompleted": 1, "orderCancelled": 1, "orderHeld": 1, "orderRejected": 1,
+	}, types)
 
 	var otherCustomer []map[string]any
 	getJSON("/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=someone-else", &otherCustomer)

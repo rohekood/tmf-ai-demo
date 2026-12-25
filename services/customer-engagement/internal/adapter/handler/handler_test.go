@@ -20,12 +20,12 @@ import (
 )
 
 type fakeSvc struct {
-	created, completed []domain.OrderEvent
-	err                error
-	messages           []domain.Message
-	accounts           []domain.LoyaltyAccount
-	gotCustomer        string
-	gotOffset, gotLim  int
+	created, completed, held, cancelled, reviewed []domain.OrderEvent
+	err                                           error
+	messages                                      []domain.Message
+	accounts                                      []domain.LoyaltyAccount
+	gotCustomer                                   string
+	gotOffset, gotLim                             int
 }
 
 func (f *fakeSvc) OrderCreated(_ context.Context, e domain.OrderEvent) error {
@@ -35,6 +35,21 @@ func (f *fakeSvc) OrderCreated(_ context.Context, e domain.OrderEvent) error {
 
 func (f *fakeSvc) OrderCompleted(_ context.Context, e domain.OrderEvent) error {
 	f.completed = append(f.completed, e)
+	return f.err
+}
+
+func (f *fakeSvc) OrderHeld(_ context.Context, e domain.OrderEvent) error {
+	f.held = append(f.held, e)
+	return f.err
+}
+
+func (f *fakeSvc) OrderCancelled(_ context.Context, e domain.OrderEvent) error {
+	f.cancelled = append(f.cancelled, e)
+	return f.err
+}
+
+func (f *fakeSvc) OrderReviewed(_ context.Context, e domain.OrderEvent) error {
+	f.reviewed = append(f.reviewed, e)
 	return f.err
 }
 
@@ -214,6 +229,24 @@ func TestEvents_DecodeAndRoute(t *testing.T) {
 	require.Len(t, svc.completed, 1)
 	assert.Equal(t, "o-2", svc.completed[0].OrderID)
 	assert.JSONEq(t, `[{"unitAmount":3}]`, string(svc.completed[0].Items))
+}
+
+func TestEvents_HeldCancelledAndReviewedCarryTheirOutcome(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+
+	require.NoError(t, ev.HandleOrderHeld(ctx, []byte(`{"sagaId":"s","orderId":"o-1","customerId":"c-1","reasons":["x"]}`)))
+	require.NoError(t, ev.HandleOrderCancelled(ctx, []byte(`{"sagaId":"s","orderId":"o-2","result":"cancelled"}`)))
+	require.NoError(t, ev.HandleOrderReviewed(ctx, []byte(`{"orderId":"o-3","decision":"rejected","result":"applied","reason":"no"}`)))
+
+	assert.Equal(t, []domain.OrderEvent{{OrderID: "o-1", CustomerID: "c-1"}}, svc.held)
+	assert.Equal(t, []domain.OrderEvent{{OrderID: "o-2", Result: "cancelled"}}, svc.cancelled)
+	assert.Equal(t, []domain.OrderEvent{{OrderID: "o-3", Decision: "rejected", Result: "applied"}}, svc.reviewed)
+
+	for _, h := range []func(context.Context, []byte) error{ev.HandleOrderHeld, ev.HandleOrderCancelled, ev.HandleOrderReviewed} {
+		assert.True(t, errors.Is(h(ctx, []byte(`nope`)), rabbitmq.ErrPermanent), "undecodable is dead-lettered")
+	}
 }
 
 func TestEvents_PermanentVersusTransientFailures(t *testing.T) {

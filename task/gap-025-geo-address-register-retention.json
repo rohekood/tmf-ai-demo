@@ -1,0 +1,33 @@
+{
+  "title": "Geographic Address: retention and erasure of registered addresses",
+  "description": "The address register keeps every valid address ever validated (street and number are personal data) and only grows. Decide and implement a retention policy: expire addresses not read or validated for N days (a last_seen_at column touched without adding audit noise, or a coarse bucket), plus an erasure path, and what a GET of an expired id answers (404). Also decide how the audit.logged_actions copies are handled. A policy decision on retention periods may be the owner's: raise a questions entry if the docs do not settle it. Raised by gap-025-geo-address-persistence.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "Retention policy decided and recorded (decisions or questions), including the audit copies",
+      "done": false
+    },
+    {
+      "step": "Migration, pruner (pkg/outbox style or a dedicated worker), tests with bounded waits",
+      "done": false
+    },
+    {
+      "step": "docs updated; harness:run-checks passes; geo-address at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Split off gap-025-geo-address-persistence.",
+      "rationale": "The register is append-only for now; its growth and the personal data in it need a policy of their own."
+    }
+  ]
+}

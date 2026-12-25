@@ -37,6 +37,20 @@ func TestNewMessage_BuildsTheNotificationOfEachType(t *testing.T) {
 	}
 }
 
+func TestNewMessage_HeldCancelledAndRejectedHaveTheirOwnText(t *testing.T) {
+	orderID := uuid.NewString()
+	want := map[string]string{
+		domain.TypeOrderHeld: "Order on hold", domain.TypeOrderCancelled: "Order cancelled", domain.TypeOrderRejected: "Order not approved",
+	}
+	for typ, subject := range want {
+		m := domain.NewMessage(typ, "cust-1", orderID, time.Now())
+		assert.Equal(t, subject, m.Subject, typ)
+		assert.Equal(t, typ, m.Type)
+		assert.Contains(t, m.Content, orderID)
+		assert.Equal(t, domain.StateInitial, m.State)
+	}
+}
+
 func TestOrderEventValidate(t *testing.T) {
 	ok := uuid.NewString()
 	assert.NoError(t, domain.OrderEvent{OrderID: ok, CustomerID: "c"}.Validate())

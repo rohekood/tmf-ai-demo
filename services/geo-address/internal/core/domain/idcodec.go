@@ -51,8 +51,14 @@ const (
 // ErrWeakIDKey is returned for a secret shorter than MinIDKeyLen.
 var ErrWeakIDKey = errors.New("address id key is too short")
 
-// IDCodec turns an address into its opaque id and back. The service keeps no address table, so
-// the id carries the address, but sealed: AES-256-GCM under a key derived from a secret. Nobody
+// IDCodec is LEGACY: since the address register (gap-025-geo-address-persistence) the service
+// issues random register ids (NewAddressID) and seals nothing new. The codec only opens the ids
+// the first version of the service sealed, so they keep resolving (usecase.Address.Retrieve
+// registers the address they carry); ID stays to build them in tests, and the codec goes when no
+// such id is in use any more (task gap-025-geo-address-legacy-id-retire).
+//
+// It turned an address into its opaque id and back. The service kept no address table, so
+// the id carried the address, but sealed: AES-256-GCM under a key derived from a secret. Nobody
 // without the secret can read the street and number out of a URL or an access log, nor mint an
 // id for an address that was never validated (a forged or altered id fails authentication).
 //

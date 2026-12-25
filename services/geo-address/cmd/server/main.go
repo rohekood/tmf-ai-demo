@@ -1,28 +1,40 @@
 // Command server runs the Geographic Address service: the TMF673 address validation and
 // retrieval and the TMF645 technical feasibility check as a REST API, and the GIS geography
-// query qualification sends over RabbitMQ. The service is stateless: it owns no database.
+// query qualification sends over RabbitMQ. The valid addresses are kept in a PostgreSQL register
+// (the address ids are random keys of it); the zone and technology of a street come from its
+// gazetteer, loaded by the operator (scripts/seed/seed-gazetteer.sh).
 package main
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres" // the postgres migration driver
+	_ "github.com/golang-migrate/migrate/v4/source/file"       // the file migration source
 	amqp "github.com/rabbitmq/amqp091-go"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
+	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/geo-address/internal/adapter/handler"
 	"tmf/services/geo-address/internal/adapter/peerguard"
+	"tmf/services/geo-address/internal/adapter/repository"
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/usecase"
 )
@@ -88,9 +100,11 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. Configuration: RABBITMQ_URL, HTTP_PORT
 // (default 8080), GEO_UNSERVED_CITIES, a comma-separated list of cities outside the footprint
-// (default "Nowhere", the city mock-gis refuses), and GEO_ADDRESS_ID_KEY, the secret (at least
-// 16 bytes) the address ids are sealed with. Without a key the service makes one up at every
-// start: ids then do not outlive the process and are not shared by replicas.
+// (default "Nowhere", the city mock-gis refuses), DB_URL (required) and the DB_* pool settings,
+// GEO_GAZETTEER_STRICT (default false: a served address the gazetteer has no street for gets the
+// default zone and technology; true: it is out of the footprint), and GEO_ADDRESS_ID_KEY, the secret (at least 16 bytes) the sealed address ids of the service's
+// first version were issued under. It is optional: with it those ids keep resolving (they are
+// registered on first read), without it they are unknown; no new id is sealed any more.
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -109,11 +123,32 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if unserved == "" {
 		unserved = defaultUnservedCities
 	}
-	ids, err := newIDCodec(getEnv("GEO_ADDRESS_ID_KEY"), logger)
+	legacy, err := newLegacyCodec(getEnv("GEO_ADDRESS_ID_KEY"))
 	if err != nil {
 		return err
 	}
-	svc := usecase.New(domain.NewFootprint(strings.Split(unserved, ",")), ids)
+	strict, err := parseStrict(getEnv("GEO_GAZETTEER_STRICT"))
+	if err != nil {
+		return err
+	}
+	dbURL := getEnv("DB_URL")
+	if dbURL == "" {
+		return errors.New("DB_URL environment variable is required")
+	}
+
+	db, err := openDB(dbURL, getEnv)
+	if err != nil {
+		return fmt.Errorf("failed to connect to database: %w", err)
+	}
+	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
+	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	if err := migrateUp(dbURL); err != nil {
+		return err
+	}
+	svc := usecase.New(domain.NewFootprint(strings.Split(unserved, ",")), repository.NewRegister(db), legacy,
+		usecase.WithGazetteer(repository.NewGazetteer(db), strict))
 
 	pub, err := newPublisher(rabbitURL)
 	if err != nil {
@@ -157,11 +192,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	peerFound := make(chan error, 1)
 	go peerguard.Watch(guardCtx, sup.Conn, peerQueue, peerCheckInterval, func(err error) { peerFound <- err; stopGuard() })
 
-	// One HTTP server: the REST API and the probes. The service has no database, so readiness
-	// is the broker connection and the consumer.
+	// One HTTP server: the REST API and the probes. Readiness is the database, the broker
+	// connection and the consumer.
 	mux := http.NewServeMux()
 	handler.NewHTTP(svc, now, newID).Register(mux)
-	probes := health.New(func(context.Context) error { return nil }, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler()
+	probes := health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler()
 	for _, p := range []string{"GET /healthz", "GET /readyz", "GET /health"} {
 		mux.Handle(p, probes)
 	}
@@ -182,14 +217,50 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	return nil
 }
 
-// newIDCodec builds the address id codec from the configured secret, or from a random one when
-// none is configured.
-func newIDCodec(key string, logger *slog.Logger) (domain.IDCodec, error) {
-	if key != "" {
-		return domain.NewIDCodec([]byte(key))
+// openDB opens the pool of the register. GORM's own logger is off: it logs a failed statement
+// with its parameters inlined, which here are the street and city of a person's address. A
+// database error reaches the HTTP adapter's JSON log through the returned error, which carries
+// no parameter values. (The migration runner has no logger set and logs nothing of its own.)
+func openDB(dbURL string, getEnv func(string) string) (*gorm.DB, error) {
+	return gormpool.Open(gormPostgres.Open(dbURL), getEnv, &gorm.Config{Logger: logger.Discard})
+}
+
+// migrateUp applies the schema migrations (docs/architecture/POSTGRES_STANDARDS.md s.1); the
+// files are read from the working directory, where the image puts them.
+func migrateUp(dbURL string) error {
+	m, err := migrate.New("file://internal/infrastructure/postgres/migrations", dbURL)
+	if err != nil {
+		return fmt.Errorf("failed to initialize migrations: %w", err)
 	}
-	logger.Warn("GEO_ADDRESS_ID_KEY is not set: address ids are valid only for this process")
-	b := make([]byte, 32)
-	_, _ = rand.Read(b) // never fails on supported platforms
-	return domain.NewIDCodec(b)
+	defer func() { _, _ = m.Close() }()
+	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		return fmt.Errorf("failed to run migrations: %w", err)
+	}
+	slog.Info("database migrations applied successfully")
+	return nil
+}
+
+// parseStrict reads GEO_GAZETTEER_STRICT: unset or empty is false.
+func parseStrict(v string) (bool, error) {
+	if v == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("GEO_GAZETTEER_STRICT must be true or false, got %q", v)
+	}
+	return b, nil
+}
+
+// newLegacyCodec builds the codec that opens the sealed ids of the service's first version from
+// the configured secret; without one there is none and those ids are unknown.
+func newLegacyCodec(key string) (*domain.IDCodec, error) {
+	if key == "" {
+		return nil, nil
+	}
+	c, err := domain.NewIDCodec([]byte(key))
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
 }

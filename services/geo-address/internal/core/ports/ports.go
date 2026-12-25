@@ -1,13 +1,17 @@
 // Package ports declares what the adapters of the Geographic Address service call.
 package ports
 
-import "tmf/services/geo-address/internal/core/domain"
+import (
+	"context"
+
+	"tmf/services/geo-address/internal/core/domain"
+)
 
 // Validation is the outcome of validating a submitted address.
 type Validation struct {
 	// Address is the submitted address, normalized.
 	Address domain.Address
-	// ID identifies the address when it is valid; empty otherwise.
+	// ID identifies the address in the register when it is valid; empty otherwise.
 	ID       string
 	Failures []domain.Failure
 }
@@ -15,10 +19,37 @@ type Validation struct {
 // Valid reports whether the address passed.
 func (v Validation) Valid() bool { return len(v.Failures) == 0 }
 
+// Registered is an address of the register with its id.
+type Registered struct {
+	ID      string
+	Address domain.Address
+}
+
+// Register is the store of the valid addresses the service has seen. It is the only place an
+// address id is issued.
+type Register interface {
+	// Register stores the normalized, valid address unless the register already holds it, and
+	// returns its id: a new random one, or the id the address has had since it was first
+	// registered. It is safe to call concurrently for the same address: every caller gets the
+	// same id and the address is stored once.
+	Register(ctx context.Context, a domain.Address) (string, error)
+	// Find returns the address the id names, or domain.ErrUnknownAddress (also for anything
+	// that is not an id Register can have issued).
+	Find(ctx context.Context, id string) (domain.Address, error)
+}
+
+// Gazetteer is the street-level coverage of the network: the zone and technology offered at an
+// address, which the rule-based footprint does not know.
+type Gazetteer interface {
+	// Lookup returns the coverage of a normalized address, or false when the gazetteer has no
+	// entry for its street and house number. Only the city, street and number take part.
+	Lookup(ctx context.Context, a domain.Address) (domain.Coverage, bool, error)
+}
+
 // AddressService is the use case surface: TMF673 validation and retrieval, and the TMF645
 // feasibility check.
 type AddressService interface {
-	Validate(a domain.Address) Validation
-	Retrieve(id string) (domain.Address, error)
-	CheckFeasibility(a domain.Address) (domain.Address, domain.Feasibility)
+	Validate(ctx context.Context, a domain.Address) (Validation, error)
+	Retrieve(ctx context.Context, id string) (Registered, error)
+	CheckFeasibility(ctx context.Context, a domain.Address) (domain.Address, domain.Feasibility, error)
 }
