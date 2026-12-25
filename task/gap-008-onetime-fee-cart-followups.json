@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:55:59Z",
@@ -47,5 +47,11 @@
       "decision": "The inventory contract lists itemPrice entries with the oneTime-only keys (taxRate, netAmount, taxAmount) as optional ('name?'), still key-exact otherwise; the cart contract test checks the recurring entry has exactly the required keys and the oneTime entry every key.",
       "rationale": "One array element shape in the contract (contract.Validate checks every element against the first) must cover both entry kinds."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-cart-followups",
+    "pr_number": 713,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/713",
+    "pushed_at": "2026-12-25T04:56:28Z"
+  }
 }
