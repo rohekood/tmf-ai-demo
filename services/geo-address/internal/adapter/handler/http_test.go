@@ -1,0 +1,148 @@
+package handler_test
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/geo-address/internal/adapter/handler"
+	"tmf/services/geo-address/internal/core/domain"
+	"tmf/services/geo-address/internal/usecase"
+)
+
+const (
+	validationPath = "/tmf-api/geographicAddressManagement/v4/geographicAddressValidation"
+	addressPath    = "/tmf-api/geographicAddressManagement/v4/geographicAddress/"
+	checkPath      = "/tmf-api/serviceQualificationManagement/v4/checkServiceQualification"
+)
+
+func server() http.Handler {
+	mux := http.NewServeMux()
+	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
+	handler.NewHTTP(usecase.New(domain.NewFootprint([]string{"Nowhere"})), now, func() string { return "res-1" }).Register(mux)
+	return mux
+}
+
+func do(t *testing.T, method, path, body string) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	server().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	return rec, out
+}
+
+func TestValidateSuccessThenRetrieve(t *testing.T) {
+	rec, out := do(t, http.MethodPost, validationPath,
+		`{"submittedGeographicAddress":{"streetName":" Main St ","streetNr":"1","city":"Berlin","postcode":"10115","country":"DE"}}`)
+	assert.Equal(t, http.StatusCreated, rec.Code)
+	assert.Equal(t, "success", out["validationResult"])
+	assert.Equal(t, "done", out["validationState"])
+	assert.Equal(t, "2026-01-02T03:04:05Z", out["validationDate"])
+	assert.Equal(t, "GeographicAddressValidation", out["@type"])
+	assert.Equal(t, "res-1", out["id"])
+	assert.NotContains(t, out, "validationFailures")
+	valid := out["validGeographicAddress"].(map[string]any)
+	assert.Equal(t, "Main St", valid["streetName"])
+	id := valid["id"].(string)
+	assert.Equal(t, "/tmf-api/geographicAddressManagement/v4/geographicAddress/"+id, valid["href"])
+
+	rec, got := do(t, http.MethodGet, addressPath+id, "")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, valid, got)
+}
+
+func TestValidateFailure(t *testing.T) {
+	rec, out := do(t, http.MethodPost, validationPath, `{"submittedGeographicAddress":{"city":"Berlin","postcode":"!"}}`)
+	assert.Equal(t, http.StatusCreated, rec.Code)
+	assert.Equal(t, "fail", out["validationResult"])
+	assert.NotContains(t, out, "validGeographicAddress")
+	assert.Len(t, out["validationFailures"], 2)
+}
+
+func TestValidateBadRequests(t *testing.T) {
+	for name, body := range map[string]string{"not json": "{", "no address": `{}`} {
+		t.Run(name, func(t *testing.T) {
+			rec, out := do(t, http.MethodPost, validationPath, body)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Equal(t, "400", out["code"])
+		})
+	}
+}
+
+func TestRetrieveUnknown(t *testing.T) {
+	rec, out := do(t, http.MethodGet, addressPath+"nope", "")
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Equal(t, "geographic address nope not found", out["message"])
+}
+
+func item(city string) string {
+	return `{"id":"1","service":{"serviceSpecification":{"id":"CFS_HSI"},"place":[{"role":"installationAddress","@type":"GeographicAddress","streetName":"Main St","city":"` + city + `"}]}}`
+}
+
+func TestCheckFeasible(t *testing.T) {
+	rec, out := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+item("Berlin")+`]}`)
+	assert.Equal(t, http.StatusCreated, rec.Code)
+	assert.Equal(t, "done", out["state"])
+	assert.Equal(t, "CheckServiceQualification", out["@type"])
+	assert.Equal(t, "2026-01-02T03:04:05Z", out["effectiveQualificationDate"])
+	got := out["serviceQualificationItem"].([]any)[0].(map[string]any)
+	assert.Equal(t, "qualified", got["qualificationResult"])
+	assert.NotContains(t, got, "eligibilityUnavailabilityReason")
+	svc := got["service"].(map[string]any)
+	assert.Equal(t, map[string]any{"id": "CFS_HSI"}, svc["serviceSpecification"])
+	assert.Equal(t, []any{
+		map[string]any{"name": "zoneId", "value": "ZONE_A"},
+		map[string]any{"name": "technology", "value": "GPON"},
+	}, svc["serviceCharacteristic"])
+	assert.Equal(t, "installationAddress", svc["place"].([]any)[0].(map[string]any)["role"])
+}
+
+func TestCheckUnqualified(t *testing.T) {
+	_, out := do(t, http.MethodPost, checkPath, `{"serviceQualificationItem":[`+item("Nowhere")+`,{"id":"2","service":{"place":[{"city":"Berlin"}]}}]}`)
+	items := out["serviceQualificationItem"].([]any)
+
+	first := items[0].(map[string]any)
+	assert.Equal(t, "unqualified", first["qualificationResult"])
+	assert.Equal(t, []any{map[string]any{"code": "OUT_OF_FOOTPRINT", "label": "the address is outside the network footprint"}},
+		first["eligibilityUnavailabilityReason"])
+
+	second := items[1].(map[string]any)
+	assert.Equal(t, "unqualified", second["qualificationResult"])
+	reason := second["eligibilityUnavailabilityReason"].([]any)[0].(map[string]any)
+	assert.Equal(t, "INVALID_ADDRESS", reason["code"])
+	assert.Equal(t, "the address is invalid; street is required", reason["label"])
+}
+
+func TestCheckBadRequests(t *testing.T) {
+	many := strings.Repeat(item("Berlin")+",", 20) + item("Berlin")
+	for name, body := range map[string]string{
+		"not json": "{",
+		"no items": `{}`,
+		"no place": `{"serviceQualificationItem":[{"id":"1","service":{}}]}`,
+		"too many": `{"serviceQualificationItem":[` + many + `]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec, _ := do(t, http.MethodPost, checkPath, body)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
+}
+
+// brokenWriter fails every body write, as a client that hung up would.
+type brokenWriter struct{ httptest.ResponseRecorder }
+
+func (*brokenWriter) Write([]byte) (int, error) { return 0, errors.New("client gone") }
+
+func TestAnAnswerThatCannotBeWrittenIsLoggedNotFatal(t *testing.T) {
+	w := &brokenWriter{*httptest.NewRecorder()}
+	server().ServeHTTP(w, httptest.NewRequest(http.MethodGet, addressPath+"nope", nil))
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}

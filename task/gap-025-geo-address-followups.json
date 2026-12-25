@@ -1,0 +1,26 @@
+{
+  "title": "Geographic Address follow-ups: persistent addresses, real gazetteer, stored qualification checks",
+  "description": "First slice of services/geo-address (gap-025-geo-address-and-service-qualification) is stateless and rule-based: the address id is the encoded address, the footprint is a list of unserved cities, a CheckServiceQualification is answered synchronously and not stored. Remaining: (1) a Postgres-backed address register and gazetteer (street-level coverage and zone/technology per address instead of the fixed ZONE_A/GPON) with migrations per docs/architecture/POSTGRES_STANDARDS.md; (2) TMF673 `partial` validation results and `provideAlternative`; (3) stored CheckServiceQualification with GET, filtering by serviceSpecification (feasibility per specification rather than per address); (4) authentication of the API, following gap-010-backend-scope-enforcement.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-and-service-qualification"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record the scope split of the four items above (one task each if large)",
+      "done": false
+    },
+    {
+      "step": "Implement the agreed items with tests first; every touched Go file at 100% statement coverage",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

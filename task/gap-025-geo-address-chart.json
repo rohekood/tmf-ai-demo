@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Geographic Address: Helm chart, umbrella wiring and gitops items",
+  "description": "services/geo-address exists (gap-025-geo-address-and-service-qualification) and is the compose default GIS provider, but there is no releases/charts/geo-address and the tmf-platform umbrella does not know it, so no cluster runs it (the cluster still uses the mock-gis chart for query.gis.geography.check). Add the chart (image, RABBITMQ_URL from the secret, GEO_UNSERVED_CITIES value, HTTP_PORT, probes on /healthz and /readyz, no database), enable it in the umbrella (default false until the gitops items exist; mock-gis and geo-address must never both be enabled, since each answers every query), and raise the tmf-gitops items (RabbitMQ topology q.geo.address.rpc with q.geo.address.rpc.dlx and q.geo.address.rpc.dlq as in scripts/rabbitmq/definitions.json; the consumer binds ex.domain.market query.gis.geography.check itself; network policy: qualification egress to nothing new, the service only needs the broker).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-geo-address-and-service-qualification"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/geo-address (Deployment, Service, probes, secret refs, GEO_UNSERVED_CITIES) modelled on a stateless chart; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: geo-address dependency, default enabled false until the gitops items exist; documented that it replaces mock-gis",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board for: the RabbitMQ topology above, geo-address.enabled=true and mock-gis disabled",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
