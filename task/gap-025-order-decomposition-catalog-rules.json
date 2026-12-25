@@ -108,5 +108,5 @@
     ],
     "notes": "Round 2 re-review. Only docs and task JSON changed since 1649b303 (git diff --stat: ARCHITECTURE.md, task files), so tests/coverage not re-run (100% at 1649b303). Primary path reproduced on a fresh compose broker (project gap025rv3, torn down with -v; .smoke/r3-runbook-shovel.log): enabled rabbitmq_shovel + rabbitmq_shovel_management, put 3 persistent messages with a header on q.order.decomposition.dlq, set the runbook's shovel JSON (src-delete-after queue-length, ack-mode on-confirm, default-exchange-style dest-queue): DLQ 3 -> 0, consumer queue 0 -> 3, bodies, delivery_mode and headers kept, shovel removed itself (list_parameters empty). JSON is correct. Everything else in the requirement is met: UI Move messages/shovel primary, rabbitmqadmin never acks first (ack_requeue_true, publish, verify, purge), v1 / 3.12 stated, decisions entry present, shovel enable command given. Only gap is the quiet-DLQ caveat above. Shovel plugins not enabled in the image: tracked as a follow-up (out of scope, gitops on hold)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -128,7 +128,11 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
      3. Purge only once all were published and the DLQ still holds exactly what was saved: repeat
         step 1 into `dlq-check.json`, compare `jq -S 'map(.payload)|sort'` of both files, and only if equal
         `rabbitmqadmin purge queue name=q.order.decomposition.dlq`. If they differ (new dead letters
-        arrived), do not purge: save again and publish the new ones first.
+        arrived), do not purge: save again and publish the new ones first. Use this fallback only while
+        the DLQ is quiet (the consumer stopped or scaled to zero, or the cause fixed so nothing new is
+        dead-lettered), and run the check and the purge back to back, because they are not atomic: a
+        message dead-lettered between the check and the purge would be purged without being replayed.
+        If in doubt, use the shovel path.
   Replay is safe: a decomposition is idempotent per order
   (`decompositions.order_id` is unique, `idx_decompositions_order`, and `SaveDecomposition` turns a redelivery
   into a no-op), and a replica apply is ordered by the catalog's `lastUpdate` (the upsert only
