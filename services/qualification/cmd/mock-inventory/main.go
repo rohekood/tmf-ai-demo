@@ -27,8 +27,8 @@ const failPause = 2 * time.Second
 // The checkout's capacity hold (cmd.inventory.resource.reserve and .release on ex.domain.order)
 // is no longer answered here: services/resource-allocation answers it from its pools
 // (gap-025-checkout-capacity-hold, services/resource-allocation/docs/ARCHITECTURE.md section 10).
-// This mock only answers the qualification capacity query until Resource Inventory (TMF639,
-// gap-025-resource-inventory) does.
+// This mock only answers the qualification capacity query until it is answered from the allocation pools
+// (gap-025-resource-inventory-followups; services/resource-inventory records assignments, not stock).
 
 // connectionName labels the mock's broker connection in the RabbitMQ management UI.
 const connectionName = "tmf-mock-inventory"

@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, rating, resource-allocation, service-ordering, service-inventory, assurance, order-management, order-decomposition, pocv, product-configurator): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, rating, resource-allocation, service-ordering, service-inventory, resource-inventory, assurance, order-management, order-decomposition, pocv, product-configurator): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -691,6 +691,34 @@ services:
       - "127.0.0.1:${SERVICE_INVENTORY_PORT:-8100}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_inventory_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  resource-inventory:
+    # TMF639 Resource Inventory, first slice: consumes evt.resource.order.completed and
+    # evt.resource.order.cancelled (ex.domain.resource -> q.resource.inventory, dead-letter chain
+    # q.resource.inventory.dlx/.dlq). A completed resource order records one reserved Resource per
+    # add item (the port, VLAN id or ONT it holds), idempotent on resource order id and item id; a
+    # cancelled one retires them (also when the cancellation overtakes the completion). Read API:
+    #   GET http://localhost:${RESOURCE_INVENTORY_PORT:-8101}/tmf-api/resourceInventoryManagement/v4/resource?lifecycleState=reserved&resourceSpecification.id=RS_PORT
+    #   GET http://localhost:${RESOURCE_INVENTORY_PORT:-8101}/tmf-api/resourceInventoryManagement/v4/resource/{id}
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_resource_inventory_db by hand on an existing one).
+    # The API is unauthenticated, like the other first-slice domain services
+    # (gap-025-resource-inventory-api-auth).
+    build:
+      context: .
+      dockerfile: services/resource-inventory/Dockerfile
+    container_name: tmf-resource-inventory
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RESOURCE_INVENTORY_PORT:-8101}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_resource_inventory_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     depends_on:
       postgres:

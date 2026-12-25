@@ -186,8 +186,7 @@ outbox (the relay and pruner are the same as `services/appointment`'s, with
 `{resourceOrder: {id, externalId, state, orderItem[{id, action, state, resource{id, name,
 resourceSpecification{id}}}] ...}}`: opaque ids, the specification and the resource's name, no
 customer data. Contract: `docs/interfaces/resource-allocation.json`, pinned by
-`adapter/handler/contract_test.go`. No queue is bound to the three events yet (the consumer is
-`gap-025-resource-allocation-saga`); the publisher is not mandatory, so an unrouted event is dropped
+`adapter/handler/contract_test.go`. The completed and failed events are consumed by Service Ordering (`q.service.ordering.resource`) and the completed and cancelled ones by Resource Inventory (`q.resource.inventory`); the publisher is not mandatory, so an unrouted event is dropped
 by the broker, as with `evt.appointment.booked`.
 
 ## 6. REST API (`internal/adapter/handler`)
@@ -232,7 +231,7 @@ user the audit trigger records (the system user for a command).
   retrying the order"), so it shows as latency, not as a failed order (section 3).
 
 ## 8. Not in this slice
-Resource Inventory (TMF639: what is installed and in service), `gap-025-resource-inventory`; the
+Resource Inventory (TMF639: what is installed and in service) is its own service, `services/resource-inventory` (`gap-025-resource-inventory`), fed by this service's `evt.resource.order.completed` and `.cancelled`; the
 TMF652 `delete` action and partial cancellation, `gap-025-resource-allocation-delete-action`; wiring
 into the saga or the decomposition (`gap-025-resource-allocation-saga`); authentication
 (`gap-025-resource-allocation-api-auth`); a chart (`gap-025-resource-allocation-chart`); the switch of

@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Resource Inventory API",
+  "description": "The TMF639 resource read API of services/resource-inventory (GET list and GET by id) is unauthenticated: anyone who reaches the service can list every assigned port, VLAN id and ONT. cmd/server/main.go carries a TODO(gap-025-resource-inventory-api-auth) at the route mount. Add authentication and authorisation (reads restricted to operators), following gap-025-service-inventory-api-auth, gap-025-resource-allocation-api-auth and the other api-auth tasks, and remove the TODO.",
+  "area": "services/resource-inventory",
+  "depends_on": [
+    "gap-025-resource-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs, docs/interfaces/resource-inventory.json and docs/ANALYSIS.md row updated; the TODO removed",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
