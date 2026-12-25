@@ -70,7 +70,7 @@ func (s *Service) releaseResources(ctx context.Context, serviceOrderID, reason s
 // resource orders, and a REST state change, take turns):
 //
 //   - completed: the request is completed; when every request of the order is, the order
-//     completes (activation will take over that last step: gap-025-service-activation-and-test).
+//     completes (activation will take over that last step: gap-025-service-ordering-activation).
 //   - failed: the request is failed and the order fails with the reason, which releases every
 //     other request (releaseResources).
 //   - An answer of an order this service did not ask for (Resource Allocation serves REST callers

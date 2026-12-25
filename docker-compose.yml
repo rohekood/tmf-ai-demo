@@ -691,6 +691,40 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  service-activation:
+    # TMF640 Service Activation and TMF653 Service Test, first slice: consumes
+    # cmd.service.activation.create (ex.domain.service -> q.service.activation, dead-letter chain
+    # q.service.activation.dlx/.dlq), one command per RFS item. It configures the service on the network
+    # (a MOCK NMS: deterministic, no real network), runs the post-activation service test and publishes
+    # the result, evt.service.activation.completed or .failed, through the transactional outbox to
+    # ex.domain.service. Nothing sends the command yet (gap-025-service-ordering-activation) and nothing
+    # consumes the result yet. Read API (activations are created by the command only):
+    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceActivationAndConfiguration/v4/monitor
+    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceTest/v1/serviceTest?serviceOrderId=<id>&state=failed
+    # The mock NMS refuses the configuration, or fails the test, of a command whose externalId or
+    # specification id contains one of the comma-separated patterns (empty: nothing fails).
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_service_activation_db by hand on an existing one).
+    # The API is unauthenticated, like the other first-slice domain services
+    # (gap-025-service-activation-api-auth).
+    build:
+      context: .
+      dockerfile: services/service-activation/Dockerfile
+    container_name: tmf-service-activation
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SERVICE_ACTIVATION_PORT:-8102}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_activation_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - SERVICE_ACTIVATION_MOCK_FAIL_APPLY=${SERVICE_ACTIVATION_MOCK_FAIL_APPLY:-}
+      - SERVICE_ACTIVATION_MOCK_FAIL_TEST=${SERVICE_ACTIVATION_MOCK_FAIL_TEST:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   resource-inventory:
     # TMF639 Resource Inventory, first slice: consumes evt.resource.order.completed and
     # evt.resource.order.cancelled (ex.domain.resource -> q.resource.inventory, dead-letter chain
