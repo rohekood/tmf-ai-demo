@@ -9,6 +9,7 @@ import { useEventsWebSocket } from '../events/useEventsWebSocket';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
 import { ButtonLink } from '../../components/button/Button';
+import { creditReasonLines } from './creditRefusal';
 
 // Danger alert for a terminal saga status, with the way back to the cart. role="alert" so
 // assistive tech announces a terminal failure the moment it appears.
@@ -20,6 +21,32 @@ function TerminalAlert({ title, children }: { title: string; children?: ReactNod
             <ButtonLink variant="link" to="/order/cart" className="btn--link-inherit">
                 Modify Cart
             </ButtonLink>
+        </div>
+    );
+}
+
+// A referred checkout's order is held until an operator decides (docs/design/04_order_capture_saga.md s.7):
+// say so, why, and which order it is. It reuses the checkout's credit notice styling; role="status" because
+// being held is not a failure.
+function UnderReviewNotice({ reasons, orderId }: { reasons: string[]; orderId?: string }) {
+    return (
+        <div className="checkout-credit-notice checkout-credit-notice--referred" role="status">
+            <h2 className="checkout-credit-notice__title">Your order is under review</h2>
+            <p>
+                We need to review your account before this order can go ahead. Nothing has been reserved or charged
+                yet. This page updates as soon as the review is decided, and you can leave it and come back.
+            </p>
+            {reasons.length > 0 && (
+                <>
+                    <p>Why:</p>
+                    <ul>
+                        {reasons.map((r) => (
+                            <li key={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</li>
+                        ))}
+                    </ul>
+                </>
+            )}
+            {orderId && <p className="mono">Order ID: {orderId}</p>}
         </div>
     );
 }
@@ -61,6 +88,9 @@ export default function OrderStatusPage() {
         }
     }, [statusData, navigate]);
 
+    // An operator's rejection of the held order ends the saga FAILED with this entry in its history.
+    const rejectedByReview = !!statusData?.history?.some((h) => h.event === 'credit-review-rejected');
+
     // The BFF accepts the checkout before POCV has created the saga, so the first polls
     // 404 and are retried (api.ts); say so instead of showing a blank loader.
     const notRegisteredYet =
@@ -90,11 +120,20 @@ export default function OrderStatusPage() {
             <div className="text-center">
                 <h1 className="page-title">Processing Order</h1>
                 <p className="page-subtitle mono">Saga ID: {sagaId}</p>
-                {statusData?.status && <StatusBadge status={statusData.status} />}
+                {statusData?.status && (
+                    <StatusBadge status={statusData.status} tone={statusData.status === 'HELD' ? 'warning' : undefined} />
+                )}
             </div>
 
             <div className="card">
                 <OrderStepTracker sagaStatus={statusData?.status} currentStep={statusData?.currentStep} />
+
+                {statusData?.status === 'HELD' && (
+                    <UnderReviewNotice
+                        reasons={creditReasonLines(statusData.payload?.creditReferral?.reasons ?? [])}
+                        orderId={statusData.orderId}
+                    />
+                )}
 
                 {statusData?.status === 'COMPENSATING' && (
                     <div className="alert alert-warning alert--stacked" role="status">
@@ -108,7 +147,15 @@ export default function OrderStatusPage() {
                     </TerminalAlert>
                 )}
 
-                {statusData?.status === 'FAILED' && <TerminalAlert title="Order processing failed" />}
+                {statusData?.status === 'FAILED' && (
+                    rejectedByReview ? (
+                        <TerminalAlert title="Your order was not approved">
+                            <p>After reviewing your account we could not approve this order. Nothing was reserved or charged.</p>
+                        </TerminalAlert>
+                    ) : (
+                        <TerminalAlert title="Order processing failed" />
+                    )
+                )}
             </div>
         </div>
     );

@@ -1,13 +1,13 @@
 {
   "evt.order.saga.status.changed": {
-    "description": "Published by POCV whenever the checkout saga's state changes (started, every step, compensation, completion, failure, timeout). status is the saga status (PENDING | IN_PROGRESS | COMPENSATING | COMPLETED | FAILED | TIMED_OUT) and currentStep the step it is at (INIT | INVENTORY | PAYMENT | ORDER_CREATION); a failed checkout is status FAILED or TIMED_OUT. orderId is present once Order Management created the order. The event carries the saga's X-User-ID header; the BFF forwards it to that user's /ws/events connection.",
+    "description": "Published by POCV whenever the checkout saga's state changes (started, every step, compensation, completion, failure, timeout). status is the saga status (PENDING | IN_PROGRESS | HELD | COMPENSATING | COMPLETED | FAILED | TIMED_OUT) and currentStep the step it is at (INIT | ORDER_HOLD | INVENTORY | PAYMENT | ORDER_CREATION). HELD (at ORDER_HOLD) is a referred checkout whose order Order Management stored held, waiting for an operator review (docs/design/04_order_capture_saga.md s.7); approval resumes it IN_PROGRESS at INVENTORY, rejection ends it FAILED with reason CREDIT_REVIEW_REJECTED; a failed checkout is status FAILED or TIMED_OUT. orderId is present once Order Management created the order. The event carries the saga's X-User-ID header; the BFF forwards it to that user's /ws/events connection.",
     "payload": {
       "sagaId": "uuid",
       "cartId": "uuid",
-      "status": "string (PENDING | IN_PROGRESS | COMPENSATING | COMPLETED | FAILED | TIMED_OUT)",
-      "currentStep": "string (INIT | INVENTORY | PAYMENT | ORDER_CREATION)",
-      "orderId?": "uuid (only once the order exists)",
-      "reason?": "string (only for a quote handover that was refused and ended FAILED without an order: CREDIT_DECLINED | CREDIT_REFERRED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH)",
+      "status": "string (PENDING | IN_PROGRESS | HELD | COMPENSATING | COMPLETED | FAILED | TIMED_OUT)",
+      "currentStep": "string (INIT | ORDER_HOLD | INVENTORY | PAYMENT | ORDER_CREATION)",
+      "orderId?": "uuid (only once the order exists: when Order Management created it, or stored it held)",
+      "reason?": "string (only for a saga that ended FAILED by a decision: a quote handover refused without an order: CREDIT_DECLINED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH; or a held order the operator rejected: CREDIT_REVIEW_REJECTED)",
       "detail?": "object (with reason: the credit decision and reason codes, or the other saga's id)"
     }
   }

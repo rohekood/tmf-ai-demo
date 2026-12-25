@@ -384,13 +384,13 @@ describe('CheckoutPage credit refusal', () => {
         localStorage.setItem(CART_ID_KEY, 'cart-1');
     });
 
-    it('shows an under-review state with friendly reasons for a referred checkout, not the raw error', async () => {
-        await submitWith({ response: { status: 422, data: { error: 'Your order is under review and cannot be placed yet (ARREARS).', decision: 'referred', reasons: ['TENURE_12M', 'ARREARS'] } } });
+    it('shows friendly reasons for a declined checkout, not the raw error', async () => {
+        await submitWith({ response: { status: 422, data: { error: 'Credit check declined (ARREARS).', decision: 'declined', reasons: ['TENURE_12M', 'ARREARS'] } } });
         const alert = screen.getByRole('alert');
-        expect(within(alert).getByRole('heading', { name: 'Your order is under review' })).toBeInTheDocument();
+        expect(within(alert).getByRole('heading', { name: 'We could not place this order' })).toBeInTheDocument();
         expect(within(alert).getByText('There is an outstanding balance on your account')).toBeInTheDocument();
         expect(alert).not.toHaveTextContent('ARREARS');
-        // TENURE_12M counts in the customer's favour: never shown as a cause of the review.
+        // TENURE_12M counts in the customer's favour: never shown as a cause of the refusal.
         expect(alert).not.toHaveTextContent(/TENURE|months old/);
         expect(mockNavigate).not.toHaveBeenCalled();
     });
@@ -406,7 +406,7 @@ describe('CheckoutPage credit refusal', () => {
 
     it('keeps the toast for any other failure', async () => {
         await submitWith({ response: { status: 502, data: { error: 'Failed to check credit.' } } });
-        expect(screen.queryByRole('heading', { name: /under review|could not place/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: /could not place/ })).not.toBeInTheDocument();
         expect(screen.getByText('Failed to check credit.')).toBeInTheDocument();
     });
 });

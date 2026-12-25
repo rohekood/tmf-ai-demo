@@ -145,3 +145,88 @@ A `COMPENSATING` saga (payment declined, release sent) whose `evt.inventory.reso
 2.  At the limit, set the saga `FAILED` and queue `evt.order.saga.status.changed` (frees the cart slot, updates the UI). This is logged at Error with reason `CompensationTimedOut` and the saga, cart and user ids: the inventory release is unconfirmed, so **inventory may still be held**, and the saga status alone does not distinguish it from a clean `FAILED`. An operator releases by `sagaId`.
 
 **Late replies**: `TIMED_OUT` is terminal, so any reply for a `TIMED_OUT` saga is handled under the lock and cannot revive it (the saga row is not changed). A late `evt.order.management.created` queues `cmd.order.management.cancel` and a late payment authorisation queues `cmd.payment.void`, in the same transaction (section 4.4), each logged at Info; other late replies leave nothing behind and are logged at Warn. A late `released` reply is ignored after `FAILED` or `TIMED_OUT`, and completes a still-`COMPENSATING` saga as `FAILED`.
+
+## 7. Credit referral: the held order (gap-025-credit-referral-review)
+Owner decision (2026-12-24, the TMF622 way): a checkout whose credit check is **referred** is neither refused nor
+decided by the saga. Its order is created in TMF622 state `held`, and an operator's review resumes it (the order goes
+`inProgress` and the saga carries on) or rejects it (the order is `rejected`, the saga `FAILED`). Declined checkouts
+are still refused with 422 before any saga exists; approved ones run the saga above unchanged.
+
+**Where the referral is decided.** By whoever calls Credit Check, which keeps the pre-check out of the saga for a cart
+checkout: the BFF's pre-check (`credit_precheck.go`) answers a referral by *not* refusing: it adds
+`creditReferral: {reasons: [...]}` to `cmd.order.checkout.submit` (a client-supplied one is dropped, so only Credit
+Check can cause a hold, and a hold can never be removed by a message) and returns 202. POCV's accepted-quote handover
+calls Credit Check itself and starts the same held saga for a referred customer instead of the `CREDIT_REFERRED`
+refusal it used to record. A held order must exist, so the referral has to reach order creation; stopping at the BFF
+422 could not do that.
+
+**The held-order saga.** Nothing is reserved or charged before a person has reviewed the customer, so a referred saga
+starts with the order, not the inventory:
+
+```mermaid
+sequenceDiagram
+    participant POCV as Saga Orchestrator
+    participant POM as Order Mgmt (TMF622)
+    participant Op as Operator (scripts/review-held-order.sh)
+    participant Inv as Inventory Svc
+    participant Bill as Billing Svc
+
+    Note over POCV: start: IN_PROGRESS at ORDER_HOLD
+    POCV->>POM: cmd.order.management.hold (cart + sagaId + creditReferral)
+    POM-->>POCV: evt.order.management.held {sagaId, orderId, reasons}  (order: acknowledged -> held)
+    Note over POCV: HELD (waits for a person, never times out)
+    Op->>POM: cmd.order.management.review {orderId, decision}
+    POM-->>POCV: evt.order.management.reviewed {sagaId, orderId, decision, result}
+    alt approved
+        Note over POM: held -> inProgress
+        Note over POCV: IN_PROGRESS at INVENTORY (resume)
+        POCV->>Inv: cmd.inventory.resource.reserve
+        Inv-->>POCV: evt.inventory.resource.reserved
+        POCV->>Bill: cmd.payment.transaction.authorize
+        Bill-->>POCV: evt.payment.transaction.authorized
+        Note over POCV: COMPLETED (the order exists: no create). Order Mgmt completes it (inProgress -> completed)
+    else rejected
+        Note over POM: held -> rejected (terminal)
+        Note over POCV: FAILED, reason CREDIT_REVIEW_REJECTED (nothing to compensate)
+    end
+```
+
+*   **States.** Saga: new step `ORDER_HOLD` and new status `HELD`. `HELD` is not terminal (the cart's single active slot stays
+    taken, so a repeat checkout folds into the held saga as an alias and the customer sees the same held order), not
+    pending and not monitored: it waits for a person, so the saga monitor (section 6) never times it out. Order:
+    `acknowledged -> held` when stored (one transaction; the row is stored `held`), `held -> inProgress` on approval,
+    `held -> rejected` on rejection, `inProgress -> completed` when the saga completes, `cancelled` by the compensation
+    commands below. `held`, `inProgress` and `rejected` are new in `docs/interfaces/order-management.json`.
+*   **Resuming without re-running completed steps.** The only step done before the hold is the order. The approval
+    moves the saga out of `HELD` only (a repeated or late answer finds it elsewhere and is ignored), to `INVENTORY`;
+    because the saga already records the order (`orderId`, set by the held reply), `evt.payment.transaction.authorized`
+    completes it directly instead of sending `cmd.order.management.create`. No order is created twice and the order id the
+    customer saw while it was held is the one that completes.
+*   **Compensation after the resume.** The order is `inProgress` while the later steps run, so a payment decline, an
+    inventory failure or a timeout of a resumed saga also queues `cmd.order.management.cancel` for it (reasons
+    `PaymentDeclined`, `InventoryFailed`, `SagaTimedOut`), next to the existing inventory release and payment void. An
+    ordinary saga records its order only when it completes, so it never queues this.
+*   **Idempotency.** `cmd.order.management.hold` is idempotent per `sagaId` like `create` (a redelivery repeats the reply with
+    the first order's id) and is covered by the stale-command guard (published only while its saga waits at
+    `ORDER_HOLD`). The review is idempotent in Order Management under the order's row lock: the first decision moves the
+    order (`result: applied`), the same decision again changes nothing and is answered `already_applied` (so a lost answer
+    is recovered by repeating the command), and the opposite decision, or one for an order that was never held, is a
+    `conflict` that changes nothing. POCV acts on `applied` and `already_applied` only, and only for a saga that is `HELD`
+    on that very order, so concurrent or repeated reviews cannot move a saga twice. A late `held` reply for a `TIMED_OUT`
+    saga (the hold step is pending and subject to the 5-minute timeout) cancels the late order, like a late `created`.
+*   **Events.** The saga keeps `evt.order.saga.status.changed` (status `HELD` with `orderId`; `FAILED` with `reason`
+    `CREDIT_REVIEW_REJECTED`): the BFF forwards it over `/ws/events` and the checkout page follows it. Order Management
+    emits `evt.order.management.held` and `evt.order.management.reviewed` (it has no state-change event of its own; the
+    existing per-transition names are kept: `created`, `cancelled`, `completed`).
+*   **Who decides, and how.** An operator, with `scripts/review-held-order.sh <orderId> approve|reject [--reason]`, which
+    publishes `cmd.order.management.review` through the broker's management API (broker access is the operator's
+    credential, like the psql access of `scripts/seed/seed-credit-history.sh`). There is deliberately no HTTP endpoint:
+    the backends do not validate the caller's JWT yet (`gap-010-backend-scope-enforcement`), so an approval endpoint could not
+    tell an operator from a customer. The authenticated endpoint is the follow-up `gap-025-credit-referral-review-api`.
+*   **What the customer sees.** The checkout is accepted (202) and the order status page shows the saga as `HELD`:
+    "Your order is under review", the reasons in plain words and the held order's id, refreshed by the saga's status events
+    over `/ws/events` (polling is the fallback). On approval it continues like any order to the confirmation page; on
+    rejection it says the order was not approved after review.
+*   **Known limits.** No review expiry (a held order waits until decided), no reviewer identity beyond the broker user, no
+    notification to the operator beyond the held order being visible (`state: held` with a `note` in the TMF622 read API).
+

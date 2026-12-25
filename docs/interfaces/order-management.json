@@ -56,7 +56,7 @@
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",
-      "reason": "string (SagaTimedOut)"
+      "reason": "string (SagaTimedOut for an order created or held after its saga timed out; PaymentDeclined | InventoryFailed | SagaTimedOut for the order of a saga resumed from a held credit review that then failed or timed out)"
     }
   },
   "evt.order.management.cancelled": {

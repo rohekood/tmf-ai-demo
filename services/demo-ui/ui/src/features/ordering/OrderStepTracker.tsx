@@ -10,8 +10,10 @@ const STEPS: { id: string; label: string }[] = [
 ];
 
 // Position of each step in the saga; INIT precedes every step.
+// ORDER_HOLD (a referred checkout's order is stored held, then reviewed) also precedes every step.
 const STEP_INDEX: Record<SagaStatusResponse['currentStep'], number> = {
     INIT: -1,
+    ORDER_HOLD: -1,
     INVENTORY: 0,
     PAYMENT: 1,
     ORDER_CREATION: 2,
@@ -64,7 +66,7 @@ export default function OrderStepTracker({ sagaStatus, currentStep }: Props) {
     return (
         <div className="step-tracker">
             <p className="sr-only" aria-live="polite" aria-atomic="true" data-testid="step-live-region">
-                {summarize(statuses)}
+                {sagaStatus === 'HELD' ? 'Order is under review: waiting for approval.' : summarize(statuses)}
             </p>
             {STEPS.map((step, index) => {
                 const status = statuses[index];
