@@ -72,5 +72,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: the three doc findings are fixed and consistent (gating target gap-025-service-ordering-activation in s.1.6, decision and followups item; installed-order cancel 409 in s.1.5 and order-management.json, contradictory Not-decided sentence replaced; cancelled-order-keeps-appointment limitation in s.1.5 and order-management.json). Diff since the reviewed commit is docs/task JSON only plus a clean merge of origin/main ecda82b0. order-management go test -race 100%; customer-engagement, product-inventory, order-decomposition, pocv tests (readers of the interface doc) pass; jq valid; merge-tree vs origin/main clean. gap-025-service-ordering-activation exists only in open PR #772, so the followups item states that dependency. No code changed, so no new smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T20:49:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in order-management and demo-ui/bff (all packages 100%), UI vitest --coverage (1916 pass), order-management topology tests, gofmt/vet/golangci-lint on both modules, check-modules-standalone, board validator. Mutation (owner check removed in me_appointment_handlers.go) killed by TestAppointment_AnotherCustomersOrderIsA404ThatTouchesNothing, reverted. Skimmed diff: BFF ownership 404 / state 409, idempotent consumer under row lock, installed-order cancel 409, no place/name logged. merge-tree vs current origin/main clean."
   }
 }
