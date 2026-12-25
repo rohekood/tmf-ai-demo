@@ -82,9 +82,7 @@ type catalogOfferingEvent struct {
 			} `json:"price"`
 			// Tax is TMF620 ProductOfferingPrice.tax[]: the TaxItems of the price. Only the
 			// taxCategory is read; Pricing owns the rates.
-			Tax []struct {
-				TaxCategory string `json:"taxCategory"`
-			} `json:"tax"`
+			Tax []taxItem `json:"tax"`
 		} `json:"productOfferingPrice"`
 	} `json:"productOffering"`
 }
@@ -92,7 +90,28 @@ type catalogOfferingEvent struct {
 // Price types in the order Pricing prefers them for the unit price: the recurring charge is
 // the headline price of a subscription, a one-time price the fallback. Usage prices are never
 // a unit price.
-var unitPriceTypes = []string{"recurring", "one_time"}
+var unitPriceTypes = []string{priceTypeRecurring, priceTypeOneTime}
+
+// Catalog price types Pricing reads.
+const (
+	priceTypeRecurring = "recurring"
+	priceTypeOneTime   = "one_time"
+)
+
+// taxItem is a TMF620 TaxItem of a price; only the category is read, Pricing owns the rates.
+type taxItem struct {
+	TaxCategory string `json:"taxCategory"`
+}
+
+// taxCategory is the first non-blank taxCategory of a price's tax[], trimmed; empty when none.
+func taxCategory(items []taxItem) string {
+	for _, ti := range items {
+		if c := strings.TrimSpace(ti.TaxCategory); c != "" {
+			return c
+		}
+	}
+	return ""
+}
 
 // orderingTime is the timestamp that orders a replica write: the producer's own (the offering's
 // lastUpdate, the customer's updatedAt) when the event carries one, else the time of receipt,
@@ -138,14 +157,17 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 	for _, t := range unitPriceTypes {
 		for _, p := range o.ProductOfferingPrice {
 			if p.PriceType == t {
-				category := ""
-				for _, ti := range p.Tax {
-					if strings.TrimSpace(ti.TaxCategory) != "" {
-						category = strings.TrimSpace(ti.TaxCategory)
-						break
+				price := domain.ListPrice{OfferingID: o.ID, Amount: p.Price.Value, Currency: p.Price.Unit, TaxCategory: taxCategory(p.Tax), UpdatedAt: at}
+				if t == priceTypeRecurring {
+					// The first one_time price next to the recurring winner is the offering's fee.
+					for _, f := range o.ProductOfferingPrice {
+						if f.PriceType == priceTypeOneTime {
+							price.OneTime = &domain.OneTimeFee{Amount: f.Price.Value, Currency: f.Price.Unit, TaxCategory: taxCategory(f.Tax)}
+							break
+						}
 					}
 				}
-				return h.catalogUC.SyncOffering(ctx, o.ID, p.Price.Value, p.Price.Unit, category, at)
+				return h.catalogUC.SyncOffering(ctx, price)
 			}
 		}
 	}

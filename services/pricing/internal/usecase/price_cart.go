@@ -56,7 +56,37 @@ type itemPriceMessage struct {
 	Discounts []discountMessage `json:"discounts,omitempty"`
 	// TaxRate is the VAT rate applied to this item; the cart ignores it today.
 	TaxRate float64 `json:"taxRate"`
+	// OneTime is the item's one-time fee (an install fee), a separate price next to the
+	// recurring unitPrice; absent when the offering has none. Additive: a consumer that does
+	// not read it prices the recurring part exactly as before.
+	OneTime *oneTimePriceMessage `json:"oneTime,omitempty"`
 }
+
+// oneTimePriceMessage is the one-time fee of an item: unitPrice is the net fee of one unit,
+// netAmount that of the line (x quantity) and taxAmount the tax of the line at taxRate (the
+// rate of the fee's own tax category). The tier discount and campaigns never apply to it.
+type oneTimePriceMessage struct {
+	PriceType string  `json:"priceType"`
+	UnitPrice float64 `json:"unitPrice"`
+	Currency  string  `json:"currency"`
+	TaxRate   float64 `json:"taxRate"`
+	NetAmount float64 `json:"netAmount"`
+	TaxAmount float64 `json:"taxAmount"`
+}
+
+// oneTimeTotalMessage is the total of the one-time fees of the cart, charged once with the first
+// bill; amount is gross like the recurring totalPrice.amount. When fee rates are mixed taxRate is
+// the effective rate, and taxAmount is authoritative.
+type oneTimeTotalMessage struct {
+	PriceType string  `json:"priceType"`
+	Amount    float64 `json:"amount"`
+	NetAmount float64 `json:"netAmount"`
+	TaxAmount float64 `json:"taxAmount"`
+	TaxRate   float64 `json:"taxRate"`
+	Currency  string  `json:"currency"`
+}
+
+const priceTypeOneTime = "oneTime"
 
 type discountMessage struct {
 	Name   string  `json:"name"`
@@ -69,6 +99,9 @@ type moneyMessage struct {
 	TaxAmount float64 `json:"taxAmount"`
 	TaxRate   float64 `json:"taxRate"`
 	Currency  string  `json:"currency"`
+	// OneTime is the total of the one-time fees next to this recurring total; absent when no
+	// item has a fee. The recurring amounts above never include it.
+	OneTime *oneTimeTotalMessage `json:"oneTime,omitempty"`
 }
 
 // PriceCart answers a cart change with a price for exactly that version of the cart. It only
@@ -192,7 +225,15 @@ func toMessage(u domain.PriceUpdate) priceUpdateMessage {
 		for _, d := range p.Discounts {
 			item.Discounts = append(item.Discounts, discountMessage{Name: d.Name, Amount: d.Amount})
 		}
+		if f := p.OneTime; f != nil {
+			item.OneTime = &oneTimePriceMessage{PriceType: priceTypeOneTime, UnitPrice: f.UnitPrice, Currency: f.Currency,
+				TaxRate: f.TaxRate, NetAmount: f.NetAmount, TaxAmount: f.TaxAmount}
+		}
 		msg.ItemPrices = append(msg.ItemPrices, item)
+	}
+	if f := u.OneTime; f != nil {
+		msg.TotalPrice.OneTime = &oneTimeTotalMessage{PriceType: priceTypeOneTime, Amount: f.TotalAmount, NetAmount: f.NetAmount,
+			TaxAmount: f.TaxAmount, TaxRate: f.TaxRate, Currency: f.Currency}
 	}
 	return msg
 }

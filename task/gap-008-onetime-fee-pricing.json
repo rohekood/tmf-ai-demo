@@ -1,7 +1,7 @@
 {
   "title": "Pricing: keep the one-time catalog price and answer it as a separate oneTime price",
   "description": "Today Pricing drops a one-time price that sits next to a recurring one (services/pricing/docs/ARCHITECTURE.md section 2). Keep the offering's one_time price in the price_lookup replica next to the recurring one and answer it in cmd.cart.price.update as its own price of priceType oneTime, separate from the recurring unitPrice and the recurring total. VAT applies to the fee at the rate of the fee price's tax category (gap-023-vat-rate-overrides, #692); the tier discount and campaigns never apply to it. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pricing, services/product-catalog-management, docs/interfaces",
   "depends_on": [
@@ -11,34 +11,72 @@
   "checklist": [
     {
       "step": "Decision recorded: replica shape (oneTime price and its tax category beside the recurring row), wire shape of the oneTime price in docs/interfaces and the item price, and rounding of the fee (round2, same as the other amounts)",
-      "done": false
+      "done": true
     },
     {
       "step": "price_lookup migration and catalog sync keep the first one_time price (amount, currency, tax category) next to the recurring winner; an offering with only a one-time price keeps today's behaviour (it is the unit price) or the decision says otherwise; order-safe by lastUpdate, tests first",
-      "done": false
+      "done": true
     },
     {
       "step": "cmd.cart.price.update items carry the oneTime price (net, tax rate, tax amount) and totalPrice carries a oneTime entry next to the recurring one; the fee gets no tier discount and no campaign (tests for VIP and an active campaign leave the fee unchanged); VAT on the fee follows the tax category, tests for mixed rates and the default rate",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/interfaces schema for cmd.cart.price.update and services/pricing/docs/ARCHITECTURE.md section 2 and docs/design/03_cart_pricing_flow.md updated from 'planned' to delivered (remove the not-yet-implemented marks)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for each new behaviour; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     },
     {
       "step": "Real-broker test of a priced answer with a recurring price and an install fee, result inspected (TestRun_PricesACartEndToEnd style)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": [],
-  "skill": "harness:spec-review"
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T00:38:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Replica shape: price_lookup gets one_time_amount (NUMERIC(10,2), NULL = no fee), one_time_currency (CHAR(3), NULL) and one_time_tax_category (TEXT, default '') in migration 000007, written in the same conditional upsert as the recurring row (ordered by source_updated_at; a newer event without a fee clears it). The fee is the first one_time price next to a recurring winner. The replica is fed by Pricing's own consumer of evt.catalog.offering.*, so product-catalog-management needs no change.",
+      "rationale": "Rejected: a second row or table for the fee (two rows would need their own ordering and tombstone handling; one row keeps a single order-safe write) and a catalog-side change (the catalog events already carry every price with its tax)."
+    },
+    {
+      "timestamp": "2026-12-25T00:38:06Z",
+      "recorded_by": "task-worker",
+      "decision": "An offering with only a one_time price keeps today's behaviour: it is the unit price and there is no oneTime fee. A fee of zero or one that rounds to zero cents is no fee. A fee whose currency differs from the cart currency makes the cart ErrMixedCurrency (no answer).",
+      "rationale": "Keeps the answer identical for existing offerings; never converts currencies, consistent with the recurring rule. Rejected: silently dropping a fee in another currency (a guess) or giving the fee its own currency in the total (a cart total in two currencies has no single amount for the order)."
+    },
+    {
+      "timestamp": "2026-12-25T00:38:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Wire shape (additive, docs/interfaces/pricing.json): itemPrices[].oneTime {priceType:'oneTime', unitPrice (net per unit), currency, taxRate, netAmount (unit x quantity), taxAmount} and totalPrice.oneTime {priceType, amount (gross), netAmount, taxAmount, taxRate, currency}; both omitted without a fee. unitPrice and totalPrice.amount/netAmount/taxAmount/taxRate stay recurring-only, so the current cart (plain json.Unmarshal, unknown fields ignored; pinned by a new handler test) is unaffected. The fee is multiplied by the quantity (an install fee per unit).",
+      "rationale": "Rejected: adding the fee to totalPrice.amount (would change what the cart stores as its recurring total) and a new message (cart would need a new consumer and ordering against the recurring answer). Fee per cart line instead of per unit rejected: the offering price is per offering instance, like the recurring price."
+    },
+    {
+      "timestamp": "2026-12-25T00:38:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Rounding and tax of the fee: unit = round2(fee), line = round2(unit x quantity), VAT per rate on the fee nets at the rate of the fee price's own tax category (same table and region rule as the recurring tax, via the shared taxed helper), gross = round2(net + tax); the item's taxAmount is round2(line x rate) and the total's taxAmount is authoritative. No tier discount, no campaign.",
+      "rationale": "Same round2 as every other amount (owner decision). Rejected: taxing the fee at the recurring price's category (the owner said the fee price's own category)."
+    },
+    {
+      "timestamp": "2026-12-25T00:38:06Z",
+      "recorded_by": "task-worker",
+      "decision": "SyncOffering now takes a domain.ListPrice instead of five positional values.",
+      "rationale": "The price now has a fee as well; one value keeps the port stable for further price attributes. Internal port only, all callers and tests updated."
+    },
+    {
+      "timestamp": "2026-12-25T00:38:06Z",
+      "recorded_by": "task-worker",
+      "decision": "No new compose, db-init or definitions.json change; docs/interfaces/pricing.json is a new file because no schema for cmd.cart.price.update existed (the task said 'schema for cmd.cart.price.update').",
+      "rationale": "Avoids the files PR #696 touches. Seeding a fee in the demo data and the cart/order/quote/payment/ui consumers are the other gap-008-onetime-fee-* tasks."
+    }
+  ],
+  "skill": "harness:spec-review",
+  "stage": "implementing"
 }

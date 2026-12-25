@@ -112,6 +112,35 @@ func TestPrices_TheTaxCategoryIsReplicatedAndReplaced(t *testing.T) {
 	assert.Empty(t, got[o1].TaxCategory)
 }
 
+func TestPrices_TheOneTimeFeeIsReplicatedReplacedAndOrdered(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	o1 := uuid.NewString()
+	fee := &domain.OneTimeFee{Amount: 99, Currency: "EUR", TaxCategory: "install"}
+
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR", OneTime: fee, UpdatedAt: t1}))
+	got, err := repo.GetPrices(ctx, []string{o1})
+	require.NoError(t, err)
+	assert.Equal(t, fee, got[o1].OneTime)
+
+	// An older event (even one without a fee) changes nothing.
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR", UpdatedAt: t1.Add(-time.Hour)}))
+	got, err = repo.GetPrices(ctx, []string{o1})
+	require.NoError(t, err)
+	assert.Equal(t, fee, got[o1].OneTime)
+
+	// A newer event with another fee replaces it, one without clears it.
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 49.5, Currency: "USD"}, UpdatedAt: t2}))
+	got, err = repo.GetPrices(ctx, []string{o1})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.OneTimeFee{Amount: 49.5, Currency: "USD"}, got[o1].OneTime)
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR", UpdatedAt: t2.Add(time.Hour)}))
+	got, err = repo.GetPrices(ctx, []string{o1})
+	require.NoError(t, err)
+	assert.Nil(t, got[o1].OneTime)
+}
+
 func TestPrices_Failures(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.NewString()

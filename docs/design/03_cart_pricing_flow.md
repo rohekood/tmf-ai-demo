@@ -74,7 +74,9 @@ Broadcast when the user modifies structure.
 ```
 
 ### 3.3 Command: `cmd.cart.price.update` (The Callback)
-Sent by Pricing Service back to Cart Service.
+Sent by Pricing Service back to Cart Service. An offering with a one-time fee (an install fee) adds an
+optional `oneTime` price to the item and to `totalPrice` (delivered in Pricing, see section 5; the
+cart consuming it is planned); full schema in `docs/interfaces/pricing.json`.
 **Payload**:
 ```json
 {
@@ -110,11 +112,15 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     (order-safe by the offering's `lastUpdate`; a delete or a price-less update deactivates the row).
     One unit price per offering: the first `recurring` price, else the first `one_time` price (several
     recurring prices are not summed or converted; the winner keeps its currency). A one-time fee next to a
-    recurring price (an install fee) is **planned, not yet implemented** (owner decision 2026-12-24): it
-    will be a separate line, answered as its own `oneTime` price next to the recurring one with a `oneTime`
-    entry in the total; VAT applies to it, the tier discount and campaigns do not; it is charged once, with
-    the first bill. Until then it is dropped: `cmd.cart.price.update` carries one `unitPrice` per item.
-    Tasks: `gap-008-onetime-fee-pricing`, `-cart`, `-order`, `-quote`, `-payment`, `-ui`, `-seed`; see
+    recurring price (an install fee) is **delivered in Pricing** (`gap-008-onetime-fee-pricing`, owner
+    decision 2026-12-24): the replica keeps the offering's one-time price (amount, currency, tax
+    category) beside the recurring one and the answer carries it as a separate `oneTime` price on the
+    item and a `oneTime` entry in `totalPrice`, next to the recurring amounts (which never include it);
+    VAT applies to it at the rate of the fee's own tax category, the tier discount and campaigns do
+    not; it is charged once, with the first bill. Wire shape: `docs/interfaces/pricing.json`. **Still
+    planned (other tasks):** the cart storing and showing it, the order, quote and payment carrying it,
+    the UI and the seed data (`gap-008-onetime-fee-cart`, `-order`, `-quote`, `-payment`, `-ui`,
+    `-seed`); until then the cart ignores the `oneTime` fields. See
     `services/pricing/docs/ARCHITECTURE.md` section 2.
     Customer-tier discounts are applied here (moved out of qualification, which now returns the
     catalog base price only).

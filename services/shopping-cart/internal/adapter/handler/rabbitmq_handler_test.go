@@ -274,6 +274,27 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 		mockPriceUC.AssertExpectations(t)
 	})
 
+	// Pricing adds a oneTime price to the item prices and to totalPrice (an install fee, gap-008
+	// onetime fee pricing). The cart does not read it yet: it must still take the recurring
+	// amounts exactly as before, whatever extra fields ride along.
+	t.Run("ignores the oneTime price Pricing adds next to the recurring one", func(t *testing.T) {
+		mockPriceUC := new(MockUpdatePriceUseCase)
+		payload := `{
+			"cartId": "cart-1", "forVersion": 4,
+			"itemPrices": [{"itemId": "item-1", "unitPrice": 40, "currency": "EUR", "taxRate": 0.24,
+				"oneTime": {"priceType": "oneTime", "unitPrice": 99, "currency": "EUR", "taxRate": 0.1, "netAmount": 198, "taxAmount": 19.8}}],
+			"totalPrice": {"amount": 99.2, "netAmount": 80, "taxAmount": 19.2, "taxRate": 0.24, "currency": "EUR",
+				"oneTime": {"priceType": "oneTime", "amount": 217.8, "netAmount": 198, "taxAmount": 19.8, "taxRate": 0.1, "currency": "EUR"}}}`
+		mockPriceUC.On("UpdatePrice", ctx, ports.UpdateCartPriceCommand{
+			CartID: "cart-1", ForVersion: 4,
+			Items: []ports.ItemPriceDTO{{ItemID: "item-1", UnitAmount: 40, Currency: "EUR"}},
+			Total: 99.2, Net: 80, Tax: 19.2, TaxRate: 0.24, Currency: "EUR",
+		}).Return(nil)
+
+		require.NoError(t, newHandler(mockPriceUC).HandleUpdatePrice(ctx, []byte(payload)))
+		mockPriceUC.AssertExpectations(t)
+	})
+
 	t.Run("returns the use case error", func(t *testing.T) {
 		mockPriceUC := new(MockUpdatePriceUseCase)
 		mockPriceUC.On("UpdatePrice", ctx, mock.AnythingOfType("ports.UpdateCartPriceCommand")).Return(errors.New("db down"))

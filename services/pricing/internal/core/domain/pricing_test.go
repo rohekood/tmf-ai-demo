@@ -391,3 +391,107 @@ func TestCalculate_MixedRatesWithAZeroNetHaveNoEffectiveRate(t *testing.T) {
 	assert.Zero(t, got.TaxRate)
 	assert.Zero(t, got.TaxAmount)
 }
+
+var feePrices = map[string]domain.ListPrice{
+	// A monthly 50 with a 99 install fee taxed at the default rate.
+	"fiber": {OfferingID: "fiber", Amount: 50, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 99, Currency: "EUR"}},
+	// A reduced-rate monthly 20 with a 10 install fee in the zero-rate category.
+	"mixed": {OfferingID: "mixed", Amount: 20, Currency: "EUR", TaxCategory: "reduced", OneTime: &domain.OneTimeFee{Amount: 10, Currency: "EUR", TaxCategory: "books"}},
+	"usd":   {OfferingID: "usd", Amount: 20, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 10, Currency: "USD"}},
+	"plain": {OfferingID: "plain", Amount: 5, Currency: "EUR"},
+	"zero":  {OfferingID: "zero", Amount: 5, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 0, Currency: "EUR"}},
+}
+
+// The fee is its own price: the recurring unit price and the recurring total stay what they were.
+func TestCalculate_OneTimeFeeIsASeparatePrice(t *testing.T) {
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "fiber", Quantity: 2}), feePrices, domain.TierStandard, nil, now, domain.FlatTax(0.24))
+	require.NoError(t, err)
+	assert.InDelta(t, 50, got.Items[0].UnitPrice, 1e-9)
+	assert.Equal(t, &domain.OneTimePrice{UnitPrice: 99, Currency: "EUR", TaxRate: 0.24, NetAmount: 198, TaxAmount: 47.52}, got.Items[0].OneTime)
+	// The recurring total does not include the fee.
+	assert.InDelta(t, 100, got.NetAmount, 1e-9)
+	assert.InDelta(t, 24, got.TaxAmount, 1e-9)
+	assert.InDelta(t, 124, got.TotalAmount, 1e-9)
+	assert.Equal(t, &domain.OneTimeTotal{NetAmount: 198, TaxAmount: 47.52, TaxRate: 0.24, TotalAmount: 245.52, Currency: "EUR"}, got.OneTime)
+}
+
+// The tier discount and campaigns never reduce the fee.
+func TestCalculate_OneTimeFeeGetsNoTierDiscountAndNoCampaign(t *testing.T) {
+	campaign := domain.Campaign{ID: "c", Name: "Spring", Percent: 50}
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "fiber", Quantity: 1}), feePrices, domain.TierVIP, []domain.Campaign{campaign}, now, domain.FlatTax(0))
+	require.NoError(t, err)
+	assert.InDelta(t, 15, got.Items[0].UnitPrice, 1e-9) // 50 less 20% and 50%
+	assert.InDelta(t, 99, got.Items[0].OneTime.UnitPrice, 1e-9)
+	assert.InDelta(t, 99, got.OneTime.TotalAmount, 1e-9)
+}
+
+// VAT on the fee follows the fee price's own tax category, not the recurring price's.
+func TestCalculate_OneTimeFeeIsTaxedAtItsOwnCategory(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "mixed", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "fiber", Quantity: 1},
+	), feePrices, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.InDelta(t, 0.10, got.Items[0].TaxRate, 1e-9)
+	assert.InDelta(t, 0, got.Items[0].OneTime.TaxRate, 1e-9)
+	assert.InDelta(t, 0.24, got.Items[1].OneTime.TaxRate, 1e-9)
+	// Fees: 10 at 0 % and 99 at 24 % -> tax 23.76, effective rate 23.76 / 109.
+	assert.InDelta(t, 109, got.OneTime.NetAmount, 1e-9)
+	assert.InDelta(t, 23.76, got.OneTime.TaxAmount, 1e-9)
+	assert.InDelta(t, 0.218, got.OneTime.TaxRate, 1e-9)
+	assert.InDelta(t, 132.76, got.OneTime.TotalAmount, 1e-9)
+	// The recurring side: 20 at 10 % and 50 at 24 %.
+	assert.InDelta(t, 14, got.TaxAmount, 1e-9)
+}
+
+func TestCalculate_OneTimeFeeUsesTheRegionAndTheDefaultRate(t *testing.T) {
+	prices := map[string]domain.ListPrice{"o": {OfferingID: "o", Amount: 1, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 100, Currency: "EUR", TaxCategory: "reduced"}}}
+	s := session(domain.CartItem{ID: "i1", OfferingID: "o", Quantity: 1})
+	s.Region = "fi"
+	got, err := domain.Calculate(s, prices, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.InDelta(t, 14, got.OneTime.TaxAmount, 1e-9)
+	prices["o"] = domain.ListPrice{OfferingID: "o", Amount: 1, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 100, Currency: "EUR", TaxCategory: "unknown"}}
+	got, err = domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o", Quantity: 1}), prices, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.InDelta(t, 24, got.OneTime.TaxAmount, 1e-9)
+}
+
+func TestCalculate_OneTimeFeeIsRoundedToCents(t *testing.T) {
+	prices := map[string]domain.ListPrice{"o": {OfferingID: "o", Amount: 1, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 9.995, Currency: "EUR"}}}
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "o", Quantity: 3}), prices, domain.TierStandard, nil, now, domain.FlatTax(0.1))
+	require.NoError(t, err)
+	assert.InDelta(t, 10, got.Items[0].OneTime.UnitPrice, 1e-9)
+	assert.InDelta(t, 30, got.OneTime.NetAmount, 1e-9)
+	assert.InDelta(t, 3, got.OneTime.TaxAmount, 1e-9)
+}
+
+// Without a fee (or a fee of zero) the answer carries no oneTime entry, and a fee on an item
+// whose quantity is zero does not count.
+func TestCalculate_NoOneTimeFeeMeansNoOneTimeEntry(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "plain", Quantity: 1},
+		domain.CartItem{ID: "i2", OfferingID: "zero", Quantity: 1},
+		domain.CartItem{ID: "i3", OfferingID: "fiber", Quantity: 0},
+	), feePrices, domain.TierStandard, nil, now, domain.FlatTax(0))
+	require.NoError(t, err)
+	assert.Nil(t, got.OneTime)
+	assert.Nil(t, got.Items[0].OneTime)
+	assert.Nil(t, got.Items[1].OneTime)
+}
+
+// The fee's currency is the cart's currency: Pricing never converts.
+func TestCalculate_OneTimeFeeInAnotherCurrencyIsMixedCurrency(t *testing.T) {
+	_, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "usd", Quantity: 1}), feePrices, domain.TierStandard, nil, now, domain.FlatTax(0))
+	assert.ErrorIs(t, err, domain.ErrMixedCurrency)
+}
+
+// A fee that rounds to zero cents is no fee.
+func TestCalculate_AOneTimeFeeThatRoundsToZeroIsNoFee(t *testing.T) {
+	prices := map[string]domain.ListPrice{
+		"a": {OfferingID: "a", Amount: 1, Currency: "EUR", OneTime: &domain.OneTimeFee{Amount: 0.004, Currency: "EUR"}},
+	}
+	got, err := domain.Calculate(session(domain.CartItem{ID: "i1", OfferingID: "a", Quantity: 1}), prices, domain.TierStandard, nil, now, testTax)
+	require.NoError(t, err)
+	assert.Nil(t, got.OneTime) // rounds to 0: no fee
+}
