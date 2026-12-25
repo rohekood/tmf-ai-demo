@@ -1,7 +1,7 @@
 {
   "title": "Service Activation and Service Test (TMF640, TMF653)",
   "description": "New, grouped (activation and the post-activation test are one fulfilment tail, docs/ANALYSIS.md s.2.4, s.4.2). First slice: an activation adapter against a mock network/NMS that applies configuration for an RFS and a post-activation service test result; failures are reported for fallout handling. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-activation",
   "skill": "harness:spec-review",
@@ -68,7 +68,6 @@
       "rationale": "A POST on an unauthenticated API would let anyone push configuration to a network. 8097-8101 are taken (8098 by rating, 8101 by resource-inventory). definitions.json and db-init.sql were edited mid-array; the only exact-set test affected was services/service-catalog's TestDefinitionsDeclareTheEventsExchange (updated); pkg/rabbitmq/topologytest recordedSeams gained the new service."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-activation-and-test",
     "pr_number": 772,
@@ -76,21 +75,10 @@
     "pushed_at": "2026-12-25T19:12:14Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T19:36:12Z",
+    "reviewed_at": "2026-12-25T20:33:46Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/772",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Compose host port 8101 collides with PR #771 (resource-inventory, RESOURCE_INVENTORY_PORT:-8101, accepted and about to merge): both services would fail to start together. Use a free port (8102 is free on main and every origin task/* branch) in the three docker-compose.yml places (comment URLs and the ports mapping), services/service-activation/docs/ARCHITECTURE.md section 7 and the port in the 5th decision of this task. DB name (tmf_service_activation_db vs tmf_resource_inventory_db) and queue names do not collide.",
-        "file": "docker-compose.yml",
-        "line": 690
-      },
-      {
-        "summary": "Checklist item 2 was reworded so its first clause ('Post-activation test result is the gate') and done:true claim the gate. The gate is not built: service-ordering still completes on the allocation answer. Restore the original intent as the item text (Post-activation test result gates service order completion) and mark it honestly Moved to gap-025-service-ordering-activation (the Moved line may stay as the rationale; keep the delivered part, the test running and its result published, as the separate evidence).",
-        "file": "task/gap-025-service-activation-and-test.json",
-        "line": 18
-      }
-    ],
-    "notes": "Everything else verified. service-activation 100% statements with -race; repo-wide go-format, vet, lint (0 issues, all modules), build, shellcheck (0.10.0), helm-lint, check-modules-standalone pass; every definitions-reading topology test (pkg/rabbitmq, topologytest, every service cmd/server) passes; ui checks not run, the PR touches no UI. Branch is behind origin/main (817b86a7, fa778d86) but merges cleanly. Mutation-proved and reverted: skipping the Final() early return fails TestActivate_ARedeliveryAfterTheResultChangesAndAnnouncesNothing; removing the re-check under the lock fails TestActivate_AReplicaThatFinishesSecondAnnouncesNothing and the two-replica race test; removing FOR UPDATE fails TestLockActivation_AnotherTransactionWaitsForTheHolder. Duplicate network apply is possible on redelivery or replicas by design; the ports.Network contract states both calls are idempotent on the external id and the mock derives the reference from it, so one result and one event are recorded; acceptable for a mock and documented for a real NMS. Docs-only/comment-only confirmed for the service-ordering and service-inventory docs and resource.go:73 (and the service-catalog topology test gains one expected binding). Docs say the service is idle until gap-025-service-ordering-activation (ARCHITECTURE s.6, compose comment, ANALYSIS row, interface doc). Isolated compose smoke (project rev772, own images, down -v, images removed): pass -> done + completed event; refused -> failed, no test, planned serviceTest; BADTEST -> failed, rolledBack true; duplicate externalId -> 3 activations and 3 events; garbage and invalid commands dead-lettered; bad state 400, bad id 404, POST 404; logs show only the two intended dead-letter errors. Non-blocking findings are in gap-025-service-activation-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1; both earlier blocking findings fixed. (1) Compose host port is 8102 (SERVICE_ACTIVATION_PORT) in all places; 8102 is unique on origin/main and every origin task/* branch; resource-inventory 8101 and rating 8098 still in compose. (2) Checklist item 2 carries the original wording plus 'Moved, not implemented here - gap-025-service-ordering-activation' with done:true, which matches board precedent (gap-025-resource-allocation-saga and others mark Moved items done:true). Merge of origin/main kept everything: definitions.json diff vs main is additions only, go.work and db-init each list service-activation once, merge-tree against current origin/main is clean. Verified: services/service-activation 100% statements with -race, all packages pass; pkg/rabbitmq, topologytest and the service-catalog, service-inventory, service-ordering, resource-inventory, rating topology tests pass; check-modules-standalone passes; gofmt, vet, build all modules clean; golangci-lint 0 issues on service-activation, pkg, service-catalog, service-ordering, service-inventory (other modules untouched by the PR); helm-lint passes; shellcheck not installed here and no script changed; ui checks not run, no UI touched; docker compose config valid. Isolated compose smoke (project rev772, own image, down -v, image removed): service-activation on 127.0.0.1:8102; command OK-1 -> monitor state done, serviceTest completed/passed; FAILME-2 -> monitor state failed with reason, rolledBack true, serviceTest terminatedWithError (found with state=failed filter); logs free of errors/panics. No new non-blocking findings; earlier ones remain tracked in gap-025-service-activation-followups."
   }
 }
