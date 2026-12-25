@@ -44,5 +44,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lint, lint:classes, build, ui coverage gate 100%, full yarn smoke pass (both new scenarios viewed; unavailable note contrast 7.34:1), board validator clean, merges cleanly with origin/main (1 commit behind). aria-live removal: role=status implicitly aria-live=polite + aria-atomic=true; element is rendered on first paint (status string is '' when idle) so it is a pre-existing live region whose text changes. Note: changes live-region markup; owner tests screen readers manually for ui-011. Some older AT pairings are more reliable with explicit aria-live, so re-test. Deployment item marked done as 'moved' to gap-008-bff-order-read-chart-wiring: validator allows it; item text reworded by reviewer to say moved, not implemented."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T10:24:28Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn lint, lint:classes, build, coverage-gate ui (100%), full yarn smoke (passed); viewed order-confirmation-loading and -summary-unavailable screenshots (correct text, no summary). Read full diff: smoke scenarios, aria-live removal (role=status paragraph renders unconditionally on first paint, empty when idle) with updated unit test, new task gap-008-bff-order-read-chart-wiring depends_on gap-002-order-management-chart, reworded moved checklist item. PR review notes the live-region markup change for owner manual screen-reader test. Board validator clean; merges cleanly with origin/main."
   }
 }
