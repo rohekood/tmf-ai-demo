@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -38,11 +38,17 @@
       "rationale": "The completed event triggers Product Inventory, Agreement, Customer Engagement and the decomposition that creates the service order, so a product order completed that waits for the service order would deadlock the flow. Rejected: (a) inProgress/completed mapping onto the order state (deadlock, changes the completed consumers, completed could fire twice); (b) a second or deferred completed event (same consumers, a failed service order would have no state); (c) new product order states failed/fulfilling/partial (the saga completion and the credit review rules would have to learn them, for a fact about another resource); (d) per-item states (Service Ordering reports none, items repeat the order state); (e) compensating the product order on failure (the customer was charged, undoing it is the fallout process's call); (f) the same queue as the commands (a consumer reads one exchange, and fulfilment progress must not queue behind the checkout commands). Ordering uses the state machine rank, not the event dates: a failed order carries no date of its own so inProgress and failed cannot be told apart by date; the latest event date is stored as the fulfilment date. No owner question: every point had a safe default."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-order-state-to-order-management",
     "pr_number": 747,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/747",
     "pushed_at": "2026-12-25T13:24:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:29:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/747",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (order-management, -race, all packages); fmt/vet/build all modules, golangci-lint (order-management, pkg), helm lint, shellcheck, check-modules-standalone pass; UI untouched. Mergeable with main (git merge-tree clean; 1 commit behind, #745, unrelated). Cardinality: decomposition emits one cmd.service.order.create per order and service-ordering is unique on external_id, so one service order per product order; a single fulfilment column is sound (a different service order id is treated stale). Rank ordering: terminal states share rank 3 and the service order state machine has no terminal-to-anything move, acknowledged to failed/cancelled/completed is applied, late older events and conflicting finals are stale; no legitimate transition is rejected. Unknown product order or non-UUID externalId is dead-lettered, matching the existing COMPLETED-status convention in this service. Topology pinned by definitions.json plus seams/topology tests; gitops items recorded in ARCHITECTURE s.1.4. Mutations: dropping the row lock fails TestRecordFulfilment_ConcurrentDeliveriesRecordEachStateOnce (-count=3); dropping the duplicate check fails TestApplyFulfilment and the repo redelivery test. Concurrency test uses WaitGroup only, no sleeps. Smoke: worker's compose artifacts (.smoke) inspected: completed and failed paths, fallout true with note and Warn log, 6 notifications with previous states, both DLQs empty, no errors; reviewer did not re-run compose; no UI surface. Non-blocking: BFF does not forward fulfilment (customer still sees completed; documented), pair table not exhaustive, gitops mirror pending. Tracked in gap-025-service-order-state-to-order-management-followups."
   }
 }

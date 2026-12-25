@@ -1,0 +1,13 @@
+{
+  "title": "Follow-ups from gap-025-service-order-state-to-order-management review",
+  "description": "Non-blocking findings from the review of PR #747 (https://github.com/rohekood/tmf-ai-demo/pull/747), parent task gap-025-service-order-state-to-order-management.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/order-management, services/demo-ui",
+  "depends_on": ["gap-025-service-order-state-to-order-management"],
+  "checklist": [
+    {"step": "Customer visibility: the TMF622 GET shows fulfilment (and the fallout note) but the BFF /me order read (services/demo-ui/bff/internal/transport/http/me_order_handlers.go) does not forward it, so a customer whose service order failed still sees only 'completed'. Decide whether the BFF/UI shows fulfilment progress or a fallout notice (or leaves it to gap-025-assurance-sla-and-fallout) and record the decision; if shown, forward it with a contract test", "done": false},
+    {"step": "Make TestApplyFulfilment in services/order-management/internal/core/domain/order_test.go exhaustive: a table over every (recorded state, event state) pair of the five states (same service order) asserting applied/duplicate/stale by rank, so a change to the rank or to a terminal state is pinned for each pair, not only the listed ones", "done": false},
+    {"step": "When tmf-gitops work resumes: mirror the topology recorded in services/order-management/docs/ARCHITECTURE.md s.1.4 (fanout q.order.management.fulfilment.dlx, queues q.order.management.fulfilment and .dlq, the two bindings) in tmf-gitops", "done": false}
+  ]
+}
