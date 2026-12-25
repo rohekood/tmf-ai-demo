@@ -16,7 +16,7 @@ ex.domain.order  cmd.order.management.hold    -> q.order.management  -> store Pr
                  cmd.order.management.review  -> q.order.management  -> approve (held -> inProgress) / reject (held -> rejected)
                  evt.order.management.reviewed <- outbox {sagaId, orderId, decision, result, reason?}
                  cmd.order.management.create  -> q.order.management  -> store ProductOrder
-                 evt.order.management.created <- outbox {sagaId, orderId}  (consumed by POCV's q.pocv.saga)
+                 evt.order.management.created <- outbox {sagaId, orderId, customerId}  (consumed by POCV's q.pocv.saga and Customer Engagement's q.customer.engagement)
                  cmd.order.management.cancel  -> q.order.management  -> cancel the ProductOrder
                  evt.order.management.cancelled <- outbox {sagaId, orderId, result}
                  evt.order.saga.status.changed (COMPLETED) -> q.order.management -> complete the ProductOrder

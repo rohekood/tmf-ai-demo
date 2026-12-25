@@ -407,6 +407,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.customer.engagement.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -951,6 +960,22 @@
     },
     {
       "name": "q.workforce.completed.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.customer.engagement",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.customer.engagement.dlx"
+      }
+    },
+    {
+      "name": "q.customer.engagement.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1794,6 +1819,30 @@
       "source": "q.workforce.completed.dlx",
       "vhost": "/",
       "destination": "q.workforce.completed.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.customer.engagement",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.created",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.customer.engagement",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.completed",
+      "arguments": {}
+    },
+    {
+      "source": "q.customer.engagement.dlx",
+      "vhost": "/",
+      "destination": "q.customer.engagement.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

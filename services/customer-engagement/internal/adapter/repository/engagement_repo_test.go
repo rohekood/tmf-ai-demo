@@ -1,0 +1,367 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/golang-migrate/migrate/v4/source"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/customer-engagement/internal/adapter/repository"
+	"tmf/services/customer-engagement/internal/core/domain"
+)
+
+var t0 = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+func TestMigrate_AppliesAndIsIdempotent(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Migrate(url), "a second run has nothing to apply")
+
+	assert.ErrorContains(t, repository.Migrate("postgres://nobody@127.0.0.1:1/none?sslmode=disable"), "failed to initialize migrations")
+	restore := repository.SetNewSource(func() (source.Driver, error) { return nil, errors.New("no files") })
+	defer restore()
+	assert.ErrorContains(t, repository.Migrate(url), "failed to read the embedded migrations")
+}
+
+func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, openDB(t, url).Exec("CREATE TABLE communication_messages (id int)").Error)
+	assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")
+}
+
+func TestMigrations_DownAndUpAgain(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -2))
+	var n int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables
+		WHERE table_name IN ('communication_messages', 'loyalty_accounts', 'loyalty_accruals')`).Scan(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, repository.Migrate(url))
+}
+
+func TestEveryTableHasTheAuditTrigger(t *testing.T) {
+	db := newDB(t)
+	var tables []string
+	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
+	require.ElementsMatch(t, []string{"communication_messages", "loyalty_accounts", "loyalty_accruals"}, tables)
+	for _, table := range tables {
+		var n int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
+			WHERE event_object_table = ? AND trigger_name = 'audit_trigger'`, table).Scan(&n).Error)
+		assert.Positive(t, n, table+" must be audited")
+	}
+}
+
+func TestEveryWriteIsAuditedAsTheActingUser(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	tm := repository.NewTransactionManager(db)
+	orderID := uuid.NewString()
+	m := domain.NewMessage(domain.TypeOrderCreated, "c1", orderID, t0)
+
+	alice := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
+	require.NoError(t, tm.Run(alice, func(ctx context.Context) error {
+		_, _, err := repo.CreateMessage(ctx, m)
+		return err
+	}))
+	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error {
+		return repo.MarkMessageSent(ctx, m.ID, t0)
+	}))
+
+	var users []string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'communication_messages' ORDER BY action_tstamp_clk`).Scan(&users).Error)
+	assert.Equal(t, []string{"alice", repository.SystemUser}, users, "no user in the context: the service's system user, never the database login")
+	assert.Equal(t, "system.customer-engagement", repository.SystemUser)
+}
+
+func TestMessages_AreCreatedOncePerOrderAndTypeAndMarkedSent(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	orderID := uuid.NewString()
+	first := domain.NewMessage(domain.TypeOrderCreated, "c1", orderID, t0)
+
+	var stored domain.Message
+	var inserted bool
+	require.NoError(t, run(t, db, func(ctx context.Context) (err error) { stored, inserted, err = repo.CreateMessage(ctx, first); return }))
+	assert.True(t, inserted)
+	assert.Equal(t, first, stored)
+
+	again := domain.NewMessage(domain.TypeOrderCreated, "c1", orderID, t0.Add(time.Hour))
+	require.NoError(t, run(t, db, func(ctx context.Context) (err error) { stored, inserted, err = repo.CreateMessage(ctx, again); return }))
+	assert.False(t, inserted, "the unique key on (order, type) refuses the second")
+	assert.Equal(t, first.ID, stored.ID, "and the stored one is returned")
+	assert.Nil(t, stored.SendTime)
+
+	other := domain.NewMessage(domain.TypeOrderCompleted, "c1", orderID, t0.Add(time.Minute))
+	require.NoError(t, run(t, db, func(ctx context.Context) (err error) { stored, inserted, err = repo.CreateMessage(ctx, other); return }))
+	assert.True(t, inserted, "another type for the same order is another message")
+
+	sent := t0.Add(2 * time.Second)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.MarkMessageSent(ctx, first.ID, sent) }))
+	got, err := repo.GetMessage(ctx, first.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+	require.NotNil(t, got.SendTime)
+	assert.True(t, sent.Equal(*got.SendTime))
+
+	var count int64
+	require.NoError(t, db.Model(&repository.MessageModel{}).Where("order_id = ?", orderID).Count(&count).Error)
+	assert.EqualValues(t, 2, count)
+}
+
+func TestCreateMessage_ConcurrentDuplicatesInsertOne(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	orderID := uuid.NewString()
+	var wg sync.WaitGroup
+	var inserted atomic.Int64
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m := domain.NewMessage(domain.TypeOrderCompleted, "c1", orderID, t0)
+			assert.NoError(t, run(t, db, func(ctx context.Context) error {
+				_, ok, err := repo.CreateMessage(ctx, m)
+				if ok {
+					inserted.Add(1)
+				}
+				return err
+			}))
+		}()
+	}
+	wg.Wait()
+	assert.EqualValues(t, 1, inserted.Load())
+}
+
+func TestListAndGetMessages(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	var ids []string
+	for i := 0; i < 3; i++ {
+		m := domain.NewMessage(domain.TypeOrderCreated, "c1", uuid.NewString(), t0.Add(time.Duration(i)*time.Minute))
+		ids = append(ids, m.ID)
+		require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+	}
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		_, _, err := repo.CreateMessage(ctx, domain.NewMessage(domain.TypeOrderCreated, "c2", uuid.NewString(), t0))
+		return err
+	}))
+
+	page, total, err := repo.ListMessages(ctx, "c1", 0, 2)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, total)
+	require.Len(t, page, 2)
+	assert.Equal(t, []string{ids[2], ids[1]}, []string{page[0].ID, page[1].ID}, "newest first")
+	page, _, err = repo.ListMessages(ctx, "c1", 2, 2)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, ids[0], page[0].ID)
+	none, total, err := repo.ListMessages(ctx, "nobody", 0, 10)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	assert.Zero(t, total)
+
+	_, err = repo.GetMessage(ctx, uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func accrual(customer, orderID string, points int64) domain.Accrual {
+	return domain.Accrual{ID: uuid.NewString(), CustomerID: customer, OrderID: orderID, Points: points, Basis: "10.50", Currency: "EUR", CreatedAt: t0}
+}
+
+func TestAccrue_CreditsOncePerOrder(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	order := uuid.NewString()
+	accrue := func(a domain.Accrual) (ok bool) {
+		require.NoError(t, run(t, db, func(ctx context.Context) (err error) { ok, err = repo.Accrue(ctx, a, uuid.NewString()); return }))
+		return ok
+	}
+
+	assert.True(t, accrue(accrual("c1", order, 10)))
+	assert.False(t, accrue(accrual("c1", order, 10)), "the same order again: nothing recorded")
+	assert.False(t, accrue(accrual("c1", order, 500)), "whatever the points of the redelivery")
+	assert.True(t, accrue(accrual("c1", uuid.NewString(), 5)), "another order credits the same account")
+	assert.True(t, accrue(accrual("c2", uuid.NewString(), 7)))
+
+	accounts, err := repo.ListAccounts(ctx, "c1")
+	require.NoError(t, err)
+	require.Len(t, accounts, 1)
+	assert.EqualValues(t, 15, accounts[0].Balance)
+	assert.Equal(t, "c1", accounts[0].CustomerID)
+
+	got, err := repo.GetAccount(ctx, accounts[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, accounts[0], got)
+
+	var accruals int64
+	require.NoError(t, db.Model(&repository.AccrualModel{}).Where("customer_id = ?", "c1").Count(&accruals).Error)
+	assert.EqualValues(t, 2, accruals)
+	var basis string
+	require.NoError(t, db.Model(&repository.AccrualModel{}).Where("order_id = ?", order).Select("basis").Scan(&basis).Error)
+	assert.Equal(t, "10.50", basis)
+
+	none, err := repo.ListAccounts(ctx, "nobody")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	_, err = repo.GetAccount(ctx, uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestAccrue_ConcurrentRedeliveriesCreditOnce(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	order := uuid.NewString()
+	var wg sync.WaitGroup
+	var credited atomic.Int64
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a := accrual("c1", order, 10)
+			assert.NoError(t, run(t, db, func(ctx context.Context) error {
+				ok, err := repo.Accrue(ctx, a, uuid.NewString())
+				if ok {
+					credited.Add(1)
+				}
+				return err
+			}))
+		}()
+	}
+	wg.Wait()
+	assert.EqualValues(t, 1, credited.Load())
+	accounts, err := repo.ListAccounts(context.Background(), "c1")
+	require.NoError(t, err)
+	require.Len(t, accounts, 1)
+	assert.EqualValues(t, 10, accounts[0].Balance)
+}
+
+func TestAccrue_RollsBackTheLedgerWhenTheAccountFails(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	order := uuid.NewString()
+	// A negative balance violates the account's CHECK: the accrual row must go with it.
+	err := run(t, db, func(ctx context.Context) error {
+		_, err := repo.Accrue(ctx, accrual("c1", order, -5), uuid.NewString())
+		return err
+	})
+	require.Error(t, err)
+	var n int64
+	require.NoError(t, db.Model(&repository.AccrualModel{}).Count(&n).Error)
+	assert.Zero(t, n)
+}
+
+func TestWritesRefuseAContextWithoutATransaction(t *testing.T) {
+	repo := repository.NewRepo(newDB(t))
+	ctx := context.Background()
+	_, _, err := repo.CreateMessage(ctx, domain.NewMessage(domain.TypeOrderCreated, "c", uuid.NewString(), t0))
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.MarkMessageSent(ctx, uuid.NewString(), t0), repository.ErrNoTransaction)
+	_, err = repo.Accrue(ctx, accrual("c", uuid.NewString(), 1), uuid.NewString())
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+}
+
+// failOn makes every statement of the kind on the table fail with the returned error.
+func failOn(db *gorm.DB, kind, table string) error {
+	boom := errors.New("injected " + kind + " failure on " + table)
+	fail := func(tx *gorm.DB) {
+		if tx.Statement.Table == table {
+			_ = tx.AddError(boom)
+		}
+	}
+	name := "fail:" + kind + ":" + table
+	switch kind {
+	case "query":
+		_ = db.Callback().Query().Before("gorm:query").Register(name, fail)
+	case "create":
+		_ = db.Callback().Create().Before("gorm:create").Register(name, fail)
+	case "update":
+		_ = db.Callback().Update().Before("gorm:update").Register(name, fail)
+	}
+	return boom
+}
+
+func TestDatabaseFailuresAreReturned(t *testing.T) {
+	ctx := context.Background()
+	orderID := uuid.NewString()
+	msg := domain.NewMessage(domain.TypeOrderCreated, "c1", orderID, t0)
+
+	t.Run("insert message", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "create", "communication_messages")
+		err := run(t, db, func(ctx context.Context) error {
+			_, _, err := repository.NewRepo(db).CreateMessage(ctx, msg)
+			return err
+		})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("read the existing message", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, msg); return err }))
+		boom := failOn(db, "query", "communication_messages")
+		err := run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, msg); return err })
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("mark sent", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "update", "communication_messages")
+		err := run(t, db, func(ctx context.Context) error { return repository.NewRepo(db).MarkMessageSent(ctx, msg.ID, t0) })
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("list and get messages", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "communication_messages")
+		repo := repository.NewRepo(db)
+		_, _, err := repo.ListMessages(ctx, "c1", 0, 10)
+		assert.ErrorIs(t, err, boom)
+		_, err = repo.GetMessage(ctx, msg.ID)
+		assert.ErrorIs(t, err, boom, "a failure that is not a missing row is not a 404")
+	})
+	t.Run("insert the page query after the count", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		calls := 0
+		boom := errors.New("page failed")
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-second", func(tx *gorm.DB) {
+			calls++
+			if calls == 2 {
+				_ = tx.AddError(boom)
+			}
+		}))
+		_, _, err := repo.ListMessages(ctx, "c1", 0, 10)
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("insert accrual", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "create", "loyalty_accruals")
+		err := run(t, db, func(ctx context.Context) error {
+			_, err := repository.NewRepo(db).Accrue(ctx, accrual("c1", orderID, 1), uuid.NewString())
+			return err
+		})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("accounts", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "loyalty_accounts")
+		repo := repository.NewRepo(db)
+		_, err := repo.ListAccounts(ctx, "c1")
+		assert.ErrorIs(t, err, boom)
+		_, err = repo.GetAccount(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, boom)
+	})
+}

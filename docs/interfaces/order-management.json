@@ -10,10 +10,11 @@
     }
   },
   "evt.order.management.created": {
-    "description": "Reply to cmd.order.management.create. POCV completes the saga and records orderId when it is still waiting for the order; for a TIMED_OUT saga it queues cmd.order.management.cancel instead (the saga stays TIMED_OUT). Replies missing either field, or with a non-UUID orderId, are dropped by POCV.",
+    "description": "Reply to cmd.order.management.create. POCV completes the saga and records orderId when it is still waiting for the order; for a TIMED_OUT saga it queues cmd.order.management.cancel instead (the saga stays TIMED_OUT). Also consumed by services/customer-engagement from q.customer.engagement (bound to ex.domain.order): one order-received notification per order (a redelivered reply repeats it, so it is deduplicated on orderId). Replies missing either of sagaId and orderId, or with a non-UUID orderId, are dropped by POCV.",
     "payload": {
       "sagaId": "uuid (echoed from the command)",
-      "orderId": "uuid"
+      "orderId": "uuid",
+      "customerId": "string (the order's customer, from the cart; empty when the cart had none. Additive: POCV ignores it; Customer Engagement needs it to address the notification)"
     }
   },
   "cmd.order.management.hold": {
@@ -77,7 +78,7 @@
     }
   },
   "evt.order.management.completed": {
-    "description": "Published through Order Management's transactional outbox (ex.domain.order) once the checkout saga completed the order (see evt.order.saga.status.changed above): exactly once per order however often the status is redelivered (at-least-once on the wire, so consumers must be idempotent on (orderId, item id)). It carries what a consumer needs without calling Order Management back: the customer and the order's items exactly as the cart carried them. Consumed by services/product-inventory from q.product.inventory (one product per item) and by services/agreement from q.agreement (one agreement per order). Carries the X-User-ID / X-Correlation-ID of the status event that completed the order. POCV receives it through q.pocv.saga's '#' binding and discards it.",
+    "description": "Published through Order Management's transactional outbox (ex.domain.order) once the checkout saga completed the order (see evt.order.saga.status.changed above): exactly once per order however often the status is redelivered (at-least-once on the wire, so consumers must be idempotent on (orderId, item id)). It carries what a consumer needs without calling Order Management back: the customer and the order's items exactly as the cart carried them. Consumed by services/product-inventory from q.product.inventory (one product per item) and by services/agreement from q.agreement (one agreement per order) and by services/customer-engagement from q.customer.engagement (one order-completed notification and the loyalty points of the order, once per orderId: 1 point per whole currency unit of the items' recurring net amount, quantity included, a oneTime fee excluded). Carries the X-User-ID / X-Correlation-ID of the status event that completed the order. POCV receives it through q.pocv.saga's '#' binding and discards it.",
     "payload": {
       "sagaId": "uuid (the checkout saga that created the order)",
       "orderId": "uuid",

@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Customer Engagement: Helm chart, umbrella wiring and gitops items",
+  "description": "services/customer-engagement exists (gap-025-customer-engagement) and runs in docker-compose.yml, but there is no releases/charts/customer-engagement and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: queue q.customer.engagement (x-dead-letter-exchange q.customer.engagement.dlx), the fanout exchange q.customer.engagement.dlx, queue q.customer.engagement.dlq, the bindings ex.domain.order -> q.customer.engagement for evt.order.management.created and evt.order.management.completed and q.customer.engagement.dlx -> q.customer.engagement.dlq; plus the database tmf_customer_engagement_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-customer-engagement"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/customer-engagement modelled on releases/charts/service-catalog; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: customer-engagement dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (queue, dead-letter exchange and queue, three bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

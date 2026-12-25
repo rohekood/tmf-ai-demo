@@ -106,7 +106,7 @@ func TestCreateOrder_StoresAnAcknowledgedOrderAndRepliesWithSagaAndOrderId(t *te
 	uc := NewOrderUseCase(repo)
 	sagaID := uuid.NewString()
 
-	err := uc.CreateOrder(context.Background(), domain.CreateCommand{SagaID: sagaID, CartID: "c1", Cart: []byte(`{}`)})
+	err := uc.CreateOrder(context.Background(), domain.CreateCommand{SagaID: sagaID, CartID: "c1", CustomerID: "cust-1", Cart: []byte(`{}`)})
 
 	require.NoError(t, err)
 	require.Len(t, repo.created, 1)
@@ -117,11 +117,13 @@ func TestCreateOrder_StoresAnAcknowledgedOrderAndRepliesWithSagaAndOrderId(t *te
 	assert.Equal(t, rabbitmq.EvtOrderManagementCreated, evt.Topic)
 	assert.Equal(t, domain.OutboxStatusPending, evt.Status)
 	var body struct {
-		SagaID  string `json:"sagaId"`
-		OrderID string `json:"orderId"`
+		SagaID     string `json:"sagaId"`
+		OrderID    string `json:"orderId"`
+		CustomerID string `json:"customerId"`
 	}
 	require.NoError(t, json.Unmarshal(evt.Payload, &body))
 	assert.Equal(t, sagaID, body.SagaID, "the command's sagaId is echoed")
+	assert.Equal(t, "cust-1", body.CustomerID, "the order's customer is carried for Customer Engagement")
 	assert.Equal(t, order.ID, body.OrderID)
 	_, err = uuid.Parse(body.OrderID)
 	assert.NoError(t, err, "orderId is a UUID")

@@ -35,10 +35,11 @@ func (u *orderUseCase) CreateOrder(ctx context.Context, cmd domain.CreateCommand
 	return err
 }
 
-// createdEvent is the reply POCV waits for: the command's sagaId echoed and the order's UUID.
+// createdEvent is the reply POCV waits for: the command's sagaId echoed and the order's UUID, plus
+// the order's customerId (additive: POCV reads the first two; Customer Engagement notifies the customer).
 func createdEvent(order domain.ProductOrder, now time.Time) domain.OutboxEvent {
 	// Marshalling a map of strings cannot fail.
-	payload, _ := json.Marshal(map[string]string{"sagaId": order.SagaID, "orderId": order.ID})
+	payload, _ := json.Marshal(map[string]string{"sagaId": order.SagaID, "orderId": order.ID, "customerId": order.CustomerID})
 	return domain.OutboxEvent{
 		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCreated, Payload: payload,
 		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
