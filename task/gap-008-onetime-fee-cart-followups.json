@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-cart review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-cart (PR https://github.com/rohekood/tmf-ai-demo/pull/699).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart, docs/interfaces",
   "depends_on": [
@@ -56,8 +56,25 @@
   "review": {
     "reviewed_at": "2026-12-25T05:04:27Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/713",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Coverage 100% shopping-cart, pocv, order-management; gofmt/vet/golangci-lint, check-modules-standalone, vitest (ordering api.test, 28) and tsc clean. No consumer decodes cart/order items strictly (DisallowUnknownFields only in REST request bodies and credit limits config; mock-inventory reads only sagaId); compose smoke: mock-inventory accepted a reserve command carrying the new itemPrice shape (fee and no-fee items) and replied reserved. Recurring itemPrice unitPrice equals the item's flat unit price, cart totals unchanged; quote CartSnapshot and cart MarshalJSON produce the same item shape. Log-not-reject decision sound (a dead letter would leave the cart in Pricing). Also satisfies the single checklist item of gap-008-onetime-fee-order-followups (docs and handler test only). Non-blocking findings in gap-008-onetime-fee-cart-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "services/shopping-cart/internal/adapter/repository/migration_000005_test.go:29-35: the test creates the private database mig5_<id> but its cleanup only closes the admin connection; it never drops it. Required: in t.Cleanup, after closing the test's own db connection and the migrate instance (m.Close), run DROP DATABASE <dbName> WITH (FORCE) on the admin connection, then close it (register it first so it runs last, cleanups run LIFO). A test that creates a database must remove it.",
+        "file": "services/shopping-cart/internal/adapter/repository/migration_000005_test.go",
+        "blocking": true
+      },
+      {
+        "summary": "services/pocv/internal/core/domain/quote.go:60-62: the CartSnapshot doc comment line 'present on an item: the recurring entry first, ... So the order reads like the order of a cart checkout, fee or not.' is about 115 columns after this PR's edit. Required: rewrap the comment to the file's ~100-column width.",
+        "file": "services/pocv/internal/core/domain/quote.go",
+        "blocking": true
+      },
+      {
+        "summary": "Also required: remove both items from task/gap-008-onetime-fee-cart-followups-followups.json (it then has no checklist items: git rm it, nothing references it by id besides this review note, so update review.notes accordingly).",
+        "file": "task/gap-008-onetime-fee-cart-followups-followups.json",
+        "blocking": true
+      }
+    ],
+    "notes": "pr-decision override: the two non-blocking findings are defects this PR introduces/touches and are a few lines each, so they are folded in here instead of a follow-up task. Everything else was re-verified independently and holds: go test -race -count=1 -cover 100% in shopping-cart, pocv, order-management; gofmt, vet, golangci-lint (3 services) clean; check-modules-standalone OK; full diff read (cart MarshalJSON, pocv CartSnapshot, inventory.json contract, contract tests, update_price WARN, migration test, docs). Note the branch is behind origin/main: rebase/merge main when reworking. Original review notes: Coverage 100% shopping-cart, pocv, order-management; gofmt/vet/golangci-lint, check-modules-standalone, vitest (ordering api.test, 28) and tsc clean. No consumer decodes cart/order items strictly (DisallowUnknownFields only in REST request bodies and credit limits config; mock-inventory reads only sagaId); compose smoke: mock-inventory accepted a reserve command carrying the new itemPrice shape (fee and no-fee items) and replied reserved. Recurring itemPrice unitPrice equals the item's flat unit price, cart totals unchanged; quote CartSnapshot and cart MarshalJSON produce the same item shape. Log-not-reject decision sound (a dead letter would leave the cart in Pricing). Also satisfies the single checklist item of gap-008-onetime-fee-order-followups (docs and handler test only). Non-blocking findings in gap-008-onetime-fee-cart-followups-followups."
+  },
+  "stage": "needs_work"
 }
