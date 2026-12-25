@@ -29,6 +29,7 @@ import (
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/services/geo-address/internal/adapter/peerguard"
+	"tmf/services/geo-address/internal/adapter/repository"
 	"tmf/services/geo-address/internal/core/domain"
 )
 
@@ -617,4 +618,27 @@ func TestComposeDefaults(t *testing.T) {
 	initSQL, err := os.ReadFile("../../scripts/db-init.sql")
 	require.NoError(t, err)
 	assert.Contains(t, string(initSQL), "CREATE DATABASE tmf_geo_address_db;")
+}
+
+// GORM's default logger prints a failed statement with its parameters inlined, which would put the
+// street and city of an address in the service log. The pool run opens must log neither: a
+// Register the schema refuses (a street longer than the column) writes no address to stdout.
+func TestOpenDB_NeverLogsTheAddressOfAFailedWrite(t *testing.T) {
+	url := newDatabase(t, "nolog")
+	require.NoError(t, migrateUp(url))
+	db, err := openDB(url, testEnv(nil))
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	street := "Secret" + strings.Repeat("x", 201)
+	var werr error
+	out := captureStdout(t, func() {
+		_, werr = repository.NewRegister(db).Register(context.Background(), domain.Address{Street: street, City: "Hiddenstadt"})
+	})
+	require.Error(t, werr)
+	assert.NotContains(t, out, "Secret")
+	assert.NotContains(t, out, "Hiddenstadt")
+	assert.NotContains(t, werr.Error(), "Hiddenstadt")
 }

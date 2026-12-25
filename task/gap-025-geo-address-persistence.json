@@ -21,7 +21,7 @@
       "done": true
     },
     {
-      "step": "docs, docs/ANALYSIS.md row updated (database settings in compose; the chart is Moved, not implemented here - gap-025-geo-address-chart, which now lists the database); harness:run-checks passes; geo-address at 100% coverage",
+      "step": "docs, docs/ANALYSIS.md row updated (database settings in compose; the chart is Moved, not implemented here - gap-025-geo-address-chart, with the database settings tracked in gap-025-geo-address-chart-database); harness:run-checks passes; geo-address at 100% coverage",
       "done": true
     }
   ],
@@ -60,11 +60,17 @@
     {
       "timestamp": "2026-12-25T14:06:30Z",
       "recorded_by": "task-worker",
-      "decision": "No chart exists for geo-address (gap-025-geo-address-chart), so the task's 'its chart under releases/charts' was not touched; that task now lists the database settings. tmf-gitops is on hold: gitops items (database, secret) are recorded in that task, no gitops PR.",
-      "rationale": "Creating the chart here would pre-empt gap-025-geo-address-chart and touch the shared tmf-platform umbrella."
+      "decision": "No chart exists for geo-address (gap-025-geo-address-chart), so the task's 'its chart under releases/charts' was not touched. The database settings (DB_URL, dbPool, optional legacy id key) and the gitops database items are tracked in the new task gap-025-geo-address-chart-database, which depends on gap-025-geo-address-chart. tmf-gitops is on hold: no gitops PR.",
+      "rationale": "Creating the chart here would pre-empt gap-025-geo-address-chart and touch the shared tmf-platform umbrella. Editing gap-025-geo-address-chart itself was rejected (review): never edit another task's file; a separate dependent task carries the items."
+    },
+    {
+      "timestamp": "2026-12-25T14:21:30Z",
+      "recorded_by": "task-worker",
+      "decision": "GORM's logger is off (logger.Discard) for the register's pool, via openDB in cmd/server/main.go.",
+      "rationale": "Review: the default logger prints a failed statement with its parameters (street, city). Same choice as the other GORM services (GormConfig with logger.Discard). Rejected ParameterizedQueries: true: it keeps unstructured error lines for expected errors and still logs SQL text; the HTTP adapter logs unexpected errors as JSON without values. The migration runner (golang-migrate) has no logger set and logs nothing. Pinned by TestOpenDB_NeverLogsTheAddressOfAFailedWrite (fails with logger.Default)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-persistence",
     "pr_number": 751,

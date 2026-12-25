@@ -23,6 +23,8 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/source/file"       // the file migration source
 	amqp "github.com/rabbitmq/amqp091-go"
 	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/health"
@@ -127,7 +129,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return errors.New("DB_URL environment variable is required")
 	}
 
-	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
+	db, err := openDB(dbURL, getEnv)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
@@ -205,6 +207,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// openDB opens the pool of the register. GORM's own logger is off: it logs a failed statement
+// with its parameters inlined, which here are the street and city of a person's address. A
+// database error reaches the HTTP adapter's JSON log through the returned error, which carries
+// no parameter values. (The migration runner has no logger set and logs nothing of its own.)
+func openDB(dbURL string, getEnv func(string) string) (*gorm.DB, error) {
+	return gormpool.Open(gormPostgres.Open(dbURL), getEnv, &gorm.Config{Logger: logger.Discard})
 }
 
 // migrateUp applies the schema migrations (docs/architecture/POSTGRES_STANDARDS.md s.1); the

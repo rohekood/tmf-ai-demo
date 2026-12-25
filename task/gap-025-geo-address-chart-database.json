@@ -1,0 +1,27 @@
+{
+  "title": "Geographic Address chart: database settings (DB_URL, dbPool, legacy id key) and gitops database items",
+  "description": "gap-025-geo-address-persistence made services/geo-address database-backed (tmf_geo_address_db, migrations run at start), so the chart planned in gap-025-geo-address-chart is no longer stateless. Once that chart exists, add to it: DB_URL from the secret, dbPool.* values, GEO_ADDRESS_ID_KEY optional from the secret (only if legacy sealed ids must keep resolving), and the migrations files in the image path. Raise the tmf-gitops items for the database (tmf_geo_address_db, its secret, network policy egress to Postgres in addition to the broker). tmf-gitops work is on hold (owner request): record the items, open no gitops PR until it resumes. Split out of gap-025-geo-address-persistence review, which must not edit gap-025-geo-address-chart.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-geo-address-chart",
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/geo-address: DB_URL secret ref, dbPool.* values, optional GEO_ADDRESS_ID_KEY secret ref; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board for the database (tmf_geo_address_db, its secret, Postgres egress) when tmf-gitops work resumes",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
