@@ -6,7 +6,8 @@
   "area": "services/pocv, services/order-decomposition, services/resource-allocation, services/qualification",
   "depends_on": [
     "gap-025-resource-allocation",
-    "gap-025-service-ordering-management"
+    "gap-025-service-ordering-management",
+    "gap-025-resource-allocation-exhaustion-retry"
   ],
   "checklist": [
     {

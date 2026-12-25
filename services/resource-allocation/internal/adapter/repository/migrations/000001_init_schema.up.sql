@@ -1,4 +1,4 @@
--- Resource catalog (TMF634), the pools of allocatable resources (TMF691) and the resource orders
+-- Resource catalog (TMF634), the pools of allocatable resources (TMF685) and the resource orders
 -- (TMF652) that take a resource out of a pool and give it back.
 CREATE TABLE resource_specifications (
     id            text PRIMARY KEY,

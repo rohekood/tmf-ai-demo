@@ -1,5 +1,5 @@
 // Package domain is the model of Resource Allocation: the resource catalog (TMF634), the pools of
-// allocatable resources (TMF691 as named in docs/ANALYSIS.md) and the resource orders that take a
+// allocatable resources (TMF685) and the resource orders that take a
 // resource out of a pool and give it back (TMF652). It has no dependency on the database, the
 // broker or HTTP.
 package domain
@@ -68,7 +68,7 @@ type Specification struct {
 	Description string
 }
 
-// Pool is the stock of one specification (TMF691): how many resources it holds and how many of
+// Pool is the stock of one specification (TMF685): how many resources it holds and how many of
 // them are allocated.
 type Pool struct {
 	SpecificationID string

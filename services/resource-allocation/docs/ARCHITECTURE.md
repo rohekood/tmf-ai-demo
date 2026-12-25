@@ -10,9 +10,9 @@ One service hosts three ODA components, because they are three views of the same
 * **Resource Catalog Management** (TMF634): the resource specifications (what kinds of resource
   exist).
 * **Resource Pool Management**: the stock of each specification and what is left of it.
-  `docs/ANALYSIS.md` names it TMF691; the TM Forum's number for Resource Pool Management is TMF685
-  (TMF691 is Federated ID), so the API here is a small read-only one under
-  `/resourcePoolManagement/v1/` and does not claim either conformance.
+  `docs/ANALYSIS.md` used to name it TMF691 (corrected); the TM Forum's number for Resource Pool
+  Management is TMF685 (TMF691 is Federated ID), so the API here is a small read-only one under
+  `/resourcePoolManagement/v1/` and does not claim conformance.
 
 This is the **first slice**: allocate a port, a VLAN id or an ONT from a pool for an RFS, release it
 on cancel, with a three-entry catalog. Hexagonal layout like the other Postgres services
@@ -144,7 +144,7 @@ user the audit trigger records (the system user for a command).
 * Compose: port 8095 (`RESOURCE_ALLOCATION_PORT`), database `tmf_resource_allocation_db` from
   `scripts/db-init.sql`. Chart and gitops mirror of the topology: `gap-025-resource-allocation-chart`.
 * Known edge: `SKIP LOCKED` means a request can be told a pool is empty while a concurrent request
-  that later rolls back holds its last resource (`gap-025-resource-allocation-followups`).
+  that later rolls back holds its last resource (`gap-025-resource-allocation-exhaustion-retry`).
 
 ## 8. Not in this slice
 Pool administration (the pools are seeded), the TMF652 `delete` action and partial cancellation,

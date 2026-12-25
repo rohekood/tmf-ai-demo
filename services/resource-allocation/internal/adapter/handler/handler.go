@@ -1,5 +1,5 @@
 // Package handler is the northbound adapters: the REST API (TMF652 resourceOrder and
-// cancelResourceOrder, TMF634 resourceSpecification, the pool capacity of TMF691) and the handlers
+// cancelResourceOrder, TMF634 resourceSpecification, the pool capacity of TMF685) and the handlers
 // of the commands the service consumes.
 package handler
 
@@ -27,7 +27,7 @@ const (
 	CancelPath = "/tmf-api/resourceOrderingManagement/v4/cancelResourceOrder"
 	// SpecificationPath is the TMF634 resourceSpecification collection.
 	SpecificationPath = "/tmf-api/resourceCatalogManagement/v4/resourceSpecification"
-	// PoolPath is the pool collection (resource pool management, TMF691 in docs/ANALYSIS.md).
+	// PoolPath is the pool collection (resource pool management, TMF685).
 	PoolPath = "/tmf-api/resourcePoolManagement/v1/pool"
 
 	maxBodyBytes = 1 << 20

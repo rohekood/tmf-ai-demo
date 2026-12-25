@@ -518,8 +518,7 @@ services:
         condition: service_healthy
 
   resource-allocation:
-    # TMF652 Resource Ordering, TMF634 Resource Catalog and the pools of TMF691 (as named in
-    # docs/ANALYSIS.md), first slice: a resource order allocates a port, a VLAN id or an ONT from a
+    # TMF652 Resource Ordering, TMF634 Resource Catalog and the pools of TMF685 (Resource Pool Management), first slice: a resource order allocates a port, a VLAN id or an ONT from a
     # seeded pool (8 of each) for an RFS, once per externalId and all or nothing, and cancelling it
     # releases them. Commands: cmd.resource.order.create and cmd.resource.order.cancel
     # (ex.domain.resource -> q.resource.allocation); the answers evt.resource.order.completed,

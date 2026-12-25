@@ -1,6 +1,6 @@
 {
   "title": "Resource Allocation: pool management, Resource Inventory split and refinements",
-  "description": "Open points left by the first slice of services/resource-allocation (see its docs/ARCHITECTURE.md s.7 and s.8): (1) the pools are seeded by migration (8 ports, 8 VLAN ids, 8 ONTs); add pool administration (add and retire pool resources, a retired resource is never handed out, capacity alerting) as the TMF691/TMF685 write side; (2) the TMF652 delete action (release one item of an order) and the partial cancellation of an order item; (3) allocation uses FOR UPDATE SKIP LOCKED, so a request can be refused as exhausted while a concurrent request that later rolls back holds the last free resource: decide whether to retry once or accept it, with a test; (4) a failed order stays failed for its externalId: decide an explicit retry (a re-request of a failed externalId when the pool has stock again) and record it; (5) the Resource Inventory (TMF639) real service that replaces the capacity query of mock-inventory: allocated resources become inventory resources with a lifecycle (installed, in service).",
+  "description": "Open points left by the first slice of services/resource-allocation (see its docs/ARCHITECTURE.md s.7 and s.8): (1) the pools are seeded by migration (8 ports, 8 VLAN ids, 8 ONTs); add pool administration (add and retire pool resources, a retired resource is never handed out, capacity alerting) as the TMF685 write side; (2) the TMF652 delete action (release one item of an order) and the partial cancellation of an order item; (3) the SKIP LOCKED false exhaustion moved to gap-025-resource-allocation-exhaustion-retry; (4) a failed order stays failed for its externalId: decide an explicit retry (a re-request of a failed externalId when the pool has stock again) and record it; (5) the Resource Inventory (TMF639) real service that replaces the capacity query of mock-inventory: allocated resources become inventory resources with a lifecycle (installed, in service).",
   "status": "open",
   "milestone": "M6",
   "area": "services/resource-allocation",
@@ -21,10 +21,6 @@
       "done": false
     },
     {
-      "step": "Decision and test for allocation under contention at the edge of an empty pool (SKIP LOCKED caveat)",
-      "done": false
-    },
-    {
       "step": "Explicit retry of a failed externalId decided and implemented or rejected with rationale",
       "done": false
     },
@@ -34,14 +30,6 @@
     },
     {
       "step": "Service docs and docs/ANALYSIS.md row updated; harness:run-checks and coverage pass",
-      "done": false
-    },
-    {
-      "step": "From the gap-025-resource-allocation review: a permanent failed order after a SKIP LOCKED false exhaustion (a competing transaction that later rolls back holds the last free resource, the request is stored failed for its externalId) must be resolved before the saga is wired (gap-025-resource-allocation-saga): retry the allocation once after the contending transaction ends, or let a failed order's externalId be re-requested; test it with a multi-item racer that rolls back",
-      "done": false
-    },
-    {
-      "step": "From the review: replace the TMF691 naming of the pool API in this service's code comments (handler.go, domain.go, the migration, docker-compose.yml, docs/interfaces/resource-allocation.json and the docs/ANALYSIS.md rows) with TMF685 Resource Pool Management, keeping the note that ANALYSIS.md used the wrong number",
       "done": false
     },
     {

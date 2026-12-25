@@ -56,7 +56,7 @@ These components manage physical/logical resources.
 *   **Resource Catalog Management** `[TMF634]`: Defines physical resource specs (e.g., CPE model, Port type).
 *   **Resource Ordering Management (ROM)** `[TMF652]`: Allocates specific resources.
 *   **Resource Inventory Management** `[TMF639]`: Tracks installed assets (Sim Card, Router).
-*   **Resource Pool Management** `[TMF691]`: Manages IP pools, VLANs, etc.
+*   **Resource Pool Management** `[TMF685]`: Manages IP pools, VLANs, etc.
 *   **Work Force Management** `[TMF697]`: Manages field work orders (installation).
 
 ### 2.6 Implementation status per component
@@ -91,7 +91,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Service Ordering Management (TMF641), Service Order | New: `gap-025-service-ordering-management` |
 | Service Inventory Management (TMF638) | New: `gap-025-service-inventory-management` |
 | Service Activation (TMF640), Service Test (TMF653) | New: `gap-025-service-activation-and-test` |
-| Resource Allocation: Resource Ordering (TMF652), Resource Pool (TMF691), Resource Catalog (TMF634) | Exists, first slice: `services/resource-allocation` (consumes `cmd.resource.order.create` and `cmd.resource.order.cancel` from `q.resource.allocation`, dead-letter chain `q.resource.allocation.dlx`/`.dlq`, also over REST: a TMF652 resource order allocates a port, a VLAN id or an ONT per order item from a seeded pool of 8, all or nothing, idempotent per `externalId`, with no double allocation under concurrency (row lock with `SKIP LOCKED` plus unique indexes); cancelling a completed order releases its resources; answers `evt.resource.order.completed`, `.failed` and `.cancelled` through the transactional outbox to `ex.domain.resource`; TMF634 resource specifications and pool capacity read APIs over PostgreSQL; compose only (port 8095), chart and gitops mirror of the topology: `gap-025-resource-allocation-chart`; API unauthenticated until `gap-025-resource-allocation-api-auth`; the saga still reserves through `mock-inventory`, wiring: `gap-025-resource-allocation-saga`; pool administration, delete action, Resource Inventory TMF639: `gap-025-resource-allocation-followups`) |
+| Resource Allocation: Resource Ordering (TMF652), Resource Pool (TMF685), Resource Catalog (TMF634) | Exists, first slice: `services/resource-allocation` (consumes `cmd.resource.order.create` and `cmd.resource.order.cancel` from `q.resource.allocation`, dead-letter chain `q.resource.allocation.dlx`/`.dlq`, also over REST: a TMF652 resource order allocates a port, a VLAN id or an ONT per order item from a seeded pool of 8, all or nothing, idempotent per `externalId`, with no double allocation under concurrency (row lock with `SKIP LOCKED` plus unique indexes); cancelling a completed order releases its resources; answers `evt.resource.order.completed`, `.failed` and `.cancelled` through the transactional outbox to `ex.domain.resource`; TMF634 resource specifications and pool capacity read APIs over PostgreSQL; compose only (port 8095), chart and gitops mirror of the topology: `gap-025-resource-allocation-chart`; API unauthenticated until `gap-025-resource-allocation-api-auth`; the saga still reserves through `mock-inventory`, wiring: `gap-025-resource-allocation-saga`; pool administration, delete action, Resource Inventory TMF639: `gap-025-resource-allocation-followups`) |
 
 The five areas explicitly out of scope are listed in `docs/ANALYSIS_BROADBAND.md` s.1.1.
 

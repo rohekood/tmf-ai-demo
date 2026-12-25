@@ -90,5 +90,5 @@
     ],
     "notes": "100% coverage under -race, concurrency tests green at -count=5, all checks and pkg rabbitmq tests pass, compose smoke (REST and RabbitMQ commands, exhaustion, cancel and re-allocate) clean. Non-blocking findings tracked in gap-025-resource-allocation-followups: SKIP LOCKED false exhaustion before saga wiring, TMF691 vs TMF685 naming, copied outbox relay. PR-decision override: the accept is overridden, not on code correctness (re-run: 100% coverage under -race, concurrency tests green at -count=3, pkg/rabbitmq tests, gofmt/vet/golangci-lint, helm lint, check-modules-standalone and check-dockerfile-go-version pass; the allocation SQL and migrations are sound; merge-tree with origin/main is clean) but because the PR contradicts itself on the standard number of the pool API (TMF691 in the files it adds, TMF685 in its own ARCHITECTURE.md and decision), a small defect in what the PR introduces, to be folded into the PR; and because the saga follow-up it creates does not gate on the false-exhaustion edge. The outbox relay copy stays a follow-up."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -32,7 +32,7 @@
     }
   },
   "rest": {
-    "description": "REST API of services/resource-allocation (unauthenticated in the first slice, like the other first-slice domain services): TMF652 resource orders (POST allocates synchronously and answers 201 with the completed or failed order, or 200 with the stored order when the externalId has one already; POST cancelResourceOrder releases, 201 with the CancelResourceOrder; a path id that is not a canonical lower-case UUID is a 404), the TMF634 resource specifications, and the pools (resource pool management, named TMF691 in docs/ANALYSIS.md) with their capacity.",
+    "description": "REST API of services/resource-allocation (unauthenticated in the first slice, like the other first-slice domain services): TMF652 resource orders (POST allocates synchronously and answers 201 with the completed or failed order, or 200 with the stored order when the externalId has one already; POST cancelResourceOrder releases, 201 with the CancelResourceOrder; a path id that is not a canonical lower-case UUID is a 404), the TMF634 resource specifications, and the pools (resource pool management, TMF685) with their capacity.",
     "payload": {
       "POST /tmf-api/resourceOrderingManagement/v4/resourceOrder": "same body as cmd.resource.order.create",
       "GET /tmf-api/resourceOrderingManagement/v4/resourceOrder": "?externalId=&state=&offset=&limit=, X-Total-Count",
