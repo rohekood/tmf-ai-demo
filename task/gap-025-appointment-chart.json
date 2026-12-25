@@ -1,0 +1,30 @@
+{
+  "title": "Deploy Appointment and Work Force Management: Helm chart, umbrella wiring and gitops items",
+  "description": "services/appointment exists (gap-025-appointment-and-workforce) and runs in docker-compose.yml, but there is no releases/charts/appointment and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, APPOINTMENT_OUTBOX_RETENTION, probes on /healthz and /readyz, dbPool values), enable it in the umbrella (default false until gitops items exist) and raise the tmf-gitops items (tmf_appointment_db and role, secret key, RabbitMQ exchange ex.domain.workforce, q.workforce.completed with q.workforce.completed.dlx/.dlq as in scripts/rabbitmq/definitions.json). tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-appointment-and-workforce"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/appointment modelled on releases/charts/service-catalog; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: appointment dependency, default enabled false",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items listed (or PR opened once gitops work resumes)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -4,6 +4,7 @@ use (
 	./pkg
 	./services/account-payment
 	./services/agreement
+	./services/appointment
 	./services/credit-check
 	./services/customer-management
 	./services/demo-ui/bff

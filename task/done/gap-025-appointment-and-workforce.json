@@ -1,0 +1,100 @@
+{
+  "title": "Appointment Management and Work Force Management (TMF646, TMF697)",
+  "description": "New, grouped (technician scheduling and work orders, docs/ANALYSIS.md s.2.1 TMF646 and s.2.5 TMF697). First slice: offer and book an installation slot during ordering and create the field work order from it. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "TMF646 slot search and booking without double booking",
+      "done": true
+    },
+    {
+      "step": "Booked appointment creates a work order (TMF697) and a completion event",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "One service (services/appointment) hosts both TMF646 and TMF697.",
+      "rationale": "A work order exists only because a booking created it; the booking, work order and events commit in one transaction. Rejected two services: it needs a cross-service saga for no benefit in a first slice."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Double booking is prevented by UNIQUE (technician_id, slot_start); the use case inserts and maps the unique violation to 409, trying the next technician when none was requested.",
+      "rationale": "A read-then-write check races under replicas. Rejected an exclusion constraint on ranges and advisory locks: slots are a fixed grid, so a plain unique key is enough and simplest."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Slots are a computed calendar rule (weekdays, four 2h windows from 08:00 UTC, 14-day horizon), two seeded technicians.",
+      "rationale": "Keeps the slice small; per-technician availability is a follow-up (gap-025-appointment-followups)."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Completion is triggered by PATCH {state: completed} on the work order, publishing evt.workorder.completed to ex.domain.workforce; a new exchange with q.workforce.completed (and DLX/DLQ) is bound to it.",
+      "rationale": "No field system exists. A new exchange avoids changing the exact-binding assertion in service-catalog's topology test on ex.domain.service. A bound queue makes the event observable; the fulfilment consumer will take it over."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Ordering-flow/UI integration, chart, API auth and cancel/reschedule are not done; follow-up tasks gap-025-appointment-order-integration, -chart, -api-auth, -followups created.",
+      "rationale": "Offering a slot at checkout needs BFF, UI and a saga consumer: too large to half-wire, and services/demo-ui is in flight in another task. The chart is a shared area and gitops is on hold."
+    },
+    {
+      "timestamp": "2026-12-25T07:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Logs and events carry only opaque ids; the request log omits the query string and bodies.",
+      "rationale": "No customer address or name may be logged; ids (customer, order, place) are stored but never names or street text."
+    },
+    {
+      "timestamp": "2026-12-25T07:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Malformed UUID in a path id (GET /appointment/{id}, GET and PATCH /workOrder/{id}) answers 404 notFound; a malformed appointment.id query filter on GET /workOrder answers 400 badRequest. Both before any service/DB call, so no ERROR log.",
+      "rationale": "The agreement service answers 404 for a non-UUID path id (the resource cannot exist), so path ids follow it. A filter is not a resource lookup, so 404 on a collection would mislead; 400 names the bad parameter. Rejected 400 for path ids (diverges from agreement) and silently returning an empty list for the filter (hides client bugs)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-and-workforce",
+    "pr_number": 722,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/722",
+    "pushed_at": "2026-12-25T07:27:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T07:43:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/722",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head b8463d5f, origin/main merged). pathID validates UUIDs before any service call: GET /appointment/{id} and GET+PATCH /workOrder/{id} answer 404 notFound, appointment.id filter answers 400; decision recorded. Mutation: removing the pathID check from getWorkOrder makes TestMalformedIDs_AreRefusedBeforeTheService fail (service was called); reverted. Consistent with agreement (404 for non-UUID id; there in the use case). Existing tests only swapped short ids for UUID literals, assertions unchanged. Diff since the last verdict is the handler change, its tests and the main merge. services/appointment 100% with -race, gofmt/vet/golangci-lint clean, pkg/rabbitmq tests pass, check-modules-standalone passes, no conflict with origin/main. One non-blocking finding added to gap-025-appointment-and-workforce-followups (uuid.Parse accepts non-canonical forms unlike the BFF; peers service-catalog/geo-address do no UUID validation)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T07:47:33Z",
+    "verdict": "merge",
+    "notes": "Round-1 rework re-checked. Read the handler diff (pathID UUID guard on GET appointment, GET/PATCH workOrder, appointment.id filter 400). Fresh go test -race -count=1 -cover in services/appointment: 100% in every package. gofmt, go vet, golangci-lint clean; pkg/rabbitmq tests pass; check-modules-standalone passes; board validator clean (573 files); no conflict with origin/main (0 behind). Own compose smoke (isolated project, torn down with -v): searchTimeSlot returns slots, book 201 with work order, duplicate 409, PATCH completed -> exactly one message on q.workforce.completed (repeat completion 200, still 1), abc ids -> 404 (appointment GET, workOrder GET and PATCH) and appointment.id=abc -> 400, zero error lines in the service log."
+  }
+}

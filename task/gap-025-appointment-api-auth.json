@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Appointment and Work Order APIs",
+  "description": "The TMF646 and TMF697 endpoints of services/appointment are unauthenticated, like the other first-slice services. Add authentication and authorisation (customers see their own appointments, only an operator or field role can PATCH a work order), following the approach of gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-and-workforce"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -1,0 +1,401 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
+	"tmf/pkg/outbox"
+	"tmf/pkg/porttest"
+	"tmf/pkg/rabbitmq"
+	"tmf/services/appointment/internal/adapter/httpserver"
+)
+
+// adminURL is the test Postgres (database admin_db), set by TestMain.
+var adminURL string
+
+// brokerURL is the RABBITMQ_URL the tests pass; newPublisher is replaced by a recording fake, so
+// nothing dials it.
+const brokerURL = "amqp://guest:guest@broker.invalid:5672/"
+
+// sent is one event the fake publisher received.
+type sent struct {
+	Exchange, Key, Body string
+	User, Correlation   any
+}
+
+// fakePublisher records what the relay publishes; it stands in for the broker.
+type fakePublisher struct {
+	mu     sync.Mutex
+	events []sent
+	closed atomic.Bool
+}
+
+func (f *fakePublisher) Publish(ctx context.Context, exchange, key string, body any) error {
+	raw, _ := json.Marshal(body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, sent{Exchange: exchange, Key: key, Body: string(raw),
+		User: ctx.Value(rabbitmq.Key(rabbitmq.HeaderUserID)), Correlation: ctx.Value(rabbitmq.Key(rabbitmq.HeaderCorrelationID))})
+	return nil
+}
+func (f *fakePublisher) PublishToQueue(context.Context, string, string, any) error { return nil }
+func (f *fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) error { return nil }
+func (f *fakePublisher) Close() error                                              { f.closed.Store(true); return nil }
+
+func (f *fakePublisher) snapshot() []sent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sent(nil), f.events...)
+}
+
+// useFakePublisher swaps newPublisher for the duration of the test and returns the fake.
+func useFakePublisher(t *testing.T) *fakePublisher {
+	t.Helper()
+	fake := &fakePublisher{}
+	orig := newPublisher
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		assert.Equal(t, brokerURL, url)
+		return fake, nil
+	}
+	t.Cleanup(func() { newPublisher = orig })
+	return fake
+}
+
+func TestMain(m *testing.M) {
+	os.Exit(runTests(m))
+}
+
+func runTests(m *testing.M) int {
+	ctx := context.Background()
+	pg, err := postgres.Run(ctx, "postgres:15",
+		postgres.WithDatabase("admin_db"),
+		postgres.WithUsername("postgres"),
+		postgres.WithPassword("password"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).WithStartupTimeout(60*time.Second)),
+	)
+	// Terminate even when Run fails: it may still hand back the started container.
+	defer func() {
+		if pg != nil {
+			_ = pg.Terminate(ctx)
+		}
+	}()
+	if err != nil {
+		log.Printf("failed to start postgres: %v", err)
+		return 1
+	}
+	if adminURL, err = pg.ConnectionString(ctx, "sslmode=disable"); err != nil {
+		log.Printf("failed to get the postgres connection string: %v", err)
+		return 1
+	}
+
+	// HTTP_PORT=0 is never valid configuration, so tests ask for a kernel-assigned port with the
+	// sentinel value, which the listen seam turns into port 0.
+	defaultPort = porttest.Sentinel
+	realListen := listen
+	listen = func(addr string, h http.Handler) (*httpserver.Server, error) {
+		return realListen(porttest.Rewrite(addr), h)
+	}
+	return m.Run()
+}
+
+var dbCounter atomic.Int64
+
+// newDatabase creates an empty, uniquely named database and returns its URL; it is dropped when
+// the test ends.
+func newDatabase(t *testing.T) string {
+	t.Helper()
+	name := fmt.Sprintf("main_%d_%d", dbCounter.Add(1), time.Now().UnixNano())
+	admin, err := gorm.Open(gormPostgres.Open(adminURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := admin.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error
+		_ = sqlDB.Close()
+	})
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	return strings.Replace(adminURL, "/admin_db?", "/"+name+"?", 1)
+}
+
+func envOf(vars map[string]string) func(string) string {
+	return func(k string) string { return vars[k] }
+}
+
+// startRun runs the service in the background on a fresh database and returns the address it
+// bound, a cancel func and the channel run's result arrives on.
+func startRun(t *testing.T) (addr string, stopRun func(), done chan error, fake *fakePublisher) {
+	t.Helper()
+	fake = useFakePublisher(t)
+	bound := porttest.NewBound()
+	orig := listen
+	listen = func(a string, h http.Handler) (*httpserver.Server, error) {
+		srv, err := orig(a, h)
+		if err == nil {
+			bound.Record(srv.Addr())
+		}
+		return srv, err
+	}
+	t.Cleanup(func() { listen = orig })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done = make(chan error, 1)
+	url := newDatabase(t)
+	go func() { done <- run(ctx, envOf(map[string]string{"DB_URL": url, "RABBITMQ_URL": brokerURL})) }()
+	return "127.0.0.1:" + bound.Wait(t, "http server"), cancel, done, fake
+}
+
+func call(t *testing.T, method, url, body string) (int, string) {
+	t.Helper()
+	return callAs(t, method, url, body, nil)
+}
+
+func callAs(t *testing.T, method, url, body string, headers map[string]string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	require.NoError(t, err)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(out)
+}
+
+const (
+	search = "/tmf-api/appointment/v4/searchTimeSlot"
+	appts  = "/tmf-api/appointment/v4/appointment"
+	orders = "/tmf-api/workOrderManagement/v4/workOrder"
+)
+
+// nextTuesday10 is a slot start the default calendar offers: 10:00 UTC of the first Tuesday that
+// is at least two days away.
+func nextTuesday10() time.Time {
+	d := time.Now().UTC().AddDate(0, 0, 2)
+	for d.Weekday() != time.Tuesday {
+		d = d.AddDate(0, 0, 1)
+	}
+	return time.Date(d.Year(), d.Month(), d.Day(), 10, 0, 0, 0, time.UTC)
+}
+
+func slotBody(start time.Time, extra string) string {
+	return fmt.Sprintf(`{"validFor":{"startDateTime":%q,"endDateTime":%q}%s}`,
+		start.Format(time.RFC3339), start.Add(2*time.Hour).Format(time.RFC3339), extra)
+}
+
+func TestRun_ServesTheAPIAndTheProbesOverTheMigratedDatabase(t *testing.T) {
+	addr, stop, done, fake := startRun(t)
+	base := "http://" + addr
+
+	code, _ := call(t, http.MethodGet, base+"/healthz", "")
+	assert.Equal(t, http.StatusOK, code)
+	code, _ = call(t, http.MethodGet, base+"/readyz", "")
+	assert.Equal(t, http.StatusOK, code)
+
+	start := nextTuesday10()
+	code, body := call(t, http.MethodPost, base+search, fmt.Sprintf(
+		`{"requestedTimeSlot":[{"validFor":{"startDateTime":%q,"endDateTime":%q}}]}`,
+		start.Format(time.RFC3339), start.Add(24*time.Hour).Format(time.RFC3339)))
+	require.Equal(t, http.StatusCreated, code, body)
+	assert.Contains(t, body, start.Format(time.RFC3339), "the 10:00 slot is offered")
+
+	code, body = call(t, http.MethodPost, base+appts, slotBody(start, `,"relatedParty":[{"id":"TECH-001","role":"technician"}]`))
+	require.Equal(t, http.StatusCreated, code, body)
+	code, body = call(t, http.MethodPost, base+appts, slotBody(start, `,"relatedParty":[{"id":"TECH-001","role":"technician"}]`))
+	assert.Equal(t, http.StatusConflict, code, "the same technician and slot is refused: "+body)
+
+	stop()
+	select {
+	case err := <-done:
+		assert.NoError(t, err, "a cancelled context is a clean shutdown")
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not return after its context was cancelled")
+	}
+	assert.True(t, fake.closed.Load(), "the publisher is closed on shutdown")
+}
+
+// Booking and completing over REST reach the broker: the relay publishes the outbox rows to
+// ex.domain.workforce with the caller's user and correlation id.
+func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
+	addr, stop, done, fake := startRun(t)
+	defer func() {
+		stop()
+		assert.NoError(t, <-done)
+	}()
+	base := "http://" + addr
+	hdr := map[string]string{"X-User-ID": "alice", "X-Correlation-ID": "corr-42"}
+
+	code, body := callAs(t, http.MethodPost, base+appts, slotBody(nextTuesday10(), `,"relatedEntity":[{"id":"ord-1","role":"productOrder"}]`), hdr)
+	require.Equal(t, http.StatusCreated, code, body)
+	var created struct {
+		ID            string
+		RelatedEntity []struct{ ID, Role string }
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &created))
+	var workOrderID string
+	for _, e := range created.RelatedEntity {
+		if e.Role == "workOrder" {
+			workOrderID = e.ID
+		}
+	}
+	require.NotEmpty(t, workOrderID)
+
+	code, body = callAs(t, http.MethodPatch, base+orders+"/"+workOrderID, `{"state":"completed"}`,
+		map[string]string{"X-User-ID": "alice", "X-Correlation-ID": "corr-42", "Content-Type": "application/merge-patch+json"})
+	require.Equal(t, http.StatusOK, code, body)
+
+	require.Eventually(t, func() bool { return len(fake.snapshot()) == 3 }, 30*time.Second, 50*time.Millisecond)
+	got := fake.snapshot()
+	for i, key := range []string{"evt.appointment.booked", "evt.workorder.created", "evt.workorder.completed"} {
+		assert.Equal(t, "ex.domain.workforce", got[i].Exchange)
+		assert.Equal(t, key, got[i].Key)
+		assert.Equal(t, "alice", got[i].User)
+		assert.Equal(t, "corr-42", got[i].Correlation)
+	}
+	assert.Contains(t, got[2].Body, workOrderID)
+
+	code, body = call(t, http.MethodGet, base+appts+"/"+created.ID, "")
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Contains(t, body, `"status":"completed"`)
+}
+
+func TestRun_StartsTheOutboxPruner(t *testing.T) {
+	ran := make(chan time.Duration, 1)
+	orig, origInterval := runOutboxPruner, outboxPruneInterval
+	runOutboxPruner = func(ctx context.Context, p *outbox.Pruner) { ran <- 0; <-ctx.Done() }
+	defer func() { runOutboxPruner, outboxPruneInterval = orig, origInterval }()
+
+	_, stop, done, _ := startRun(t)
+	select {
+	case <-ran:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the pruner was not started")
+	}
+	stop()
+	assert.NoError(t, <-done)
+}
+
+func TestNewPublisher_FailsWhenTheBrokerIsUnreachable(t *testing.T) {
+	_, err := newPublisher("amqp://guest:guest@127.0.0.1:1/")
+	assert.Error(t, err)
+}
+
+func TestRun_RejectsMissingOrInvalidConfigurationBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), envOf(nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "DB_URL")
+
+	err = run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://unreachable.invalid/db"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "RABBITMQ_URL")
+
+	err = run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://unreachable.invalid/db", "RABBITMQ_URL": brokerURL, "HTTP_PORT": "0"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+
+	err = run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://unreachable.invalid/db", "RABBITMQ_URL": brokerURL, "APPOINTMENT_OUTBOX_RETENTION": "soon"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "APPOINTMENT_OUTBOX_RETENTION")
+}
+
+func TestRun_FailsWhenTheDatabaseIsUnreachable(t *testing.T) {
+	err := run(context.Background(), envOf(map[string]string{"DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable", "RABBITMQ_URL": brokerURL}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to database")
+}
+
+func TestRun_FailsWhenMigrationsFail(t *testing.T) {
+	orig := migrate
+	migrate = func(string) error { return errors.New("migration refused") }
+	defer func() { migrate = orig }()
+
+	err := run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "migration refused")
+}
+
+func TestRun_FailsWhenThePublisherCannotBeCreated(t *testing.T) {
+	orig := newPublisher
+	newPublisher = func(string) (rabbitmq.Publisher, error) { return nil, errors.New("broker refused") }
+	defer func() { newPublisher = orig }()
+
+	err := run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to create publisher")
+	assert.Contains(t, err.Error(), "broker refused")
+}
+
+func TestRun_FailsWhenThePortIsTaken(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+
+	useFakePublisher(t)
+	err = run(context.Background(), envOf(map[string]string{"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL, "HTTP_PORT": port}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to start http server")
+}
+
+func TestMain_StopsOnSIGINT(t *testing.T) {
+	useFakePublisher(t)
+	t.Setenv("DB_URL", newDatabase(t))
+	t.Setenv("RABBITMQ_URL", brokerURL)
+	// Interrupt once the server is listening: main has installed its signal handler by then, so
+	// the signal cancels its context instead of killing the test process.
+	orig := listen
+	listen = func(a string, h http.Handler) (*httpserver.Server, error) {
+		srv, err := orig(a, h)
+		if err == nil {
+			p, findErr := os.FindProcess(os.Getpid())
+			require.NoError(t, findErr)
+			require.NoError(t, p.Signal(os.Interrupt))
+		}
+		return srv, err
+	}
+	defer func() { listen = orig }()
+
+	main() // returns once the interrupt cancels its context
+}
+
+func TestMain_ExitsWithOneWhenRunFails(t *testing.T) {
+	t.Setenv("DB_URL", "")
+	t.Setenv("RABBITMQ_URL", brokerURL)
+	code := -1
+	orig := exit
+	exit = func(c int) { code = c }
+	defer func() { exit = orig }()
+
+	main()
+
+	assert.Equal(t, 1, code)
+}
