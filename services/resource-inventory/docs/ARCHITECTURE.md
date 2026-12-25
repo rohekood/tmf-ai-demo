@@ -125,6 +125,18 @@ ex.domain.service   evt.service.activation.completed {serviceActivation: {extern
   `inService` straight away (same transaction as the insert); a retirement that came first is not
   undone (only `reserved` and `installed` rows move). The marker table grows by one row per
   activation and is not purged: it is tiny, and removing it would reopen the out-of-order window.
+* **Serialised per externalId by an advisory lock.** Under READ COMMITTED the activation (marker
+  insert, then resource update) and the completion (resource insert, then update where a marker
+  exists) can each run their update before the other's insert commits, miss it, and leave the
+  resources `reserved` for good (reproduced on postgres:15 by interleaving the statements). Both
+  transactions therefore start with `pg_advisory_xact_lock(hashtext('resource-inventory.activation'),
+  hashtext(external_id))`, released at commit: the later one sees the earlier one's commit.
+  `CreateResources` locks its distinct externalIds in sorted order, so two completions with
+  overlapping sets cannot deadlock. The two-key form namespaces the lock against other advisory-lock
+  users and cuts collisions (a collision only serialises two unrelated externalIds, never breaks
+  correctness). The retirement needs no lock: it inserts its retired rows first, so against a
+  completion of the same order the unique (resource order, item) insert already blocks until the
+  other commits, and against an activation the row lock plus the `state` re-check decide it.
 * **Errors**: a body that is not JSON, without `serviceActivation.externalId` or not `completed` is
   dead-lettered; a database failure is retried. The writes are audited like the resources.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -445,10 +446,21 @@ func TestActivateResources_Failures(t *testing.T) {
 		failWhen(t, db, "create", "service_activations")
 		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
 	})
+	t.Run("lock", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "pg_advisory_xact_lock")
+		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
+	})
 	t.Run("update", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "update", "resources")
 		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
+	})
+	t.Run("create: lock", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "pg_advisory_xact_lock")
+		r := withExternalID(newResource(uuid.NewString(), "1", "RS_PORT", "reserved", t0), "so:1")
+		assert.ErrorIs(t, repository.NewRepository(db).CreateResources(context.Background(), []domain.Resource{r}), errInjected)
 	})
 	t.Run("create applies the marker", func(t *testing.T) {
 		db := setupDB(t)
@@ -456,4 +468,85 @@ func TestActivateResources_Failures(t *testing.T) {
 		r := withExternalID(newResource(uuid.NewString(), "1", "RS_PORT", "reserved", t0), "so:1")
 		assert.ErrorIs(t, repository.NewRepository(db).CreateResources(context.Background(), []domain.Resource{r}), errInjected)
 	})
+}
+
+// rendezvous makes two transactions meet right after their inserts: each waits, with its insert
+// uncommitted, until the other has also inserted. That is the interleaving of the lost update, where
+// both then update blind to the other's insert. With the per-external-id lock the second transaction
+// cannot reach its insert until the first commits, so the wait ends by timeout instead.
+type rendezvous struct {
+	mu      sync.Mutex
+	arrived int
+	both    chan struct{}
+}
+
+func newRendezvous() *rendezvous { return &rendezvous{both: make(chan struct{})} }
+
+func (r *rendezvous) meet() {
+	r.mu.Lock()
+	r.arrived++
+	if r.arrived == 2 {
+		close(r.both)
+	}
+	r.mu.Unlock()
+	select {
+	case <-r.both:
+	case <-time.After(750 * time.Millisecond):
+	}
+}
+
+// meetAfterInsert makes the first insert into table on db meet the other transaction at r.
+func meetAfterInsert(t *testing.T, db *gorm.DB, table string, r *rendezvous) {
+	t.Helper()
+	var once sync.Once
+	require.NoError(t, db.Callback().Create().After("gorm:create").Register("meet:"+table, func(tx *gorm.DB) {
+		if tx.Statement.Table == table {
+			once.Do(r.meet)
+		}
+	}))
+}
+
+// interleave runs a and b concurrently and requires both to succeed.
+func interleave(t *testing.T, a, b func() error) {
+	t.Helper()
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, fn := range []func() error{a, b} {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = fn() }()
+	}
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+}
+
+// The activation (marker insert, then resource update) and the completion (resource insert, then
+// update where a marker exists) both miss each other's uncommitted insert under READ COMMITTED; the
+// advisory lock must make one wait for the other so the resources end in service.
+func TestActivateAndCreate_InterleavedNeverLeaveResourcesReserved(t *testing.T) {
+	ctx := context.Background()
+	ext := "so-" + uuid.NewString() + ":1"
+	res := withExternalID(newResource(uuid.NewString(), "1", "RS_RACE_"+uuid.NewString(), "reserved", t0), ext)
+	activateDB, createDB := setupDB(t), setupDB(t)
+	r := newRendezvous()
+	meetAfterInsert(t, activateDB, "service_activations", r)
+	meetAfterInsert(t, createDB, "resources", r)
+
+	interleave(t,
+		func() error { return repository.NewRepository(activateDB).ActivateResources(ctx, ext, t0) },
+		func() error { return repository.NewRepository(createDB).CreateResources(ctx, []domain.Resource{res}) })
+
+	assert.Equal(t, "inService", stateOf(t, repository.NewRepository(setupDB(t)), res))
+}
+
+func TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock(t *testing.T) {
+	ctx := context.Background()
+	repo := repository.NewRepository(setupDB(t))
+	orderA, orderB, spec := uuid.NewString(), uuid.NewString(), "RS_LOCK_"+uuid.NewString()
+	a1, a2 := withExternalID(newResource(orderA, "1", spec, "reserved", t0), "so-z:1"), withExternalID(newResource(orderA, "2", spec, "reserved", t0), "so-a:1")
+	a3 := withExternalID(newResource(orderA, "3", spec, "reserved", t0), "so-z:1")
+	b1, b2 := withExternalID(newResource(orderB, "1", spec, "reserved", t0), "so-a:1"), withExternalID(newResource(orderB, "2", spec, "reserved", t0), "so-z:1")
+	interleave(t,
+		func() error { return repo.CreateResources(ctx, []domain.Resource{a1, a2, a3}) },
+		func() error { return repo.CreateResources(ctx, []domain.Resource{b1, b2}) })
 }

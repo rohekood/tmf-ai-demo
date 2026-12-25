@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"tmf/pkg/audituser"
@@ -69,12 +70,41 @@ func (r *postgresRepo) inTransaction(ctx context.Context, fn func(tx *gorm.DB) e
 	})
 }
 
+// lockActivations takes, until the transaction ends, the advisory lock of each distinct external id
+// in sorted order (so two transactions locking overlapping sets cannot deadlock). ActivateResources
+// (marker insert, then resource update) and CreateResources (resource insert, then update where a
+// marker exists) each miss the other's uncommitted insert under READ COMMITTED, leaving resources
+// reserved forever; serialising them per external id makes the later one see the earlier's commit.
+// The two-key form namespaces the lock so it cannot collide with other users of advisory locks.
+func lockActivations(tx *gorm.DB, externalIDs ...string) error {
+	ids := append([]string(nil), externalIDs...)
+	sort.Strings(ids)
+	for i, id := range ids {
+		if i > 0 && ids[i-1] == id {
+			continue
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", activationLockNamespace, id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const activationLockNamespace = "resource-inventory.activation"
+
 // CreateResources: the unique (resource_order_id, resource_order_item_id) makes a redelivery a no-op.
 func (r *postgresRepo) CreateResources(ctx context.Context, resources []domain.Resource) error {
 	if len(resources) == 0 {
 		return nil
 	}
+	externalIDs := make([]string, len(resources))
+	for i, res := range resources {
+		externalIDs[i] = res.ExternalID
+	}
 	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockActivations(tx, externalIDs...); err != nil {
+			return err
+		}
 		if err := insertIgnoringDuplicates(tx, toRows(resources)); err != nil {
 			return err
 		}
@@ -119,6 +149,9 @@ func moveInService(scope *gorm.DB, at time.Time) error {
 // makes the same move happen for resources recorded later by CreateResources.
 func (r *postgresRepo) ActivateResources(ctx context.Context, externalID string, at time.Time) error {
 	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockActivations(tx, externalID); err != nil {
+			return err
+		}
 		err := tx.Clauses(clause.OnConflict{DoNothing: true}).
 			Create(&ActivationTable{ExternalID: externalID, CompletedAt: at, CreatedAt: at}).Error
 		if err != nil {
