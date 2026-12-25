@@ -41,7 +41,7 @@
     {
       "timestamp": "2026-12-25T03:53:16Z",
       "recorded_by": "task-worker",
-      "decision": "Recurring total is always labelled 'Total per month'; fee block shows net, 'Tax (rate)' (existing wording, not 'VAT'), gross, and 'One-time install fee \u2014 charged with first bill'; fee formatted in its own currency.",
+      "decision": "Recurring total is always labelled 'Total per month'; fee block shows net, 'Tax (rate)' (existing wording, not 'VAT'), gross, and 'One-time install fee — charged with first bill'; fee formatted in its own currency.",
       "rationale": "Labelling only when a fee exists would make the same screen inconsistent. 'Tax' matches the existing breakdown. Payment still authorises recurring only, so the copy does not say the fee was charged."
     },
     {
@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "tsc clean; vitest 173 files/1865 tests pass, 100% statements/branches/functions/lines. Real compose stack (dev-auth, API level): Fiber Internet 500 Installed cart has cartTotalPrice oneTime 108.90 EUR (net 99, tax 9.90 at 10%) next to recurring 37.08 (24%); after checkout the saga COMPLETES and the cart stays Active, unchanged and readable by its owner (never closed/cleared), so the confirmation's cart read shows correct figures. A second customer gets 422 CART_OF_OTHER_CUSTOMER before and after the order: cartId in router state gives no IDOR (BFF cartAccessible). Reload keeps history state; a direct visit shows the order id alone, no crash. Fee uses its own currency, no hard-coded currency or tax. smoke/run.mjs edits legitimate (mock /api/me/products; /^Total/ keeps the not-vacuous check; added a no-fee assertion). Lint (eslint-plugin-jsx-a11y missing from the shared node_modules) and the browser smoke could not be run here; CI has no lint job (only Analyze/CodeQL), and the only a11y rule is the IconButton label rule, which the change does not touch. Non-blocking findings recorded in gap-008-onetime-fee-ui-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T04:04:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran on PR head: tsc -b clean; vitest 173 files/1865 tests pass, coverage 100% statements/branches/functions/lines. Browser smoke (yarn smoke, Auth0 localStorage stub) passed; inspected cart-onetime-fee, checkout-onetime-fee, order-onetime-fee and order-no-fee screenshots: fee is a separate block (net, tax, gross) under 'Total per month', labelled 'charged with first bill', nothing claims it was paid, no fee block without a fee. Skimmed diff (api.ts normalizeCart/oneTimeOf, types.ts, cartTotals.tsx, four pages, smoke/run.mjs): no issues. Board validator clean. PR merges cleanly with origin/main (#706 not UI). eslint not run (jsx-a11y plugin missing, pre-existing, no CI lint job)."
   }
 }
