@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,13 +79,21 @@ func (c *CachedGISClient) CheckPolygon(ctx context.Context, addr domain.Address)
 
 // cacheKey is the prefix plus the hex SHA-256 of the normalized address, so no personal data
 // (street, house number) sits in Valkey keys or tooling output.
+//
+// Normalization is exactly what the geo-address provider does before it answers: every field is
+// trimmed and only the city is lower-cased. The cache must never merge two addresses a provider
+// answers differently, so it must not be wider than that (MockGISClient and mock-gis follow the
+// same rule). Every field is length-prefixed, so no field content, control characters included,
+// can move a boundary and make two different addresses hash alike.
 func (c *CachedGISClient) cacheKey(addr domain.Address) string {
 	h := sha256.New()
-	for _, f := range []string{addr.Zip, addr.City, addr.Street, addr.Number} {
-		// Fields are lower-cased, trimmed and whitespace-collapsed; the unit separator keeps
-		// "a"+"bc" and "ab"+"c" apart.
-		h.Write([]byte(strings.Join(strings.Fields(strings.ToLower(f)), " ")))
-		h.Write([]byte{0x1f})
+	for i, f := range []string{addr.Zip, addr.City, addr.Street, addr.Number} {
+		f = strings.TrimSpace(f)
+		if i == 1 {
+			f = strings.ToLower(f)
+		}
+		h.Write([]byte(strconv.Itoa(len(f)) + ":"))
+		h.Write([]byte(f))
 	}
 	return c.keyPrefix + "gis:polygon:" + gisKeyVersion + ":" + hex.EncodeToString(h.Sum(nil))
 }

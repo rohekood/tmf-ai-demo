@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"strings"
 	"time"
 	"tmf/services/qualification/internal/core/domain"
 )
@@ -16,8 +17,9 @@ func NewMockGISClient() *MockGISClient {
 func (m *MockGISClient) CheckPolygon(ctx context.Context, addr domain.Address) (bool, error) {
 	// Simulate Network Latency
 	time.Sleep(100 * time.Millisecond)
-	// Logic: If City is Berlin, we return true. Else false.
-	return addr.City == "Berlin", nil
+	// Logic: If City is Berlin, we return true. Else false. Like geo-address, the city is
+	// compared trimmed and case-insensitively (the GIS cache key normalizes the same way).
+	return strings.EqualFold(strings.TrimSpace(addr.City), "Berlin"), nil
 }
 
 // MockInventoryClient simulates an Inventory lookup

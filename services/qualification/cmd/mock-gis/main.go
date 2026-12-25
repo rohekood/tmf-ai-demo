@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -125,7 +126,7 @@ func serveGIS(ch amqpconn.Channel, msgs <-chan amqp.Delivery, logger *slog.Logge
 		}
 		_ = json.Unmarshal(d.Body, &req)
 
-		if req.Address.City == "Nowhere" {
+		if strings.EqualFold(strings.TrimSpace(req.Address.City), "Nowhere") {
 			inFootprint = false
 		}
 
