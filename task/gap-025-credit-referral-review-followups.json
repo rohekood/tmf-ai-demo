@@ -65,7 +65,7 @@
       "rationale": "How long a customer's order may wait and whether it is then reminded, auto-rejected or cancelled is a business-policy choice (customer experience versus operator load) the task and docs give no basis for. The owner rule forbids editing another task's checklist, so a new task depending on it records the correction."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [
     {
       "timestamp": "2026-12-25T06:26:13Z",
@@ -73,5 +73,11 @@
       "question": "What is the review SLA for a held credit-referral order, and what happens when it passes?",
       "context": "A HELD saga waits for a person indefinitely: the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews. Options: (A) reminder only: after N hours with no decision, log a WARN (and later publish an event) for the operator, the order stays held; (B) auto-reject after M days: reject the held order (held -> rejected, saga FAILED with CREDIT_REVIEW_REJECTED or a new reason CREDIT_REVIEW_EXPIRED) so the cart is freed and the customer told; (C) auto-cancel. Recommendation: (A)+(B): a reminder after 4 working hours and an automatic reject with a distinct reason CREDIT_REVIEW_EXPIRED after 3 days, because a customer cannot wait indefinitely but a person should get the first chance. Needs from the owner: N and M, and whether expiry may reject without a person. Not implemented; the other checklist items are done."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-followups",
+    "pr_number": 719,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/719",
+    "pushed_at": "2026-12-25T06:32:14Z"
+  }
 }
