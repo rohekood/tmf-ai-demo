@@ -9,26 +9,52 @@
   "checklist": [
     {
       "step": "Decision recorded: where the check sits and how an invalid configuration reaches the user",
-      "done": false
+      "done": true
     },
     {
       "step": "Cart HTTP client with timeout; fail closed; disabled when CART_CONFIGURATOR_URL is empty; tests for valid, invalid, 502 and timeout",
-      "done": false
+      "done": true
     },
     {
       "step": "Compose: cart gets CART_CONFIGURATOR_URL; smoke: an incompatible bundle is refused, a valid one accepted",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (services/shopping-cart/docs, services/product-configurator/docs/ARCHITECTURE.md s.3)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The check sits per add, inside the per-cart lock, against the cart's current lines plus the new one; not at checkout.",
+      "rationale": "The user learns at the add which item conflicts and an invalid cart can never reach checkout (nothing downstream needs a re-check). Under the lock, concurrent adds cannot each pass against a cart the other changes. Cost: the lock is held for the HTTP call (3s timeout). Rejected: checking before the lock on a snapshot (racy), checkout-time only (the owner-decided user notification is per add and a checkout refusal has no existing async channel)."
+    },
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "An invalid configuration reaches the user as evt.cart.item.add_failed with new reason CONFIGURATION_INVALID, message = the configurator's violation messages; no verdict is CONFIGURATOR_UNAVAILABLE.",
+      "rationale": "Owner decision: reuse the add_failed path. The BFF already relays the event to the user's /ws/events and the UI toast falls back to event.message for a reason it has no copy for, so the violation text is shown with no BFF or topology change (UI tests added to pin it). Rejected: a new event or binding (none needed), a UI copy per reason (the violation text is specific, a fixed copy would lose it)."
+    },
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Fail closed: only a 200 with state valid adds the item. Transport error, 3s timeout, 5xx, unreadable body and unknown state are retryable no-verdict errors (bounded retry then dead-letter, add refused); a 4xx is permanent; a refusal is permanent.",
+      "rationale": "A purchase gate must never accept on a guess. Retrying a down configurator is cheap and rides out a restart, but the serial command queue stalls about 12s per add while it is down (documented). Rejected: dead-lettering no-verdict at once (a restart would refuse every add), fail open (never)."
+    },
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The check is disabled when CART_CONFIGURATOR_URL is empty (the service default); compose sets it to http://product-configurator:8080. A non-http(s) value fails the startup.",
+      "rationale": "The configurator has no chart yet (gap-025-configurator-chart, gitops on hold), so the cluster cart must keep working without it, and a release must not make every add depend on another service. A malformed URL that silently disabled the check would be a fail-open, so it is a startup error. The chart gets no value yet (empty default = off)."
+    }
+  ],
+  "stage": "implementing"
 }
