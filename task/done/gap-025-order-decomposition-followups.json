@@ -1,0 +1,60 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition review",
+  "description": "Non-blocking findings from the review of PR #685 (https://github.com/rohekood/tmf-ai-demo/pull/685) of task gap-025-order-decomposition.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/order-decomposition",
+  "depends_on": [
+    "gap-025-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "Commands are dropped until Service Ordering Management binds a queue to cmd.service.order.create on ex.domain.service: the relay publishes non-mandatory, so the outbox row is marked PUBLISHED and the command is lost (reviewer smoke confirmed). Before the service is deployed (gap-025-order-decomposition-chart) either publish with rabbitmq.WithMandatory (row stays PENDING and retries) or bind a parking queue in definitions.json and gitops, and replay the decompositions.service_order of orders decomposed before the consumer existed. Record a decisions entry and coordinate with gap-025-service-ordering-management. DONE: relay publishes mandatory, row stays PENDING (decision recorded); replay documented in services/order-decomposition/docs/ARCHITECTURE.md; real-broker test TestRun_HoldsTheCommandUntilAQueueIsBound.",
+      "done": true
+    },
+    {
+      "step": "Eight identical copies of the outbox relay (order-management, order-decomposition, pocv, pricing, product-catalog-management, quote, service-catalog, shopping-cart worker/outbox_worker.go); pkg/outbox has only the Pruner. Extract a shared relay into pkg/outbox (generic over the outbox table) and delete the copies once pkg/ is free of PR #680. DEFERRED, moved to follow-up task gap-025-outbox-relay-extraction (starts after gap-025-credit-referral-review merges; touches order-management and pocv).",
+      "done": true
+    },
+    {
+      "step": "Switch services/order-decomposition/internal/adapter/health to pkg/health once PR #680 (gap-020-health-endpoints-probes-followups-followups) merges and delete the local copy and its tests. Note: task gap-020-health-endpoints-probes-followups-followups (PR #680's branch) lists the other health copies; it is not edited here to avoid a modify/delete conflict with #680, so this item is the only place that names the order-decomposition copy (services/order-decomposition/internal/adapter/health). Also replay: decompositions.service_order of orders decomposed before the consumer existed must be republished (see the first item). DONE: cmd/server uses tmf/pkg/health with WithConsumers(sup.ConsumersHealthy); local copy deleted.",
+      "done": true
+    },
+    {
+      "step": "docs/ANALYSIS_BROADBAND.md s.5.2 step 4: a Device offering decomposes to RFS_CPE; the first slice leaves the Wifi 6 router unmapped. Make sure gap-025-order-decomposition-catalog-rules covers the RFS_CPE rule (catalog-rules checklist names only the CFS_HSI matrix characteristics). NOT covered by catalog-rules; moved to follow-up task gap-025-order-decomposition-rfs-cpe-rule.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T02:02:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped cmd.service.order.create commands are fixed by publishing mandatory in order-decomposition's relay (row stays PENDING on ErrUnroutable, warn log), not by a holding queue.",
+      "rationale": "Rejected a durable holding queue in definitions.json: it keeps receiving a copy of every command after Service Ordering Management binds its own queue (unbounded growth, needs manual drain), and requires a gitops sync (tmf-gitops is on hold). Mandatory needs no topology change and delivers automatically once a queue is bound. Cost: a 500ms retry loop with a warn line per held row until then. Replay of already-lost rows is a documented SQL reset to PENDING."
+    },
+    {
+      "timestamp": "2026-12-25T02:02:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Relay extraction into pkg/outbox deferred to gap-025-outbox-relay-extraction; RFS_CPE rule moved to gap-025-order-decomposition-rfs-cpe-rule.",
+      "rationale": "Extraction touches order-management and pocv, which PR #700 (gap-025-credit-referral-review) is changing. gap-025-order-decomposition-catalog-rules does not name RFS_CPE (its checklist covers the offering-to-CFS link, RFS from the catalog and the s.5.2 matrix characteristics only) and its checklist may not be edited, so a separate follow-up carries it. No gitops binding is needed by this change (mandatory publish adds no queue); tmf-gitops is on hold anyway."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-followups",
+    "pr_number": 702,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/702",
+    "pushed_at": "2026-12-25T02:02:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T02:09:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/702",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (docs only). docs/interfaces/order-decomposition.json cmd.service.order.create now states mandatory publish, row held PENDING and retried until a queue is bound, consumer idempotent on orderId; matches outbox_worker.go (rabbitmq.WithMandatory) and services/order-decomposition/docs/ARCHITECTURE.md. Grep of docs/, services/*/docs, docs/design, ARCHITECTURE.md, ANALYSIS*.md found no remaining claim that order-decomposition commands are dropped or non-mandatory. go test -count=1 -cover ./... 100% in every package; gofmt, go vet, golangci-lint clean. Non-blocking findings tracked in gap-025-order-decomposition-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T02:10:49Z",
+    "verdict": "merge",
+    "notes": "Round 1 rework re-checked: docs/interfaces/order-decomposition.json cmd.service.order.create now says the relay publishes mandatory, broker returns unroutable, row held PENDING and retried each poll; matches outbox_worker.go (WithMandatory, ErrUnroutable -> continue). Only the doc and task file changed since the tests I ran in round 0, so no code re-run of go test. Ran gofmt (clean), go vet and golangci-lint on services/order-decomposition (0 issues), scripts/check-modules-standalone.sh (pass), task board validator (no violations). Branch contains origin/main (no merge conflicts)."
+  }
+}

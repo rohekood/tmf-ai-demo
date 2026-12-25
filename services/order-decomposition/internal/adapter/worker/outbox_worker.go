@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -95,8 +96,16 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 			if ctx.Err() != nil {
 				return nil
 			}
-			// Publish
-			if err := w.publisher.Publish(publishContext(ctx, evt.Headers), w.exchangeName, evt.Topic, json.RawMessage(evt.Payload)); err != nil {
+			// Publish mandatory: every command this service relays must reach a consumer. Without
+			// it a command published while no queue is bound (Service Ordering Management is not
+			// deployed yet) is dropped by the broker, acked, and the row marked PUBLISHED.
+			err := w.publisher.Publish(rabbitmq.WithMandatory(publishContext(ctx, evt.Headers)), w.exchangeName, evt.Topic, json.RawMessage(evt.Payload))
+			if errors.Is(err, rabbitmq.ErrUnroutable) {
+				// Expected until a queue is bound: the row stays PENDING and is retried every poll.
+				slog.Warn("No queue bound for outbox event, holding it", "id", evt.ID, "topic", evt.Topic, "exchange", w.exchangeName)
+				continue
+			}
+			if err != nil {
 				slog.Error("Failed to publish event", "id", evt.ID, "error", err)
 				continue
 			}

@@ -1,0 +1,24 @@
+{
+  "title": "Order Decomposition: map a Device offering to an RFS_CPE service item",
+  "description": "docs/ANALYSIS_BROADBAND.md s.5.2 step 4: a Device offering decomposes to RFS_CPE; the first slice leaves the Wifi 6 router (PO_WIFI6_ROUTER) unmapped, recorded in decompositions.unmapped_items. gap-025-order-decomposition-catalog-rules does not cover it (its checklist names only the offering-to-CFS link, RFS from the catalog and the s.5.2 matrix characteristics). Split from gap-025-order-decomposition-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide how a Device offering maps to RFS_CPE (static rule or via the catalog rules of gap-025-order-decomposition-catalog-rules; record a decisions entry) and check RFS_CPE exists in the service catalog seed",
+      "done": false
+    },
+    {
+      "step": "A Device item yields an RFS_CPE service order item (failing-first test); the Wifi 6 router is no longer unmapped; contract docs/interfaces/order-decomposition.json and docs/ARCHITECTURE.md updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; order-decomposition at 100% coverage",
+      "done": false
+    }
+  ]
+}

@@ -33,9 +33,23 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   id, `serviceOrderItem[]`), through the outbox so it is never lost when the decomposition commits
   and never sent when it rolls back. A command (not an event) because Service Ordering Management
   (`gap-025-service-ordering-management`, not built) owns creating the ServiceOrder: this service
-  tells it what to order. When that service exists it binds its own queue to the key; until then
-  the broker drops the message (the publish is not mandatory, as for the service catalog's events)
-  and the decomposition stays in `decompositions` for audit and replay. Contract:
+  tells it what to order. When that service exists it binds its own queue to the key. Until then
+  the relay publishes the command **mandatory** (`rabbitmq.WithMandatory`): the broker returns it as
+  unroutable, the relay logs a warning and leaves the outbox row `PENDING`, and retries it every
+  poll, so the command is delivered as soon as a queue is bound and is never marked `PUBLISHED`
+  while nobody received it. Rejected: a durable holding queue bound in `definitions.json` (it would
+  keep receiving a copy of every command after the real consumer binds, growing without bound
+  unless someone deletes it, and needs a matching gitops change) and publishing non-mandatory (the
+  command is lost). The cost of mandatory: while no queue is bound the relay retries each held row
+  every 500ms (one warn line each); the rows are small and the state is temporary.
+  The decomposition stays in `decompositions` for audit and replay. **Replay** of a command lost
+  before this behaviour (rows already `PUBLISHED` with no consumer bound at the time; pick the
+  order ids from `decompositions` decomposed before Service Ordering Management was deployed):
+  `UPDATE outbox_events SET status = 'PENDING' WHERE topic = 'cmd.service.order.create' AND
+  status = 'PUBLISHED' AND payload->>'orderId' IN (...)` (the relay republishes them; the
+  consumer must treat the command as idempotent on `externalId`). The pruner deletes `PUBLISHED`
+  rows after `ORDER_DECOMPOSITION_OUTBOX_RETENTION`, so replay inside that window; after it,
+  rebuild the row from `decompositions.service_order`. Contract:
   `docs/interfaces/order-decomposition.json`, pinned by `internal/usecase/contract_test.go`.
 * **Decomposition rules** (`domain.DefaultRules`): a static table keyed by `offeringId`. The Fiber
   1G bundle `PO_FIBER_1G_BUNDLE` and its connectivity part `PO_FIBER_SERVICE` map to the CFS
