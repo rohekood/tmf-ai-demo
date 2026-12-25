@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-order review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-order (PR #705).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pocv, services/order-management, docs/interfaces, docs/design",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Once gap-008-onetime-fee-cart-followups makes itemPrice[] always present on cart items, make the TMF622 productOrderItem read consistent (docs and tests in order-management: itemPrice present for every item, recurring first); the order read passes the item list through as is, so only the docs and tests change.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T10:39:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Scope stays docs and tests only; no code change. Verified on main: CartItem.MarshalJSON (services/shopping-cart/internal/core/domain/cart.go) always emits itemPrice with the recurring entry first and oneTime only when HasOneTime (cart_test.go, cart_item_contract_test.go); order-management rest_handler.go passes cart items through as json.RawMessage. UI types (ordering/types.ts, api.ts) already treat itemPrice as optional via oneTimeOf and document it as always sent; left unchanged since tolerating legacy stored orders is correct and no type is wrong. BFF has no itemPrice/productOrderItem handling (pass-through).",
+      "rationale": "Both preconditions held, so per the task only docs and tests change. Rejected tightening the UI type to required: orders stored before the cart change have no itemPrice on fee-less items, and the UI contract docs explicitly allow absence."
     }
   ]
 }

@@ -412,6 +412,34 @@ func TestRest_AnOrderWithoutAFeeCarriesTheRecurringOrderTotalPrice(t *testing.T)
 	assert.NotContains(t, body, "oneTime")
 }
 
+func TestRest_EveryOrderItemCarriesItemPriceRecurringFirstAndOneTimeOnlyWithAFee(t *testing.T) {
+	cart := `{"items":[
+		{"offeringId":"a","quantity":1,"itemPrice":[{"priceType":"recurring","unitPrice":10,"currency":"EUR"}]},
+		{"offeringId":"b","quantity":1,"itemPrice":[{"priceType":"recurring","unitPrice":20,"currency":"EUR"},
+			{"priceType":"oneTime","unitPrice":5,"currency":"EUR"}]},
+		{"offeringId":"c","quantity":3,"itemPrice":[{"priceType":"recurring","unitPrice":30,"currency":"EUR"}]}]}`
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(cart)}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	var got struct {
+		Items []struct {
+			ItemPrice []map[string]any `json:"itemPrice"`
+		} `json:"productOrderItem"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	require.Len(t, got.Items, 3)
+	wantTypes := [][]string{{"recurring"}, {"recurring", "oneTime"}, {"recurring"}}
+	for i, item := range got.Items {
+		require.NotEmpty(t, item.ItemPrice, "item %d has itemPrice", i)
+		var types []string
+		for _, p := range item.ItemPrice {
+			types = append(types, p["priceType"].(string))
+		}
+		assert.Equal(t, wantTypes[i], types, "item %d: recurring first, oneTime only with a fee", i)
+	}
+}
+
 func TestRest_AnOrderStoredWithoutACartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"items":[{"offeringId":"x","quantity":1}]}`)}}
 
