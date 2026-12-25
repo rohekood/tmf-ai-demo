@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -65,7 +65,7 @@
   "review": {
     "reviewed_at": "2026-12-25T21:46:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/778",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: the placeholder label for the default SLA durations is in services/assurance/docs/ARCHITECTURE.md s.8 only; docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md and docs/interfaces/assurance.json state the defaults without saying they are placeholders (tracked in gap-025-assurance-sla-clock-followups)",
@@ -76,8 +76,14 @@
         "summary": "Non-blocking: no test races a real resolve against BreachOverdue on one Postgres (the lock-skip and re-check are tested separately; mutation of SKIP LOCKED is caught only by a 2m test hang, not an assertion) (tracked in followups)",
         "file": "services/assurance/internal/adapter/repository/ticket_repo_test.go",
         "line": 0
+      },
+      {
+        "summary": "Blocking (pr-decision): the default SLA durations are stated as plain facts in docs/ANALYSIS.md (SLA Management row), docs/ANALYSIS_BROADBAND.md (SLA logic row) and docs/interfaces/assurance.json (evt.troubleticket.sla.breached description) without saying they are the worker's placeholders, not owner figures (only services/assurance/docs/ARCHITECTURE.md s.8 does). The first decision claims the docs label them. Required: in each of those three places add a short statement that the defaults are placeholders chosen by the implementation (the docs give no durations) to be replaced by the owner, via ASSURANCE_SLA_RULES; then remove the first checklist item of gap-025-assurance-sla-clock-followups.json (the concurrency test item stays there).",
+        "file": "docs/ANALYSIS.md",
+        "line": 88
       }
     ],
-    "notes": "Coverage 100% every assurance package under -race; fmt, vet, build, golangci-lint, shellcheck, helm lint, check-modules-standalone pass. Mutations: dropping the status filter in overdue() fails TestListOverdue; dropping the open guard in MarkBreached fails domain and usecase tests; dropping SKIP LOCKED makes the repository tests hang until the timeout (caught). Invalid ASSURANCE_SLA_RULES fails startup (tested); unknown type falls back to severity/*, documented. Compose smoke in isolated project: major with 20s rule breached once (event once, slaBreachDate set), resolved ticket and minor ticket never breached, no repeat after 10s, no errors in logs."
-  }
+    "notes": "Coverage 100% every assurance package under -race; fmt, vet, build, golangci-lint, shellcheck, helm lint, check-modules-standalone pass. Mutations: dropping the status filter in overdue() fails TestListOverdue; dropping the open guard in MarkBreached fails domain and usecase tests; dropping SKIP LOCKED makes the repository tests hang until the timeout (caught). Invalid ASSURANCE_SLA_RULES fails startup (tested); unknown type falls back to severity/*, documented. Compose smoke in isolated project: major with 20s rule breached once (event once, slaBreachDate set), resolved ticket and minor ticket never breached, no repeat after 10s, no errors in logs. | pr-decision override: re-ran coverage (100% all packages, -race), gofmt, vet, golangci-lint, check-modules-standalone; MarkBreached status-guard mutation fails TestMarkBreached and the usecase test; merge-tree clean. Overridden to needs_work only because the placeholder label is missing from three docs that present invented durations as rules; the false claim in the first decision should be made true by the docs edit. The concurrency test finding stays a follow-up."
+  },
+  "stage": "needs_work"
 }
