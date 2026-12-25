@@ -1,7 +1,7 @@
 {
   "title": "Resource Allocation: pool management, Resource Inventory split and refinements",
   "description": "Open points left by the first slice of services/resource-allocation (see its docs/ARCHITECTURE.md s.7 and s.8): (1) the pools are seeded by migration (8 ports, 8 VLAN ids, 8 ONTs); add pool administration (add and retire pool resources, a retired resource is never handed out, capacity alerting) as the TMF685 write side; (2) the TMF652 delete action (release one item of an order) and the partial cancellation of an order item; (3) the SKIP LOCKED false exhaustion moved to gap-025-resource-allocation-exhaustion-retry; (4) a failed order stays failed for its externalId: decide an explicit retry (a re-request of a failed externalId when the pool has stock again) and record it; (5) the Resource Inventory (TMF639) real service that replaces the capacity query of mock-inventory: allocated resources become inventory resources with a lifecycle (installed, in service).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -17,7 +17,7 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-resource-allocation-delete-action: the delete action and partial cancellation (large: order state machine and event payloads)",
+      "step": "Moved, not implemented here \u2014 gap-025-resource-allocation-delete-action: the delete action and partial cancellation (large: order state machine and event payloads)",
       "done": true
     },
     {
@@ -25,7 +25,7 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-resource-inventory: the Resource Inventory (TMF639) split into its own task",
+      "step": "Moved, not implemented here \u2014 gap-025-resource-inventory: the Resource Inventory (TMF639) split into its own task",
       "done": true
     },
     {
@@ -33,7 +33,7 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-resource-allocation-outbox-relay-switch (depends on gap-025-outbox-relay-extraction, whose checklist lists eight other services and does not cover this copy): switch to the shared relay and delete internal/adapter/worker/outbox_worker.go",
+      "step": "Moved, not implemented here \u2014 gap-025-resource-allocation-outbox-relay-switch (depends on gap-025-outbox-relay-extraction, whose checklist lists eight other services and does not cover this copy): switch to the shared relay and delete internal/adapter/worker/outbox_worker.go",
       "done": true
     },
     {
@@ -117,27 +117,26 @@
     "pushed_at": "2026-12-25T12:13:20Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T12:18:35Z",
+    "reviewed_at": "2026-12-25T12:32:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/743",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Capacity alert floods the log (internal/usecase/allocation.go warnWhenLow, called from CreateOrder and RetirePoolResource): it warns after every completed order on a pool at or below 20% free and after every retire call, also a repeated retire that changed nothing. Fix: warn only when the call moves the pool across the threshold (above to at-or-below), or rate-limit per pool; RetirePoolResource must not warn when the resource was already retired (the repo must tell the use case that nothing changed). Test: a second order on an already-low pool and a repeated retire produce no further warning; crossing produces exactly one.",
-        "file": "services/resource-allocation/internal/usecase/allocation.go",
-        "line": 260
+        "summary": "No -race test drives warnWhenLow concurrently; the mutex makes it correct (check-and-set under one lock, one entry per spec id), but a test with parallel crossers asserting one warning would pin it",
+        "file": "services/resource-allocation/internal/usecase/allocation_test.go",
+        "line": 660
       },
       {
-        "summary": "Migration 000004 down silently puts every retired resource back in service (column dropped). Fix: a comment in 000004_pool_retirement.down.sql and a line in services/resource-allocation/docs/ARCHITECTURE.md saying so (or refuse the down while retired rows exist). TestMigrate_RetirementGoesDownAndKeepsTheResources asserts only the row count; extend it if behaviour changes.",
-        "file": "services/resource-allocation/internal/adapter/repository/migrations/000004_pool_retirement.down.sql",
-        "line": 1
-      },
-      {
-        "summary": "Retire-vs-allocate wait tests (internal/adapter/repository/pool_admin_test.go:170-232, TestAllocate_AWaitedFor...) use time.Sleep(300ms)/time.After and never assert the waiter is blocked. Fix: poll pg_stat_activity (wait_event_type = 'Lock') or pg_locks until the waiting backend appears, with a deadline, instead of sleeping, in both tests; add the opposite order: a retire that waits behind an uncommitted allocation of the same row (assert it is blocked, then commit and roll back variants as relevant). Also: dropping 'retired_at IS NULL' from waitSQL (allocation_repo.go:~134) is not caught by any test (my mutation run passed, since the next round's allocation statement filters anyway); add an assertion that distinguishes it, e.g. the wait must not block on a retired-but-uncommitted-held row (lock a retired row from another transaction while a free row exists/pool exhausted and assert no wait), or drop the filter claim from the decision.",
+        "summary": "waitUntilBlocked accepts any lock-waiting backend of the per-test database, not the waiter's pid; holdLast hangs on <-holding if the holder errors before close(holding)",
         "file": "services/resource-allocation/internal/adapter/repository/pool_admin_test.go",
-        "line": 170
+        "line": 172
+      },
+      {
+        "summary": "warnWhenLow reads the pool outside the lock, so two interleaved calls can store a stale low/not-low state; worst case one extra or one missed warning",
+        "file": "services/resource-allocation/internal/usecase/allocation.go",
+        "line": 306
       }
     ],
-    "notes": "Verified: resource-allocation go test -race 100% all packages (TESTCONTAINERS_HOST_OVERRIDE set); repository allocate/retire/add tests -race -count=10 pass; gofmt, go vet, golangci-lint 0 issues; check-modules-standalone clean; merge-tree vs origin/main has no conflicts. (a) Release only clears allocated_item_id, retired_at stays and every allocation/free-count/wait statement filters retired_at IS NULL, so a held-then-retired resource does not return to free (TestRetirePoolResource_AHeldResource...); re-add is a single INSERT ON CONFLICT DO UPDATE ... WHERE retired_at IS NOT NULL, row-locked against allocation, and re-adding a still-held value keeps it allocated. (b) Retire-vs-allocate wait tests commit and roll back, outcomes deterministic (sleep only widens the window), 10x race clean. (c) Warning fires once per pool per completed order, not on failed orders; with a low pool it is one per order, judged non-blocking, tracked. (d) Down path restores the old index and drops the column; works but silently re-frees retired resources, tracked. (e) Admin routes unauthenticated: new task gap-025-resource-allocation-admin-api-auth (depends on gap-025-resource-allocation-api-auth, not edited). (f) delete-action, resource-inventory and outbox-relay-switch tasks exist with real checklists; outbox-relay-extraction indeed does not list resource-allocation; the worker copy exists; retry rejection rationale (would rewrite a published failed answer, new externalId retries) is sound. Smoke: reviewed the worker's .smoke artifacts (drive.out, ra.log): add/409/404/400, retire idempotent, malformed id 404, retired port never handed out across 10 orders, pool low true at exhaustion, 2 low warnings, no errors or panics; I did not rerun compose. Follow-ups tracked in gap-025-resource-allocation-followups-followups. | pr-decision override: the three follow-ups the reviewer filed are defects in code this PR adds, so they are folded into this task instead of tracked separately (followups task removed). Independently verified: go test -race -count=1 -cover 100% all packages, repository race tests -count=5 pass, gofmt/vet/golangci-lint clean, check-modules-standalone clean, merge-tree clean. Mutation (dropped retired_at IS NULL from waitSQL) survived: no test fails."
-  },
-  "stage": "in_review"
+    "notes": "Round 1 verified: coverage 100% -race all packages; wait/retire tests -count=10 -race pass; waitSQL mutation fails 3/3 and was reverted; gofmt, vet, golangci-lint, check-modules-standalone, board validator clean; origin/main already merged."
+  }
 }
