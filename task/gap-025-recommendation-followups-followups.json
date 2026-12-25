@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-recommendation-followups review",
+  "description": "Non-blocking findings from the review of gap-025-recommendation-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/749).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/recommendation/internal/adapter/cache/cache.go is a mutex that serialises reads, not a singleflight: a waiting caller blocks on the lock ignoring its own context, and after a failed read (catalog down) each queued caller retries one by one (up to N x the 5s RPC timeout for the last one). Use golang.org/x/sync/singleflight (or a ctx-aware wait) so followers share the leader's error and honour their own cancellation, with a test (leader cancelled, followers unaffected)",
+      "done": false
+    },
+    {
+      "step": "cache.Catalog clones only the slice; Offering.Categories slices are shared between callers and the cache. Nothing mutates them today (Recommend only reads), so deep-copy Categories or document the read-only contract on ports.Catalog, with a test",
+      "done": false
+    },
+    {
+      "step": "customer-management logAndReply now logs every ErrNotFound at Info for all handlers (e.g. onboarding with a missing party, or any future patch/delete reply). Acceptable today (each is the caller's 404) but decide and record whether non-read handlers should keep Error/Warn, or scope the Info level to the read handler",
+      "done": false
+    }
+  ]
+}

@@ -8,7 +8,7 @@
   ],
   "checklist": [
     {
-      "step": "Moved, not implemented here — gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
+      "step": "Moved, not implemented here \u2014 gap-025-recommendation-ai-ranking: AI ranking behind a port with the rule output as fallback (needs a model/provider decision first)",
       "done": true
     },
     {
@@ -16,11 +16,11 @@
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
+      "step": "Moved, not implemented here \u2014 gap-025-recommendation-service-query: queryServiceRecommendation (or a recorded decision not to)",
       "done": true
     },
     {
-      "step": "Moved, not implemented here — gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
+      "step": "Moved, not implemented here \u2014 gap-025-recommendation-api-auth: authentication per gap-010-backend-scope-enforcement (still open, cannot be done yet)",
       "done": true
     },
     {
@@ -40,7 +40,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "questions": [],
   "decisions": [
     {
@@ -74,11 +74,17 @@
       "rationale": "AI ranking needs a provider/model decision (recommended option recorded in the new task, no external call added); the other two are separate features; auth cannot be built before the scope model exists."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-recommendation-followups",
     "pr_number": 749,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/749",
     "pushed_at": "2026-12-25T13:43:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:47:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/749",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% with -race on services/recommendation and services/customer-management; go-format, go-vet, go-build, golangci-lint (all modules), shellcheck, helm lint, check-modules-standalone pass. NOT_FOUND-at-Info applies to every handler through logAndReply; judged acceptable (always the caller's 404; real faults stay Error). Cache is correct (returned and stored slices are separate clones, failed reads not cached, a cancelled leader's error is not shared, followers re-read) but is mutex serialisation rather than singleflight; three non-blocking findings tracked in gap-025-recommendation-followups-followups. Smoke: worker artifacts in .smoke/ (compose recommendation 201 and customer-management 404 with both lines at INFO, no panics) reviewed; no UI surface. Branch is one commit behind origin/main (6d8ac2b2) with a clean merge. Split tasks ai-ranking, service-query, api-auth are real (checklists, Moved lines accurate)."
   }
 }
