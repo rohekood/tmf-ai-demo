@@ -18,6 +18,9 @@ type Service struct {
 	tm   ports.TransactionManager
 	pub  ports.EventPublisher
 	now  func() time.Time
+
+	// budget bounds all attempts of one CreateOrder allocation (waits included).
+	budget time.Duration
 }
 
 // Option configures a Service.
@@ -26,9 +29,12 @@ type Option func(*Service)
 // WithClock replaces the clock, for tests.
 func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
 
+// WithContentionBudget replaces the total time CreateOrder may spend on allocation attempts.
+func WithContentionBudget(d time.Duration) Option { return func(s *Service) { s.budget = d } }
+
 // New returns the service over its repository, transaction manager and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now}
+	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now, budget: DefaultContentionBudget}
 	for _, o := range opts {
 		o(s)
 	}
@@ -37,13 +43,29 @@ func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPubl
 
 var _ ports.Allocation = (*Service)(nil)
 
+// DefaultContentionBudget is the total time the allocation attempts of one order may take, waits
+// for contending transactions included. It is below the 30s message timeout of the command
+// consumer, so the use case ends the retrying itself (ErrAllocationContended, rollback done)
+// before the context of the delivery expires.
+const DefaultContentionBudget = 20 * time.Second
+
+// maxAttempts is how often CreateOrder runs the allocation transaction when it is the victim of a
+// deadlock between waiting allocations (or a wait times out). Each attempt starts from nothing (the
+// transaction rolled back), and the contender that won has ended or is about to.
+const maxAttempts = 3
+
 // CreateOrder allocates one resource per order item, all or nothing, and records the order with
 // its completed (or failed) event in the same transaction. The external id is unique: a repeated
 // request returns the stored order and allocates nothing.
 //
 // When a pool has no free resource the allocations made so far roll back with the transaction and
 // the order is stored in a second one as failed, holding nothing, so a redelivery of the command
-// repeats nothing and the requester learns why from the failed event.
+// repeats nothing and the requester learns why from the failed event. That verdict is only given
+// for a pool that is empty for good: a free resource that a concurrent transaction holds locked is
+// waited for (Repository.Allocate), so a contender that rolls back never makes a failed order. A
+// wait that deadlocks or times out runs the whole transaction again, up to maxAttempts times, and
+// then returns the error (no failed order: the command is retried). All attempts together stay
+// within the contention budget (20s by default, under the consumer's 30s message timeout).
 func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
 	if err := r.Validate(); err != nil {
 		return domain.Order{}, false, err
@@ -52,28 +74,45 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 		return domain.Order{}, false, err
 	}
 	now := s.now().UTC()
-	order := domain.NewOrder(r, now)
+	var order domain.Order
 	var created bool
 	failedAt := 0
-	err := s.tm.Run(ctx, func(ctx context.Context) error {
-		stored, inserted, err := s.repo.CreateOrder(ctx, order)
-		if err != nil {
-			return err
-		}
-		order, created = stored, inserted
-		if !inserted {
-			return nil
-		}
-		for i, it := range order.Items {
-			a, err := s.repo.Allocate(ctx, it.UID, it.SpecificationID, now)
+	var err error
+	budget, cancel := context.WithTimeout(ctx, s.budget)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		order = domain.NewOrder(r, now) // fresh each attempt: no allocation of a rolled back one
+		err = s.tm.Run(budget, func(ctx context.Context) error {
+			stored, inserted, err := s.repo.CreateOrder(ctx, order)
 			if err != nil {
-				failedAt = i
 				return err
 			}
-			order.Items[i].Resource = &a
+			order, created = stored, inserted
+			if !inserted {
+				return nil
+			}
+			for i, it := range order.Items {
+				a, err := s.repo.Allocate(ctx, it.UID, it.SpecificationID, now)
+				if err != nil {
+					failedAt = i
+					return err
+				}
+				order.Items[i].Resource = &a
+			}
+			return s.pub.PublishOrderCompleted(ctx, order)
+		})
+		if budget.Err() != nil && ctx.Err() == nil && err != nil && !errors.Is(err, domain.ErrPoolExhausted) {
+			// Only the budget ran out, not the delivery: a lost wait, not a broken command.
+			if !errors.Is(err, domain.ErrAllocationContended) {
+				err = fmt.Errorf("%w: allocation budget of %s spent: %w", domain.ErrAllocationContended, s.budget, err)
+			}
+			break
 		}
-		return s.pub.PublishOrderCompleted(ctx, order)
-	})
+		if !errors.Is(err, domain.ErrAllocationContended) || attempt == maxAttempts {
+			break
+		}
+		slog.WarnContext(ctx, "allocation contended, retrying the order", "externalId", r.ExternalID, "attempt", attempt)
+	}
 	switch {
 	case errors.Is(err, domain.ErrPoolExhausted):
 		return s.recordFailure(ctx, r, failedAt, now)

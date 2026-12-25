@@ -1,0 +1,63 @@
+{
+  "title": "Resource Allocation: no permanent failed order after a SKIP LOCKED false exhaustion",
+  "description": "services/resource-allocation allocates with FOR UPDATE SKIP LOCKED, so a request can be refused as exhausted while a concurrent request that later rolls back holds the last free resource; the refused request is then stored as a failed order, permanent for its externalId. This must be fixed before the saga is wired (gap-025-resource-allocation-saga). Either retry the allocation once after the contending transaction ends, or let a failed order's externalId be re-requested; record the choice as a decision. See services/resource-allocation/docs/ARCHITECTURE.md s.7 and s.8.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: retry once after the contending transaction ends, or re-request of a failed externalId",
+      "done": true
+    },
+    {
+      "step": "Test first with a multi-item racer that rolls back while a second request sees the pool as exhausted; the second request ends completed, not failed",
+      "done": true
+    },
+    {
+      "step": "Implementation, service docs (ARCHITECTURE.md s.7/s.8) updated; harness:run-checks and coverage (100%) pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T11:27:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix inside Repo.Allocate: when SKIP LOCKED returns no row, count the rows a plain read sees as free; none means ErrPoolExhausted at once, some means wait for the oldest with a plain FOR UPDATE LIMIT 1 (lock_timeout 10s) and try again, at most 5 rounds. Deadlock (40P01) and lock timeout (55P03) map to a new domain.ErrAllocationContended, which CreateOrder retries as a whole transaction (3 attempts, fresh order each) and otherwise returns as an error, never as a failed order.",
+      "rationale": "A permanent false failed for an externalId is the harm, so a request must not be given a verdict while a contender may still free the resource. Rejected: letting a failed externalId be re-requested (the saga cannot tell false failures from real ones, and a failed event is already emitted for a request that could have been served); one blind retry after a sleep (unbounded contender lifetime, still a possible false verdict); serialising each pool with an advisory lock (drops the SKIP LOCKED concurrency of the design). Deadlocks cannot be avoided by lock order because the contended rows are in one pool, so Postgres deadlock detection picks a victim and the use case retries it; the survivor takes the victim's freed resources. The success path is unchanged (one statement) and a truly empty pool costs one extra count."
+    },
+    {
+      "timestamp": "2026-12-25T11:42:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: (a) the whole CreateOrder allocation runs under a total budget, usecase.DefaultContentionBudget = 20s (option WithContentionBudget), as the context of the transactions; the repository bounds each wait's lock_timeout by min(10s, time to the context deadline, at least 1ms) and no new attempt starts once the budget is spent, which is returned as ErrAllocationContended (a real ErrPoolExhausted verdict still stands; an expiring delivery context is not relabelled). (b) lock_timeout is read before and put back right after the wait (set_config back to the previous value). (c) REST maps ErrAllocationContended to 503 with Retry-After: 1 and code contended. (d) ARCHITECTURE.md s.3/s.7 document what callers see: consumer transient path (3 re-attempts, 0.5s doubling backoff, then DLQ), REST 503, the 30s message timeout vs the 20s budget, prefetch head-of-line impact.",
+      "rationale": "A budget below the consumer's 30s timeout makes the use case end its own retrying with the transactions rolled back, instead of the delivery context cutting a statement mid-wait; 150s worst case is impossible. Rejected: envconfig settings for contentionTimeout/maxRounds/maxAttempts (more knobs, and any setting can again exceed the 30s consumer timeout; nothing needed tuning). Rejected: resetting lock_timeout only by relying on the tx-local scope (it stayed 10s for later statements of the same transaction, the reviewer's finding). Retry-After 1 because contention clears in milliseconds when it clears at all. The followups task file is deleted: all four items are folded in here."
+    },
+    {
+      "timestamp": "2026-12-25T11:48:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented the head-of-line worst case as 83.5s per delivery (4 x 20s budget + 0.5+1+2s backoff) and the 20s-below-30s margin as per attempt; docs only, pkg/rabbitmq untouched.",
+      "rationale": "Read pkg/rabbitmq/consumer.go process(): Retry wraps invoke with a fresh 30s deliveryContext per attempt, message unacked throughout, no dead-letter hook set by this service. Rejected: changing the shared consumer or lowering the budget; the contention is rare and the reviewer asked for a docs fix."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-exhaustion-retry",
+    "pr_number": 740,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/740",
+    "pushed_at": "2026-12-25T11:29:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T11:51:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/740",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review: head-of-line doc fix verified against pkg/rabbitmq/consumer.go process()/invoke()/deliveryContext and retry.go: 3 re-attempts (4 invocations), backoff 0.5+1+2s, fresh 30s deliveryContext per invoke, fresh 20s budget per CreateOrder (allocation.go context.WithTimeout), message acked/nacked only after Retry returns, no dead-letter hook set in cmd/server/main.go: 4x20+3.5=83.5s correct. Rest of ARCHITECTURE.md (s.3 time-bound, s.7 contention) consistently distinguishes per attempt vs per delivery. Diff since last verdict is docs + task JSON + main merge only. merge-tree vs origin/main clean; resource-allocation go test -race -count=1 -cover 100% all packages; check-modules-standalone clean; board validator clean. No smoke run: no new visible surface. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T11:54:35Z",
+    "verdict": "merge",
+    "notes": "Read full diff (allocation SQL, lock_timeout save/restore, ctx-bounded wait, budget/attempt loop, 503 mapping, docs vs pkg/rabbitmq retry: 83.5s). Re-ran go test -race -count=1 -cover ./... in resource-allocation (100% all packages), TestExhaustionRace_* -count=10 -race green, mutation (wait path returns ErrPoolExhausted) fails the rolling-back racer test (reverted). gofmt/vet/golangci-lint clean, check-modules-standalone clean, board validator clean, merge-tree vs origin/main clean, reviewed_at full RFC3339."
+  }
+}

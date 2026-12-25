@@ -173,6 +173,9 @@ func (h *REST) getPool(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromPool(p))
 }
 
+// retryAfterSeconds is the Retry-After of a 503 for a contended allocation.
+const retryAfterSeconds = "1"
+
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause
 // is logged and never sent to the client.
 func writeFailure(w http.ResponseWriter, err error) {
@@ -181,6 +184,12 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalidBody", err.Error())
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	case errors.Is(err, domain.ErrAllocationContended):
+		// Not a failure of the request: concurrent allocations kept the pool busy for the whole
+		// budget. The same request can be sent again (it is idempotent per externalId).
+		slog.Warn("resource allocation contended", "error", err)
+		w.Header().Set("Retry-After", retryAfterSeconds)
+		writeError(w, http.StatusServiceUnavailable, "contended", "the resource pool is busy, retry the request")
 	default:
 		slog.Error("resource allocation request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")

@@ -14,11 +14,15 @@ import (
 )
 
 // Errors the adapters map: ErrNotFound is a 404, ErrInvalidRequest a 400 (an invalid command is
-// dead-lettered), ErrPoolExhausted the reason an order fails.
+// dead-lettered), ErrPoolExhausted the reason an order fails. ErrAllocationContended is no verdict
+// on the pool: a resource looked free but stayed locked by a concurrent transaction (or the wait
+// for it deadlocked or timed out), so the allocation is retried and never stored as a failure.
 var (
 	ErrNotFound       = errors.New("not found")
 	ErrInvalidRequest = errors.New("invalid request")
 	ErrPoolExhausted  = errors.New("pool exhausted")
+
+	ErrAllocationContended = errors.New("allocation contended")
 )
 
 // Routing keys. The commands are consumed from q.resource.allocation (bound to ex.domain.resource
