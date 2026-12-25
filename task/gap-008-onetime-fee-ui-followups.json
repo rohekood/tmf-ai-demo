@@ -62,5 +62,11 @@
       "rationale": "The task allowed either mocking the Active cart or switching to the productOrder read; the latter matches the new behaviour and removes the wrong Closed assumption instead of correcting it. Verified on a compose stack: after the order the real cart is still Active (same totals)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-onetime-fee-ui-followups",
+    "pr_number": 716,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/716",
+    "pushed_at": "2026-12-25T05:42:12Z"
+  }
 }
