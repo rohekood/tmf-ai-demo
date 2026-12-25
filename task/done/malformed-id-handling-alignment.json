@@ -1,7 +1,7 @@
 {
   "title": "Align malformed-id handling across services (canonical UUID, 404 in the handler)",
   "description": "services/appointment now answers 404 in the handler for any path id that is not a canonical lower-case hyphenated UUID (decision on gap-025-appointment-and-workforce-followups). service-catalog and geo-address do no UUID id validation at all (a malformed id reaches the database or the use case) and agreement answers 404 in the use case, not the handler. Align them on one rule and record it. Deliberately not done in the appointment task to avoid colliding with in-flight PRs on those services.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-catalog, services/geo-address, services/agreement",
   "depends_on": [
@@ -58,11 +58,17 @@
       "rationale": "Verified, not assumed."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/malformed-id-handling-alignment",
     "pr_number": 732,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/732",
     "pushed_at": "2026-12-25T10:13:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T10:17:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/732",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: agreement id/order_id uuid columns, customer_id varchar; service-catalog ids text slugs (CFS_HSI etc.). GetAgreement/SignAgreement called only from the REST handler (SignAgreement calls GetAgreement internally), so guard removal is safe. Mutation (drop pathID on get) fails TestRest_MalformedPathIDIsA404BeforeTheUseCase. PATCH checks id before body decode (garbage id + bad body = 404). No other agreement route/filter takes a uuid unchecked. 100% race coverage in agreement, service-catalog, geo-address; fmt/vet/lint, check-modules-standalone clean; branch up to date with origin/main. Own smoke on compose: canonical GET/PATCH 200; short, 32-hex, garbage, unknown, trailing path 404; productOrder.id junk/upper-case 400; engagedParty.id free text 200; logs clean."
   }
 }
