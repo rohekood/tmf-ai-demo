@@ -7,7 +7,7 @@
   ],
   "checklist": [
     {
-      "step": "Decide the timeout, its limit and the product order cancel path, and record them as decisions (the product order cancel implementation: Moved, not implemented here \u2014 gap-025-service-order-cancel-on-product-order-cancel)",
+      "step": "Decide the timeout, its limit and the product order cancel path, and record them as decisions (the product order cancel implementation: Moved, not implemented here — gap-025-service-order-cancel-on-product-order-cancel)",
       "done": true
     },
     {
@@ -56,14 +56,20 @@
       "recorded_by": "task-worker",
       "decision": "Topology/gitops items (tmf-gitops on hold, nothing raised): the timeout adds no queue, exchange or binding, only the two settings SERVICE_ORDERING_FULFILMENT_TIMEOUT/_INTERVAL as chart values (gap-025-service-ordering-chart). The cancel follow-up will add the q.service.ordering.cancel topology, recorded in the follow-up task and the architecture doc.",
       "rationale": "Keeps this change free of broker topology edits."
+    },
+    {
+      "timestamp": "2026-12-25T15:17:29Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd/server broker tests publish each command once with a mandatory, confirmed publish on a fresh channel (retried only while it is returned unroutable) and purge the shared queues in t.Cleanup.",
+      "rationale": "Republishing every 300ms left copies on q.service.ordering that the next test consumed, and polling ExchangeDeclarePassive on one channel never recovers after the first failure (it closes the channel). Rejected: sleeping until the queue exists (timing dependent) and a unique queue per test (the service declares fixed names)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-order-fulfilment-timeout",
     "pr_number": 754,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/754",
-    "pushed_at": "2026-12-25T14:47:20Z"
+    "pushed_at": "2026-12-25T15:17:29Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T15:02:30Z",
