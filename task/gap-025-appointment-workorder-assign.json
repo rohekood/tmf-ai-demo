@@ -56,8 +56,11 @@
       "rationale": "Same stance as cancel, reschedule and the technician admin API; adding auth here would be a different task's scope."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
-    "branch": "task/gap-025-appointment-workorder-assign"
+    "branch": "task/gap-025-appointment-workorder-assign",
+    "pr_number": 746,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/746",
+    "pushed_at": "2026-12-25T13:05:13Z"
   }
 }
