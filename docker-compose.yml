@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, resource-allocation, service-ordering, service-inventory, order-management, order-decomposition, pocv, product-configurator): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, resource-allocation, service-ordering, service-inventory, assurance, order-management, order-decomposition, pocv, product-configurator): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -658,6 +658,37 @@ services:
       - "127.0.0.1:${SERVICE_INVENTORY_PORT:-8100}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_inventory_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  assurance:
+    # TMF621 Assurance (first slice): opens one trouble ticket per failed service order (consumes
+    # evt.service.order.state.changed, ex.domain.service -> q.assurance.service, state failed) and per
+    # held order (evt.order.management.held, ex.domain.order -> q.assurance.order), each queue with its
+    # dead-letter exchange and queue, and publishes evt.troubleticket.created and
+    # evt.troubleticket.resolved through the transactional outbox to ex.domain.assurance. Resolving a
+    # ticket is the signal to resume the process; nothing consumes it yet (Service Ordering retry:
+    # gap-025-assurance-resume-failed-service-order, Order Management credit review:
+    # gap-025-assurance-resume-held-order). SLA clocks (TMF623): gap-025-assurance-sla-clock.
+    #   GET   http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket
+    #   POST  http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket   {"name":"..."}
+    #   PATCH http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket/{id}   {"status":"resolved","resolution":"...","resolutionCode":"retry"}
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_assurance_db by hand on an existing one). The
+    # API is unauthenticated, like the other first-slice domain services (gap-025-assurance-api-auth).
+    build:
+      context: .
+      dockerfile: services/assurance/Dockerfile
+    container_name: tmf-assurance
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ASSURANCE_PORT:-8097}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_assurance_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     depends_on:
       postgres:

@@ -33,9 +33,9 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	require.NoError(t, <-done)
 
 	topologytest.AssertConsumes(t, &rec, "q.order.management", "q.order.management.fulfilment")
-	// The fulfilment queue is fed by Service Ordering's state changes from ex.domain.service, which
-	// Service Inventory consumes too (q.service.inventory), and by nothing else.
-	assert.Equal(t, []string{"q.order.management.fulfilment", "q.service.inventory"}, topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
+	// The state changes of Service Ordering (ex.domain.service) feed the fulfilment queue, Assurance's own
+	// queue (it opens a fallout ticket for a failed service order) and Service Inventory's, and nothing else.
+	assert.Equal(t, []string{"q.assurance.service", "q.order.management.fulfilment", "q.service.inventory"}, topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone

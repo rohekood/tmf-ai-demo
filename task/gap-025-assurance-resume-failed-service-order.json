@@ -1,0 +1,35 @@
+{
+  "title": "Service Ordering: retry a failed service order when its fallout ticket is resolved",
+  "description": "services/assurance publishes evt.troubleticket.resolved when an operator resolves a ticket (docs/interfaces/assurance.json). For a ticket whose source is serviceOrderFailed (serviceOrderId, orderId, resolutionCode) resuming means a retry: Service Ordering consumes the event from a queue of its own (new queue with dead-letter exchange and queue in scripts/rabbitmq/definitions.json, bound to ex.domain.assurance, evt.troubleticket.resolved; other tickets are ignored) and, when resolutionCode is retry, places a new service order for the same product order with the items of the failed one. A failed order is final and Service Ordering is idempotent per externalId, so the retry needs a new externalId derived from the ticket (decide and record the scheme, for example <orderId>:retry:<ticketId>, so a redelivery of the event is idempotent); Order Management ties the fulfilment to externalId = product order id (docs/interfaces/order-management.json), so decide and record how the retry's states reach the product order (the externalId convention, or the orderId field Order Management could read). Any other resolutionCode resumes nothing (the operator fixed it another way). services/service-ordering was in flight when this was split: take it after those tasks merge.",
+  "area": "services/service-ordering, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout",
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record the retry externalId scheme and how Order Management follows the retry",
+      "done": false
+    },
+    {
+      "step": "Queue q.service.ordering.assurance with dead-letter exchange and queue bound to ex.domain.assurance evt.troubleticket.resolved; topology test reads definitions.json; services/assurance topology test (nothing bound to the ticket events yet) updated",
+      "done": false
+    },
+    {
+      "step": "Consumer: a resolved serviceOrderFailed ticket with resolutionCode retry places one new service order with the failed order's items, idempotent per ticket; other tickets and codes change nothing; invalid events are dead-lettered",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files, mutation-proven guards",
+      "done": false
+    },
+    {
+      "step": "Service docs, docs/interfaces/service-ordering.json and docs/ANALYSIS.md updated; compose smoke: fail a service order, resolve its ticket with retry, a new service order appears; gitops items recorded (gitops is on hold)",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

@@ -1,0 +1,34 @@
+{
+  "title": "Order Management: decide the credit review when the held order's ticket is resolved",
+  "description": "services/assurance opens a credit review ticket for every held order and publishes evt.troubleticket.resolved when it is resolved (docs/interfaces/assurance.json). For a ticket whose source is orderHeld (orderId, resolutionCode) resuming means the credit review decision, which Order Management owns (cmd.order.management.review approved | rejected, docs/interfaces/order-management.json, today published by hand with scripts/review-held-order.sh): Order Management consumes the event from a queue of its own (new queue with dead-letter exchange and queue in scripts/rabbitmq/definitions.json, bound to ex.domain.assurance, evt.troubleticket.resolved; other tickets are ignored) and applies the review for resolutionCode approved or rejected through the existing review use case (idempotent, a conflict is only logged); any other resolutionCode leaves the order held and is logged. Decide and record whether the event drives the review use case directly or publishes cmd.order.management.review to its own queue (POCV acts on the reviewed answer either way).",
+  "area": "services/order-management, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record how the event drives the review (use case directly or the existing command)",
+      "done": false
+    },
+    {
+      "step": "Queue q.order.management.assurance with dead-letter exchange and queue bound to ex.domain.assurance evt.troubleticket.resolved; topology test reads definitions.json; services/assurance topology test (nothing bound to the ticket events yet) updated",
+      "done": false
+    },
+    {
+      "step": "Consumer: an orderHeld ticket with resolutionCode approved or rejected applies the review once; other tickets and codes change nothing; invalid events are dead-lettered",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files, mutation-proven guards",
+      "done": false
+    },
+    {
+      "step": "Service docs, docs/interfaces/order-management.json and docs/ANALYSIS.md updated; compose smoke: hold an order, resolve its ticket with approved, the saga resumes; gitops items recorded (gitops is on hold)",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}
