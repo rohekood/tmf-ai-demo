@@ -55,11 +55,9 @@ func TestCatalogStore_ASpecificationWithNoListsIsStored(t *testing.T) {
 	store := repository.NewCatalogStore(db)
 	id := "BARE_" + uuid.NewString()
 	require.NoError(t, store.UpsertSpecification(context.Background(),
-		domain.ServiceSpec{ID: id, Type: domain.TypeRFS, LifecycleStatus: "Active", LastUpdate: c0}))
+		domain.ServiceSpec{ID: id, Type: domain.TypeRFS, LifecycleStatus: "Active", Offerings: []string{"PO_" + id}, LastUpdate: c0}))
 
-	c, err := store.LoadCatalog(context.Background())
-	require.NoError(t, err)
-	_, ok := c.WithOfferingLinks(map[string]string{"o": id}).RuleFor("o")
+	_, ok := lookup(t, store, "PO_"+id)
 	assert.True(t, ok)
 }
 

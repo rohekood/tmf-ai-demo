@@ -110,21 +110,6 @@ func NewCatalog(ready bool, specs []ServiceSpec) Catalog {
 	return c
 }
 
-// WithOfferingLinks returns a copy that also links each offering id of links to the specification
-// id it maps to, unless the catalog already links the offering: the catalog's link wins. It
-// carries the offerings whose ids the catalog generates (DECOMPOSITION_FIBER_OFFERING_IDS), which
-// no seed can name.
-func (c Catalog) WithOfferingLinks(links map[string]string) Catalog {
-	out := Catalog{Ready: c.Ready, specs: c.specs, byOffering: map[string]string{}}
-	for o, s := range links {
-		out.byOffering[o] = s
-	}
-	for o, s := range c.byOffering {
-		out.byOffering[o] = s
-	}
-	return out
-}
-
 // Rule decomposes one product offering: the service the offering is (a CFS, or an RFS linked
 // straight to the offering), then the resource facing services that realise it.
 type Rule struct {

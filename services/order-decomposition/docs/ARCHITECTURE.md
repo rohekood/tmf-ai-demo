@@ -72,10 +72,10 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   holds only while the specification, and every RFS it depends on, is `Active` or `Launched`: an
   order is never decomposed into half a service. A dependency that is not an RFS is not decomposed
   (this slice goes one level down). An item without a rule (an offering the catalog does not link) yields no service item, is logged at warn and recorded in
-  `decompositions.unmapped_items`. `DECOMPOSITION_FIBER_OFFERING_IDS` (comma separated) is kept for
-  the offerings the product catalog *generates* ids for (the seeded `Fiber Internet 1000` is a UUID),
-  which no seed can name: each is linked to `CFS_HSI` unless the service catalog already links it
-  (the catalog wins). Rule changes are therefore data changes in the service catalog, not code.
+  `decompositions.unmapped_items`. The offerings the product catalog *generates* ids for (the seeded
+  `Fiber Internet 1000`, `Fiber Internet 500 Installed` and `Wifi 6 Router` are UUIDs) are linked to their
+  specification by the demo seed (see below), not by configuration. Rule changes are therefore data
+  changes in the service catalog, not code.
 * **Where the rules are read from: a local replica fed by events (decision).**
   `catalog_service_specifications` holds, per specification, its type, lifecycle, `dependency` targets,
   linked offerings and characteristic names. It follows `evt.service.specification.created|updated|deleted`
@@ -170,15 +170,25 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   not modelled yet, a new row is one line in `matrix`, `matrix.go`). **The seeded id is linked by the
   migration; a generated one by the demo seed (decision, `gap-025-order-decomposition-router-offering-seed`)**:
   the product catalog generates the id of an offering created through its API, and
-  `DECOMPOSITION_FIBER_OFFERING_IDS` links to `CFS_HSI` only, so a router offering with a generated
-  id stays unmapped until it is linked to `RFS_CPE` in the service catalog. `scripts/seed/seed-catalog.sh`
+  a router offering with a generated id stays unmapped until it is linked to `RFS_CPE` in the service catalog. `scripts/seed/seed-catalog.sh`
   creates the `Wifi 6 Router` offering and links its id (`GET`, then `PATCH /serviceSpecification/RFS_CPE`
   with the existing `productOffering` list plus the id, since the PATCH replaces the list; a re-run finds
   it linked, so the one-specification-per-offering 409 never fires). Rejected: an offering-link env for
   `RFS_CPE` (a second env to keep in step with the seed's ids, and the link would live outside the
-  catalog the rules are read from). Smoke: seeded Fiber 1000 (via the env) plus the router in one cart
-  checks out to `CFS_HSI` + `RFS_GPON` + `RFS_CPE`, nothing unmapped. Linking the Fiber offerings the
-  same seed-driven way would retire `DECOMPOSITION_FIBER_OFFERING_IDS` (follow-up).
+  catalog the rules are read from). Smoke: seeded Fiber 1000 plus the router in one cart
+  checks out to `CFS_HSI` + `RFS_GPON` + `RFS_CPE`, nothing unmapped.
+* **The Fiber offerings are linked by the seed too; `DECOMPOSITION_FIBER_OFFERING_IDS` is removed (decision,
+  `gap-025-order-decomposition-fiber-offering-seed-link`)**: the seed adds the generated ids of `Fiber Internet 1000`
+  and `Fiber Internet 500 Installed` to `CFS_HSI`'s `productOffering` (same read, add, PATCH), and the
+  service's replica follows the resulting `evt.service.specification.updated`, so no id is copied into the
+  environment and no restart follows the seed. The env (a code path of `WithOfferingLinks` and the use
+  case's `links`) is gone: an offering is decomposed only when the service catalog links it, one source
+  of truth. Rejected: keeping it for other deployments (only the compose stack sets it; the gitops
+  repository does not, and an offering id is environment data that belongs in the catalog).
+  **Upgrade note**: a stack seeded before this change has no Fiber links on `CFS_HSI`, so Fiber orders
+  stay unmapped (`decompositions.unmapped_items`) until `docker compose run --rm catalog-seed` is re-run
+  once (idempotent; the replica follows the PATCH by event, no restart needed). A leftover
+  `DECOMPOSITION_FIBER_OFFERING_IDS` in `.env` or a compose override is ignored.
 * **Idempotency**: `decompositions.order_id` is unique and the outbox row is written only when the
   insert took place, in the same transaction (`ON CONFLICT DO NOTHING` and `RowsAffected`), so the
   command is queued exactly once per order however often the event is delivered. An order with
@@ -197,7 +207,7 @@ Queues, dead-letter exchanges/queues and bindings (`q.order.decomposition` and `
 * `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; `/healthz`, `/readyz`, `/health`),
   `SERVICE_CATALOG_URL` (scheme and host of the service catalog's REST API, for the one initial load of
   the replica; default `http://localhost:8083`, compose sets `http://service-catalog:8080`),
-  `DECOMPOSITION_FIBER_OFFERING_IDS`, `ORDER_DECOMPOSITION_OUTBOX_RETENTION` (published outbox rows
+  `ORDER_DECOMPOSITION_OUTBOX_RETENTION` (published outbox rows
   are pruned after it, default `168h`), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_order_decomposition_db` (`scripts/db-init.sql`, fresh volume only), host
   port `ORDER_DECOMPOSITION_PORT` (default 8090, probes only).

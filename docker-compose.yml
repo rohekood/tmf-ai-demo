@@ -526,8 +526,9 @@ services:
     # once from SERVICE_CATALOG_URL and followed by evt.service.specification.*)
     # and publishes the decomposed service order as cmd.service.order.create to ex.domain.service
     # through its transactional outbox (no queue is bound yet: Service Ordering Management does not
-    # exist). Only the probes are served (/healthz, /readyz). DECOMPOSITION_FIBER_OFFERING_IDS
-    # adds product offering ids (the catalog's generated ones) that decompose like the bundle.
+    # exist). Only the probes are served (/healthz, /readyz). The offerings the product catalog
+    # generates ids for (Fiber, router) are linked to their specifications in the service catalog by
+    # the catalog-seed service, which the replica follows by event: no id is configured here.
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_order_decomposition_db by hand on an existing one).
     build:
@@ -540,7 +541,6 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_order_decomposition_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - DECOMPOSITION_FIBER_OFFERING_IDS=${DECOMPOSITION_FIBER_OFFERING_IDS:-}
       - SERVICE_CATALOG_URL=http://service-catalog:8080
     depends_on:
       postgres:

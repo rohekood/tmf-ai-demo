@@ -89,29 +89,6 @@ func TestCatalog_ADependencyThatCannotBeOrderedBreaksTheRule(t *testing.T) {
 	}
 }
 
-func TestCatalog_ALinkToAMissingSpecificationHasNoRule(t *testing.T) {
-	c := domain.NewCatalog(true, nil).WithOfferingLinks(map[string]string{"o": "CFS_HSI"})
-	_, ok := c.RuleFor("o")
-	assert.False(t, ok)
-}
-
-func TestCatalog_ConfiguredLinksFillWhatTheCatalogDoesNotLink(t *testing.T) {
-	c := broadband().WithOfferingLinks(map[string]string{
-		"generated-uuid":     "CFS_HSI",
-		"PO_FIBER_1G_BUNDLE": "RFS_GPON", // the catalog's own link wins
-	})
-
-	rule, ok := c.RuleFor("generated-uuid")
-	require.True(t, ok)
-	assert.Equal(t, "CFS_HSI", rule.Service.ID)
-	rule, ok = c.RuleFor("PO_FIBER_1G_BUNDLE")
-	require.True(t, ok)
-	assert.Equal(t, "CFS_HSI", rule.Service.ID)
-
-	_, ok = broadband().RuleFor("generated-uuid")
-	assert.False(t, ok, "WithOfferingLinks returns a copy")
-}
-
 func TestCatalog_Ready(t *testing.T) {
 	assert.True(t, broadband().Ready)
 	assert.False(t, domain.NewCatalog(false, nil).Ready)
