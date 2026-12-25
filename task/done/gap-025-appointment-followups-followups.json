@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/738).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -42,11 +42,17 @@
       "rationale": "The hold fixes which call wins, so the old probabilistic both-orders loop is replaced by two deterministic orders."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-followups-followups",
     "pr_number": 741,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/741",
     "pushed_at": "2026-12-25T11:38:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T11:41:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/741",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: go test -race ./... in services/appointment all packages 100.0%; race tests -count=10 pass (51s); gofmt, go vet, golangci-lint 0 issues, check-modules-standalone clean; branch contains origin/main. Hook: afterLock is nil by default, set only via usecase.WithAfterLockHook (internal package, no config/env path, grep shows no production caller), single nil-guarded call in moveTo, covered by TestReschedule_TheAfterLockHookRunsInEachAttemptWhenSet. Mutation (LockWorkOrderByAppointment FOR UPDATE removed, -count=5): TestConcurrentReschedules_ToTheSameSlotApplyOnce, _ToDifferentSlotsApplySeriallyAndAgree and TestConcurrentRescheduleAndCancel_OfOneAppointmentEndConsistent each failed 5/5; reverted, tree clean. Flakiness: the 750ms window only waits for something not to happen, so a slow machine can only make a mutation slip through, never fail correct code; no hard sleeps beyond that window (30s guards are timeouts). TOCTOU: the up-front check reads the appointment outside the tx and only short-circuits terminal states (cancelled/completed never revert); the work order is still locked and w.Reschedule validated in-tx, so the in-tx check stays authoritative. Finding (d): confirmed partly inaccurate, moveTo returns non-slot errors from the loop so at most one tx ran; now zero for terminal states, one for inProgress (tested). Non-blocking findings tracked in gap-025-appointment-followups-followups-followups."
   }
 }
