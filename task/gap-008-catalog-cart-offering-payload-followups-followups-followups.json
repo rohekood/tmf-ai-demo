@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups-followups review",
   "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups-followups (PR #640, https://github.com/rohekood/tmf-ai-demo/pull/640).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pricing",
   "depends_on": [
@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "After the owner answers: record the answer and a decisions entry; if the one-time fee is to be charged, add tasks to model it across pricing, cart, order and payment and update services/pricing/docs/ARCHITECTURE.md section 2 and docs/design/03_cart_pricing_flow.md",
-      "done": false
+      "done": true
     }
   ],
   "questions": [
@@ -21,6 +21,15 @@
       "context": "Documented in services/pricing/docs/ARCHITECTURE.md section 2 and docs/design/03_cart_pricing_flow.md (PR #640). cmd.cart.price.update, the cart, the saga order items and the payment each carry a single amount per item, so charging the fee changes the whole flow; this needs a product decision before any implementation.",
       "answer": "Owner (2026-12-24): show a one-time fee as a separate line. The cart and order carry it as its own price of priceType oneTime next to the recurring monthly total (TMF price types recurring/oneTime). VAT applies to the fee; the customer-tier discount and campaigns do not. It is charged once, with the first bill.",
       "answered_at": "2026-12-24T22:09:16Z"
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T00:27:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time fee is modelled as a separate oneTime price end to end (owner answer 2026-12-24); split into seven tasks: gap-008-onetime-fee-pricing -> -cart -> -order -> -payment (also after gap-025-account-payment-saga-payment-step), plus -quote (after pricing), -ui (after cart and order) and -seed (after pricing).",
+      "rationale": "Split by service so they can run in parallel once pricing lands. Rejected: one task (touches six services, too big to review); editing gap-025-invoicing/rating checklists (owner rule 2026-12-24), so the payment task records the hand-off instead. Until a bill run exists, 'first bill' is the first captured payment (first period plus fee); the payment task decides this in detail."
     }
   ]
 }

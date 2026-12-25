@@ -1,0 +1,31 @@
+{
+  "title": "demo-ui: show the one-time fee as a separate line in cart, checkout and order screens",
+  "description": "Show the install fee as its own line (net, VAT, gross) next to the monthly total in the cart, the checkout summary and the order screens, with the recurring total labelled per month. No line when there is no fee. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-008-onetime-fee-cart",
+    "gap-008-onetime-fee-order"
+  ],
+  "checklist": [
+    {
+      "step": "Cart, checkout and order detail render the oneTime price as a separate line and the recurring total as monthly; component tests first (with and without a fee)",
+      "done": false
+    },
+    {
+      "step": "Lint, type check and ui tests pass; no hard-coded currency or tax",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    },
+    {
+      "step": "Browser smoke (harness:smoke-test; Auth0 localStorage stub per project memory): screenshots of cart, checkout and order with an install fee, inspected",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

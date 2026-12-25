@@ -110,9 +110,12 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     (order-safe by the offering's `lastUpdate`; a delete or a price-less update deactivates the row).
     One unit price per offering: the first `recurring` price, else the first `one_time` price (several
     recurring prices are not summed or converted; the winner keeps its currency). A one-time fee next to a
-    recurring price (an install fee) is out of scope and not charged: `cmd.cart.price.update` carries one
-    `unitPrice` per item, and nothing downstream (cart, order, payment) models a second charge. Adding
-    one needs a product decision first (see `services/pricing/docs/ARCHITECTURE.md` section 2).
+    recurring price (an install fee) is **planned, not yet implemented** (owner decision 2026-12-24): it
+    will be a separate line, answered as its own `oneTime` price next to the recurring one with a `oneTime`
+    entry in the total; VAT applies to it, the tier discount and campaigns do not; it is charged once, with
+    the first bill. Until then it is dropped: `cmd.cart.price.update` carries one `unitPrice` per item.
+    Tasks: `gap-008-onetime-fee-pricing`, `-cart`, `-order`, `-quote`, `-payment`, `-ui`, `-seed`; see
+    `services/pricing/docs/ARCHITECTURE.md` section 2.
     Customer-tier discounts are applied here (moved out of qualification, which now returns the
     catalog base price only).
     Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99;
