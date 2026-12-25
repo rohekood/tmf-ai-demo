@@ -110,5 +110,23 @@
       "fallout": "boolean: true when fulfilmentState is failed (recorded only: services/assurance opens the ticket from the service order event itself)",
       "date": "RFC 3339: the latest date the service order event carried (a failed order has no date of its own: its start)"
     }
+  },
+  "evt.workorder.completed": {
+    "description": "Consumed by services/order-management from the existing queue q.workforce.completed (bound to ex.domain.workforce, routing key evt.workorder.completed, with its dead-letter chain q.workforce.completed.dlx / .dlq, all provisioned in scripts/rabbitmq/definitions.json by the appointment service's slice; published by services/appointment). A completed installation work order of a product order (workOrder.productOrderId) is recorded as the order's installation (migration 6; the REST read shows it as `installation {workOrderId, completedAt}`), beside the order's own state and its fulfilment, which it never changes. Idempotent on workOrder.id: a redelivery changes nothing, and when a second work order of the same order completes the first visit stands (logged, no notification); only a recorded visit queues evt.order.management.installation.completed. A work order booked by hand with no productOrderId (or one that is not a UUID) is none of the order service's business and is acknowledged and ignored. An event that is not JSON, whose workOrder.id is not a UUID, whose state is not completed, that has no completionDate, or whose productOrderId names no product order is dead-lettered (q.workforce.completed.dlq). A completed visit makes the order not cancellable (cancelProductOrder answers 409: installed, a return is not supported). A visit of an already cancelled order is recorded and logged at Warn for an operator to reconcile.",
+    "payload": {
+      "workOrder": "{id, state (completed), appointmentId?, productOrderId?, completionDate, ...}: the other fields of evt.workorder.completed are ignored"
+    }
+  },
+  "evt.order.management.installation.completed": {
+    "description": "Product order notification published through Order Management's transactional outbox (ex.domain.order, at-least-once: consumers must be idempotent on workOrderId) when the installation visit of an order was recorded (see evt.workorder.completed above), exactly once per order. Nothing consumes it yet except POCV's '#' binding, which discards it. Carries the X-User-ID / X-Correlation-ID of the work order event.",
+    "payload": {
+      "sagaId": "uuid (the checkout saga that created the order)",
+      "orderId": "uuid",
+      "customerId": "string (may be empty)",
+      "state": "string (the product order's own state at that moment; unchanged by the installation)",
+      "workOrderId": "uuid (the completed work order)",
+      "appointmentId": "string, absent when the work order event carried none",
+      "date": "RFC 3339: the work order's completion date"
+    }
   }
 }

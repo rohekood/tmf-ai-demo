@@ -34,6 +34,7 @@ type fakeUC struct {
 	holds     []domain.HoldCommand
 	reviews   []domain.ReviewCommand
 	fulfils   []domain.FulfilmentCommand
+	installs  []domain.InstallationCommand
 	requests  []domain.CancelRequest
 	requested []context.Context
 }
@@ -42,6 +43,11 @@ func (f *fakeUC) RequestCancel(ctx context.Context, r domain.CancelRequest) (str
 	f.requests = append(f.requests, r)
 	f.requested = append(f.requested, ctx)
 	return domain.CancelResultCancelled, f.err
+}
+
+func (f *fakeUC) RecordInstallation(_ context.Context, c domain.InstallationCommand) error {
+	f.installs = append(f.installs, c)
+	return f.err
 }
 
 func (f *fakeUC) RecordFulfilment(_ context.Context, c domain.FulfilmentCommand) error {
@@ -677,4 +683,60 @@ func TestRest_CancelProductOrderMapsTheOutcomes(t *testing.T) {
 	}
 	_, out := post(t, handler.NewRestHandler(&fakeUC{err: fmt.Errorf("%w: it is held", domain.ErrNotCancellable)}).Handler(), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
 	assert.Contains(t, out, "it is held", "the reason tells why the cancel does not apply")
+}
+
+func TestHandleWorkOrderCompleted_RecordsTheVisit(t *testing.T) {
+	uc := &fakeUC{}
+	body := `{"workOrder":{"id":"22222222-2222-2222-2222-222222222222","state":"completed","type":"installation",` +
+		`"appointmentId":"33333333-3333-3333-3333-333333333333","technicianId":"TECH-001",` +
+		`"productOrderId":"11111111-1111-1111-1111-111111111111","completionDate":"2026-12-03T10:00:00Z"}}`
+
+	require.NoError(t, handler.NewOrderHandler(uc).HandleWorkOrderCompleted(context.Background(), []byte(body)))
+
+	want, err := time.Parse(time.RFC3339, "2026-12-03T10:00:00Z")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.InstallationCommand{{
+		WorkOrderID: "22222222-2222-2222-2222-222222222222", AppointmentID: "33333333-3333-3333-3333-333333333333",
+		OrderID: "11111111-1111-1111-1111-111111111111", State: "completed", CompletedAt: want,
+	}}, uc.installs)
+}
+
+func TestHandleWorkOrderCompleted_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	cases := []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid event", `{"workOrder":{}}`, domain.ErrInvalidCommand, true},
+		{"unknown product order", `{"workOrder":{"id":"w"}}`, domain.ErrNotFound, true},
+		{"transient failure", `{"workOrder":{"id":"w"}}`, boom, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleWorkOrderCompleted(context.Background(), []byte(tc.payload))
+
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestRest_AnOrderShowsItsInstallation(t *testing.T) {
+	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateCompleted, CreatedAt: t0(),
+		Installation: &domain.Installation{WorkOrderID: "wo1", CompletedAt: at}}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	var got map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	assert.Equal(t, "completed", got["state"], "the order's own state is untouched")
+	assert.Equal(t, map[string]any{"workOrderId": "wo1", "completedAt": "2026-12-03T10:00:00Z"}, got["installation"])
+
+	uc.order.Installation = nil
+	_, body = get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	assert.NotContains(t, body, "installation")
 }

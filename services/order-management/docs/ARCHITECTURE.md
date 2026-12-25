@@ -236,6 +236,26 @@ compensation already produces, not release a held order for fulfilment. Rejected
 needs a saga to compensate and cancels any non-terminal order, completed ones included, so it cannot carry the rule above) and
 building a command with the same rule that only a script can send (the BFF needs a request/response).
 
+### 1.6 Installation (`evt.workorder.completed`, `gap-025-appointment-order-integration`)
+The installation visit is booked by the customer after the order exists (`services/appointment/docs/ARCHITECTURE.md` s.7). When
+the technician completes the work order, Appointment and Work Force Management publishes `evt.workorder.completed
+{workOrder: {id, state, appointmentId, productOrderId, completionDate, ...}}` to `ex.domain.workforce`. This service consumes it from
+the **existing queue `q.workforce.completed`** (bound and dead-lettered in `definitions.json` by the appointment slice, so no
+topology change) and records it as the product order's **installation**, a third fact beside the order's `state` and its
+`fulfilment`: two nullable columns (migration 6, set together), shown by the REST read as `installation {workOrderId, completedAt}`,
+and one `evt.order.management.installation.completed {sagaId, orderId, customerId, state, workOrderId, appointmentId?, date}` through the outbox.
+* **Idempotent on the work order id and the first visit stands**, under the order's row lock: a redelivery changes nothing; a second
+  completed work order of the same order is logged and ignored. A work order with no `productOrderId` (booked by hand) or a non-UUID one is
+  acknowledged and ignored; a payload that is not JSON, has a non-UUID work order id, a state other than `completed` or no
+  `completionDate`, or names an unknown product order, is dead-lettered (`q.workforce.completed.dlq`). A visit of a cancelled order is
+  recorded and logged at Warn.
+* **A visit that happened makes the order not cancellable** (`RequestCancel`: "it is installed, a return is not supported"), like a
+  completed service order.
+* **Why no service order state change (decision).** The service order completes when its resources are allocated and its completion will
+  be gated by activation (`gap-025-service-activation-and-test`, which changes Service Ordering's completion flow). Driving that state
+  machine from a field event here would collide with it, so the visit is recorded and announced and the service order is not touched.
+  Moved: letting the installation advance or gate the service order belongs to that task (see `gap-025-appointment-order-integration-followups`).
+
 ## 2. REST API
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,

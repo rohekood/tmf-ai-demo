@@ -1,0 +1,30 @@
+{
+  "title": "Appointment order integration: follow-ups",
+  "description": "Non-blocking gaps left by gap-025-appointment-order-integration: a cancelled product order keeps its booked technician slot; one live appointment per order is checked only in the BFF; customers cannot reschedule or cancel; the completed installation does not yet advance or gate the service order.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment, services/order-management, services/demo-ui",
+  "depends_on": [
+    "gap-025-appointment-order-integration"
+  ],
+  "checklist": [
+    {
+      "step": "Release the booking when the product order is cancelled: consume evt.order.management.cancelled in services/appointment (own queue, idempotent) and cancel the order's live appointments",
+      "done": false
+    },
+    {
+      "step": "Database rule of one live appointment per product order (partial unique index) so two simultaneous bookings cannot both succeed",
+      "done": false
+    },
+    {
+      "step": "BFF and UI for the customer to reschedule or cancel their own appointment (ownership checked like booking)",
+      "done": false
+    },
+    {
+      "step": "Let the recorded installation gate or advance the service order once gap-025-service-activation-and-test has changed its completion flow",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
