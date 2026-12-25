@@ -52,5 +52,11 @@
       "rationale": "A rate different from the default proves the per-item rate travels, rather than a fallback."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-quote-order-tax-rate",
+    "pr_number": 780,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/780",
+    "pushed_at": "2026-12-25T22:14:42Z"
+  }
 }
