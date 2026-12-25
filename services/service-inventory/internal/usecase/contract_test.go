@@ -47,3 +47,23 @@ func TestConsumedEventMatchesThePublishedContract(t *testing.T) {
 		assert.True(t, ok, "service-inventory.json documents %s", path)
 	}
 }
+
+// TestConsumedCancelMatchesThePublishedContract pins what the cancel consumer reads of
+// evt.order.management.cancelled to Order Management's contract and to this service's.
+func TestConsumedCancelMatchesThePublishedContract(t *testing.T) {
+	type doc map[string]struct {
+		Description string            `json:"description"`
+		Payload     map[string]string `json:"payload"`
+	}
+	var published, consumed doc
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "order-management.json"), &published))
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "service-inventory.json"), &consumed))
+
+	const evt = "evt.order.management.cancelled"
+	for _, key := range []string{"orderId", "result"} {
+		assert.Contains(t, published[evt].Payload, key, "order-management.json documents %s", key)
+		assert.Contains(t, consumed[evt].Payload, key, "service-inventory.json documents %s", key)
+	}
+	assert.Contains(t, published[evt].Description, "services/service-inventory from q.service.inventory.cancel")
+	assert.Contains(t, consumed[evt].Description, "q.service.inventory.cancel")
+}

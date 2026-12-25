@@ -78,3 +78,16 @@ func TestServicesOf_AnItemWithoutAnIDIsInvalid(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
 }
+
+func TestProductOrderCancelledEvent_OnlyACancelledOrderTerminates(t *testing.T) {
+	for result, want := range map[string]bool{"cancelled": true, "already_cancelled": true, "not_found": false, "": false, "Cancelled": false} {
+		assert.Equal(t, want, domain.ProductOrderCancelledEvent{OrderID: "po", Result: result}.Cancelled(), result)
+	}
+}
+
+func TestProductOrderCancelledEvent_Validate(t *testing.T) {
+	assert.NoError(t, domain.ProductOrderCancelledEvent{OrderID: "po"}.Validate())
+	err := domain.ProductOrderCancelledEvent{}.Validate()
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
+}

@@ -3,6 +3,7 @@ package usecase
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,6 +34,21 @@ func (u *serviceUseCase) ServiceOrderStateChanged(ctx context.Context, evt domai
 		return err
 	}
 	return u.repo.CreateServices(ctx, services)
+}
+
+func (u *serviceUseCase) ProductOrderCancelled(ctx context.Context, evt domain.ProductOrderCancelledEvent) error {
+	if !evt.Cancelled() {
+		return nil
+	}
+	if err := evt.Validate(); err != nil {
+		return err
+	}
+	n, err := u.repo.TerminateForProductOrder(ctx, evt.OrderID, u.now())
+	if err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "product order cancelled: services terminated", "orderId", evt.OrderID, "terminated", n)
+	return nil
 }
 
 func (u *serviceUseCase) GetService(ctx context.Context, id string) (domain.Service, error) {
