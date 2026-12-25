@@ -1,7 +1,7 @@
 {
   "title": "Pricing: decide whether a one_time-only offering (device sold outright) is a fee rather than its unit price",
   "description": "Found while reworking gap-025-order-decomposition-router-offering-seed. Pricing treats a one_time-only offering's price as its recurring unit price (services/pricing domain/pricing.go ListPrice.OneTime doc; rabbitmq_handler.go unitPriceTypes), so a device sold outright lands in the recurring total and would be charged every month. The demo seed works around it by modelling the Wifi 6 Router as a monthly rental plus a one_time fee, like Fiber Internet 500 Installed. Decide whether a one_time-only offering should instead be priced as a fee (cartTotalPrice oneTime, itemPrice oneTime) with no recurring unit price, and implement it or record why the rule stays. Non-urgent.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pricing, services/shopping-cart, scripts/seed",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T06:16:32Z",
@@ -35,5 +34,12 @@
     "pr_number": 718,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/718",
     "pushed_at": "2026-12-25T06:16:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T06:17:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/718",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs and task JSON only. Reasoning verified in code: pocv saga_lifecycle.go captures totalPriceAmount (recurring gross) and fails when <0; account-payment domain.go rejects amount <= 0; credit check monthlyAmount = quote Totals.Gross; pricing unitPriceTypes and cart cartPriceTypes fall back to one_time. Follow-up pricing-one-time-only-offering-as-fee well formed, depends on gap-008-onetime-fee-payment, leaves per-unit/per-line question open. No other task checklist edited. Non-blocking: docs do not plainly state that a one_time-only device currently sits in the recurring total; tracked in pricing-one-time-only-offering-fee-vs-unit-price-followups."
   }
 }
