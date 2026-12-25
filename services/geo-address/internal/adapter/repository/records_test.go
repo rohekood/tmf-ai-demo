@@ -205,6 +205,23 @@ func TestDeletingACheckRemovesItsItems(t *testing.T) {
 	assert.Zero(t, n)
 }
 
+// The check and its items are one unit: when the items insert fails after the check insert,
+// nothing of the check remains.
+func TestSaveCheckIsAtomicWhenTheItemsInsertFails(t *testing.T) {
+	db := migratedDB(t, "geo_records_atomic")
+	recs := repository.NewRecords(db)
+	bad := qualified("CFS_HSI")
+	bad.Address.Street = "bad\x00street" // NUL is rejected by PostgreSQL text (SQLSTATE 22021) in the items insert only
+
+	_, err := recs.SaveCheck(context.Background(), checkOf(t0, qualified("CFS_DSL"), bad))
+	require.Error(t, err)
+	for _, table := range []string{"service_qualification_checks", "service_qualification_items"} {
+		var n int
+		require.NoError(t, db.Raw("SELECT count(*) FROM "+table).Scan(&n).Error)
+		assert.Zero(t, n, table)
+	}
+}
+
 // A failing database is an error that names the operation, never the address or the specification.
 func TestRecordsFailuresCarryNoAddress(t *testing.T) {
 	db := migratedDB(t, "geo_records_failures")
