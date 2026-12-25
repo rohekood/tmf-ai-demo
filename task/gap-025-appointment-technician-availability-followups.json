@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-appointment-technician-availability review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-technician-availability (PR https://github.com/rohekood/tmf-ai-demo/pull/742). Items on the coverage bypass, the shift-edit window and the UTC note were folded back into the PR (task reopened); only the smoke docs remain.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-technician-availability"
+  ],
+  "checklist": [
+    {
+      "step": "Smoke docs: record the podman workarounds for compose smoke of services (bind-mounting a script into docker run fails on the remote Podman host: pipe it with 'docker run -i ... sh -s < script'; busybox date lacks 'next monday', so compute dates on the host; Dockerfile GO_VERSION build arg override if go.work is ahead of the image) in the smoke docs/skill notes",
+      "done": false
+    }
+  ]
+}

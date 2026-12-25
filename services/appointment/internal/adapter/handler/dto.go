@@ -20,10 +20,22 @@ type timeSlotDTO struct {
 
 // refDTO is a TMF reference (relatedParty, relatedEntity, relatedPlace, appointment).
 type refDTO struct {
-	ID           string `json:"id"`
+	ID           string `json:"id,omitempty"`
 	Href         string `json:"href,omitempty"`
 	Role         string `json:"role,omitempty"`
 	ReferredType string `json:"@referredType,omitempty"`
+	// City and Postcode are used on relatedPlace only (an extension to TMF646's place): the coarse
+	// area a technician must cover. They are never decoded from, or resolved through, the id.
+	City     string `json:"city,omitempty"`
+	Postcode string `json:"postcode,omitempty"`
+}
+
+// place is the area a relatedPlace names (the zero Place when there is none).
+func (r *refDTO) place() domain.Place {
+	if r == nil {
+		return domain.Place{}
+	}
+	return domain.Place{City: r.City, Postcode: r.Postcode}
 }
 
 // searchDTO is a TMF646 SearchTimeSlot, both the request and the answer. Only the first
@@ -39,13 +51,13 @@ type searchDTO struct {
 }
 
 func (in searchDTO) toRequest() (ports.SearchRequest, bool) {
-	var req ports.SearchRequest
+	req := ports.SearchRequest{Place: in.RelatedPlace.place()}
 	if len(in.RequestedTimeSlot) == 0 {
 		return req, true
 	}
 	from, ok1 := parseTime(in.RequestedTimeSlot[0].ValidFor.StartDateTime, true)
 	to, ok2 := parseTime(in.RequestedTimeSlot[0].ValidFor.EndDateTime, true)
-	return ports.SearchRequest{From: from, To: to}, ok1 && ok2
+	return ports.SearchRequest{From: from, To: to, Place: in.RelatedPlace.place()}, ok1 && ok2
 }
 
 func searchResult(in searchDTO, slots []ports.AvailableSlot, now time.Time) searchDTO {
@@ -103,6 +115,7 @@ func (in appointmentDTO) toRequest() (ports.BookingRequest, bool) {
 	}
 	if in.RelatedPlace != nil {
 		req.PlaceID = in.RelatedPlace.ID
+		req.Place = in.RelatedPlace.place()
 	}
 	return req, ok1 && ok2
 }
@@ -144,8 +157,8 @@ func fromAppointment(a *domain.Appointment) appointmentDTO {
 			ID: a.WorkOrderID, Href: WorkOrderPath + "/" + a.WorkOrderID, Role: roleWorkOrder, ReferredType: "WorkOrder",
 		})
 	}
-	if a.PlaceID != "" {
-		out.RelatedPlace = &refDTO{ID: a.PlaceID}
+	if a.PlaceID != "" || !a.Place.IsZero() {
+		out.RelatedPlace = &refDTO{ID: a.PlaceID, City: a.Place.City, Postcode: a.Place.Postcode}
 	}
 	return out
 }

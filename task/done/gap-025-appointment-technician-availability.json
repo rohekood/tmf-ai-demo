@@ -1,0 +1,107 @@
+{
+  "title": "Appointment technician availability: shifts, coverage areas and work order assign",
+  "description": "Split from gap-025-appointment-followups, which delivered cancel and reschedule. Slots are still a computed calendar (weekdays, four 2h windows) with two seeded technicians who are always available everywhere. Add per-technician shifts and coverage areas so search and booking offer only slots a technician with a matching shift and area can take, and a work order assign flow (assign or reassign a technician). See services/appointment/docs/ARCHITECTURE.md s.6.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Design: shift and coverage-area model, how placeId resolves to an area, and the effect on slot search and the booking unique index; recorded in decisions",
+      "done": true
+    },
+    {
+      "step": "Technician shifts and coverage areas stored and managed (migration, admin API), tests first",
+      "done": true
+    },
+    {
+      "step": "searchTimeSlot, book and reschedule use per-technician availability instead of the fixed calendar; the concurrency tests are kept",
+      "done": true
+    },
+    {
+      "step": "Work order assign/reassign flow with events. Moved, not implemented here — gap-025-appointment-workorder-assign",
+      "done": true
+    },
+    {
+      "step": "Docs and docs/ANALYSIS.md updated; harness:run-checks and coverage pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Shift model: weekly recurring windows (weekday, start and end minute, UTC), table technician_shifts, merged when adjacent or overlapping. The 4x2h weekday calendar stays the outer grid; shifts only narrow it.",
+      "rationale": "Rejected dated shifts (a row per technician and day needs a generator or constant upkeep for a 14-day horizon, and the demo has no roster) and leave/holiday calendars (nothing needs them; a dated exceptions table can sit beside the weekly windows later). UTC to match the calendar, so no time zone model is invented."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Area model: a coverage area is a city, a postcode or '*', compared lower-case without white space against relatedPlace.city/postcode sent in the search or booking request; placeId is NOT resolved and stays an opaque reference. A request that names no city or postcode matches only technicians whose areas include '*' (an area-only technician is never offered or booked without a place); a named place must be covered by its city, postcode or '*'. The appointment stores the city and postcode so a reschedule keeps to the same area. Seeded technicians get Mon-Fri 08-16 and '*'.",
+      "rationale": "geo-address ids are sealed opaque tokens only that service opens; decrypting here would couple to its key and bring the street address in. Rejected a place-to-area lookup table (no data source exists) and geo polygons/distance (no coordinates in requests). The order integration already holds the address and can send city/postcode next to the id. Reworked after review: 'no place = no area considered' let a client skip coverage by omitting relatedPlace; the seeded crew has '*', so existing callers still work."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Admin API: /tmf-api/workOrderManagement/v4/technician (GET list/one, POST create with a client id, PUT full replace), documented as a non-TMF extension; no DELETE; no events; unauthenticated, noted in the docs and left to gap-025-appointment-api-auth.",
+      "rationale": "TMF697 has no technician resource and TMF646 no shifts or areas, so nothing TMF-aligned exists to follow. PUT (replace) instead of a merge patch avoids a read-modify-write window; UpdateTechnician locks the technician row FOR UPDATE so concurrent replacements serialise instead of colliding on primary keys. DELETE rejected: appointments reference technicians; an empty shift list retires one."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Booking and the unique index: availability is a read that only narrows the candidate technicians (Technician.CanTake: on shift and covering the place); the partial unique index (technician_id, slot_start) still decides every race. No eligible technician for a slot is a 400 (not offered), a requested technician who cannot take it is a 409. A shift or area edit between the read and the insert is guarded: Book and Reschedule lock the technician row FOR SHARE in the booking transaction and re-check CanTake on the locked row (failure: ErrSlotUnavailable, 409, or the next candidate when none was requested); existing appointments keep their technician.",
+      "rationale": "Making shifts part of the database guard (exclusion constraints joined to shifts) would need triggers on a mutable roster for the shift window; a row lock plus a re-check closes it without triggers (the unique index still decides the slot race). The existing race tests are kept and a new one covers eight racers for a slot only one technician covers."
+    },
+    {
+      "timestamp": "2026-12-25T12:03:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Split: the work order assign/reassign flow moved to a new task gap-025-appointment-workorder-assign (depends on this one); this PR delivers shifts, areas, the admin API and availability-aware search, book and reschedule.",
+      "rationale": "The delivered scope already adds a migration, two tables, a technician domain model, an admin API, and a rewrite of search, book and reschedule; assign/reassign needs its own design (API shape, events, interaction with the lock order and the unique index) and a deterministic reassign-vs-book race test with WithAfterLockHook, which deserves its own review. Reschedule remains the way a visit changes technician meanwhile, and it keeps the no-double-booking guarantee."
+    },
+    {
+      "timestamp": "2026-12-25T12:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Technician lock: new port method LockTechnicianShared (SELECT ... FOR SHARE on the technician row, shifts and areas read after the lock). Lock order work order (FOR UPDATE, reschedule only), then technician (FOR SHARE), then appointment rows. UpdateTechnician takes only the technician row (FOR UPDATE) and its shift and area rows, never a work order or appointment lock, so no cycle and no deadlock; bookings share the lock.",
+      "rationale": "Rejected FOR UPDATE on the technician (would serialise every booking of a technician needlessly) and a trigger/exclusion constraint (see the booking decision). FOR SHARE conflicts exactly with UpdateTechnician's FOR UPDATE."
+    },
+    {
+      "timestamp": "2026-12-25T12:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Test seam: a separate option WithBeforeTechnicianLockHook (nil in production) fires in Book and Reschedule transactions right before the technician lock, instead of extending WithAfterLockHook.",
+      "rationale": "WithAfterLockHook fires only after the work order lock (reschedule); Book has no work order lock and the gated race tests count and block on its first call, so firing it from Book would stall them. The new hook edits the shifts in a separate committed transaction after the availability read, so the outcome is deterministic. An additional test holds a shift edit open and asserts the booking waits for it."
+    },
+    {
+      "timestamp": "2026-12-25T12:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Shift times stay UTC with an explicit note in the ARCHITECTURE.md technician API rows (local time and DST move the working day twice a year). No OpenAPI document exists for the service, so nothing else to update.",
+      "rationale": "Review follow-up; a time zone model is out of scope."
+    },
+    {
+      "timestamp": "2026-12-25T12:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Bounded every channel/WaitGroup wait in the lock tests (repository share-lock test, concurrent replacements; publisher racers and open-shift-edit tests) with 20-30s deadlines and clear failure messages. On a premature replacement the held transaction is released and drained before Fatalf; replaced is received once.",
+      "rationale": "Review round 2: an unbounded wait hangs the suite on regression. Rejected go test -timeout only, since it hides which assertion broke. Mutation (FOR SHARE removed) now fails the repository test in 0.27s, package in about 25s including container start."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-technician-availability",
+    "pr_number": 742,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/742",
+    "pushed_at": "2026-12-25T12:03:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T12:47:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/742",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 2 (5795e269). Diff since the last verdict is tests + task JSON only (publisher/availability_test.go, repository/technician_repo_test.go, this task JSON) plus the clean origin/main merge (08a32b98); branch contains origin/main. Every channel/WaitGroup wait in the lock/race tests this PR adds is bounded (20-30s, clear messages): the repository lock test (locked/held/replaced selects, held tx released via sync.Once and drained before t.Fatalf, replaced received once, release also on the third-lock failure), ConcurrentReplacements (wg.Wait behind a 30s select), the area-race test (per-racer 30s select), and TestBook_WaitsForAnOpenShiftEditAndSeesIt (deferred close(commit), bounded edited/booked waits). Remaining bare `<-start` receives are on channels closed right after the goroutines are launched; outbox_publisher_test.go waits are pre-existing, not part of this PR. FOR SHARE mutation repeated (lock clause disabled) with go test -race -timeout 2m: the repository package FAILED in 20.6s total (including compile and container start), the lock test itself in 0.32s with 'the replacement finished while the share lock was held', no hang; it was the only failing test, so the early-fail path leaks no held transaction that cascades into other tests; mutation reverted, tree clean. Coverage 100% in every services/appointment package (-race); lock/race tests (Concurrent|Lock|WaitsFor|Serialis) -race -count=10 pass on repository, publisher and usecase; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone clean. No visible surface beyond the API already smoke-tested in round 1. Non-blocking nit (not tracked, no behavioural impact): the 'never taken' timeout path in the lock test does not release the held goroutine, but it can only block before taking the lock, so nothing is held open. No new findings; the existing follow-up task is unchanged."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T12:50:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover on services/appointment (100% every package); lock/race tests -race -count=5 pass; FOR SHARE removal mutation: repository package fails in 15.5s, lock test in 0.22s with a clear message, no hang, reverted; gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator clean; merge-tree vs origin/main clean; review.reviewed_at is full RFC3339. Read round-2 diff: every wait bounded with messages, held tx released and drained before Fatalf, replaced received once."
+  }
+}
