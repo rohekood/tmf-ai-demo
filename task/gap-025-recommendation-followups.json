@@ -72,6 +72,12 @@
       "recorded_by": "task-worker",
       "decision": "AI ranking, queryServiceRecommendation and authentication are split into gap-025-recommendation-ai-ranking, gap-025-recommendation-service-query and gap-025-recommendation-api-auth (the last depends on the open gap-010-backend-scope-enforcement).",
       "rationale": "AI ranking needs a provider/model decision (recommended option recorded in the new task, no external call added); the other two are separate features; auth cannot be built before the scope model exists."
+    },
+    {
+      "timestamp": "2026-12-25T13:53:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Hand-written single flight in the cache; a leader whose own ctx was cancelled abandons the flight (error not shared) and live followers re-lead; other leader errors are shared with followers. Categories deep-copied on store and return.",
+      "rationale": "Rejected detaching the leader from its ctx with a timeout (the cache does not know the RPC timeout, and it would run an RPC no caller wants) and rejected golang.org/x/sync (new dependency for ~40 lines; it shares a cancelled leader's error). An Invalidate during a flight bumps a generation so the stale read is not stored. Rejected a read-only contract on ports.Catalog (not enforceable)."
     }
   ],
   "git": {
@@ -102,5 +108,5 @@
     ],
     "notes": "Coverage 100% with -race on services/recommendation and services/customer-management; go-format, go-vet, go-build, golangci-lint (all modules), shellcheck, helm lint, check-modules-standalone pass. NOT_FOUND-at-Info applies to every handler through logAndReply; judged acceptable (always the caller's 404; real faults stay Error). Cache is correct (returned and stored slices are separate clones, failed reads not cached, a cancelled leader's error is not shared, followers re-read) but is mutex serialisation rather than singleflight; three non-blocking findings tracked in gap-025-recommendation-followups-followups. Smoke: worker artifacts in .smoke/ (compose recommendation 201 and customer-management 404 with both lines at INFO, no panics) reviewed; no UI surface. Branch is one commit behind origin/main (6d8ac2b2) with a clean merge. Split tasks ai-ranking, service-query, api-auth are real (checklists, Moved lines accurate). PR-decision override (2026-12-25): the accept missed that the mutex cache is a latency amplification introduced by this PR and its comment is false (see comments); both are blocking, not follow-ups. Re-ran: recommendation and customer-management go test -race -cover all 100%, cache -race -count=10 pass, gofmt/vet clean, merge-tree vs origin/main clean. Item 3 (scope NOT_FOUND Info to read handlers) stays a follow-up; items 1 and 2 are removed from gap-025-recommendation-followups-followups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
