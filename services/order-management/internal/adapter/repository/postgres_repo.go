@@ -104,7 +104,7 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 	return toDomain(stored), nil
 }
 
-func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(result string) domain.OutboxEvent) error {
+func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) error {
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
 		// One conditional UPDATE decides the outcome atomically, so two concurrent cancels of one
 		// order cannot both answer "cancelled".
@@ -114,18 +114,21 @@ func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.
 		if upd.Error != nil {
 			return upd.Error
 		}
+		// The order is read back (after the update, in this transaction) for its customer; Find
+		// does not fail for a missing row.
+		var row OrderTable
+		found := tx.Where("id = ?", orderID).Limit(1).Find(&row)
+		if found.Error != nil {
+			return found.Error
+		}
 		result := domain.CancelResultCancelled
 		if upd.RowsAffected == 0 {
-			var found int64
-			if err := tx.Model(&OrderTable{}).Where("id = ?", orderID).Count(&found).Error; err != nil {
-				return err
-			}
 			result = domain.CancelResultNotFound
-			if found > 0 {
+			if found.RowsAffected > 0 {
 				result = domain.CancelResultAlreadyCancelled
 			}
 		}
-		evt := answer(result)
+		evt := answer(toDomain(row), result)
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
 			Headers: outboxHeaders(ctx),

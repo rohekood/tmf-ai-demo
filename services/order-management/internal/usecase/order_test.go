@@ -29,6 +29,7 @@ type fakeRepo struct {
 	cancelledIDs []string
 	cancelledAt  []time.Time
 	result       string
+	cancelOrder  domain.ProductOrder
 	answers      []domain.OutboxEvent
 
 	completeErr    error
@@ -88,13 +89,13 @@ func (f *fakeRepo) CompleteOrder(_ context.Context, id string, at time.Time, com
 	return f.completeResult, nil
 }
 
-func (f *fakeRepo) CancelOrder(_ context.Context, id string, at time.Time, answer func(string) domain.OutboxEvent) error {
+func (f *fakeRepo) CancelOrder(_ context.Context, id string, at time.Time, answer func(domain.ProductOrder, string) domain.OutboxEvent) error {
 	if f.cancelErr != nil {
 		return f.cancelErr
 	}
 	f.cancelledIDs = append(f.cancelledIDs, id)
 	f.cancelledAt = append(f.cancelledAt, at)
-	f.answers = append(f.answers, answer(f.result))
+	f.answers = append(f.answers, answer(f.cancelOrder, f.result))
 	return nil
 }
 
@@ -210,7 +211,7 @@ func TestListOrders_PassesThrough(t *testing.T) {
 
 func TestCancelOrder_AnswersWithTheCommandsIdsAndTheResult(t *testing.T) {
 	for _, result := range []string{domain.CancelResultCancelled, domain.CancelResultAlreadyCancelled, domain.CancelResultNotFound} {
-		repo := &fakeRepo{result: result}
+		repo := &fakeRepo{result: result, cancelOrder: domain.ProductOrder{CustomerID: "cust-1"}}
 		sagaID, orderID := uuid.NewString(), uuid.NewString()
 
 		err := NewOrderUseCase(repo).CancelOrder(context.Background(), domain.CancelCommand{SagaID: sagaID, OrderID: orderID, Reason: "SagaTimedOut"})
@@ -220,7 +221,7 @@ func TestCancelOrder_AnswersWithTheCommandsIdsAndTheResult(t *testing.T) {
 		require.Len(t, repo.answers, 1)
 		assert.Equal(t, rabbitmq.EvtOrderManagementCancelled, repo.answers[0].Topic)
 		assert.Equal(t, domain.OutboxStatusPending, repo.answers[0].Status)
-		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+orderID+`","result":"`+result+`"}`, string(repo.answers[0].Payload))
+		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+orderID+`","customerId":"cust-1","result":"`+result+`"}`, string(repo.answers[0].Payload))
 	}
 }
 
@@ -232,7 +233,7 @@ func TestCancelOrder_ANonUUIDOrderIdIsLookedUpAsTheNilUUIDAndEchoedInTheAnswer(t
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{uuid.Nil.String()}, repo.cancelledIDs)
-	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"nope","result":"not_found"}`, string(repo.answers[0].Payload))
+	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"nope","customerId":"","result":"not_found"}`, string(repo.answers[0].Payload))
 }
 
 func TestCancelOrder_RejectsAnInvalidSagaIdWithoutAnAnswer(t *testing.T) {
@@ -307,7 +308,7 @@ func TestCompleteOrder_RejectsANonUUIDOrderIdAndReturnsRepositoryFailures(t *tes
 func TestHoldOrder_StoresAHeldOrderAndRepliesHeldWithTheReasons(t *testing.T) {
 	repo := &fakeRepo{}
 	sagaID := uuid.NewString()
-	cmd := domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: sagaID, CartID: "c1", Cart: []byte(`{}`)}, Reasons: []string{"ARREARS"}}
+	cmd := domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: sagaID, CartID: "c1", CustomerID: "cust-1", Cart: []byte(`{}`)}, Reasons: []string{"ARREARS"}}
 
 	require.NoError(t, NewOrderUseCase(repo).HoldOrder(context.Background(), cmd))
 
@@ -317,13 +318,14 @@ func TestHoldOrder_StoresAHeldOrderAndRepliesHeldWithTheReasons(t *testing.T) {
 	evt := repo.events[0]
 	assert.Equal(t, rabbitmq.EvtOrderManagementHeld, evt.Topic)
 	assert.Equal(t, domain.OutboxStatusPending, evt.Status)
-	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+repo.created[0].ID+`","reasons":["ARREARS"]}`, string(evt.Payload))
+	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+repo.created[0].ID+`","customerId":"cust-1","reasons":["ARREARS"]}`, string(evt.Payload))
 }
 
 func TestHoldOrder_NoReasonsIsAnEmptyList(t *testing.T) {
 	repo := &fakeRepo{}
 	require.NoError(t, NewOrderUseCase(repo).HoldOrder(context.Background(), domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: uuid.NewString()}}))
 	assert.Contains(t, string(repo.events[0].Payload), `"reasons":[]`)
+	assert.Contains(t, string(repo.events[0].Payload), `"customerId":""`)
 }
 
 func TestHoldOrder_RejectsAnInvalidSagaIdAndReturnsRepositoryFailures(t *testing.T) {
@@ -340,7 +342,7 @@ func TestHoldOrder_RejectsAnInvalidSagaIdAndReturnsRepositoryFailures(t *testing
 func TestReviewOrder_AnswersWithTheOrdersSagaTheDecisionAndTheResult(t *testing.T) {
 	for _, result := range []string{domain.ReviewResultApplied, domain.ReviewResultAlreadyApplied, domain.ReviewResultConflict} {
 		orderID, sagaID := uuid.NewString(), uuid.NewString()
-		repo := &fakeRepo{reviewResult: result, reviewOrder: domain.ProductOrder{ID: orderID, SagaID: sagaID}}
+		repo := &fakeRepo{reviewResult: result, reviewOrder: domain.ProductOrder{ID: orderID, SagaID: sagaID, CustomerID: "cust-1"}}
 		at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 		uc := &orderUseCase{repo: repo, now: func() time.Time { return at }}
 
@@ -354,7 +356,7 @@ func TestReviewOrder_AnswersWithTheOrdersSagaTheDecisionAndTheResult(t *testing.
 		assert.Equal(t, rabbitmq.EvtOrderManagementReviewed, evt.Topic)
 		assert.Equal(t, domain.OutboxStatusPending, evt.Status)
 		assert.Equal(t, at, evt.CreatedAt)
-		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+orderID+`","decision":"rejected","result":"`+result+`","reason":"fraud"}`, string(evt.Payload))
+		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+orderID+`","customerId":"cust-1","decision":"rejected","result":"`+result+`","reason":"fraud"}`, string(evt.Payload))
 	}
 }
 

@@ -279,9 +279,9 @@ func TestOutboxStatusDefaultMatchesTheDomainConstant(t *testing.T) {
 	assert.Equal(t, domain.OutboxStatusPending, status)
 }
 
-func cancelEvent(sagaID, orderID string) func(string) domain.OutboxEvent {
-	return func(result string) domain.OutboxEvent {
-		payload, _ := json.Marshal(map[string]string{"sagaId": sagaID, "orderId": orderID, "result": result})
+func cancelEvent(sagaID, orderID string) func(domain.ProductOrder, string) domain.OutboxEvent {
+	return func(o domain.ProductOrder, result string) domain.OutboxEvent {
+		payload, _ := json.Marshal(map[string]string{"sagaId": sagaID, "orderId": orderID, "customerId": o.CustomerID, "result": result})
 		return domain.OutboxEvent{ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCancelled, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
 	}
 }
@@ -326,6 +326,28 @@ func TestCancelOrder_CancelsOnceThenAnswersAlreadyCancelled(t *testing.T) {
 	var auditUser string
 	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'U' AND new_data->>'id' = ?`, order.ID).Scan(&auditUser).Error)
 	assert.Equal(t, "auth0|u1", auditUser, "the cancel is audited as the commanding user")
+}
+
+// The answer is built with the stored order (so the event carries its customer), also for a repeat;
+// for an unknown order there is none.
+func TestCancelOrder_AnswerReceivesTheStoredOrderOrNoneWhenUnknown(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+	var customers []string
+	capture := func(o domain.ProductOrder, result string) domain.OutboxEvent {
+		customers = append(customers, result+":"+o.CustomerID)
+		return cancelEvent(order.SagaID, order.ID)(o, result)
+	}
+
+	require.NoError(t, repo.CancelOrder(context.Background(), order.ID, t0, capture))
+	require.NoError(t, repo.CancelOrder(context.Background(), order.ID, t0, capture))
+	require.NoError(t, repo.CancelOrder(context.Background(), uuid.NewString(), t0, capture))
+
+	assert.Equal(t, []string{"cancelled:" + order.CustomerID, "already_cancelled:" + order.CustomerID, "not_found:"}, customers)
+	assert.NotEmpty(t, order.CustomerID)
 }
 
 func TestCancelOrder_AnUnknownOrderIsAnsweredNotFoundAndNotRemembered(t *testing.T) {

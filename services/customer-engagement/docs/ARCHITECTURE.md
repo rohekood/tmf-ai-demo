@@ -49,14 +49,14 @@ transient failure three times, then the broker redelivers; a permanent failure i
 | `evt.order.management.cancelled` | `orderId`, `result`, `customerId` (optional) | one `orderCancelled` message when `result` is `cancelled`; `already_cancelled`, `not_found` and any other result send nothing |
 | `evt.order.management.reviewed` | `orderId`, `decision`, `result`, `customerId` (optional) | one `orderRejected` message when `decision` is `rejected` and `result` is `applied` or `already_applied`; an approval (the order resumes and its completion notifies) and a `conflict` send nothing |
 
-**Customer of a held, cancelled or reviewed event.** These three events do not carry a
-`customerId` today (`docs/interfaces/order-management.json`). The use case takes the event's own
-`customerId` when there is one (so the contract can grow it additively) and otherwise the customer
-of any message already stored for the order (`communication_messages.customer_id`, the oldest).
-Consequence, accepted until `gap-025-order-management-customer-id-on-order-events`: a **cancelled**
-order that was announced by an `orderCreated` message is notified; a **held** order has no earlier
-message (a referred checkout publishes `held` instead of `created`), so it and its later rejection
-are logged (Warn, order id only) and dropped. A failed lookup (database) is an error, so the event
+**Customer of a held, cancelled or reviewed event.** These three events carry the order's
+`customerId` (`docs/interfaces/order-management.json`; empty when the order has none). The use case
+takes the event's own `customerId` when there is one and otherwise the customer of any message
+already stored for the order (`communication_messages.customer_id`, the oldest), which only matters
+for an order without a customer or an event from an older Order Management. A **held** order has no
+earlier message (a referred checkout publishes `held` instead of `created`), so it is notified from
+the event's `customerId` alone; with none, it and its later rejection are logged (Warn, order id
+only) and dropped. A failed lookup (database) is an error, so the event
 is retried, not dropped. The message texts are placeholders of the mock channel
 (`domain.NewMessage`); product wording is for the real channel.
 
@@ -161,5 +161,3 @@ bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exis
 * Gross points basis, a ledger API, redemption, expiry and reversal:
   `gap-025-customer-engagement-points`.
 * Appointment notifications: `gap-025-customer-engagement-appointment-notifications`.
-* `customerId` on the held, reviewed and cancelled events (so held and rejected orders are
-  notified): `gap-025-order-management-customer-id-on-order-events`.

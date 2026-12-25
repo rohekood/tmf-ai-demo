@@ -418,14 +418,14 @@ func TestRun_EndToEnd(t *testing.T) {
 	getJSON(byType["orderCreated"]["href"].(string), &msg)
 	assert.Equal(t, "orderCreated", msg["type"])
 
-	// Held, cancelled and rejected orders. The cancelled and reviewed events carry no customerId:
-	// the customer is the one of the order's earlier message. Results that change nothing for the
+	// Held, cancelled and rejected orders. The held, cancelled and reviewed events carry the order's
+	// customerId (a held order has no earlier message to resolve it from). Results that change nothing for the
 	// customer (an approval, a repeated cancel, an unknown order) send nothing.
 	cancelOrder, heldOrder := uuid.NewString(), uuid.NewString()
 	createdCancel := map[string]any{"sagaId": sagaID, "orderId": cancelOrder, "customerId": customer}
-	cancelled := map[string]any{"sagaId": sagaID, "orderId": cancelOrder, "result": "cancelled"}
+	cancelled := map[string]any{"sagaId": sagaID, "orderId": cancelOrder, "customerId": customer, "result": "cancelled"}
 	held := map[string]any{"sagaId": sagaID, "orderId": heldOrder, "customerId": customer, "reasons": []string{"credit"}}
-	rejected := map[string]any{"sagaId": sagaID, "orderId": heldOrder, "decision": "rejected", "result": "applied"}
+	rejected := map[string]any{"sagaId": sagaID, "orderId": heldOrder, "customerId": customer, "decision": "rejected", "result": "applied"}
 	require.Eventually(t, func() bool {
 		publish("evt.order.management.created", createdCancel)
 		publish("evt.order.management.cancelled", cancelled)
