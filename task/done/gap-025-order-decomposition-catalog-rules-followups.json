@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-catalog-rules review",
   "description": "Non-blocking findings from the review of gap-025-order-decomposition-catalog-rules (PR #704).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -66,18 +66,10 @@
     "pushed_at": "2026-12-25T05:14:12Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T05:04:57Z",
+    "reviewed_at": "2026-12-25T05:17:12Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/714",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking (pr-decision override): a live spec falsely tombstoned by Resync is never revived by later resyncs. Resync tombstones at the replica's lastUpdate (services/order-decomposition/internal/usecase/catalog_sync.go RemoveSpecification(..., s.LastUpdate)); upsertSQL (internal/adapter/repository/catalog_repo.go:32-33) revives only when deleted_at < EXCLUDED.last_update, and the next listing carries the same lastUpdate, so the rule stays dead until the spec is next really updated. This defect is introduced by the self-healing mechanism itself. Required: write the failing tests first, then fix. (a) a spec tombstoned by resync that reappears in the next listing (same lastUpdate) is revived; (b) a tombstone made by a delete event is NOT revived by a listing older than the delete (listing lastUpdate <= delete time). Mark resync-made tombstones distinctly (e.g. a tombstone source/flag column, or an equivalent stamp) so a listing with the same lastUpdate wins over a resync tombstone but not over an event delete. Keep 100% coverage on order-decomposition, including a repository integration test for both cases."
-      },
-      {
-        "summary": "Blocking (small): document ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL as a commented example in the order-decomposition block of docker-compose.yml (README too if it lists env vars)."
-      }
-    ],
-    "notes": "Coverage 100% on all order-decomposition packages; gofmt, vet, golangci-lint, check-modules-standalone pass; no shell scripts changed. Listing: REST list has no lifecycle filter by default, so Retired specs stay listed; client fails unless X-Total-Count reached, any error aborts the pass; resync runs sequentially after the startup load in one goroutine bound to ctx; tombstone at the replica lastUpdate only affects older events, a recreated spec has a newer lastUpdate; removeSQL is guarded by last_update <= stamp so a newer event wins. Compose smoke (15s interval): broker has rabbitmq_management, prometheus, shovel, shovel_management enabled and definitions loaded; spec deleted while its delete event was purged was tombstoned after the second pass (first pass no change), live spec never tombstoned over six passes. Logs in .smoke/rev-smoke.log. PR-DECISION OVERRIDE: independent re-run passed (go test -race -cover 100% all packages, gofmt, vet, golangci-lint 0 issues, check-modules-standalone, board validator) but the reviewer's non-blocking follow-up (1) is a defect in the new mechanism and is blocking, and (2) is a one-line doc fold-in. Both follow-ups folded into this task; follow-ups file removed."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 (head 76e2e82f). Migration 000005 in the dir main.go runs (internal/infrastructure/postgres/migrations), no collision with 000004; up on populated table gives existing rows 'event', CHECK rejects other values, down drops, re-up ok (real Postgres 16). SQL transitions reviewed and covered by repository integration tests against real Postgres: event not revived by equal/older listing, resync tombstone revived by equal or newer listing, older listing does not revive, resync tombstone never overwrites an event tombstone or newer version, event delete takes over a resync tombstone and works when the row does not exist. Resync/event races are single guarded statements (last_update <= stamp, deleted_at IS NULL), so a stale resync tombstone cannot beat a newer event. Coverage 100% on all order-decomposition packages (-race); gofmt, vet, golangci-lint 0 issues; check-modules-standalone passes; no conflicts with origin/main. Compose env example present. No visible surface; smoke was migration up/down on populated table in a throwaway Postgres container (removed). Note: tests were written alongside the code, not strictly failing-first, but each case has a real assertion. Logs in .smoke/."
+  }
 }
