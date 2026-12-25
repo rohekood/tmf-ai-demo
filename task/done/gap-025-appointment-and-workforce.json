@@ -1,7 +1,7 @@
 {
   "title": "Appointment Management and Work Force Management (TMF646, TMF697)",
   "description": "New, grouped (technician scheduling and work orders, docs/ANALYSIS.md s.2.1 TMF646 and s.2.5 TMF697). First slice: offer and book an installation slot during ordering and create the field work order from it. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "skill": "harness:spec-review",
@@ -73,11 +73,17 @@
       "rationale": "No customer address or name may be logged; ids (customer, order, place) are stored but never names or street text."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-and-workforce",
     "pr_number": 722,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/722",
     "pushed_at": "2026-12-25T07:27:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T07:31:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/722",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: go test -race 100% coverage, fmt/vet/lint, standalone modules, helm, dockerfile check; compose smoke (search, book, duplicate 409, 12 concurrent bookings = 2 created/10 conflict, 10 concurrent completions = one message on q.workforce.completed, invalid transition 409, invalid slots 400). Non-blocking findings in gap-025-appointment-and-workforce-followups."
   }
 }
