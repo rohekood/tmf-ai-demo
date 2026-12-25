@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-order review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-order (PR #705).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv, services/order-management, docs/interfaces, docs/design",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T10:39:10Z",
@@ -35,16 +34,10 @@
     "pushed_at": "2026-12-25T10:40:04Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T10:41:11Z",
+    "reviewed_at": "2026-12-25T10:46:37Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/736",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Interface doc claims every order item has itemPrice unqualified; orders stored before the cart change can lack it on a fee-less item (decision and demo-ui optional type confirm). Qualify the claim here and in ARCHITECTURE.md (state older orders may lack it and the read does not add it) instead of relying on a task-id reference; the PR also removed the earlier explicit sentence about older orders.",
-        "file": "docs/interfaces/order-management.json",
-        "line": 8
-      }
-    ],
-    "notes": "Preconditions on main verified; order-management 100% coverage with -race, gofmt/vet/golangci-lint, check-modules-standalone clean; branch contains origin/main. Non-blocking: test input always has itemPrice so it cannot prove pass-through; tracked in gap-008-onetime-fee-order-followups-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework 1 verified: the interface doc and ARCHITECTURE.md now say older orders may lack itemPrice on a fee-less item and the read passes items through without adding it (accurate vs rest_handler.go out.Items = cart.Items). Handler test adds a legacy item without itemPrice, asserted absent in struct and raw JSON. Mutation (handler re-marshals items adding empty itemPrice) fails the test; reverted. Diff since the needs_work verdict is only docs, the test, and the deleted followups task (no remaining references). order-management go test -race -cover 100% in every package, gofmt/vet/golangci-lint clean, check-modules-standalone clean, branch contains origin/main. No visible surface (docs and tests only), no smoke run. No non-blocking findings."
   }
 }
