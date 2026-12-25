@@ -1,0 +1,79 @@
+{
+  "title": "Resource Inventory follow-ups: qualification capacity from the pools, installed and in-service transitions",
+  "description": "Split from gap-025-resource-inventory (Moved, not implemented there). (1) Qualification's capacity query (query.inventory.resource.capacity on ex.domain.market, asked by services/qualification's rabbitInventoryClient for CABINET_BERLIN_05 / OLT_PORT) is still answered by mock-inventory with a constant 100 free ports. The real data is the allocation pool (services/resource-allocation: pools capacity, RS_PORT), not the inventory, which records assignments. Answer it from the pools: a responder in services/resource-allocation (queue, binding in scripts/rabbitmq/definitions.json, reply to ReplyTo with the shape of docs/interfaces/inventory.json {total, used, reserved, free}, never waiting on a contended pool like the checkout check of its architecture s.10), decide how locationId and resourceType map to a specification (the pools have no location), then retire mock-inventory (compose service, releases/charts/mock-inventory, cmd/mock-inventory) or keep it only if something else needs it. (2, moved to gap-025-resource-inventory-lifecycle) The lifecycle states installed and inService of services/resource-inventory exist but no transition reaches them: when an activation event exists (gap-025-service-activation-and-test), move the resources of the activated service to installed and inService, and retire on termination.",
+  "area": "services/resource-allocation, services/qualification, services/resource-inventory",
+  "depends_on": [
+    "gap-025-resource-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "Capacity RPC answered from the allocation pools, with tests first (mutation-proven), docs/interfaces/inventory.json and the qualification docs updated. Done: services/resource-allocation q.resource.capacity (bound in definitions.json), mutation-proven; smoke on compose showed 3 free -> Qualified, 0 free -> 'No network capacity available'",
+      "done": true
+    },
+    {
+      "step": "mock-inventory retired or its remaining purpose recorded; compose, chart and definitions.json consistent; tmf-gitops items recorded (on hold). Done: compose service, cmd/mock-inventory, releases/charts/mock-inventory, the umbrella entry (Chart.yaml, Chart.lock, values.yaml, READMEs), check-helm-charts.sh and the e2e fixture are removed; tmf-gitops items (on hold): add q.resource.capacity, its dlx/dlq and the ex.domain.market binding to the cluster broker definitions with gap-025-resource-allocation-chart, and drop mock-inventory from tmf-gitops task gap-028-mock-provider-gitops",
+      "done": true
+    },
+    {
+      "step": "installed and inService transitions in services/resource-inventory once an activation event exists. Moved, not implemented here: still blocked, nothing triggers service activation yet (gap-025-service-activation-and-test; PR #772 is unmerged); tracked by gap-025-resource-inventory-lifecycle",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks, coverage and check-modules-standalone pass",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T20:27:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The capacity query is answered by a third consumer of services/resource-allocation (q.resource.capacity on ex.domain.market), mapping resourceType OLT_PORT and GPON_PORT to the RS_PORT pool and ignoring locationId. The pools have no location, so every cabinet reads the free count of the whole pool: documented as a simplification in services/resource-allocation/docs/ARCHITECTURE.md s.11 and docs/interfaces/inventory.json.",
+      "rationale": "Rejected: inventing per-location pools or a location attribute (the demo data and order items carry none, so it would be made-up data); answering from services/resource-inventory (it records assignments, not stock). Reply shape {total, used, reserved, free} is what qualification already parses, so qualification code is unchanged. reserved is always 0 because the checkout check holds nothing. A type no pool serves, or a missing pool, answers all zero rather than an error or silence, so qualification reads 'not feasible' instead of timing out."
+    },
+    {
+      "timestamp": "2026-12-25T20:27:55Z",
+      "recorded_by": "task-worker",
+      "decision": "mock-inventory is retired completely (compose service, services/qualification/cmd/mock-inventory, releases/charts/mock-inventory, umbrella dependency and value, check-helm-charts.sh mock list, tests/e2e fixture); Chart.lock was regenerated with helm dependency update, which also added account-payment that the committed lock was missing.",
+      "rationale": "Nothing else needs it: the saga's reserve/release moved to resource-allocation earlier. Keeping it would leave two responders for one query (a second consumer on a differently named queue would answer too). The follow-up task gap-028-mock-images-ci no longer publishes a mock-inventory image. Historical analysis docs (docs/analysis, docs/plans) are snapshots and keep their mentions. tmf-gitops is on hold: its items are recorded in the checklist and in the resource-allocation architecture doc, not changed."
+    },
+    {
+      "timestamp": "2026-12-25T20:27:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Item (2) of the task description (installed and inService transitions) is not implemented and moved to the new task gap-025-resource-inventory-lifecycle, which depends on gap-025-service-activation-and-test.",
+      "rationale": "Nothing triggers service activation yet and PR #772 (evt.service.activation.completed) is open and unmerged; building on an unmerged contract or inventing a trigger would be guesswork. The checklist step is worded 'Moved, not implemented here', like the capacity query was in the parent task."
+    },
+    {
+      "timestamp": "2026-12-25T20:27:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The malformed-JSON branch of the handler returns the decoding error as is instead of wrapping it in rabbitmq.Permanent.",
+      "rationale": "rabbitmq.IsPermanent already treats JSON decoding errors as permanent, so the wrapper would be an equivalent mutant no test can distinguish (found by mutation run); the test asserts IsPermanent."
+    },
+    {
+      "timestamp": "2026-12-25T21:24:55Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-028-mock-images-ci and gap-025-checkout-capacity-hold-followups are now stale (they still mention a mock-inventory image/chart); their files stay exactly as on main and the needed changes are recorded in the new follow-up task gap-025-mock-inventory-retired-board-cleanup.",
+      "rationale": "Owner rule: never edit another task checklist, title or description. Rejected editing them in this PR, which the review flagged; their owners update them when picked up."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-inventory-followups",
+    "pr_number": 775,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/775",
+    "pushed_at": "2026-12-25T20:28:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T21:36:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/775",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Other tasks' files equal origin/main; only this task's files plus new follow-up gap-025-mock-inventory-retired-board-cleanup changed under task/. Task JSON intact (4 checklist items, 4 prior decisions plus the new one). Code unchanged since the earlier smoke. resource-allocation 100% with -race; definitions-reading topology tests, tests/e2e, check-helm-charts, check-modules-standalone and the board validator pass (shopping-cart topology test hit a RabbitMQ container start timeout under parallel load and passed alone). Merges cleanly with origin/main 44346d9e (#776)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T21:45:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran: resource-allocation go test -race -cover (all packages 100%); mutation GPON_PORT->RS_VLAN failed TestSpecificationForResourceType (reverted); qualification tests; pkg/rabbitmq, tests/e2e, resource-allocation cmd/server topology tests; check-helm-charts.sh; check-modules-standalone.sh; board validator clean; merge-tree with origin/main 44346d9e clean. Diff skimmed (capacity handler, usecase, mapping, definitions.json, mock-inventory removal). task/ changes limited to this task plus two new follow-ups; other tasks untouched. Not run: check-rabbitmq-gitops-sync.sh (needs a tmf-gitops checkout, on hold)."
+  }
+}

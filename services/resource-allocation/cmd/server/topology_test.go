@@ -27,11 +27,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "allocation_topology")})) }()
 
-	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.resource.allocation", "q.resource.checkout")
+	topologytest.AssertConsumes(t, &rec, "q.resource.allocation", "q.resource.checkout", "q.resource.capacity")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -159,6 +159,65 @@ func TestDefinitionsBindTheCheckoutHold(t *testing.T) {
 	dlx := 0
 	for _, e := range defs.Exchanges {
 		if e.Name == "q.resource.checkout.dlx" {
+			dlx++
+			assert.Equal(t, "fanout", e.Type)
+		}
+	}
+	assert.Equal(t, 1, dlx)
+}
+
+// The capacity query: qualification's query.inventory.resource.capacity on ex.domain.market
+// reaches q.resource.capacity by definitions.json alone (the mock that used to bind its own queue
+// is gone), the queue dead-letters to its own exchange and queue, and nothing else feeds it.
+func TestDefinitionsBindTheCapacityQuery(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source      string `json:"source"`
+			Destination string `json:"destination"`
+			Key         string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.resource.capacity", capacityQueue)
+	fed := map[string]bool{}
+	for _, b := range defs.Bindings {
+		if b.Destination == capacityQueue {
+			fed[b.Source+" : "+b.Key] = true
+		}
+	}
+	assert.Equal(t, map[string]bool{"ex.domain.market : query.inventory.resource.capacity": true}, fed)
+
+	args := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		args[q.Name] = q.Arguments
+		if q.Name == capacityQueue || q.Name == capacityQueue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	assert.Equal(t, "q.resource.capacity.dlx", args[capacityQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, args, "q.resource.capacity.dlq")
+	dead := false
+	for _, b := range defs.Bindings {
+		dead = dead || (b.Source == "q.resource.capacity.dlx" && b.Destination == "q.resource.capacity.dlq")
+	}
+	assert.True(t, dead)
+	dlx := 0
+	for _, e := range defs.Exchanges {
+		if e.Name == "q.resource.capacity.dlx" {
 			dlx++
 			assert.Equal(t, "fanout", e.Type)
 		}

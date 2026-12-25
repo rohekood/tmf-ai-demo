@@ -72,7 +72,7 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
 }
 kc() { if command -v kubeconform >/dev/null; then kubeconform -strict -summary "$1" >/dev/null || fail "kubeconform rejected $1"; fi; }
 
-mocks=" mock-billing mock-gis mock-inventory "
+mocks=" mock-billing mock-gis "
 # Charts with no HPA: the mocks must stay one consumer.
 noscale="$mocks"
 for c in */; do
