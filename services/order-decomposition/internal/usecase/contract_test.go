@@ -42,7 +42,7 @@ func TestContractsMatchWhatTheServiceReadsAndPublishes(t *testing.T) {
 		assert.True(t, inCon, "order-decomposition.json documents %s", key)
 	}
 	assert.Contains(t, con.Description, "q.order.decomposition")
-	for _, key := range []string{"ProfileID", "QoS", "SiteID", "productConfig", "unmapped_items"} {
+	for _, key := range []string{"ProfileID", "QoS", "SiteID", "productConfig", "unmapped_items", "RFS_CPE"} {
 		assert.Contains(t, con.Description, key, "the matrix and its source are documented")
 	}
 	for _, key := range []string{"evt.service.specification.created", "evt.service.specification.deleted"} {

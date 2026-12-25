@@ -58,12 +58,11 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   specification that is its service (`productOffering` on a `ServiceSpecification`, see
   `services/service-catalog/docs/ARCHITECTURE.md`); the RFS side is that specification's `dependency`
   relationships, in the catalog's order. The seed links `PO_FIBER_1G_BUNDLE` and `PO_FIBER_SERVICE`
-  to `CFS_HSI` (realised by `RFS_GPON`). Per matching product item: a service item `<id>.1`
+  to `CFS_HSI` (realised by `RFS_GPON`) and the Wifi 6 router `PO_WIFI6_ROUTER` to `RFS_CPE`. Per matching product item: a service item `<id>.1`
   (`action: add`, `reliesOn` the RFS items) and an RFS item per dependency (`<id>.2`, ...). A rule
   holds only while the specification, and every RFS it depends on, is `Active` or `Launched`: an
   order is never decomposed into half a service. A dependency that is not an RFS is not decomposed
-  (this slice goes one level down). An item without a rule (the Wifi 6 router, until
-  `gap-025-order-decomposition-rfs-cpe-rule`) yields no service item, is logged at warn and recorded in
+  (this slice goes one level down). An item without a rule (an offering the catalog does not link) yields no service item, is logged at warn and recorded in
   `decompositions.unmapped_items`. `DECOMPOSITION_FIBER_OFFERING_IDS` (comma separated) is kept for
   the offerings the product catalog *generates* ids for (the seeded `Fiber Internet 1000` is a UUID),
   which no seed can name: each is linked to `CFS_HSI` unless the service catalog already links it
@@ -149,16 +148,22 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   catalog stays the authority on what a service of a specification carries. The value logic stays
   in code: it is keyed by what the customer configured, which neither catalog holds. RFS items carry
   none. (docs/interfaces/order-decomposition.json)
-* **How the Device rule (`gap-025-order-decomposition-rfs-cpe-rule`) plugs in.** `RuleFor` does not care
-  whether the linked specification is a CFS or an RFS: an RFS linked straight to an offering is a rule
-  with no dependents and decomposes to one item with no relationships (`domain` test
-  `TestDecompose_AnOfferingLinkedToAnRFSYieldsAnRFSItem`). The rule is therefore a **data change plus
-  a test**: seed an `RFS_CPE` specification (`Active`, a `Wifi 6 router` characteristic set as needed)
-  in a service-catalog migration, link `PO_WIFI6_ROUTER` (and the generated id of the router
-  offering) to it with `productOffering`, and add the failing-first decomposition test; no change to
-  the decomposition code is needed. Whether `RFS_CPE` needs an order item characteristic for a
-  shipping address (s.5.2 step 4 "Shipping request") is that task's decision; a new matrix row is one
-  line in `matrix` (`matrix.go`).
+* **The Device rule (`gap-025-order-decomposition-rfs-cpe-rule`, decision): a data change, no code.**
+  `RuleFor` does not care whether the linked specification is a CFS or an RFS: an RFS linked straight
+  to an offering is a rule with no dependents and decomposes to one item with no relationships
+  (`domain` test `TestDecompose_AnOfferingLinkedToAnRFSYieldsAnRFSItem`). The service catalog
+  migration `000006_seed_rfs_cpe` therefore seeds `RFS_CPE` (`Active`) and links `PO_WIFI6_ROUTER` to
+  it, and the Wifi 6 router of the Fiber 1G bundle yields an `RFS_CPE` service order item
+  (`<id>.1`, `action: add`, no `reliesOn`) instead of being unmapped. Rejected: a static
+  `offering type == Device` rule in code (the product item does not carry the offering type, and the
+  rules live in the catalog since `gap-025-order-decomposition-catalog-rules`). `RFS_CPE` sets no
+  order item characteristic (the matrix has no Device row; the shipping address of s.5.2 step 4 is
+  not modelled yet, a new row is one line in `matrix`, `matrix.go`). **Only the seeded id is
+  linked**: the product catalog generates the id of an offering created through its API, and
+  `DECOMPOSITION_FIBER_OFFERING_IDS` links to `CFS_HSI` only, so a router offering with a generated
+  id stays unmapped until it is linked to `RFS_CPE` in the service catalog (`PATCH
+  /serviceSpecification/RFS_CPE` with `productOffering`). The demo seed (`scripts/seed/seed-catalog.sh`)
+  creates no router offering yet (follow-up `gap-025-order-decomposition-router-offering-seed`).
 * **Idempotency**: `decompositions.order_id` is unique and the outbox row is written only when the
   insert took place, in the same transaction (`ON CONFLICT DO NOTHING` and `RowsAffected`), so the
   command is queued exactly once per order however often the event is delivered. An order with
@@ -183,8 +188,8 @@ Queues, dead-letter exchanges/queues and bindings (`q.order.decomposition` and `
   port `ORDER_DECOMPOSITION_PORT` (default 8090, probes only).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-order-decomposition-chart`,
   `raise-gitops-order-decomposition-deployment-items`), the consumer of the command (Service
-  Ordering Management), `RFS_CPE` shipping items for devices
-  (`gap-025-order-decomposition-rfs-cpe-rule`), decomposition errors and the
+  Ordering Management), the shipping address of `RFS_CPE` items,
+  decomposition errors and the
   `decomposition_error_count` metric of `docs/ANALYSIS_BROADBAND.md` s.6.2, a site lookup for `SiteID`,
   and the chart/gitops bindings of the catalog queue and `SERVICE_CATALOG_URL`
   (`gap-025-order-decomposition-catalog-rules-deployment`).

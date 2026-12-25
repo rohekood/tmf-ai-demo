@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-rfs-cpe-rule review",
+  "description": "Non-blocking findings from the review of PR #706 (https://github.com/rohekood/tmf-ai-demo/pull/706), parent task gap-025-order-decomposition-rfs-cpe-rule.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition-rfs-cpe-rule"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000006 down deletes the whole RFS_CPE specification, which cascades to every link added to it after the seed (verified: an admin-added PO_ADMIN_ADDED link is dropped) and removes an RFS_CPE that existed before the migration (the up uses ON CONFLICT DO NOTHING). Narrow the down (delete the spec only when no other offering is linked, or document the loss in the migration and docs/ARCHITECTURE.md); 000005's down has the same shape for its table, so decide once for both",
+      "done": false
+    }
+  ]
+}

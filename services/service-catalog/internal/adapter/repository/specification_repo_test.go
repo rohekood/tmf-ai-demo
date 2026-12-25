@@ -76,6 +76,28 @@ func TestMigrations_SeedTheBroadbandSpecifications(t *testing.T) {
 	assert.Empty(t, rfs.Relationships)
 }
 
+// A Device offering (the Wifi 6 router) is delivered by RFS_CPE, linked straight to the offering
+// (docs/ANALYSIS_BROADBAND.md s.5.2 step 4): order decomposition turns it into one RFS item.
+func TestMigrations_SeedTheCPESpecificationLinkedToTheRouterOffering(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewSpecificationRepo(db)
+
+	cpe, err := repo.Get(context.Background(), "RFS_CPE")
+	require.NoError(t, err)
+	assert.Equal(t, "Customer Premises Equipment Service", cpe.Name)
+	assert.Equal(t, domain.TypeRFS, cpe.Type)
+	assert.Equal(t, domain.StatusActive, cpe.LifecycleStatus)
+	assert.Equal(t, "1.0", cpe.Version)
+	assert.Equal(t, []string{"PO_WIFI6_ROUTER"}, cpe.ProductOfferings)
+	assert.Empty(t, cpe.Relationships)
+	require.Len(t, cpe.Characteristics, 1)
+	assert.Equal(t, "DeviceModel", cpe.Characteristics[0].Name)
+
+	cfs, err := repo.Get(context.Background(), "CFS_HSI")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}, cfs.ProductOfferings, "the router link does not touch the Fiber links")
+}
+
 func TestMigrate_IsIdempotentAndReportsFailures(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
@@ -224,12 +246,12 @@ func TestList_FiltersPagesAndCounts(t *testing.T) {
 
 	all, total, err := repo.List(ctx, ports.ListFilter{Limit: 100})
 	require.NoError(t, err)
-	assert.Equal(t, 5, total, "two seeds and three new")
+	assert.Equal(t, 6, total, "three seeds and three new")
 	ids := []string{}
 	for _, s := range all {
 		ids = append(ids, s.ID)
 	}
-	assert.Equal(t, []string{"a", "a2", "RFS_GPON", "CFS_HSI", "z"}, ids, "ordered by name, version")
+	assert.Equal(t, []string{"a", "a2", "RFS_CPE", "RFS_GPON", "CFS_HSI", "z"}, ids, "ordered by name, version")
 
 	byName, total, err := repo.List(ctx, ports.ListFilter{Name: "Alpha", Limit: 10})
 	require.NoError(t, err)
@@ -249,9 +271,9 @@ func TestList_FiltersPagesAndCounts(t *testing.T) {
 		assert.Equal(t, domain.TypeCFS, s.Type)
 	}
 
-	page, total, err := repo.List(ctx, ports.ListFilter{Offset: 2, Limit: 2})
+	page, total, err := repo.List(ctx, ports.ListFilter{Offset: 3, Limit: 2})
 	require.NoError(t, err)
-	assert.Equal(t, 5, total, "the count ignores the page")
+	assert.Equal(t, 6, total, "the count ignores the page")
 	require.Len(t, page, 2)
 	assert.Equal(t, "RFS_GPON", page[0].ID)
 	assert.Equal(t, "CFS_HSI", page[1].ID)

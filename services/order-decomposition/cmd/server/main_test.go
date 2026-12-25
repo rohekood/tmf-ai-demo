@@ -49,12 +49,15 @@ const seededCatalog = `[
   "serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency","role":"RFS"}],
   "productOffering":[{"id":"PO_FIBER_1G_BUNDLE"},{"id":"PO_FIBER_SERVICE"}]},
  {"id":"RFS_GPON","name":"GPON Port Service","@type":"ResourceFacingServiceSpecification","lifecycleStatus":"Active",
-  "lastUpdate":"2026-12-24T09:00:00Z","serviceSpecCharacteristic":[{"name":"OltID"}],"serviceSpecRelationship":[],"productOffering":[]}
+  "lastUpdate":"2026-12-24T09:00:00Z","serviceSpecCharacteristic":[{"name":"OltID"}],"serviceSpecRelationship":[],"productOffering":[]},
+ {"id":"RFS_CPE","name":"Customer Premises Equipment Service","@type":"ResourceFacingServiceSpecification","lifecycleStatus":"Active",
+  "lastUpdate":"2026-12-25T09:00:00Z","serviceSpecCharacteristic":[{"name":"DeviceModel"}],"serviceSpecRelationship":[],
+  "productOffering":[{"id":"PO_WIFI6_ROUTER"}]}
 ]`
 
 // catalogHandler serves seededCatalog the way the service catalog lists it.
 func catalogHandler(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("X-Total-Count", "2")
+	w.Header().Set("X-Total-Count", "3")
 	_, _ = w.Write([]byte(seededCatalog))
 }
 
@@ -663,7 +666,7 @@ func TestRun_WaitsForTheOutboxPruner(t *testing.T) {
 	})
 }
 
-// fiberOrder is a completed order with the Fiber 1G bundle, the Wifi 6 router (no rule yet) and an
+// fiberOrder is a completed order with the Fiber 1G bundle, the Wifi 6 router (RFS_CPE) and an
 // item with a configured extra Fiber offering id.
 func fiberOrder(orderID, sagaID, customer string) map[string]any {
 	return map[string]any{
@@ -678,7 +681,7 @@ func fiberOrder(orderID, sagaID, customer string) map[string]any {
 }
 
 // TestRun_DecomposesAFiberOrderEndToEnd drives the real wiring: evt.order.management.completed
-// published to ex.domain.order is consumed, decomposed into CFS_HSI and RFS_GPON service order
+// published to ex.domain.order is consumed, decomposed into CFS_HSI, RFS_GPON and RFS_CPE service order
 // items, stored, and relayed through the outbox as cmd.service.order.create on ex.domain.service.
 // Redeliveries store and publish nothing more. The test also exercises the relay's retention and
 // the extra Fiber offering ids.
@@ -774,13 +777,13 @@ func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 	assert.Equal(t, orderID, cmd.ExternalID)
 	assert.Equal(t, sagaID, cmd.SagaID)
 	assert.Equal(t, customer, cmd.CustomerID)
-	require.Len(t, cmd.Items, 4, "two product items with a rule, a CFS and an RFS each; the router has none")
+	require.Len(t, cmd.Items, 5, "two Fiber items with a CFS and an RFS each, and the router's RFS_CPE")
 	got := map[string]string{}
 	for _, it := range cmd.Items {
 		got[it.ID] = it.Service.Spec.ID
 		assert.Equal(t, "add", it.Action)
 	}
-	assert.Equal(t, map[string]string{"i1.1": "CFS_HSI", "i1.2": "RFS_GPON", "i3.1": "CFS_HSI", "i3.2": "RFS_GPON"}, got)
+	assert.Equal(t, map[string]string{"i1.1": "CFS_HSI", "i1.2": "RFS_GPON", "i2.1": "RFS_CPE", "i3.1": "CFS_HSI", "i3.2": "RFS_GPON"}, got)
 	// The matrix of docs/ANALYSIS_BROADBAND.md s.5.2 rides on the CFS item of the configured item.
 	chars := map[string]string{}
 	for _, c := range cmd.Items[0].Service.Characteristics {
@@ -811,7 +814,7 @@ func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 	assert.EqualValues(t, 1, n)
 	var unmapped string
 	require.NoError(t, db.Table("decompositions").Select("unmapped_items").Where("order_id = ?", orderID).Scan(&unmapped).Error)
-	assert.JSONEq(t, `["i2"]`, unmapped)
+	assert.JSONEq(t, `[]`, unmapped, "the router is no longer unmapped")
 }
 
 // An order that carries items the service cannot decompose is dead-lettered, not retried.
