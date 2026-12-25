@@ -118,7 +118,10 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     item and a `oneTime` entry in `totalPrice`, next to the recurring amounts (which never include it);
     VAT applies to it at the rate of the fee's own tax category, the tier discount and campaigns do
     not; it is charged once, with the first bill. An offering with *only* a one_time price is still priced as its
-    recurring unit price (no fee): a fee-only cart would have a recurring total of 0, which payment
+    recurring unit price (no fee). Today that means a device sold outright is a recurring amount: it is in
+    the recurring total (the demo-ui shows it under "Total per month"), the credit check receives it as
+    `monthlyAmount`, and billing treats it as recurring; the checkout saga captures that recurring gross
+    once at checkout only because bills do not exist yet. Pricing it as a fee instead is deferred because a fee-only cart would have a recurring total of 0, which payment
     (amount > 0), the credit check and the UI cannot handle until the fee is charged
     (`gap-008-onetime-fee-payment`); then `pricing-one-time-only-offering-as-fee` prices it as a fee
     (`oneTime` only; the cart's always-present recurring entry carries 0). Wire shape: `docs/interfaces/pricing.json`. **Delivered in the
