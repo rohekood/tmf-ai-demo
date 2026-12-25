@@ -18,7 +18,7 @@
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -30,5 +30,11 @@
       "rationale": "Decode opens an id with the nonce stored in the id (it does not recompute it), so option (a) would not break ids already issued; but it would change the id every existing address maps to on deploy (ids are deterministic, and clients such as the BFF or demo-ui may compare or cache them), for no benefit while only one version exists. The task itself says to do it with the version bump, not before. Rejected (a): behaviour change with no present payoff."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-id-version-nonce",
+    "pr_number": 733,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/733",
+    "pushed_at": "2026-12-25T10:26:15Z"
+  }
 }
