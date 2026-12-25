@@ -79,5 +79,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (8e718fdc + main merge). TMF691 grep: only the deliberate ARCHITECTURE.md note and this task title/decision/history remain; no other task references TMF691; ANALYSIS.md :59 and :94 now TMF685. New task gap-025-resource-allocation-exhaustion-retry is well formed (open, depends_on the parent, 3 checklist items incl. decision and test-first); saga depends_on it, no cycle; followups task trimmed correctly. Diff since the needs_work verdict is only the rename, the task edits and the main merge. merge-tree with origin/main clean. Fresh: resource-allocation go test -race -count=1 -cover 100% in every package, pkg/rabbitmq tests, gofmt, vet, golangci-lint 0 issues, helm charts, check-modules-standalone, check-dockerfile-go-version pass. Non-blocking: docker-compose.yml:521 comment line became very long after the rename (tracked in followups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T11:17:18Z",
+    "verdict": "merge",
+    "notes": "Re-ran after rework round 1: go test -race -count=1 -cover in services/resource-allocation (100% every package), pkg/rabbitmq tests, gofmt, vet, golangci-lint 0 issues, check-helm-charts, check-modules-standalone, check-dockerfile-go-version, board validator clean, merge-tree with origin/main clean. TMF691 only remains in the deliberate ARCHITECTURE.md note and the task title/decision history; ANALYSIS, interface doc, handler, domain, migration, compose now TMF685. Followups trimmed; new gap-025-resource-allocation-exhaustion-retry exists and the saga depends on it. Reviewer comment is on the PR. Diff since my last decision is the rename, task files and main merge only. reviewed_at 2026-12-25T11:13:04Z valid."
   }
 }
