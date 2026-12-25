@@ -54,5 +54,11 @@
       "rationale": "A DB failure must not be reported as 'out of footprint' to qualification, which would cache it for an hour; retrying is safe because the check only reads. The error and log carry no address (GORM logger discarded; tests TestOpenDB_NeverLogsTheAddressOfAFailedGazetteerLookup and TestHandlersNeverLogTheAddress)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-gazetteer",
+    "pr_number": 753,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/753",
+    "pushed_at": "2026-12-25T14:47:17Z"
+  }
 }
