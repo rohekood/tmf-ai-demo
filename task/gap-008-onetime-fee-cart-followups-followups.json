@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-cart-followups review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-cart-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/713).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart, services/pocv",
+  "depends_on": [
+    "gap-008-onetime-fee-cart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/shopping-cart migration_000005_test.go creates a private database (mig5_<id>) but never drops it (cleanup only closes connections); it vanishes only with the test container. Add a DROP DATABASE ... WITH (FORCE) to the cleanup so the test also cleans up against a long-lived database.",
+      "done": false
+    },
+    {
+      "step": "services/pocv/internal/core/domain/quote.go: the CartSnapshot doc comment line about itemPrice is over-long after the edit (reflow to the file's line width).",
+      "done": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-cart review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-cart (PR https://github.com/rohekood/tmf-ai-demo/pull/699).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart, docs/interfaces",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T04:55:59Z",
@@ -53,5 +52,12 @@
     "pr_number": 713,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/713",
     "pushed_at": "2026-12-25T04:56:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T05:04:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/713",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% shopping-cart, pocv, order-management; gofmt/vet/golangci-lint, check-modules-standalone, vitest (ordering api.test, 28) and tsc clean. No consumer decodes cart/order items strictly (DisallowUnknownFields only in REST request bodies and credit limits config; mock-inventory reads only sagaId); compose smoke: mock-inventory accepted a reserve command carrying the new itemPrice shape (fee and no-fee items) and replied reserved. Recurring itemPrice unitPrice equals the item's flat unit price, cart totals unchanged; quote CartSnapshot and cart MarshalJSON produce the same item shape. Log-not-reject decision sound (a dead letter would leave the cart in Pricing). Also satisfies the single checklist item of gap-008-onetime-fee-order-followups (docs and handler test only). Non-blocking findings in gap-008-onetime-fee-cart-followups-followups."
   }
 }
