@@ -53,14 +53,20 @@
       "recorded_by": "task-worker",
       "decision": "The resource-order scope in CreateResources' late-apply update (resource_order_id = ?) is kept although removing it is behaviour-equivalent; likewise the explicit Permanent wrapper on a JSON error in the activation handler is kept though pkg IsPermanent already classifies JSON errors.",
       "rationale": "Both are narrowing/clarity choices consistent with the existing code; they are the only two mutants that survive and both are equivalent."
+    },
+    {
+      "timestamp": "2026-12-25T22:57:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Serialise ActivateResources and CreateResources per externalId with pg_advisory_xact_lock(hashtext('resource-inventory.activation'), hashtext(external_id)), taken first in both transactions; CreateResources locks its distinct external ids in sorted order. ReleaseResources is not locked.",
+      "rationale": "Fixes the READ COMMITTED lost update (each tx inserts, then updates blind to the other's uncommitted insert). Two-key form namespaces the lock and halves collision odds; a collision only serialises unrelated ids. Rejected: a single-key hashtext(external_id) (collides with any other advisory-lock user), SERIALIZABLE/retry (needs retry plumbing in every caller), SELECT FOR UPDATE on the marker (row does not exist yet). Release path checked: it inserts its retired rows first, so against a completion of the same order the unique (order,item) insert blocks until the other commits and the later statement sees it; against an activation the row lock plus the state re-check under READ COMMITTED decides. When the cancellation carries no items nothing is inserted, but then there is also nothing to retire that the completion could later add differently from before this task. Test: both transactions rendezvous right after their inserts (gorm after-create hook on service_activations and resources); with the lock the second cannot reach its insert, the rendezvous times out and the commits serialise; the interleaving is symmetric, so it covers both orders. Mutation: replacing the lock statement with a no-op fails the test (reserved instead of inService)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-inventory-lifecycle",
     "pr_number": 781,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/781",
-    "pushed_at": "2026-12-25T22:17:46Z"
+    "pushed_at": "2026-12-25T22:58:00Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T22:33:50Z",
