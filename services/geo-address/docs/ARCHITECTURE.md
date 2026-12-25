@@ -35,7 +35,11 @@ rule-based and stateless.
   (which had no version byte), is unknown (404), and so is an id longer than `MaxIDLen`
   (6540 characters, a little above the longest id a valid address can have, 6528: every field at 200 runes that JSON
   escapes to six bytes), which is refused before any base64 or AES work. A new format takes the
-  next version number. The id is deterministic (the GCM nonce is an HMAC of the
+  next version number, and that version must derive a new SIV key or include the version byte
+  in the nonce HMAC input (today the HMAC covers only the address, so two versions would share a
+  nonce for the same address). A (key, nonce) pair must never repeat across versions: AES-GCM
+  nonce reuse, here with different additional data, leaks the GHASH authentication key and
+  enables forgery. The id is deterministic (the GCM nonce is an HMAC of the
   address, a synthetic IV), so one address always has one id and the id reveals only that
   equality. Consequences: street and number (personal data) never appear in URLs, access logs or
   proxies, whatever those record; nobody without the secret can read an id or mint one for an
