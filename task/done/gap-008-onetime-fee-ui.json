@@ -1,7 +1,7 @@
 {
   "title": "demo-ui: show the one-time fee as a separate line in cart, checkout and order screens",
   "description": "Show the install fee as its own line (net, VAT, gross) next to the monthly total in the cart, the checkout summary and the order screens, with the recurring total labelled per month. No line when there is no fee. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui",
   "depends_on": [
@@ -41,7 +41,7 @@
     {
       "timestamp": "2026-12-25T03:53:16Z",
       "recorded_by": "task-worker",
-      "decision": "Recurring total is always labelled 'Total per month'; fee block shows net, 'Tax (rate)' (existing wording, not 'VAT'), gross, and 'One-time install fee — charged with first bill'; fee formatted in its own currency.",
+      "decision": "Recurring total is always labelled 'Total per month'; fee block shows net, 'Tax (rate)' (existing wording, not 'VAT'), gross, and 'One-time install fee \u2014 charged with first bill'; fee formatted in its own currency.",
       "rationale": "Labelling only when a fee exists would make the same screen inconsistent. 'Tax' matches the existing breakdown. Payment still authorises recurring only, so the copy does not say the fee was charged."
     },
     {
@@ -51,11 +51,17 @@
       "rationale": "Without the mock every scenario failed on an unmocked request; with the relabel the exact 'Total' check would have passed vacuously."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-onetime-fee-ui",
     "pr_number": 707,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/707",
     "pushed_at": "2026-12-25T03:53:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T03:59:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/707",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "tsc clean; vitest 173 files/1865 tests pass, 100% statements/branches/functions/lines. Real compose stack (dev-auth, API level): Fiber Internet 500 Installed cart has cartTotalPrice oneTime 108.90 EUR (net 99, tax 9.90 at 10%) next to recurring 37.08 (24%); after checkout the saga COMPLETES and the cart stays Active, unchanged and readable by its owner (never closed/cleared), so the confirmation's cart read shows correct figures. A second customer gets 422 CART_OF_OTHER_CUSTOMER before and after the order: cartId in router state gives no IDOR (BFF cartAccessible). Reload keeps history state; a direct visit shows the order id alone, no crash. Fee uses its own currency, no hard-coded currency or tax. smoke/run.mjs edits legitimate (mock /api/me/products; /^Total/ keeps the not-vacuous check; added a no-fee assertion). Lint (eslint-plugin-jsx-a11y missing from the shared node_modules) and the browser smoke could not be run here; CI has no lint job (only Analyze/CodeQL), and the only a11y rule is the IconButton label rule, which the change does not touch. Non-blocking findings recorded in gap-008-onetime-fee-ui-followups."
   }
 }
