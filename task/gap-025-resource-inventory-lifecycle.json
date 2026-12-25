@@ -55,11 +55,24 @@
       "rationale": "Both are narrowing/clarity choices consistent with the existing code; they are the only two mutants that survive and both are equivalent."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-resource-inventory-lifecycle",
     "pr_number": 781,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/781",
     "pushed_at": "2026-12-25T22:17:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T22:33:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/781",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Lost-update race between ActivateResources and CreateResources: under READ COMMITTED each tx inserts its own row (marker / resources) and then reads the other table, so concurrent txs from the two consumers both see nothing of the other's uncommitted insert, both commit, and the resources stay reserved forever (marker present, no one applies it). Reproduced by interleaving the exact statements of both txs on postgres:15: final state reserved, expected inService. No advisory lock / unique constraint / retry exists and no test covers it. Fix: serialize per external_id (pg_advisory_xact_lock(hashtext(external_id)) first in both txs, locking each distinct external_id in CreateResources in sorted order), add a concurrent test, mutation-prove the lock.",
+        "file": "services/resource-inventory/internal/adapter/repository/postgres_repo.go",
+        "line": 77
+      }
+    ],
+    "notes": "Verified fine: join key (both ResourceExternalID in service-ordering, same function for resource order and activation command), coverage 100% -race in resource-inventory, topology tests pass for the modules run (pkg, account-payment .. pricing, product-inventory; run aborted by reviewer after the blocking finding, remaining modules, e2e, checks and smoke not run). Docs on installed pass-through are honest."
   }
 }
