@@ -35,6 +35,14 @@
     {
       "step": "Follow-up tasks created for what is out of scope: the owner-only write API (gap-025-credit-history-admin-api) and the tmf-gitops database items (raise-gitops-credit-check-history-database)",
       "done": true
+    },
+    {
+      "step": "Rework round 1: shellcheck -x scripts/*.sh scripts/seed/*.sh exits 0 (SC2015 rewritten as if/else)",
+      "done": true
+    },
+    {
+      "step": "Rework round 1: Credit Check learns customer_since from evt.customer.created/updated on customer.events (own queue + DLQ, supervised, ConsumersHealthy in readiness, earliest date wins, idempotent), with 100% coverage, topology test and docs for pre-existing customers",
+      "done": true
     }
   ],
   "questions": [
@@ -125,9 +133,33 @@
       "recorded_by": "task-worker",
       "decision": "Smoke was run at the API level (BFF + quote REST over the compose network, tokens from the dev token-issuer), not through the browser: the change has no UI surface (the checkout response and toast text are unchanged).",
       "rationale": "Evidence: with history seeded by scripts/seed/seed-credit-history.sh, a checkout of a customer with since=2020 was approved (202, score 610 TENURE_24M), arrears 100 was referred (422 under review, ARREARS) and 2 defaults was declined (422, PRIOR_DEFAULTS); accepted quotes were handed over by pocv and scored on the same records: approved started the saga (INVENTORY), referred and declined ended FAILED at INIT. Credit Check's decision log lines and the audit rows of the seed inserts were seen; no errors or panics in credit-check, bff and pocv logs. Artifacts are in .smoke/ (not committed). Rejected: a Playwright run, which would only repeat the toast the unchanged UI already shows."
+    },
+    {
+      "timestamp": "2026-12-25T00:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Tenure regression fixed inside Credit Check by consuming evt.customer.created and evt.customer.updated from customer.events (own queue q.credit.customer, DLQ q.credit.customer.dlq, additive bindings in definitions.json, supervised, counted in readiness via WithConsumers(sup.ConsumersHealthy)). The consumer upserts credit_history.customer_since = validForStart, or createdAt when validForStart is absent or the zero time. The earliest date wins and an upsert that would not move the date writes nothing, so it is idempotent, an operator-seeded earlier date is never overwritten and defaults/arrears are never touched. A customer event without any date is skipped; a malformed one is dead-lettered; a storage failure is redelivered.",
+      "rationale": "Reviewer/orchestrator finding: on main the BFF derived tenure from the customer's validForStart, so every customer older than 12/24 months lost the bonus. Rejected: a query.customer.get RPC from Credit Check at assess time (a second RPC dependency and failure mode on every check, re-couples risk to customer data); rejected: caller-sent facts (the contract this task removes). Events keep Credit Check's scoring path free of other services while the date still comes from the customer record. Binding evt.customer.updated as well lets every update backfill a pre-existing customer. Bound on customer.events like account-payment (the exchange Customer Management's relay publishes to); the bindings are additive so they merge with PR #695's."
+    },
+    {
+      "timestamp": "2026-12-25T00:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Customers created before this deploys get customer_since from their next evt.customer.updated, or from a one-off operator backfill with scripts/seed/seed-credit-history.sh --since <validForStart>; documented in services/credit-check/docs/ARCHITECTURE.md s.2a. The seed script's upsert now keeps the stored customer_since when --since is omitted (COALESCE) so seeding facts never erases a date learned from events; --since still replaces it (operator authoritative).",
+      "rationale": "No bulk backfill migration: the platform's customers live in another service's database, which Credit Check must not read; a SQL migration cannot reach them. Rejected: a republish-everything tool, out of scope. The earlier seed upsert set customer_since to NULL whenever --since was omitted, which would have erased the learned tenure."
+    },
+    {
+      "timestamp": "2026-12-25T00:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The follow-ups file gap-025-credit-history-source-followups.json is deleted: both its items (tenure regression, doc note) are done in this task.",
+      "rationale": "A follow-ups file with no open item is noise; the orchestrator asked to remove the tenure item and keep the doc note only if still relevant, and the doc note is now written."
+    },
+    {
+      "timestamp": "2026-12-25T00:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The two shellcheck SC2015 findings are rewritten as if/else (seed script guard and the test's option check).",
+      "rationale": "Reviewer's blocking comment; the check must exit 0."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-history-source",
     "pr_number": 696,

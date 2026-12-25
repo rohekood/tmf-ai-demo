@@ -331,6 +331,38 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	})
 }
 
+// The customer-event consumer is built second: its failures must fail the start-up too, and the
+// first consumer is closed again.
+func TestRun_CustomerEventConsumerFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		secondErr error
+		subErr    error
+		want      string
+	}{
+		"create":    {secondErr: errors.New("channel refused"), want: "failed to create consumer q.credit.customer"},
+		"subscribe": {subErr: errors.New("bind refused"), want: "failed to subscribe q.credit.customer: failed to bind evt.customer.created"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			orig := newConsumerFunc
+			n := 0
+			newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+				n++
+				if queue == "q.credit.rpc" {
+					return fakeConsumer{}, nil
+				}
+				return fakeConsumer{err: tc.subErr}, tc.secondErr
+			}
+			defer func() { newConsumerFunc = orig }()
+
+			err := run(context.Background(), testEnv(nil))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+			assert.Equal(t, 2, n)
+		})
+	}
+}
+
 func TestRun_ServesProbes(t *testing.T) {
 	probePort := boundProbePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -361,6 +393,54 @@ func askCreditCheck(t *testing.T, client *prabbit.RPCClient, payload any) map[st
 // broker to the service, which reads the customer's history from its own database, and the three
 // outcomes, the exemption list from the environment and the error envelope come back through the
 // caller's reply queue. Callers send no facts.
+// The customer events give a customer its tenure: a customer created long ago (or updated, for
+// one that existed before Credit Check had a store) is scored with the tenure bonus, a fresh one
+// is not, and an earlier operator-seeded date is never overwritten. The probes count the
+// consumers.
+func TestRun_LearnsTenureFromCustomerEvents(t *testing.T) {
+	dbURL := newDatabase(t, "credit_events")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv(map[string]string{"DB_URL": dbURL})) }()
+	port := probePort()
+	waitProbe(t, port, "/readyz", http.StatusOK)
+	waitProbe(t, port, "/healthz", http.StatusOK)
+	seedHistory(t, dbURL, "('seeded', now() - interval '60 months', 0, 0)")
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	require.NoError(t, pub.DeclareTopicExchange(customerEventsExchange, true, false, false, false))
+	old := time.Now().AddDate(-3, 0, 0).UTC().Format(time.RFC3339Nano)
+	fresh := time.Now().UTC().Format(time.RFC3339Nano)
+	late := time.Now().AddDate(-1, 0, 0).UTC().Format(time.RFC3339Nano)
+	for key, body := range map[string]map[string]any{
+		"evt.customer.created": {"id": "old-1", "validForStart": old, "createdAt": fresh},
+		"evt.customer.updated": {"id": "old-2", "createdAt": old},
+	} {
+		require.NoError(t, pub.Publish(ctx, customerEventsExchange, key, body))
+	}
+	require.NoError(t, pub.Publish(ctx, customerEventsExchange, "evt.customer.created", map[string]any{"id": "new-1", "validForStart": fresh}))
+	require.NoError(t, pub.Publish(ctx, customerEventsExchange, "evt.customer.created", map[string]any{"id": "seeded", "validForStart": late}))
+	require.NoError(t, pub.Publish(ctx, customerEventsExchange, "evt.customer.created", map[string]any{"id": "old-1", "validForStart": fresh}))
+
+	client, err := prabbit.NewRPCClient(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	score := func(id string) float64 {
+		return askCreditCheck(t, client, map[string]any{"customerId": id, "monthlyAmount": 49.9})["score"].(float64)
+	}
+	require.Eventually(t, func() bool { return score("old-2") == 610 && score("old-1") == 610 && score("seeded") == 610 }, 30*time.Second, 200*time.Millisecond,
+		"customers older than 24 months are scored with the tenure bonus")
+	assert.EqualValues(t, 550, score("new-1"), "a fresh customer has no tenure bonus")
+	assert.EqualValues(t, 610, score("seeded"), "an earlier seeded date is kept")
+	assert.EqualValues(t, 610, score("old-1"), "a later event does not move the date later")
+
+	cancel()
+	require.NoError(t, <-done)
+}
+
 func TestRun_AnswersACreditCheckEndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "credit_e2e")
 	probePort := boundProbePort(t)

@@ -7,7 +7,8 @@ order-to-cash scope (`docs/ANALYSIS.md` s.2.6, `docs/ANALYSIS_BROADBAND.md` s.1.
 answer D to Q1 on `gap-025-order-to-cash-scope`). The BFF checkout calls it before it submits an order (section 5).
 
 It **owns the credit history** (section 2a) in its own Postgres database, `tmf_credit_check_db`, and
-only ever reads it: no outbox, no writes from the service. A decision is a function of the request
+only ever reads it when it scores: no outbox, no writes from the check itself. The one thing the service
+writes is a customer's `customer_since` date, learned from the customer events (section 2a). A decision is a function of the request
 and the stored history, so a redelivered command is simply answered again and replicas need no
 coordination. The history stands in for an outside credit agency (owner decision on
 `gap-025-credit-history-source`, 2026-12-24); customer data (TMF629 customer-management) stays free
@@ -18,9 +19,13 @@ of risk data.
 ```
 caller --cmd.credit.check.assess (reply-to, correlation-id)--> ex.domain.sales -> q.credit.rpc
 credit-check --answer on the caller's reply-to queue--> caller
+
+customer-management --evt.customer.created / evt.customer.updated--> customer.events -> q.credit.customer
+credit-check --upsert customer_since (earliest date wins)--> credit_history
 ```
 
-The exchange, the queue, its dead-letter exchange/queue and the binding are provisioned by
+The exchange, the queues, their dead-letter exchanges/queues and the bindings (the two customer
+events are bound additively on `customer.events`, onto Credit Check's own queue `q.credit.customer`) are provisioned by
 `scripts/rabbitmq/definitions.json` (pinned by `cmd/server/topology_test.go`). A command without a
 reply-to or correlation id is dead-lettered (it can never be answered).
 
@@ -56,14 +61,32 @@ One row per customer, `customer_id` the key:
 * **A store that cannot be read is an error, never a clean record**: the caller gets the `internal`
   envelope (below), the BFF answers 502 and POCV retries the handover (fail closed).
 * **Tenure comes from the store** (`customer_since`, the age of the credit file, as an agency
-  reports it), not from customer-management: Credit Check calls no other service, and the history
-  stays one record in one place. The BFF used to derive it from the customer's `validForStart`;
-  that lookup is gone.
+  reports it), not from a lookup in customer-management: Credit Check calls no other service when
+  it scores, and the history stays one record in one place. The BFF used to derive it from the
+  customer's `validForStart`; that lookup is gone and the caller sends no facts.
+* **`customer_since` is learned from the customer events.** Credit Check consumes
+  `evt.customer.created` and `evt.customer.updated` from `customer.events` (own queue
+  `q.credit.customer` with a dead-letter queue, supervised, counted in `/readyz` and `/healthz`
+  through `ConsumersHealthy`) and upserts `customer_since = validForStart`, or `createdAt` when
+  that is absent or the zero time. **The earliest date wins** and the upsert changes nothing when
+  the date would not move (idempotent: a redelivery or reordering writes and audits nothing), so a
+  date seeded by the operator is never overwritten by an event, and defaults and arrears are never
+  touched. An event that can never be applied (not JSON, a bad date, no id) is dead-lettered; one
+  with no date is skipped; a storage failure is redelivered. A new customer therefore has a row,
+  with a tenure of 0, from the moment it is created.
+* **Customers that existed before this was deployed** have no row until Customer Management
+  publishes an event for them. Either wait for their next `evt.customer.updated` (every update
+  backfills that customer), or backfill by hand: one-off, with
+  `scripts/seed/seed-credit-history.sh <customerId> --since <the customer's validForStart>` (it
+  keeps the customer's other facts at their defaults, so run it only for customers with no row, or
+  add the facts too), or in bulk by republishing the customers' events. Until then such a customer is scored with
+  tenure 0 (a customer older than 12 months is missing the +30 / +60 bonus).
 * **Arrears carry no currency**: the amount is scored against the thresholds of the request's
   currency (section 4). A customer belongs to one market; the store makes no conversion.
-* **Who writes it**: the platform operator, with
+* **Who writes it**: the customer events (only `customer_since`, above) and the platform operator, with
   `scripts/seed/seed-credit-history.sh <customerId> --defaults N --arrears X --since DATE` (an
-  upsert through psql). **There is no public write path**: no HTTP endpoint and no RabbitMQ command
+  upsert through psql; without `--since` it keeps the date already stored, with it the operator's
+  date replaces it). **There is no public write path**: no HTTP endpoint and no RabbitMQ command
   writes it, because the platform has no authenticated owner/admin role for it yet (GAP-010,
   `gap-010-backend-scope-enforcement`); an owner-only write API is the follow-up
   `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,
@@ -191,7 +214,7 @@ no saga meaning (a human review is asynchronous). The pre-check leaves the saga 
   (comma-separated), `CREDIT_CURRENCY_LIMITS`, and the shared pool variables `DB_MAX_OPEN_CONNS`
   and friends (`docs/architecture/POSTGRES_STANDARDS.md` s.4; chart `dbPool.*`). Migrations run at
   startup (`internal/infrastructure/postgres/migrations`, copied into the image).
-* Probes: `/healthz` (liveness), `/readyz` and `/health` (the database and the broker connection).
+* Probes: `/healthz` (liveness), `/readyz` and `/health` (the database, the broker connection and that both consumers still consume).
 * Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer, cart and order ids,
   decision, score, reasons, rule set); the history rows themselves are audited in the database.
 * Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella; the BFF

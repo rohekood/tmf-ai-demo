@@ -123,3 +123,70 @@ func TestMigrations_RoundTrip(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT to_regclass('credit_history') IS NOT NULL`).Scan(&exists).Error)
 	assert.True(t, exists)
 }
+
+func sinceOf(t *testing.T, db *gorm.DB, id string) (since time.Time, defaults int, arrears float64) {
+	t.Helper()
+	got, err := repository.NewHistoryStore(db).Find(context.Background(), id)
+	require.NoError(t, err)
+	return got.CustomerSince, got.DefaultsLast24Months, got.ArrearsAmount
+}
+
+// A customer with no row gets one, with a clean record and the learned date.
+func TestRecordCustomerSince_CreatesTheRow(t *testing.T) {
+	db := migrated(t, "since_create")
+	since := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
+
+	require.NoError(t, repository.NewCustomerSinceStore(db).RecordCustomerSince(context.Background(), "c-1", since))
+
+	got, defaults, arrears := sinceOf(t, db, "c-1")
+	assert.True(t, since.Equal(got), "since %v", got)
+	assert.Zero(t, defaults)
+	assert.Zero(t, arrears)
+}
+
+// The earliest date wins: an earlier operator-seeded date survives, a later one is replaced, and
+// the operator's defaults and arrears are never touched.
+func TestRecordCustomerSince_KeepsTheEarliestDateAndTheOperatorsFacts(t *testing.T) {
+	db := migrated(t, "since_earliest")
+	store := repository.NewCustomerSinceStore(db)
+	ctx := context.Background()
+	early := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	late := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Exec(`INSERT INTO credit_history (customer_id, customer_since, defaults_last_24_months, arrears_amount)
+		VALUES ('seeded', ?, 2, 50)`, early).Error)
+	require.NoError(t, db.Exec(`INSERT INTO credit_history (customer_id, customer_since) VALUES ('later', ?)`, late).Error)
+	require.NoError(t, db.Exec(`INSERT INTO credit_history (customer_id, defaults_last_24_months) VALUES ('unknown', 1)`).Error)
+
+	require.NoError(t, store.RecordCustomerSince(ctx, "seeded", late))
+	require.NoError(t, store.RecordCustomerSince(ctx, "later", early))
+	require.NoError(t, store.RecordCustomerSince(ctx, "unknown", late))
+
+	got, defaults, arrears := sinceOf(t, db, "seeded")
+	assert.True(t, early.Equal(got), "seeded %v", got)
+	assert.Equal(t, 2, defaults)
+	assert.InDelta(t, 50, arrears, 0.001)
+	got, _, _ = sinceOf(t, db, "later")
+	assert.True(t, early.Equal(got), "later %v", got)
+	got, defaults, _ = sinceOf(t, db, "unknown")
+	assert.True(t, late.Equal(got), "unknown %v", got)
+	assert.Equal(t, 1, defaults)
+}
+
+// Idempotent: the same date again writes nothing (no update, no audit row).
+func TestRecordCustomerSince_IsIdempotent(t *testing.T) {
+	db := migrated(t, "since_idem")
+	store := repository.NewCustomerSinceStore(db)
+	since := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, store.RecordCustomerSince(context.Background(), "c-1", since))
+	require.NoError(t, store.RecordCustomerSince(context.Background(), "c-1", since))
+	require.NoError(t, store.RecordCustomerSince(context.Background(), "c-1", since.Add(time.Hour)))
+
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'credit_history' AND new_data->>'customer_id' = 'c-1'`).Scan(&n).Error)
+	assert.EqualValues(t, 1, n, "only the insert is audited")
+}
+
+func TestRecordCustomerSince_ReportsADatabaseFailure(t *testing.T) {
+	db := openGorm(t, strings.TrimSpace(dbURL)) // no credit_history table here
+	require.Error(t, repository.NewCustomerSinceStore(db).RecordCustomerSince(context.Background(), "c-1", time.Now()))
+}

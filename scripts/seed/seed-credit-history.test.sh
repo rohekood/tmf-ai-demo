@@ -25,11 +25,14 @@ grep -qx 'defaults=0' "$work/args" || fail "defaults variable"
 grep -qx 'arrears=0' "$work/args" || fail "arrears variable"
 grep -qx 'since=' "$work/args" || fail "since variable"
 grep -q 'ON CONFLICT (customer_id) DO UPDATE' "$work/sql" || fail "not an upsert"
+grep -q 'COALESCE(EXCLUDED.customer_since, credit_history.customer_since)' "$work/sql" || fail "an empty --since would erase the stored date"
 case "$out" in *"cust-1 defaults=0 arrears=0 since=unknown"*) ;; *) fail "summary: $out" ;; esac
 
 # All options.
 "$script" cust-2 --defaults 2 --arrears 75.50 --since 2022-03-01 >/dev/null
-grep -qx 'defaults=2' "$work/args" && grep -qx 'arrears=75.50' "$work/args" && grep -qx 'since=2022-03-01' "$work/args" || fail "options: $(cat "$work/args")"
+if ! { grep -qx 'defaults=2' "$work/args" && grep -qx 'arrears=75.50' "$work/args" && grep -qx 'since=2022-03-01' "$work/args"; }; then
+  fail "options: $(cat "$work/args")"
+fi
 
 # A hostile id travels as a psql variable, never in the SQL text.
 "$script" "x'); DROP TABLE credit_history; --" >/dev/null

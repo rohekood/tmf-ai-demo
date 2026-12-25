@@ -64,6 +64,10 @@ const (
 // ErrInvalidApplication wraps every validation failure of an Application.
 var ErrInvalidApplication = errors.New("invalid credit application")
 
+// ErrInvalidCustomerEvent wraps the refusal of a customer event that carries no usable customer
+// id or start date: it can never be applied, however often it is redelivered.
+var ErrInvalidCustomerEvent = errors.New("invalid customer event")
+
 // ErrUnsupportedCurrency wraps the refusal of an Application whose currency has no configured
 // limits. There is no exchange rate: a currency is scored only on a scale written for it.
 var ErrUnsupportedCurrency = errors.New("unsupported currency")

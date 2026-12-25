@@ -7,7 +7,10 @@
 # Usage: seed-credit-history.sh <customerId> [--defaults N] [--arrears AMOUNT] [--since DATE]
 #   --defaults  missed-payment defaults in the last 24 months (integer >= 0, default 0)
 #   --arrears   overdue balance in the currency of the customer's market (number >= 0, default 0)
-#   --since     where the tenure counts from (ISO date or timestamp; default: unknown, tenure 0)
+#   --since     where the tenure counts from (ISO date or timestamp). Without it a new row has an
+#               unknown tenure (0) and an existing row keeps the date it has: Credit Check learns
+#               it from the customer events, so seeding facts never erases it. With it the date
+#               is replaced, the operator's value being authoritative.
 # A customer with no row has a clean record (no defaults, no arrears, tenure 0), so a clean
 # customer needs no row. Running it again for the same customer replaces the row (upsert).
 #
@@ -20,7 +23,7 @@ usage() { echo "usage: $0 <customerId> [--defaults N] [--arrears AMOUNT] [--sinc
 
 [ $# -ge 1 ] || usage
 customer="$1"; shift
-[ -n "$customer" ] && [ "${customer#-}" = "$customer" ] || usage
+if [ -z "$customer" ] || [ "${customer#-}" != "$customer" ]; then usage; fi
 defaults=0 arrears=0 since=""
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || usage
@@ -38,12 +41,12 @@ done
 # shellcheck disable=SC2206 # CREDIT_PSQL is a command line, split on purpose
 psql_cmd=(${CREDIT_PSQL:-docker compose exec -T postgres psql -U postgres -d tmf_credit_check_db})
 
-# An empty --since is a NULL customer_since (unknown tenure).
+# An empty --since is a NULL customer_since (unknown tenure), which keeps an existing date.
 "${psql_cmd[@]}" -v ON_ERROR_STOP=1 -v customer="$customer" -v defaults="$defaults" -v arrears="$arrears" -v since="$since" <<'SQL'
 INSERT INTO credit_history (customer_id, customer_since, defaults_last_24_months, arrears_amount)
 VALUES (:'customer', NULLIF(:'since', '')::timestamptz, :'defaults'::int, :'arrears'::numeric)
 ON CONFLICT (customer_id) DO UPDATE SET
-  customer_since = EXCLUDED.customer_since,
+  customer_since = COALESCE(EXCLUDED.customer_since, credit_history.customer_since),
   defaults_last_24_months = EXCLUDED.defaults_last_24_months,
   arrears_amount = EXCLUDED.arrears_amount,
   updated_at = CURRENT_TIMESTAMP;

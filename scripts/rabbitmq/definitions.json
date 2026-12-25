@@ -310,6 +310,15 @@
       "arguments": {}
     },
     {
+      "name": "q.credit.customer.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.order.decomposition.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -737,6 +746,22 @@
     },
     {
       "name": "q.account.payment.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.credit.customer",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.credit.customer.dlx"
+      }
+    },
+    {
+      "name": "q.credit.customer.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1444,6 +1469,30 @@
       "source": "q.account.payment.dlx",
       "vhost": "/",
       "destination": "q.account.payment.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.credit.customer",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.created",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.credit.customer",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.updated",
+      "arguments": {}
+    },
+    {
+      "source": "q.credit.customer.dlx",
+      "vhost": "/",
+      "destination": "q.credit.customer.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

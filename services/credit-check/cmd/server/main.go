@@ -40,6 +40,14 @@ const (
 	rpcQueue      = "q.credit.rpc"
 )
 
+// The exchange and queue of the customer events Credit Check learns customer-since dates from
+// (provisioned in scripts/rabbitmq/definitions.json): Customer Management publishes
+// evt.customer.created and evt.customer.updated on customer.events, which is not tmf.events.
+const (
+	customerEventsExchange = "customer.events"
+	customerEventsQueue    = "q.credit.customer"
+)
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths can be
 // exercised without breaking a live broker.
 var (
@@ -125,7 +133,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// 4. Layers
 	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, repository.NewHistoryStore(db), logger, time.Now), pub, logger)
 
-	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
+	events := handler.NewCustomerEventHandler(usecase.NewRecordCustomerSince(repository.NewCustomerSinceStore(db)), logger)
+
+	// 5. Listeners. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the first
 	// connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
@@ -137,7 +147,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s: %w", rpcQueue, err)
 		}
-		return func() { _ = c.Close() }, nil
+		ec, err := newConsumerFunc(conn, customerEventsExchange, customerEventsQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", customerEventsQueue, err)
+		}
+		if err := events.Bind(ec); err != nil {
+			_ = ec.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s: %w", customerEventsQueue, err)
+		}
+		return func() { _ = ec.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
@@ -152,8 +172,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = sup.Close() }()
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
-	// database and the supervisor's current broker connection.
-	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).Handler())
+	// database, the supervisor's current broker connection and whether the consumers still consume.
+	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

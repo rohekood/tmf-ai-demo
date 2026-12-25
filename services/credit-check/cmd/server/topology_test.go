@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv(nil)) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.credit.rpc")
+	topologytest.AssertConsumes(t, &rec, "q.credit.rpc", "q.credit.customer")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -71,4 +71,40 @@ func TestDefinitionsBindTheCreditCheckCommand(t *testing.T) {
 	}
 	assert.True(t, got["ex.domain.sales -> q.credit.rpc : cmd.credit.check.assess"], "definitions.json lacks the command binding")
 	assert.True(t, got["q.credit.rpc.dlx -> q.credit.rpc.dlq : "], "definitions.json lacks the dead-letter binding")
+}
+
+// Credit Check learns customer-since dates from customer.events (Customer Management's own
+// exchange, not tmf.events), on its own queue with a dead-letter queue. The broker is provisioned
+// from definitions.json alone, so a binding missing there silently drops every customer event.
+func TestDefinitionsBindTheCustomerEvents(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Queues []struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source      string `json:"source"`
+			Destination string `json:"destination"`
+			Key         string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+	got := map[string]bool{}
+	for _, b := range defs.Bindings {
+		got[b.Source+" -> "+b.Destination+" : "+b.Key] = true
+	}
+	for _, want := range []string{
+		"customer.events -> q.credit.customer : evt.customer.created",
+		"customer.events -> q.credit.customer : evt.customer.updated",
+		"q.credit.customer.dlx -> q.credit.customer.dlq : ",
+	} {
+		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
+	}
+	for _, q := range defs.Queues {
+		if q.Name == "q.credit.customer" {
+			assert.Equal(t, "q.credit.customer.dlx", q.Arguments["x-dead-letter-exchange"])
+		}
+	}
 }
