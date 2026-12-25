@@ -67,5 +67,11 @@
       "rationale": "First slice: allocate and release with a minimal catalog; pool administration is a follow-up. Copying the relay follows appointment and keeps this PR independent of the extraction task. Verification note: golangci-lint, go vet, gofmt, go build for every module, helm lint, check-modules-standalone, check-dockerfile-go-version and go test -race ./rabbitmq/... in pkg pass; the services/demo-ui checks were not run (no UI file touched) and shellcheck is not installed in this environment (no script changed)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation",
+    "pr_number": 737,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/737",
+    "pushed_at": "2026-12-25T10:47:57Z"
+  }
 }
