@@ -1,7 +1,7 @@
 {
   "title": "Link the seeded Fiber offerings to CFS_HSI from the seed, retiring DECOMPOSITION_FIBER_OFFERING_IDS",
   "description": "Follow-up of gap-025-order-decomposition-router-offering-seed. The seed now links the generated Wifi 6 Router id to RFS_CPE with PATCH /serviceSpecification/RFS_CPE; the Fiber offerings still reach CFS_HSI through DECOMPOSITION_FIBER_OFFERING_IDS, which needs the generated ids copied into compose env and an order-decomposition restart after the seed. Linking them the same way (read productOffering of CFS_HSI, add the ids, PATCH) removes that manual step.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "scripts/seed, services/order-decomposition",
   "depends_on": [
@@ -19,6 +19,10 @@
     {
       "step": "Compose smoke: Fiber 1000 + router decompose to CFS_HSI + RFS_GPON + RFS_CPE with the env unset",
       "done": true
+    },
+    {
+      "step": "Upgrade note in README.md seed paragraph and order-decomposition ARCHITECTURE.md config section: re-run catalog-seed once after upgrading; DECOMPOSITION_FIBER_OFFERING_IDS is no longer read",
+      "done": false
     }
   ],
   "decisions": [
@@ -50,14 +54,20 @@
   "review": {
     "reviewed_at": "2026-12-25T04:39:06Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/711",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Non-blocking: no upgrade note. A stack seeded before this PR has no Fiber links on CFS_HSI, so Fiber orders are unmapped until catalog-seed is re-run once (verified idempotent and event-followed, no restart); a leftover DECOMPOSITION_FIBER_OFFERING_IDS is silently ignored. Tracked in gap-025-order-decomposition-fiber-offering-seed-link-followups.",
+        "summary": "Non-blocking: no upgrade note. A stack seeded before this PR has no Fiber links on CFS_HSI, so Fiber orders are unmapped until catalog-seed is re-run once (verified idempotent and event-followed, no restart); a leftover DECOMPOSITION_FIBER_OFFERING_IDS is silently ignored. Superseded: folded into this PR by pr-decision (follow-up file removed).",
+        "file": "README.md",
+        "line": 151
+      },
+      {
+        "summary": "pr-decision override: Add the upgrade note to this PR (not a follow-up): in README.md (Demo catalog seed paragraph, line 151) and services/order-decomposition/docs/ARCHITECTURE.md (config section, not the relay section): a stack seeded before this PR has no Fiber links on CFS_HSI, so Fiber orders are unmapped (decompositions.unmapped_items) until `docker compose run --rm catalog-seed` is re-run once (idempotent; the replica follows the PATCH by event, no restart); DECOMPOSITION_FIBER_OFFERING_IDS is no longer read, a leftover value in .env or a compose override is ignored. Checked: not documented anywhere (README.md:151 and ARCHITECTURE.md:171 describe the new linking only).",
         "file": "README.md",
         "line": 151
       }
     ],
-    "notes": "order-decomposition go test -count=1 all green, 100% coverage every package; gofmt, vet, golangci-lint 0 issues; check-modules-standalone ok; shellcheck ok; seed-catalog.test.sh ok. Removal complete: grep of repo and tmf-gitops finds the env/WithOfferingLinks only in the ARCHITECTURE decision text and historical done/ tasks plus the open chart task (covered by follow-up chart-no-fiber-env). git merge-tree clean vs origin/main and origin/task/gap-025-order-decomposition-followups-followups. Own compose smoke (project rev711, env unset, down -v after, logs in .smoke/rev): fresh seed linked both Fiber ids to CFS_HSI and router to RFS_CPE; second seed run all 'already linked'; order-decomposition replica logged evt.service.specification.updated and was never restarted; evt.order.management.completed published to ex.domain.order via the management API (not a cart checkout; cart path covered by the worker's smoke): Fiber 1000 + router -> CFS_HSI,RFS_GPON,RFS_CPE unmapped []; Fiber 500 -> CFS_HSI,RFS_GPON unmapped []; unknown offering -> no items, unmapped [0]."
-  }
+    "notes": "order-decomposition go test -count=1 all green, 100% coverage every package; gofmt, vet, golangci-lint 0 issues; check-modules-standalone ok; shellcheck ok; seed-catalog.test.sh ok. Removal complete: grep of repo and tmf-gitops finds the env/WithOfferingLinks only in the ARCHITECTURE decision text and historical done/ tasks plus the open chart task (covered by follow-up chart-no-fiber-env). git merge-tree clean vs origin/main and origin/task/gap-025-order-decomposition-followups-followups. Own compose smoke (project rev711, env unset, down -v after, logs in .smoke/rev): fresh seed linked both Fiber ids to CFS_HSI and router to RFS_CPE; second seed run all 'already linked'; order-decomposition replica logged evt.service.specification.updated and was never restarted; evt.order.management.completed published to ex.domain.order via the management API (not a cart checkout; cart path covered by the worker's smoke): Fiber 1000 + router -> CFS_HSI,RFS_GPON,RFS_CPE unmapped []; Fiber 500 -> CFS_HSI,RFS_GPON unmapped []; unknown offering -> no items, unmapped [0]. | pr-decision (2026-12-25): accepted verdict overridden. The upgrade gap is introduced by this PR and the note is a few lines, so it is folded into the PR rather than deferred. Everything else re-verified: go test -race -count=1 100% all packages, gofmt, vet, golangci-lint 0 issues, check-modules-standalone, shellcheck, seed-catalog.test.sh ok, merge-tree clean vs origin/main."
+  },
+  "stage": "needs_work"
 }
