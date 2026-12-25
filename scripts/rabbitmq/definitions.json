@@ -461,6 +461,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.cancel.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -1085,6 +1094,22 @@
     },
     {
       "name": "q.service.ordering.resource.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.cancel",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.ordering.cancel.dlx"
+      }
+    },
+    {
+      "name": "q.service.ordering.cancel.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2056,6 +2081,22 @@
       "source": "q.service.ordering.resource.dlx",
       "vhost": "/",
       "destination": "q.service.ordering.resource.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.service.ordering.cancel",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.ordering.cancel.dlx",
+      "vhost": "/",
+      "destination": "q.service.ordering.cancel.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

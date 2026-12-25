@@ -1,0 +1,73 @@
+{
+  "title": "Cancel the service order when the product order is cancelled",
+  "description": "Decided in gap-025-service-order-fulfilment-timeout, implementation moved here. Today a cancel of a product order that already completed its checkout saga (and so was decomposed into a service order) never reaches services/service-ordering: Order Management only cancels through cmd.order.management.cancel (the saga's compensation, answered by evt.order.management.cancelled {sagaId, orderId, result}), and the service order keeps its resources until someone calls cancelServiceOrder. Decision (services/service-ordering/docs/ARCHITECTURE.md s.9, 'Product order cancel'): by an event, not a call. Service Ordering consumes evt.order.management.cancelled from its own queue (q.service.ordering.cancel with a dead-letter exchange and queue, bound on ex.domain.order, additive in scripts/rabbitmq/definitions.json) and cancels the service order whose externalId is the event's orderId when its result is cancelled or already_cancelled, through the same Transition use case as cancelServiceOrder (which queues cmd.resource.order.cancel for every request), idempotently: an order that is final already (completed, failed, cancelled) is answered 200 and left alone, an unknown orderId is ignored. Rejected: Order Management calling cancelServiceOrder over HTTP (a synchronous dependency on a service it does not know, with its own retry and auth) and a second command from the decomposition. tmf-gitops is on hold: record the topology (queue, dlx, dlq, bindings) for the later mirror.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering, services/order-management",
+  "depends_on": [
+    "gap-025-service-order-fulfilment-timeout"
+  ],
+  "checklist": [
+    {
+      "step": "Confirm with the producer side that evt.order.management.cancelled is also published for a cancel of a completed product order (today only the saga compensation sends the command); if a user-facing cancel of a product order is added, it publishes the same event",
+      "done": true
+    },
+    {
+      "step": "Tests first: the consumer cancels an inProgress or acknowledged service order and releases its resources, a final order and an unknown orderId change nothing, a redelivery changes nothing, a malformed event is dead-lettered; every Go file touched at 100% statement coverage",
+      "done": true
+    },
+    {
+      "step": "Topology additive in scripts/rabbitmq/definitions.json, topology test, docs (service-ordering ARCHITECTURE s.8/s.9, docs/ANALYSIS.md); gitops items recorded as decisions, no tmf-gitops change",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; compose smoke cancels a product order after its decomposition",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T15:52:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Producer side confirmed, no change to services/order-management: evt.order.management.cancelled is published only as the answer to cmd.order.management.cancel (every result). The repository would cancel a completed product order, but the only sender of the command is POCV's compensation of a timed-out saga, whose order is cancelled before it is completed or decomposed. There is no user-facing cancel, so the new consumer is wired and tested but idle in production. A follow-up task gap-025-product-order-cancel was added for the user-facing cancel.",
+      "rationale": "The task forbids adding a user-facing cancel here. Rejected: adding a REST cancel to order-management in this PR (a product decision about who may cancel which state, out of scope)."
+    },
+    {
+      "timestamp": "2026-12-25T15:52:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer cancels through Service.Transition (a new CancelForProductOrder wraps it) and maps ErrNotFound and ErrInvalidTransition to a logged no-op; the result filter (cancelled/already_cancelled act, anything else is ignored) is in the handler, and an empty orderId in a cancelled result is permanent (dead-lettered).",
+      "rationale": "Transition already holds the order row lock (FindOrder forUpdate), publishes the state change and releases the resources, so the cancel takes turns with answers, the timeout monitor (SKIP LOCKED) and REST cancel with no new locking code. Rejected: a new repository query with its own lock (duplicate of the pattern) and treating a final order as an error (it would be retried forever or dead-lettered for a harmless redelivery)."
+    },
+    {
+      "timestamp": "2026-12-25T15:52:41Z",
+      "recorded_by": "task-worker",
+      "decision": "A completed service order is left alone by a product order cancel; undoing allocated resources of a finished order is a return/delete, a later slice.",
+      "rationale": "The state machine forbids completed to cancelled and the task says final orders are left alone. Rejected: forcing cancelled from completed (breaks the state machine and the Order Management fulfilment ordering)."
+    },
+    {
+      "timestamp": "2026-12-25T15:52:41Z",
+      "recorded_by": "task-worker",
+      "decision": "tmf-gitops is on hold: topology to mirror later is recorded in services/service-ordering/docs/ARCHITECTURE.md s.9: the fanout exchange q.service.ordering.cancel.dlx, the queues q.service.ordering.cancel (x-dead-letter-exchange q.service.ordering.cancel.dlx) and q.service.ordering.cancel.dlq, the bindings ex.domain.order -> q.service.ordering.cancel for evt.order.management.cancelled and q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq. Service Ordering has no gitops folder yet, so scripts/check-rabbitmq-gitops-sync.sh does not report it.",
+      "rationale": "Nothing in tmf-gitops was changed."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-order-cancel-on-product-order-cancel",
+    "pr_number": 763,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/763",
+    "pushed_at": "2026-12-25T15:58:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T16:23:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/763",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Evidence: service-ordering go test -race all packages 100.0% statements; four race tests pass -count=3 and three of four fail with FindOrder's FOR UPDATE removed (mutation reverted; the timeout-skip test still passes, it pins SKIP LOCKED); topology/definitions tests pass in pkg/rabbitmq and 19 service modules; gofmt, go vet, golangci-lint (service-ordering, 0 issues), go build all modules, helm lint, check-modules-standalone pass; shellcheck not installed here (no script changed); ui checks and tests/e2e not run (no UI change). Branch is 1 unrelated commit (geo-address) behind origin/main, merges clean. Producer claim verified by grep: evt.order.management.cancelled is only the answer to cmd.order.management.cancel, whose only sender is pocv's compensation of timed-out/resumed-failed sagas; order-decomposition consumes evt.order.management.completed, so no service order exists for those; docs state the consumer is idle until gap-025-product-order-cancel. definitions.json change is additive. Smoke (project rev025cancel, own images, resource-allocation stopped): cancel of inProgress po-A cancelled it with reason, resource cancels queued (q.resource.allocation 4 = 2 creates + 2 cancels), pool fully released once resource-allocation started; redelivery, already_cancelled/not_found handled, unknown id ignored, not_found left po-B inProgress, already_cancelled cancelled it, non-JSON and missing-orderId events went to the DLQ (2), main queue 0; a completed order was left completed by a cancel (first run); no panics. Cancel before the service order exists is a lost cancel (po-C completed): unreachable today, tracked in the follow-ups task and gap-025-product-order-cancel. Follow-ups: gap-025-service-order-cancel-on-product-order-cancel-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T16:27:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in services/service-ordering (all packages 100.0%), the four TestRace_The* cancel race tests -count=2 (pass), pkg/rabbitmq tests, gofmt, go vet, golangci-lint (0 issues), check-modules-standalone, board validator; merge-tree vs origin/main clean. Skimmed the diff (handler result filter, CancelForProductOrder via Transition, definitions.json additive hunk, docs). Lost-cancel step confirmed on gap-025-product-order-cancel; unreachable today and tracked on the task that enables it, so the missing doc note is not a defect of this PR. Follow-ups (timeout-skip row-lock pin, e2e case, gitops mirror) are in gap-025-service-order-cancel-on-product-order-cancel-followups."
+  }
+}

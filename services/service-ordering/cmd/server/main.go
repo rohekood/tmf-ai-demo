@@ -48,6 +48,10 @@ const (
 	resourceAnswerQueue = "q.service.ordering.resource"
 	// resourceCommandPrefix is the routing key prefix of the commands sent to Resource Allocation.
 	resourceCommandPrefix = "cmd.resource."
+	// orderExchange is where Order Management publishes evt.order.management.cancelled, and
+	// cancelQueue the queue this service consumes it from (scripts/rabbitmq/definitions.json).
+	orderExchange = "ex.domain.order"
+	cancelQueue   = "q.service.ordering.cancel"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -193,7 +197,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", resourceAnswerQueue, key, err)
 			}
 		}
-		return func() { _ = answers.Close(); _ = c.Close() }, nil
+		cancels, err := newConsumerFunc(conn, orderExchange, cancelQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = answers.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", cancelQueue, err)
+		}
+		if err := cancels.Subscribe(domain.EvtOrderManagementCancelled, events.HandleProductOrderCancelled); err != nil {
+			_ = cancels.Close()
+			_ = answers.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", cancelQueue, domain.EvtOrderManagementCancelled, err)
+		}
+		return func() { _ = cancels.Close(); _ = answers.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

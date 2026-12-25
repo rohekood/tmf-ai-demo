@@ -70,6 +70,10 @@ type Ordering interface {
 	// that asked for the resource order: the answer of an order this service did not ask for is
 	// ignored, a redelivery changes nothing.
 	ApplyResourceAnswer(ctx context.Context, a domain.ResourceAnswer) error
+	// CancelForProductOrder cancels the service order whose external id is the product order's id,
+	// which releases its resources like a REST cancel. An order that is final already, or that no
+	// order of this service belongs to, is left alone (no error): the event is idempotent.
+	CancelForProductOrder(ctx context.Context, productOrderID string) error
 	GetOrder(ctx context.Context, id string) (domain.Order, error)
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
 }

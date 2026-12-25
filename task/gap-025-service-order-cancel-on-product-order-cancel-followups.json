@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-service-order-cancel-on-product-order-cancel review",
+  "description": "Non-blocking findings from the review of PR #763 (https://github.com/rohekood/tmf-ai-demo/pull/763), parent task gap-025-service-order-cancel-on-product-order-cancel.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, services/order-management",
+  "depends_on": [
+    "gap-025-service-order-cancel-on-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "A product order cancel that reaches Service Ordering BEFORE the service order exists is a lost cancel: CancelForProductOrder answers ErrNotFound with a no-op and the event is acked, so a later cmd.service.order.create (from evt.order.management.completed through order-decomposition) creates and fulfils the order (reproduced in the review smoke: cancel for po-C, then create po-C, ended completed). Unreachable today (the only sender of cmd.order.management.cancel is the timed-out saga, whose order is never completed or decomposed), but a user-facing cancel of a completed order makes it possible. Decide in gap-025-product-order-cancel (order-management must not cancel while decomposition is pending, or Service Ordering records the cancel and refuses/cancels the later create, or order-decomposition checks the order state) and document the limit in services/service-ordering/docs/ARCHITECTURE.md s.9 'Product order cancel' meanwhile; add a test for the chosen behaviour",
+      "done": false
+    },
+    {
+      "step": "TestRace_TheCancelHoldingTheOrderMakesTheTimeoutSkipItWithoutWaiting still passes when FindOrder's FOR UPDATE is removed (the cancel's UPDATE keeps a row lock anyway, so it pins SKIP LOCKED in the timeout, not the cancel's lock); the other three race tests do fail on that mutation. Keep it as the timeout-side test, or note that in its comment",
+      "done": false
+    },
+    {
+      "step": "tests/e2e was not run in the review and has no case for the new queue; add the cancel path (event on ex.domain.order cancels an in-progress service order and releases the pool) once gap-025-product-order-cancel exists",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh does not report q.service.ordering.cancel because service-ordering has no tmf-gitops folder; when gap-025-service-ordering-chart is mirrored (gitops on hold) make sure q.service.ordering.cancel, its .dlx exchange, the .dlq and the two bindings are included",
+      "done": false
+    }
+  ]
+}

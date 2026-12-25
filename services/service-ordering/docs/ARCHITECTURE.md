@@ -22,6 +22,8 @@ ex.domain.service  cmd.service.order.create -> q.service.ordering -> store (ackn
                    (dead letters: q.service.ordering.dlx -> q.service.ordering.dlq)
 ex.domain.resource evt.resource.order.completed | .failed -> q.service.ordering.resource -> apply the answer (one tx)
                    (dead letters: q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq)
+ex.domain.order    evt.order.management.cancelled -> q.service.ordering.cancel -> cancel the service order of that product order (one tx)
+                   (dead letters: q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq)
 REST               POST serviceOrder (the same use case), PATCH serviceOrder/{id} (state), POST cancelServiceOrder
 outbox relay       -> ex.domain.service   evt.service.order.state.changed
                    -> ex.domain.resource  cmd.resource.order.create | cmd.resource.order.cancel (mandatory)
@@ -177,9 +179,8 @@ user the audit trigger records (the system user for a command).
 ## 8. Not in this slice
 Per-item states and fulfilment reports, the TMF641 `modify` and `delete` actions, service order
 notifications over the TMF hub, driving the last step from
-activation, authentication, a chart, and the cancellation of the service order when the product order
-is cancelled (decided in section 9, "Product order cancel"; moved, not implemented here:
-`gap-025-service-order-cancel-on-product-order-cancel`). The timeout for an order whose resource
+activation, authentication, a chart, and undoing a completed service order when its product order is
+cancelled (a return or a `delete`; section 9, "Product order cancel"). The timeout for an order whose resource
 answer never comes is section 9 (`gap-025-service-order-fulfilment-timeout`).
 
 ## 9. Resource allocation (`gap-025-resource-allocation-saga`)
@@ -307,20 +308,47 @@ as a REST cancel, `move` and `releaseResources`). Up to 100 orders per tick, old
   for any more: Resource Allocation holds them until the release `cmd.resource.order.cancel` (queued
   by the timeout, delivered behind the create on the same queue) takes them back.
 
-### Product order cancel (decision; moved, not implemented here: `gap-025-service-order-cancel-on-product-order-cancel`)
-Order Management's only cancel today is the saga's compensation, `cmd.order.management.cancel`, answered
-by `evt.order.management.cancelled {sagaId, orderId, result}`. **By an event, not a call:** Service
-Ordering will consume that event from its own queue (`q.service.ordering.cancel`, with a dead-letter
-exchange and queue, bound on `ex.domain.order`; additive in `scripts/rabbitmq/definitions.json`) and cancel
-the service order whose `externalId` is the `orderId` when the result is `cancelled` or
-`already_cancelled`, through `Transition` (the same release as `cancelServiceOrder`), idempotently (a
-final order and an unknown id change nothing). Rejected: Order Management calling `cancelServiceOrder`
-over HTTP (a synchronous dependency on a service it does not know, with its own retries and auth) and a
-second command from the decomposition. The implementation needs a new queue with its dead-letter chain
-and gitops mirror, a consumer and its tests, and a decision on a user-facing product order cancel that
-does not exist yet, so it is its own task. Topology to mirror later: the fanout exchange
-`q.service.ordering.cancel.dlx`, the queues `q.service.ordering.cancel` and `.cancel.dlq`, the bindings
-of `evt.order.management.cancelled` and of the dead-letter exchange.
+### Product order cancel (`gap-025-service-order-cancel-on-product-order-cancel`)
+**By an event, not a call:** Service Ordering consumes `evt.order.management.cancelled
+{sagaId, orderId, customerId, result}` from its own queue `q.service.ordering.cancel` (dead-letter
+exchange `q.service.ordering.cancel.dlx`, queue `.cancel.dlq`; bound on `ex.domain.order` for that key;
+`scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`). When `result` is
+`cancelled` or `already_cancelled` it cancels the service order whose `externalId` is the `orderId`
+(`CancelForProductOrder`), through `Transition`: under the order's row lock, with the same
+`evt.service.order.state.changed` and the same release of the resources as `cancelServiceOrder`
+(`cmd.resource.order.cancel` for every requested or completed request, in the same transaction), and
+the cancellation reason "the product order was cancelled". `not_found` names no order and is ignored.
+Rejected: Order Management calling `cancelServiceOrder` over HTTP (a synchronous dependency on a
+service it does not know, with its own retries and auth) and a second command from the decomposition.
+
+**Idempotent and safe against the other writers.** A redelivery finds the order `cancelled` and
+changes nothing; an order that is `completed` or `failed` is final and stays as it is (undoing allocated
+resources of a finished order is a return or a `delete`, a later slice; the cancel is logged and
+acknowledged, never retried); an `orderId` no service order has (never decomposed, not ours) is ignored.
+The cancel, a resource answer, the fulfilment timeout and a REST cancel all take the order's row lock
+and re-check its state: a late `completed` answer after the cancel finds its request released and asks
+for it back again (like after a timeout), an answer that holds the lock first completes the order and
+the cancel then leaves it, and the timeout skips (`SKIP LOCKED`) an order the cancel holds. A payload
+that is not JSON, or says `cancelled` without an `orderId`, is dead-lettered (`rabbitmq.Permanent`);
+any other failure is returned and the event is retried.
+
+**Producer side (`services/order-management`), confirmed when this was built.**
+`evt.order.management.cancelled` is published only as the answer to `cmd.order.management.cancel`
+(the saga compensation POCV queues for a saga that timed out), in every case (`cancelled`,
+`already_cancelled`, `not_found`). The repository cancels any order that is not `cancelled` or
+`rejected`, a completed one included, so a cancel command for a completed product order would be
+answered `cancelled` and reach this consumer. But no user-facing cancel of a product order exists, and
+the only sender of the command is the timed-out saga, whose order is cancelled before it is ever
+completed (and so before it is decomposed): today no service order exists for an order that this
+event cancels, so in production the consumer is wired and tested but idle until a product order
+cancel is built (`gap-025-product-order-cancel`; it must publish the same event). Nothing was added
+to Order Management here.
+
+**Topology to mirror in tmf-gitops later** (on hold; additive, nothing changed there): the fanout
+exchange `q.service.ordering.cancel.dlx`, the queues `q.service.ordering.cancel`
+(`x-dead-letter-exchange: q.service.ordering.cancel.dlx`) and `q.service.ordering.cancel.dlq`, the
+bindings `ex.domain.order -> q.service.ordering.cancel` for `evt.order.management.cancelled` and
+`q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq` (the exchange `ex.domain.order` exists).
 
 ### Completion
 `completed` means **resources allocated**. Service activation and test is not built
@@ -342,7 +370,8 @@ PostgreSQL, the command bodies, and deterministic race tests that hold the first
 the order's lock: answer against cancel in both orders, a failure against a sibling's late answer),
 `cmd/server/main_test.go` (`TestRun_ResourceAllocationEndToEnd` through a real broker, including the
 mandatory publish waiting for a queue and a dead-lettered answer; `TestRun_FailsAnOrderWhoseResourceOrderIsNeverAnswered`
-runs the monitor for real).
+runs the monitor for real; `TestRun_CancelsTheServiceOrderOfACancelledProductOrder` consumes the
+product order cancel through the broker, with the redelivery, the other orders and a dead-lettered event).
 
 The timeout: `internal/usecase/timeout_test.go` (past the limit, not stale, not waiting, held, moved on,
 late answer, failures, batch), `internal/adapter/repository/stale_repo_test.go` (the two queries and
@@ -350,3 +379,11 @@ late answer, failures, batch), `internal/adapter/repository/stale_repo_test.go` 
 three deterministic races that hold the first racer at a gate under the row lock and detect the
 second with `pg_stat_activity`: a late answer behind the timeout, the timeout against an answer that
 holds the order, two monitor replicas), `internal/adapter/worker/fulfilment_monitor_test.go`.
+
+The product order cancel: `internal/usecase/cancel_test.go` (cancel and release, acknowledged order,
+redelivery, completed and failed orders, unknown id, failures), `internal/adapter/handler/handler_test.go`
+(`TestEvents_ProductOrderCancelled`: both results, `not_found`, permanent and retried failures),
+`internal/adapter/publisher/cancel_test.go` (against PostgreSQL, and four deterministic races at the
+row lock: the cancel against a late answer, against the answer that completes the order and against the
+timeout, in both orders for the timeout), `cmd/server/topology_test.go` (the queue, bindings and
+dead-letter chain).
