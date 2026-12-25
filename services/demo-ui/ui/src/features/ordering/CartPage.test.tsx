@@ -250,6 +250,39 @@ describe('CartPage', () => {
         expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeEnabled();
     });
 
+    describe('one-time fee', () => {
+        const fee = { amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' };
+        const feeCart = {
+            ...taxedCart,
+            items: [{ ...taxedCart.items[0], name: 'Fiber Internet 500 Installed', oneTime: fee }],
+            oneTime: fee,
+        };
+
+        it('shows the fee as its own line next to the monthly total, and labels the total per month', () => {
+            renderCart(feeCart);
+            expect(screen.getByText('Total per month')).toBeInTheDocument();
+            expect(screen.getByText('€95.88')).toBeInTheDocument();
+            expect(screen.getByTestId('cart-onetime-gross')).toHaveTextContent('€59.99');
+            expect(screen.getByTestId('cart-onetime-net')).toHaveTextContent('€49.99');
+            expect(screen.getByTestId('cart-onetime-tax')).toHaveTextContent('€10.00');
+            expect(screen.getByText(/charged with first bill/i)).toBeInTheDocument();
+            expect(screen.getByTestId('item-onetime')).toHaveTextContent('+ €59.99 one-time install fee');
+        });
+
+        it('shows the fee in its own currency', () => {
+            renderCart({ ...feeCart, oneTime: { ...fee, currency: 'USD' } });
+            expect(screen.getByTestId('cart-onetime-gross')).toHaveTextContent('US$59.99');
+            expect(screen.getByText('€95.88')).toBeInTheDocument();
+        });
+
+        it('has no fee line for a cart without a fee, and still labels the total per month', () => {
+            renderCart(taxedCart);
+            expect(screen.queryByTestId('cart-onetime')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('item-onetime')).not.toBeInTheDocument();
+            expect(screen.getByText('Total per month')).toBeInTheDocument();
+        });
+    });
+
     it('hides the tax lines when the cart has no tax (inline pricing)', () => {
         renderCart({ ...taxedCart, netAmount: 79.9, taxAmount: 0, taxRate: 0, totalPrice: 79.9 });
         expect(screen.queryByTestId('cart-tax')).not.toBeInTheDocument();
@@ -261,7 +294,8 @@ describe('CartPage', () => {
         renderCart({ ...taxedCart, status: 'Pricing', totalPrice: 0, netAmount: 0, taxAmount: 0, items: [{ ...taxedCart.items[0], price: 0 }] });
         expect(screen.getByRole('status')).toHaveTextContent('Pricing your cart');
         expect(screen.getByRole('button', { name: /Proceed to Checkout/i })).toBeDisabled();
-        expect(screen.queryByText('Total')).not.toBeInTheDocument();
+        expect(screen.queryByText(/^Total/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('cart-onetime')).not.toBeInTheDocument();
         expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
     });
 

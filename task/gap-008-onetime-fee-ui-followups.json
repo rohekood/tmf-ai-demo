@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups of gap-008-onetime-fee-ui",
+  "description": "Non-blocking findings of gap-008-onetime-fee-ui.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-008-onetime-fee-ui"
+  ],
+  "checklist": [
+    {
+      "step": "Order confirmation: read the TMF622 productOrder orderTotalPrice/itemPrice through a new BFF read endpoint (owner-checked) instead of the closed cart",
+      "done": false
+    },
+    {
+      "step": "Quote screens: show the quote's oneTime price if a quote UI is added (none exists in demo-ui today)",
+      "done": false
+    },
+    {
+      "step": "yarn lint could not run here (eslint-plugin-jsx-a11y missing from the shared node_modules): rerun it with a full install",
+      "done": false
+    },
+    {
+      "step": "smoke/run.mjs order-onetime-fee mocks the cart as status 'Closed', but the real shopping-cart never closes a cart after the order (verified on the compose stack: still Active, same totals, readable by its owner): mock the real shape (Active)",
+      "done": false
+    },
+    {
+      "step": "Order confirmation reads the cart only: once the cart expires (validForEnd, 24h) or is removed, a reload shows the order id with no summary; the productOrder read (first item) removes that dependency. Decide and show a short note instead of silence if the cart cannot be read",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

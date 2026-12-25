@@ -52,7 +52,7 @@ describe('OrderStatusPage', () => {
     it('navigates to confirmation when completed', () => {
         vi.useFakeTimers();
         vi.mocked(api.useSagaStatus).mockReturnValue({
-            data: { status: 'COMPLETED', orderId: 'order123' },
+            data: { status: 'COMPLETED', orderId: 'order123', cartId: 'cart9' },
             isLoading: false,
         } as unknown as ReturnType<typeof api.useSagaStatus>);
 
@@ -65,7 +65,7 @@ describe('OrderStatusPage', () => {
         );
 
         vi.runAllTimers();
-        expect(mockNavigate).toHaveBeenCalledWith('/order/confirmation/order123');
+        expect(mockNavigate).toHaveBeenCalledWith('/order/confirmation/order123', { state: { cartId: 'cart9' } });
         vi.useRealTimers();
     });
 

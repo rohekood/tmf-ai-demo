@@ -91,8 +91,28 @@ const pricingTotals = { totalPriceAmount: 0, totalNetAmount: 0, totalTaxAmount: 
 const pricedTotals = { totalPriceAmount: 95.88, totalNetAmount: 79.9, totalTaxAmount: 15.98, taxRate: 0.2 };
 // Inline pricing (the live default): no tax, net equals the total.
 const noTaxTotals = { totalPriceAmount: 79.9, totalNetAmount: 79.9, totalTaxAmount: 0, taxRate: 0 };
+// A cart with an install fee, as the cart service replies (cart.go MarshalJSON): cartTotalPrice lists the
+// recurring total first, then the oneTime one; only the item with a fee carries itemPrice.
+const feeCartReply = (id) => ({
+    id, status: 'Active', totalPriceCurrency: 'EUR', ...pricedTotals,
+    cartTotalPrice: [
+        { priceType: 'recurring', amount: 95.88, netAmount: 79.9, taxAmount: 15.98, taxRate: 0.2, currency: 'EUR' },
+        { priceType: 'oneTime', amount: 60, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' },
+    ],
+    items: [
+        {
+            id: 'ci-1', offeringId: 'off-1', name: 'Fiber Internet 500 Installed', quantity: 1, price: { amount: 49.95, currency: 'EUR' },
+            itemPrice: [
+                { priceType: 'recurring', unitPrice: 49.95, currency: 'EUR' },
+                { priceType: 'oneTime', unitPrice: 50, currency: 'EUR', taxRate: 0.2, netAmount: 50, taxAmount: 10 },
+            ],
+        },
+        { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: { amount: 29.95, currency: 'EUR' } },
+    ],
+});
 const apiRoutes = {
     '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
+    '/api/me/products': [], // the sidebar's product count
     '/api/parties': [party, org],
     '/api/parties/p-1': party,
     '/api/parties/p-2': org,
@@ -958,8 +978,56 @@ const scenarios = [
             const text = plainSpaces((await page.locator('main').textContent()) ?? '');
             if (!text.includes('€79.90')) problems.push('no-tax cart lacks the €79.90 total');
             if (/Tax|Net\b/.test(text)) problems.push('no-tax cart still shows a net or tax line');
+            if (/one-time|install fee/i.test(text)) problems.push('a cart without a fee shows a fee line');
             if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isEnabled())) problems.push('checkout is disabled for a priced cart');
             await shot('cart-no-tax-check');
+        },
+    },
+    {
+        // Install fee: its own block next to the monthly total (labelled per month), the item line carries its fee,
+        // and nothing claims the fee was charged.
+        name: 'cart-onetime-fee', path: '/order/cart', expect: 'Fiber Internet 500 Installed', storage: { cartId: 'cart-fee' },
+        routes: { '/api/cart/cart-fee': feeCartReply('cart-fee') },
+        async check(page, problems, requests, shot) {
+            const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+            for (const want of ['Total per month', '€95.88', '€60.00', '€50.00', '€10.00', 'one-time install fee', 'charged with first bill']) if (!text.includes(want)) problems.push(`fee cart lacks ${want}`);
+            if (await page.getByTestId('item-onetime').count() !== 1) problems.push('only the item with a fee shows a fee line');
+            await shot('cart-onetime-fee-check');
+        },
+    },
+    {
+        name: 'checkout-onetime-fee', path: '/order/checkout', expect: 'Order Summary', alsoExpect: 'Fiber Internet 500 Installed', storage: { cartId: 'cart-fee' },
+        routes: { '/api/cart/cart-fee': feeCartReply('cart-fee') },
+        async check(page, problems, requests, shot) {
+            const text = plainSpaces((await page.locator('.checkout-summary').textContent()) ?? '');
+            for (const want of ['Total per month', '€95.88', '€60.00', 'charged with first bill']) if (!text.includes(want)) problems.push(`fee checkout lacks ${want}`);
+            await shot('checkout-onetime-fee-check');
+        },
+    },
+    {
+        // The completed saga redirects to the confirmation, which shows what was ordered (the cart rides along as route state).
+        name: 'order-onetime-fee', path: '/order/status/saga-fee', expect: 'Order Confirmed!', alsoExpect: 'Fiber Internet 500 Installed',
+        routes: {
+            '/api/orders/saga/saga-fee': { id: 'saga-fee', cartId: 'cart-fee', status: 'COMPLETED', currentStep: 'ORDER_CREATION', orderId: 'ord-fee' },
+            '/api/cart/cart-fee': { ...feeCartReply('cart-fee'), status: 'Closed' },
+        },
+        async check(page, problems, requests, shot) {
+            const text = plainSpaces((await page.getByTestId('order-summary').textContent()) ?? '');
+            for (const want of ['Total per month', '€95.88', '€60.00', 'charged with first bill']) if (!text.includes(want)) problems.push(`order summary lacks ${want}`);
+            await shot('order-onetime-fee-check');
+        },
+    },
+    {
+        // No fee: the same confirmation with no fee line at all.
+        name: 'order-no-fee', path: '/order/status/saga-nofee', expect: 'Order Confirmed!', alsoExpect: 'Fibre 500',
+        routes: {
+            '/api/orders/saga/saga-nofee': { id: 'saga-nofee', cartId: 'cart-1', status: 'COMPLETED', currentStep: 'ORDER_CREATION', orderId: 'ord-nofee' },
+        },
+        async check(page, problems, requests, shot) {
+            const text = plainSpaces((await page.getByTestId('order-summary').textContent()) ?? '');
+            if (!text.includes('Total per month') || !text.includes('€95.88')) problems.push('order summary lacks the monthly total');
+            if (/one-time|install fee/i.test(text)) problems.push('a fee line is shown for an order without a fee');
+            await shot('order-no-fee-check');
         },
     },
     {
@@ -970,7 +1038,7 @@ const scenarios = [
         async check(page, problems, requests, shot) {
             if (!(await page.getByRole('button', { name: 'Proceed to Checkout' }).isDisabled())) problems.push('checkout is enabled while the cart is Pricing');
             if ((await page.getByRole('button', { name: 'Proceed to Checkout' }).getAttribute('aria-describedby')) !== 'cart-pricing-notice') problems.push('Proceed to Checkout is not linked to the pricing notice');
-            if (await page.getByText('Total', { exact: true }).count()) problems.push('a total is shown while the cart is Pricing');
+            if (await page.getByText(/^Total/).count()) problems.push('a total is shown while the cart is Pricing');
             if ((await page.locator('main').textContent() ?? '').includes('€0.00')) problems.push('a zero amount is shown while the cart is Pricing');
             await shot('cart-pricing-wait');
             await page.getByText('€95.88').waitFor({ timeout: 15_000 });

@@ -88,6 +88,12 @@
   letter-spacing: -0.02em;
 }
 
+/* One-time install fee, shown apart from the monthly figures */
+.cart-onetime { margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px dashed var(--border); }
+.cart-onetime__gross { font-weight: 600; color: var(--text); }
+.cart-onetime__note { margin: 0.25rem 0 0; }
+.cart-item__fee { margin: 0.125rem 0 0; font-size: 0.8125rem; color: var(--text-muted); text-align: right; }
+
 /* ---- Checkout ---- */
 .checkout-credit-notice {
   margin-bottom: 1.5rem;
@@ -232,6 +238,12 @@
 .confirm__id-card {
   display: inline-block;
   text-align: center;
+}
+
+.confirm__summary {
+  margin: 1.5rem auto 0;
+  max-width: 28rem;
+  text-align: left;
 }
 
 .confirm__id {

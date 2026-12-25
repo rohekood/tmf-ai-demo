@@ -68,6 +68,20 @@ export interface CartItem {
     price: number;
     currency: string;
     name?: string; // Optional if BFF resolves it
+    /** The item's one-time fee (itemPrice priceType oneTime); absent when the item has none. */
+    oneTime?: OneTimePrice;
+}
+
+/**
+ * A one-time price (an install fee) next to the recurring one: net, VAT and gross as the cart
+ * priced it, in its own `currency`. The gross `amount` is net + tax; `taxRate` is a fraction.
+ */
+export interface OneTimePrice {
+    amount: number;
+    netAmount?: number;
+    taxAmount?: number;
+    taxRate?: number;
+    currency: string;
 }
 
 /** Cart status as the shopping-cart service reports it: Pricing while Pricing has not answered. */
@@ -89,6 +103,19 @@ export interface Cart {
     netAmount?: number;
     taxAmount?: number;
     taxRate?: number;
+    /** The cart's one-time fee total (cartTotalPrice priceType oneTime); absent when no item has a fee. */
+    oneTime?: OneTimePrice;
+}
+
+/** One price entry of cartTotalPrice / itemPrice (TMF663). Fields a reply omits stay undefined. */
+export interface PriceWire {
+    priceType?: string;
+    amount?: number;
+    unitPrice?: number;
+    netAmount?: number;
+    taxAmount?: number;
+    taxRate?: number;
+    currency?: string;
 }
 
 /**
@@ -103,12 +130,16 @@ export interface CartWire {
     totalTaxAmount?: number;
     taxRate?: number;
     totalPriceCurrency?: string;
+    /** Recurring total first, then a oneTime total when the cart has a fee. */
+    cartTotalPrice?: PriceWire[];
     items?: Array<{
         id: string;
         offeringId: string;
         quantity: number;
         name?: string;
         price?: { amount?: number; currency?: string };
+        /** Present only on an item with a one-time fee. */
+        itemPrice?: PriceWire[];
     }>;
 }
 
