@@ -107,7 +107,10 @@ PostgreSQL through GORM; the schema is owned by SQL migrations, embedded in the 
   `RFS_CPE` only while the row is still exactly as seeded and no other offering links to it and no
   relationship uses it; a spec edited, extended or used since stays (the up is `ON CONFLICT DO
   NOTHING`, so a pre-existing `RFS_CPE` is not ours to drop), and an admin-added link is never lost
-  to the cascade. 000005's down drops the table it created and so every link in it (it created the
+  to the cascade. The up never overwrites an admin-edited `RFS_CPE` (`ON CONFLICT DO NOTHING`: after
+  a down that kept an edited row, the next up leaves the edit and only restores the seeded link),
+  and the down's as-seeded comparison ignores `last_update` on purpose (the up sets it to `now()`, so
+  the comparison is about content only). 000005's down drops the table it created and so every link in it (it created the
   table; a down of a creating migration reverts the feature). A down emits no outbox event, as no
   migration does: order decomposition's replica of the links is not told, so a rollback needs a
   resync of the replica (or the offering is relinked through the API).

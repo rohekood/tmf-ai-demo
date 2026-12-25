@@ -25,7 +25,7 @@
     "branch": "task/gap-025-order-decomposition-rfs-cpe-rule-followups",
     "pr_number": 717,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/717",
-    "pushed_at": "2026-12-25T06:05:22Z"
+    "pushed_at": "2026-12-25T06:09:31Z"
   },
   "review": {
     "reviewed_at": "2026-12-25T06:06:36Z",
@@ -38,5 +38,5 @@
     ],
     "notes": "Tests (service-catalog 100%), gofmt, vet, golangci-lint, check-modules-standalone pass; branch is up to date with origin/main. Down compares every column the up sets except last_update (deliberately: an edit via the API changes other columns; a bare timestamp bump is not an edit). characteristics is a jsonb column, no child tables; only FKs are relationship source/target and offering links, both guarded. Non-blocking findings tracked in -followups. pr-decision: overridden to needs_work; fold both follow-ups instead of deferring (test migrations_down_test.go lacks up-after-down for edited-spec and relationship cases; docs lack the ON CONFLICT DO NOTHING and last_update-ignored notes). Everything else re-verified: service-catalog 100% under -race, gofmt/vet/golangci-lint clean, branch current with origin/main."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

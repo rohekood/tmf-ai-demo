@@ -58,6 +58,10 @@ func TestMigration000006Down_KeepsWhatTheUpDidNotAdd(t *testing.T) {
 		require.NoError(t, repository.Steps(url, -1))
 		assert.Equal(t, 1, count(t, db, specs))
 		assert.Zero(t, count(t, db, links))
+		require.NoError(t, repository.Migrate(url))
+		assert.Equal(t, 1, count(t, db, specs), "the up is idempotent")
+		assert.Equal(t, 1, count(t, db, specs+` AND description = 'edited'`), "the kept row is not overwritten")
+		assert.Equal(t, 1, count(t, db, links+` AND offering_id = 'PO_WIFI6_ROUTER'`), "the seeded link comes back")
 	})
 
 	t.Run("a specification another one depends on is kept", func(t *testing.T) {
@@ -68,5 +72,9 @@ func TestMigration000006Down_KeepsWhatTheUpDidNotAdd(t *testing.T) {
 			VALUES ('CFS_HSI', 1, 'RFS_CPE', 'dependency')`).Error)
 		require.NoError(t, repository.Steps(url, -1))
 		assert.Equal(t, 1, count(t, db, specs))
+		require.NoError(t, repository.Migrate(url))
+		assert.Equal(t, 1, count(t, db, specs), "the up is idempotent")
+		assert.Equal(t, 1, count(t, db, links+` AND offering_id = 'PO_WIFI6_ROUTER'`), "the seeded link comes back")
+		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM service_specification_relationships WHERE target_id = 'RFS_CPE'`))
 	})
 }

@@ -1,7 +1,10 @@
 -- The resource facing service that realises a Device offering (docs/ANALYSIS_BROADBAND.md s.5.2
 -- step 4, the Wifi 6 router): RFS_CPE, linked straight to the offering PO_WIFI6_ROUTER. An RFS linked
 -- to an offering decomposes to a single service order item (order decomposition needs no code for
--- it). Idempotent; like the other seeds it is not audited (the triggers are off for the statements).
+-- it). Idempotent: both inserts are ON CONFLICT DO NOTHING, so the up never overwrites an existing
+-- RFS_CPE (an admin-edited one keeps its edits; only a missing link is put back). The down's as-seeded
+-- comparison ignores last_update on purpose: the up sets it to now(), so it is content only. Like the
+-- other seeds it is not audited (the triggers are off for the statements).
 ALTER TABLE service_specifications DISABLE TRIGGER audit_trigger;
 ALTER TABLE service_specification_offerings DISABLE TRIGGER audit_trigger;
 
