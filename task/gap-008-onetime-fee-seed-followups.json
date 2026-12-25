@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-seed review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-seed (PR #701).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "scripts/seed",
+  "depends_on": [
+    "gap-008-onetime-fee-seed"
+  ],
+  "checklist": [
+    {
+      "step": "Demo honesty: until gap-008-onetime-fee-ui, -order and -payment land, a demo user who buys \"Fiber Internet 500 Installed\" sees and pays only the monthly price (the 99.00 EUR fee is in the catalog and the cart, nowhere else). Add a one-line note to the README demo catalog seed paragraph saying the fee is shown and charged only once those tasks are done, and remove the note when the last of them closes.",
+      "done": false
+    },
+    {
+      "step": "services/qualification/docs/ARCHITECTURE.md section 5.3: the added sentence about the second offering makes one very long line in a hard-wrapped paragraph; re-wrap it to the surrounding width.",
+      "done": false
+    }
+  ]
+}
