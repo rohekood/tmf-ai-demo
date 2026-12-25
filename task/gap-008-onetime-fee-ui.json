@@ -14,6 +14,10 @@
       "done": false
     },
     {
+      "step": "Every ui file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh ui); failing vitest tests first for each new branch (fee present, fee absent, fee with another currency)",
+      "done": false
+    },
+    {
       "step": "Lint, type check and ui tests pass; no hard-coded currency or tax",
       "done": false
     },
