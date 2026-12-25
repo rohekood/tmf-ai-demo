@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review: head-of-line doc fix verified against pkg/rabbitmq/consumer.go process()/invoke()/deliveryContext and retry.go: 3 re-attempts (4 invocations), backoff 0.5+1+2s, fresh 30s deliveryContext per invoke, fresh 20s budget per CreateOrder (allocation.go context.WithTimeout), message acked/nacked only after Retry returns, no dead-letter hook set in cmd/server/main.go: 4x20+3.5=83.5s correct. Rest of ARCHITECTURE.md (s.3 time-bound, s.7 contention) consistently distinguishes per attempt vs per delivery. Diff since last verdict is docs + task JSON + main merge only. merge-tree vs origin/main clean; resource-allocation go test -race -count=1 -cover 100% all packages; check-modules-standalone clean; board validator clean. No smoke run: no new visible surface. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T11:54:35Z",
+    "verdict": "merge",
+    "notes": "Read full diff (allocation SQL, lock_timeout save/restore, ctx-bounded wait, budget/attempt loop, 503 mapping, docs vs pkg/rabbitmq retry: 83.5s). Re-ran go test -race -count=1 -cover ./... in resource-allocation (100% all packages), TestExhaustionRace_* -count=10 -race green, mutation (wait path returns ErrPoolExhausted) fails the rolling-back racer test (reverted). gofmt/vet/golangci-lint clean, check-modules-standalone clean, board validator clean, merge-tree vs origin/main clean, reviewed_at full RFC3339."
   }
 }
