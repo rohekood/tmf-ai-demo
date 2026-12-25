@@ -111,3 +111,31 @@ func toResourceCancel(r domain.ResourceRequest, reason string) resourceCancel {
 	}
 	return resourceCancel{ResourceOrder: resourceOrderRef{ExternalID: r.ExternalID}, CancellationReason: reason}
 }
+
+// activationCreate is cmd.service.activation.create (docs/interfaces/service-activation.json).
+type activationCreate struct {
+	ExternalID            string           `json:"externalId"`
+	ServiceOrderID        string           `json:"serviceOrderId"`
+	ItemID                string           `json:"itemId"`
+	SagaID                string           `json:"sagaId,omitempty"`
+	ServiceSpecification  specRef          `json:"serviceSpecification"`
+	ServiceCharacteristic []characteristic `json:"serviceCharacteristic"`
+}
+
+type characteristic struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func toActivationCreate(a domain.Activation) activationCreate {
+	cs := a.ActivationCharacteristics()
+	c := activationCreate{
+		ExternalID: a.ExternalID, ServiceOrderID: a.ServiceOrderID, ItemID: a.ItemID, SagaID: a.SagaID,
+		ServiceSpecification:  specRef{ID: a.SpecificationID, ReferredType: a.SpecificationType},
+		ServiceCharacteristic: make([]characteristic, len(cs)),
+	}
+	for i, ch := range cs {
+		c.ServiceCharacteristic[i] = characteristic{Name: ch.Name, Value: ch.Value}
+	}
+	return c
+}

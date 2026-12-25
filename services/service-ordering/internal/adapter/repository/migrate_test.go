@@ -20,7 +20,7 @@ func TestMigrate_AppliesAndIsRepeatable(t *testing.T) {
 func TestMigrate_EveryMigrationGoesDownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -6))
+	require.NoError(t, repository.Steps(url, -7))
 	require.NoError(t, repository.Migrate(url))
 	db := openDB(t, url)
 	var n int64
@@ -44,7 +44,7 @@ func TestMigrate_Failures(t *testing.T) {
 	t.Run("a migration fails", func(t *testing.T) {
 		url := newDatabaseURL(t)
 		require.NoError(t, repository.Migrate(url))
-		require.NoError(t, repository.Steps(url, -4))
+		require.NoError(t, repository.Steps(url, -5))
 		// A table the third migration creates is in the way.
 		require.NoError(t, openDB(t, url).Exec("CREATE TABLE outbox_events (id int)").Error)
 		assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")

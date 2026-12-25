@@ -169,3 +169,36 @@ type ProductCancelModel struct {
 
 // TableName is the table of the model.
 func (ProductCancelModel) TableName() string { return "cancelled_product_orders" }
+
+// ActivationModel is the activation_requests row.
+type ActivationModel struct {
+	ExternalID        string `gorm:"primaryKey"`
+	ServiceOrderID    string `gorm:"type:uuid"`
+	ItemID            string
+	SagaID            string
+	SpecificationID   string
+	SpecificationType string
+	State             string
+	Reason            string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// TableName is the table of the model.
+func (ActivationModel) TableName() string { return "activation_requests" }
+
+func activationModel(a domain.Activation) ActivationModel {
+	return ActivationModel{
+		ExternalID: a.ExternalID, ServiceOrderID: a.ServiceOrderID, ItemID: a.ItemID, SagaID: a.SagaID,
+		SpecificationID: a.SpecificationID, SpecificationType: a.SpecificationType,
+		State: a.State, Reason: a.Reason, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	}
+}
+
+func (m ActivationModel) toDomain() domain.Activation {
+	return domain.Activation{
+		ExternalID: m.ExternalID, ServiceOrderID: m.ServiceOrderID, ItemID: m.ItemID, SagaID: m.SagaID,
+		SpecificationID: m.SpecificationID, SpecificationType: m.SpecificationType,
+		State: m.State, Reason: m.Reason, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+	}
+}

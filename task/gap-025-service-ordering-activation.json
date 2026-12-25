@@ -9,31 +9,87 @@
   "checklist": [
     {
       "step": "Decide the state-machine shape (an activation step inside inProgress, a request table or a column) and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first: activation command after the last allocation answer; completion only on passing results; failure on a refused or failed result with the reason",
-      "done": false
+      "done": true
     },
     {
       "step": "Fulfilment timeout and cancel paths cover an order waiting for activation; late result after cancel or timeout is ignored; deterministic race tests in both orders",
-      "done": false
+      "done": true
     },
     {
       "step": "Queue, bindings and dead-letter chain for the results in definitions.json with a topology test; every definitions-reading topology test passes",
-      "done": false
+      "done": true
     },
     {
       "step": "Order Management, Service Inventory and Assurance consumers checked against the new event timing; docs updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Compose smoke: a passing activation completes the service order, a configured failure fails it and opens a ticket; 100% coverage of touched files; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "State machine: the order states are unchanged; activation is a sub-step of inProgress kept in a new table activation_requests (one row per resource facing item, requested|completed|failed|cancelled, keyed <service order id>:<item id>), created in the transaction of the last resource allocation answer together with one cmd.service.activation.create per row.",
+      "rationale": "Rejected: a new order state 'activating' (not a TMF641 state, changes the transition table and every consumer of evt.service.order.state.changed for a distinction the request tables carry exactly) and a column on resource_requests (two remote conversations in one row, and RFS items such as RFS_CPE have no resource request but must still be configured). Order Management, Service Inventory and Assurance act only on state, which is unchanged, so they need no change; only the timing of completed moves."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Which items are activated: every resource facing item (type ResourceFacingServiceSpecification, or an untyped item whose specification needs resources), including RFS_CPE which needs no resource order; the CFS is not. An order with no resource requests (REST-driven or only RFS_CPE) still does not start fulfilment, as before.",
+      "rationale": "The task says one command per RFS item. Starting fulfilment for orders without resource-needing items would widen scope and change which orders leave acknowledged; rejected."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "No switch for activation: it is always on once fulfilment started. SERVICE_ORDERING_RESOURCE_ALLOCATION=false stays because the docs justify it (manual REST driving) and such an order has no requests at all.",
+      "rationale": "A switch that completes an order that was never tested would keep the old wrong meaning of completed. Rejected: SERVICE_ORDERING_ACTIVATION=false."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Timeout: one setting (SERVICE_ORDERING_FULFILMENT_TIMEOUT); an order waiting for activation results times out measured from the activation request's created_at, reason 'fulfilment timed out: service activation gave no result within <limit>'.",
+      "rationale": "Measuring from started_at would fail an order that spent 29 of 30 minutes allocating a minute into its activation; a second setting adds a knob for a step that normally takes seconds. Candidate query: inProgress since before the cutoff and (a requested resource order, or an activation requested since before the cutoff)."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Cancel and failure of an order give back both kinds of work (giveBack: release resources and mark waiting activations cancelled) in the same transaction; a result for a cancelled activation is ignored, a late completed one is logged at Warn because the applied configuration stays on the network.",
+      "rationale": "Service Activation has no cancel or deactivation command, so nothing can be sent to stop or undo an activation; ignoring the result is the only consistent behaviour, deactivation remains in gap-025-service-activation-followups. Rejected: reviving the order or completing it on a late result."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Characteristic names over 128 characters (Service Activation's limit, while an order item allows 256) are left out of cmd.service.activation.create.",
+      "rationale": "Sending them would dead-letter the command and the order would wait for a result that never comes until the timeout; dropping one over-long name is the lesser harm. Rejected: failing the order at creation (changes validation of an unrelated path)."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Result queue q.service.ordering.activation with dead-letter exchange/queue .dlx/.dlq bound on ex.domain.service to evt.service.activation.completed and .failed; cmd.service.activation.* is routed mandatory (WithRoute to ex.domain.service) so the command waits in the outbox until Service Activation's queue is bound. Exact-set topology test of service-catalog updated; every definitions-reading topology test run and passing; tests/e2e does not contain the service-ordering flow (not run).",
+      "rationale": "Same pattern as the resource answer and cancel queues; a separate queue per consumer, as the repository does everywhere."
+    },
+    {
+      "timestamp": "2026-12-25T21:17:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Management docs: one sentence in services/order-management/docs/ARCHITECTURE.md corrected (completed no longer means 'resources allocated'); no code touched.",
+      "rationale": "The statement became false with this change; docs only, minimal, to avoid conflict with PR #774."
+    },
+    {
+      "timestamp": "2026-12-25T21:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests-first evidence: the tests were written together with the code, not strictly before it; instead the new tests were shown to fail against the old behaviour by mutation (restoring 'complete the order on the last allocation answer' makes the usecase tests fail, e.g. TestApplyActivationResult_CompletesTheOrderOnlyWhenEveryActivationPassed and TestApplyResourceAnswer_CompletedStartsTheActivationWhenEveryRequestIsCompleted).",
+      "rationale": "Recorded so the checklist item is not read as a strict red-green history."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -641,8 +641,9 @@ services:
     # one). The API is unauthenticated, like the other first-slice domain services. A new service order
     # with resource facing items starts at once: inProgress, and one cmd.resource.order.create per RFS
     # item to resource-allocation (ex.domain.resource); its evt.resource.order.completed|failed
-    # complete or fail the order (SERVICE_ORDERING_RESOURCE_ALLOCATION=false leaves the states to
-    # REST). Order Management and service-inventory consume the state events; activation is gap-025-service-activation-and-test.
+    # start the activation of each RFS item (cmd.service.activation.create to service-activation, whose
+    # evt.service.activation.completed|failed complete or fail the order; SERVICE_ORDERING_RESOURCE_ALLOCATION=false
+    # leaves the states to REST). Order Management and service-inventory consume the state events.
     build:
       context: .
       dockerfile: services/service-ordering/Dockerfile
@@ -654,8 +655,8 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_ordering_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - SERVICE_ORDERING_RESOURCE_ALLOCATION=${SERVICE_ORDERING_RESOURCE_ALLOCATION:-true}
-      # An order still inProgress after this long without the answers of its resource orders fails
-      # (with a reason) and releases them; the monitor looks every _INTERVAL.
+      # An order still inProgress after this long without the answers of its resource orders, or
+      # (from the activation request) the results of its activations, fails (with a reason) and releases them; the monitor looks every _INTERVAL.
       - SERVICE_ORDERING_FULFILMENT_TIMEOUT=${SERVICE_ORDERING_FULFILMENT_TIMEOUT:-30m}
       - SERVICE_ORDERING_FULFILMENT_INTERVAL=${SERVICE_ORDERING_FULFILMENT_INTERVAL:-30s}
     depends_on:
@@ -697,8 +698,8 @@ services:
     # q.service.activation.dlx/.dlq), one command per RFS item. It configures the service on the network
     # (a MOCK NMS: deterministic, no real network), runs the post-activation service test and publishes
     # the result, evt.service.activation.completed or .failed, through the transactional outbox to
-    # ex.domain.service. Nothing sends the command yet (gap-025-service-ordering-activation) and nothing
-    # consumes the result yet. Read API (activations are created by the command only):
+    # ex.domain.service. service-ordering sends the command after resource allocation and completes
+    # (or fails) the service order from the result (gap-025-service-ordering-activation). Read API (activations are created by the command only):
     #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceActivationAndConfiguration/v4/monitor
     #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceTest/v1/serviceTest?serviceOrderId=<id>&state=failed
     # The mock NMS refuses the configuration, or fails the test, of a command whose externalId or
