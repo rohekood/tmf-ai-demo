@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Service Inventory API",
+  "description": "The TMF638 service read API of services/service-inventory (GET list and GET by id) is unauthenticated: anyone who reaches the service can list every customer's services. cmd/server/main.go carries a TODO(gap-025-service-inventory-api-auth) at the route mount. Add authentication and authorisation (reads restricted to operators or to the customer's own services through the BFF), following gap-025-service-ordering-api-auth, gap-025-appointment-api-auth, gap-025-agreement-read-api-auth, gap-025-account-payment-api-auth and gap-025-resource-allocation-api-auth, and remove the TODO.",
+  "area": "services/service-inventory",
+  "depends_on": [
+    "gap-025-service-inventory-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs, docs/interfaces/service-inventory.json and docs/ANALYSIS.md row updated; the TODO removed",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

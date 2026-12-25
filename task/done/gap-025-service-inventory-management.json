@@ -1,0 +1,94 @@
+{
+  "title": "Service Inventory Management (TMF638)",
+  "description": "New. docs/ANALYSIS.md s.2.4 TMF638. First slice: persist active service instances created when a service order completes and expose the TMF638 read API. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-inventory",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "TMF638 Service resource persisted on service order completion",
+      "done": true
+    },
+    {
+      "step": "REST read API with filtering by customer and state",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T17:23:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Services are created only by evt.service.order.state.changed with state completed, one per item with action add, state active; items without an id make the event invalid (dead-lettered); every other state is acknowledged and ignored.",
+      "rationale": "completed is the only state with services to record; failed and cancelled orders never had one. Rejected: the position fallback product-inventory uses for a missing item id (a stable idempotency key must come from the producer, which always sets item ids) and creating services at inProgress (would show services for orders that later fail)."
+    },
+    {
+      "timestamp": "2026-12-25T17:23:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency key is (service_order_id, service_order_item_id) with ON CONFLICT DO NOTHING; the service order id must be a UUID (Service Ordering generates UUIDs).",
+      "rationale": "Mirrors product-inventory's (order id, item id). Rejected: keying on the product order id, which can have several service orders."
+    },
+    {
+      "timestamp": "2026-12-25T17:23:09Z",
+      "recorded_by": "task-worker",
+      "decision": "customerId is taken from the event (Service Ordering already carries it in serviceOrder.customerId, set from the decomposition's order), so service-ordering is untouched. An empty customerId is accepted with a WARN, like product-inventory.",
+      "rationale": "A service order created over REST may lack a customer; dropping the event would lose the service. Rejected: editing service-ordering to make customerId mandatory (out of scope)."
+    },
+    {
+      "timestamp": "2026-12-25T17:23:09Z",
+      "recorded_by": "task-worker",
+      "decision": "REST: GET list with relatedParty.id and state filters, offset/limit (default 100, max 500) and X-Total-Count; GET by id with optional relatedParty.id scope. An empty relatedParty.id or an empty/unknown state is 400, not 'everything' or an empty list. Base path /tmf-api/serviceInventory/v4/service.",
+      "rationale": "Same safe-default semantics as product-inventory so a caller that failed to resolve its customer can never list everyone's services; a state typo surfaces as 400 instead of looking like no services. The TMF638 state names are the valid set. product_order_id is stored but not exposed (needed by the terminate-on-cancel follow-up)."
+    },
+    {
+      "timestamp": "2026-12-25T17:23:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose port 8100 and database tmf_service_inventory_db; the queue q.service.inventory and its dlx/dlq were added mid-array to definitions.json; the exact-set topology tests of service-catalog and order-management and the recordedSeams lists of pkg/rabbitmq/topologytest were updated for the second binding on ex.domain.service/evt.service.order.state.changed.",
+      "rationale": "8097 is taken by the assurance branch; 8098 may be rating's, 8099 is the configurator. 8100 is free on main and on origin task/* branches."
+    },
+    {
+      "timestamp": "2026-12-25T17:23:09Z",
+      "recorded_by": "task-worker",
+      "decision": "No Helm chart in this PR: recorded as gap-025-service-inventory-chart (with the tmf-gitops items: exchange q.service.inventory.dlx, queues q.service.inventory and .dlq, two bindings, database and role, secret key). Also recorded gap-025-service-inventory-api-auth (the API is unauthenticated, TODO in cmd/server/main.go) and gap-025-service-inventory-terminate-on-cancel.",
+      "rationale": "Sibling services (service-ordering, product-configurator) deferred their charts to their own tasks; the chart needs umbrella wiring and gitops items, and tmf-gitops is on hold. A terminated state needs a cancel-after-completion semantics decision that the first slice does not need."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-inventory-management",
+    "pr_number": 767,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/767",
+    "pushed_at": "2026-12-25T17:23:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T17:42:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/767",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (-race, all service-inventory packages); repo-wide fmt/vet/lint/build (26 modules), helm-lint, shellcheck, check-modules-standalone and every definitions-reading topology test pass; mutations (ON CONFLICT DO NOTHING off, completed guard removed, add-action guard removed) each fail tests; isolated compose smoke: inProgress/failed create nothing, completed creates one active Service per add item (modify ignored), redelivery adds none, filters/paging/400/404 as documented, non-UUID completed event dead-lettered (1 in dlq). No BFF/gateway route to the service. Merge state: up to date with origin/main; conflicts with PR #765 in docker-compose.yml and the order-management and service-catalog topology_test.go (whoever merges second rebases). Non-blocking findings in gap-025-service-inventory-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T18:31:01Z",
+    "verdict": "merge",
+    "notes": "Re-validated after merge of origin/main f9ccbd41 (#765): diff vs origin/main is only this PR's intent (definitions.json additions only, compose has service-inventory and assurance, go.work adds service-inventory); merge-tree clean vs current origin/main. Fresh go test -race -cover in service-inventory 100% all packages; topology tests pass in assurance, order-management/cmd/server, service-catalog/cmd/server, pkg/rabbitmq/...; gofmt, vet, golangci-lint clean; check-modules-standalone and board validator pass. Mutation (ON CONFLICT DoNothing off) fails repository tests, reverted uncommitted. Non-blocking follow-ups are in the followups task."
+  }
+}
