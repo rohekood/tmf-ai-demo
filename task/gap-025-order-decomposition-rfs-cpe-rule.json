@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-25T03:38:00Z",
@@ -29,5 +29,11 @@
       "decision": "The Device rule is data: service-catalog migration 000006_seed_rfs_cpe seeds RFS_CPE (Active, RFS, DeviceModel characteristic, no dependency) and links PO_WIFI6_ROUTER to it; no order-decomposition code change. RFS_CPE sets no order item characteristic.",
       "rationale": "RuleFor already decomposes an RFS linked straight to an offering to one item (decision of #704). Rejected: a static 'offering type == Device' rule in code (the order item carries no offering type, and rules live in the catalog), and a matrix row for the shipping address (the s.5.2 matrix has no Device row and there is no address source). Only the seeded id PO_WIFI6_ROUTER is linked: the product catalog generates ids for offerings created through its API, DECOMPOSITION_FIBER_OFFERING_IDS links to CFS_HSI only, and scripts/seed/seed-catalog.sh creates no router offering at all (PO_WIFI6_ROUTER exists only in docs), so the demo flow has no router offering yet; recorded as follow-up gap-025-order-decomposition-router-offering-seed instead of inventing a mechanism."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-rfs-cpe-rule",
+    "pr_number": 706,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/706",
+    "pushed_at": "2026-12-25T03:41:00Z"
+  }
 }
