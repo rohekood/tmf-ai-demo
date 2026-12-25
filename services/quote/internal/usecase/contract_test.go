@@ -4,8 +4,13 @@ import (
 	"time"
 
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"testing"
 	"tmf/services/quote/internal/core/domain"
 
@@ -95,14 +100,47 @@ func TestAcceptedEventContract(t *testing.T) {
 // published contract document, which the cart's own contract test pins to what CartItem marshals,
 // and from the cart source for the keys the quote parses.
 func TestOneTimeFeeMatchesTheCartContract(t *testing.T) {
-	cart := string(repoFile(t, "services", "shopping-cart", "internal", "core", "domain", "cart.go"))
-	for _, key := range []string{`PriceTypeOneTime   = "oneTime"`, `json:"cartTotalPrice"`,
-		`"unitPrice"`, `"netAmount"`, `"taxAmount"`, `"taxRate"`, `"amount"`} {
+	src := repoFile(t, "services", "shopping-cart", "internal", "core", "domain", "cart.go")
+	file, err := parser.ParseFile(token.NewFileSet(), "cart.go", src, 0)
+	require.NoError(t, err)
+
+	// The price type literal and the json tags are read from the parsed source, so neither gofmt
+	// alignment nor a comment can fake or break them.
+	consts := map[string]string{}
+	tags := map[string]string{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.ValueSpec:
+			for i, name := range v.Names {
+				if i >= len(v.Values) {
+					continue
+				}
+				if lit, ok := v.Values[i].(*ast.BasicLit); ok {
+					if val, err := strconv.Unquote(lit.Value); err == nil {
+						consts[name.Name] = val
+					}
+				}
+			}
+		case *ast.Field:
+			if v.Tag != nil && len(v.Names) == 1 {
+				tag, err := strconv.Unquote(v.Tag.Value)
+				require.NoError(t, err)
+				tags[v.Names[0].Name] = tag
+			}
+		}
+		return true
+	})
+	assert.Equal(t, "oneTime", consts["PriceTypeOneTime"], "the cart's one-time price type")
+	assert.Equal(t, "cartTotalPrice", reflect.StructTag(tags["CartTotalPrice"]).Get("json"))
+	// itemPrice is always published (the recurring entry first), never omitted: no omitempty.
+	itemTag, ok := reflect.StructTag(tags["ItemPrice"]).Lookup("json")
+	require.True(t, ok, "the cart's ItemPrice field has a json tag")
+	assert.Equal(t, "itemPrice", itemTag, "the cart always publishes itemPrice (no omitempty)")
+
+	cart := string(src)
+	for _, key := range []string{`"unitPrice"`, `"netAmount"`, `"taxAmount"`, `"taxRate"`, `"amount"`} {
 		assert.Contains(t, cart, key, "the cart publishes %s", key)
 	}
-	// itemPrice is always published (the recurring entry first), never omitted: no omitempty.
-	assert.Contains(t, cart, "`json:\"itemPrice\"`", "the cart publishes itemPrice")
-	assert.NotContains(t, cart, `json:"itemPrice,omitempty"`, "the cart always publishes itemPrice")
 
 	var cartDoc map[string]struct {
 		Payload struct {
@@ -112,10 +150,14 @@ func TestOneTimeFeeMatchesTheCartContract(t *testing.T) {
 		} `json:"payload"`
 	}
 	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "shopping-cart.json"), &cartDoc))
-	require.Len(t, cartDoc["query.cart.get"].Payload.Items, 1)
-	entries := cartDoc["query.cart.get"].Payload.Items[0].ItemPrice
-	require.GreaterOrEqual(t, len(entries), 2, "the cart contract describes the recurring and the oneTime entry")
-	assert.Contains(t, entries[0]["_"], "always present", "the recurring entry is always published")
+	items := cartDoc["query.cart.get"].Payload.Items
+	require.NotEmpty(t, items)
+	for i, item := range items {
+		require.NotNil(t, item.ItemPrice, "item %d: itemPrice is a present list", i)
+		require.GreaterOrEqual(t, len(item.ItemPrice), 2, "item %d: the recurring and the oneTime entry", i)
+		assert.Contains(t, item.ItemPrice[0]["priceType"], "recurring", "item %d: the recurring entry is first", i)
+		assert.Contains(t, item.ItemPrice[1]["priceType"], "oneTime", "item %d: the oneTime entry follows", i)
+	}
 
 	doc := string(repoFile(t, "docs", "interfaces", "quote.json"))
 	assert.Contains(t, doc, "oneTime")
