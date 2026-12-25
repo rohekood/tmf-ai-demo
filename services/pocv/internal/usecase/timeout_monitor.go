@@ -167,6 +167,8 @@ func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Tim
 			events = append(events, voidTimedOutPayment(ctx, saga))
 		}
 		events = append(events, statusEvent(ctx, saga))
+		// The order of a saga resumed from a held credit review exists already: cancel it.
+		events = append(events, cancelOrderIfAny(ctx, saga, compensationReasonSagaTimedOut)...)
 		if err := m.repo.Update(ctx, saga, events); err != nil {
 			return err
 		}

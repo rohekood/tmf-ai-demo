@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups-followups-followups (PR #697, https://github.com/rohekood/tmf-ai-demo/pull/697).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pricing",
+  "depends_on": [
+    "gap-008-catalog-cart-offering-payload-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Owner confirms the interpretation 'first bill = first captured payment (first recurring period plus the fee, VAT on both)' until a bill run exists (recorded in the parent's decisions and gap-008-onetime-fee-payment); if the owner wants the fee as a separate payment, adjust gap-008-onetime-fee-payment",
+      "done": false
+    },
+    {
+      "step": "Coordinate gap-008-onetime-fee-cart/-order/-quote with the open item in gap-023-vat-rate-overrides-followups (per-line taxRate carried and shown by cart, order, quote): the fee line has its own tax rate, so the two must agree on one shape; add a depends_on or a decision entry",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

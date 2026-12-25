@@ -23,6 +23,7 @@ type fakeUC struct {
 		taxCategory string
 		at          time.Time
 	}
+	price            domain.ListPrice
 	removedID        string
 	removedAt        time.Time
 	customerAt       time.Time
@@ -38,9 +39,10 @@ func (f *fakeUC) PriceCart(_ context.Context, s domain.CartSession) error {
 	return f.err
 }
 
-func (f *fakeUC) SyncOffering(_ context.Context, id string, amount float64, currency, taxCategory string, at time.Time) error {
+func (f *fakeUC) SyncOffering(_ context.Context, price domain.ListPrice) error {
 	f.calls++
-	f.offering.id, f.offering.amount, f.offering.currency, f.offering.taxCategory, f.offering.at = id, amount, currency, taxCategory, at
+	f.price = price
+	f.offering.id, f.offering.amount, f.offering.currency, f.offering.taxCategory, f.offering.at = price.OfferingID, price.Amount, price.Currency, price.TaxCategory, price.UpdatedAt
 	return f.err
 }
 
@@ -244,8 +246,8 @@ type replicaUC struct {
 	r *replica
 }
 
-func (u *replicaUC) SyncOffering(_ context.Context, _ string, _ float64, _, _ string, at time.Time) error {
-	u.r.apply(at, true)
+func (u *replicaUC) SyncOffering(_ context.Context, price domain.ListPrice) error {
+	u.r.apply(price.UpdatedAt, true)
 	return nil
 }
 
@@ -404,4 +406,33 @@ func TestHandleCampaignEvent_UseCaseErrorIsReturned(t *testing.T) {
 	err := newHandler(uc).HandleCampaignEvent(context.Background(), []byte(campaignEventJSON))
 	require.Error(t, err)
 	assert.False(t, rabbitmq.IsPermanent(err))
+}
+
+// The one_time price next to a recurring winner is replicated as the offering's fee, with its own
+// currency and tax category; the recurring price stays the unit price.
+func TestHandleCatalogEvent_KeepsTheFirstOneTimePriceAsTheFee(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a1", "productOfferingPrice": [
+		{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}, "tax": [{"taxCategory": " install "}]},
+		{"priceType": "one_time", "price": {"unit": "EUR", "value": 5}},
+		{"priceType": "recurring", "price": {"unit": "EUR", "value": 30}, "tax": [{"taxCategory": "reduced"}]}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.InDelta(t, 30, uc.price.Amount, 1e-9)
+	assert.Equal(t, "reduced", uc.price.TaxCategory)
+	assert.Equal(t, &domain.OneTimeFee{Amount: 99, Currency: "EUR", TaxCategory: "install"}, uc.price.OneTime)
+}
+
+func TestHandleCatalogEvent_NoFeeWithoutARecurringPrice(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a2", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.InDelta(t, 99, uc.price.Amount, 1e-9) // today's behaviour: it is the unit price
+	assert.Nil(t, uc.price.OneTime)
+}
+
+func TestHandleCatalogEvent_NoFeeWhenThereIsNoOneTimePrice(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a2", "productOfferingPrice": [{"priceType": "recurring", "price": {"unit": "EUR", "value": 9}}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.Nil(t, uc.price.OneTime)
 }

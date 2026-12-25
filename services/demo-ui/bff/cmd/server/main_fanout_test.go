@@ -120,7 +120,7 @@ func declareEvents(t *testing.T, url string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ex := range []string{"catalog_events", "ex.domain.order", "ex.domain.market"} {
+	for _, ex := range []string{"catalog_events", "ex.domain.order", "ex.domain.market", "ex.domain.commerce"} {
 		if err := ch.ExchangeDeclare(ex, "topic", true, false, false, false, nil); err != nil {
 			t.Fatal(err)
 		}

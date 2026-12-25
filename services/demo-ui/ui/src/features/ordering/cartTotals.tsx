@@ -1,6 +1,6 @@
 import { formatMoney } from '../../lib/format';
 import { Button } from '../../components/button/Button';
-import type { Cart } from './types';
+import type { Cart, CartItem } from './types';
 import { hasTax, isPricing, percent } from './cartState';
 
 /** Net and tax rows above the gross total; renders nothing without tax or while pricing. */
@@ -17,6 +17,48 @@ export function TaxBreakdown({ cart }: { cart: Cart | null | undefined }) {
                 <span data-testid="cart-tax">{formatMoney(cart.taxAmount, cart.currency)}</span>
             </div>
         </div>
+    );
+}
+
+/**
+ * The one-time install fee as its own block under the monthly figures: net, tax and gross in the fee's
+ * own currency. It is not part of the per-month total and is billed with the first bill (the demo
+ * payment still authorises the recurring total only, so this does not claim the fee was charged).
+ * Renders nothing without a fee or while pricing.
+ */
+export function OneTimeFee({ cart }: { cart: Cart | null | undefined }) {
+    const fee = cart?.oneTime;
+    if (!cart || !fee || isPricing(cart)) return null;
+    return (
+        <div className="cart-onetime" data-testid="cart-onetime">
+            {fee.netAmount !== undefined && fee.taxAmount !== undefined && (
+                <>
+                    <div className="summary-row">
+                        <span>One-time install fee, net</span>
+                        <span data-testid="cart-onetime-net">{formatMoney(fee.netAmount, fee.currency)}</span>
+                    </div>
+                    <div className="summary-row">
+                        <span>{`Tax${percent(fee.taxRate)}`}</span>
+                        <span data-testid="cart-onetime-tax">{formatMoney(fee.taxAmount, fee.currency)}</span>
+                    </div>
+                </>
+            )}
+            <div className="summary-row cart-onetime__gross">
+                <span>One-time install fee</span>
+                <span data-testid="cart-onetime-gross">{formatMoney(fee.amount, fee.currency)}</span>
+            </div>
+            <p className="field-hint cart-onetime__note">One-time install fee — charged with first bill.</p>
+        </div>
+    );
+}
+
+/** An item's own fee, a small line under its monthly price; nothing for an item without one. */
+export function ItemFee({ item }: { item: CartItem }) {
+    if (!item.oneTime) return null;
+    return (
+        <p className="cart-item__fee" data-testid="item-onetime">
+            {`+ ${formatMoney(item.oneTime.amount, item.oneTime.currency)} one-time install fee`}
+        </p>
     );
 }
 

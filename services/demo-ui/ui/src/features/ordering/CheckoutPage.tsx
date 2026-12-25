@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
@@ -8,7 +8,7 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
-import { PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
+import { ItemFee, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { isPricing } from './cartState';
 import { useQualifiedSummary } from './useQualifiedSummary';
 import { formatMoney } from '../../lib/format';
@@ -149,10 +149,13 @@ export default function CheckoutPage() {
                         </p>
                     )}
                     {cart?.items.map(item => (
-                        <div key={item.id} className="summary-row">
-                            <span>{item.name || item.offeringId} (x{item.quantity})</span>
-                            {!pricing && <span className="summary-item__price">{formatMoney(item.price, item.currency)}</span>}
-                        </div>
+                        <Fragment key={item.id}>
+                            <div className="summary-row">
+                                <span>{item.name || item.offeringId} (x{item.quantity})</span>
+                                {!pricing && <span className="summary-item__price">{formatMoney(item.price, item.currency)}</span>}
+                            </div>
+                            {!pricing && <ItemFee item={item} />}
+                        </Fragment>
                     ))}
                     {pricing ? (
                         <PricingNotice timedOut={pricingTimedOut} onRetry={retryPricing} />
@@ -160,9 +163,10 @@ export default function CheckoutPage() {
                         <>
                             <TaxBreakdown cart={cart} />
                             <div className="summary-total">
-                                <span>Total</span>
+                                <span>Total per month</span>
                                 <span>{formatMoney(cart?.totalPrice, cart?.currency)}</span>
                             </div>
+                            <OneTimeFee cart={cart} />
                         </>
                     )}
                     <Button

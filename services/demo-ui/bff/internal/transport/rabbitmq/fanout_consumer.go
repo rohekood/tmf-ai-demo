@@ -20,8 +20,8 @@ type EventBinding struct {
 }
 
 // EventBindings are the events /ws/events delivers: every catalog event, plus the
-// events a user acts on from the domain exchanges (the order saga status and the
-// qualification result). The domain exchanges are bound narrowly, not with evt.#:
+// events a user acts on from the domain exchanges (the order saga status, the
+// qualification result, and the failure of a cart add the BFF had answered 202 to). The domain exchanges are bound narrowly, not with evt.#:
 // every other event carries no X-User-ID and would only be a wasted delivery. They
 // match the bindings scripts/rabbitmq/definitions.json gives the shared queue
 // q.bff.events (pinned by a test).
@@ -29,6 +29,7 @@ var EventBindings = []EventBinding{
 	{Exchange: "catalog_events", Key: "evt.#"},
 	{Exchange: "ex.domain.order", Key: "evt.order.saga.#"},
 	{Exchange: "ex.domain.market", Key: "evt.qual.#"},
+	{Exchange: "ex.domain.commerce", Key: "evt.cart.item.add_failed"},
 }
 
 // fanoutChannel is the part of an AMQP channel the fan-out consumer uses, so tests

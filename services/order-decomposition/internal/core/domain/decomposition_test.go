@@ -2,7 +2,6 @@ package domain_test
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -25,25 +24,11 @@ func TestValidate(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidEvent)
 }
 
-func TestDefaultRules(t *testing.T) {
-	rules := domain.DefaultRules("generated-1")
-	for _, id := range []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE", "generated-1"} {
-		require.Contains(t, rules, id)
-		assert.Equal(t, domain.Rule{
-			CFS: domain.ServiceRef{ID: "CFS_HSI", Type: domain.TypeCFS},
-			RFS: []domain.ServiceRef{{ID: "RFS_GPON", Type: domain.TypeRFS}},
-		}, rules[id])
-	}
-	assert.NotContains(t, rules, "PO_WIFI6_ROUTER")
-	// The shared list is not extended by the extra ids.
-	assert.Len(t, domain.FiberOfferingIDs, 2)
-}
-
-// The Fiber 1G bundle decomposes into CFS_HSI realised by RFS_GPON.
+// The Fiber 1G bundle decomposes into CFS_HSI realised by RFS_GPON, as the catalog says.
 func TestDecompose_Fiber1GBundleToCFSHSIAndRFSGPON(t *testing.T) {
 	e := event(`[{"id":"item-7","offeringId":"PO_FIBER_1G_BUNDLE","quantity":1}]`)
 
-	d, err := domain.Decompose(e, domain.DefaultRules(), now)
+	d, err := domain.Decompose(e, broadband(), now)
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, d.ID)
@@ -62,6 +47,7 @@ func TestDecompose_Fiber1GBundleToCFSHSIAndRFSGPON(t *testing.T) {
 	assert.Equal(t, "item-7", cfs.ProductOrderItemID)
 	assert.Equal(t, "PO_FIBER_1G_BUNDLE", cfs.OfferingID)
 	assert.Equal(t, domain.ServiceSpecificationRef{ID: "CFS_HSI", ReferredType: domain.TypeCFS}, cfs.Service.ServiceSpecification)
+	assert.Empty(t, cfs.Service.ServiceCharacteristic, "no configuration: no matrix row applies")
 	assert.Equal(t, []domain.OrderItemRelationship{{RelationshipType: "reliesOn", OrderItem: domain.OrderItemRef{ID: "item-7.2"}}}, cfs.Relationships)
 	assert.Equal(t, "item-7.2", rfs.ID)
 	assert.Equal(t, domain.ServiceSpecificationRef{ID: "RFS_GPON", ReferredType: domain.TypeRFS}, rfs.Service.ServiceSpecification)
@@ -71,13 +57,31 @@ func TestDecompose_Fiber1GBundleToCFSHSIAndRFSGPON(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `"serviceOrderItem":[`)
 	assert.Contains(t, string(raw), `"@referredType":"ResourceFacingServiceSpecification"`)
+	assert.NotContains(t, string(raw), "serviceCharacteristic")
+}
+
+// The matrix of docs/ANALYSIS_BROADBAND.md s.5.2 rides on the CFS item, not the RFS items.
+func TestDecompose_CarriesTheMatrixCharacteristicsOnTheCFSItem(t *testing.T) {
+	e := event(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE",
+		"productConfig":{"Speed":"1000","SLA":"BestEffort","Place":"Addr_55","Colour":"red"}}]`)
+
+	d, err := domain.Decompose(e, broadband(), now)
+
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ServiceCharacteristic{
+		{Name: "ProfileID", Value: "PROFILE_1G_GOLD"}, {Name: "QoS", Value: "BE"}, {Name: "SiteID", Value: "Addr_55"},
+	}, d.ServiceOrder.Items[0].Service.ServiceCharacteristic)
+	assert.Empty(t, d.ServiceOrder.Items[1].Service.ServiceCharacteristic)
+	raw, err := json.Marshal(d.ServiceOrder.Items[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"serviceCharacteristic":[{"name":"ProfileID","value":"PROFILE_1G_GOLD"}`)
 }
 
 func TestDecompose_ItemsWithoutARuleAreUnmapped(t *testing.T) {
 	// An item without an id is named by its position; without an offering it has no rule.
-	e := event(`[{"offeringId":"PO_WIFI6_ROUTER"},{"id":"b","offeringId":"PO_FIBER_SERVICE"},{"id":"c"}]`)
+	e := event(`[{"offeringId":"PO_UNLINKED"},{"id":"b","offeringId":"PO_FIBER_SERVICE"},{"id":"c"}]`)
 
-	d, err := domain.Decompose(e, domain.DefaultRules(), now)
+	d, err := domain.Decompose(e, broadband(), now)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"0", "c"}, d.UnmappedItems)
@@ -87,7 +91,7 @@ func TestDecompose_ItemsWithoutARuleAreUnmapped(t *testing.T) {
 
 func TestDecompose_NoItems(t *testing.T) {
 	for _, items := range []string{"", "[]", "null"} {
-		d, err := domain.Decompose(event(items), domain.DefaultRules(), now)
+		d, err := domain.Decompose(event(items), broadband(), now)
 		require.NoError(t, err, items)
 		assert.NotNil(t, d.ServiceOrder.Items)
 		assert.Empty(t, d.ServiceOrder.Items)
@@ -97,22 +101,46 @@ func TestDecompose_NoItems(t *testing.T) {
 }
 
 func TestDecompose_ItemsThatAreNotAListAreInvalid(t *testing.T) {
-	_, err := domain.Decompose(event(`{"id":"x"}`), domain.DefaultRules(), now)
+	_, err := domain.Decompose(event(`{"id":"x"}`), broadband(), now)
 	assert.ErrorIs(t, err, domain.ErrInvalidEvent)
-	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
+	_, err = domain.Decompose(event(`{"id":"x"}`), domain.NewCatalog(false, nil), now)
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent, "an order that can never be decomposed is not retried until the catalog loads")
 }
 
-// A rule with several resource facing services numbers them after the CFS.
-func TestDecompose_RuleWithSeveralRFS(t *testing.T) {
-	rules := domain.Rules{"o": {
-		CFS: domain.ServiceRef{ID: "C", Type: domain.TypeCFS},
-		RFS: []domain.ServiceRef{{ID: "R1", Type: domain.TypeRFS}, {ID: "R2", Type: domain.TypeRFS}},
-	}}
+// A catalog that was never loaded decomposes nothing: every offering would look unmapped.
+func TestDecompose_ACatalogNotLoadedYetIsTransient(t *testing.T) {
+	_, err := domain.Decompose(event(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE"}]`), domain.NewCatalog(false, nil), now)
 
-	d, err := domain.Decompose(event(`[{"id":"1","offeringId":"o"}]`), rules, now)
+	assert.ErrorIs(t, err, domain.ErrCatalogNotLoaded)
+	assert.NotErrorIs(t, err, domain.ErrInvalidEvent)
+}
+
+// A CFS with several RFS numbers them after the CFS.
+func TestDecompose_RuleWithSeveralRFS(t *testing.T) {
+	c := domain.NewCatalog(true, []domain.ServiceSpec{
+		{ID: "C", Type: domain.TypeCFS, LifecycleStatus: "Active", Offerings: []string{"o"}, Dependencies: []string{"R1", "R2"}},
+		{ID: "R1", Type: domain.TypeRFS, LifecycleStatus: "Active"},
+		{ID: "R2", Type: domain.TypeRFS, LifecycleStatus: "Active"},
+	})
+
+	d, err := domain.Decompose(event(`[{"id":"1","offeringId":"o"}]`), c, now)
 
 	require.NoError(t, err)
 	require.Len(t, d.ServiceOrder.Items, 3)
 	assert.Equal(t, "1.3", d.ServiceOrder.Items[2].ID)
 	assert.Len(t, d.ServiceOrder.Items[0].Relationships, 2)
+}
+
+// An RFS linked to an offering decomposes to one item with no relationships (RFS_CPE for a device).
+func TestDecompose_AnOfferingLinkedToAnRFSYieldsAnRFSItem(t *testing.T) {
+	c := domain.NewCatalog(true, []domain.ServiceSpec{
+		{ID: "RFS_CPE", Type: domain.TypeRFS, LifecycleStatus: "Active", Offerings: []string{"PO_WIFI6_ROUTER"}}})
+
+	d, err := domain.Decompose(event(`[{"id":"r","offeringId":"PO_WIFI6_ROUTER"}]`), c, now)
+
+	require.NoError(t, err)
+	require.Len(t, d.ServiceOrder.Items, 1)
+	assert.Equal(t, domain.ServiceSpecificationRef{ID: "RFS_CPE", ReferredType: domain.TypeRFS}, d.ServiceOrder.Items[0].Service.ServiceSpecification)
+	assert.Empty(t, d.ServiceOrder.Items[0].Relationships)
+	assert.Empty(t, d.UnmappedItems)
 }

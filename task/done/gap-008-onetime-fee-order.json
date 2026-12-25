@@ -1,0 +1,75 @@
+{
+  "title": "Order capture: carry the one-time fee as orderTotalPrice oneTime in the saga and TMF622 productOrder",
+  "description": "The checkout saga (services/pocv) and order-management carry one amount per order item. Carry the cart's oneTime price as its own price of priceType oneTime on the order item and as an orderTotalPrice entry of priceType oneTime next to the recurring one (TMF622). Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pocv, services/order-management, docs/interfaces, docs/design",
+  "depends_on": [
+    "gap-008-onetime-fee-cart"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: how the saga's checkout command/order payload carries the oneTime price and total, and what is persisted",
+      "done": true
+    },
+    {
+      "step": "pocv saga order items and order-management productOrder carry item price[] (recurring, oneTime) and orderTotalPrice[] (recurring, oneTime), tests first; an order without a fee is unchanged",
+      "done": true
+    },
+    {
+      "step": "TMF622 productOrder read returns the oneTime entries; docs/interfaces and docs/design/04_order_capture_saga.md updated",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for each new behaviour; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Compose smoke: checkout a cart with an install fee, the productOrder shows both prices",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T03:07:37Z",
+      "recorded_by": "task-worker",
+      "decision": "No new saga or order command fields and no new column: POCV already loads the priced cart (query.cart.session.get) and forwards it whole as the saga payload; the oneTime entries of cartTotalPrice and of items[].itemPrice therefore already reach cmd.inventory.resource.reserve (items), cmd.order.management.create and .hold (whole cart). Order Management already persists the cart payload as received (JSONB). The change is the TMF622 read in order-management plus tests and docs that pin the pass-through.",
+      "rationale": "Rejected: a new OrderItemDTO/oneTime field in the pocv command (would duplicate the cart's own lists and risk the key-exact docs/interfaces/inventory.json contract, whose items stay as the cart has them); rejected: new price columns on product_orders (a second copy of data the stored cart holds, needing a migration and a backfill)."
+    },
+    {
+      "timestamp": "2026-12-25T03:07:37Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF622 read: orderTotalPrice is the cart's cartTotalPrice list as is (recurring first, then oneTime {priceType, amount gross, netAmount, taxAmount, taxRate, currency}) and is always emitted when the stored cart has cartTotalPrice (the recurring entry alone when there is no fee; omitted only for an order stored before cartTotalPrice existed); the item's price list is the cart item's itemPrice[] verbatim (the TMF622 item field name; the item's own price object stays the recurring price), present only on an item with a fee.",
+      "rationale": "Reviewer round 1: one consistent shape, matching the cart whose cartTotalPrice is always there, so clients never branch on whether a fee exists (rejected: gating on a oneTime entry, which makes the field appear and vanish; the additive recurring entry on a no-fee order is the accepted change to existing reads). Kept the cart's flat price shape rather than the nested TMF622 OrderPrice object so cart and order show the same numbers in the same shape (rejected: remapping, a second shape to maintain). Rejected naming the item list price[] because the item already has a price object."
+    },
+    {
+      "timestamp": "2026-12-25T03:07:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment is not changed: the saga's payment step still authorises the cart's recurring gross (totalPriceAmount) only; a pocv test pins it and the docs (04_order_capture_saga.md 4.2, order-management ARCHITECTURE 2.1, order-management.json) say so. The quote handover (CartSnapshot) is untouched.",
+      "rationale": "Owner scope: charging the fee is gap-008-onetime-fee-payment, carrying the quote's fee is gap-008-onetime-fee-quote-pocv-handover; both tasks exist, so no follow-up was needed. The cart-followups item (itemPrice[] always present) is not done and its task not edited."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-order",
+    "pr_number": 705,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/705",
+    "pushed_at": "2026-12-25T03:29:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T03:35:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/705",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 fix verified: orderTotalPrice is the stored cartTotalPrice verbatim whenever the stored cart has a non-empty one, omitted for legacy/empty. go test 100% statement coverage for order-management and pocv; gofmt, vet, golangci-lint clean; merges cleanly with current main. Replaced tests still cover fee, no-fee, legacy, empty and held order; the Postgres repository test proves the cart (oneTime entries) round-trips whole. Passing a malformed cartTotalPrice entry through verbatim is acceptable: the read serves data the service itself stored from a validated cart command. Docs (order-management.json, ARCHITECTURE 2.1, 04 saga) consistent with the code. Verification of the two reads: repo-level Postgres test plus handler tests re-run by the reviewer; worker's compose smoke (.smoke/productOrders-r1.json) inspected, not re-run. One follow-up already open in gap-008-onetime-fee-order-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T03:40:14Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 26b99abc: go test -race -count=1 -cover order-management and pocv all packages 100%; gofmt, vet, golangci-lint clean on both; check-modules-standalone ok; board validator clean (546 files); merges cleanly with origin/main. Own compose smoke on the final head (dev-auth, local issuer): Fiber Internet 500 Installed order shows orderTotalPrice recurring 37.08 + oneTime 108.9 (net 99, VAT 9.9) and item itemPrice[] recurring + oneTime; Fiber Internet 1000 (no fee) order shows a single recurring orderTotalPrice and no itemPrice. Read the diff (rest_handler, handler/pocv/repo tests, docs, followup task for itemPrice consistency): consistent, follow-up exists."
+  }
+}

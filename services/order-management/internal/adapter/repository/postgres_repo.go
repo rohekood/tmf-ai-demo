@@ -97,7 +97,8 @@ func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
 		// One conditional UPDATE decides the outcome atomically, so two concurrent cancels of one
 		// order cannot both answer "cancelled".
-		upd := tx.Model(&OrderTable{}).Where("id = ? AND state <> ?", orderID, domain.StateCancelled).
+		// A rejected order is as final as a cancelled one: it is never moved to cancelled.
+		upd := tx.Model(&OrderTable{}).Where("id = ? AND state NOT IN ?", orderID, []string{domain.StateCancelled, domain.StateRejected}).
 			Updates(map[string]any{"state": domain.StateCancelled, "updated_at": at.UTC()})
 		if upd.Error != nil {
 			return upd.Error
@@ -141,6 +142,9 @@ func (r *postgresRepo) CompleteOrder(ctx context.Context, orderID string, at tim
 		case domain.StateCancelled:
 			result = domain.CompleteResultCancelled
 			return nil
+		case domain.StateRejected:
+			result = domain.CompleteResultRejected
+			return nil
 		}
 		if err := tx.Model(&OrderTable{}).Where("id = ?", orderID).
 			Updates(map[string]any{"state": domain.StateCompleted, "updated_at": at.UTC()}).Error; err != nil {
@@ -160,6 +164,37 @@ func (r *postgresRepo) CompleteOrder(ctx context.Context, orderID string, at tim
 		return "", fmt.Errorf("db complete order failed: %w", err)
 	}
 	return result, nil
+}
+
+func (r *postgresRepo) ReviewOrder(ctx context.Context, orderID, decision string, at time.Time, answer func(domain.ProductOrder, string) domain.OutboxEvent) error {
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// The row lock serialises concurrent decisions on one order, so exactly one of them sees it
+		// held and moves it; the others read the new state and answer already_applied or conflict.
+		var row OrderTable
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", orderID).Error; err != nil {
+			return err
+		}
+		state, result := domain.Review(row.State, decision)
+		if result == domain.ReviewResultApplied {
+			if err := tx.Model(&OrderTable{}).Where("id = ?", orderID).
+				Updates(map[string]any{"state": state, "updated_at": at.UTC()}).Error; err != nil {
+				return err
+			}
+			row.State = state
+		}
+		evt := answer(toDomain(row), result)
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("db review order failed: %w", err)
+	}
+	return nil
 }
 
 func (r *postgresRepo) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {

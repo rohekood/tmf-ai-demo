@@ -64,7 +64,7 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 		return v
 	}
 
-	require.NoError(t, m.Up())
+	require.NoError(t, m.Migrate(4))
 	require.EqualValues(t, 4, version())
 	want := indexDef()
 	assert.Contains(t, want, "(created_at)")
@@ -76,4 +76,28 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	require.NoError(t, m.Steps(1), "000004 up again")
 	assert.EqualValues(t, 4, version())
 	assert.Equal(t, want, indexDef(), "the up migration recreates the same index")
+}
+
+// TestMigration000005_DownThenUpRoundTrip: the one-time fee column is added to both tables by the
+// up migration and dropped by the down migration.
+func TestMigration000005_DownThenUpRoundTrip(t *testing.T) {
+	url := freshDBURL(t, "migration_roundtrip_5")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+
+	db := openGorm(t, url)
+	columns := func() int {
+		var n int
+		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.columns
+			WHERE column_name = 'one_time' AND table_name IN ('priced_carts', 'quotes')`).Scan(&n).Error)
+		return n
+	}
+
+	require.NoError(t, m.Up())
+	assert.Equal(t, 2, columns())
+	require.NoError(t, m.Steps(-1), "000005 down")
+	assert.Equal(t, 0, columns())
+	require.NoError(t, m.Steps(1), "000005 up again")
+	assert.Equal(t, 2, columns())
 }

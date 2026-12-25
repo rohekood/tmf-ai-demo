@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-credit-history-source review",
+  "description": "Non-blocking findings from the review of gap-025-credit-history-source (PR #696, https://github.com/rohekood/tmf-ai-demo/pull/696).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/credit-check, services/demo-ui/bff, services/pocv",
+  "depends_on": [
+    "gap-025-credit-history-source"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/seed/seed-credit-history.sh success line prints \"defaults=kept\"/\"arrears=kept\" for an omitted option even when the row is new and the stored value is 0; print the stored values (RETURNING) or say \"0 (new row)\" so the output matches the database; update seed-credit-history.test.sh",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T04:37:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The success line prints the stored defaults, arrears and since from the upsert's RETURNING (psql -qAt, parsed as defaults|arrears|since); an empty result is an error.",
+      "rationale": "The output always matches the database. Rejected: printing '0 (new row)' because it needs a second query or insert/update detection and still would not show kept values on an existing row."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-history-source-followups",
+    "pr_number": 712,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/712",
+    "pushed_at": "2026-12-25T04:40:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T04:39:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/712",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran the script against real postgres:16 with migrations 000001 and 000002 (audit trigger): RETURNING unaffected (AFTER trigger), no session setting required (app.current_user optional, falls back to session_user). New row 0/0.00/unknown, partial updates show kept values, numeric 0.10/150.00 formatting ok, customer id containing | ok. Error paths (bad timestamp, int overflow, missing container) exit non-zero with no success line. Unit test, shellcheck pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T04:39:46Z",
+    "verdict": "merge",
+    "notes": "Read the full diff; re-ran seed-credit-history.test.sh (ok, incl. empty-RETURNING and psql-failure error paths; set -euo pipefail makes the row= assignment fail the script), shellcheck 0.10.0 clean on both scripts, board validator clean (556 files), branch up to date with origin/main. Real-DB run not repeated (reviewer ran it)."
+  }
+}

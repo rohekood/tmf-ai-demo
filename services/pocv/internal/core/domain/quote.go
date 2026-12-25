@@ -21,6 +21,17 @@ type QuoteItem struct {
 	Quantity   int     `json:"quantity"`
 	UnitAmount float64 `json:"unitAmount"`
 	Currency   string  `json:"currency"`
+	// OneTime is the item's one-time fee (an install fee), absent without one.
+	OneTime *QuoteOneTime `json:"oneTime,omitempty"`
+}
+
+// QuoteOneTime is the one-time fee of a quote item: the net fee of one unit, the VAT rate, and
+// the line's net and VAT (x quantity).
+type QuoteOneTime struct {
+	UnitAmount float64 `json:"unitAmount"`
+	TaxRate    float64 `json:"taxRate"`
+	Net        float64 `json:"netAmount"`
+	Tax        float64 `json:"taxAmount"`
 }
 
 // QuoteTotals are the quote's totals: gross = net + tax.
@@ -30,27 +41,63 @@ type QuoteTotals struct {
 	Gross    float64 `json:"gross"`
 	TaxRate  float64 `json:"taxRate"`
 	Currency string  `json:"currency"`
+	// OneTime is the total of the one-time fees, absent without a fee. Gross above never includes it.
+	OneTime *QuoteOneTimeTotal `json:"oneTime,omitempty"`
+}
+
+// QuoteOneTimeTotal is the one-time fee total: gross = net + tax.
+type QuoteOneTimeTotal struct {
+	Net     float64 `json:"net"`
+	Tax     float64 `json:"tax"`
+	Gross   float64 `json:"gross"`
+	TaxRate float64 `json:"taxRate"`
 }
 
 // CartSnapshot renders the quote as the cart the saga works from: the keys the shopping cart
 // service marshals (docs/interfaces/inventory.json for the items), so the reserve, authorize and
 // order commands need no second shape. Prices are the quote's, never the live cart's; the gross
-// total is what is charged. quoteId is added so Order Management keeps the origin.
+// total is what is charged. cartTotalPrice is always present, as the shopping cart serialises it:
+// a recurring entry first, then a oneTime entry only when the quote has a fee; itemPrice is always
+// present on an item: the recurring entry first, then a oneTime entry only on an item with a fee.
+// So the order reads like the order of a cart checkout, fee or not.
+// quoteId is added so Order Management keeps the origin.
 func (q AcceptedQuote) CartSnapshot() map[string]any {
 	items := make([]any, 0, len(q.Items))
 	for _, it := range q.Items {
 		currency := strings.TrimSpace(it.Currency)
-		items = append(items, map[string]any{
+		item := map[string]any{
 			"id": it.ID, "cartId": q.CartID, "offeringId": it.OfferingID, "quantity": it.Quantity,
 			"unitPrice": it.UnitAmount, "unitAmount": it.UnitAmount, "currency": currency,
 			"productConfig": map[string]any{},
 			"price":         map[string]any{"amount": it.UnitAmount, "currency": currency},
-		})
+		}
+		itemPrice := []any{map[string]any{"priceType": "recurring", "unitPrice": it.UnitAmount, "currency": currency}}
+		if it.OneTime != nil {
+			itemPrice = append(itemPrice, map[string]any{
+				"priceType": "oneTime", "unitPrice": it.OneTime.UnitAmount, "currency": currency,
+				"taxRate": it.OneTime.TaxRate, "netAmount": it.OneTime.Net, "taxAmount": it.OneTime.Tax,
+			})
+		}
+		item["itemPrice"] = itemPrice
+		items = append(items, item)
 	}
-	return map[string]any{
+	cart := map[string]any{
 		"id": q.CartID, "customerId": q.CustomerID, "items": items, "status": "Active",
 		"totalPrice": q.Totals.Gross, "totalPriceAmount": q.Totals.Gross, "totalNetAmount": q.Totals.Net,
 		"totalTaxAmount": q.Totals.Tax, "taxRate": q.Totals.TaxRate,
 		"totalPriceCurrency": strings.TrimSpace(q.Totals.Currency), "version": q.CartVersion, "quoteId": q.QuoteID,
 	}
+	currency := strings.TrimSpace(q.Totals.Currency)
+	total := []any{map[string]any{
+		"priceType": "recurring", "amount": q.Totals.Gross, "netAmount": q.Totals.Net,
+		"taxAmount": q.Totals.Tax, "taxRate": q.Totals.TaxRate, "currency": currency,
+	}}
+	if ot := q.Totals.OneTime; ot != nil {
+		total = append(total, map[string]any{
+			"priceType": "oneTime", "amount": ot.Gross, "netAmount": ot.Net,
+			"taxAmount": ot.Tax, "taxRate": ot.TaxRate, "currency": currency,
+		})
+	}
+	cart["cartTotalPrice"] = total
+	return cart
 }

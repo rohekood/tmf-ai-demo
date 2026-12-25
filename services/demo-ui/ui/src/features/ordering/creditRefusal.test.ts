@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { creditReasonText, creditRefusal, creditRefusalCopy } from './creditRefusal';
+import { creditReasonLines, creditReasonText, creditRefusal, creditRefusalCopy } from './creditRefusal';
 
 const err = (data: unknown) => ({ response: { status: 422, data } });
 
 describe('creditRefusal', () => {
-    it('reads a declined and a referred body with their reasons', () => {
+    it('reads a declined body with its reasons', () => {
         expect(creditRefusal(err({ decision: 'declined', reasons: ['ARREARS'] }))).toEqual({ decision: 'declined', reasons: ['ARREARS'] });
-        expect(creditRefusal(err({ decision: 'referred', reasons: [] }))).toEqual({ decision: 'referred', reasons: [] });
+    });
+    it('does not treat a referral as a refusal: the order is held, not refused', () => {
+        expect(creditRefusal(err({ decision: 'referred', reasons: ['ARREARS'] }))).toBeUndefined();
     });
     it('treats missing or malformed reasons as none and keeps only strings', () => {
         expect(creditRefusal(err({ decision: 'declined' }))?.reasons).toEqual([]);
@@ -33,17 +35,25 @@ describe('creditReasonText', () => {
     });
 });
 
+describe('creditReasonLines', () => {
+    it('de-duplicates reasons and drops the codes that count in the customer\'s favour', () => {
+        expect(creditReasonLines(['ARREARS', 'ARREARS', 'TENURE_12M', 'PRIOR_DEFAULTS'])).toEqual([
+            creditReasonText('ARREARS'),
+            creditReasonText('PRIOR_DEFAULTS'),
+        ]);
+        expect(creditReasonLines([])).toEqual([]);
+    });
+});
+
 describe('creditRefusalCopy', () => {
-    it('frames a referral as under review and de-duplicates reasons', () => {
-        const c = creditRefusalCopy({ decision: 'referred', reasons: ['ARREARS', 'ARREARS', 'PRIOR_DEFAULTS'] });
-        expect(c.title).toBe('Your order is under review');
-        expect(c.reasons).toHaveLength(2);
+    it('de-duplicates reasons', () => {
+        expect(creditRefusalCopy({ decision: 'declined', reasons: ['ARREARS', 'ARREARS', 'PRIOR_DEFAULTS'] }).reasons).toHaveLength(2);
     });
     it('frames a decline as not placed', () => {
         expect(creditRefusalCopy({ decision: 'declined', reasons: [] })).toMatchObject({ title: 'We could not place this order', reasons: [] });
     });
     it.each(['TENURE_12M', 'TENURE_24M', 'EXEMPT_CUSTOMER'])('never lists the in-favour code %s as a reason', (code) => {
-        expect(creditRefusalCopy({ decision: 'referred', reasons: [code, 'ARREARS'] }).reasons).toEqual([creditReasonText('ARREARS')]);
+        expect(creditRefusalCopy({ decision: 'declined', reasons: [code, 'ARREARS'] }).reasons).toEqual([creditReasonText('ARREARS')]);
         expect(creditRefusalCopy({ decision: 'declined', reasons: [code] }).reasons).toEqual([]);
     });
     it('shows only the defaults line for TENURE_24M plus PRIOR_DEFAULTS', () => {

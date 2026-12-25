@@ -61,7 +61,10 @@ type Config struct {
 	// their own products from it. Compose sets it; where Product Inventory is not deployed the
 	// routes stay unregistered (404) instead of answering 502.
 	ProductInventoryURL string
-	Port                string
+	// OrderManagementURL is the base URL of Order Management's TMF622 API (ORDER_MANAGEMENT_URL,
+	// default empty: off). The BFF serves a customer their own order from it (the confirmation page).
+	OrderManagementURL string
+	Port               string
 }
 
 func Load() *Config {
@@ -77,6 +80,7 @@ func Load() *Config {
 		EventsQueueMode: getEnv("EVENTS_QUEUE_MODE", ""),
 	}
 	cfg.ProductInventoryURL = strings.TrimRight(getEnv("PRODUCT_INVENTORY_URL", ""), "/")
+	cfg.OrderManagementURL = strings.TrimRight(getEnv("ORDER_MANAGEMENT_URL", ""), "/")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}

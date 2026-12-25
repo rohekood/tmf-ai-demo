@@ -88,3 +88,15 @@ func TestAcceptedEventContract(t *testing.T) {
 	assert.Contains(t, string(repoFile(t, "services", "shopping-cart", "internal", "usecase", "manage_items.go")), "json.Marshal(cart)",
 		"evt.cart.session.updated carries the whole cart, version included")
 }
+
+// The one-time fee the quote reads is what the cart publishes: the price type literal and the
+// cartTotalPrice / itemPrice keys, and quote.json documents the oneTime entries.
+func TestOneTimeFeeMatchesTheCartContract(t *testing.T) {
+	cart := string(repoFile(t, "services", "shopping-cart", "internal", "core", "domain", "cart.go"))
+	for _, key := range []string{`PriceTypeOneTime   = "oneTime"`, `json:"cartTotalPrice"`, `json:"itemPrice,omitempty"`,
+		`"unitPrice"`, `"netAmount"`, `"taxAmount"`, `"taxRate"`, `"amount"`} {
+		assert.Contains(t, cart, key, "the cart publishes %s", key)
+	}
+	doc := string(repoFile(t, "docs", "interfaces", "quote.json"))
+	assert.Contains(t, doc, "oneTime")
+}

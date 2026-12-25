@@ -12,10 +12,10 @@ import (
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone,
 // so the exchange the relay publishes to must be declared there. Publishing to a missing exchange
-// closes the channel and every event would end up FAILED, then DEAD. No queue is bound to it
-// (nothing consumes these events yet): a publish with no queue bound is dropped by the broker
-// without an error, which is why the relay does not publish mandatory, and the day a consumer
-// needs the events its queue and binding are added there.
+// closes the channel and every event would end up FAILED, then DEAD. The only queue bound to the
+// specification events is order decomposition's catalog replica queue: a publish with no queue
+// bound is dropped by the broker without an error, which is why the relay does not publish
+// mandatory, and any other consumer adds its queue and binding there and to the list below.
 // (TestMain runs the tests in the service directory, hence the relative path.)
 func TestDefinitionsDeclareTheEventsExchange(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
@@ -29,7 +29,9 @@ func TestDefinitionsDeclareTheEventsExchange(t *testing.T) {
 			Internal   bool   `json:"internal"`
 		} `json:"exchanges"`
 		Bindings []struct {
-			Source string `json:"source"`
+			Source      string `json:"source"`
+			Destination string `json:"destination"`
+			Key         string `json:"routing_key"`
 		} `json:"bindings"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &defs))
@@ -46,7 +48,17 @@ func TestDefinitionsDeclareTheEventsExchange(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, found, "definitions.json must declare %s exactly once", eventsExchange)
+	bound := map[string]bool{}
 	for _, b := range defs.Bindings {
-		assert.NotEqual(t, eventsExchange, b.Source, "no consumer is bound yet: add the binding together with its consumer and update this test")
+		if b.Source == eventsExchange {
+			bound[b.Destination+" : "+b.Key] = true
+		}
 	}
+	// The command key cmd.service.order.create is deliberately not here: Service Ordering
+	// Management binds it (order decomposition publishes it mandatory until then).
+	assert.Equal(t, map[string]bool{
+		"q.order.decomposition.catalog : evt.service.specification.created": true,
+		"q.order.decomposition.catalog : evt.service.specification.updated": true,
+		"q.order.decomposition.catalog : evt.service.specification.deleted": true,
+	}, bound, "a consumer is bound together with its queue: add it to this test")
 }

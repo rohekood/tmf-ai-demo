@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"tmf/services/order-management/internal/core/domain"
@@ -48,7 +49,17 @@ type productOrder struct {
 	CartID     string          `json:"cartId,omitempty"`
 	Party      []relatedParty  `json:"relatedParty,omitempty"`
 	Items      json.RawMessage `json:"productOrderItem,omitempty"`
-	Type       string          `json:"@type"`
+	// TotalPrice is the cart's total price list: the recurring total first, then the oneTime one
+	// when the cart has a fee; absent for an order stored without one (docs/interfaces/order-management.json).
+	TotalPrice []json.RawMessage `json:"orderTotalPrice,omitempty"`
+	Notes      []note            `json:"note,omitempty"`
+	Type       string            `json:"@type"`
+}
+
+// note is a TMF622 Note: why a held order is held.
+type note struct {
+	Author string `json:"author"`
+	Text   string `json:"text"`
 }
 
 type relatedParty struct {
@@ -67,10 +78,24 @@ func fromDomain(o domain.ProductOrder) productOrder {
 	// The command was parsed as a JSON object when it was accepted, so this cannot fail on a
 	// stored cart; an order stored without items simply has none.
 	var cart struct {
-		Items json.RawMessage `json:"items"`
+		Items          json.RawMessage   `json:"items"`
+		CartTotalPrice []json.RawMessage `json:"cartTotalPrice"`
+		CreditReferral struct {
+			Reasons []string `json:"reasons"`
+		} `json:"creditReferral"`
 	}
 	_ = json.Unmarshal(o.Cart, &cart)
 	out.Items = cart.Items
+	// The order's total price list is the cart's cartTotalPrice as stored (recurring first, then a oneTime
+	// fee when there is one); an order stored before cartTotalPrice existed has none to show.
+	out.TotalPrice = cart.CartTotalPrice
+	if o.State == domain.StateHeld {
+		text := "Held for credit review"
+		if len(cart.CreditReferral.Reasons) > 0 {
+			text += ": " + strings.Join(cart.CreditReferral.Reasons, ", ")
+		}
+		out.Notes = []note{{Author: "credit-check", Text: text}}
+	}
 	return out
 }
 

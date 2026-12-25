@@ -57,7 +57,7 @@ func (p *brokerPeer) serve(t *testing.T, exchange, key string, answer func(req m
 // Check answering on the exchanges and routing keys the services use (gap-025 follow-up: the
 // compose-level run is covered by the smoke, tests/e2e publishes the checkout command directly
 // and bypasses the pre-check). The Credit Check answer follows the facts the BFF sends, so a
-// customer whose characteristics are lost on the way would be approved here and fail the test.
+// customer whose request is mangled on the way would be approved here and fail the test.
 func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	ctx := context.Background()
 	rabbit, err := rabbitContainer.Run(ctx, "rabbitmq:3-management",
@@ -103,15 +103,6 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	peer.serve(t, customerExchange, queryCustomerSearch, func(req map[string]any) any {
 		return []map[string]any{{"id": strings.TrimPrefix(fmt.Sprint(req["partyId"]), "p-")}}
 	})
-	facts := map[string][2]string{ // customer id -> defaults, arrears
-		"c-ok": {"0", "0"}, "c-referred": {"0", "75.5"}, "c-declined": {"2", "0"},
-	}
-	peer.serve(t, customerExchange, queryCustomerGet, func(req map[string]any) any {
-		f := facts[req["id"].(string)]
-		return map[string]any{"id": req["id"], "validForStart": "2020-01-01T00:00:00Z", "characteristics": []map[string]string{
-			{"name": charDefaults, "value": f[0]}, {"name": charArrears, "value": f[1]},
-		}}
-	})
 
 	// Submitted checkouts land on a queue the way pocv's consumer would see them.
 	sub, err := ch.QueueDeclare("", false, true, true, false, nil)
@@ -145,30 +136,35 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		return w.Code, body
 	}
-	assertSubmitted := func(want bool) {
+	assertSubmitted := func(want bool) []byte {
 		t.Helper()
 		select {
 		case d := <-submitted:
 			if !want {
 				t.Fatalf("checkout command reached the saga: %s", d.Body)
 			}
+			return d.Body
 		case <-time.After(1500 * time.Millisecond):
 			if want {
 				t.Fatal("approved checkout did not reach the saga")
 			}
 		}
+		return nil
 	}
 
-	// Credit Check answers on its own exchange from the facts in the request.
+	// Credit Check answers on its own exchange from the customer id in the request (it holds the
+	// history itself); the request must carry no credit facts.
 	creditPeer := &brokerPeer{ch: ch}
+	history := map[string]map[string]any{ // customer id -> the decision Credit Check's store yields
+		"c-ok":       {"decision": "approved", "reasons": []string{"TENURE_24M"}},
+		"c-referred": {"decision": "referred", "reasons": []string{"ARREARS"}},
+		"c-declined": {"decision": "declined", "reasons": []string{"PRIOR_DEFAULTS"}},
+	}
 	creditAnswer := func(req map[string]any) any {
-		switch {
-		case req["defaultsLast24Months"].(float64) > 0:
-			return map[string]any{"decision": "declined", "reasons": []string{"PRIOR_DEFAULTS"}}
-		case req["arrearsAmount"].(float64) > 0:
-			return map[string]any{"decision": "referred", "reasons": []string{"ARREARS"}}
+		if _, forged := req["defaultsLast24Months"]; forged {
+			return map[string]any{"error": "the BFF must not send credit facts", "code": "invalid_request"}
 		}
-		return map[string]any{"decision": "approved", "reasons": []string{"TENURE_24M"}}
+		return history[req["customerId"].(string)]
 	}
 
 	t.Run("NoCreditCheckRefusesAndNothingIsSubmitted", func(t *testing.T) {
@@ -186,14 +182,18 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 		if code != http.StatusAccepted || body["status"] != "PENDING" {
 			t.Fatalf("status %d body %v, want 202 PENDING", code, body)
 		}
-		assertSubmitted(true)
-	})
-	t.Run("ReferredIsUnderReviewAndNothingIsSubmitted", func(t *testing.T) {
-		code, body := checkout("c-referred")
-		if code != http.StatusUnprocessableEntity || body["decision"] != "referred" || body["reasons"].([]any)[0] != "ARREARS" {
-			t.Fatalf("status %d body %v, want 422 referred ARREARS", code, body)
+		if body := assertSubmitted(true); strings.Contains(string(body), "creditReferral") {
+			t.Errorf("an approved checkout carries no referral: %s", body)
 		}
-		assertSubmitted(false)
+	})
+	t.Run("ReferredIsSubmittedWithTheReferral", func(t *testing.T) {
+		code, body := checkout("c-referred")
+		if code != http.StatusAccepted || body["status"] != "PENDING" {
+			t.Fatalf("status %d body %v, want 202 PENDING: the order is held, not refused", code, body)
+		}
+		if got := assertSubmitted(true); !strings.Contains(string(got), `"creditReferral":{"reasons":["ARREARS"]}`) {
+			t.Errorf("submitted %s, want the referral with its reasons", got)
+		}
 	})
 	t.Run("DeclinedIsRefusedAndNothingIsSubmitted", func(t *testing.T) {
 		code, body := checkout("c-declined")

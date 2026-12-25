@@ -74,7 +74,9 @@ Broadcast when the user modifies structure.
 ```
 
 ### 3.3 Command: `cmd.cart.price.update` (The Callback)
-Sent by Pricing Service back to Cart Service.
+Sent by Pricing Service back to Cart Service. An offering with a one-time fee (an install fee) adds an
+optional `oneTime` price to the item and to `totalPrice` (delivered in Pricing and stored by the cart, see
+section 5); full schema in `docs/interfaces/pricing.json`.
 **Payload**:
 ```json
 {
@@ -110,9 +112,28 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     (order-safe by the offering's `lastUpdate`; a delete or a price-less update deactivates the row).
     One unit price per offering: the first `recurring` price, else the first `one_time` price (several
     recurring prices are not summed or converted; the winner keeps its currency). A one-time fee next to a
-    recurring price (an install fee) is out of scope and not charged: `cmd.cart.price.update` carries one
-    `unitPrice` per item, and nothing downstream (cart, order, payment) models a second charge. Adding
-    one needs a product decision first (see `services/pricing/docs/ARCHITECTURE.md` section 2).
+    recurring price (an install fee) is **delivered in Pricing** (`gap-008-onetime-fee-pricing`, owner
+    decision 2026-12-24): the replica keeps the offering's one-time price (amount, currency, tax
+    category) beside the recurring one and the answer carries it as a separate `oneTime` price on the
+    item and a `oneTime` entry in `totalPrice`, next to the recurring amounts (which never include it);
+    VAT applies to it at the rate of the fee's own tax category, the tier discount and campaigns do
+    not; it is charged once, with the first bill. An offering with *only* a one_time price is still priced as its
+    recurring unit price (no fee). Today that means a device sold outright is a recurring amount: it is in
+    the recurring total (the demo-ui shows it under "Total per month"), the credit check receives it as
+    `monthlyAmount`, and billing treats it as recurring; the checkout saga captures that recurring gross
+    once at checkout only because bills do not exist yet. Pricing it as a fee instead is deferred because a fee-only cart would have a recurring total of 0, which payment
+    (amount > 0), the credit check and the UI cannot handle until the fee is charged
+    (`gap-008-onetime-fee-payment`); then `pricing-one-time-only-offering-as-fee` prices it as a fee
+    (`oneTime` only; the cart's always-present recurring entry carries 0). Wire shape: `docs/interfaces/pricing.json`. **Delivered in the
+    cart** (`gap-008-onetime-fee-cart`): it stores the item and total fee next to the recurring
+    price and exposes them in the TMF663 cart (`cartTotalPrice[]`, recurring first and a `oneTime`
+    entry only when there is a fee, and `items[].itemPrice[]`, always present on an item: recurring first, a `oneTime` entry only with a fee; the flat recurring fields are
+    unchanged; a repriced cart that loses its fee loses the entry; any item change clears the fee
+    until Pricing answers) and in `evt.cart.session.updated` / `.priced`; shape in
+    `docs/interfaces/shopping-cart.json`. **Still planned (other tasks):** the order, quote and
+    payment carrying it, the UI and the seed data (`gap-008-onetime-fee-order`, `-quote`, `-payment`,
+    `-ui`, `-seed`). See
+    `services/pricing/docs/ARCHITECTURE.md` section 2.
     Customer-tier discounts are applied here (moved out of qualification, which now returns the
     catalog base price only).
     Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99;

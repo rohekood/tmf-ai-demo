@@ -14,17 +14,18 @@ import (
 )
 
 type decompositionUseCase struct {
-	repo  ports.Repository
-	rules domain.Rules
-	now   func() time.Time
+	repo    ports.Repository
+	catalog ports.CatalogStore
+	now     func() time.Time
 }
 
-// NewDecompositionUseCase returns the use case over its repository, decomposing with rules.
-func NewDecompositionUseCase(repo ports.Repository, rules domain.Rules) ports.DecompositionUseCase {
-	return &decompositionUseCase{repo: repo, rules: rules, now: time.Now}
+// NewDecompositionUseCase returns the use case over its repository, decomposing with the rules of
+// the catalog replica.
+func NewDecompositionUseCase(repo ports.Repository, catalog ports.CatalogStore) ports.DecompositionUseCase {
+	return &decompositionUseCase{repo: repo, catalog: catalog, now: time.Now}
 }
 
-// OrderCompleted decomposes the completed order and stores the result, queueing the service-order
+// OrderCompleted decomposes the completed order by the catalog's rules and stores the result, queueing the service-order
 // command when at least one item decomposed (idempotent per order: the repository keeps the first
 // decomposition and queues the command with it only).
 func (u *decompositionUseCase) OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error {
@@ -32,7 +33,11 @@ func (u *decompositionUseCase) OrderCompleted(ctx context.Context, evt domain.Or
 		return err
 	}
 	now := u.now()
-	d, err := domain.Decompose(evt, u.rules, now)
+	catalog, err := u.catalog.LoadCatalog(ctx)
+	if err != nil {
+		return err
+	}
+	d, err := domain.Decompose(evt, catalog, now)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,109 @@
+{
+  "title": "Order Decomposition: take the decomposition rules from the service catalog",
+  "description": "The first slice of services/order-decomposition maps product offerings to CFS/RFS with a static rule table in code (domain.DefaultRules, plus DECOMPOSITION_FIBER_OFFERING_IDS for the catalog's generated offering ids), because the service catalog holds CFS to RFS relationships but not which product offering needs which CFS. Move the rules out of code: record the offering to CFS link in the catalog (TMF620 offering to TMF633 CFS, or a characteristic of the product specification), read the RFS side from the service catalog's relationships, and carry the matrix characteristics of docs/ANALYSIS_BROADBAND.md s.5.2 (ProfileID, QoS, SiteID) on the service order items.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "Decide where the offering to CFS link lives (record a decisions entry) and implement it",
+      "done": true
+    },
+    {
+      "step": "Order Decomposition reads the RFS services of a CFS from the service catalog (REST or events, as decided) with a failing-first test; an unreachable catalog is retried, not dead-lettered",
+      "done": true
+    },
+    {
+      "step": "Characteristics of the s.5.2 matrix are carried on the service order items; contract docs/interfaces/order-decomposition.json updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; touched modules at 100% coverage; smoke: Fiber 1G order decomposes as before",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog-driven rules deferred to this task.",
+      "rationale": "The first slice needed one rule (Fiber 1G); a runtime HTTP dependency on the service catalog for it would add a failure mode without data the catalog does not hold yet. Rejected: reading only the RFS relationships now (the offering to CFS link would still be in code)."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The offering to service link lives in the service catalog, as a productOffering list (TMF620 ProductOfferingRef shape) on a ServiceSpecification, stored in service_specification_offerings with offering_id as primary key.",
+      "rationale": "The service catalog already owns which specifications exist and how a CFS depends on its RFSs, so the link is one write and one event there, validated against the specification and unique per offering (409 on a second link). Rejected: a reference on the TMF620 offering or a characteristic of the product specification (both in product-catalog-management, outside this task's scope, and would make the commercial catalog name internal service specifications), and a table in order decomposition (keeps the rules in code-adjacent consumer state instead of the catalog). The link may be on a CFS or an RFS."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Decomposition reads the rules from a local replica fed by evt.service.specification.* events (queue q.order.decomposition.catalog), plus one initial load over REST (SERVICE_CATALOG_URL) because the seed publishes no events.",
+      "rationale": "Consistent with how pricing replicates catalog prices: no runtime dependency on the catalog per order. Changes are ordered by the catalog's lastUpdate/deletedAt with tombstones, so at-least-once and out-of-order delivery is harmless. Rejected: a REST read per order (a failure mode and latency for every order) and a TTL cache (stale by design, same dependency). The REST load runs only while catalog_replica_state is empty."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "An unreachable catalog is retried, not dead-lettered: until the first load completes Decompose returns the transient ErrCatalogNotLoaded, nothing is stored, and the order consumer retries 8 times (about two minutes) instead of the default 3 (3.5s); the load itself retries every 5s.",
+      "rationale": "An empty replica must not read as 'no rule': the order's services would be stored as unmapped for good. After the retries a message is still dead-lettered by the platform's consumer, which is the existing behaviour for any transient failure. Rejected: treating the empty replica as no rules, and failing readiness on it (it would stop the pod from consuming events that fill the replica)."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The s.5.2 matrix value logic stays in code (domain.MatrixCharacteristics), reading productConfig of the order item: Speed/DownloadSpeed 1000 or 1000Mbps gives ProfileID PROFILE_1G_GOLD, SLA BestEffort gives QoS BE, Place gives SiteID (the place id, no site lookup service exists); the attributes go on the CFS item as service.serviceCharacteristic [{name,value}] and only when the specification declares them (the seed now declares QoS and SiteID on CFS_HSI).",
+      "rationale": "The matrix is keyed by what the customer configured, which neither catalog holds; the catalog stays the authority on which characteristics a service carries. Rejected: matrix rows in the catalog (a new rule language for three rows) and carrying the raw product characteristics unmapped (the service order consumer would redo the matrix)."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Only Active or Launched specifications are decomposed into, and a rule whose RFS is missing or not usable has no rule (the item is unmapped and logged) rather than yielding a partial service order.",
+      "rationale": "A retired or in-design specification must not be ordered, and half a service is worse than a visible unmapped item. Rejected: skipping the unusable RFS silently."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "DECOMPOSITION_FIBER_OFFERING_IDS is kept, now linking the listed ids to CFS_HSI only when the service catalog does not link them (the catalog wins).",
+      "rationale": "The product catalog generates offering ids (a UUID for Fiber Internet 1000) that no seed migration can name; removing the variable would break the compose demo. Rejected: dropping it, and a startup call that links the generated ids in the service catalog (a write at boot from a consumer)."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "How gap-025-order-decomposition-rfs-cpe-rule plugs in: RuleFor treats an RFS linked straight to an offering as a rule with no dependents (one item, no relationship; tested by TestDecompose_AnOfferingLinkedToAnRFSYieldsAnRFSItem). The follow-up is a service-catalog migration seeding RFS_CPE (Active) and linking PO_WIFI6_ROUTER to it, plus a failing-first decomposition test; no decomposition code change, and a shipping characteristic would be one matrix row.",
+      "rationale": "Not done here (its own task); recorded so the follow-up stays a small rule addition. Its checklist is not edited (owner rule 2026-12-24)."
+    },
+    {
+      "timestamp": "2026-12-25T02:58:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Deployment bindings of the replica (SERVICE_CATALOG_URL in the chart, network policies, the queue topology in tmf-gitops) recorded as the new task gap-025-order-decomposition-catalog-rules-deployment; no tmf-gitops change and no edit of gap-025-order-decomposition-chart.",
+      "rationale": "Owner rule 2026-12-24: never edit another task's checklist; tmf-gitops is on hold, needs are recorded only. scripts/rabbitmq/definitions.json was extended additively (queue, dlx, dlq, three bindings)."
+    },
+    {
+      "timestamp": "2026-12-25T03:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "DLQ replay goes through the default exchange to the consumer's own queue, not ex.domain.*, so other queues bound to the same key get no duplicate; primary path is the management UI/shovel move, rabbitmqadmin v1 is a save, publish, verify, purge fallback.",
+      "rationale": "Rejected consume-and-ack-then-publish (loses messages on abort) and replay via ex.domain.* (fans out to other bound queues). Both paths run against rabbitmq:3.12-management with definitions.json (.smoke/runbook-path1-ui.log, .smoke/runbook-path2-rabbitmqadmin.log); the shovel plugins are not enabled in the image, so the runbook says to enable them."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-catalog-rules",
+    "pr_number": 704,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/704",
+    "pushed_at": "2026-12-25T03:12:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T03:24:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/704",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review at 188f0c89. git diff fec29343..HEAD touches only ARCHITECTURE.md (one sentence in rabbitmqadmin fallback step 3) and the task JSON; no code changed since 1649b303 (100% coverage and checks then), so tests not re-run. The sentence resolves the round-2 blocking finding: use the fallback only while the DLQ is quiet (consumer stopped/scaled to zero or cause fixed), run check and purge back to back since not atomic, if in doubt use the shovel. Runbook reads coherently: shovel primary (reproduced earlier), CLI shovel, rabbitmqadmin fallback save/publish/verify/purge, replay idempotency. Merges cleanly with origin/main (git merge-tree). Non-blocking follow-ups already tracked in gap-025-order-decomposition-catalog-rules-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T03:28:12Z",
+    "verdict": "merge",
+    "notes": "Round-3 confirmation at 0c20e346. Read the whole PR diff (service-catalog productOffering links + migration 000005, order-decomposition replica/consumer/decomposer/matrix, definitions.json, compose, interface doc, both ARCHITECTURE docs incl. DLQ runbook with shovel-first and quiet-DLQ fallback caveat). Fresh go test -race -count=1 -cover on services/order-decomposition and services/service-catalog: all packages 100.0%. gofmt, go vet, golangci-lint clean on both modules; scripts/check-modules-standalone.sh passes; board validator: no violations; 0 commits behind origin/main, merge-tree clean. Spec rule (replica ordered by catalog lastUpdate/deletedAt, tombstones) checked by running the catalog_repo tests alone: pass. Non-blocking items are carried by gap-025-order-decomposition-catalog-rules-followups and -deployment."
+  }
+}

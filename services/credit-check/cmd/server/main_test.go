@@ -4,34 +4,67 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
-	"tmf/services/credit-check/internal/adapter/health"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/modules/rabbitmq"
+	"github.com/testcontainers/testcontainers-go/wait"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
-var testRabbitURL string
+var testRabbitURL, testDBURL string
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
 }
 
-// runTests starts the broker and runs the tests; the container is terminated by a defer.
+// runTests starts the database and the broker and runs the tests; the containers are terminated
+// by defers.
 func runTests(m *testing.M) int {
+	// The migrations are read relative to the service root, as in the container.
+	if err := os.Chdir("../../"); err != nil {
+		log.Printf("Failed to chdir: %v", err)
+		return 1
+	}
 	ctx := context.Background()
+	pgContainer, err := postgres.Run(ctx,
+		"postgres:15",
+		postgres.WithDatabase("credit_db"),
+		postgres.WithUsername("testuser"),
+		postgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).WithStartupTimeout(30*time.Second)),
+	)
+	defer func() {
+		if pgContainer != nil {
+			_ = pgContainer.Terminate(ctx)
+		}
+	}()
+	if err != nil {
+		log.Printf("Failed to start postgres container: %v", err)
+	} else if connStr, connErr := pgContainer.ConnectionString(ctx, "sslmode=disable"); connErr != nil {
+		log.Printf("Failed to get postgres connection string: %v", connErr)
+	} else {
+		testDBURL = connStr
+	}
 	rmqContainer, err := rabbitmq.Run(ctx,
 		"rabbitmq:3.12-management-alpine",
 		testcontainers.WithEnv(map[string]string{
@@ -51,8 +84,8 @@ func runTests(m *testing.M) int {
 	} else {
 		testRabbitURL = strings.Replace(amqpURL, "guest:guest", "admin:admin", 1)
 	}
-	if testRabbitURL == "" {
-		log.Print("Failed to initialize testcontainers: RabbitMQ URL is empty")
+	if testDBURL == "" || testRabbitURL == "" {
+		log.Print("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
 		return 1
 	}
 
@@ -110,6 +143,8 @@ func testEnv(extra map[string]string) func(string) string {
 		switch k {
 		case "RABBITMQ_URL":
 			return testRabbitURL
+		case "DB_URL":
+			return testDBURL
 		case "HTTP_PORT":
 			return testProbePort
 		}
@@ -117,11 +152,89 @@ func testEnv(extra map[string]string) func(string) string {
 	}
 }
 
+var dbCounter atomic.Int64
+
+// newDatabase creates an empty, uniquely named database on the test Postgres and returns its
+// URL; it is dropped on cleanup.
+func newDatabase(t *testing.T, prefix string) string {
+	t.Helper()
+	name := fmt.Sprintf("%s_%d_%d", prefix, dbCounter.Add(1), time.Now().UnixNano())
+	admin, err := gorm.Open(gormPostgres.Open(testDBURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := admin.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
+	return strings.Replace(testDBURL, "/credit_db?", "/"+name+"?", 1)
+}
+
+// seedHistory writes credit_history rows the way the operator does (SQL against the store); the
+// service is started first so its migrations have created the table.
+func seedHistory(t *testing.T, dbURL string, rows ...string) {
+	t.Helper()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	for _, r := range rows {
+		require.NoError(t, db.Exec("INSERT INTO credit_history (customer_id, customer_since, defaults_last_24_months, arrears_amount) VALUES "+r).Error)
+	}
+}
+
+func TestRun_NoDBURL(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		if k == "RABBITMQ_URL" {
+			return "amqp://unreachable.invalid/"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "DB_URL environment variable is required")
+}
+
+func TestRun_BadDBURL(t *testing.T) {
+	err := run(context.Background(), testEnv(map[string]string{"DB_URL": "postgres://invalid:invalid@localhost:1/invalid?sslmode=disable"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to database")
+}
+
+func TestRun_MigrationSourceMissing(t *testing.T) {
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.Chdir(t.TempDir()))
+	defer func() { require.NoError(t, os.Chdir(wd)) }()
+
+	err = run(context.Background(), testEnv(nil))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to initialize migrations")
+}
+
+func TestRun_MigrationUpFails(t *testing.T) {
+	url := newDatabase(t, "conflicting")
+	db, err := gorm.Open(gormPostgres.Open(url), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	// A pre-existing table makes the first migration fail with "already exists".
+	require.NoError(t, db.Exec("CREATE TABLE credit_history (id int)").Error)
+
+	err = run(context.Background(), testEnv(map[string]string{"DB_URL": url}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to run migrations")
+}
+
 func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
 	err := run(context.Background(), func(k string) string {
 		switch k {
 		case "RABBITMQ_URL":
 			return "amqp://unreachable.invalid/"
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
 		case "HTTP_PORT":
 			return "0"
 		}
@@ -136,6 +249,8 @@ func TestRun_RejectsInvalidCurrencyLimitsBeforeConnecting(t *testing.T) {
 		switch k {
 		case "RABBITMQ_URL":
 			return "amqp://unreachable.invalid/"
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
 		case "CREDIT_CURRENCY_LIMITS":
 			return `{"GBP":{"arrearsLargeFrom":0}}`
 		}
@@ -216,6 +331,38 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	})
 }
 
+// The customer-event consumer is built second: its failures must fail the start-up too, and the
+// first consumer is closed again.
+func TestRun_CustomerEventConsumerFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		secondErr error
+		subErr    error
+		want      string
+	}{
+		"create":    {secondErr: errors.New("channel refused"), want: "failed to create consumer q.credit.customer"},
+		"subscribe": {subErr: errors.New("bind refused"), want: "failed to subscribe q.credit.customer: failed to bind evt.customer.created"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			orig := newConsumerFunc
+			n := 0
+			newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+				n++
+				if queue == "q.credit.rpc" {
+					return fakeConsumer{}, nil
+				}
+				return fakeConsumer{err: tc.subErr}, tc.secondErr
+			}
+			defer func() { newConsumerFunc = orig }()
+
+			err := run(context.Background(), testEnv(nil))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+			assert.Equal(t, 2, n)
+		})
+	}
+}
+
 func TestRun_ServesProbes(t *testing.T) {
 	probePort := boundProbePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -243,34 +390,98 @@ func askCreditCheck(t *testing.T, client *prabbit.RPCClient, payload any) map[st
 }
 
 // TestRun_AnswersACreditCheckEndToEnd drives the real wiring: the command goes through the
-// broker to the service and the three outcomes, the exemption list from the environment and the
-// error envelope come back through the caller's reply queue.
+// broker to the service, which reads the customer's history from its own database, and the three
+// outcomes, the exemption list from the environment and the error envelope come back through the
+// caller's reply queue. Callers send no facts.
+// The customer events give a customer its tenure: a customer created long ago (or updated, for
+// one that existed before Credit Check had a store) is scored with the tenure bonus, a fresh one
+// is not, and an earlier operator-seeded date is never overwritten. The probes count the
+// consumers.
+func TestRun_LearnsTenureFromCustomerEvents(t *testing.T) {
+	dbURL := newDatabase(t, "credit_events")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv(map[string]string{"DB_URL": dbURL})) }()
+	port := probePort()
+	waitProbe(t, port, "/readyz", http.StatusOK)
+	waitProbe(t, port, "/healthz", http.StatusOK)
+	seedHistory(t, dbURL, "('seeded', now() - interval '60 months', 0, 0)")
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	require.NoError(t, pub.DeclareTopicExchange(customerEventsExchange, true, false, false, false))
+	old := time.Now().AddDate(-3, 0, 0).UTC().Format(time.RFC3339Nano)
+	fresh := time.Now().UTC().Format(time.RFC3339Nano)
+	late := time.Now().AddDate(-1, 0, 0).UTC().Format(time.RFC3339Nano)
+	for key, body := range map[string]map[string]any{
+		"evt.customer.created": {"id": "old-1", "validForStart": old, "createdAt": fresh},
+		"evt.customer.updated": {"id": "old-2", "createdAt": old},
+	} {
+		require.NoError(t, pub.Publish(ctx, customerEventsExchange, key, body))
+	}
+	require.NoError(t, pub.Publish(ctx, customerEventsExchange, "evt.customer.created", map[string]any{"id": "new-1", "validForStart": fresh}))
+	require.NoError(t, pub.Publish(ctx, customerEventsExchange, "evt.customer.created", map[string]any{"id": "seeded", "validForStart": late}))
+	require.NoError(t, pub.Publish(ctx, customerEventsExchange, "evt.customer.created", map[string]any{"id": "old-1", "validForStart": fresh}))
+
+	client, err := prabbit.NewRPCClient(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	score := func(id string) float64 {
+		return askCreditCheck(t, client, map[string]any{"customerId": id, "monthlyAmount": 49.9})["score"].(float64)
+	}
+	require.Eventually(t, func() bool { return score("old-2") == 610 && score("old-1") == 610 && score("seeded") == 610 }, 30*time.Second, 200*time.Millisecond,
+		"customers older than 24 months are scored with the tenure bonus")
+	assert.EqualValues(t, 550, score("new-1"), "a fresh customer has no tenure bonus")
+	assert.EqualValues(t, 610, score("seeded"), "an earlier seeded date is kept")
+	assert.EqualValues(t, 610, score("old-1"), "a later event does not move the date later")
+
+	cancel()
+	require.NoError(t, <-done)
+}
+
 func TestRun_AnswersACreditCheckEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "credit_e2e")
 	probePort := boundProbePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, testEnv(map[string]string{"CREDIT_EXEMPT_CUSTOMER_IDS": "vip-1, vip-2",
+		done <- run(ctx, testEnv(map[string]string{"DB_URL": dbURL, "CREDIT_EXEMPT_CUSTOMER_IDS": "vip-1, vip-2",
 			"CREDIT_CURRENCY_LIMITS": `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}`}))
 	}()
 	waitProbe(t, probePort(), "/readyz", http.StatusOK)
+	seedHistory(t, dbURL,
+		"('c-1', now() - interval '30 months', 0, 0)",
+		"('c-2', NULL, 0, 100)",
+		"('c-3', NULL, 2, 0)",
+		"('vip-2', NULL, 9, 0)")
 
 	client, err := prabbit.NewRPCClient(testRabbitURL)
 	require.NoError(t, err)
 	defer func() { _ = client.Close() }()
 
-	approved := askCreditCheck(t, client, map[string]any{"customerId": "c-1", "monthlyAmount": 49.9, "tenureMonths": 30})
+	approved := askCreditCheck(t, client, map[string]any{"customerId": "c-1", "monthlyAmount": 49.9})
 	assert.Equal(t, "approved", approved["decision"])
-	assert.EqualValues(t, 610, approved["score"])
+	assert.EqualValues(t, 610, approved["score"], "tenure comes from the stored customer-since date")
 
-	referred := askCreditCheck(t, client, map[string]any{"customerId": "c-2", "arrearsAmount": 100})
+	referred := askCreditCheck(t, client, map[string]any{"customerId": "c-2"})
 	assert.Equal(t, "referred", referred["decision"])
 
-	declined := askCreditCheck(t, client, map[string]any{"customerId": "c-3", "defaultsLast24Months": 2})
+	declined := askCreditCheck(t, client, map[string]any{"customerId": "c-3"})
 	assert.Equal(t, "declined", declined["decision"])
 	assert.Equal(t, []any{"PRIOR_DEFAULTS"}, declined["reasons"])
 
-	exempt := askCreditCheck(t, client, map[string]any{"customerId": "vip-2", "defaultsLast24Months": 9})
+	// A caller cannot improve a record by sending facts.
+	forged := askCreditCheck(t, client, map[string]any{"customerId": "c-3", "defaultsLast24Months": 0, "tenureMonths": 99})
+	assert.Equal(t, "declined", forged["decision"])
+
+	// No record is a clean record.
+	clean := askCreditCheck(t, client, map[string]any{"customerId": "nobody-knows"})
+	assert.Equal(t, "approved", clean["decision"])
+	assert.EqualValues(t, 550, clean["score"])
+
+	exempt := askCreditCheck(t, client, map[string]any{"customerId": "vip-2"})
 	assert.Equal(t, "approved", exempt["decision"])
 	assert.Equal(t, []any{"EXEMPT_CUSTOMER"}, exempt["reasons"])
 
@@ -285,6 +496,39 @@ func TestRun_AnswersACreditCheckEndToEnd(t *testing.T) {
 
 	bad := askCreditCheck(t, client, map[string]any{"monthlyAmount": 1})
 	assert.Equal(t, "invalid_request", bad["code"])
+
+	// The history is read on every request, not cached: a change shows in the next decision.
+	seedHistory(t, dbURL, "('c-6', NULL, 3, 0)")
+	changed := askCreditCheck(t, client, map[string]any{"customerId": "c-6"})
+	assert.Equal(t, "declined", changed["decision"])
+
+	cancel()
+	require.NoError(t, <-done)
+}
+
+// A history that cannot be read is no decision: the caller gets the internal envelope (and fails
+// closed), never an approval of an unknown record.
+func TestRun_AnswersInternalWhenTheHistoryStoreFails(t *testing.T) {
+	dbURL := newDatabase(t, "credit_broken")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv(map[string]string{"DB_URL": dbURL})) }()
+	waitProbe(t, probePort(), "/readyz", http.StatusOK)
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	require.NoError(t, db.Exec("DROP TABLE credit_history").Error)
+
+	client, err := prabbit.NewRPCClient(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	got := askCreditCheck(t, client, map[string]any{"customerId": "c-1"})
+	assert.Equal(t, "internal", got["code"])
+	assert.NotContains(t, got, "decision")
 
 	cancel()
 	require.NoError(t, <-done)
@@ -306,8 +550,11 @@ func TestRun_DefaultsTheBrokerURL(t *testing.T) {
 	defer func() { newPublisher = orig }()
 
 	require.Error(t, run(context.Background(), func(k string) string {
-		if k == "HTTP_PORT" {
+		switch k {
+		case "HTTP_PORT":
 			return testProbePort
+		case "DB_URL":
+			return testDBURL
 		}
 		return ""
 	}))
@@ -374,7 +621,8 @@ func TestRun_AnswersAgainAfterBrokerConnectionLoss(t *testing.T) {
 
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
-	t.Cleanup(func() { _ = os.Unsetenv("RABBITMQ_URL") })
+	_ = os.Setenv("DB_URL", testDBURL)
+	t.Cleanup(func() { _ = os.Unsetenv("RABBITMQ_URL"); _ = os.Unsetenv("DB_URL") })
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)

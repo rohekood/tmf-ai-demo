@@ -42,10 +42,24 @@ func TestContractsMatchWhatTheServiceReadsAndPublishes(t *testing.T) {
 		assert.True(t, inCon, "order-decomposition.json documents %s", key)
 	}
 	assert.Contains(t, con.Description, "q.order.decomposition")
+	for _, key := range []string{"ProfileID", "QoS", "SiteID", "productConfig", "unmapped_items", "RFS_CPE"} {
+		assert.Contains(t, con.Description, key, "the matrix and its source are documented")
+	}
+	for _, key := range []string{"evt.service.specification.created", "evt.service.specification.deleted"} {
+		entry, ok := contract[key]
+		require.True(t, ok, "order-decomposition.json documents the consumed %s", key)
+		assert.Contains(t, entry.Description, "q.order.decomposition.catalog")
+	}
 
 	cmd, ok := contract[domain.TopicServiceOrderCreate]
 	require.True(t, ok, "order-decomposition.json documents %s", domain.TopicServiceOrderCreate)
-	d, err := domain.Decompose(domain.OrderCompletedEvent{OrderID: "o", Items: []byte(`[{"offeringId":"PO_FIBER_1G_BUNDLE"}]`)}, domain.DefaultRules(), time.Now())
+	catalog := domain.NewCatalog(true, []domain.ServiceSpec{
+		{ID: "CFS_HSI", Type: domain.TypeCFS, LifecycleStatus: "Active", Dependencies: []string{"RFS_GPON"},
+			Offerings: []string{"PO_FIBER_1G_BUNDLE"}, Characteristics: []string{"ProfileID"}},
+		{ID: "RFS_GPON", Type: domain.TypeRFS, LifecycleStatus: "Active"},
+	})
+	d, err := domain.Decompose(domain.OrderCompletedEvent{OrderID: "o",
+		Items: []byte(`[{"offeringId":"PO_FIBER_1G_BUNDLE","productConfig":{"Speed":"1000"}}]`)}, catalog, time.Now())
 	require.NoError(t, err)
 	raw, err := json.Marshal(d.ServiceOrder)
 	require.NoError(t, err)
@@ -56,4 +70,6 @@ func TestContractsMatchWhatTheServiceReadsAndPublishes(t *testing.T) {
 		assert.True(t, documented, "order-decomposition.json documents the command key %s", key)
 	}
 	assert.Len(t, cmd.Payload, len(actual), "the contract documents no key the command lacks")
+	assert.Contains(t, cmd.Payload["serviceOrderItem"], "serviceCharacteristic")
+	assert.Contains(t, string(raw), "serviceCharacteristic", "the command carries what the contract documents")
 }

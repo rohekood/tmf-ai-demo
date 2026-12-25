@@ -36,6 +36,11 @@ describe('OrderStepTracker', () => {
         expect(screen.getByText('In progress...')).toBeInTheDocument();
     });
 
+    it('shows no step as started while the order is held for review, and says so', () => {
+        expect(marks('HELD', 'ORDER_HOLD')).toEqual(['pending', 'pending', 'pending']);
+        expect(screen.getByTestId('step-live-region')).toHaveTextContent('Order is under review: waiting for approval.');
+    });
+
     it('marks inventory and payment completed at ORDER_CREATION', () => {
         expect(marks('IN_PROGRESS', 'ORDER_CREATION')).toEqual(['completed', 'completed', 'current']);
     });

@@ -99,6 +99,34 @@ func TestAddItem_ExternalPricing(t *testing.T) {
 	})
 }
 
+// The fee belongs to a priced version: when the items change the cart clears it with the other
+// totals (external pricing waits for Pricing's new answer; inline pricing has no fee at all).
+func TestRemoveItem_ClearsTheOneTimeFee(t *testing.T) {
+	ctx := context.Background()
+	for name, opts := range map[string][]usecase.Option{"external": {usecase.WithExternalPricing()}, "inline": nil} {
+		t.Run(name, func(t *testing.T) {
+			repo := new(MockCartRepository)
+			uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient), opts...)
+			cart := &domain.Cart{ID: "c", Status: domain.CartStatusActive, Version: 2,
+				OneTimeAmount: 217.8, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8, OneTimeTaxRate: 0.1,
+				Items: []domain.CartItem{
+					{ID: "i1", Quantity: 1, UnitAmount: 10, OneTimeUnitAmount: 99, OneTimeNetAmount: 99, OneTimeTaxAmount: 9.9, OneTimeTaxRate: 0.1},
+					{ID: "i2", Quantity: 1, UnitAmount: 20, OneTimeUnitAmount: 99, OneTimeNetAmount: 99, OneTimeTaxAmount: 9.9, OneTimeTaxRate: 0.1}}}
+			repo.On("Get", ctx, "c").Return(cart, nil)
+			repo.On("Save", ctx, cart, mock.Anything).Return(nil)
+
+			require.NoError(t, uc.RemoveItem(ctx, "c", "i1"))
+
+			assert.Zero(t, cart.OneTimeAmount)
+			assert.Zero(t, cart.OneTimeNetAmount)
+			assert.Zero(t, cart.OneTimeTaxAmount)
+			assert.Zero(t, cart.OneTimeTaxRate)
+			assert.Zero(t, cart.Items[0].OneTimeUnitAmount)
+			assert.Zero(t, cart.Items[0].OneTimeNetAmount)
+		})
+	}
+}
+
 // Inline pricing (the default, no Pricing service) keeps pricing as before; the tax columns say
 // there is no tax, and the customer is recorded all the same (additive).
 func TestAddItem_InlinePricingRecordsCustomerAndNoTax(t *testing.T) {

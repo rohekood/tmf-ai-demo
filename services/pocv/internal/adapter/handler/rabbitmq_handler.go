@@ -43,6 +43,10 @@ func (h *RabbitMQHandler) HandleSagaEvent(ctx context.Context, payload []byte) e
 		return h.HandleInventoryReleased(ctx, payload)
 	case rabbitmq.EvtOrderManagementCreated:
 		return h.HandleOrderCreated(ctx, payload)
+	case rabbitmq.EvtOrderManagementHeld:
+		return h.HandleOrderHeld(ctx, payload)
+	case rabbitmq.EvtOrderManagementReviewed:
+		return h.HandleOrderReviewed(ctx, payload)
 	}
 	// q.pocv.saga is bound "#", so it also receives messages pocv sends or does not consume
 	// (cmd.order.management.create / .cancel, cmd.payment.void, evt.payment.voided, ...). They
@@ -71,13 +75,19 @@ func (h *RabbitMQHandler) HandleSubmitOrder(ctx context.Context, payload []byte)
 		}
 	}
 
-	// Start Saga
-	if err := h.useCase.StartSaga(ctx, cmd.CartID, cmd.SagaID); err != nil {
+	// Start Saga. A checkout whose credit pre-check was referred starts with its order held.
+	var err error
+	if cmd.CreditReferral != nil {
+		err = h.useCase.StartReferredSaga(ctx, cmd.CartID, cmd.SagaID, *cmd.CreditReferral)
+	} else {
+		err = h.useCase.StartSaga(ctx, cmd.CartID, cmd.SagaID)
+	}
+	if err != nil {
 		slog.Error("POCV: error starting saga", "error", err)
 		return err // Retry
 	}
 
-	slog.Info("POCV: saga started", "cart_id", cmd.CartID)
+	slog.Info("POCV: saga started", "cart_id", cmd.CartID, "credit_referral", cmd.CreditReferral != nil)
 	return nil
 }
 
@@ -180,6 +190,55 @@ func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte
 
 	if err := h.useCase.HandleOrderCreated(ctx, evt.SagaID, evt.OrderID); err != nil {
 		return err
+	}
+	return nil
+}
+
+// HandleOrderHeld handles evt.order.management.held {sagaId, orderId, reasons}: Order Management
+// stored the order of a referred checkout held. A reply that can never be matched to a saga (no
+// sagaId, an orderId that is no UUID) is dead-lettered, like a created reply.
+func (h *RabbitMQHandler) HandleOrderHeld(ctx context.Context, payload []byte) error {
+	var evt struct {
+		SagaID  string `json:"sagaId"`
+		OrderID string `json:"orderId"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return malformed("order held event", err)
+	}
+	if err := requireSagaAndOrder("order held event", evt.SagaID, evt.OrderID); err != nil {
+		return err
+	}
+	return h.useCase.HandleOrderHeld(ctx, evt.SagaID, evt.OrderID)
+}
+
+// HandleOrderReviewed handles evt.order.management.reviewed {sagaId, orderId, decision, result,
+// reason?}: the answer to the operator's decision on a held order.
+func (h *RabbitMQHandler) HandleOrderReviewed(ctx context.Context, payload []byte) error {
+	var evt struct {
+		SagaID   string `json:"sagaId"`
+		OrderID  string `json:"orderId"`
+		Decision string `json:"decision"`
+		Result   string `json:"result"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return malformed("order reviewed event", err)
+	}
+	if err := requireSagaAndOrder("order reviewed event", evt.SagaID, evt.OrderID); err != nil {
+		return err
+	}
+	return h.useCase.HandleOrderReviewed(ctx, evt.SagaID, evt.OrderID, evt.Decision, evt.Result)
+}
+
+// requireSagaAndOrder dead-letters (rabbitmq.Permanent) an event without a sagaId or with an
+// orderId that is no UUID: redelivery cannot fix it and no saga can be matched.
+func requireSagaAndOrder(what, sagaID, orderID string) error {
+	if sagaID == "" {
+		slog.Warn("POCV: dead-lettering " + what + " without a sagaId")
+		return rabbitmq.Permanent(fmt.Errorf("%s has no sagaId", what))
+	}
+	if _, err := uuid.Parse(orderID); err != nil {
+		slog.Warn("POCV: dead-lettering "+what+" with malformed orderId", "saga_id", sagaID, "order_id", orderID, "error", err)
+		return rabbitmq.Permanent(fmt.Errorf("malformed orderId %q: %w", orderID, err))
 	}
 	return nil
 }

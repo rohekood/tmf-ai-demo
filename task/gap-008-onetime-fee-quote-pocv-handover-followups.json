@@ -1,0 +1,14 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-quote-pocv-handover review",
+  "description": "Non-blocking findings from the round-1 re-review of PR #708 (task gap-008-onetime-fee-quote-pocv-handover).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs/interfaces",
+  "depends_on": ["gap-008-onetime-fee-quote-pocv-handover"],
+  "checklist": [
+    {
+      "step": "In task/done/gap-008-onetime-fee-quote-pocv-handover.json the first decision ('a quote without a fee gets neither list', rejecting an always-present cartTotalPrice) is left as-is next to the decision that supersedes it. Prefix it with 'SUPERSEDED by the later decision' so the record does not read as contradictory.",
+      "done": false
+    }
+  ]
+}

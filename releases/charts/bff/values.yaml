@@ -26,8 +26,8 @@ env:
   #     provisions (the user needs no declare right). Each event reaches ONE replica only, so this
   #     mode is refused with replicaCount > 1 or autoscaling.enabled.
   #   exclusive (opt-in): every replica declares its own exclusive, auto-delete, server-named queue
-  #     bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market
-  #     (evt.qual.#), so every replica receives every event and the bff scales (replicaCount, HPA).
+  #     bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#), ex.domain.market
+  #     (evt.qual.#) and ex.domain.commerce (evt.cart.item.add_failed), so every replica receives every event and the bff scales (replicaCount, HPA).
   #     PRECONDITIONS: (1) the RabbitMQ user has configure/write/read rights to declare and bind a
   #     queue (RABBITMQ_PASSIVE_DECLARE=true covers only the exchanges, never this queue; without
   #     the rights the bff exits at startup and crash-loops); (2) in the SAME change, remove the

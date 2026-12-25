@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // RuleSet names the version of the rules that produced an assessment. It is part of every answer
@@ -63,6 +64,10 @@ const (
 // ErrInvalidApplication wraps every validation failure of an Application.
 var ErrInvalidApplication = errors.New("invalid credit application")
 
+// ErrInvalidCustomerEvent wraps the refusal of a customer event that carries no usable customer
+// id or start date: it can never be applied, however often it is redelivered.
+var ErrInvalidCustomerEvent = errors.New("invalid customer event")
+
 // ErrUnsupportedCurrency wraps the refusal of an Application whose currency has no configured
 // limits. There is no exchange rate: a currency is scored only on a scale written for it.
 var ErrUnsupportedCurrency = errors.New("unsupported currency")
@@ -118,9 +123,49 @@ func ParseCurrencyLimits(raw string) (map[string]Limits, error) {
 	return out, nil
 }
 
-// Application is what the caller knows about the customer and the order. The service holds no
-// customer data of its own (it has no bureau and no database), so the caller supplies the facts
-// the rules score.
+// Request is what a caller of the credit check sends: who is asking and for how much. The facts
+// the rules score (tenure, defaults, arrears) are not part of it: Credit Check looks them up
+// itself by CustomerID in its credit-history store (CreditHistory), so no caller can supply, or
+// forge, them.
+type Request struct {
+	CustomerID string
+	// MonthlyAmount is the recurring amount the order commits the customer to, in Currency.
+	MonthlyAmount float64
+	Currency      string
+	// CartID and OrderID correlate the decision with the checkout it gates (docs/ANALYSIS_BROADBAND.md
+	// s.6.1). They are never scored: only logged, so an audit line is found by either id.
+	CartID, OrderID string
+}
+
+// CreditHistory is what the credit-history store holds about one customer: the record of an
+// outside credit agency, which the platform stands in for. A customer with no record has a clean
+// one: the zero CreditHistory (no defaults, no arrears, a tenure of 0).
+type CreditHistory struct {
+	// CustomerSince is when the customer's file starts (their tenure counts from it); zero when
+	// unknown.
+	CustomerSince time.Time
+	// DefaultsLast24Months counts missed-payment defaults in the last 24 months.
+	DefaultsLast24Months int
+	// ArrearsAmount is the overdue balance the customer owes today, in the currency of their market.
+	ArrearsAmount float64
+}
+
+// TenureMonths is the number of whole months from CustomerSince to now; an unknown or future
+// start is 0.
+func (h CreditHistory) TenureMonths(now time.Time) int {
+	start := h.CustomerSince
+	if start.IsZero() || !start.Before(now) {
+		return 0
+	}
+	months := (now.Year()-start.Year())*12 + int(now.Month()-start.Month())
+	if now.Before(start.AddDate(0, months, 0)) {
+		months--
+	}
+	return months
+}
+
+// Application is the set of facts the rules score: the request joined with the customer's
+// credit history. The use case assembles it; callers never send the history facts.
 type Application struct {
 	CustomerID string
 	// MonthlyAmount is the recurring amount the order commits the customer to, in Currency.

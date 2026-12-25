@@ -247,7 +247,7 @@ replica (far above a demo's tens of users).
     `autoscaling.enabled=true` or `replicaCount` above 1, which keeps the HPA exclusive-only.
     `env.eventsQueueMode: exclusive` is the opt-in that lets the bff scale: each replica declares
     its own exclusive, auto-delete, server-named queue bound to `catalog_events` (`evt.#`),
-    `ex.domain.order` (`evt.order.saga.#`) and `ex.domain.market` (`evt.qual.#`), so every replica
+    `ex.domain.order` (`evt.order.saga.#`), `ex.domain.market` (`evt.qual.#`) and `ex.domain.commerce` (`evt.cart.item.add_failed`), so every replica
     gets every event and `replicaCount`/the HPA can be anything. Covered by a real-broker test with
     two bff consumers and one websocket client each. Switching to exclusive has two preconditions:
     - The RabbitMQ user needs configure/write/read rights to declare a queue and bind it. In the
@@ -291,7 +291,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | demo-ui | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
 | pocv, pricing, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
-| credit-check | none (answers commands over the broker) | RabbitMQ 5672/5671 (no database) |
+| credit-check | none (answers commands over the broker) | Postgres 5432 (the credit-history store, read only), RabbitMQ 5672/5671 |
 | service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432, RabbitMQ 5672/5671 (publishes only) |
 | quote | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 |
 | account-payment | none until callers are listed (`networkPolicy.ingress.from`; REST APIs on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432 and RabbitMQ 5672/5671 (consumes `evt.customer.created`; calls no service) |

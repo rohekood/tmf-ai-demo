@@ -59,7 +59,9 @@ func TestCreditClient_Assess(t *testing.T) {
 			}
 			var sent map[string]any
 			_ = json.Unmarshal(tt.rpc.sentBytes, &sent)
-			if sent["customerId"] != "c1" || sent["monthlyAmount"] != 24.0 || sent["currency"] != "EUR" || sent["cartId"] != "cart" || sent["orderId"] != "ord" || sent["tenureMonths"] != 0.0 {
+			if sent["customerId"] != "c1" || sent["monthlyAmount"] != 24.0 || sent["currency"] != "EUR" || sent["cartId"] != "cart" || sent["orderId"] != "ord" || len(sent) != 5 {
+				// Exactly these five fields: no credit facts are sent, Credit Check looks the
+				// customer's history up itself (gap-025-credit-history-source).
 				t.Errorf("request = %s", tt.rpc.sentBytes)
 			}
 		})

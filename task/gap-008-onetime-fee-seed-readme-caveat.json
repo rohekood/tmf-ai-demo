@@ -1,0 +1,22 @@
+{
+  "title": "Remove the README install-fee caveat from the demo catalog seed paragraph",
+  "description": "gap-008-onetime-fee-seed added a sentence to the README demo catalog seed paragraph saying the 99.00 EUR install fee on Fiber Internet 500 Installed is only shown and charged once gap-008-onetime-fee-ui, gap-008-onetime-fee-order and gap-008-onetime-fee-payment land. Once all three have landed the sentence is false; remove it. Follow-up of gap-008-onetime-fee-seed (PR https://github.com/rohekood/tmf-ai-demo/pull/701).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "README.md",
+  "depends_on": [
+    "gap-008-onetime-fee-ui",
+    "gap-008-onetime-fee-order",
+    "gap-008-onetime-fee-payment"
+  ],
+  "checklist": [
+    {
+      "step": "Verify the three tasks are closed and the fee is shown in the UI, carried on the order and charged once; then delete the sentence starting 'The install fee is only shown and charged once' from the README.md demo catalog seed paragraph",
+      "done": false
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "title": "Shopping cart: store and expose the one-time fee next to the recurring total",
+  "description": "The cart stores one amount per item and a recurring total. Consume the oneTime price Pricing now answers (gap-008-onetime-fee-pricing): item prices carry the recurring and the oneTime price, cartTotalPrice gets a oneTime entry (net, tax, gross) next to the recurring one, exposed in the TMF663 cart payload. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-pricing"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: cart payload shape (cartTotalPrice[] with priceType recurring and oneTime, item price[] likewise) and how a cart without a fee looks (no oneTime entry)",
+      "done": true
+    },
+    {
+      "step": "cmd.cart.price.update handler stores the item oneTime price and the oneTime total, version check unchanged; tests first including a repriced cart that loses its fee",
+      "done": true
+    },
+    {
+      "step": "TMF663 GET cart returns the oneTime entry in cartTotalPrice and on the item price; evt.cart.session.updated and docs/interfaces updated",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for each new behaviour; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Compose smoke: add an offering with an install fee, GET the cart, both totals present and correct",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T01:16:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart payload shape: the existing flat recurring fields (totalPriceAmount, totalNetAmount, totalTaxAmount, taxRate, totalPriceCurrency; item unitAmount, currency, price) are unchanged and recurring-only. Added TMF663 cartTotalPrice[] on the cart (always present: recurring entry first, a oneTime entry only when the cart has a fee) and itemPrice[] on an item (present only on an item that has a fee: recurring, then oneTime). A cart or item without a fee has no oneTime entry; a repriced cart that lost its fee loses it; any add/remove clears the fee with the other totals until Pricing answers.",
+      "rationale": "The cart has no cartTotalPrice today (the task text assumed one), so adding the array is additive and no consumer reads it. itemPrice is omitted for a fee-less item because POCV forwards cart items to inventory under a key-exact contract (docs/interfaces/inventory.json, checked by services/pocv/internal/usecase/contract_test.go and the cart's cart_item_contract_test.go): an always-present itemPrice would have forced an edit in pocv, which gap-025-credit-referral-review is changing. Rejected: a flat oneTime field on the cart (a consumer summing or reading flat totals could pick it up; the fee is only in the array); replacing price/unitAmount (would break BFF, UI, pocv, quote)."
+    },
+    {
+      "timestamp": "2026-12-25T01:16:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Consumers checked and safe: nothing in the repo reads cartTotalPrice or itemPrice, so the new arrays and the oneTime entry cannot break a cartTotalPrice[0] or a sum over the array. BFF GetCart passes the cart reply through and credit_precheck reads totalPriceAmount; POCV (saga_lifecycle.go) reads totalPriceAmount and forwards items; the UI reads totalPriceAmount; quote decodes evt.cart.session.updated/priced with plain json.Unmarshal into its own struct (no DisallowUnknownFields anywhere on these paths). All flat recurring values are unchanged, so the charged amount (POCV payment) stays the recurring gross; the fee is not charged yet, that is gap-008-onetime-fee-order/-payment. POCV, quote and inventory suites pass unchanged.",
+      "rationale": "No consumer fix is needed; recorded here instead of editing pocv/BFF/UI files owned by the parallel gap-025 work. Follow-up for the order/quote/payment/ui tasks is already on the board."
+    },
+    {
+      "timestamp": "2026-12-25T01:16:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Storage: migration 000005 adds carts.total_one_time_amount|net|tax and one_time_tax_rate, and cart_items.one_time_unit_amount|tax_rate|net_amount|tax_amount, NOT NULL DEFAULT 0; zero means no fee. The fee currency is the cart's/item's currency (Pricing drops a fee in another currency). Item oneTime carries its own taxRate so the fee line keeps its own rate, as asked by the per-line taxRate coordination item of the gap-008 followups.",
+      "rationale": "Nullable columns or a separate fee table were rejected: a fee must be above zero for Pricing to send it, so 0 is an unambiguous absent, matching how the net/tax columns of 000004 work and keeping the DAO plain."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-cart",
+    "pr_number": 699,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/699",
+    "pushed_at": "2026-12-25T01:17:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T01:27:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/699",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Shopping-cart 100% coverage; pocv, quote, product-inventory suites, gofmt, vet, golangci-lint, check-modules-standalone pass. Own compose smoke (rabbitmq, postgres, shopping-cart, pricing; project rv8): fee cart answers cartTotalPrice [recurring 49.60, oneTime 108.90] and itemPrice with oneTime; an offering that lost its fee then re-added gives cartTotalPrice with recurring only. Consumers: no code reads cartTotalPrice/itemPrice (quote's itemPrice is its own type); flat recurring fields unchanged so nothing double-counts. Stale-version guard precedes the fee write and UpdatePrice/AddItem/RemoveItem run under the cart lock; recalculate clears fees. Migration 000005 additive, NOT NULL DEFAULT 0, down drops in reverse. itemPrice-only-with-fee deviation judged acceptable but a smell; normalisation tracked in follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T01:37:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover for shopping-cart (100% every package), pocv, quote, product-inventory (all pass, 100%); gofmt, go vet, golangci-lint on shopping-cart clean; check-modules-standalone passes; board validator clean; branch contains origin/main (no conflicts). Read the full diff: handler, usecase, domain marshalling, migration 000005 match the review. Malformed pricing (total oneTime without item oneTime or the reverse) can only come from a faulty Pricing message, which builds both from one calculation; recalculate clears fees on any item change, so no cart-side path yields a mismatch. Fine as the filed follow-up."
+  }
+}

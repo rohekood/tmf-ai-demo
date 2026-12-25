@@ -52,7 +52,7 @@ describe('OrderStatusPage', () => {
     it('navigates to confirmation when completed', () => {
         vi.useFakeTimers();
         vi.mocked(api.useSagaStatus).mockReturnValue({
-            data: { status: 'COMPLETED', orderId: 'order123' },
+            data: { status: 'COMPLETED', orderId: 'order123', cartId: 'cart9' },
             isLoading: false,
         } as unknown as ReturnType<typeof api.useSagaStatus>);
 
@@ -144,6 +144,56 @@ describe('OrderStatusPage', () => {
         expect(screen.getByRole('alert')).not.toHaveTextContent(/cancel/i);
         expect(screen.getByRole('link', { name: 'Modify Cart' })).toHaveAttribute('href', '/order/cart');
         expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'failed');
+    });
+
+    it('tells the customer a referred order is held for review, with the reasons and the held order id', () => {
+        renderPage({
+            data: {
+                status: 'HELD', currentStep: 'ORDER_HOLD', orderId: 'order-held-1',
+                payload: { creditReferral: { reasons: ['TENURE_12M', 'ARREARS', 'ARREARS'] } },
+            },
+            isLoading: false, error: null,
+        });
+        expect(screen.getByText('HELD')).toHaveClass('badge-warning');
+        const notice = screen.getByRole('status');
+        expect(within(notice).getByRole('heading', { name: 'Your order is under review' })).toBeInTheDocument();
+        expect(within(notice).getByText('There is an outstanding balance on your account')).toBeInTheDocument();
+        expect(within(notice).getAllByRole('listitem')).toHaveLength(1);
+        expect(notice).not.toHaveTextContent(/ARREARS|TENURE/);
+        expect(notice).toHaveTextContent('Order ID: order-held-1');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByRole('link', { name: 'Modify Cart' })).toBeNull();
+        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'pending');
+    });
+
+    it('still says under review for a held order without reasons or an order id yet', () => {
+        renderPage({ data: { status: 'HELD', currentStep: 'ORDER_HOLD' }, isLoading: false, error: null });
+        const notice = screen.getByRole('heading', { name: 'Your order is under review' }).parentElement as HTMLElement;
+        expect(within(notice).queryByText('Why:')).toBeNull();
+        expect(notice).not.toHaveTextContent('Order ID');
+    });
+
+    it('does not clear the cart while the order is held: it still belongs to the held order', () => {
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+        renderPage({ data: { status: 'HELD', currentStep: 'ORDER_HOLD', cartId: 'cart-1' }, isLoading: false, error: null });
+        expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-1');
+    });
+
+    it('says the order was not approved when the operator rejected the held order', () => {
+        renderPage({
+            data: { status: 'FAILED', currentStep: 'ORDER_HOLD', orderId: 'order-held-1', history: [{ event: 'credit-review-held' }, { event: 'credit-review-rejected', reason: 'CREDIT_REVIEW_REJECTED' }] },
+            isLoading: false, error: null,
+        });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Your order was not approved');
+        expect(alert).toHaveTextContent(/Nothing was reserved or charged/);
+        expect(alert).not.toHaveTextContent('Order processing failed');
+        expect(within(alert).getByRole('link', { name: 'Modify Cart' })).toHaveAttribute('href', '/order/cart');
+    });
+
+    it('keeps the generic failure for a saga that failed without a review rejection', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', history: [{ event: 'credit-review-approved' }] }, isLoading: false, error: null });
+        expect(screen.getByRole('alert')).toHaveTextContent('Order processing failed');
     });
 
     it('refetches the saga status when a live event arrives, and not before', () => {

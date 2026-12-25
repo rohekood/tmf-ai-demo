@@ -24,7 +24,7 @@ The service consumes commands via RabbitMQ (from BFF or Pricing Service).
 | Topic / Subject | Payload Schema | Source | Description |
 | :--- | :--- | :--- | :--- |
 | `cmd.cart.session.create` | `CreateCartCmd` | BFF | Create a new session. |
-| `cmd.cart.item.add` | `AddCartItemCmd` | BFF | Carries `customerId` (a uuid, optional; a non-uuid is dead-lettered), which the cart stores so Pricing can price by the customer's tier. **Pricing source** (`CART_PRICING_SOURCE`, see "Pricing source" below): with `pricing` the item is added unpriced (unit price 0, cart status `Pricing`, totals cleared) and `evt.cart.session.updated` asks Pricing; the qualification session and `product_prices` are not read. With `inline` (default) the cart prices the item itself: priced from the qualification session or, without one, from the price the cart synced from `evt.catalog.offering.created`. A synced price of 0 is a free offering and is added at 0. An offering with no synced price yet is NOT added at 0: the command fails with a retryable error (`ports.ErrPriceNotSynced`), is retried with the consumer's bounded backoff so the sync can land, then dead-lettered. The command is fire-and-forget (the BFF has answered 202), so the user sees the item missing from the cart, never a free one. The consumer is serial, so a retried `ErrPriceNotSynced` holds the cart command queue for about 3.5s per message (3 retries at 0.5s, 1s and 2s) before it dead-letters. |
+| `cmd.cart.item.add` | `AddCartItemCmd` | BFF | Carries `customerId` (a uuid, optional; a non-uuid is dead-lettered), which the cart stores so Pricing can price by the customer's tier. **Pricing source** (`CART_PRICING_SOURCE`, see "Pricing source" below): with `pricing` the item is added unpriced (unit price 0, cart status `Pricing`, totals cleared) and `evt.cart.session.updated` asks Pricing; the qualification session and `product_prices` are not read. With `inline` (default) the cart prices the item itself: priced from the qualification session or, without one, from the price the cart synced from `evt.catalog.offering.created`. A synced price of 0 is a free offering and is added at 0. An offering with no synced price yet is NOT added at 0: the command fails with a retryable error (`ports.ErrPriceNotSynced`), is retried with the consumer's bounded backoff so the sync can land, then dead-lettered. The command is fire-and-forget (the BFF has answered 202), so the item is missing from the cart, never free, and the user is told why: when the consumer dead-letters an add command (permanent error or retries exhausted) its dead-letter hook (`handler.NewAddFailureHook`) records `evt.cart.item.add_failed` in the outbox with the command's user headers (see "Add failure event" below). The consumer is serial, so a retried `ErrPriceNotSynced` holds the cart command queue for about 3.5s per message (3 retries at 0.5s, 1s and 2s) before it dead-letters. |
 | `cmd.cart.item.update` | `UpdateCartItemCmd` | BFF | Change quantity/config. |
 | `cmd.cart.item.remove` | `RemoveCartItemCmd` | BFF | Remove an item. An RPC: replies when committed (also for an already-removed item), or `NOT_FOUND` for an unknown cart (acked after that reply, not dead-lettered: the caller already has its answer; only a reply that fails to publish is retried); needs a `replyTo`. `query.cart.get` for an unknown cart still replies `null` (not NOT_FOUND): the UI stores the cartId before the async add creates the cart and reads `null` as an empty cart. |
 | `cmd.cart.price.update` | `UpdateCartPriceCmd` | Pricing Svc | Apply calculated prices to items/total. |
@@ -40,6 +40,10 @@ The service emits events to broadcast state changes.
 | `evt.cart.session.priced` | `Cart` | Prices applied successfully. |
 | `evt.cart.session.checkout_initiated` | `CartCheckoutNotification` | Handover to POCV Saga. |
 | `evt.cart.session.deleted` | `CartDeleteNotification` | Cart emptied/expired. |
+| `evt.cart.item.add_failed` | `{eventType, cartId, offeringId, quantity, reason, message, failedAt}` ([`docs/interfaces/shopping-cart.json`](../../../docs/interfaces/shopping-cart.json)) | A `cmd.cart.item.add` was dead-lettered after the BFF had answered 202. Addressed to the command's user (see below). |
+
+#### Add failure event
+`cmd.cart.item.add` is fire-and-forget, so a failure after the BFF's 202 would leave the item silently missing. The command consumer (`q.cart.commands`) is built with `rabbitmq.WithDeadLetterHook`: when it dead-letters a message (a permanent error at once, a transient one after its retries) the hook (`internal/adapter/handler/add_failure_hook.go`) turns an add command into `evt.cart.item.add_failed` with a `reason` (`PRICE_NOT_SYNCED`, `QUALIFICATION_SESSION_EXPIRED`, `QUALIFICATION_UNAVAILABLE`, `OFFERING_NOT_QUALIFIED`, `OFFERING_NOT_ELIGIBLE`, or `ADD_FAILED`). The event is written to the outbox (`outbox_events`, no cart row changes) with the headers of the consumed command (`X-User-ID`, `user`, `X-Correlation-ID`), so the relay publishes it as that user's event; the BFF's `/ws/events` hub delivers it only to that user's connections. It is best effort: a failed write is logged and the message is dead-lettered anyway. The event is late by the retry time (about 3.5s for `ErrPriceNotSynced`).
 
 ### 2.3 Queries (RPC)
 *   **Queue**: `query.cart.session.get`
@@ -120,6 +124,25 @@ The nullable JSONB `headers` column (migration `000003_outbox_headers`) holds th
 3.  Comparison: `cmd.for_version (1) != cart.version (2)`.
 4.  Action: **Ignore/Drop** the command.
 5.  Outcome: Pricing Service will eventually process v2 and send a new command (for v2), which will be accepted.
+
+## One-time fee (`gap-008-onetime-fee-cart`)
+
+An offering with a one-time fee (an install fee) is answered by Pricing as a separate `oneTime`
+price next to the recurring one (owner decision 2026-12-24; `docs/interfaces/pricing.json`).
+`cmd.cart.price.update` stores it per item (`cart_items.one_time_*`) and as the cart total
+(`carts.total_one_time_*`, `one_time_tax_rate`, migration 000005); `0` means no fee. The recurring
+columns and fields never include it. It is exposed as the TMF663 price lists `cartTotalPrice[]` and
+`items[].itemPrice[]` of the cart (`query.cart.get`, `evt.cart.session.updated`, `evt.cart.session.priced`):
+`cartTotalPrice` always has the recurring entry first and a `oneTime` entry only when there is a fee;
+`itemPrice` is always present on an item (recurring first, then `oneTime` only on an item with a fee),
+as TMF663 has it (always a list) and as `cartTotalPrice` is; the item shape POCV forwards to inventory
+(`docs/interfaces/inventory.json`, key-exact) documents it, and a cart without a fee looks as before plus
+the one recurring `cartTotalPrice` entry and the one recurring `itemPrice` entry per item. A `cmd.cart.price.update`
+whose `totalPrice.oneTime` is present without any `itemPrices[].oneTime` (or the reverse) is stored as sent but
+logged as a warning: Pricing computes both from the same items, so the pair is a Pricing bug, and rejecting it
+would leave the cart in `Pricing` for good. A price update replaces the fee (a repriced cart
+that lost it has none), is dropped when stale like the rest, and any add/remove clears the fee with
+the other totals until Pricing answers. Shape: `docs/interfaces/shopping-cart.json`.
 
 ## Pricing source (`CART_PRICING_SOURCE`)
 

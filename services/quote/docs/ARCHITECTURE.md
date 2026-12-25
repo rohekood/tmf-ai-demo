@@ -29,6 +29,29 @@ or the cart synchronously.
   (`rabbitmq.Permanent`); a database failure is retried. Contract: `docs/interfaces/quote.json`
   (pinned by `internal/usecase/contract_test.go`, including the cart's JSON tags).
 
+### 1.1 The one-time fee (decision, task `gap-008-onetime-fee-quote`)
+The quote carries prices, taken from the priced cart event it already consumes (never from Pricing
+directly, per the rejection above). Owner decision 2026-12-24: an install fee is a separate price of
+priceType `oneTime` next to the recurring total; VAT applies, the customer-tier discount and
+campaigns do not; it is charged once, with the first bill. The cart publishes it additively
+(`cartTotalPrice[]` and `items[].itemPrice[]` with a `oneTime` entry only when there is a fee); the flat
+recurring fields never include it.
+* `ParsePricedCart` reads the `oneTime` entries into `Totals.OneTime` (`net`, `tax`, `gross`,
+  `taxRate`) and `Item.OneTime` (`unitAmount`, `taxRate`, `netAmount`, `taxAmount`); nil without a fee.
+  Item fees live in the existing `items` JSONB; the total in a new nullable `one_time` JSONB column of
+  `priced_carts` and `quotes` (migration 5). A repricing without a fee clears it (the upsert assigns
+  the column from the new event).
+* REST: `quoteTotalPrice` gets `{priceType: oneTime, dutyFreeAmount (net), taxIncludedAmount (gross),
+  taxRate}` after the `total` entry; an item with a fee gets `{priceType: oneTime, dutyFreeAmount (net
+  fee of one unit), taxRate}` after its `unitPrice`. Entries only when there is a fee, so a quote
+  without one is unchanged. `total` stays the recurring price.
+* `evt.quote.accepted` carries `items[].oneTime` and `totals.oneTime` additively (omitted without a
+  fee). POCV does not consume them yet and still charges `totals.gross` (the recurring gross): that
+  is a separate follow-up task, since POCV is being changed by another PR.
+* Rejected: folding the fee into `total` or the unit price (the owner wants it separate and a recurring
+  total that is only recurring); a new event or REST field outside the TMF648 price lists (the
+  `quoteItemPrice` / `quoteTotalPrice` arrays already take any priceType).
+
 ## 2. Quote lifecycle
 ```
 POST {cartId}  -> quote (approved), snapshot of the priced cart, validFor = now .. now+QUOTE_VALIDITY
@@ -64,7 +87,7 @@ stays `approved`), while rejecting it is 409 `quoteExpired` like accepting it.
 any other state is 400; 409 `quoteExpired`, 409 `invalidTransition`).
 Fields: `id`, `href`, `state`, `quoteDate`, `validFor`, `effectiveQuoteCompletionDate`, `cartId` and
 `cartVersion` (vendor extensions: the cart and the cart version the prices are for), `relatedParty`, `quoteItem` (`productOffering`, `quantity`, unit net price as
-`dutyFreeAmount`), `quoteTotalPrice` (`dutyFreeAmount` net, `taxIncludedAmount` gross, `taxRate`).
+`dutyFreeAmount`, plus a `oneTime` price when the item has an install fee), `quoteTotalPrice` (`dutyFreeAmount` net, `taxIncludedAmount` gross, `taxRate`, plus a `oneTime` entry when the cart has a fee, s.1.1).
 Errors are `{code, reason}`. The API has no authentication and no gateway route yet (published on
 `127.0.0.1` in the compose stack only); see s.5.
 

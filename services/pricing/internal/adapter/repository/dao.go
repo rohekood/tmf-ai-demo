@@ -11,7 +11,12 @@ type PriceLookupTable struct {
 	Currency string  `gorm:"type:char(3);not null"`
 	// TaxCategory is the catalog's tax category of the price; empty when it names none.
 	TaxCategory string `gorm:"not null;default:''"`
-	UpdatedAt   time.Time
+	// OneTimeAmount, OneTimeCurrency and OneTimeTaxCategory are the offering's one-time fee; the
+	// amount and currency are NULL when it has none.
+	OneTimeAmount      *float64 `gorm:"type:decimal(10,2)"`
+	OneTimeCurrency    *string  `gorm:"type:char(3)"`
+	OneTimeTaxCategory string   `gorm:"not null;default:''"`
+	UpdatedAt          time.Time
 	// SourceUpdatedAt is the producer's timestamp of the state the row holds (orders writes).
 	SourceUpdatedAt time.Time `gorm:"not null"`
 	// Active is false for a tombstone: the offering has no price (any more).

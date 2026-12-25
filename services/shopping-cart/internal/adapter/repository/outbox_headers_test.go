@@ -69,3 +69,34 @@ func TestSave_NeverStoresAuthorization(t *testing.T) {
 func TestSave_NoHeadersWithoutUserOrCorrelation(t *testing.T) {
 	assert.Equal(t, "", saveOneEvent(t, context.Background()))
 }
+
+// SaveEvents writes cart-less outbox rows with the acting user's headers, so the relay publishes
+// them as that user's events; it never stores an Authorization either.
+func TestEventStore_SaveEventsStoresTheUserHeaders(t *testing.T) {
+	db := setupDB(t)
+	store := repository.NewEventStore(db)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|alice")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-9")
+	evtID := uuid.NewString()
+
+	require.NoError(t, store.SaveEvents(ctx, []domain.OutboxEvent{{
+		ID: evtID, Topic: rabbitmq.EvtCartItemAddFailed, Payload: []byte(`{"cartId":"c"}`),
+		Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC(),
+	}}))
+
+	var row struct{ Topic, Status, Headers string }
+	require.NoError(t, db.Raw("SELECT topic, status, headers::text AS headers FROM outbox_events WHERE id = ?", evtID).Scan(&row).Error)
+	assert.Equal(t, rabbitmq.EvtCartItemAddFailed, row.Topic)
+	assert.Equal(t, domain.OutboxStatusPending, row.Status)
+	assert.JSONEq(t, `{"user":"auth0|alice","X-User-ID":"auth0|alice","X-Correlation-ID":"corr-9"}`, row.Headers)
+}
+
+func TestEventStore_SaveEventsNothingAndErrors(t *testing.T) {
+	store := repository.NewEventStore(setupDB(t))
+
+	assert.NoError(t, store.SaveEvents(context.Background(), nil))
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.Error(t, store.SaveEvents(cancelled, []domain.OutboxEvent{{ID: uuid.NewString(), Topic: "t", Payload: []byte(`{}`), Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}}))
+}

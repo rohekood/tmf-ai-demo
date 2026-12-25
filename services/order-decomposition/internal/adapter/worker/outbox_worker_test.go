@@ -3,6 +3,7 @@ package worker_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/order-decomposition/internal/adapter/repository"
 	"tmf/services/order-decomposition/internal/adapter/worker"
 
@@ -176,6 +178,28 @@ func TestOutboxWorker(t *testing.T) {
 		var status string
 		db.Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status)
 		assert.Equal(t, "PENDING", status)
+	})
+
+	t.Run("Should hold an unroutable event pending", func(t *testing.T) {
+		// Earlier subtests leave PENDING rows behind; this pass must see only its own.
+		require.NoError(t, db.Where("status = ?", "PENDING").Delete(&repository.OutboxTable{}).Error)
+		evtID := uuid.New().String()
+		require.NoError(t, db.Create(&repository.OutboxTable{
+			ID: evtID, Topic: "held-topic", Payload: []byte(`{}`), Status: "PENDING", CreatedAt: time.Now().Add(-time.Hour).UTC(),
+		}).Error)
+		logs := captureLogs(t)
+		pub := new(MockPublisher)
+		pub.On("Publish", mock.Anything, exchangeName, "held-topic", mock.Anything).
+			Return(fmt.Errorf("publish: %w", rabbitmq.ErrUnroutable))
+
+		worker.NewOutboxWorker(db, pub, exchangeName).ProcessEvents(context.Background())
+
+		var status string
+		require.NoError(t, db.Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status).Error)
+		assert.Equal(t, "PENDING", status, "an unroutable command is held, not marked published")
+		assert.Contains(t, logs.String(), "No queue bound")
+		assert.NotContains(t, logs.String(), "Failed to publish event", "holding is expected, not an error")
+		require.NoError(t, db.Delete(&repository.OutboxTable{}, "id = ?", evtID).Error)
 	})
 
 	t.Run("Should handle DB error", func(t *testing.T) {

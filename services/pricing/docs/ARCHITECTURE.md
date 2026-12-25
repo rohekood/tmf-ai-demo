@@ -22,7 +22,8 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
 
 ## 2. Pricing rules (`internal/core/domain/pricing.go`)
 * Unit price = the offering's list price from `price_lookup` (the recurring price, else the
-  one-time price; usage prices are never a unit price) less the **customer-tier discount**:
+  one-time price; usage prices are never a unit price; a one-time price next to a recurring one is
+  the fee, below) less the **customer-tier discount**:
   VIP 20 %, Premium 10 %, Standard/unknown 0 %. The discount rates were ported from
   `services/qualification` (`usecase/pricing.go`); removing them there is
   `gap-023-tier-discounts-to-pricing`. The discount is listed by name on the item price.
@@ -32,16 +33,43 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   recurring prices are never summed, and prices in different currencies are never converted: the
   winner keeps its own currency, which becomes the row's currency (pinned by
   `TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies`).
-* **Multiple charges are out of scope (decision)**: an offering that has both a recurring price
-  and a one-time price (e.g. a monthly fee plus an install fee) is priced at its recurring price
-  only; the one-time fee is dropped, not added to the first charge. Reason: every consumer
-  downstream carries exactly one amount per item (the item price's `unitPrice` in
-  `cmd.cart.price.update`, the cart line, the order and the payment amount), and nothing
-  understands a one-time charge next to a recurring one. Modelling it (a `oneTimePrice` on the
-  item price) would also need a product decision on what is charged at checkout (first period
-  plus fee, or the fee as a separate payment) and how discounts and VAT apply to the fee, and it
-  would change the cart, order and payment flow, not just Pricing. Until that is decided the
-  contract stays one `unitPrice` per item.
+* **One-time fee (decided 2026-12-24, delivered by `gap-008-onetime-fee-pricing`)**: an offering
+  that has a recurring price *and* a one-time price (a monthly fee plus an install fee) answers the
+  one-time price as a **separate line**, its own price of `priceType` `oneTime` next to the
+  recurring price, never summed into it. Decisions:
+  * **Replica.** `price_lookup` keeps the first `one_time` price next to the recurring winner
+    (`one_time_amount`, `one_time_currency`, `one_time_tax_category`, migration 000007; NULL
+    amount = no fee), written with the row and ordered by `lastUpdate` like it; a newer event
+    without a one-time price clears the fee. The replica is fed by Pricing's own consumer of
+    `evt.catalog.offering.*`, so the catalog service needs no change. An offering with only a
+    one-time price keeps today's behaviour: that price is the unit price and there is no fee. Today a
+    device sold outright is therefore a recurring amount: it sits in the cart's recurring total (the
+    demo-ui shows it under "Total per month"), the credit check receives it as `monthlyAmount` and
+    billing treats it as recurring; the saga captures that recurring gross once at checkout only because
+    bills do not exist yet. This is deliberate for now (decision on
+    `pricing-one-time-only-offering-fee-vs-unit-price`): pricing it as a fee would give the cart a recurring total of 0, and the saga charges the recurring gross only, so
+    account-payment (amount must be greater than zero) would decline a device-only checkout; the
+    credit check (`monthlyAmount`) and the demo-ui ("Total per month") would also show 0. Until the
+    fee is charged (`gap-008-onetime-fee-payment`), a device sold outright must be modelled as a
+    recurring price plus a one_time fee, like the seed's Wifi 6 Router. The switch is the follow-up
+    `pricing-one-time-only-offering-as-fee`. A fee of zero (or one that rounds to zero cents) is no fee.
+  * **Amounts.** Fee of a line = `round2(round2(fee) x quantity)`; no tier discount and no
+    campaign ever applies to it. A fee that is zero, rounds to zero, has an empty
+    currency or is not in the cart's currency (Pricing never converts) is dropped, with a WARN
+    (offering id and both currencies) for the last two, and the recurring part is priced as
+    before: a fee never fails a cart.
+  * **VAT** at the rate of the *fee price's* tax category (its own `tax[].taxCategory`, the same
+    `PRICING_TAX_RATES` table and region rule as section 2 "Tax"), not the recurring price's. The
+    fee tax is computed per rate on the fee nets, separately from the recurring tax.
+  * **Wire.** `itemPrices[].oneTime` `{priceType, unitPrice, currency, taxRate, netAmount,
+    taxAmount}` and `totalPrice.oneTime` `{priceType, amount (gross), netAmount, taxAmount,
+    taxRate, currency}`, both omitted without a fee; schema in `docs/interfaces/pricing.json`.
+    Everything outside `oneTime` is recurring-only (the fee is never in `unitPrice` or
+    `totalPrice.amount`), so the fields are additive; the cart decodes the answer with plain
+    `json.Unmarshal` and stores them (delivered by `gap-008-onetime-fee-cart`, pinned by a test in
+    the cart's handler).
+  * It is **charged once, with the first bill**; that is for the order, quote and billing tasks
+    (`-order`, `-quote`, `-payment`, `-ui`, `-seed`; the cart is delivered), not for Pricing.
 * **Campaigns** (`gap-023-pricing-campaigns`): each campaign of the `campaigns` replica that
   applies at the time of pricing is a named discount (the campaign's `name`) after the tier
   discount. A campaign is `discountPercent` (above 0, at most 100) off the list price of the
@@ -156,20 +184,26 @@ when `forVersion` is its current version and drops it otherwise (the newer versi
 already triggered a newer price).
 
 ## 4. `cmd.cart.price.update` payload
+Schema: `docs/interfaces/pricing.json`.
 ```json
 {
   "cartId": "...", "forVersion": 4,
-  "itemPrices": [{"itemId": "...", "unitPrice": 40.00, "currency": "EUR",
-                  "discounts": [{"name": "VIP tier discount", "amount": -10.00}]}],
-  "totalPrice": {"amount": 80.00, "currency": "EUR"}
+  "itemPrices": [{"itemId": "...", "unitPrice": 40.00, "currency": "EUR", "taxRate": 0.24,
+                  "discounts": [{"name": "VIP tier discount", "amount": -10.00}],
+                  "oneTime": {"priceType": "oneTime", "unitPrice": 99.00, "currency": "EUR",
+                              "taxRate": 0.10, "netAmount": 198.00, "taxAmount": 19.80}}],
+  "totalPrice": {"amount": 99.20, "netAmount": 80.00, "taxAmount": 19.20, "taxRate": 0.24, "currency": "EUR",
+                 "oneTime": {"priceType": "oneTime", "amount": 217.80, "netAmount": 198.00,
+                             "taxAmount": 19.80, "taxRate": 0.10, "currency": "EUR"}}
 }
 ```
-`totalPrice.amount` is the total before tax; tax is `gap-023-tax-calculation` (it adds the design's
-`taxIncluded`). The cart ignores `discounts`.
+`totalPrice.amount` is the recurring gross total (tax in section 2); the `oneTime` objects are the
+separate fee price and are absent when no item has a fee. The cart ignores `discounts` and, until
+`gap-008-onetime-fee-cart`, the `oneTime` objects.
 
 ## 5. Persistence
 Postgres, golang-migrate (`internal/infrastructure/postgres/migrations`), no AutoMigrate:
-`price_lookup`, `customer_tiers`, `campaigns`, `pending_carts` (all audited), `outbox_events`.
+`price_lookup` (with the one-time fee columns, migration 000007), `customer_tiers`, `campaigns`, `pending_carts` (all audited), `outbox_events`.
 
 **Replicas are order-safe.** Each replica row carries `source_updated_at`, the producer's own
 timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`), the

@@ -1,0 +1,25 @@
+{
+  "title": "Carry the hold backoff and rate-limited warning into the shared outbox relay",
+  "description": "order-decomposition's relay (task gap-025-order-decomposition-followups-followups) backs off a row whose publish failed (outbox_events.next_attempt_at, claim only due rows ordered by it) so unroutable rows cannot starve others, and rate-limits its 'No queue bound' warning per routing key (services/order-decomposition/internal/adapter/worker/held_log.go). The shared relay extracted by gap-025-outbox-relay-extraction must keep both behaviours, or a service adopting it regresses to a log flood and starvation.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "pkg/outbox, services/order-decomposition",
+  "depends_on": [
+    "gap-025-outbox-relay-extraction",
+    "gap-025-order-decomposition-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/outbox claims only PENDING rows whose next_attempt_at has passed, ordered by next_attempt_at then created_at, and pushes next_attempt_at ahead on an unroutable or failed publish; a test with more unroutable rows than the batch size and one routable row proves the routable one is published.",
+      "done": false
+    },
+    {
+      "step": "pkg/outbox rate-limits the unroutable warning per routing key (first hold, then at most once a minute with held rows and oldest age) and a test proves it.",
+      "done": false
+    },
+    {
+      "step": "order-decomposition's relay is replaced by the shared one without losing either behaviour; checks and 100% coverage pass.",
+      "done": false
+    }
+  ]
+}

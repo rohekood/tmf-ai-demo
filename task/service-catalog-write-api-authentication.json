@@ -1,0 +1,24 @@
+{
+  "title": "Service catalog write API: authentication for productOffering and specification writes",
+  "description": "Split from gap-025-order-decomposition-catalog-rules-followups. POST/PATCH/DELETE of services/service-catalog's TMF633 API are unauthenticated; since gap-025-order-decomposition-catalog-rules the productOffering link steers order decomposition, so the write is more sensitive (no new hole: same network-policy trust as before). gap-010-backend-scope-enforcement names customer-management, party-management and the command/query consumers, not this REST API, so it does not cover it by itself. Follow the platform-wide approach decided there.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/service-catalog, services/qualification",
+  "depends_on": [
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Apply the authentication mechanism decided in gap-010-backend-scope-enforcement to the service-catalog write endpoints (reads stay open to the cluster); record a decisions entry",
+      "done": false
+    },
+    {
+      "step": "The catalog-seed service (scripts/seed) and order decomposition's REST read keep working with the mechanism; tests for a refused and an accepted write",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; touched modules at 100% coverage",
+      "done": false
+    }
+  ]
+}

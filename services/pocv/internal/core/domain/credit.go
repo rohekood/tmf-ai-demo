@@ -18,8 +18,9 @@ const (
 	CreditCurrency = "EUR"
 )
 
-// CreditRequest is what the handover knows of the customer and the order. The quote carries no
-// tenure, defaults or arrears, so those facts are sent as zero (no record).
+// CreditRequest is what the handover knows of the customer and the order. The credit facts
+// (tenure, defaults, arrears) are not sent: Credit Check reads the customer's history from its own
+// store by CustomerID, so the handover is scored on the real record.
 type CreditRequest struct {
 	CustomerID    string
 	MonthlyAmount float64
@@ -37,11 +38,19 @@ type CreditAssessment struct {
 // Reasons a quote handover ends in a FAILED saga without an order, recorded on the saga.
 const (
 	QuoteRejectedCreditDeclined     = "CREDIT_DECLINED"
-	QuoteRejectedCreditReferred     = "CREDIT_REFERRED"
 	QuoteRejectedCreditCurrency     = "CREDIT_CURRENCY_UNSUPPORTED"
 	QuoteRejectedCartMismatch       = "CART_SAGA_MISMATCH"
 	QuoteRejectedCartAlreadyOrdered = "CART_ALREADY_ORDERED"
 )
+
+// CreditReviewRejected is the reason of a saga that ended FAILED because the operator rejected the
+// held order of a referred checkout (status event reason and history entry).
+const CreditReviewRejected = "CREDIT_REVIEW_REJECTED"
+
+// CreditReviewConflict is the reason of a saga that ended FAILED because Order Management answered
+// its review with a conflict: the order is no longer held (cancelled meanwhile, or already decided),
+// so no review can ever resume the saga.
+const CreditReviewConflict = "CREDIT_REVIEW_CONFLICT"
 
 // Outcomes of a quote handover (see QuoteHandover).
 const (

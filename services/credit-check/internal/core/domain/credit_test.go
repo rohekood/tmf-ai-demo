@@ -3,6 +3,7 @@ package domain_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,6 +209,29 @@ func TestParseCurrencyLimits(t *testing.T) {
 			_, err := domain.ParseCurrencyLimits(raw)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "currency limits")
+		})
+	}
+}
+
+// Tenure counts whole months from the file's start; an unknown or future start is no tenure.
+func TestCreditHistoryTenureMonths(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name  string
+		start time.Time
+		want  int
+	}{
+		{"unknown start", time.Time{}, 0},
+		{"future start", now.AddDate(0, 0, 1), 0},
+		{"starts now", now, 0},
+		{"a day short of one month", now.AddDate(0, -1, 1), 0},
+		{"one month", now.AddDate(0, -1, 0), 1},
+		{"two years", now.AddDate(-2, 0, 0), 24},
+		{"a day short of two years", now.AddDate(-2, 0, 1), 23},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, domain.CreditHistory{CustomerSince: tc.start}.TenureMonths(now))
 		})
 	}
 }

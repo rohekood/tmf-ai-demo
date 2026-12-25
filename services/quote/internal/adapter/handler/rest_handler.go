@@ -46,6 +46,9 @@ func (h *RestHandler) Handler() http.Handler {
 	return mux
 }
 
+// priceTypeOneTime is the TMF648 priceType of the one-time fee price: charged once, with the first bill.
+const priceTypeOneTime = "oneTime"
+
 type money struct {
 	Unit  string  `json:"unit"`
 	Value float64 `json:"value"`
@@ -109,6 +112,12 @@ func fromDomain(q domain.Quote, now time.Time) quote {
 			ID: it.ID, Action: "add", Quantity: it.Quantity, ProductOffering: ref{ID: it.OfferingID},
 			QuoteItemPrice: []itemPrice{{PriceType: "unitPrice", Price: price{DutyFreeAmount: money{Unit: it.Currency, Value: it.UnitAmount}}}},
 		}
+		if fee := it.OneTime; fee != nil {
+			// The fee of one unit, net, with its VAT rate: the line's net and VAT are in the totals.
+			rate := fee.TaxRate
+			items[i].QuoteItemPrice = append(items[i].QuoteItemPrice, itemPrice{PriceType: priceTypeOneTime,
+				Price: price{DutyFreeAmount: money{Unit: it.Currency, Value: fee.UnitAmount}, TaxRate: &rate}})
+		}
 	}
 	gross, rate := money{Unit: q.Totals.Currency, Value: q.Totals.Gross}, q.Totals.TaxRate
 	out := quote{
@@ -119,6 +128,12 @@ func fromDomain(q domain.Quote, now time.Time) quote {
 			DutyFreeAmount: money{Unit: q.Totals.Currency, Value: q.Totals.Net}, TaxIncludedAmount: &gross, TaxRate: &rate,
 		}}},
 		Type: "Quote",
+	}
+	if fee := q.Totals.OneTime; fee != nil {
+		feeGross, feeRate := money{Unit: q.Totals.Currency, Value: fee.Gross}, fee.TaxRate
+		out.QuoteTotalPrice = append(out.QuoteTotalPrice, itemPrice{PriceType: priceTypeOneTime, Price: price{
+			DutyFreeAmount: money{Unit: q.Totals.Currency, Value: fee.Net}, TaxIncludedAmount: &feeGross, TaxRate: &feeRate,
+		}})
 	}
 	if q.CustomerID != "" {
 		out.Party = []relatedParty{{ID: q.CustomerID, Role: "customer"}}

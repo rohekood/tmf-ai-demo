@@ -1,8 +1,11 @@
 package usecase_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
@@ -52,6 +56,87 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 		assert.Equal(t, "USD", cart.TotalPriceCurrency)
 		assert.Equal(t, domain.CartStatusActive, cart.Status)
 		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("stores the one-time fee next to the recurring price", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		uc := usecase.NewUpdatePriceUseCase(mockRepo)
+		cmd := ports.UpdateCartPriceCommand{
+			CartID: "cart-1", ForVersion: 1,
+			Total: 99.2, Net: 80, Tax: 19.2, TaxRate: 0.24, Currency: "EUR",
+			Items: []ports.ItemPriceDTO{
+				{ItemID: "item-1", UnitAmount: 40, Currency: "EUR",
+					OneTime: &ports.OneTimeItemPrice{UnitAmount: 99, TaxRate: 0.1, NetAmount: 198, TaxAmount: 19.8}},
+				{ItemID: "item-2", UnitAmount: 0, Currency: "EUR"},
+			},
+			OneTime: &ports.OneTimeTotal{Total: 217.8, Net: 198, Tax: 19.8, TaxRate: 0.1},
+		}
+		cart := &domain.Cart{ID: "cart-1", Version: 1, Items: []domain.CartItem{{ID: "item-1"}, {ID: "item-2", OneTimeUnitAmount: 5}}}
+		mockRepo.On("Get", ctx, "cart-1").Return(cart, nil)
+		var published []domain.OutboxEvent
+		mockRepo.On("Save", ctx, cart, mock.AnythingOfType("[]domain.OutboxEvent")).
+			Run(func(a mock.Arguments) { published = a.Get(2).([]domain.OutboxEvent) }).Return(nil)
+
+		require.NoError(t, uc.UpdatePrice(ctx, cmd))
+
+		assert.Equal(t, 99.2, cart.TotalPriceAmount, "recurring total unchanged by the fee")
+		assert.Equal(t, 80.0, cart.TotalNetAmount)
+		assert.Equal(t, 217.8, cart.OneTimeAmount)
+		assert.Equal(t, 198.0, cart.OneTimeNetAmount)
+		assert.Equal(t, 19.8, cart.OneTimeTaxAmount)
+		assert.Equal(t, 0.1, cart.OneTimeTaxRate)
+		assert.Equal(t, 99.0, cart.Items[0].OneTimeUnitAmount)
+		assert.Equal(t, 0.1, cart.Items[0].OneTimeTaxRate)
+		assert.Equal(t, 198.0, cart.Items[0].OneTimeNetAmount)
+		assert.Equal(t, 19.8, cart.Items[0].OneTimeTaxAmount)
+		assert.Zero(t, cart.Items[1].OneTimeUnitAmount, "an item priced without a fee loses the old one")
+
+		require.Len(t, published, 1)
+		var evt map[string]any
+		require.NoError(t, json.Unmarshal(published[0].Payload, &evt))
+		totals := evt["cartTotalPrice"].([]any)
+		require.Len(t, totals, 2)
+		assert.Equal(t, "oneTime", totals[1].(map[string]any)["priceType"])
+	})
+
+	t.Run("a repriced cart that loses its fee has no oneTime left", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		uc := usecase.NewUpdatePriceUseCase(mockRepo)
+		cmd := ports.UpdateCartPriceCommand{
+			CartID: "cart-1", ForVersion: 2, Total: 48, Net: 40, Tax: 8, TaxRate: 0.2, Currency: "EUR",
+			Items: []ports.ItemPriceDTO{{ItemID: "item-1", UnitAmount: 40, Currency: "EUR"}},
+		}
+		cart := &domain.Cart{
+			ID: "cart-1", Version: 2,
+			OneTimeAmount: 217.8, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8, OneTimeTaxRate: 0.1,
+			Items: []domain.CartItem{{ID: "item-1", OneTimeUnitAmount: 99, OneTimeTaxRate: 0.1, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8}},
+		}
+		mockRepo.On("Get", ctx, "cart-1").Return(cart, nil)
+		var published []domain.OutboxEvent
+		mockRepo.On("Save", ctx, cart, mock.AnythingOfType("[]domain.OutboxEvent")).
+			Run(func(a mock.Arguments) { published = a.Get(2).([]domain.OutboxEvent) }).Return(nil)
+
+		require.NoError(t, uc.UpdatePrice(ctx, cmd))
+
+		assert.Zero(t, cart.OneTimeAmount)
+		assert.Zero(t, cart.OneTimeNetAmount)
+		assert.Zero(t, cart.OneTimeTaxAmount)
+		assert.Zero(t, cart.OneTimeTaxRate)
+		assert.Zero(t, cart.Items[0].OneTimeUnitAmount)
+		assert.Zero(t, cart.Items[0].OneTimeNetAmount)
+		var evt map[string]any
+		require.NoError(t, json.Unmarshal(published[0].Payload, &evt))
+		assert.Len(t, evt["cartTotalPrice"], 1, "only the recurring entry")
+	})
+
+	t.Run("a stale update leaves the stored fee alone", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		uc := usecase.NewUpdatePriceUseCase(mockRepo)
+		cart := &domain.Cart{ID: "cart-1", Version: 3, OneTimeAmount: 10}
+		mockRepo.On("Get", ctx, "cart-1").Return(cart, nil)
+		require.NoError(t, uc.UpdatePrice(ctx, ports.UpdateCartPriceCommand{CartID: "cart-1", ForVersion: 2}))
+		assert.Equal(t, 10.0, cart.OneTimeAmount)
+		mockRepo.AssertNotCalled(t, "Save")
 	})
 
 	t.Run("Should discard stale update", func(t *testing.T) {
@@ -124,4 +209,48 @@ func TestUpdatePriceUseCase_UpdatePrice(t *testing.T) {
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to save price update")
 	})
+}
+
+// Pricing computes the cart's one-time total and the items' fees from the same items, so a
+// totalPrice.oneTime without any itemPrices[].oneTime (or the reverse) is a Pricing bug. The cart
+// stores the answer as sent (rejecting would leave it in Pricing for good) and logs a warning.
+func TestUpdatePriceUseCase_InconsistentOneTimePairIsLogged(t *testing.T) {
+	ctx := context.Background()
+	itemFee := &ports.OneTimeItemPrice{UnitAmount: 99, TaxRate: 0.1, NetAmount: 198, TaxAmount: 19.8}
+	totalFee := &ports.OneTimeTotal{Total: 217.8, Net: 198, Tax: 19.8, TaxRate: 0.1}
+	cases := map[string]struct {
+		items   []ports.ItemPriceDTO
+		total   *ports.OneTimeTotal
+		warning bool
+	}{
+		"consistent fee":           {[]ports.ItemPriceDTO{{ItemID: "i1", OneTime: itemFee}}, totalFee, false},
+		"no fee at all":            {[]ports.ItemPriceDTO{{ItemID: "i1"}}, nil, false},
+		"total fee without items":  {[]ports.ItemPriceDTO{{ItemID: "i1"}}, totalFee, true},
+		"item fee without a total": {[]ports.ItemPriceDTO{{ItemID: "i1", OneTime: itemFee}}, nil, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			defer slog.SetDefault(prev)
+
+			mockRepo := new(MockCartRepository)
+			cart := &domain.Cart{ID: "cart-1", Version: 1, Items: []domain.CartItem{{ID: "i1"}}}
+			mockRepo.On("Get", ctx, "cart-1").Return(cart, nil)
+			mockRepo.On("Save", ctx, cart, mock.AnythingOfType("[]domain.OutboxEvent")).Return(nil)
+
+			err := usecase.NewUpdatePriceUseCase(mockRepo).UpdatePrice(ctx,
+				ports.UpdateCartPriceCommand{CartID: "cart-1", ForVersion: 1, Items: c.items, OneTime: c.total})
+
+			require.NoError(t, err, "the answer is stored, not rejected")
+			mockRepo.AssertCalled(t, "Save", ctx, cart, mock.AnythingOfType("[]domain.OutboxEvent"))
+			if c.warning {
+				assert.Contains(t, logs.String(), "level=WARN")
+				assert.Contains(t, logs.String(), "inconsistent one-time fee")
+			} else {
+				assert.NotContains(t, logs.String(), "inconsistent one-time fee")
+			}
+		})
+	}
 }

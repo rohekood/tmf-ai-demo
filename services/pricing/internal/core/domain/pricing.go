@@ -5,6 +5,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"sort"
 	"strconv"
@@ -227,9 +228,21 @@ type ListPrice struct {
 	// TaxCategory is the tax category of the price (TMF620 taxCategory), empty when the
 	// catalog names none.
 	TaxCategory string
+	// OneTime is the offering's one-time fee (an install fee) next to the recurring price; nil
+	// when the offering has none. An offering with only a one-time price has that price as its
+	// unit price and no fee.
+	OneTime *OneTimeFee
 	// UpdatedAt orders the replica writes: the producer's timestamp of the state the price
 	// comes from. It is set on writes only; GetPrices leaves it zero.
 	UpdatedAt time.Time
+}
+
+// OneTimeFee is the one_time catalog price of an offering that also has a recurring price. It
+// keeps its own currency and tax category, so VAT follows the fee's category.
+type OneTimeFee struct {
+	Amount      float64
+	Currency    string
+	TaxCategory string
 }
 
 // Discount is a named reduction of a unit price (Amount is negative).
@@ -246,6 +259,31 @@ type ItemPrice struct {
 	Discounts []Discount
 	// TaxRate is the VAT rate applied to the item (a fraction).
 	TaxRate float64
+	// OneTime is the item's one-time fee, a separate price (priceType oneTime) with no tier
+	// discount and no campaign; nil when the offering has none.
+	OneTime *OneTimePrice
+}
+
+// OneTimePrice is the one-time fee of a cart item, charged once with the first bill. UnitPrice
+// is the net fee of one unit, NetAmount the net fee of the line (UnitPrice x quantity) and
+// TaxAmount round2(NetAmount x TaxRate); the tax of the OneTimeTotal is computed per rate and is
+// the authoritative one.
+type OneTimePrice struct {
+	UnitPrice float64
+	Currency  string
+	TaxRate   float64
+	NetAmount float64
+	TaxAmount float64
+}
+
+// OneTimeTotal is the one-time part of a priced cart, next to the recurring total of the
+// PriceUpdate. Tax is exclusive like the recurring one: TotalAmount = NetAmount + TaxAmount.
+type OneTimeTotal struct {
+	NetAmount   float64
+	TaxAmount   float64
+	TaxRate     float64
+	TotalAmount float64
+	Currency    string
 }
 
 // PriceUpdate is the priced cart: what cmd.cart.price.update carries. Tax is exclusive: the
@@ -263,6 +301,9 @@ type PriceUpdate struct {
 	TaxRate     float64
 	TotalAmount float64
 	Currency    string
+	// OneTime is the total of the one-time fees, nil when no item has one. It is not part of
+	// the recurring amounts above.
+	OneTime *OneTimeTotal
 }
 
 // addDiscount takes off (a positive amount, rounded to cents) from the unit price under the
@@ -293,11 +334,19 @@ func round2(v float64) float64 { return math.Round(v*100*(1+1e-12)) / 100 }
 // Every discount is a percentage of the list price (the tier discount first, then the campaigns
 // in the order given), so they add up instead of compounding, and together they never take the
 // unit price below zero.
+//
+// An offering's one-time fee (ListPrice.OneTime) is priced next to that, never into it: it is
+// not discounted by the tier or a campaign, is taxed at the rate of the fee's own tax category,
+// and is totalled in PriceUpdate.OneTime (fee x quantity per line, rounded like every amount).
+// A fee that is zero, rounds to zero, has no currency or is not in the cart's currency is dropped
+// (with a WARN for the last two) and the recurring part is priced as before; Pricing never converts.
 func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaigns []Campaign, now time.Time, tax TaxTable) (PriceUpdate, error) {
 	rate := TierDiscount(tier)
 	update := PriceUpdate{CartID: s.CartID, ForVersion: s.Version}
 	var total float64
 	netByRate := map[float64]float64{}
+	var feeTotal float64
+	feeNetByRate := map[float64]float64{}
 	for _, item := range s.Items {
 		if item.Quantity <= 0 {
 			continue
@@ -320,6 +369,22 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaign
 				price.addDiscount(c.Name, list.Amount*c.Percent/100)
 			}
 		}
+		if fee := list.OneTime; fee != nil {
+			// The fee is its own price: no tier discount, no campaign, the tax rate of its own category.
+			// A fee of zero (or that rounds to zero cents) is no fee; one that cannot be totalled with
+			// the cart (no currency, or not the cart's) is dropped with a warning: it never fails the cart.
+			if unit := round2(fee.Amount); unit > 0 {
+				if fee.Currency != update.Currency {
+					slog.Warn("dropping one-time fee not in the cart currency", "offeringId", item.OfferingID, "feeCurrency", fee.Currency, "cartCurrency", update.Currency)
+				} else {
+					line := round2(unit * float64(item.Quantity))
+					feeRate := tax.Rate(fee.TaxCategory, s.Region)
+					price.OneTime = &OneTimePrice{UnitPrice: unit, Currency: fee.Currency, TaxRate: feeRate, NetAmount: line, TaxAmount: round2(line * feeRate)}
+					feeTotal += line
+					feeNetByRate[feeRate] += line
+				}
+			}
+		}
 		update.Items = append(update.Items, price)
 		line := price.UnitPrice * float64(item.Quantity)
 		total += line
@@ -328,23 +393,34 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaign
 	if len(update.Items) == 0 {
 		return PriceUpdate{}, ErrNothingToPrice
 	}
-	update.NetAmount = round2(total)
+	update.NetAmount, update.TaxAmount, update.TaxRate, update.TotalAmount = taxed(total, netByRate)
+	if len(feeNetByRate) > 0 {
+		net, taxAmount, taxRate, gross := taxed(feeTotal, feeNetByRate)
+		update.OneTime = &OneTimeTotal{NetAmount: net, TaxAmount: taxAmount, TaxRate: taxRate, TotalAmount: gross, Currency: update.Currency}
+	}
+	return update, nil
+}
+
+// taxed adds VAT to a net total made of lines of several rates: the tax is the sum over the
+// rates of round2(the net of that rate x the rate) and the gross total is round2(net + tax).
+// rate is the common rate, or the effective rate tax / net (4 decimals) when the rates are mixed.
+func taxed(total float64, netByRate map[float64]float64) (net, tax, rate, gross float64) {
+	net = round2(total)
 	rates := make([]float64, 0, len(netByRate))
-	for rate := range netByRate {
-		rates = append(rates, rate)
+	for r := range netByRate {
+		rates = append(rates, r)
 	}
 	sort.Float64s(rates)
 	var taxAmount float64
-	for _, rate := range rates {
-		taxAmount += round2(netByRate[rate] * rate)
+	for _, r := range rates {
+		taxAmount += round2(netByRate[r] * r)
 	}
-	update.TaxAmount = round2(taxAmount)
-	update.TaxRate = rates[0]
-	if len(rates) > 1 && update.NetAmount > 0 {
-		update.TaxRate = math.Round(update.TaxAmount/update.NetAmount*1e4) / 1e4
+	tax = round2(taxAmount)
+	rate = rates[0]
+	if len(rates) > 1 && net > 0 {
+		rate = math.Round(tax/net*1e4) / 1e4
 	} else if len(rates) > 1 {
-		update.TaxRate = 0
+		rate = 0
 	}
-	update.TotalAmount = round2(update.NetAmount + update.TaxAmount)
-	return update, nil
+	return net, tax, rate, round2(net + tax)
 }

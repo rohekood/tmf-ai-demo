@@ -37,6 +37,9 @@ func TestDefinitionsBindBFFEventsToDomainExchanges(t *testing.T) {
 		"catalog_events":   "evt.#",
 		"ex.domain.order":  "evt.order.saga.#",
 		"ex.domain.market": "evt.qual.#",
+		// the user's cart add that failed after the BFF answered 202 (their events only: see
+		// the X-User-ID routing of the BFF's /ws/events hub)
+		"ex.domain.commerce": "evt.cart.item.add_failed",
 	}
 	got := map[string][]string{}
 	for _, b := range defs.Bindings {

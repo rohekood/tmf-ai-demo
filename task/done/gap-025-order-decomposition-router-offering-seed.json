@@ -1,0 +1,66 @@
+{
+  "title": "Demo seed: a Wifi 6 router offering linked to RFS_CPE",
+  "description": "Follow-up of gap-025-order-decomposition-rfs-cpe-rule. The service catalog links PO_WIFI6_ROUTER to RFS_CPE, but scripts/seed/seed-catalog.sh creates no router offering and the product catalog generates the ids of offerings created through its API (DECOMPOSITION_FIBER_OFFERING_IDS exists for that reason and links to CFS_HSI only), so the real demo flow cannot order the router and have it decomposed to RFS_CPE. Decide how the router offering reaches RFS_CPE: the seed creates the offering and links its generated id with PATCH /serviceSpecification/RFS_CPE (productOffering), or an offering-link env like DECOMPOSITION_FIBER_OFFERING_IDS for RFS_CPE.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "scripts/seed, services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition-rfs-cpe-rule"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record how a generated router offering id is linked to RFS_CPE (decisions entry)",
+      "done": true
+    },
+    {
+      "step": "scripts/seed/seed-catalog.sh creates a Wifi 6 router offering and the link; seed-catalog.test.sh covers it",
+      "done": true
+    },
+    {
+      "step": "Compose smoke: the Fiber bundle order with the router decomposes to CFS_HSI + RFS_GPON + RFS_CPE end to end through the real product catalog ids",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; touched modules at 100% coverage",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T04:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The demo seed links the router offering: seed-catalog.sh creates a Devices category, a Wifi 6 Router specification and offering (recurring rental 4.90 EUR/month with no tax category, plus one_time 79.00 EUR fee with tax category reduced, Devices category only), then GETs /serviceSpecification/RFS_CPE and PATCHes productOffering with the existing list plus the generated id (SERVICE_CATALOG_URL, new compose env and depends_on). A re-run finds the id already linked and skips the PATCH.",
+      "rationale": "Verified in the service catalog docs and smoke: PATCH productOffering REPLACES the whole list, so the seed reads the list and writes the union; the smoke showed PO_WIFI6_ROUTER kept next to the generated id. Idempotency follows the seed's look-up-by-name pattern: the offering is found by name (same id), so the id is already in the list and no second link is attempted (a second link of one offering is a 409). Rejected: an RFS_CPE offering-link env like DECOMPOSITION_FIBER_OFFERING_IDS (a second env that must be kept in step with ids only the seed knows, outside the catalog the rules live in, and needs an order-decomposition restart/code change). The router is kept out of the Fiber category so qualification does not offer it as an access line; the one_time fee with tax category reduced matches the seeded install fee. The seed-driven link would also be cleaner for the Fiber offerings (it would retire DECOMPOSITION_FIBER_OFFERING_IDS and the redeploy-after-seed step): not changed here, follow-up gap-025-order-decomposition-fiber-offering-seed-link."
+    },
+    {
+      "timestamp": "2026-12-25T04:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The smoke driver is not committed; the compose run was verified ad hoc through real product catalog ids.",
+      "rationale": "Compose smoke (project gap025rs, torn down with down -v): seed run twice (second run all 'already exists', 'already linked'), RFS_CPE productOffering = [PO_WIFI6_ROUTER, <generated router id>], order-decomposition restarted with DECOMPOSITION_FIBER_OFFERING_IDS=<seeded Fiber 1000 id>, Fiber 1000 + router in one cart priced (148.78) and checked out, saga COMPLETED; decompositions row holds CFS_HSI (reliesOn), RFS_GPON, RFS_CPE and unmapped_items []. Logs in .smoke/ (not committed). A committed e2e script would duplicate smoke-pocv-saga-payment.sh with a postgres dependency; rejected for this scope."
+    },
+    {
+      "timestamp": "2026-12-25T04:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The router is seeded as a monthly rental (recurring 4.90 EUR, no tax category) plus a one_time 79.00 EUR fee (tax category reduced), the same shape as Fiber Internet 500 Installed, instead of a one_time-only price.",
+      "rationale": "Review round 1: pricing documents that a one_time-only offering's price is its recurring unit price (ListPrice.OneTime doc, rabbitmq_handler.go unitPriceTypes), so the first version put 86.90 into the monthly total, to be charged monthly. Rental plus fee is what pricing models as fee next to unit price; tax categories follow the installed offering (recurring none, fee reduced). Rejected: keeping one_time-only and changing pricing (out of this task's scope, a product call): filed as follow-up pricing-one-time-only-offering-fee-vs-unit-price. Re-smoke (compose project gap025rs2, down -v after; seed run twice, second all already-exists/already-linked): Fiber 1000 + router cart cartTotalPrice recurring 67.95 gross (54.80 net; 61.88 Fiber + 6.07 router rental at 24%) and oneTime 86.90 (79 + 7.90 VAT 10%), router itemPrice recurring 4.9 + oneTime 79; saga COMPLETED; productOrder orderTotalPrice identical (67.95 recurring, 86.90 oneTime); decomposition CFS_HSI + RFS_GPON + RFS_CPE, unmapped_items []. Logs in .smoke/ (not committed)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-router-offering-seed",
+    "pr_number": 709,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/709",
+    "pushed_at": "2026-12-25T04:11:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T04:21:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/709",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 blocking finding fixed: router seeded as recurring 4.90 EUR rental + one_time 79 fee. Own compose smoke (project gap025rs3, down -v after): cart recurring 67.95 gross/54.80 net, oneTime 86.90, router itemPrice recurring 4.9 + oneTime 79, saga COMPLETED. 67.95 vs per-line 67.956 is pricing existing sum-then-round (PR touches no pricing code). shellcheck, seed-catalog.test.sh ok; branch up to date with main. Follow-up pricing-one-time-only-offering-fee-vs-unit-price filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T04:24:20Z",
+    "verdict": "merge",
+    "notes": "Read full diff; shellcheck clean; seed-catalog.test.sh ok; board validator clean; merge-tree vs origin/main clean. Own compose smoke (project gap025pd, down -v after): seed run 1 created Devices/router spec/offering and linked to RFS_CPE; run 2 (docker compose run catalog-seed) found everything existing and already linked, no PATCH. Cart Fiber 1000 + router, checkout saga COMPLETED; decompositions row serviceOrderItem specs [CFS_HSI, RFS_GPON, RFS_CPE], unmapped_items []. Note: default compose leaves DECOMPOSITION_FIBER_OFFERING_IDS empty and offering ids differ per fresh stack, so Fiber stays unmapped until the env is set to the seeded id and order-decomposition recreated; pre-existing, covered by follow-up gap-025-order-decomposition-fiber-offering-seed-link."
+  }
+}

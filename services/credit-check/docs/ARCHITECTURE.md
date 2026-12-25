@@ -1,37 +1,97 @@
 # Architecture: Credit Check Service
 
 ## Overview
-Credit Check scores a customer with **deterministic rules** (no external bureau) and answers a
-command with `approved`, `declined` or `referred`. It is the Sales "Credit Check" component of the
+Credit Check scores a customer with **deterministic rules** on the customer's **credit history**,
+which it holds itself, and answers a command with `approved`, `declined` or `referred`. It is the Sales "Credit Check" component of the
 order-to-cash scope (`docs/ANALYSIS.md` s.2.6, `docs/ANALYSIS_BROADBAND.md` s.1.1 and s.5.1; owner
 answer D to Q1 on `gap-025-order-to-cash-scope`). The BFF checkout calls it before it submits an order (section 5).
 
-It is **stateless**: no database, no outbox, no replicas. Every answer is a pure function of the
-request, so a redelivered command is simply answered again and replicas need no coordination.
+It **owns the credit history** (section 2a) in its own Postgres database, `tmf_credit_check_db`, and
+only ever reads it when it scores: no outbox, no writes from the check itself. The one thing the service
+writes is a customer's `customer_since` date, learned from the customer events (section 2a). A decision is a function of the request
+and the stored history, so a redelivered command is simply answered again and replicas need no
+coordination. The history stands in for an outside credit agency (owner decision on
+`gap-025-credit-history-source`, 2026-12-24); customer data (TMF629 customer-management) stays free
+of risk data.
 
 ## 1. Flow
 
 ```
 caller --cmd.credit.check.assess (reply-to, correlation-id)--> ex.domain.sales -> q.credit.rpc
 credit-check --answer on the caller's reply-to queue--> caller
+
+customer-management --evt.customer.created / evt.customer.updated--> customer.events -> q.credit.customer
+credit-check --upsert customer_since (earliest date wins)--> credit_history
 ```
 
-The exchange, the queue, its dead-letter exchange/queue and the binding are provisioned by
+The exchange, the queues, their dead-letter exchanges/queues and the bindings (the two customer
+events are bound additively on `customer.events`, onto Credit Check's own queue `q.credit.customer`) are provisioned by
 `scripts/rabbitmq/definitions.json` (pinned by `cmd/server/topology_test.go`). A command without a
 reply-to or correlation id is dead-lettered (it can never be answered).
 
 ## 2. Request (`cmd.credit.check.assess`)
 ```json
 {"customerId": "c-1", "monthlyAmount": 49.90, "currency": "EUR",
- "tenureMonths": 30, "defaultsLast24Months": 0, "arrearsAmount": 0,
  "cartId": "cart-1", "orderId": "9f1c..."}
 ```
-The service has no customer data of its own: **the caller supplies the facts the rules score**
-(section 5 says where the BFF reads them). `customerId` is required; the
-numbers must not be negative. `currency` selects the amount thresholds the rules use
-(section 4, "Currency policy"); blank means EUR. `cartId` and `orderId` are optional and never scored: they
-correlate the decision log line with the checkout (`docs/ANALYSIS_BROADBAND.md` s.6.1); the BFF
-sends the saga id as `orderId`, the only identifier the order has before the saga runs.
+The caller says **who is asking and for how much**; it supplies no credit facts. Credit Check looks
+the customer's history up itself by `customerId` (section 2a), so no caller can supply, or forge,
+the facts the rules score. `customerId` is required; `monthlyAmount` must not be negative.
+`currency` selects the amount thresholds the rules use (section 4, "Currency policy"); blank means
+EUR. `cartId` and `orderId` are optional and never scored: they correlate the decision log line
+with the checkout (`docs/ANALYSIS_BROADBAND.md` s.6.1); the BFF sends the saga id as `orderId`,
+the only identifier the order has before the saga runs.
+
+Callers: the BFF checkout pre-check (section 5) and POCV's quote handover
+(`services/pocv`, `StartSagaFromQuote`). Both send exactly the five fields above. A caller from
+before this change that still sends `tenureMonths`, `defaultsLast24Months` or `arrearsAmount` has
+them **ignored**, never trusted (an old client cannot improve a record).
+
+## 2a. Credit history (`credit_history`, migration `000001_init_schema`)
+One row per customer, `customer_id` the key:
+
+| Column | Meaning | Rule input |
+|--------|---------|------------|
+| `customer_since` (nullable) | where the customer's tenure counts from | tenure = whole months from it to now; NULL or in the future = 0 |
+| `defaults_last_24_months` (>= 0) | missed-payment defaults in the last 24 months | `PRIOR_DEFAULTS` |
+| `arrears_amount` (>= 0, NUMERIC(14,2)) | overdue balance, in the currency of the customer's market | `ARREARS` |
+
+* **No row is a clean record**: no defaults, no arrears, tenure 0 (a new customer scores 550 and is
+  approved). A customer needs a row only to carry a bad or a long record.
+* **A store that cannot be read is an error, never a clean record**: the caller gets the `internal`
+  envelope (below), the BFF answers 502 and POCV retries the handover (fail closed).
+* **Tenure comes from the store** (`customer_since`, the age of the credit file, as an agency
+  reports it), not from a lookup in customer-management: Credit Check calls no other service when
+  it scores, and the history stays one record in one place. The BFF used to derive it from the
+  customer's `validForStart`; that lookup is gone and the caller sends no facts.
+* **`customer_since` is learned from the customer events.** Credit Check consumes
+  `evt.customer.created` and `evt.customer.updated` from `customer.events` (own queue
+  `q.credit.customer` with a dead-letter queue, supervised, counted in `/readyz` and `/healthz`
+  through `ConsumersHealthy`) and upserts `customer_since = validForStart`, or `createdAt` when
+  that is absent or the zero time. **The earliest date wins** and the upsert changes nothing when
+  the date would not move (idempotent: a redelivery or reordering writes and audits nothing), so a
+  date seeded by the operator is never overwritten by an event, and defaults and arrears are never
+  touched. An event that can never be applied (not JSON, a bad date, no id) is dead-lettered; one
+  with no date is skipped; a storage failure is redelivered. A new customer therefore has a row,
+  with a tenure of 0, from the moment it is created.
+* **Customers that existed before this was deployed** have no row until Customer Management
+  publishes an event for them. Either wait for their next `evt.customer.updated` (every update
+  backfills that customer), or backfill by hand: one-off, with
+  `scripts/seed/seed-credit-history.sh <customerId> --since <the customer's validForStart>` (a
+  new row gets no defaults and no arrears; on an existing row an option you leave out keeps its
+  stored value, so it never resets the other facts), or in bulk by republishing the customers' events. Until then such a customer is scored with
+  tenure 0 (a customer older than 12 months is missing the +30 / +60 bonus).
+* **Arrears carry no currency**: the amount is scored against the thresholds of the request's
+  currency (section 4). A customer belongs to one market; the store makes no conversion.
+* **Who writes it**: the customer events (only `customer_since`, above) and the platform operator, with
+  `scripts/seed/seed-credit-history.sh <customerId> --defaults N --arrears X --since DATE` (an
+  upsert through psql; every option is optional: a new row gets 0 defaults, 0 arrears and an
+  unknown tenure, an existing row keeps the value of each option left out, and a given option
+  replaces the stored one, so `--arrears 150` alone leaves defaults and the date alone). **There is no public write path**: no HTTP endpoint and no RabbitMQ command
+  writes it, because the platform has no authenticated owner/admin role for it yet (GAP-010,
+  `gap-010-backend-scope-enforcement`); an owner-only write API is the follow-up
+  `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,
+  migration `000002_add_audit`).
 
 ## 3. Answer
 ```json
@@ -92,14 +152,15 @@ when the EUR defaults change; configured limits are the operator's policy and ar
 
 ## 5. How the result reaches checkout (delivered by `gap-025-credit-check-checkout-precheck`)
 **A pre-check, not a saga step.** The BFF's checkout endpoint (`POST /api/orders/checkout`,
-`services/demo-ui/bff/internal/transport/http/credit_precheck.go`) reads the facts, asks Credit
-Check, and only publishes `cmd.order.checkout.submit` when the answer is `approved`:
+`services/demo-ui/bff/internal/transport/http/credit_precheck.go`) reads the cart, asks Credit
+Check (customer id, amount, currency) and publishes `cmd.order.checkout.submit` when the answer is `approved` or `referred`
+(a referral is carried in the command and the saga holds the order, below):
 
 | Answer | Checkout response |
 |--------|-------------------|
 | `approved` | proceeds: 202 and the saga command is published |
 | `declined` | 422, `{"error": "Credit check declined (REASONS).", "decision", "reasons", "correlationId"}` |
-| `referred` | 422, `{"error": "Your order is under review and cannot be placed yet (REASONS).", ...}` (no referral workflow exists yet) |
+| `referred` | proceeds: 202 and the saga command is published with `creditReferral {reasons}`; the saga starts with the order **held** until an operator approves or rejects it (`gap-025-credit-referral-review`, `docs/design/04_order_capture_saga.md` s.7; review with `scripts/review-held-order.sh`) |
 | no answer in 10 s | 504, nothing published (**fail closed**) |
 | error envelope, unreadable or unknown answer | 502, nothing published |
 | cart in a currency without thresholds | 422, code `CREDIT_CURRENCY_UNSUPPORTED`, "Credit check is not available for orders in USD yet, so this order cannot be placed." (Credit Check answered `unsupported_currency`; nothing published) |
@@ -122,36 +183,48 @@ where credit-check runs) it behaves as described above. Enable it in the cluster
 credit-check chart and its RabbitMQ topology are live (`raise-gitops-credit-check-deployment-items`).
 An unparsable value stops the BFF at startup.
 
-The facts: the monthly amount and currency are the cart's total (`query.cart.get`, an unpriced
-cart is 0 EUR; any other currency is sent as the cart has it); the tenure is the whole months since the customer's `validForStart` (its
-`createdAt` when unset); defaults and arrears are the customer characteristics
-`creditDefaultsLast24Months` and `creditArrearsAmount` of customer-management (`query.customer.get`).
-customer-management's credit profile only holds a risk score, so these two optional
-characteristics are the minimal source: **absent means no record (zero)**, an unreadable value
-refuses the checkout. Persisting real credit history is a later slice.
+The request: the monthly amount and currency are the cart's total (`query.cart.get`, an unpriced
+cart is 0 EUR; any other currency is sent as the cart has it); the customer id is the caller's.
+The BFF reads no customer and builds no credit facts: the old `creditDefaultsLast24Months` and
+`creditArrearsAmount` customer characteristics are no longer read (they are not removed from
+customer-management, where they were free-form characteristics nobody validated; they now have no
+effect). Credit history lives in Credit Check's store (section 2a).
 
-**Demo flow.** A fresh demo customer (tenure 0, no characteristics) scores 550 and is approved, but
-a cart total above 250 EUR adds the high-commitment penalty (550 - 60 = 490) and is `referred` (422
-"under review"). The seeded catalog (`scripts/seed/seed-catalog.sh`) has one offering, Fiber Internet
+**Demo flow.** A customer with no history row (a fresh demo customer) scores 550 and is approved, but
+a cart total above 250 EUR adds the high-commitment penalty (550 - 60 = 490) and is `referred` (the order is
+held and the checkout page says it is under review). The seeded catalog (`scripts/seed/seed-catalog.sh`) has one offering, Fiber Internet
 1000 at 49.90 EUR per month, so a typical demo cart (one to five units, up to 249.50 EUR) is approved;
-only six or more units trip the referral. This is therefore documented rather than changed: seeding a
-`validForStart` for demo customers would hide the rules from the demo.
+only six or more units trip the referral. To drive the other outcomes, seed the customer's history:
+
+```
+scripts/seed/seed-credit-history.sh <customerId> --defaults 2          # declined (PRIOR_DEFAULTS)
+scripts/seed/seed-credit-history.sh <customerId> --arrears 100         # referred (ARREARS)
+scripts/seed/seed-credit-history.sh <customerId> --since 2020-01-01    # approved, tenure 24M+
+```
+The history is read on every request, so the next checkout sees it. POCV's quote handover is scored
+on the same record (it used to send zero facts and so scored every quote as a clean new customer).
 
 Why not a saga step: the owner decision on Q1 keeps the saga at three steps (reserve resource,
 authorize payment, create order); a credit step would add a state, a timeout and a compensation
-for an outcome that is a business rule known before any resource is reserved, and `referred` has
-no saga meaning (a human review is asynchronous). The pre-check leaves the saga contract
-(`docs/design/04_order_capture_saga.md`) and `docs/interfaces/` untouched.
+for an outcome that is a business rule known before any resource is reserved. The pre-check stays out of the saga
+for `approved` and `declined`. A `referred` answer is the exception (owner decision 2026-12-24, the TMF622 way): a human review
+is asynchronous, so the saga gets a `ORDER_HOLD` step and a `HELD` status, Order Management stores the order `held`, and the review
+resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check itself stores no review case: the order is the case.
 
 ## 6. Operations
-* Config: `RABBITMQ_URL`, `HTTP_PORT` (probe server, default 8080), `CREDIT_EXEMPT_CUSTOMER_IDS`
-  (comma-separated). No database.
-* Probes: `/healthz` (liveness), `/readyz` and `/health` (broker connection).
+* Config: `DB_URL` (required, the credit-history store; chart secret key `CREDIT_CHECK_DB_URL`),
+  `RABBITMQ_URL`, `HTTP_PORT` (probe server, default 8080), `CREDIT_EXEMPT_CUSTOMER_IDS`
+  (comma-separated), `CREDIT_CURRENCY_LIMITS`, and the shared pool variables `DB_MAX_OPEN_CONNS`
+  and friends (`docs/architecture/POSTGRES_STANDARDS.md` s.4; chart `dbPool.*`). Migrations run at
+  startup (`internal/infrastructure/postgres/migrations`, copied into the image).
+* Probes: `/healthz` (liveness), `/readyz` and `/health` (the database, the broker connection and that both consumers still consume).
 * Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer, cart and order ids,
-  decision, score, reasons, rule set); with no database, the log is the audit trail.
+  decision, score, reasons, rule set); the history rows themselves are audited in the database.
 * Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella; the BFF
   switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default false). Cluster
-  deployment items (the `ex.domain.sales` exchange and `q.credit.rpc` bindings) belong to tmf-gitops
-  (`raise-gitops-credit-check-deployment-items`).
-* Known limits of this first slice: rules are fixed in code (a rule-set change is a release),
-  persisted decision history, referral workflow and Prometheus metrics are not built.
+  deployment items (the `ex.domain.sales` exchange and `q.credit.rpc` bindings, and now the
+  database and the `CREDIT_CHECK_DB_URL` secret key) belong to tmf-gitops
+  (`raise-gitops-credit-check-deployment-items`, `raise-gitops-credit-check-history-database`).
+* Known limits of this slice: rules are fixed in code (a rule-set change is a release),
+  persisted decision history and Prometheus metrics are not built (the referral review lives in Order Management and the saga, not here), and the
+  history has no write API yet.

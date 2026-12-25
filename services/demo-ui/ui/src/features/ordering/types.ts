@@ -68,6 +68,20 @@ export interface CartItem {
     price: number;
     currency: string;
     name?: string; // Optional if BFF resolves it
+    /** The item's one-time fee (itemPrice priceType oneTime); absent when the item has none. */
+    oneTime?: OneTimePrice;
+}
+
+/**
+ * A one-time price (an install fee) next to the recurring one: net, VAT and gross as the cart
+ * priced it, in its own `currency`. The gross `amount` is net + tax; `taxRate` is a fraction.
+ */
+export interface OneTimePrice {
+    amount: number;
+    netAmount?: number;
+    taxAmount?: number;
+    taxRate?: number;
+    currency: string;
 }
 
 /** Cart status as the shopping-cart service reports it: Pricing while Pricing has not answered. */
@@ -89,6 +103,19 @@ export interface Cart {
     netAmount?: number;
     taxAmount?: number;
     taxRate?: number;
+    /** The cart's one-time fee total (cartTotalPrice priceType oneTime); absent when no item has a fee. */
+    oneTime?: OneTimePrice;
+}
+
+/** One price entry of cartTotalPrice / itemPrice (TMF663). Fields a reply omits stay undefined. */
+export interface PriceWire {
+    priceType?: string;
+    amount?: number;
+    unitPrice?: number;
+    netAmount?: number;
+    taxAmount?: number;
+    taxRate?: number;
+    currency?: string;
 }
 
 /**
@@ -103,13 +130,29 @@ export interface CartWire {
     totalTaxAmount?: number;
     taxRate?: number;
     totalPriceCurrency?: string;
+    /** Recurring total first, then a oneTime total when the cart has a fee. */
+    cartTotalPrice?: PriceWire[];
     items?: Array<{
         id: string;
         offeringId: string;
         quantity: number;
         name?: string;
         price?: { amount?: number; currency?: string };
+        /** Always sent by the cart: the recurring entry first, a oneTime entry only on an item with a fee. */
+        itemPrice?: PriceWire[];
     }>;
+}
+
+/**
+ * The TMF622 productOrder as GET /api/me/orders/{id} returns it (services/order-management rest_handler.go).
+ * `orderTotalPrice` is the cart's price list (recurring first, a oneTime entry only with a fee) and
+ * `productOrderItem` the cart's items as they were ordered; both are absent on an order stored without them.
+ */
+export interface OrderWire {
+    id: string;
+    state?: string;
+    orderTotalPrice?: PriceWire[];
+    productOrderItem?: CartWire['items'];
 }
 
 export interface CheckoutRequest {
@@ -122,8 +165,8 @@ export interface CheckoutRequest {
 }
 
 /** Saga statuses and steps as POCV reports them (services/pocv/internal/core/domain/saga.go). */
-export type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'COMPENSATING' | 'TIMED_OUT';
-export type SagaStep = 'INIT' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
+export type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'HELD' | 'COMPLETED' | 'FAILED' | 'COMPENSATING' | 'TIMED_OUT';
+export type SagaStep = 'INIT' | 'ORDER_HOLD' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
 
 /**
  * Body of GET /api/orders/saga/{sagaId}: the POCV saga instance (contract fixture:
@@ -131,6 +174,11 @@ export type SagaStep = 'INIT' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
  * step the saga is at (or failed at). POCV does not report a failure reason. `orderId` is
  * the order Order Management created; POCV sets it once the saga is COMPLETED and omits it
  * before, so OrderStatusPage redirects to the confirmation page only when it is present.
+ *
+ * A checkout whose credit check was referred is `HELD` at `ORDER_HOLD` (docs/design/04_order_capture_saga.md
+ * s.7): `orderId` is then the held order's id (present before COMPLETED), `payload.creditReferral.reasons` the
+ * credit reason codes, and an operator's rejection ends the saga FAILED with a `credit-review-rejected` entry in
+ * `history`.
  */
 export interface SagaStatusResponse {
     id: string;
@@ -138,4 +186,6 @@ export interface SagaStatusResponse {
     status: SagaStatus;
     currentStep: SagaStep;
     orderId?: string;
+    payload?: { creditReferral?: { reasons?: string[] } } | null;
+    history?: { event?: string; reason?: string }[] | null;
 }

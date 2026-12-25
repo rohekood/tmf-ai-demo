@@ -41,15 +41,15 @@ func NewCreditHandler(assess ports.AssessUseCase, publisher rabbitmq.Publisher, 
 	return &CreditHandler{assess: assess, publisher: publisher, logger: logger}
 }
 
+// request is cmd.credit.check.assess. It carries no credit facts: a caller that still sends
+// tenureMonths, defaultsLast24Months or arrearsAmount has them ignored (the service reads the
+// customer's history from its own store).
 type request struct {
-	CustomerID           string  `json:"customerId"`
-	MonthlyAmount        float64 `json:"monthlyAmount"`
-	Currency             string  `json:"currency"`
-	TenureMonths         int     `json:"tenureMonths"`
-	DefaultsLast24Months int     `json:"defaultsLast24Months"`
-	ArrearsAmount        float64 `json:"arrearsAmount"`
-	CartID               string  `json:"cartId"`
-	OrderID              string  `json:"orderId"`
+	CustomerID    string  `json:"customerId"`
+	MonthlyAmount float64 `json:"monthlyAmount"`
+	Currency      string  `json:"currency"`
+	CartID        string  `json:"cartId"`
+	OrderID       string  `json:"orderId"`
 }
 
 type response struct {
@@ -62,7 +62,7 @@ type response struct {
 
 // HandleCreditCheck handles cmd.credit.check.assess and replies on the caller's reply queue with
 // the decision, or with an error envelope when the request is invalid. A failure to publish the
-// reply is returned so the consumer retries: assessing is a pure function of the request, so a
+// reply is returned so the consumer retries: assessing only reads the history store, so a
 // redelivery is safe.
 func (h *CreditHandler) HandleCreditCheck(ctx context.Context, payload []byte) error {
 	replyTo, _ := ctx.Value(rabbitmq.ContextKeyReplyTo).(string)
@@ -76,7 +76,7 @@ func (h *CreditHandler) HandleCreditCheck(ctx context.Context, payload []byte) e
 		h.logger.WarnContext(ctx, "credit check request is not valid JSON", "error", err)
 		return h.publisher.PublishToQueue(ctx, replyTo, correlationID, envelope(codeInvalidRequest, "request is not valid JSON"))
 	}
-	out, err := h.assess.Assess(ctx, domain.Application(req))
+	out, err := h.assess.Assess(ctx, domain.Request(req))
 	switch {
 	case errors.Is(err, domain.ErrUnsupportedCurrency):
 		return h.publisher.PublishToQueue(ctx, replyTo, correlationID, envelope(codeUnsupportedCurrency, err.Error()))

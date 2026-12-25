@@ -146,6 +146,83 @@ describe('normalizeCart', () => {
         expect(api.normalizeCart({ id: 'c5' }).currency).toBe('')
     })
 
+    describe('one-time fee', () => {
+        const fee = { priceType: 'oneTime', amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' }
+        const recurring = { priceType: 'recurring', amount: 95.88, currency: 'EUR' }
+
+        it('reads the oneTime entry of cartTotalPrice and the item fee of itemPrice', () => {
+            const cart = api.normalizeCart({
+                ...wire,
+                cartTotalPrice: [recurring, fee],
+                items: [{
+                    id: 'i1', offeringId: 'o1', quantity: 2, price: { amount: 49.95, currency: 'EUR' },
+                    itemPrice: [
+                        { priceType: 'recurring', unitPrice: 49.95, currency: 'EUR' },
+                        { priceType: 'oneTime', unitPrice: 25, currency: 'EUR', taxRate: 0.2, netAmount: 50, taxAmount: 10 },
+                    ],
+                }],
+            })
+            expect(cart.totalPrice).toBe(95.88)
+            expect(cart.oneTime).toEqual({ amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' })
+            expect(cart.items[0].oneTime).toEqual({ amount: 60, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' })
+        })
+
+        it('keeps the fee in its own currency and falls back to the cart currency', () => {
+            const other = api.normalizeCart({ ...wire, cartTotalPrice: [recurring, { ...fee, currency: 'USD' }] })
+            expect(other.oneTime?.currency).toBe('USD')
+            const bare = api.normalizeCart({ ...wire, cartTotalPrice: [recurring, { priceType: 'oneTime', amount: 5 }] })
+            expect(bare.oneTime).toMatchObject({ amount: 5, currency: 'EUR' })
+        })
+
+        it('derives an item fee gross from unitPrice when no net amount is given and tax is missing', () => {
+            const cart = api.normalizeCart({
+                ...wire,
+                items: [{ id: 'i', offeringId: 'o', quantity: 1, itemPrice: [{ priceType: 'oneTime', unitPrice: 30 }] }],
+            })
+            expect(cart.items[0].oneTime).toMatchObject({ amount: 30, currency: 'EUR' })
+        })
+
+        it.each([
+            ['no cartTotalPrice', {}],
+            ['no oneTime entry', { cartTotalPrice: [recurring] }],
+            ['a zero fee', { cartTotalPrice: [recurring, { ...fee, amount: 0 }] }],
+            ['a non-finite fee', { cartTotalPrice: [recurring, { priceType: 'oneTime', amount: null, currency: 'EUR' }] }],
+        ])('has no cart fee for %s', (_n, extra) => {
+            expect(api.normalizeCart({ ...wire, ...extra } as never).oneTime).toBeUndefined()
+        })
+
+        it('has no item fee without a oneTime itemPrice or with a zero one', () => {
+            const cart = api.normalizeCart({
+                ...wire,
+                items: [
+                    { id: 'a', offeringId: 'o', quantity: 1, itemPrice: [{ priceType: 'recurring', unitPrice: 5 }] },
+                    { id: 'b', offeringId: 'o', quantity: 1, itemPrice: [{ priceType: 'oneTime', unitPrice: 0 }] },
+                ],
+            })
+            expect(cart.items.map((i) => i.oneTime)).toEqual([undefined, undefined])
+        })
+    })
+
+    // The cart always sends itemPrice, so an item without a fee has the recurring entry alone: that is
+    // not a fee, and the item's shown price stays the flat recurring price.
+    it('an item whose itemPrice is only the recurring entry has no fee and keeps its price', () => {
+        const cart = api.normalizeCart({
+            id: 'c',
+            totalPriceCurrency: 'EUR',
+            items: [
+                {
+                    id: 'a',
+                    offeringId: 'o',
+                    quantity: 1,
+                    price: { amount: 40, currency: 'EUR' },
+                    itemPrice: [{ priceType: 'recurring', unitPrice: 40, currency: 'EUR' }],
+                },
+            ],
+        } as never)
+        expect(cart.items[0].oneTime).toBeUndefined()
+        expect(cart.items[0].price).toBe(40)
+    })
+
     it('getCart keeps a null reply (unknown cart) as null', async () => {
         vi.mocked(apiClient.get).mockResolvedValue({ data: null })
         await expect(api.getCart('gone')).resolves.toBeNull()
@@ -242,5 +319,72 @@ describe('useCart Pricing poll', () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(api.CART_PRICING_TIMEOUT_MS * 2) })
         expect(result.current.pricingTimedOut).toBe(false)
         expect(vi.mocked(apiClient.get).mock.calls.length).toBe(1)
+    })
+})
+
+describe('normalizeOrder and getOrder', () => {
+    const fee = { priceType: 'oneTime', amount: 60, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' }
+    const order = {
+        id: 'o1',
+        orderTotalPrice: [
+            { priceType: 'recurring', amount: 95.88, netAmount: 79.9, taxAmount: 15.98, taxRate: 0.2, currency: 'EUR' },
+            fee,
+        ],
+        productOrderItem: [
+            {
+                id: 'i1', offeringId: 'off-1', quantity: 1, price: { amount: 49.95, currency: 'EUR' },
+                itemPrice: [{ priceType: 'oneTime', unitPrice: 50, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' }],
+            },
+        ],
+    }
+
+    it('takes the monthly total from the recurring entry and the fee from the oneTime one', () => {
+        const cart = api.normalizeOrder(order)
+        expect(cart).toMatchObject({
+            id: 'o1', currency: 'EUR', totalPrice: 95.88, netAmount: 79.9, taxAmount: 15.98, taxRate: 0.2,
+            oneTime: { amount: 60, netAmount: 50, taxAmount: 10, taxRate: 0.2, currency: 'EUR' },
+        })
+        expect(cart.items[0].oneTime?.amount).toBe(60)
+    })
+
+    it('sums the items when the order has no total price list', () => {
+        const cart = api.normalizeOrder({
+            id: 'o2',
+            productOrderItem: [
+                { id: 'a', offeringId: 'x', quantity: 2, price: { amount: 5, currency: 'EUR' } },
+                { id: 'b', offeringId: 'y', quantity: 1 },
+            ],
+        })
+        expect(cart).toMatchObject({ totalPrice: 10, currency: 'EUR', netAmount: undefined, oneTime: undefined })
+    })
+
+    it('is empty for an order without items or totals', () => {
+        expect(api.normalizeOrder({ id: 'o3' })).toMatchObject({ totalPrice: 0, currency: '', items: [] })
+    })
+
+    it('getOrder reads the owner-checked BFF endpoint with the id escaped', async () => {
+        vi.mocked(apiClient.get).mockResolvedValue({ data: order })
+        await expect(api.getOrder('o 1')).resolves.toMatchObject({ id: 'o1', totalPrice: 95.88 })
+        expect(apiClient.get).toHaveBeenCalledWith('/api/me/orders/o%201')
+    })
+
+    it('useOrder fetches once, does not retry a 404, retries other errors, and stays idle without an id', async () => {
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockRejectedValue({ response: { status: 404 } })
+        const { wrapper } = createQueryWrapper()
+        const missing = renderHook(() => api.useOrder('o9'), { wrapper })
+        await waitFor(() => expect(missing.result.current.isError).toBe(true))
+        expect(apiClient.get).toHaveBeenCalledTimes(1)
+
+        vi.mocked(apiClient.get).mockReset()
+        vi.mocked(apiClient.get).mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ data: order })
+        const { wrapper: wrapper2 } = createQueryWrapper()
+        const flaky = renderHook(() => api.useOrder('o1'), { wrapper: wrapper2 })
+        await waitFor(() => expect(flaky.result.current.data?.id).toBe('o1'), { timeout: 4000 })
+
+        vi.mocked(apiClient.get).mockReset()
+        const { wrapper: wrapper3 } = createQueryWrapper()
+        renderHook(() => api.useOrder(undefined), { wrapper: wrapper3 })
+        expect(apiClient.get).not.toHaveBeenCalled()
     })
 })

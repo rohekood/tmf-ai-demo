@@ -310,7 +310,25 @@
       "arguments": {}
     },
     {
+      "name": "q.credit.customer.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.order.decomposition.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.order.decomposition.catalog.dlx",
       "vhost": "/",
       "type": "fanout",
       "durable": true,
@@ -743,6 +761,22 @@
       "arguments": {}
     },
     {
+      "name": "q.credit.customer",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.credit.customer.dlx"
+      }
+    },
+    {
+      "name": "q.credit.customer.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
       "name": "q.order.decomposition",
       "vhost": "/",
       "durable": true,
@@ -752,7 +786,23 @@
       }
     },
     {
+      "name": "q.order.decomposition.catalog",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.order.decomposition.catalog.dlx"
+      }
+    },
+    {
       "name": "q.order.decomposition.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.order.decomposition.catalog.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -846,6 +896,14 @@
       "destination": "q.bff.events",
       "destination_type": "queue",
       "routing_key": "evt.qual.#",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.bff.events",
+      "destination_type": "queue",
+      "routing_key": "evt.cart.item.add_failed",
       "arguments": {}
     },
     {
@@ -1397,6 +1455,22 @@
       "vhost": "/",
       "destination": "q.order.management",
       "destination_type": "queue",
+      "routing_key": "cmd.order.management.hold",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.management",
+      "destination_type": "queue",
+      "routing_key": "cmd.order.management.review",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.management",
+      "destination_type": "queue",
       "routing_key": "evt.order.saga.status.changed",
       "arguments": {}
     },
@@ -1473,6 +1547,30 @@
       "arguments": {}
     },
     {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.credit.customer",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.created",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.credit.customer",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.updated",
+      "arguments": {}
+    },
+    {
+      "source": "q.credit.customer.dlx",
+      "vhost": "/",
+      "destination": "q.credit.customer.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
       "source": "ex.domain.order",
       "vhost": "/",
       "destination": "q.order.decomposition",
@@ -1484,6 +1582,38 @@
       "source": "q.order.decomposition.dlx",
       "vhost": "/",
       "destination": "q.order.decomposition.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog",
+      "destination_type": "queue",
+      "routing_key": "evt.service.specification.created",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog",
+      "destination_type": "queue",
+      "routing_key": "evt.service.specification.updated",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog",
+      "destination_type": "queue",
+      "routing_key": "evt.service.specification.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.order.decomposition.catalog.dlx",
+      "vhost": "/",
+      "destination": "q.order.decomposition.catalog.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +37,25 @@ type fakeRepo struct {
 	completedAt    []time.Time
 	completed      []domain.OutboxEvent
 	completeOrder  domain.ProductOrder
+
+	reviewErr    error
+	reviewOrder  domain.ProductOrder
+	reviewResult string
+	reviewedIDs  []string
+	reviewedBy   []string
+	reviewedAt   []time.Time
+	reviewEvents []domain.OutboxEvent
+}
+
+func (f *fakeRepo) ReviewOrder(_ context.Context, id, decision string, at time.Time, answer func(domain.ProductOrder, string) domain.OutboxEvent) error {
+	if f.reviewErr != nil {
+		return f.reviewErr
+	}
+	f.reviewedIDs = append(f.reviewedIDs, id)
+	f.reviewedBy = append(f.reviewedBy, decision)
+	f.reviewedAt = append(f.reviewedAt, at)
+	f.reviewEvents = append(f.reviewEvents, answer(f.reviewOrder, f.reviewResult))
+	return nil
 }
 
 func (f *fakeRepo) CompleteOrder(_ context.Context, id string, at time.Time, completed func(domain.ProductOrder) domain.OutboxEvent) (string, error) {
@@ -244,7 +264,7 @@ func TestCompleteOrder_AnOrderWithoutItemsCompletesWithAnEmptyList(t *testing.T)
 }
 
 func TestCompleteOrder_RepeatedOrCancelledOrdersAreNotAnError(t *testing.T) {
-	for _, result := range []string{domain.CompleteResultAlreadyCompleted, domain.CompleteResultCancelled} {
+	for _, result := range []string{domain.CompleteResultAlreadyCompleted, domain.CompleteResultCancelled, domain.CompleteResultRejected} {
 		repo := &fakeRepo{completeResult: result}
 
 		assert.NoError(t, NewOrderUseCase(repo).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: uuid.NewString()}))
@@ -260,4 +280,126 @@ func TestCompleteOrder_RejectsANonUUIDOrderIdAndReturnsRepositoryFailures(t *tes
 	boom := errors.New("db down")
 	err = NewOrderUseCase(&fakeRepo{completeErr: boom}).CompleteOrder(context.Background(), domain.CompleteCommand{OrderID: uuid.NewString()})
 	assert.ErrorIs(t, err, boom)
+}
+
+func TestHoldOrder_StoresAHeldOrderAndRepliesHeldWithTheReasons(t *testing.T) {
+	repo := &fakeRepo{}
+	sagaID := uuid.NewString()
+	cmd := domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: sagaID, CartID: "c1", Cart: []byte(`{}`)}, Reasons: []string{"ARREARS"}}
+
+	require.NoError(t, NewOrderUseCase(repo).HoldOrder(context.Background(), cmd))
+
+	require.Len(t, repo.created, 1)
+	assert.Equal(t, domain.StateHeld, repo.created[0].State)
+	require.Len(t, repo.events, 1)
+	evt := repo.events[0]
+	assert.Equal(t, rabbitmq.EvtOrderManagementHeld, evt.Topic)
+	assert.Equal(t, domain.OutboxStatusPending, evt.Status)
+	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+repo.created[0].ID+`","reasons":["ARREARS"]}`, string(evt.Payload))
+}
+
+func TestHoldOrder_NoReasonsIsAnEmptyList(t *testing.T) {
+	repo := &fakeRepo{}
+	require.NoError(t, NewOrderUseCase(repo).HoldOrder(context.Background(), domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: uuid.NewString()}}))
+	assert.Contains(t, string(repo.events[0].Payload), `"reasons":[]`)
+}
+
+func TestHoldOrder_RejectsAnInvalidSagaIdAndReturnsRepositoryFailures(t *testing.T) {
+	repo := &fakeRepo{}
+	err := NewOrderUseCase(repo).HoldOrder(context.Background(), domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: "SAGA_1"}})
+	require.ErrorIs(t, err, domain.ErrInvalidCommand)
+	assert.Empty(t, repo.created)
+
+	boom := errors.New("db down")
+	err = NewOrderUseCase(&fakeRepo{createErr: boom}).HoldOrder(context.Background(), domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: uuid.NewString()}})
+	assert.ErrorIs(t, err, boom)
+}
+
+func TestReviewOrder_AnswersWithTheOrdersSagaTheDecisionAndTheResult(t *testing.T) {
+	for _, result := range []string{domain.ReviewResultApplied, domain.ReviewResultAlreadyApplied, domain.ReviewResultConflict} {
+		orderID, sagaID := uuid.NewString(), uuid.NewString()
+		repo := &fakeRepo{reviewResult: result, reviewOrder: domain.ProductOrder{ID: orderID, SagaID: sagaID}}
+		at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		uc := &orderUseCase{repo: repo, now: func() time.Time { return at }}
+
+		require.NoError(t, uc.ReviewOrder(context.Background(), domain.ReviewCommand{OrderID: orderID, Decision: domain.DecisionRejected, Reason: "fraud"}))
+
+		assert.Equal(t, []string{orderID}, repo.reviewedIDs)
+		assert.Equal(t, []string{domain.DecisionRejected}, repo.reviewedBy)
+		assert.Equal(t, []time.Time{at}, repo.reviewedAt)
+		require.Len(t, repo.reviewEvents, 1)
+		evt := repo.reviewEvents[0]
+		assert.Equal(t, rabbitmq.EvtOrderManagementReviewed, evt.Topic)
+		assert.Equal(t, domain.OutboxStatusPending, evt.Status)
+		assert.Equal(t, at, evt.CreatedAt)
+		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+orderID+`","decision":"rejected","result":"`+result+`","reason":"fraud"}`, string(evt.Payload))
+	}
+}
+
+func TestReviewOrder_WithoutAReasonTheAnswerCarriesNone(t *testing.T) {
+	orderID := uuid.NewString()
+	repo := &fakeRepo{reviewResult: domain.ReviewResultApplied, reviewOrder: domain.ProductOrder{ID: orderID, SagaID: uuid.NewString()}}
+	require.NoError(t, NewOrderUseCase(repo).ReviewOrder(context.Background(), domain.ReviewCommand{OrderID: orderID, Decision: domain.DecisionApproved}))
+	assert.NotContains(t, string(repo.reviewEvents[0].Payload), "reason")
+}
+
+func TestReviewOrder_RejectsAnInvalidCommandAndReturnsRepositoryFailures(t *testing.T) {
+	repo := &fakeRepo{}
+	err := NewOrderUseCase(repo).ReviewOrder(context.Background(), domain.ReviewCommand{OrderID: "nope", Decision: domain.DecisionApproved})
+	require.ErrorIs(t, err, domain.ErrInvalidCommand)
+	assert.Empty(t, repo.reviewedIDs)
+
+	err = NewOrderUseCase(&fakeRepo{reviewErr: domain.ErrNotFound}).ReviewOrder(context.Background(), domain.ReviewCommand{OrderID: uuid.NewString(), Decision: domain.DecisionApproved})
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+// TestHeldAndReviewedMatchTheDocumentedContract pins evt.order.management.held and .reviewed: the
+// documented keys are the published keys (an optional key may be absent), so a consumer cannot be
+// surprised by an undocumented field.
+func TestHeldAndReviewedMatchTheDocumentedContract(t *testing.T) {
+	var iface map[string]struct {
+		Description string         `json:"description"`
+		Payload     map[string]any `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "order-management.json"), &iface))
+	for _, topic := range []string{rabbitmq.CmdOrderManagementHold, rabbitmq.CmdOrderManagementReview, rabbitmq.EvtOrderManagementHeld, rabbitmq.EvtOrderManagementReviewed} {
+		require.Contains(t, iface, topic)
+	}
+	assert.Contains(t, iface[rabbitmq.CmdOrderManagementHold].Description, "q.order.management")
+	assert.Contains(t, iface[rabbitmq.CmdOrderManagementReview].Description, "q.order.management")
+	for _, result := range []string{domain.ReviewResultApplied, domain.ReviewResultAlreadyApplied, domain.ReviewResultConflict} {
+		assert.Contains(t, iface[rabbitmq.EvtOrderManagementReviewed].Payload["result"], result)
+	}
+
+	keys := func(raw []byte) []string {
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(raw, &m))
+		out := make([]string, 0, len(m))
+		for k := range m {
+			out = append(out, k)
+		}
+		return out
+	}
+	documented := func(topic string, withOptional bool) []string {
+		var out []string
+		for k := range iface[topic].Payload {
+			name, optional := strings.CutSuffix(k, "?")
+			if !optional || withOptional {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+
+	repo := &fakeRepo{}
+	require.NoError(t, NewOrderUseCase(repo).HoldOrder(context.Background(), domain.HoldCommand{CreateCommand: domain.CreateCommand{SagaID: uuid.NewString()}}))
+	assert.ElementsMatch(t, documented(rabbitmq.EvtOrderManagementHeld, true), keys(repo.events[0].Payload))
+
+	orderID := uuid.NewString()
+	repo = &fakeRepo{reviewResult: domain.ReviewResultApplied, reviewOrder: domain.ProductOrder{ID: orderID, SagaID: uuid.NewString()}}
+	uc := NewOrderUseCase(repo)
+	require.NoError(t, uc.ReviewOrder(context.Background(), domain.ReviewCommand{OrderID: orderID, Decision: domain.DecisionApproved}))
+	require.NoError(t, uc.ReviewOrder(context.Background(), domain.ReviewCommand{OrderID: orderID, Decision: domain.DecisionRejected, Reason: "r"}))
+	assert.ElementsMatch(t, documented(rabbitmq.EvtOrderManagementReviewed, false), keys(repo.reviewEvents[0].Payload))
+	assert.ElementsMatch(t, documented(rabbitmq.EvtOrderManagementReviewed, true), keys(repo.reviewEvents[1].Payload))
 }

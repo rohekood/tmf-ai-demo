@@ -20,6 +20,10 @@ const (
 	StateCancelled = "cancelled"
 )
 
+// priceTypeOneTime is the priceType of the cart's one-time price entries (TMF663), pinned to the
+// cart's constant by a contract test.
+const priceTypeOneTime = "oneTime"
+
 var (
 	// ErrInvalidEvent marks an event that can never be processed, however often it is
 	// redelivered: the caller dead-letters it instead of retrying.
@@ -48,6 +52,28 @@ type Item struct {
 	Quantity   int     `json:"quantity"`
 	UnitAmount float64 `json:"unitAmount"`
 	Currency   string  `json:"currency"`
+	// OneTime is the item's one-time fee (an install fee) next to the recurring UnitAmount; nil
+	// when the offering has none. Net of VAT, in Currency; absent from the JSON when nil.
+	OneTime *OneTimeFee `json:"oneTime,omitempty"`
+}
+
+// OneTimeFee is the oneTime price of an item as the cart carries it (itemPrice[] with priceType
+// oneTime): the net fee of one unit, the VAT rate, and the line's net and VAT (x quantity).
+type OneTimeFee struct {
+	UnitAmount float64 `json:"unitAmount"`
+	TaxRate    float64 `json:"taxRate"`
+	Net        float64 `json:"netAmount"`
+	Tax        float64 `json:"taxAmount"`
+}
+
+// OneTimeTotal is the oneTime entry of the cart's total price (cartTotalPrice[]): the total of the
+// one-time fees, charged once with the first bill, in the totals' currency. VAT applies to it; the
+// customer-tier discount and campaigns do not.
+type OneTimeTotal struct {
+	Net     float64 `json:"net"`
+	Tax     float64 `json:"tax"`
+	Gross   float64 `json:"gross"`
+	TaxRate float64 `json:"taxRate"`
 }
 
 // Totals are the priced cart's totals: gross = net + tax (Pricing's tax is exclusive).
@@ -57,6 +83,9 @@ type Totals struct {
 	Gross    float64 `json:"gross"`
 	TaxRate  float64 `json:"taxRate"`
 	Currency string  `json:"currency"`
+	// OneTime is the total of the one-time fees, a separate price next to the recurring total
+	// above (which never includes it); nil when the cart has no fee.
+	OneTime *OneTimeTotal `json:"oneTime,omitempty"`
 }
 
 // PricedCart is the replica of a cart as Pricing last priced it (evt.cart.session.priced).
@@ -75,15 +104,31 @@ type PricedCart struct {
 // processed (ErrInvalidEvent).
 func ParsePricedCart(payload []byte) (PricedCart, error) {
 	var c struct {
-		ID         string  `json:"id"`
-		CustomerID string  `json:"customerId"`
-		Version    int     `json:"version"`
-		Items      []Item  `json:"items"`
-		Gross      float64 `json:"totalPriceAmount"`
-		Net        float64 `json:"totalNetAmount"`
-		Tax        float64 `json:"totalTaxAmount"`
-		TaxRate    float64 `json:"taxRate"`
-		Currency   string  `json:"totalPriceCurrency"`
+		ID         string `json:"id"`
+		CustomerID string `json:"customerId"`
+		Version    int    `json:"version"`
+		Items      []struct {
+			Item
+			ItemPrice []struct {
+				PriceType string  `json:"priceType"`
+				UnitPrice float64 `json:"unitPrice"`
+				TaxRate   float64 `json:"taxRate"`
+				Net       float64 `json:"netAmount"`
+				Tax       float64 `json:"taxAmount"`
+			} `json:"itemPrice"`
+		} `json:"items"`
+		TotalPrice []struct {
+			PriceType string  `json:"priceType"`
+			Amount    float64 `json:"amount"`
+			Net       float64 `json:"netAmount"`
+			Tax       float64 `json:"taxAmount"`
+			TaxRate   float64 `json:"taxRate"`
+		} `json:"cartTotalPrice"`
+		Gross    float64 `json:"totalPriceAmount"`
+		Net      float64 `json:"totalNetAmount"`
+		Tax      float64 `json:"totalTaxAmount"`
+		TaxRate  float64 `json:"taxRate"`
+		Currency string  `json:"totalPriceCurrency"`
 	}
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return PricedCart{}, fmt.Errorf("%w: %v", ErrInvalidEvent, err)
@@ -91,14 +136,25 @@ func ParsePricedCart(payload []byte) (PricedCart, error) {
 	if c.ID == "" {
 		return PricedCart{}, fmt.Errorf("%w: the cart has no id", ErrInvalidEvent)
 	}
-	// The cart once published its CHAR(3) currency blank-padded for unpriced carts: trim it.
-	for i := range c.Items {
-		c.Items[i].Currency = strings.TrimSpace(c.Items[i].Currency)
+	totals := Totals{Net: c.Net, Tax: c.Tax, Gross: c.Gross, TaxRate: c.TaxRate, Currency: strings.TrimSpace(c.Currency)}
+	for _, p := range c.TotalPrice {
+		if p.PriceType == priceTypeOneTime {
+			totals.OneTime = &OneTimeTotal{Net: p.Net, Tax: p.Tax, Gross: p.Amount, TaxRate: p.TaxRate}
+		}
 	}
-	return PricedCart{
-		CartID: c.ID, CustomerID: c.CustomerID, Version: c.Version, Items: c.Items,
-		Totals: Totals{Net: c.Net, Tax: c.Tax, Gross: c.Gross, TaxRate: c.TaxRate, Currency: strings.TrimSpace(c.Currency)},
-	}, nil
+	items := make([]Item, len(c.Items))
+	for i, ci := range c.Items {
+		items[i] = ci.Item
+		// The cart once published its CHAR(3) currency blank-padded for unpriced carts: trim it.
+		items[i].Currency = strings.TrimSpace(ci.Currency)
+		items[i].OneTime = nil
+		for _, p := range ci.ItemPrice {
+			if p.PriceType == priceTypeOneTime {
+				items[i].OneTime = &OneTimeFee{UnitAmount: p.UnitPrice, TaxRate: p.TaxRate, Net: p.Net, Tax: p.Tax}
+			}
+		}
+	}
+	return PricedCart{CartID: c.ID, CustomerID: c.CustomerID, Version: c.Version, Items: items, Totals: totals}, nil
 }
 
 // ParseCartUpdated reads cart id and version from the payload of evt.cart.session.updated (the

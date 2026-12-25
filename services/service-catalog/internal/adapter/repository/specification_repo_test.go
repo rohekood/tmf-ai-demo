@@ -61,7 +61,8 @@ func TestMigrations_SeedTheBroadbandSpecifications(t *testing.T) {
 		assert.NotEmpty(t, c.Description)
 		assert.Equal(t, "string", c.ValueType)
 	}
-	assert.Equal(t, []string{"ProfileID", "VlanID"}, names)
+	assert.Equal(t, []string{"ProfileID", "VlanID", "QoS", "SiteID"}, names)
+	assert.Equal(t, []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}, cfs.ProductOfferings, "the seeded offering to CFS link")
 	require.Len(t, cfs.Relationships, 1)
 	assert.Equal(t, "RFS_GPON", cfs.Relationships[0].ID)
 	assert.Equal(t, domain.RelDependency, cfs.Relationships[0].RelationshipType)
@@ -73,6 +74,28 @@ func TestMigrations_SeedTheBroadbandSpecifications(t *testing.T) {
 	assert.Equal(t, "OltID", rfs.Characteristics[0].Name)
 	assert.Equal(t, "SlotPort", rfs.Characteristics[1].Name)
 	assert.Empty(t, rfs.Relationships)
+}
+
+// A Device offering (the Wifi 6 router) is delivered by RFS_CPE, linked straight to the offering
+// (docs/ANALYSIS_BROADBAND.md s.5.2 step 4): order decomposition turns it into one RFS item.
+func TestMigrations_SeedTheCPESpecificationLinkedToTheRouterOffering(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewSpecificationRepo(db)
+
+	cpe, err := repo.Get(context.Background(), "RFS_CPE")
+	require.NoError(t, err)
+	assert.Equal(t, "Customer Premises Equipment Service", cpe.Name)
+	assert.Equal(t, domain.TypeRFS, cpe.Type)
+	assert.Equal(t, domain.StatusActive, cpe.LifecycleStatus)
+	assert.Equal(t, "1.0", cpe.Version)
+	assert.Equal(t, []string{"PO_WIFI6_ROUTER"}, cpe.ProductOfferings)
+	assert.Empty(t, cpe.Relationships)
+	require.Len(t, cpe.Characteristics, 1)
+	assert.Equal(t, "DeviceModel", cpe.Characteristics[0].Name)
+
+	cfs, err := repo.Get(context.Background(), "CFS_HSI")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}, cfs.ProductOfferings, "the router link does not touch the Fiber links")
 }
 
 func TestMigrate_IsIdempotentAndReportsFailures(t *testing.T) {
@@ -110,6 +133,7 @@ func TestCreateAndGet_RoundTripEveryField(t *testing.T) {
 		Relationships: []domain.Relationship{
 			{ID: "RFS_GPON", Name: "carried over", RelationshipType: domain.RelDependency, Role: "access"},
 			{ID: "CFS_HSI", RelationshipType: domain.RelExclusivity}},
+		ProductOfferings: []string{"PO_VOICE", "PO_VOICE_BUNDLE"},
 	}
 
 	mustCreate(t, db, repo, want)
@@ -131,6 +155,49 @@ func TestCreate_WithNoCharacteristicsOrRelationshipsRoundTripsEmptyLists(t *test
 	assert.Empty(t, got.Relationships)
 	assert.NotNil(t, got.Characteristics)
 	assert.NotNil(t, got.Relationships)
+	assert.NotNil(t, got.ProductOfferings)
+	assert.Empty(t, got.ProductOfferings)
+}
+
+func TestOfferingLinks_AnOfferingIsLinkedToOneSpecificationAtMost(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewSpecificationRepo(db)
+	voice := spec("voice", "Voice", domain.TypeCFS)
+	voice.ProductOfferings = []string{"PO_VOICE"}
+	mustCreate(t, db, repo, voice)
+
+	taken := spec("other", "Other", domain.TypeCFS)
+	taken.ProductOfferings = []string{"PO_FIBER_1G_BUNDLE"}
+	err := run(t, db, func(ctx context.Context) error { return repo.Create(ctx, taken) })
+	assert.ErrorIs(t, err, domain.ErrOfferingLinked, "PO_FIBER_1G_BUNDLE is seeded on CFS_HSI")
+
+	clash := spec("voice", "Voice", domain.TypeCFS)
+	clash.ProductOfferings = []string{"PO_VOICE", "PO_NEW"}
+	clash.LastUpdate = clash.LastUpdate.Add(time.Hour)
+	assert.NoError(t, run(t, db, func(ctx context.Context) error { return repo.Update(ctx, clash) }),
+		"a specification may keep its own links when it is updated")
+	got, err := repo.Get(context.Background(), "voice")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"PO_VOICE", "PO_NEW"}, got.ProductOfferings)
+
+	steal := spec("voice", "Voice", domain.TypeCFS)
+	steal.ProductOfferings = []string{"PO_FIBER_SERVICE"}
+	err = run(t, db, func(ctx context.Context) error { return repo.Update(ctx, steal) })
+	assert.ErrorIs(t, err, domain.ErrOfferingLinked)
+
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.Delete(ctx, "voice") }))
+	var left int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM service_specification_offerings WHERE spec_id = 'voice'").Scan(&left).Error)
+	assert.Zero(t, left, "deleting a specification drops its links")
+}
+
+func TestList_ReturnsTheProductOfferingsOfEachSpecification(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewSpecificationRepo(db)
+	specs, _, err := repo.List(context.Background(), ports.ListFilter{Name: "High Speed Internet CFS", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, specs, 1)
+	assert.Equal(t, []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}, specs[0].ProductOfferings)
 }
 
 func TestCreate_Conflicts(t *testing.T) {
@@ -179,12 +246,12 @@ func TestList_FiltersPagesAndCounts(t *testing.T) {
 
 	all, total, err := repo.List(ctx, ports.ListFilter{Limit: 100})
 	require.NoError(t, err)
-	assert.Equal(t, 5, total, "two seeds and three new")
+	assert.Equal(t, 6, total, "three seeds and three new")
 	ids := []string{}
 	for _, s := range all {
 		ids = append(ids, s.ID)
 	}
-	assert.Equal(t, []string{"a", "a2", "RFS_GPON", "CFS_HSI", "z"}, ids, "ordered by name, version")
+	assert.Equal(t, []string{"a", "a2", "RFS_CPE", "RFS_GPON", "CFS_HSI", "z"}, ids, "ordered by name, version")
 
 	byName, total, err := repo.List(ctx, ports.ListFilter{Name: "Alpha", Limit: 10})
 	require.NoError(t, err)
@@ -204,9 +271,9 @@ func TestList_FiltersPagesAndCounts(t *testing.T) {
 		assert.Equal(t, domain.TypeCFS, s.Type)
 	}
 
-	page, total, err := repo.List(ctx, ports.ListFilter{Offset: 2, Limit: 2})
+	page, total, err := repo.List(ctx, ports.ListFilter{Offset: 3, Limit: 2})
 	require.NoError(t, err)
-	assert.Equal(t, 5, total, "the count ignores the page")
+	assert.Equal(t, 6, total, "the count ignores the page")
 	require.Len(t, page, 2)
 	assert.Equal(t, "RFS_GPON", page[0].ID)
 	assert.Equal(t, "CFS_HSI", page[1].ID)
@@ -319,8 +386,9 @@ func failOn(db *gorm.DB, kind, table string) error {
 }
 
 const (
-	specTable = "service_specifications"
-	relTable  = "service_specification_relationships"
+	specTable  = "service_specifications"
+	relTable   = "service_specification_relationships"
+	offerTable = "service_specification_offerings"
 )
 
 func TestRepositoryReportsStorageFailuresUnchanged(t *testing.T) {
@@ -364,6 +432,22 @@ func TestRepositoryReportsStorageFailuresUnchanged(t *testing.T) {
 		}},
 		{"update inserts relationships", "create", relTable, func(r *repository.SpecificationRepo, ctx context.Context) error {
 			return r.Update(ctx, spec("CFS_HSI", "High Speed Internet CFS", domain.TypeCFS, dep("RFS_GPON")))
+		}},
+		{"get offerings", "query", offerTable, func(r *repository.SpecificationRepo, ctx context.Context) error {
+			_, err := r.Get(ctx, "CFS_HSI")
+			return err
+		}},
+		{"list offerings", "query", offerTable, func(r *repository.SpecificationRepo, ctx context.Context) error {
+			_, _, err := r.List(ctx, ports.ListFilter{Limit: 5})
+			return err
+		}},
+		{"create offerings", "create", offerTable, func(r *repository.SpecificationRepo, ctx context.Context) error {
+			n := spec("n", "New", domain.TypeCFS)
+			n.ProductOfferings = []string{"PO_N"}
+			return r.Create(ctx, n)
+		}},
+		{"update clears offerings", "delete", offerTable, func(r *repository.SpecificationRepo, ctx context.Context) error {
+			return r.Update(ctx, spec("CFS_HSI", "High Speed Internet CFS", domain.TypeCFS))
 		}},
 		{"delete", "delete", specTable, func(r *repository.SpecificationRepo, ctx context.Context) error {
 			return r.Delete(ctx, "CFS_HSI")

@@ -333,6 +333,32 @@ describe('CheckoutPage payment note and qualified details', () => {
             expect(screen.getByRole('button', { name: /Place Order/i })).toBeEnabled();
         });
 
+        it('shows the one-time fee as its own line, the total per month, and an item fee', () => {
+            const fee = { amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' };
+            mountWith({
+                status: 'Active', items: [{ ...item, oneTime: fee }], totalPrice: 95.88, netAmount: 79.9,
+                taxAmount: 15.98, taxRate: 0.2, currency: 'EUR', oneTime: fee,
+            });
+            expect(screen.getByText('Total per month')).toBeInTheDocument();
+            expect(screen.getByTestId('cart-onetime-gross')).toHaveTextContent('€59.99');
+            expect(screen.getByTestId('cart-onetime-net')).toHaveTextContent('€49.99');
+            expect(screen.getByTestId('item-onetime')).toHaveTextContent('one-time install fee');
+            expect(screen.getByText(/charged with first bill/i)).toBeInTheDocument();
+        });
+
+        it('shows the fee in its own currency', () => {
+            mountWith({
+                status: 'Active', items: [item], totalPrice: 95.88, currency: 'EUR', oneTime: { amount: 40, currency: 'USD' },
+            });
+            expect(screen.getByTestId('cart-onetime-gross')).toHaveTextContent('US$40.00');
+        });
+
+        it('has no fee line without a fee', () => {
+            mountWith({ status: 'Active', items: [item], totalPrice: 79.9, currency: 'EUR' });
+            expect(screen.queryByTestId('cart-onetime')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('item-onetime')).not.toBeInTheDocument();
+        });
+
         it('hides the tax lines without tax', () => {
             mountWith({ status: 'Active', items: [item], totalPrice: 79.9, currency: 'EUR' });
             expect(screen.queryByTestId('cart-tax')).not.toBeInTheDocument();
@@ -384,13 +410,13 @@ describe('CheckoutPage credit refusal', () => {
         localStorage.setItem(CART_ID_KEY, 'cart-1');
     });
 
-    it('shows an under-review state with friendly reasons for a referred checkout, not the raw error', async () => {
-        await submitWith({ response: { status: 422, data: { error: 'Your order is under review and cannot be placed yet (ARREARS).', decision: 'referred', reasons: ['TENURE_12M', 'ARREARS'] } } });
+    it('shows friendly reasons for a declined checkout, not the raw error', async () => {
+        await submitWith({ response: { status: 422, data: { error: 'Credit check declined (ARREARS).', decision: 'declined', reasons: ['TENURE_12M', 'ARREARS'] } } });
         const alert = screen.getByRole('alert');
-        expect(within(alert).getByRole('heading', { name: 'Your order is under review' })).toBeInTheDocument();
+        expect(within(alert).getByRole('heading', { name: 'We could not place this order' })).toBeInTheDocument();
         expect(within(alert).getByText('There is an outstanding balance on your account')).toBeInTheDocument();
         expect(alert).not.toHaveTextContent('ARREARS');
-        // TENURE_12M counts in the customer's favour: never shown as a cause of the review.
+        // TENURE_12M counts in the customer's favour: never shown as a cause of the refusal.
         expect(alert).not.toHaveTextContent(/TENURE|months old/);
         expect(mockNavigate).not.toHaveBeenCalled();
     });
@@ -406,7 +432,7 @@ describe('CheckoutPage credit refusal', () => {
 
     it('keeps the toast for any other failure', async () => {
         await submitWith({ response: { status: 502, data: { error: 'Failed to check credit.' } } });
-        expect(screen.queryByRole('heading', { name: /under review|could not place/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: /could not place/ })).not.toBeInTheDocument();
         expect(screen.getByText('Failed to check credit.')).toBeInTheDocument();
     });
 });

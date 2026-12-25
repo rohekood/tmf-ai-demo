@@ -1,0 +1,140 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const (
+	// productOrderPath is the TMF622 ProductOrder collection of services/order-management.
+	productOrderPath = "/tmf-api/productOrderingManagement/v4/productOrder"
+	// customerRole is the relatedParty role that marks an order's owner.
+	customerRole = "customer"
+
+	orderReadTimeout = 10 * time.Second
+	// maxOrderBody bounds what is read back from Order Management.
+	maxOrderBody = 8 << 20
+)
+
+// MeOrderHandler serves the caller's own TMF622 productOrder (GET /api/me/orders/{id}).
+//
+// Order Management has no authentication of its own: it trusts the cluster network. This handler
+// is the enforcement point: the order is relayed only when its customer relatedParty is the
+// caller's customer, resolved from the verified email claim of the JWT. Another customer's order,
+// an unowned order, an unknown id and a caller with no customer all answer the same 404, so the
+// route does not reveal which order ids exist. Order Management must stay reachable only from
+// inside the cluster / compose network.
+type MeOrderHandler struct {
+	me      *MeHandler
+	baseURL string
+	client  *http.Client
+}
+
+// NewMeOrderHandler returns a MeOrderHandler that is off until Enable is called.
+func NewMeOrderHandler(rpc RPCClient) *MeOrderHandler {
+	return &MeOrderHandler{me: NewMeHandler(rpc), client: &http.Client{}}
+}
+
+// Enable sets Order Management's base URL; empty leaves the route off.
+func (h *MeOrderHandler) Enable(baseURL string) { h.baseURL = baseURL }
+
+// RegisterRoutes registers the route when an Order Management URL is configured. It is not in the
+// public allowlist, so the auth middleware requires a valid JWT.
+func (h *MeOrderHandler) RegisterRoutes(mux *http.ServeMux) {
+	if h.baseURL == "" {
+		return
+	}
+	mux.HandleFunc("GET /api/me/orders/{id}", h.Get)
+}
+
+// Get answers GET /api/me/orders/{id} with the order, or 404 when it is missing or not the caller's.
+func (h *MeOrderHandler) Get(w http.ResponseWriter, r *http.Request) {
+	// uuid.Parse also accepts 32-hex, braced and urn:uuid forms: forward only the canonical form.
+	parsed, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeBadRequest(w, "id must be a UUID")
+		return
+	}
+	id := parsed.String()
+	customerID, found, ok := h.me.resolveCallerCustomerID(w, r)
+	if !ok {
+		return
+	}
+	if !found {
+		writeOrderNotFound(w)
+		return
+	}
+	body, status, err := h.fetch(r.Context(), id)
+	if err != nil {
+		writeOrderUpstreamFailure(w, err)
+		return
+	}
+	switch status {
+	case http.StatusOK:
+		if !orderOwnedBy(body, customerID) {
+			writeOrderNotFound(w)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	case http.StatusNotFound:
+		writeOrderNotFound(w)
+	default:
+		writeOrderUpstreamFailure(w, errors.New("order management answered "+http.StatusText(status)))
+	}
+}
+
+// fetch GETs one order from Order Management and returns its body and status.
+func (h *MeOrderHandler) fetch(ctx context.Context, id string) ([]byte, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, orderReadTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.baseURL+productOrderPath+"/"+url.PathEscape(id), nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxOrderBody))
+	return body, resp.StatusCode, err
+}
+
+// orderOwnedBy reports whether the order's customer relatedParty is customerID. An order that
+// cannot be parsed or has no customer is nobody's.
+func orderOwnedBy(order []byte, customerID string) bool {
+	var o struct {
+		RelatedParty []struct {
+			ID   string `json:"id"`
+			Role string `json:"role"`
+		} `json:"relatedParty"`
+	}
+	if json.Unmarshal(order, &o) != nil {
+		return false
+	}
+	for _, p := range o.RelatedParty {
+		if p.Role == customerRole && p.ID == customerID {
+			return true
+		}
+	}
+	return false
+}
+
+func writeOrderNotFound(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotFound, rpcFailureBody{Error: "Order not found", CorrelationID: uuid.New().String()})
+}
+
+func writeOrderUpstreamFailure(w http.ResponseWriter, err error) {
+	id := uuid.New().String()
+	slog.Error("order management request failed", "correlation_id", id, "error", err)
+	writeJSON(w, http.StatusBadGateway, rpcFailureBody{Error: "Failed to read the order. Reference: " + id, CorrelationID: id})
+}

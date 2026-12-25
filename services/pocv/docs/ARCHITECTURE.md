@@ -32,6 +32,8 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.payment.transaction.declined` | `PaymentDeclinedEvt` | Billing | Payment rejected. |
 | `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
 | `evt.quote.accepted` | `AcceptedQuote` (docs/interfaces/quote.json) | Quote | Start the checkout saga from an accepted quote (section 2.2). |
+| `evt.order.management.held` | `{"sagaId", "orderId", "reasons"}` | ProductOrdering | The order of a referred checkout was stored held (section 2.3). The saga becomes `HELD` and records `orderId`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead. |
+| `evt.order.management.reviewed` | `{"sagaId", "orderId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it; a `conflict` is only logged. |
 | `evt.order.management.created` | `{"sagaId", "orderId"}` | ProductOrdering | Final order persisted. Completes the saga; `orderId` is stored on it (`saga_instances.order_id`) and returned by `query.pocv.saga.get`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead (section 6.2). |
 
 #### Egress (Commands to Domains)
@@ -41,7 +43,8 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `cmd.inventory.resource.release` | `ReleaseStockCmd` | Inventory | **Compensation**: Undo lock. |
 | `cmd.payment.transaction.authorize` | `AuthPaymentCmd` | Billing | Request to charge card. Not sent for a cart snapshot whose `totalPriceAmount` is absent, null, not a number or negative: the PAYMENT step fails in pocv and the saga compensates at once (`COMPENSATING`, `cmd.inventory.resource.release` with reason `PaymentDeclined`, then `FAILED`). A total of 0 is a legal free cart and is sent. |
 | `cmd.order.management.create` | cart payload plus `sagaId` | ProductOrdering | Request to store final order; the reply must echo `sagaId`. |
-| `cmd.order.management.cancel` | `{"sagaId", "orderId", "reason"}` | ProductOrdering | **Compensation** for a late `evt.order.management.created` on a `TIMED_OUT` saga: cancel that order. Answered `evt.order.management.cancelled`, which pocv has no handler for (see section 6.2). |
+| `cmd.order.management.hold` | cart payload plus `sagaId` and `creditReferral {reasons}` | ProductOrdering | First command of a referred checkout (section 2.3): store the order held; the reply must echo `sagaId`. Guarded like the other step commands (published only while the saga waits at `ORDER_HOLD`). |
+| `cmd.order.management.cancel` | `{"sagaId", "orderId", "reason"}` | ProductOrdering | **Compensation** for a late `evt.order.management.created` or `.held` on a `TIMED_OUT` saga, and for the order of a saga resumed from a held order that later fails or times out (reasons `PaymentDeclined`, `InventoryFailed`, `SagaTimedOut`): cancel that order. Answered `evt.order.management.cancelled`, which pocv has no handler for (see section 6.2). |
 | `cmd.payment.void` | `{"sagaId", "reason"}` | Billing | **Compensation** for a payment of a `TIMED_OUT` saga: queued with the timeout's release when it happened in `PAYMENT` or `ORDER_CREATION`, and again for a late `evt.payment.transaction.authorized`; voids the authorisation. Answered `evt.payment.voided`, which pocv has no handler for (see section 6.2). |
 | `evt.saga.lifecycle.update` | `SagaStatus` | BFF/UI | WebSocket progress updates. |
 
@@ -64,20 +67,26 @@ the payment, or duplicate them. Order Management stays the provider of `cmd.orde
     the same keys as the shopping cart's), so the reserve, authorize and order commands need no second
     shape and no `query.cart.session.get` RPC. The amount charged is `totals.gross`, the price the customer
     accepted; `quoteId` is carried in the order command's payload.
+*   **One-time fee**: `items[].oneTime` and `totals.oneTime` of the event (absent without an install fee) are
+    rendered into the snapshot the way the shopping cart serialises its fee: `cartTotalPrice[]` (recurring
+    entry, then a `oneTime` entry) and `itemPrice[]` on every item (recurring entry, then a `oneTime` entry on the item that has a fee). They ride in the order
+    create and hold commands, so the TMF622 productOrder shows `orderTotalPrice` and the item prices as for a
+    cart checkout; a quote without a fee gets only the recurring `cartTotalPrice` entry and the recurring `itemPrice` entry per item (no `oneTime` entry), as a no-fee cart checkout does. Credit Check is asked about `totals.gross` only
+    (the recurring commitment, as the BFF pre-check asks about the cart's `totalPriceAmount`), and payment
+    still charges `totals.gross` only until `gap-008-onetime-fee-payment`.
 *   **Credit check**: the handover asks Credit Check (`cmd.credit.check.assess` on `ex.domain.sales`, the
     contract the BFF's checkout pre-check uses) for the quote's `customerId` and `totals.gross` in
-    `totals.currency` before anything is reserved. The quote carries no tenure, defaults or arrears, so
-    those facts are sent as zero. This is deliberate and stays until `gap-025-credit-history-source`
-    lands: Credit Check will own the credit history and look it up itself by `customerId`, which is all
-    the handover passes, so no interim plumbing (customer-management facts, identity on the event) is
-    built. Until then the check never declines a quote on defaults or arrears and only refers a gross
-    above the referral limit. It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
+    `totals.currency` before anything is reserved. The handover sends only those, no credit facts: Credit
+    Check owns the credit history (`gap-025-credit-history-source`) and looks it up itself by
+    `customerId`, so the quote is scored on the customer's real record (defaults, arrears, tenure), exactly
+    as a cart checkout is, and a customer with no record is a clean one. It fails closed: no answer (10 s timeout, broker down, error envelope, unknown decision, no
     client configured) is an error, nothing is started and the event is retried. A quote without a
     `customerId` is dead-lettered. The quote's currency is sent to Credit Check as is (unset counts as EUR) and pocv has no currency policy of its own: Credit Check scores a currency it has thresholds for (`CREDIT_CURRENCY_LIMITS`) and answers `unsupported_currency` for any other, which pocv maps to the permanent `CREDIT_CURRENCY_UNSUPPORTED` refusal (a FAILED saga, no retry), as the BFF does.
-*   **Refusals are visible**: a declined or referred customer, a currency Credit Check cannot score, a
+*   **A referred customer is held, not refused** (section 2.3): the saga starts at `ORDER_HOLD` with the order held for review.
+*   **Refusals are visible**: a declined customer, a currency Credit Check cannot score, a
     cart that was already checked out and a cart whose running saga is not the quote's end the handover
     in a saga under the quote id with status `FAILED`, step `INIT`, the reason in its `history`
-    (`CREDIT_DECLINED`, `CREDIT_REFERRED`, `CREDIT_CURRENCY_UNSUPPORTED`, `CART_ALREADY_ORDERED`,
+    (`CREDIT_DECLINED`, `CREDIT_CURRENCY_UNSUPPORTED`, `CART_ALREADY_ORDERED`,
     `CART_SAGA_MISMATCH`, with the credit reason codes or the other saga's id) and an
     `evt.order.saga.status.changed` carrying `reason`. No reserve, no payment. A redelivery finds that
     saga and does nothing. The refusal does not hold the cart: a later quote for it can still start.
@@ -94,6 +103,28 @@ the payment, or duplicate them. Order Management stays the provider of `cmd.orde
 *   **User**: the saga's `X-User-ID` is the one the event carries, if any. The quote API has no
     authenticated identity today (`gap-025-quote-api-authentication`), so such a saga has none and the
     BFF does not route its status events; nothing is stuck.
+
+### 2.3 Credit referral: the held order (`gap-025-credit-referral-review`)
+A checkout whose credit check was `referred` starts the saga at step `ORDER_HOLD` (status `IN_PROGRESS`) instead of
+`INVENTORY`. The referral comes from the BFF's pre-check as `creditReferral {reasons}` in `cmd.order.checkout.submit`
+(handled by `StartReferredSaga`) or from pocv's own Credit Check call in the quote handover (`creditGate`). The first
+command is `cmd.order.management.hold` (the cart snapshot plus `sagaId` and `creditReferral`, which the saga keeps in its
+payload for the saga query); nothing is reserved or charged yet.
+
+* `evt.order.management.held` -> status `HELD` (step stays `ORDER_HOLD`), `order_id` recorded, history entry
+  `credit-review-held`, status event with `orderId`. `HELD` is not terminal (the cart's slot stays taken; a repeat checkout
+  is aliased to the held saga), not pending and not in the monitor's statuses: the timeout monitor never touches it.
+* `evt.order.management.reviewed` for a `HELD` saga on that order, `result` `applied` or `already_applied`:
+  `approved` -> `IN_PROGRESS` at `INVENTORY` with `cmd.inventory.resource.reserve` (history `credit-review-approved`), and the
+  saga then runs payment as usual; the authorisation completes it directly (the order exists, no `create`).
+  `rejected` -> `FAILED` (history `credit-review-rejected`, status event `reason` `CREDIT_REVIEW_REJECTED`), no compensation.
+  A `conflict` answer (the order is no longer held, e.g. cancelled meanwhile) for the `HELD` saga's own order also ends it
+  `FAILED` (history `credit-review-conflict`, `reason` `CREDIT_REVIEW_CONFLICT`, no compensation), so it does not hold the
+  cart's active slot forever. Any other combination (a saga that is no longer `HELD`, another order, an unknown decision or
+  result) is logged and ignored.
+* A resumed saga that fails (inventory failed, payment declined) or times out also queues `cmd.order.management.cancel` for its order.
+
+Full design, sequence and idempotency rules: `docs/design/04_order_capture_saga.md` s.7.
 
 ## 3. State Machine (The Workflow)
 

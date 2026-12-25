@@ -47,6 +47,8 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 		return nil // Discard stale update
 	}
 
+	warnOnInconsistentOneTime(ctx, cmd)
+
 	// 3. Apply Prices
 	priceMap := make(map[string]ports.ItemPriceDTO)
 	for _, p := range cmd.Items {
@@ -58,6 +60,8 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 			// Update flat fields
 			cart.Items[i].UnitAmount = p.UnitAmount
 			cart.Items[i].Currency = p.Currency
+			// The fee is replaced, not merged: a repriced item without one loses the old fee.
+			setItemOneTime(&cart.Items[i], p.OneTime)
 		}
 	}
 
@@ -66,6 +70,10 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 	cart.TotalTaxAmount = cmd.Tax
 	cart.TaxRate = cmd.TaxRate
 	cart.TotalPriceCurrency = cmd.Currency
+	cart.OneTimeAmount, cart.OneTimeNetAmount, cart.OneTimeTaxAmount, cart.OneTimeTaxRate = 0, 0, 0, 0
+	if o := cmd.OneTime; o != nil {
+		cart.OneTimeAmount, cart.OneTimeNetAmount, cart.OneTimeTaxAmount, cart.OneTimeTaxRate = o.Total, o.Net, o.Tax, o.TaxRate
+	}
 	cart.Status = domain.CartStatusActive // Back to Active
 
 	// 4. Prepare Event (Priced)
@@ -86,4 +94,26 @@ func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCa
 	}
 
 	return nil
+}
+
+// setItemOneTime stores the item's one-time fee, or clears it when Pricing answered none.
+func setItemOneTime(item *domain.CartItem, o *ports.OneTimeItemPrice) {
+	item.OneTimeUnitAmount, item.OneTimeTaxRate, item.OneTimeNetAmount, item.OneTimeTaxAmount = 0, 0, 0, 0
+	if o != nil {
+		item.OneTimeUnitAmount, item.OneTimeTaxRate, item.OneTimeNetAmount, item.OneTimeTaxAmount = o.UnitAmount, o.TaxRate, o.NetAmount, o.TaxAmount
+	}
+}
+
+// warnOnInconsistentOneTime logs a price update whose cart-level one-time total and per-item
+// one-time fees disagree about whether there is a fee (Pricing derives both from the same items).
+// It is stored as sent: rejecting it would leave the cart in Pricing with no further answer coming.
+func warnOnInconsistentOneTime(ctx context.Context, cmd ports.UpdateCartPriceCommand) {
+	itemFee := false
+	for _, p := range cmd.Items {
+		itemFee = itemFee || p.OneTime != nil
+	}
+	if itemFee != (cmd.OneTime != nil) {
+		slog.WarnContext(ctx, "Price update has an inconsistent one-time fee: stored as sent",
+			"cartId", cmd.CartID, "totalHasOneTime", cmd.OneTime != nil, "anyItemHasOneTime", itemFee)
+	}
 }

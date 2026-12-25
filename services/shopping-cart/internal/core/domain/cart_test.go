@@ -38,6 +38,57 @@ func TestCartItem_MarshalJSON(t *testing.T) {
 	assert.Equal(t, "EUR", priceMap["currency"])
 }
 
+func marshalMap(t *testing.T, v any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(v)
+	require.NoError(t, err)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(b, &m))
+	return m
+}
+
+// cartTotalPrice (TMF663) lists the recurring total and, only when the cart has a fee, a oneTime
+// total next to it. The flat recurring fields stay as they were.
+func TestCart_MarshalJSON_CartTotalPrice(t *testing.T) {
+	cart := domain.Cart{
+		ID: "c", TotalPriceAmount: 99.2, TotalNetAmount: 80, TotalTaxAmount: 19.2, TaxRate: 0.24, TotalPriceCurrency: "EUR",
+		OneTimeAmount: 217.8, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8, OneTimeTaxRate: 0.1,
+	}
+	m := marshalMap(t, cart)
+	assert.Equal(t, 99.2, m["totalPriceAmount"])
+	assert.Equal(t, 80.0, m["totalNetAmount"])
+	assert.Equal(t, 19.2, m["totalTaxAmount"])
+	assert.Equal(t, 0.24, m["taxRate"])
+	assert.NotContains(t, m, "oneTimeAmount", "the fee is only in cartTotalPrice, not a flat field a consumer could sum")
+
+	totals := m["cartTotalPrice"].([]any)
+	require.Len(t, totals, 2)
+	assert.Equal(t, map[string]any{"priceType": "recurring", "amount": 99.2, "netAmount": 80.0, "taxAmount": 19.2, "taxRate": 0.24, "currency": "EUR"}, totals[0])
+	assert.Equal(t, map[string]any{"priceType": "oneTime", "amount": 217.8, "netAmount": 198.0, "taxAmount": 19.8, "taxRate": 0.1, "currency": "EUR"}, totals[1])
+}
+
+func TestCart_MarshalJSON_NoFeeHasNoOneTimeEntry(t *testing.T) {
+	m := marshalMap(t, domain.Cart{ID: "c", TotalPriceAmount: 48, TotalPriceCurrency: "EUR", Items: []domain.CartItem{{ID: "i", UnitAmount: 40, Currency: "EUR"}}})
+	totals := m["cartTotalPrice"].([]any)
+	require.Len(t, totals, 1)
+	assert.Equal(t, "recurring", totals[0].(map[string]any)["priceType"])
+	item := m["items"].([]any)[0].(map[string]any)
+	prices := item["itemPrice"].([]any)
+	require.Len(t, prices, 1, "an item without a fee has the recurring entry only")
+	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR"}, prices[0])
+	assert.Contains(t, item, "price", "the flat recurring price stays")
+}
+
+func TestCartItem_MarshalJSON_ItemPrice(t *testing.T) {
+	item := domain.CartItem{ID: "i", UnitAmount: 40, Currency: "EUR", OneTimeUnitAmount: 99, OneTimeTaxRate: 0.1, OneTimeNetAmount: 198, OneTimeTaxAmount: 19.8}
+	m := marshalMap(t, item)
+	assert.Equal(t, map[string]any{"amount": 40.0, "currency": "EUR"}, m["price"])
+	prices := m["itemPrice"].([]any)
+	require.Len(t, prices, 2)
+	assert.Equal(t, map[string]any{"priceType": "recurring", "unitPrice": 40.0, "currency": "EUR"}, prices[0])
+	assert.Equal(t, map[string]any{"priceType": "oneTime", "unitPrice": 99.0, "currency": "EUR", "taxRate": 0.1, "netAmount": 198.0, "taxAmount": 19.8}, prices[1])
+}
+
 // The domain must stay free of persistence and messaging frameworks
 // (docs/ARCHITECTURE.md s.2.2, docs/architecture/POSTGRES_STANDARDS.md s.2).
 // The pattern is recursive so future subpackages are covered too.

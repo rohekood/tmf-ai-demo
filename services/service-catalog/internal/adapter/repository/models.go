@@ -47,6 +47,26 @@ type RelationshipModel struct {
 // TableName is the table of the model.
 func (RelationshipModel) TableName() string { return "service_specification_relationships" }
 
+// OfferingModel is a service_specification_offerings row: the link of a product offering to the
+// specification that is its service. offering_id is the primary key, so an offering is linked to
+// one specification at most.
+type OfferingModel struct {
+	OfferingID string `gorm:"primaryKey"`
+	SpecID     string
+	Position   int
+}
+
+// TableName is the table of the model.
+func (OfferingModel) TableName() string { return "service_specification_offerings" }
+
+func offeringModels(s *domain.ServiceSpecification) []OfferingModel {
+	out := make([]OfferingModel, len(s.ProductOfferings))
+	for i, id := range s.ProductOfferings {
+		out[i] = OfferingModel{OfferingID: id, SpecID: s.ID, Position: i}
+	}
+	return out
+}
+
 func fromDomain(s *domain.ServiceSpecification) SpecificationModel {
 	chars := make([]CharacteristicJSON, len(s.Characteristics))
 	for i, c := range s.Characteristics {
@@ -69,7 +89,7 @@ func relationshipModels(s *domain.ServiceSpecification) []RelationshipModel {
 	return out
 }
 
-func (m SpecificationModel) toDomain(rels []RelationshipModel) *domain.ServiceSpecification {
+func (m SpecificationModel) toDomain(rels []RelationshipModel, offerings []OfferingModel) *domain.ServiceSpecification {
 	chars := make([]domain.Characteristic, len(m.Characteristics))
 	for i, c := range m.Characteristics {
 		chars[i] = domain.Characteristic(c)
@@ -78,8 +98,13 @@ func (m SpecificationModel) toDomain(rels []RelationshipModel) *domain.ServiceSp
 	for i, r := range rels {
 		relationships[i] = domain.Relationship{ID: r.TargetID, Name: r.Name, RelationshipType: r.RelationshipType, Role: r.Role}
 	}
+	productOfferings := make([]string, len(offerings))
+	for i, o := range offerings {
+		productOfferings[i] = o.OfferingID
+	}
 	return &domain.ServiceSpecification{
-		ID: m.ID, Name: m.Name, Description: m.Description, Version: m.Version, Type: m.SpecType,
+		ProductOfferings: productOfferings,
+		ID:               m.ID, Name: m.Name, Description: m.Description, Version: m.Version, Type: m.SpecType,
 		LifecycleStatus: m.LifecycleStatus, IsBundle: m.IsBundle,
 		ValidFor:   domain.TimePeriod{StartDateTime: utc(m.ValidForStart), EndDateTime: utc(m.ValidForEnd)},
 		LastUpdate: m.LastUpdate.UTC(), Characteristics: chars, Relationships: relationships,

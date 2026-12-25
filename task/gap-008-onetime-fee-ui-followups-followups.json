@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-ui-followups review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-ui-followups (PR #716).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-008-onetime-fee-ui-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Deployment: releases/charts has no order-management chart and the bff chart sets no ORDER_MANAGEMENT_URL (nor PRODUCT_INVENTORY_URL), so a Helm-deployed demo shows the 'order summary is not available' note. When order-management gets a chart, wire ORDER_MANAGEMENT_URL in the bff chart and allow the egress in its networkpolicy",
+      "done": false
+    },
+    {
+      "step": "Smoke (services/demo-ui/ui/smoke/run.mjs) does not screenshot the confirmation page's loading or order-summary-unavailable states; add them (route-delay and 500 on the order read) so the live region text is visually checked. Optional: aria-live=\"polite\" on the role=status paragraph is redundant (harmless).",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

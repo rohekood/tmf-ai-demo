@@ -8,6 +8,9 @@ import type {
     AddCartItemResponse,
     Cart,
     CartWire,
+    OrderWire,
+    OneTimePrice,
+    PriceWire,
     CheckoutRequest,
     SagaStatusResponse
 } from './types';
@@ -26,6 +29,23 @@ export const addCartItem = async (request: CartItemRequest): Promise<AddCartItem
 
 const finite = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) ? n : undefined);
 
+const positive = (n: number | undefined): n is number => n !== undefined && n > 0;
+
+/**
+ * The one-time fee of a cart total (`amount` is the gross) or of an item (gross = net + tax, the net being
+ * the line's netAmount or else the unit fee): undefined when there is no positive fee. The fee keeps its
+ * own currency, defaulting to the cart's.
+ */
+const oneTimeOf = (prices: PriceWire[] | undefined, currency: string): OneTimePrice | undefined => {
+    const entry = prices?.find((p) => p.priceType === 'oneTime');
+    if (!entry) return undefined;
+    const netAmount = finite(entry.netAmount);
+    const taxAmount = finite(entry.taxAmount);
+    const amount = finite(entry.amount) ?? (finite(netAmount ?? entry.unitPrice) ?? 0) + (taxAmount ?? 0);
+    if (!positive(amount)) return undefined;
+    return { amount, netAmount, taxAmount, taxRate: finite(entry.taxRate), currency: entry.currency ?? currency };
+};
+
 /**
  * Maps the cart service's reply to the screens' Cart. The gross total is totalPriceAmount (what
  * checkout pays), so the total shown and the payment amount are one field. A missing net, tax or
@@ -41,6 +61,7 @@ export const normalizeCart = (raw: CartWire): Cart => {
         netAmount: finite(raw.totalNetAmount),
         taxAmount: finite(raw.totalTaxAmount),
         taxRate: finite(raw.taxRate),
+        oneTime: oneTimeOf(raw.cartTotalPrice, currency),
         items: (raw.items ?? []).map((item) => {
             // The reply always carries items[].price as {amount, currency}; a bare item is shown as 0.
             const priced = item.price;
@@ -51,6 +72,7 @@ export const normalizeCart = (raw: CartWire): Cart => {
                 name: item.name,
                 price: finite(priced?.amount) ?? 0,
                 currency: priced?.currency ?? currency,
+                oneTime: oneTimeOf(item.itemPrice, currency),
             };
         }),
     };
@@ -60,6 +82,35 @@ export const normalizeCart = (raw: CartWire): Cart => {
 export const getCart = async (cartId: string): Promise<Cart | null> => {
     const { data } = await apiClient.get<CartWire | null>(`/api/cart/${cartId}`);
     return data ? normalizeCart(data) : null;
+};
+
+/**
+ * Maps a productOrder to the Cart the summary components show: the recurring entry of orderTotalPrice
+ * is the monthly total (gross amount, net, tax, rate) and the oneTime entry the fee. An order stored
+ * without orderTotalPrice shows the sum of its items' prices as the total.
+ */
+export const normalizeOrder = (raw: OrderWire): Cart => {
+    const totals = raw.orderTotalPrice ?? [];
+    const recurring = totals.find((p) => p.priceType === 'recurring');
+    const items = raw.productOrderItem ?? [];
+    return normalizeCart({
+        id: raw.id,
+        totalPriceAmount: recurring
+            ? recurring.amount
+            : items.reduce((sum, i) => sum + (finite(i.price?.amount) ?? 0) * i.quantity, 0),
+        totalNetAmount: recurring?.netAmount,
+        totalTaxAmount: recurring?.taxAmount,
+        taxRate: recurring?.taxRate,
+        totalPriceCurrency: recurring?.currency ?? items[0]?.price?.currency,
+        cartTotalPrice: totals,
+        items,
+    });
+};
+
+/** The caller's own order: the BFF answers 404 for an unknown order and for another customer's. */
+export const getOrder = async (orderId: string): Promise<Cart> => {
+    const { data } = await apiClient.get<OrderWire>(`/api/me/orders/${encodeURIComponent(orderId)}`);
+    return normalizeOrder(data);
 };
 
 export const removeCartItem = async (cartId: string, itemId: string): Promise<void> => {
@@ -86,7 +137,7 @@ export const useCheckQualification = () => {
 };
 
 // How often a cart in status Pricing is refetched. evt.cart.session.priced does not reach the browser
-// (the BFF's /ws/events binds only catalog, order saga and qualification events), so polling is the way
+// (the BFF's /ws/events binds only catalog, order saga, qualification and cart add-failed events), so polling is the way
 // the pricing state clears. The browser smoke reads this constant from this file's source: keep the
 // `export const CART_PRICING_POLL_INTERVAL_MS = <number>;` form.
 export const CART_PRICING_POLL_INTERVAL_MS = 2000;
@@ -122,6 +173,16 @@ export const useCart = (cartId?: string) => {
     }, [refetch]);
     return { ...query, pricingTimedOut: pricing && gaveUp, retryPricing };
 };
+
+export const useOrder = (orderId?: string) =>
+    useQuery({
+        queryKey: ['order', orderId],
+        queryFn: () => getOrder(orderId!),
+        enabled: !!orderId,
+        // An order never changes once placed, and a 404 (not yours / route off) is not worth retrying.
+        retry: (failureCount, error) =>
+            (error as { response?: { status?: number } }).response?.status !== 404 && failureCount < 2,
+    });
 
 export const useAddCartItem = () => {
     return useMutation({

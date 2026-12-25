@@ -16,6 +16,45 @@ var ErrCartNotFound = errors.New("cart not found")
 // be in flight, so the command is retried. A synced price of 0 is a free offering, not this error.
 var ErrPriceNotSynced = errors.New("no price synced for offering")
 
+// ErrOfferingNotInSession and ErrOfferingNotEligible are returned (wrapped, and marked
+// rabbitmq.Permanent) by AddItem when the qualification session has no such offering, or has it as
+// not eligible. Such a command can never succeed.
+var (
+	ErrOfferingNotInSession = errors.New("offering not found in qualification session")
+	ErrOfferingNotEligible  = errors.New("offering is not eligible in this session")
+)
+
+// Add-failure reasons carried by evt.cart.item.add_failed (the "reason" field): a closed set the
+// UI maps to a message. AddFailedGeneric is the catch-all for a failure with no dedicated reason.
+const (
+	AddFailedPriceNotSynced       = "PRICE_NOT_SYNCED"
+	AddFailedSessionExpired       = "QUALIFICATION_SESSION_EXPIRED"
+	AddFailedQualificationFault   = "QUALIFICATION_UNAVAILABLE"
+	AddFailedOfferingNotInSession = "OFFERING_NOT_QUALIFIED"
+	AddFailedOfferingNotEligible  = "OFFERING_NOT_ELIGIBLE"
+	AddFailedGeneric              = "ADD_FAILED"
+)
+
+// AddFailure describes a cmd.cart.item.add the cart gave up on (dead-lettered).
+type AddFailure struct {
+	CartID     string
+	OfferingID string
+	Quantity   int
+	Reason     string // one of the AddFailed* constants
+}
+
+// AddFailureReporter tells the user whose cmd.cart.item.add failed after the BFF answered 202. The
+// event is addressed by the user id in ctx (the consumed X-User-ID), which the outbox relay
+// re-attaches as the event's X-User-ID header; without a user id nobody receives it.
+type AddFailureReporter interface {
+	ReportAddFailed(ctx context.Context, f AddFailure) error
+}
+
+// EventStore records outbox events that belong to no cart write (the relay publishes them).
+type EventStore interface {
+	SaveEvents(ctx context.Context, events []domain.OutboxEvent) error
+}
+
 // Primary Port (Use Cases)
 type ManageItemsUseCase interface {
 	// AddItem adds an item and records customerID on the cart (when not empty). With external
@@ -41,12 +80,32 @@ type UpdateCartPriceCommand struct {
 	Tax        float64
 	TaxRate    float64
 	Currency   string
+	// OneTime is the total of the one-time fees; nil when no item has one (the cart then has none).
+	OneTime *OneTimeTotal
+}
+
+// OneTimeTotal is totalPrice.oneTime of cmd.cart.price.update.
+type OneTimeTotal struct {
+	Total   float64 // gross
+	Net     float64
+	Tax     float64
+	TaxRate float64
 }
 
 type ItemPriceDTO struct {
 	ItemID     string
 	UnitAmount float64
 	Currency   string
+	// OneTime is the item's one-time fee; nil when the offering has none.
+	OneTime *OneTimeItemPrice
+}
+
+// OneTimeItemPrice is itemPrices[].oneTime of cmd.cart.price.update.
+type OneTimeItemPrice struct {
+	UnitAmount float64 // net fee of one unit
+	TaxRate    float64
+	NetAmount  float64 // UnitAmount x quantity
+	TaxAmount  float64
 }
 
 // Secondary Port (Repository)

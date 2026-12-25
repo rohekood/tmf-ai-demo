@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -27,6 +28,18 @@ type fakeUC struct {
 	listErr   error
 	cancels   []domain.CancelCommand
 	completes []domain.CompleteCommand
+	holds     []domain.HoldCommand
+	reviews   []domain.ReviewCommand
+}
+
+func (f *fakeUC) HoldOrder(_ context.Context, c domain.HoldCommand) error {
+	f.holds = append(f.holds, c)
+	return f.err
+}
+
+func (f *fakeUC) ReviewOrder(_ context.Context, c domain.ReviewCommand) error {
+	f.reviews = append(f.reviews, c)
+	return f.err
 }
 
 func (f *fakeUC) CompleteOrder(_ context.Context, c domain.CompleteCommand) error {
@@ -252,4 +265,174 @@ func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
 	assert.NotPanics(t, func() {
 		h.ServeHTTP(&failingWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.BasePath, nil))
 	})
+}
+
+func TestHandleHold_PassesTheCartPayloadAndTheReferralReasonsToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	payload := []byte(`{"sagaId":"s1","id":"cart-9","customerId":"u1","items":[],"creditReferral":{"reasons":["ARREARS","PRIOR_DEFAULTS"]}}`)
+
+	require.NoError(t, handler.NewOrderHandler(uc).HandleHold(context.Background(), payload))
+
+	assert.Equal(t, []domain.HoldCommand{{
+		CreateCommand: domain.CreateCommand{SagaID: "s1", CartID: "cart-9", CustomerID: "u1", Cart: payload},
+		Reasons:       []string{"ARREARS", "PRIOR_DEFAULTS"},
+	}}, uc.holds)
+}
+
+func TestHandleHold_ACartIdWinsOverTheCartsOwnId(t *testing.T) {
+	uc := &fakeUC{}
+	require.NoError(t, handler.NewOrderHandler(uc).HandleHold(context.Background(), []byte(`{"sagaId":"s1","cartId":"c1","id":"cart-9"}`)))
+	assert.Equal(t, "c1", uc.holds[0].CartID)
+	assert.Empty(t, uc.holds[0].Reasons)
+}
+
+func TestHandleHold_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	for _, tc := range []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid command", `{"sagaId":"x"}`, domain.ErrInvalidCommand, true},
+		{"transient failure", `{"sagaId":"x"}`, boom, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleHold(context.Background(), []byte(tc.payload))
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestHandleReview_PassesTheDecisionToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	require.NoError(t, handler.NewOrderHandler(uc).HandleReview(context.Background(),
+		[]byte(`{"orderId":"o1","decision":"approved","reason":"verified by phone"}`)))
+	assert.Equal(t, []domain.ReviewCommand{{OrderID: "o1", Decision: "approved", Reason: "verified by phone"}}, uc.reviews)
+}
+
+func TestHandleReview_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	for _, tc := range []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid command", `{"orderId":"x"}`, domain.ErrInvalidCommand, true},
+		{"unknown order", `{"orderId":"o","decision":"approved"}`, domain.ErrNotFound, true},
+		{"transient failure", `{"orderId":"o","decision":"approved"}`, boom, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleReview(context.Background(), []byte(tc.payload))
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestRest_AHeldOrderCarriesTheReferralReasonsAsATMF622Note(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{
+		ID: "o1", SagaID: "s1", State: domain.StateHeld,
+		Cart: []byte(`{"creditReferral":{"reasons":["ARREARS","PRIOR_DEFAULTS"]}}`),
+	}}
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	assert.Contains(t, body, `"state":"held"`)
+	assert.Contains(t, body, `"note":[{"author":"credit-check","text":"Held for credit review: ARREARS, PRIOR_DEFAULTS"}]`)
+}
+
+func TestRest_AHeldOrderWithoutReasonsStillSaysWhyItIsHeld(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateHeld, Cart: []byte(`{}`)}}
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	assert.Contains(t, body, `"text":"Held for credit review"`)
+}
+
+func TestRest_OnlyAHeldOrderHasANote(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateInProgress, Cart: []byte(`{"creditReferral":{"reasons":["ARREARS"]}}`)}}
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	assert.NotContains(t, body, "note")
+}
+
+// feeCart is a cart as the shopping cart serialises it with an install fee (docs/interfaces/shopping-cart.json):
+// the flat fields and the first cartTotalPrice entry are the recurring price, the oneTime entry is the fee.
+const feeCart = `{"items":[{"offeringId":"x","quantity":2,"unitAmount":50,"price":{"amount":50,"currency":"EUR"},
+	"itemPrice":[{"priceType":"recurring","unitPrice":50,"currency":"EUR"},
+	{"priceType":"oneTime","unitPrice":99,"currency":"EUR","taxRate":0.2,"netAmount":198,"taxAmount":39.6}]}],
+	"cartTotalPrice":[{"priceType":"recurring","amount":120,"netAmount":100,"taxAmount":20,"taxRate":0.2,"currency":"EUR"},
+	{"priceType":"oneTime","amount":237.6,"netAmount":198,"taxAmount":39.6,"taxRate":0.2,"currency":"EUR"}]}`
+
+func TestRest_AnOrderWithAFeeCarriesTheOneTimePriceNextToTheRecurringOne(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", SagaID: "s1", State: domain.StateAcknowledged, Cart: []byte(feeCart)}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	var got struct {
+		Total []map[string]any `json:"orderTotalPrice"`
+		Items []struct {
+			ItemPrice []map[string]any `json:"itemPrice"`
+		} `json:"productOrderItem"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	require.Len(t, got.Total, 2)
+	assert.Equal(t, "recurring", got.Total[0]["priceType"])
+	assert.InDelta(t, 120, got.Total[0]["amount"], 0.001)
+	assert.Equal(t, "oneTime", got.Total[1]["priceType"])
+	assert.InDelta(t, 237.6, got.Total[1]["amount"], 0.001)
+	assert.InDelta(t, 198, got.Total[1]["netAmount"], 0.001)
+	assert.InDelta(t, 39.6, got.Total[1]["taxAmount"], 0.001)
+	require.Len(t, got.Items, 1)
+	require.Len(t, got.Items[0].ItemPrice, 2)
+	assert.Equal(t, "recurring", got.Items[0].ItemPrice[0]["priceType"])
+	assert.Equal(t, "oneTime", got.Items[0].ItemPrice[1]["priceType"])
+}
+
+func TestRest_AnOrderWithoutAFeeCarriesTheRecurringOrderTotalPrice(t *testing.T) {
+	cart := `{"items":[{"offeringId":"x","quantity":1,"itemPrice":[{"priceType":"recurring","unitPrice":120,"currency":"EUR"}]}],
+		"cartTotalPrice":[{"priceType":"recurring","amount":120,"currency":"EUR"}]}`
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(cart)}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	var got struct {
+		Total []map[string]any `json:"orderTotalPrice"`
+		Items []struct {
+			ItemPrice []map[string]any `json:"itemPrice"`
+		} `json:"productOrderItem"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	require.Len(t, got.Items, 1)
+	require.Len(t, got.Items[0].ItemPrice, 1, "every item has itemPrice: the recurring entry alone without a fee")
+	assert.Equal(t, "recurring", got.Items[0].ItemPrice[0]["priceType"])
+	require.Len(t, got.Total, 1)
+	assert.Equal(t, "recurring", got.Total[0]["priceType"])
+	assert.InDelta(t, 120, got.Total[0]["amount"], 0.001)
+	assert.NotContains(t, body, "oneTime")
+}
+
+func TestRest_AnOrderStoredWithoutACartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"items":[{"offeringId":"x","quantity":1}]}`)}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	assert.NotContains(t, body, "orderTotalPrice")
+}
+
+func TestRest_AnEmptyCartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"cartTotalPrice":[]}`)}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	assert.NotContains(t, body, "orderTotalPrice")
+}
+
+func TestRest_AHeldOrderWithAFeeAlsoCarriesIt(t *testing.T) {
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateHeld, Cart: []byte(feeCart)}}
+
+	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+
+	assert.Contains(t, body, `"orderTotalPrice"`)
+	assert.Contains(t, body, `"note"`)
 }

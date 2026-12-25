@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +15,14 @@ import (
 
 // The credit pre-check of the checkout (gap-025-credit-check-checkout-precheck; the decision is in
 // services/credit-check/docs/ARCHITECTURE.md s.5): before cmd.order.checkout.submit is published
-// the BFF reads the facts, asks Credit Check over RPC and lets only an approved checkout through.
-// It is not a saga step: the saga contract (docs/design/04_order_capture_saga.md) is unchanged.
+// the BFF reads the cart, asks Credit Check over RPC and lets only an approved checkout through.
+// It sends the customer id, the amount and the currency; Credit Check looks the customer's credit
+// history up itself (gap-025-credit-history-source), so the BFF assembles no credit facts.
+// It is not a saga step. An approved checkout goes through unchanged; a declined one is refused; a
+// referred one is not refused but passed to the saga with the referral (the reason codes), which
+// starts with the order held for review (docs/design/04_order_capture_saga.md s.7,
+// gap-025-credit-referral-review): a held order must exist, so the referral reaches order creation
+// instead of stopping here.
 const (
 	salesExchange        = "ex.domain.sales" // Credit Check's exchange (q.credit.rpc)
 	cmdCreditCheckAssess = "cmd.credit.check.assess"
@@ -38,28 +43,22 @@ const (
 	codeUnsupportedCurrency       = "unsupported_currency"
 	codeCreditCurrencyUnsupported = "CREDIT_CURRENCY_UNSUPPORTED"
 
-	// Customer characteristics (customer-management has no credit-history fields beyond the risk
-	// score) that carry the facts Credit Check scores. Absent means no record, i.e. zero.
-	charDefaults = "creditDefaultsLast24Months"
-	charArrears  = "creditArrearsAmount"
-
 	decisionApproved = "approved"
 	decisionDeclined = "declined"
 	decisionReferred = "referred"
 )
 
 // creditCheckRequest is cmd.credit.check.assess (services/credit-check/docs/ARCHITECTURE.md s.2).
-// CartID and OrderID only correlate the decision log line with the checkout (ANALYSIS_BROADBAND
-// s.6.1); OrderID is the saga id, the only identifier the order-to-be has before the saga runs.
+// It names who is asking and for how much; it carries no credit facts, which Credit Check reads
+// from its own credit-history store by CustomerID. CartID and OrderID only correlate the decision
+// log line with the checkout (ANALYSIS_BROADBAND s.6.1); OrderID is the saga id, the only
+// identifier the order-to-be has before the saga runs.
 type creditCheckRequest struct {
-	CustomerID           string  `json:"customerId"`
-	MonthlyAmount        float64 `json:"monthlyAmount"`
-	Currency             string  `json:"currency"`
-	TenureMonths         int     `json:"tenureMonths"`
-	DefaultsLast24Months int     `json:"defaultsLast24Months"`
-	ArrearsAmount        float64 `json:"arrearsAmount"`
-	CartID               string  `json:"cartId"`
-	OrderID              string  `json:"orderId"`
+	CustomerID    string  `json:"customerId"`
+	MonthlyAmount float64 `json:"monthlyAmount"`
+	Currency      string  `json:"currency"`
+	CartID        string  `json:"cartId"`
+	OrderID       string  `json:"orderId"`
 }
 
 // creditCheckReply is the answer, or the {"error","code"} envelope when there is no decision.
@@ -77,9 +76,16 @@ type creditRejectedBody struct {
 	Reasons       []string `json:"reasons"`
 }
 
+// creditReferral is the referral the BFF adds to cmd.order.checkout.submit for a referred checkout
+// (docs/interfaces/saga.json). It can only add a hold: POCV starts the saga with the order held.
+type creditReferral struct {
+	Reasons []string `json:"reasons"`
+}
+
 // creditPrecheck asks Credit Check whether the checkout may proceed. It reports true when the
-// checkout is approved; otherwise it has written the response and the caller must stop.
-func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter, headers map[string]any, cart []byte, customerID, cartID, sagaID string) bool {
+// checkout may go on to the saga: approved (nil referral) or referred (the referral to pass on, the
+// order is held); otherwise it has written the response and the caller must stop.
+func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter, headers map[string]any, cart []byte, customerID, cartID, sagaID string) (*creditReferral, bool) {
 	var cartFacts struct {
 		Amount   float64 `json:"totalPriceAmount"`
 		Currency string  `json:"totalPriceCurrency"`
@@ -91,14 +97,9 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 		cartFacts.Currency = defaultCreditCurrency
 	}
 
-	customer, ok := h.readReply(ctx, w, headers, "read customer", customerExchange, queryCustomerGet, map[string]string{"id": customerID})
-	if !ok {
-		return false
-	}
-	req, err := h.creditRequest(customer, customerID, cartID, sagaID, cartFacts.Amount, cartFacts.Currency)
-	if err != nil {
-		writeRPCFailure(w, "read customer", err)
-		return false
+	req := creditCheckRequest{
+		CustomerID: customerID, MonthlyAmount: cartFacts.Amount, Currency: cartFacts.Currency,
+		CartID: cartID, OrderID: sagaID,
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, creditRPCTimeout)
@@ -106,7 +107,7 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 	respBytes, err := h.rpcClient.CallRPC(callCtx, salesExchange, cmdCreditCheckAssess, req, headers)
 	if err != nil {
 		writeRPCFailure(w, "check credit", err)
-		return false
+		return nil, false
 	}
 	// A currency without thresholds is a policy refusal, not a fault: the customer is told.
 	var envelope struct {
@@ -116,31 +117,35 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
 			Error: fmt.Sprintf("Credit check is not available for orders in %s yet, so this order cannot be placed.", cartFacts.Currency),
 			Code:  codeCreditCurrencyUnsupported})
-		return false
+		return nil, false
 	}
 	// An error envelope means Credit Check gave no decision: refuse, as for a timeout.
 	if writeServiceReply(w, "check credit", respBytes, http.StatusBadGateway) {
-		return false
+		return nil, false
 	}
 	var reply creditCheckReply
 	if err := json.Unmarshal(respBytes, &reply); err != nil {
 		writeBadGateway(w, "check credit", fmt.Errorf("unreadable credit check reply: %w", err))
-		return false
+		return nil, false
 	}
 
 	switch reply.Decision {
 	case decisionApproved:
-		return true
+		return nil, true
 	case decisionDeclined:
 		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
 			Error: "Credit check declined" + reasonSuffix(reply.Reasons) + ".", Decision: decisionDeclined, Reasons: reply.Reasons})
 	case decisionReferred:
-		writeCreditRefusal(w, http.StatusUnprocessableEntity, creditRejectedBody{
-			Error: "Your order is under review and cannot be placed yet" + reasonSuffix(reply.Reasons) + ".", Decision: decisionReferred, Reasons: reply.Reasons})
+		reasons := reply.Reasons
+		if reasons == nil {
+			reasons = []string{}
+		}
+		slog.InfoContext(ctx, "credit pre-check referred the checkout; its order will be held for review", "cart_id", cartID, "saga_id", sagaID, "reasons", reasons)
+		return &creditReferral{Reasons: reasons}, true
 	default:
 		writeBadGateway(w, "check credit", fmt.Errorf("unknown credit decision %q", reply.Decision))
 	}
-	return false
+	return nil, false
 }
 
 // readReply makes an RPC whose reply must be a document: a transport error is a failure and an
@@ -157,56 +162,6 @@ func (h *OrderHandler) readReply(ctx context.Context, w http.ResponseWriter, hea
 		return nil, false
 	}
 	return resp, true
-}
-
-// creditRequest assembles the facts Credit Check scores from the customer reply: the tenure from
-// the customer's start date (the creation time when it is unset), defaults and arrears from the
-// characteristics named charDefaults and charArrears.
-func (h *OrderHandler) creditRequest(customer []byte, customerID, cartID, sagaID string, amount float64, currency string) (creditCheckRequest, error) {
-	var c struct {
-		ValidForStart   time.Time `json:"validForStart"`
-		CreatedAt       time.Time `json:"createdAt"`
-		Characteristics []struct {
-			Name  string `json:"name"`
-			Value string `json:"value"`
-		} `json:"characteristics"`
-	}
-	if err := json.Unmarshal(customer, &c); err != nil {
-		return creditCheckRequest{}, err
-	}
-	start := c.ValidForStart
-	if start.IsZero() {
-		start = c.CreatedAt
-	}
-	req := creditCheckRequest{
-		CustomerID: customerID, MonthlyAmount: amount, Currency: currency,
-		TenureMonths: tenureMonths(start, h.now()), CartID: cartID, OrderID: sagaID,
-	}
-	for _, ch := range c.Characteristics {
-		var err error
-		switch ch.Name {
-		case charDefaults:
-			req.DefaultsLast24Months, err = strconv.Atoi(strings.TrimSpace(ch.Value))
-		case charArrears:
-			req.ArrearsAmount, err = strconv.ParseFloat(strings.TrimSpace(ch.Value), 64)
-		}
-		if err != nil {
-			return creditCheckRequest{}, fmt.Errorf("customer characteristic %s: %w", ch.Name, err)
-		}
-	}
-	return req, nil
-}
-
-// tenureMonths is the number of whole months from start to now; an unset or future start is 0.
-func tenureMonths(start, now time.Time) int {
-	if start.IsZero() || !start.Before(now) {
-		return 0
-	}
-	months := (now.Year()-start.Year())*12 + int(now.Month()-start.Month())
-	if now.Before(start.AddDate(0, months, 0)) {
-		months--
-	}
-	return months
 }
 
 func reasonSuffix(reasons []string) string {

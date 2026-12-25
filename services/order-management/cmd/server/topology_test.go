@@ -63,6 +63,9 @@ func TestDefinitionsBindTheOrderFlow(t *testing.T) {
 	for _, want := range []string{
 		"ex.domain.order -> q.order.management : cmd.order.management.create",
 		"ex.domain.order -> q.order.management : cmd.order.management.cancel",
+		// The credit referral review: the hold of a referred checkout's order and the operator's decision.
+		"ex.domain.order -> q.order.management : cmd.order.management.hold",
+		"ex.domain.order -> q.order.management : cmd.order.management.review",
 		// The saga's COMPLETED status completes the order, which publishes evt.order.management.completed.
 		"ex.domain.order -> q.order.management : evt.order.saga.status.changed",
 		"q.order.management.dlx -> q.order.management.dlq : ",

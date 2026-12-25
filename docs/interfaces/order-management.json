@@ -1,11 +1,12 @@
 {
   "cmd.order.management.create": {
-    "description": "Command to store the final order (the cart payload plus sagaId). Consumed by services/order-management from q.order.management (bound to ex.domain.order); it stores one ProductOrder per sagaId (a redelivery repeats the reply with the first order's id) and replies evt.order.management.created. A sagaId that is not a UUID is dead-lettered (q.order.management.dlq).",
+    "description": "Command to store the final order (the cart payload plus sagaId; a cart with an install fee carries it as a oneTime entry of cartTotalPrice and of its items' itemPrice, which POCV forwards from the priced cart it loaded; the checkout's payment step still charges the recurring gross only). Consumed by services/order-management from q.order.management (bound to ex.domain.order); it stores one ProductOrder per sagaId (a redelivery repeats the reply with the first order's id) and replies evt.order.management.created. A sagaId that is not a UUID is dead-lettered (q.order.management.dlq).",
     "payload": {
       "sagaId": "uuid",
       "cartId": "uuid (optional: POCV sends the cart as the shopping cart serialises it, whose own id is \"id\"; Order Management takes cartId, else id)",
       "customerId": "string (optional, from the cart)",
-      "items": "[cart items]"
+      "items": "[cart items; every item carries itemPrice (recurring entry first, a oneTime entry only with a fee), see docs/interfaces/shopping-cart.json]",
+      "cartTotalPrice": "[optional, the cart's price list: recurring first, then a oneTime entry when the cart has a fee; stored with the order and read back as orderTotalPrice of GET .../productOrder, always present when the stored cart has it: the recurring entry alone when there is no fee]"
     }
   },
   "evt.order.management.created": {
@@ -15,12 +16,49 @@
       "orderId": "uuid"
     }
   },
+  "cmd.order.management.hold": {
+    "description": "Command to store the order of a checkout whose credit check was REFERRED, in TMF622 state held (the cart payload plus sagaId plus creditReferral). Sent by POCV instead of cmd.order.management.create as the first step (ORDER_HOLD) of a referred checkout, before anything is reserved or charged. Consumed by services/order-management from q.order.management (bound to ex.domain.order); one ProductOrder per sagaId (a redelivery repeats the reply with the first order's id) and a reply evt.order.management.held. A held order is not fulfilled: evt.order.management.completed is only published once the saga completes it. A sagaId that is not a UUID is dead-lettered (q.order.management.dlq). pocv's stale-command guard skips the command unless its saga is still waiting at ORDER_HOLD.",
+    "payload": {
+      "sagaId": "uuid",
+      "cartId": "uuid (optional: as for cmd.order.management.create)",
+      "customerId": "string (optional, from the cart)",
+      "items": "[cart items, as for cmd.order.management.create]",
+      "cartTotalPrice": "[optional, as for cmd.order.management.create]",
+      "creditReferral": "object {reasons: [string] Credit Check's reason codes}"
+    }
+  },
+  "evt.order.management.held": {
+    "description": "Reply to cmd.order.management.hold. POCV moves a saga that is waiting at ORDER_HOLD to status HELD and records orderId; for a TIMED_OUT saga it queues cmd.order.management.cancel instead. Replies missing the sagaId, or with a non-UUID orderId, are dropped by POCV.",
+    "payload": {
+      "sagaId": "uuid (echoed from the command)",
+      "orderId": "uuid",
+      "reasons": "[string] (the referral reason codes)"
+    }
+  },
+  "cmd.order.management.review": {
+    "description": "Operator decision on a held order (the credit referral review). approved moves the order held -> inProgress and resumes the saga; rejected moves it held -> rejected (terminal) and fails the saga. Consumed by services/order-management from q.order.management (bound to ex.domain.order). There is no HTTP write API (backend JWT validation, gap-010, is open): an operator publishes the command with scripts/review-held-order.sh. Idempotent: repeating the decision that was taken, or an approval of an order that went on to complete, changes nothing and is answered again (already_applied); the opposite decision, or an order that was never held, is a conflict and changes nothing. An orderId that is not a UUID, a decision other than approved/rejected, or a payload that is not JSON is dead-lettered (q.order.management.dlq) without an answer, as is an orderId no order has.",
+    "payload": {
+      "orderId": "uuid (the held order; the saga's status event and GET .../productOrder carry it)",
+      "decision": "string: approved | rejected",
+      "reason?": "string (operator note, echoed in the answer)"
+    }
+  },
+  "evt.order.management.reviewed": {
+    "description": "Answer to cmd.order.management.review, always published once the command is processed, through the transactional outbox. POCV acts on it for a saga that is HELD: result applied or already_applied with decision approved resumes the saga (inventory, then payment; the order exists, so no order is created), with decision rejected fails it (FAILED, history credit-review-rejected). A conflict is only logged.",
+    "payload": {
+      "sagaId": "uuid",
+      "orderId": "uuid",
+      "decision": "string: approved | rejected",
+      "result": "string: applied (the held order moved) | already_applied (the decision had been taken) | conflict (the order is in a state the decision does not apply to)",
+      "reason?": "string (the operator's note)"
+    }
+  },
   "cmd.order.management.cancel": {
     "description": "Compensation command: cancel an order that Order Management created after its saga TIMED_OUT (the saga's inventory was released and the order is not recorded on it). Provider requirement (idempotency): cancelling an order that is already cancelled, or an orderId that is unknown, is a no-op that is still answered; the reply tells which. Consumed by services/order-management from q.order.management (bound to ex.domain.order in scripts/rabbitmq/definitions.json, so in docker compose the queue holds the command from broker start even while the service is down; in the cluster only once the tmf-gitops topology carries the queue and binding); the order becomes cancelled. A sagaId that is not a UUID (or a payload that is not JSON) is dead-lettered (q.order.management.dlq) without an answer; an orderId that is not a UUID is an unknown order (not_found). pocv also receives the command through its own '#' queue q.pocv.saga and discards it. Delivery is at-least-once, so a redelivered late created event can queue the command more than once. An unknown orderId is not remembered (no tombstone): the command is only queued after evt.order.management.created, so it cannot overtake the creation.",
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",
-      "reason": "string (SagaTimedOut)"
+      "reason": "string (SagaTimedOut for an order created or held after its saga timed out; PaymentDeclined | InventoryFailed | SagaTimedOut for the order of a saga resumed from a held credit review that then failed or timed out)"
     }
   },
   "evt.order.management.cancelled": {

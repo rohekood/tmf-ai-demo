@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-order review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-order (PR #705).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv, services/order-management, docs/interfaces, docs/design",
+  "depends_on": [
+    "gap-008-onetime-fee-order"
+  ],
+  "checklist": [
+    {
+      "step": "Once gap-008-onetime-fee-cart-followups makes itemPrice[] always present on cart items, make the TMF622 productOrderItem read consistent (docs and tests in order-management: itemPrice present for every item, recurring first); the order read passes the item list through as is, so only the docs and tests change.",
+      "done": false
+    }
+  ]
+}

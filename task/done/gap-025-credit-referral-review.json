@@ -1,0 +1,146 @@
+{
+  "title": "Manual-review workflow for a referred credit check",
+  "description": "A checkout the credit pre-check refers is refused as 'under review' and nothing records or follows it up (the checkout page now shows an under-review state, gap-025-credit-check-checkout-precheck-followups). Split from that task: who reviews a referral and how is a workflow-ownership decision.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/credit-check, services/order-management, services/demo-ui",
+  "depends_on": [
+    "gap-025-credit-check-checkout-precheck"
+  ],
+  "checklist": [
+    {
+      "step": "The owner's answer to the question is recorded in decisions",
+      "done": true
+    },
+    {
+      "step": "Order Management stores a referred checkout's order in TMF622 state held (cmd.order.management.hold -> evt.order.management.held) and reviews it idempotently (cmd.order.management.review: held->inProgress on approve, held->rejected on reject, results applied | already_applied | conflict); failing tests first, 100% coverage",
+      "done": true
+    },
+    {
+      "step": "POCV saga: a referred checkout starts HELD at ORDER_HOLD (no timeout), approval resumes at INVENTORY and completes without creating a second order, rejection ends FAILED (CREDIT_REVIEW_REJECTED), a failed or timed-out resumed saga cancels its order; stale-command guard and tests, 100% coverage",
+      "done": true
+    },
+    {
+      "step": "The BFF pre-check no longer refuses a referral: it passes creditReferral to the saga (a client-supplied one is dropped) and answers 202; declined stays 422; tests, 100% coverage",
+      "done": true
+    },
+    {
+      "step": "Operator path: scripts/review-held-order.sh (+ test, shellcheck clean); the authenticated API is the follow-up gap-025-credit-referral-review-api",
+      "done": true
+    },
+    {
+      "step": "docs/design/04_order_capture_saga.md (new s.7), docs/interfaces, and the pocv, order-management, credit-check and demo-ui docs updated",
+      "done": true
+    },
+    {
+      "step": "UI: the order status page shows HELD (under review, reasons, held order id), follows the saga over /ws/events (polling fallback) to the confirmation page on approval and shows 'not approved' on rejection; tests, 100% coverage, lint, tsc",
+      "done": true
+    },
+    {
+      "step": "Smoke in compose: referred checkout -> order held (visible in the UI) -> approve -> completed; second referred checkout -> reject -> order rejected, saga FAILED",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "raised_by": "task-worker",
+      "question": "Which service owns a referral review case and what happens on approval? Option A: Credit Check stores the referral and exposes approve/reject (it already owns the decision); an approval lets the customer's retried checkout through. Option B: order-management opens a manual-review task (TMF622 order held), approval resumes the order automatically. Option C: no workflow in the demo, referral stays a refusal and an operator is told by a log/event only. Recommendation: A with a customer-retry on approval, the smallest slice that keeps the saga contract (docs/design/04_order_capture_saga.md) unchanged.",
+      "context": "The pre-check is deliberately not a saga step; B would pull the review into the saga and change that contract.",
+      "answer": "Owner (2026-12-24): option B, the TMF622 way. A referred credit check creates the order and puts it in state held (TMF622 ProductOrder state); approving the referral resumes the order automatically, rejecting it cancels/rejects it. The saga and order-management change accordingly (update docs/design/04_order_capture_saga.md). The owner chose this over the smaller Credit-Check-case option deliberately.",
+      "answered_at": "2026-12-24T22:09:16Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a split of item 2 of gap-025-credit-check-checkout-precheck-followups.",
+      "rationale": "Workflow ownership is the owner's call; the UI under-review state is done in the follow-up task and works with any option."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Where the referral is decided: the BFF pre-check no longer returns 422 for a referral. It adds creditReferral{reasons} to cmd.order.checkout.submit (dropping any client-supplied one) and answers 202; POCV's quote handover calls Credit Check itself and starts the same held saga.",
+      "rationale": "The BFF already owns the saga id and the pre-check, so the customer gets an answer immediately and the saga stays the single place that holds. Rejected: keeping a refusal for referrals (the owner chose a held order) and a new saga step that calls Credit Check (the pre-check is deliberately not a saga step, docs/design/04_order_capture_saga.md)."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Saga shape: a referred saga starts IN_PROGRESS at new step ORDER_HOLD and sends cmd.order.management.hold; Order Management answers evt.order.management.held and the saga becomes new status HELD, non-terminal, not pending and not monitored (never times out). HELD holds the cart's active slot and repeat checkouts alias into it.",
+      "rationale": "A review can legitimately take days, so the timeout monitor must not fail it; keeping it non-terminal prevents a second order for the same cart. Rejected: reusing PENDING (monitored, would time out) and a terminal status (frees the cart while the order is still open). Review expiry is a follow-up (gap-025-credit-referral-review-followups)."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Resume and rejection: approval is cmd.order.management.review {orderId, decision, reason?} answered by evt.order.management.reviewed {sagaId, orderId, decision, result}. Approved with applied|already_applied on a HELD saga whose orderId matches resumes at INVENTORY (reserve), and payment authorized with OrderID set completes the saga without creating an order. Rejected ends FAILED with reason CREDIT_REVIEW_REJECTED and no compensation. A resumed saga that fails or times out queues cmd.order.management.cancel for its order.",
+      "rationale": "Order Management owns the order state, so the decision is applied there under a row lock and is idempotent (applied | already_applied | conflict) like the repo's other consumers; the saga only reacts to the answer. Rejected: the saga deciding by itself (two owners of the order state) and compensation for a rejection (nothing was reserved or charged)."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Order states: held->inProgress on approval, held->rejected (terminal) on rejection, never completed or cancelled afterwards; cancel answers already_cancelled for a rejected order. I used the TMF622 state rejected, not cancelled.",
+      "rationale": "TMF622 has rejected for an order that is refused before work starts, which is what a failed review is; it keeps 'cancelled' for orders withdrawn after acceptance (compensation). Rejected: a PATCH state change on the REST API (no caller authentication until gap-010)."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Who approves: an operator runs scripts/review-held-order.sh, which publishes cmd.order.management.review through the RabbitMQ management API (same trust model as seed-credit-history.sh). The authenticated REST endpoint and back-office screen are deferred to gap-025-credit-referral-review-api (depends on gap-010-backend-scope-enforcement).",
+      "rationale": "With no JWT validation in the backends an HTTP approval endpoint could not tell an operator from the customer, who could then approve their own order. Rejected: an unauthenticated endpoint, and a BFF route for any signed-in user."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Events: reused the repo's per-transition naming (held / reviewed / cancelled / completed) instead of a single evt.order.stateChange; the saga keeps evt.order.saga.status.changed with status HELD, which the BFF already relays over /ws/events.",
+      "rationale": "Every other order-management event and its consumers follow that naming and contract tests; a new umbrella event would need a second consumer path. Rejected: evt.order.stateChange."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer view: checkout is accepted (202) and the order status page shows HELD ('Your order is under review', friendly reasons without in-favour codes, the held order id, warning badge), refreshed over /ws/events with polling as the fallback; approval continues to the confirmation page, rejection shows 'Your order was not approved'. The now-dead 'referred' decision was removed from creditRefusal.ts.",
+      "rationale": "The page already follows the saga live, so no new channel is needed. StatusBadge tones are a shared area, so the page passes an explicit warning tone instead of editing tones.ts."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Follow-ups instead of scope: gap-025-credit-referral-review-api (authenticated API/UI), gap-025-credit-referral-review-followups (review expiry, operator notification, customer re-entry), raise-gitops-credit-referral-review (q.order.management hold/review bindings; tmf-gitops is on hold, so only recorded). gap-025-quote-ui-decision still mentions CREDIT_REFERRED, which no longer exists; its checklist is left to its owner (rule: never edit another task's checklist).",
+      "rationale": "Keeps this task reviewable and follows the owner rules of 2026-12-24."
+    },
+    {
+      "timestamp": "2026-12-25T01:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "definitions.json gained two additive bindings (ex.domain.order -> q.order.management for hold and review) and docker-compose.yml only a comment; pocv's q.pocv.saga '#' binding already receives held and reviewed.",
+      "rationale": "Shared areas stay additive so parallel tasks (pricing, account-payment) do not conflict."
+    },
+    {
+      "timestamp": "2026-12-25T02:29:22Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF Checkout builds the cmd.order.checkout.submit payload from an allow-list (cartId, customerId from the token, sagaId) and adds creditReferral only from Credit Check's pre-check. POCV's decoding is unchanged; the allow-list is documented as the trust boundary on domain.SubmitOrderCommand.CreditReferral.",
+      "rationale": "A deny-list of the exact key missed 'CreditReferral' because POCV's encoding/json matches keys case-insensitively. Rejected: case-folded stripping (still a deny-list, breaks on the next decoder quirk, nested/duplicate keys) and making POCV decode strictly (encoding/json has no case-sensitive option short of a custom UnmarshalJSON, and POCV cannot tell the BFF's referral from a forger's anyway since the command is unsigned; anything that can publish to the broker is trusted like the BFF). POCV reads the cart from the cart service, so no other client field is needed."
+    },
+    {
+      "timestamp": "2026-12-25T02:29:22Z",
+      "recorded_by": "task-worker",
+      "decision": "A review answer with result=conflict for a HELD saga on its own order now ends the saga FAILED with reason CREDIT_REVIEW_CONFLICT (history credit-review-conflict, status event carries the reason), without compensation commands. A conflict for a saga that is not HELD or names another order stays ignored.",
+      "rationale": "A conflict means the order is no longer held, so no review can resume the saga; leaving it HELD held the cart's single active slot forever. FAILED is terminal and frees the slot. Rejected: also queueing cmd.order.management.cancel (the order is already settled in Order Management, and the cancel contract lists no such reason) and a new CANCELLED saga status (not in the saga vocabulary the UI and contracts use)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review",
+    "pr_number": 700,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/700",
+    "pushed_at": "2026-12-25T01:46:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T02:42:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/700",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 56ce2790). (1) Security finding fixed: the BFF builds the cmd.order.checkout.submit command from an allow-list (cartId, token customerId, sagaId) plus the server-set creditReferral. Repro in compose with a forged 'CreditReferral' key: 202, saga COMPLETED, not held. Mutation (deny-list restored) fails TestCheckoutCreditPrecheck_TheCallerCannotSupplyAReferral and _AReferralIsCreditChecksNotTheCallers. (2) Conflict: referred checkout (qty 5, total 309.38) held, order cancelled by another party, then approve -> saga FAILED at ORDER_HOLD, history credit-review-held, credit-review-conflict, no compensation commands, nothing reserved/charged (no reserve or payment activity for the saga in inventory/billing), terminal status frees the cart slot. The saga status API returns reason:null for the rejected saga too (reasons live in history and the status event), so there is no inconsistency introduced. The UI renders FAILED as a terminal 'Order processing failed' alert (not stuck on under review). Coverage 100% pocv, order-management, BFF; gofmt, vet, golangci-lint clean on touched modules; check-modules-standalone passes. UI untouched this round. Non-blocking findings tracked in gap-025-credit-referral-review-followups (generic UI message for conflict, no failure reason in the saga API)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T02:53:55Z",
+    "verdict": "merge",
+    "notes": "Read the full diff (BFF allow-list command build, pocv hold/resume/conflict handlers, order-management hold/review idempotency with row lock, review script, docs). Re-ran go test -race -count=1 -cover for bff, pocv, order-management: all packages 100%; UI vitest 1838 passed at 100%, tsc clean; gofmt, vet, golangci-lint clean; check-modules-standalone ok; shellcheck on the new scripts clean and review-held-order.test.sh passes; board validator clean. Branch is behind main (#701-#703) but merge-tree against origin/main is conflict-free and main did not touch pocv. Compose smoke (project g025pd): qty 5 checkout (309.38) -> 202, saga HELD at ORDER_HOLD with order held; scripts/review-held-order.sh approve -> saga COMPLETED, history credit-review-held, credit-review-approved, same orderId, exactly one product order (completed). Stack removed with down -v."
+  }
+}
