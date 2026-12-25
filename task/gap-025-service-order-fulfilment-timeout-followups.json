@@ -15,6 +15,10 @@
     {
       "step": "Add a deterministic test that the monitor stops without leaking its goroutine (goleak or a done-channel assertion after context cancel) for FulfilmentMonitor.Run",
       "done": false
+    },
+    {
+      "step": "cmd/server test helpers: publishRouted retries after a 5s no-confirm timeout and could then publish a duplicate if the first copy was merely slow, and purgeSharedQueues silently returns when the broker dial fails in cleanup; log or fail loudly in both cases (hardening only, no failure seen in 8 -race runs)",
+      "done": false
     }
   ]
 }
