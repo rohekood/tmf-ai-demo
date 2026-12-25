@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran the script against real postgres:16 with migrations 000001 and 000002 (audit trigger): RETURNING unaffected (AFTER trigger), no session setting required (app.current_user optional, falls back to session_user). New row 0/0.00/unknown, partial updates show kept values, numeric 0.10/150.00 formatting ok, customer id containing | ok. Error paths (bad timestamp, int overflow, missing container) exit non-zero with no success line. Unit test, shellcheck pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T04:39:46Z",
+    "verdict": "merge",
+    "notes": "Read the full diff; re-ran seed-credit-history.test.sh (ok, incl. empty-RETURNING and psql-failure error paths; set -euo pipefail makes the row= assignment fail the script), shellcheck 0.10.0 clean on both scripts, board validator clean (556 files), branch up to date with origin/main. Real-DB run not repeated (reviewer ran it)."
   }
 }
