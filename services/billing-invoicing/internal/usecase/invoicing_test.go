@@ -1,0 +1,181 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/billing-invoicing/internal/core/domain"
+)
+
+var now = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+type fakeSource struct {
+	charges []domain.RatedCharge
+	err     error
+	asked   string
+}
+
+func (f *fakeSource) Charges(_ context.Context, id string) ([]domain.RatedCharge, error) {
+	f.asked = id
+	return f.charges, f.err
+}
+
+// fakeRepo fails the step named in fail.
+type fakeRepo struct {
+	fail     string
+	locked   []string
+	existing []domain.Bill
+	billed   map[string]bool
+	created  []domain.Bill
+	get      domain.Bill
+	list     []domain.Bill
+}
+
+func (f *fakeRepo) step(name string) error {
+	if f.fail == name {
+		return errors.New(name + " failed")
+	}
+	return nil
+}
+
+func (f *fakeRepo) LockAccount(_ context.Context, id string) error {
+	f.locked = append(f.locked, id)
+	return f.step("lock")
+}
+func (f *fakeRepo) BillsOfPeriod(context.Context, string, string) ([]domain.Bill, error) {
+	return f.existing, f.step("period")
+}
+func (f *fakeRepo) BilledCharges(context.Context, []string) (map[string]bool, error) {
+	return f.billed, f.step("billed")
+}
+func (f *fakeRepo) CreateBills(_ context.Context, b []domain.Bill) error {
+	f.created = append(f.created, b...)
+	return f.step("create")
+}
+func (f *fakeRepo) GetBill(context.Context, string) (domain.Bill, error) { return f.get, f.step("get") }
+func (f *fakeRepo) ListBills(context.Context, string, int, int) ([]domain.Bill, int64, error) {
+	return f.list, 7, f.step("list")
+}
+
+type fakeTM struct{ inTx *bool }
+
+func (f fakeTM) Run(ctx context.Context, fn func(context.Context) error) error {
+	*f.inTx = true
+	defer func() { *f.inTx = false }()
+	return fn(ctx)
+}
+
+func newService(src *fakeSource, repo *fakeRepo) *Service {
+	var inTx bool
+	s := New(repo, fakeTM{inTx: &inTx}, src)
+	s.now = func() time.Time { return now }
+	return s
+}
+
+func charge() domain.RatedCharge {
+	return domain.RatedCharge{
+		ID: uuid.NewString(), Type: domain.TypeRecurring, Date: "2026-12-10T08:00:00Z", Currency: "EUR",
+		Net: "10.00", Tax: "2.00", Gross: "12.00", TaxRate: "0.2", Quantity: "1",
+	}
+}
+
+func TestRunBill_CreatesTheBillOfTheUnbilledCharges(t *testing.T) {
+	c := charge()
+	src := &fakeSource{charges: []domain.RatedCharge{c}}
+	repo := &fakeRepo{}
+
+	res, err := newService(src, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, "c1", src.asked)
+	assert.Equal(t, domain.RunCreated, res.State)
+	assert.Equal(t, "2026-12", res.Period)
+	require.Len(t, res.Bills, 1)
+	assert.Equal(t, repo.created, res.Bills)
+	assert.Equal(t, int64(1200), res.Bills[0].Gross)
+	assert.Equal(t, []string{"c1"}, repo.locked, "the account is locked before anything is decided")
+}
+
+func TestRunBill_ReRunOfABilledPeriodReturnsTheExistingBillsAndCreatesNothing(t *testing.T) {
+	existing := []domain.Bill{{ID: "b1", Period: "2026-12"}}
+	repo := &fakeRepo{existing: existing}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo).RunBill(context.Background(), "c1", "2026-12")
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunAlreadyBilled, res.State)
+	assert.Equal(t, existing, res.Bills)
+	assert.Empty(t, repo.created)
+}
+
+func TestRunBill_NothingToBill(t *testing.T) {
+	c := charge()
+	held := charge()
+	held.TaxRate = ""
+	repo := &fakeRepo{billed: map[string]bool{c.ID: true}}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{c, held}}, repo).RunBill(context.Background(), "c1", "2026-12")
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunNothingToBill, res.State)
+	assert.Empty(t, res.Bills)
+	assert.Equal(t, []domain.HeldCharge{{ChargeID: held.ID, Reason: domain.HeldTaxRateUnknown}}, res.Held,
+		"an unknown VAT rate is reported, not billed")
+	assert.Empty(t, repo.created)
+}
+
+func TestRunBill_Failures(t *testing.T) {
+	ok := []domain.RatedCharge{charge()}
+	ctx := context.Background()
+
+	_, err := newService(&fakeSource{}, &fakeRepo{}).RunBill(ctx, "", "")
+	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+	_, err = newService(&fakeSource{}, &fakeRepo{}).RunBill(ctx, "c1", "2027-02")
+	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+
+	src := &fakeSource{err: domain.ErrChargesUnavailable}
+	repo := &fakeRepo{}
+	_, err = newService(src, repo).RunBill(ctx, "c1", "")
+	assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
+	assert.Empty(t, repo.locked, "nothing is locked or written when rating cannot be read")
+
+	for _, step := range []string{"lock", "period", "billed", "create"} {
+		repo := &fakeRepo{fail: step}
+		res, err := newService(&fakeSource{charges: ok}, repo).RunBill(ctx, "c1", "")
+		assert.EqualError(t, err, step+" failed", step)
+		assert.Equal(t, domain.BillRunResult{}, res, step)
+	}
+}
+
+func TestGetBill(t *testing.T) {
+	repo := &fakeRepo{get: domain.Bill{ID: "b1"}}
+	s := newService(&fakeSource{}, repo)
+
+	_, err := s.GetBill(context.Background(), "not-a-uuid")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	b, err := s.GetBill(context.Background(), uuid.NewString())
+	require.NoError(t, err)
+	assert.Equal(t, "b1", b.ID)
+}
+
+func TestListBills(t *testing.T) {
+	repo := &fakeRepo{list: []domain.Bill{{ID: "b1"}}}
+	s := newService(&fakeSource{}, repo)
+
+	_, _, err := s.ListBills(context.Background(), "", 0, 10)
+	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+	bills, total, err := s.ListBills(context.Background(), "c1", 0, 10)
+	require.NoError(t, err)
+	assert.Len(t, bills, 1)
+	assert.Equal(t, int64(7), total)
+}
+
+func TestNew_UsesTheClock(t *testing.T) {
+	assert.WithinDuration(t, time.Now(), New(nil, nil, nil).now(), time.Second)
+}

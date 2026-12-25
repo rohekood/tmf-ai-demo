@@ -1,0 +1,328 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/golang-migrate/migrate/v4/source"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/billing-invoicing/internal/adapter/repository"
+	"tmf/services/billing-invoicing/internal/core/domain"
+)
+
+var t0 = time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+
+// bill is a bill of one recurring line (2 x 49.99 net at 20% VAT) for the charge.
+func bill(account, period, currency, chargeID string) domain.Bill {
+	return domain.Bill{
+		ID: uuid.NewString(), BillingAccountID: account, Period: period,
+		PeriodStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		Currency: currency, Net: 9998, Tax: 2000, Gross: 11998, State: domain.StateNew, BillDate: t0,
+		Lines: []domain.Line{{
+			ChargeID: chargeID, Type: domain.TypeRecurring, Description: "order o1 item i1", OrderID: "o1", ItemID: "i1",
+			OfferingID: "off-1", Quantity: 2, Net: 9998, TaxRate: "0.2000", Tax: 2000, Gross: 11998, RatedAt: t0,
+		}},
+	}
+}
+
+func create(t *testing.T, db *gorm.DB, bills ...domain.Bill) error {
+	t.Helper()
+	return run(t, db, func(ctx context.Context) error { return repository.NewRepo(db).CreateBills(ctx, bills) })
+}
+
+func TestMigrate_AppliesAndIsIdempotent(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Migrate(url), "a second run has nothing to apply")
+
+	assert.ErrorContains(t, repository.Migrate("postgres://nobody@127.0.0.1:1/none?sslmode=disable"), "failed to initialize migrations")
+	restore := repository.SetNewSource(func() (source.Driver, error) { return nil, errors.New("no files") })
+	defer restore()
+	assert.ErrorContains(t, repository.Migrate(url), "failed to read the embedded migrations")
+}
+
+func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, openDB(t, url).Exec("CREATE TABLE bills (id int)").Error)
+	assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")
+}
+
+func TestMigrations_DownAndUpAgain(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -2))
+	var n int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines')`).Scan(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, repository.Migrate(url))
+}
+
+func TestEveryTableHasTheAuditTrigger(t *testing.T) {
+	db := newDB(t)
+	var tables []string
+	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
+	require.ElementsMatch(t, []string{"bills", "bill_lines"}, tables)
+	for _, table := range tables {
+		var n int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
+			WHERE event_object_table = ? AND trigger_name = 'audit_trigger'`, table).Scan(&n).Error)
+		assert.Positive(t, n, table+" must be audited")
+	}
+}
+
+func TestEveryWriteIsAuditedAsTheActingUser(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	tm := repository.NewTransactionManager(db)
+
+	alice := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
+	require.NoError(t, tm.Run(alice, func(ctx context.Context) error {
+		return repo.CreateBills(ctx, []domain.Bill{bill("c1", "2026-12", "EUR", uuid.NewString())})
+	}))
+	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error {
+		return repo.CreateBills(ctx, []domain.Bill{bill("c2", "2026-12", "EUR", uuid.NewString())})
+	}))
+
+	var users []string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'bills' ORDER BY action_tstamp_clk`).Scan(&users).Error)
+	assert.Equal(t, []string{"alice", repository.SystemUser}, users, "no user in the context: the service's system user, never the database login")
+	assert.Equal(t, "system.billing-invoicing", repository.SystemUser)
+}
+
+func TestCreateAndReadBills(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	ch1, ch2 := uuid.NewString(), uuid.NewString()
+	b := bill("c1", "2026-12", "EUR", ch1)
+	b.Lines = append(b.Lines, domain.Line{ChargeID: ch2, Type: domain.TypeOneTime, Description: "fee", Quantity: 1, Net: 100,
+		TaxRate: "0.1000", Tax: 10, Gross: 110, RatedAt: t0.Add(time.Hour)})
+	b.Net, b.Tax, b.Gross = 10098, 2010, 12108
+	usd := bill("c1", "2026-12", "USD", uuid.NewString())
+	usd.BillDate = t0.Add(time.Minute)
+	nov := bill("c1", "2026-11", "EUR", uuid.NewString())
+	nov.BillDate = t0.Add(-time.Hour)
+	other := bill("c2", "2026-12", "EUR", uuid.NewString())
+	require.NoError(t, create(t, db, b, usd, nov, other))
+
+	got, err := repo.GetBill(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, b, got, "a bill and its lines in order, as stored")
+
+	period, err := repo.BillsOfPeriod(ctx, "c1", "2026-12")
+	require.NoError(t, err)
+	require.Len(t, period, 2)
+	assert.Equal(t, []string{"EUR", "USD"}, []string{period[0].Currency, period[1].Currency})
+	none, err := repo.BillsOfPeriod(ctx, "c1", "2026-10")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+
+	billed, err := repo.BilledCharges(ctx, []string{ch1, ch2, uuid.NewString()})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{ch1: true, ch2: true}, billed)
+	billed, err = repo.BilledCharges(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, billed)
+
+	list, total, err := repo.ListBills(ctx, "c1", 0, 2)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), total)
+	require.Len(t, list, 2)
+	assert.Equal(t, usd.ID, list[0].ID, "newest first")
+	assert.Equal(t, b.ID, list[1].ID)
+	assert.Len(t, list[1].Lines, 2)
+	rest, _, err := repo.ListBills(ctx, "c1", 2, 2)
+	require.NoError(t, err)
+	require.Len(t, rest, 1)
+	assert.Equal(t, nov.ID, rest[0].ID)
+	empty, total, err := repo.ListBills(ctx, "nobody", 0, 10)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+	assert.Zero(t, total)
+
+	_, err = repo.GetBill(ctx, uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+// The database is the last guard of "a bill run never bills twice" and "a charge is on exactly
+// one bill": the unique keys refuse what the use case should never send.
+func TestUniqueKeysRefuseDoubleBilling(t *testing.T) {
+	db := newDB(t)
+	ch := uuid.NewString()
+	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", ch)))
+
+	assert.Error(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())), "one bill per account, period and currency")
+	assert.Error(t, create(t, db, bill("c1", "2027-01", "EUR", ch)), "one line per charge, whatever the period or account")
+	assert.Error(t, create(t, db, bill("c2", "2026-12", "EUR", ch)))
+	var bills, lines int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM bills").Scan(&bills).Error)
+	require.NoError(t, db.Raw("SELECT count(*) FROM bill_lines").Scan(&lines).Error)
+	assert.Equal(t, int64(1), bills, "a refused run is rolled back whole")
+	assert.Equal(t, int64(1), lines)
+}
+
+func TestTablesRefuseWrongAmounts(t *testing.T) {
+	db := newDB(t)
+	wrongGross := bill("c1", "2026-12", "EUR", uuid.NewString())
+	wrongGross.Gross++
+	assert.Error(t, create(t, db, wrongGross))
+	wrongLine := bill("c1", "2026-12", "EUR", uuid.NewString())
+	wrongLine.Lines[0].Gross++
+	assert.Error(t, create(t, db, wrongLine))
+	badRate := bill("c1", "2026-12", "EUR", uuid.NewString())
+	badRate.Lines[0].TaxRate = "1.5000"
+	assert.Error(t, create(t, db, badRate))
+	badPeriod := bill("c1", "december", "EUR", uuid.NewString())
+	assert.Error(t, create(t, db, badPeriod))
+}
+
+// Two concurrent runs of one account hold the account lock one after the other: the second only
+// proceeds once the first committed, so it sees what the first did.
+func TestLockAccountSerialisesRunsOfOneAccountOnly(t *testing.T) {
+	db := newDB(t)
+	tm := repository.NewTransactionManager(db)
+	repo := repository.NewRepo(db)
+	var inside, maxInside atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			assert.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error {
+				if err := repo.LockAccount(ctx, "c1"); err != nil {
+					return err
+				}
+				n := inside.Add(1)
+				for {
+					m := maxInside.Load()
+					if n <= m || maxInside.CompareAndSwap(m, n) {
+						break
+					}
+				}
+				time.Sleep(50 * time.Millisecond)
+				inside.Add(-1)
+				return nil
+			}))
+		}()
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), maxInside.Load(), "never two runs of the same account at once")
+
+	// Another account is not blocked by a held lock.
+	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error {
+		require.NoError(t, repo.LockAccount(ctx, "c1"))
+		done := make(chan error, 1)
+		go func() {
+			done <- tm.Run(context.Background(), func(ctx context.Context) error { return repo.LockAccount(ctx, "c2") })
+		}()
+		select {
+		case err := <-done:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("a lock on c2 waited for the lock on c1")
+		}
+		return nil
+	}))
+}
+
+func TestWritesRefuseAContextWithoutATransaction(t *testing.T) {
+	repo := repository.NewRepo(newDB(t))
+	assert.ErrorIs(t, repo.CreateBills(context.Background(), []domain.Bill{bill("c1", "2026-12", "EUR", uuid.NewString())}), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.LockAccount(context.Background(), "c1"), repository.ErrNoTransaction)
+}
+
+// failOn makes every statement of the kind on the table fail with the returned error.
+func failOn(db *gorm.DB, kind, table string) error {
+	boom := errors.New("injected " + kind + " failure on " + table)
+	fail := func(tx *gorm.DB) {
+		if tx.Statement.Table == table {
+			_ = tx.AddError(boom)
+		}
+	}
+	name := "fail:" + kind + ":" + table
+	switch kind {
+	case "query":
+		_ = db.Callback().Query().Before("gorm:query").Register(name, fail)
+	case "create":
+		_ = db.Callback().Create().Before("gorm:create").Register(name, fail)
+	}
+	return boom
+}
+
+func TestDatabaseFailuresAreReturned(t *testing.T) {
+	ctx := context.Background()
+	insert := func(table string) func(t *testing.T) {
+		return func(t *testing.T) {
+			db := newDB(t)
+			boom := failOn(db, "create", table)
+			assert.ErrorIs(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())), boom)
+		}
+	}
+	t.Run("insert bill", insert("bills"))
+	t.Run("insert lines", insert("bill_lines"))
+
+	t.Run("lock", func(t *testing.T) {
+		db := newDB(t)
+		boom := errors.New("no lock")
+		require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fail-lock", func(tx *gorm.DB) {
+			if strings.HasPrefix(tx.Statement.SQL.String(), "SELECT pg_advisory_xact_lock") {
+				_ = tx.AddError(boom)
+			}
+		}))
+		err := run(t, db, func(ctx context.Context) error { return repository.NewRepo(db).LockAccount(ctx, "c1") })
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("billed charges", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "bill_lines")
+		_, err := repository.NewRepo(db).BilledCharges(ctx, []string{uuid.NewString()})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("bills", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "bills")
+		repo := repository.NewRepo(db)
+		_, err := repo.BillsOfPeriod(ctx, "c1", "2026-12")
+		assert.ErrorIs(t, err, boom)
+		_, err = repo.GetBill(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, boom, "a failure that is not a missing row is not a 404")
+		_, _, err = repo.ListBills(ctx, "c1", 0, 10)
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("lines of a bill", func(t *testing.T) {
+		db := newDB(t)
+		b := bill("c1", "2026-12", "EUR", uuid.NewString())
+		require.NoError(t, create(t, db, b))
+		boom := failOn(db, "query", "bill_lines")
+		repo := repository.NewRepo(db)
+		_, err := repo.GetBill(ctx, b.ID)
+		assert.ErrorIs(t, err, boom)
+		_, _, err = repo.ListBills(ctx, "c1", 0, 10)
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("the page query after the count", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		calls := 0
+		boom := errors.New("page failed")
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-second", func(tx *gorm.DB) {
+			calls++
+			if calls == 2 {
+				_ = tx.AddError(boom)
+			}
+		}))
+		_, _, err := repo.ListBills(ctx, "c1", 0, 10)
+		assert.ErrorIs(t, err, boom)
+	})
+}

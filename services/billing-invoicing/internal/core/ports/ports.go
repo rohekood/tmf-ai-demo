@@ -1,0 +1,44 @@
+// Package ports declares what the use cases need from the outside and what they offer the adapters.
+package ports
+
+import (
+	"context"
+
+	"tmf/services/billing-invoicing/internal/core/domain"
+)
+
+// ChargeSource reads the charges of a billing account from Rating.
+type ChargeSource interface {
+	// Charges returns every charge Rating has on the billing account; it wraps
+	// domain.ErrChargesUnavailable when Rating cannot be read.
+	Charges(ctx context.Context, billingAccountID string) ([]domain.RatedCharge, error)
+}
+
+// Repository stores the bills. Every write takes the context's transaction
+// (TransactionManager.Run), so the audit trigger records who changed what.
+type Repository interface {
+	// LockAccount serialises bill runs of one billing account until the transaction ends.
+	LockAccount(ctx context.Context, billingAccountID string) error
+	// BillsOfPeriod returns the bills of the billing account for the period (one per currency).
+	BillsOfPeriod(ctx context.Context, billingAccountID, period string) ([]domain.Bill, error)
+	// BilledCharges returns which of the charge ids are on a bill.
+	BilledCharges(ctx context.Context, chargeIDs []string) (map[string]bool, error)
+	CreateBills(ctx context.Context, bills []domain.Bill) error
+	GetBill(ctx context.Context, id string) (domain.Bill, error)
+	// ListBills returns the billing account's bills, newest first, and their total.
+	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
+}
+
+// TransactionManager runs fn in one database transaction.
+type TransactionManager interface {
+	Run(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Invoicing is what the REST handlers call.
+type Invoicing interface {
+	// RunBill bills the unbilled charges of the billing account rated before the end of the period
+	// ("YYYY-MM", empty for the current month).
+	RunBill(ctx context.Context, billingAccountID, period string) (domain.BillRunResult, error)
+	GetBill(ctx context.Context, id string) (domain.Bill, error)
+	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
+}

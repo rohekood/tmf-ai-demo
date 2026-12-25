@@ -594,6 +594,39 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  billing-invoicing:
+    # TMF678 Customer Bill Management / Invoicing, first slice: an on-demand bill run turns the
+    # unbilled charges of a billing account (read from Rating's appliedCustomerBillingRate API,
+    # RATING_URL) that were rated before the end of a calendar month into a CustomerBill, one per
+    # currency: a line per charge (recurring lines and the one-time install fee as a line of its
+    # own) with the VAT rate of the charge's catalog tax category and a taxItem per rate. A charge
+    # whose VAT rate is unknown is held back and reported, never billed at a guessed rate.
+    # Idempotent per (billing account, period): a re-run returns the existing bills and bills
+    # nothing; a charge is on exactly one bill. No broker, no events.
+    #   POST http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/billRun
+    #        {"billingAccount":{"id":"<customer id>"},"period":"2026-12"}   (period optional: this month)
+    #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill?billingAccount.id=<customer id>
+    #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill/{id}
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_billing_invoicing_db by hand on an existing
+    # one). The API, the bill run included, is unauthenticated, like the other first-slice domain
+    # services (follow-up: gap-025-invoicing-api-auth).
+    build:
+      context: .
+      dockerfile: services/billing-invoicing/Dockerfile
+    container_name: tmf-billing-invoicing
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BILLING_INVOICING_PORT:-8103}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_billing_invoicing_db?sslmode=disable
+      - RATING_URL=http://rating:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rating:
+        condition: service_started
+
   resource-allocation:
     # TMF652 Resource Ordering, TMF634 Resource Catalog and the pools of TMF685 (Resource Pool
     # Management), first slice: a resource order allocates a port, a VLAN id or an ONT from a

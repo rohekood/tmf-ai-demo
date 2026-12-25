@@ -1,0 +1,449 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
+	"tmf/pkg/health"
+	"tmf/pkg/porttest"
+)
+
+var testDBURL string
+
+func TestMain(m *testing.M) {
+	os.Exit(runTests(m))
+}
+
+// runTests starts the database and runs the tests; the container is terminated by a defer.
+func runTests(m *testing.M) int {
+	ctx := context.Background()
+	pgContainer, err := postgres.Run(ctx,
+		"postgres:15",
+		postgres.WithDatabase("invoicing_db"),
+		postgres.WithUsername("testuser"),
+		postgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).WithStartupTimeout(30*time.Second)),
+	)
+	// Terminate even when Run returns an error: it may still hand back the started container.
+	defer func() {
+		if pgContainer != nil {
+			_ = pgContainer.Terminate(ctx)
+		}
+	}()
+	if err != nil {
+		log.Printf("Failed to start postgres container: %v", err)
+	} else if connStr, connErr := pgContainer.ConnectionString(ctx, "sslmode=disable"); connErr != nil {
+		log.Printf("Failed to get postgres connection string: %v", connErr)
+	} else {
+		testDBURL = connStr
+	}
+	if testDBURL == "" {
+		log.Print("Failed to initialize testcontainers: DB URL is empty")
+		return 1
+	}
+
+	defaultPort = testProbePort
+	listen = kernelAssignedPort(listen)
+	return m.Run()
+}
+
+// testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
+// because configuration never admits 0, that the bind turns into port 0 (porttest.Rewrite).
+const testProbePort = porttest.Sentinel
+
+// kernelAssignedPort wraps the bind so the address ":"+testProbePort binds port 0.
+func kernelAssignedPort(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
+	return func(addr string, h http.Handler) (*health.Server, error) {
+		return listen(porttest.Rewrite(addr), h)
+	}
+}
+
+// boundPort makes the next run report the port its server bound; the returned func waits for it.
+func boundPort(t *testing.T) func() string {
+	t.Helper()
+	bound := porttest.NewBound()
+	old := listen
+	listen = func(addr string, h http.Handler) (*health.Server, error) {
+		srv, err := old(addr, h)
+		if err == nil {
+			bound.Record(srv.Addr())
+		}
+		return srv, err
+	}
+	t.Cleanup(func() { listen = old })
+	return func() string { t.Helper(); return bound.Wait(t, "http server") }
+}
+
+func status(port, path string) int {
+	resp, err := http.Get("http://127.0.0.1:" + port + path)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func waitStatus(t *testing.T, port, path string, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return status(port, path) == want }, 60*time.Second, 10*time.Millisecond,
+		"GET %s never answered %d", path, want)
+}
+
+func envWith(overrides map[string]string) func(string) string {
+	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080"}
+	return func(k string) string {
+		if v, ok := overrides[k]; ok {
+			return v
+		}
+		return base[k]
+	}
+}
+
+var dbCounter atomic.Int64
+
+// newDatabase creates an empty, uniquely named database on the test Postgres and returns its URL;
+// it is dropped on cleanup.
+func newDatabase(t *testing.T, prefix string) string {
+	t.Helper()
+	name := fmt.Sprintf("%s_%d_%d", prefix, dbCounter.Add(1), time.Now().UnixNano())
+	admin, err := gorm.Open(gormPostgres.Open(testDBURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := admin.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
+	return strings.Replace(testDBURL, "/invoicing_db?", "/"+name+"?", 1)
+}
+
+func TestRun_RequiredAndInvalidConfiguration(t *testing.T) {
+	err := run(context.Background(), func(string) string { return "" })
+	assert.EqualError(t, err, "DB_URL environment variable is required")
+
+	err = run(context.Background(), func(k string) string {
+		if k == "DB_URL" {
+			return "postgres://unreachable.invalid/db"
+		}
+		return ""
+	})
+	assert.EqualError(t, err, "RATING_URL environment variable is required")
+
+	for _, bad := range []string{"rating:8080", "ftp://rating", "http://", "http://[::1"} {
+		err = run(context.Background(), envWith(map[string]string{"RATING_URL": bad}))
+		assert.EqualError(t, err, "RATING_URL must be an http(s) URL", bad)
+	}
+
+	err = run(context.Background(), envWith(map[string]string{"HTTP_PORT": "0"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+}
+
+func TestRun_BadDatabaseURL(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": "postgres://u:p@localhost:5432/d?sslmode=bogus&connect_timeout=1"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to database")
+}
+
+func TestRun_FailsWhenTheMigrationFails(t *testing.T) {
+	origMigrate := migrate
+	defer func() { migrate = origMigrate }()
+	migrate = func(string) error { return errors.New("migration refused") }
+
+	err := run(context.Background(), envWith(nil))
+
+	assert.EqualError(t, err, "migration refused")
+}
+
+func TestRun_FailsWhenTheHTTPPortIsTaken(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+
+	err = run(context.Background(), envWith(map[string]string{"HTTP_PORT": port, "DB_URL": newDatabase(t, "inv_port")}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to start http server")
+}
+
+func TestRun_ServesProbesAndShutsDown(t *testing.T) {
+	port := boundPort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": newDatabase(t, "inv_probe")}))
+	}()
+	p := port()
+
+	waitStatus(t, p, "/healthz", http.StatusOK)
+	waitStatus(t, p, "/readyz", http.StatusOK)
+	cancel()
+	require.NoError(t, <-done)
+}
+
+func TestMain_RunsUntilSignalled(t *testing.T) {
+	t.Setenv("DB_URL", newDatabase(t, "inv_main"))
+	t.Setenv("RATING_URL", "http://rating.invalid:8080")
+	t.Setenv("HTTP_PORT", testProbePort)
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		if p, err := os.FindProcess(os.Getpid()); err == nil {
+			_ = p.Signal(os.Interrupt)
+		}
+	}()
+
+	main()
+}
+
+func TestMain_FatalErrorExitsWithOne(t *testing.T) {
+	t.Setenv("DB_URL", "")
+	code := -1
+	orig := exit
+	exit = func(c int) { code = c }
+	defer func() { exit = orig }()
+
+	main()
+
+	assert.Equal(t, 1, code, "main must exit non-zero when run fails")
+}
+
+// fakeRating serves Rating's appliedCustomerBillingRate API for the customers it holds.
+type fakeRating struct {
+	mu      sync.Mutex
+	charges map[string][]map[string]any
+	down    bool
+}
+
+func (f *fakeRating) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	list := f.charges[r.URL.Query().Get("billingAccount.id")]
+	w.Header().Set("X-Total-Count", fmt.Sprint(len(list)))
+	_ = json.NewEncoder(w).Encode(append([]map[string]any{}, list...))
+}
+
+// ratedCharge is a charge as Rating's API shows it.
+func ratedCharge(typ string, at time.Time, net, tax float64, rate any, orderID, item string) map[string]any {
+	applied := map[string]any{"taxAmount": map[string]any{"unit": "EUR", "value": tax}}
+	if rate != nil {
+		applied["taxRate"] = rate
+	}
+	return map[string]any{
+		"id": uuid.NewString(), "type": typ, "date": at.Format(time.RFC3339), "isBilled": false,
+		"description":       "order " + orderID + " item " + item,
+		"taxExcludedAmount": map[string]any{"unit": "EUR", "value": net},
+		"taxIncludedAmount": map[string]any{"unit": "EUR", "value": float64(int64((net+tax)*100+0.5)) / 100},
+		"appliedTax":        []any{applied},
+		"characteristic": []map[string]string{
+			{"name": "orderId", "value": orderID}, {"name": "itemId", "value": item},
+			{"name": "offeringId", "value": "off-1"}, {"name": "quantity", "value": "2"},
+		},
+		"@type": "AppliedCustomerBillingRate",
+	}
+}
+
+type api struct {
+	t    *testing.T
+	base string
+}
+
+func (a api) do(method, path, body string) (int, http.Header, []byte) {
+	a.t.Helper()
+	req, err := http.NewRequest(method, a.base+path, strings.NewReader(body))
+	require.NoError(a.t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(a.t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(resp.Body)
+	return resp.StatusCode, resp.Header, buf.Bytes()
+}
+
+func (a api) run(account, period string) (int, map[string]any) {
+	a.t.Helper()
+	body := fmt.Sprintf(`{"billingAccount":{"id":%q},"period":%q}`, account, period)
+	code, _, raw := a.do(http.MethodPost, "/tmf-api/customerBillManagement/v4/billRun", body)
+	var out map[string]any
+	require.NoError(a.t, json.Unmarshal(raw, &out), string(raw))
+	return code, out
+}
+
+func startService(t *testing.T, ratingURL string) api {
+	t.Helper()
+	port := boundPort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": newDatabase(t, "inv_e2e"), "RATING_URL": ratingURL}))
+	}()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-done)
+	})
+	return api{t: t, base: "http://127.0.0.1:" + port()}
+}
+
+// TestRun_EndToEnd drives the real wiring against a Rating stand-in: a bill run turns the rated
+// charges (recurring lines and the one-time fee, each with its own VAT) into a CustomerBill, an
+// unknown VAT rate is held back and reported, and a re-run bills nothing new.
+func TestRun_EndToEnd(t *testing.T) {
+	now := time.Now().UTC()
+	rating := &fakeRating{charges: map[string][]map[string]any{"c1": {
+		ratedCharge("recurring", now.Add(-time.Minute), 99.98, 20.00, 0.2, "o1", "i1"),
+		ratedCharge("oneTime", now.Add(-time.Minute), 198.00, 19.80, 0.1, "o1", "i1"),
+		ratedCharge("recurring", now.Add(-2*time.Minute), 10.00, 2.00, 0.2, "o2", "i1"),
+		ratedCharge("recurring", now.Add(-time.Hour), 50.00, 0, nil, "o3", "i1"),
+	}}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	a := startService(t, rs.URL)
+
+	code, run1 := a.run("c1", "")
+	require.Equal(t, http.StatusCreated, code, run1)
+	assert.Equal(t, "created", run1["state"])
+	bills := run1["customerBill"].([]any)
+	require.Len(t, bills, 1)
+	bill := bills[0].(map[string]any)
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 307.98}, bill["taxExcludedAmount"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 349.78}, bill["taxIncludedAmount"])
+	lines := bill["appliedCustomerBillingRate"].([]any)
+	require.Len(t, lines, 3, "the charge with an unknown VAT rate is not on the bill")
+	types := map[string]int{}
+	for _, l := range lines {
+		types[l.(map[string]any)["type"].(string)]++
+	}
+	assert.Equal(t, map[string]int{"recurring": 2, "oneTime": 1}, types, "the install fee is a line of its own")
+	taxItems := bill["taxItem"].([]any)
+	require.Len(t, taxItems, 2)
+	assert.Equal(t, 0.1, taxItems[0].(map[string]any)["taxRate"])
+	assert.Equal(t, 0.2, taxItems[1].(map[string]any)["taxRate"])
+	held := run1["heldCharge"].([]any)
+	require.Len(t, held, 1)
+	assert.Equal(t, "taxRateUnknown", held[0].(map[string]any)["reason"])
+
+	// The same period again: the existing bill, nothing new.
+	code, run2 := a.run("c1", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "alreadyBilled", run2["state"])
+	assert.Equal(t, bill["id"], run2["customerBill"].([]any)[0].(map[string]any)["id"])
+
+	// A month that has not begun cannot be billed.
+	next := now.AddDate(0, 1, 0).Format("2006-01")
+	code, _ = a.run("c1", next)
+	assert.Equal(t, http.StatusBadRequest, code, "a month that has not begun is refused")
+
+	code, _, raw := a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/customerBill?billingAccount.id=c1", "")
+	require.Equal(t, http.StatusOK, code)
+	var list []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &list))
+	require.Len(t, list, 1)
+	code, _, raw = a.do(http.MethodGet, bill["href"].(string), "")
+	require.Equal(t, http.StatusOK, code)
+	var one map[string]any
+	require.NoError(t, json.Unmarshal(raw, &one))
+	assert.Equal(t, bill, one)
+
+	// An account without charges has nothing to bill; an unreadable Rating bills nothing.
+	code, empty := a.run("nobody", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "nothingToBill", empty["state"])
+	rating.mu.Lock()
+	rating.down = true
+	rating.mu.Unlock()
+	code, _ = a.run("c1", "")
+	assert.Equal(t, http.StatusBadGateway, code)
+}
+
+// TestRun_ConcurrentRunsBillEveryChargeOnce races bill runs of one account, for the same period and
+// for two different periods (a charge of the earlier month is eligible for both): each period gets
+// exactly one set of bills and every charge is on exactly one bill.
+func TestRun_ConcurrentRunsBillEveryChargeOnce(t *testing.T) {
+	now := time.Now().UTC()
+	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	lastMonth := thisMonth.AddDate(0, -1, 0)
+	var charges []map[string]any
+	for i := 0; i < 12; i++ {
+		charges = append(charges, ratedCharge("recurring", lastMonth.Add(time.Duration(i+1)*time.Hour), 10, 2, 0.2, "old", fmt.Sprint("i", i)))
+	}
+	charges = append(charges, ratedCharge("recurring", now.Add(-time.Second), 10, 2, 0.2, "new", "i1"))
+	rating := &fakeRating{charges: map[string][]map[string]any{"c1": charges}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	a := startService(t, rs.URL)
+
+	type outcome struct {
+		code   int
+		period string
+		out    map[string]any
+	}
+	results := make(chan outcome, 8)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		period := []string{lastMonth.Format("2006-01"), thisMonth.Format("2006-01")}[i%2]
+		go func() {
+			defer wg.Done()
+			code, out := a.run("c1", period)
+			results <- outcome{code, period, out}
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	created := map[string]int{}
+	for r := range results {
+		require.Contains(t, []int{http.StatusOK, http.StatusCreated}, r.code, r.out)
+		if r.code == http.StatusCreated {
+			created[r.period]++
+		}
+	}
+	assert.LessOrEqual(t, created[lastMonth.Format("2006-01")], 1, "one run creates the bills of a period")
+	assert.LessOrEqual(t, created[thisMonth.Format("2006-01")], 1)
+
+	_, _, raw := a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/customerBill?billingAccount.id=c1", "")
+	var bills []struct {
+		Lines []struct {
+			ID string `json:"id"`
+		} `json:"appliedCustomerBillingRate"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &bills))
+	seen := map[string]int{}
+	for _, b := range bills {
+		for _, l := range b.Lines {
+			seen[l.ID]++
+		}
+	}
+	assert.Len(t, seen, 13, "every charge is billed")
+	for id, n := range seen {
+		assert.Equal(t, 1, n, "charge %s is on %d bills", id, n)
+	}
+}

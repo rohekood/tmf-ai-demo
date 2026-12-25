@@ -1,7 +1,7 @@
 {
   "title": "Invoicing: Customer Bill Management (TMF678)",
   "description": "New. docs/ANALYSIS.md s.2.2 TMF678 and docs/ANALYSIS_BROADBAND.md s.1.1 (Invoicing). First slice: bill run turning rated charges of a billing account into a TMF678 CustomerBill with tax from gap-023-tax-calculation when available; dunning is out of scope per docs. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "skill": "harness:spec-review",
@@ -12,28 +12,72 @@
   "checklist": [
     {
       "step": "Bill run produces a CustomerBill from rated charges",
-      "done": false
+      "done": true
     },
     {
       "step": "CustomerBill read API per billing account",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T21:02:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Charges are pulled from Rating's read API (RATING_URL) at bill run time; no event is implemented in Rating and the invoicing service uses no message broker.",
+      "rationale": "Rating publishes nothing. A bill is made once per account and period over all its charges, so a per-charge event would only fill a second table the run would read, and needs Rating's outbox, relay and a new exchange (not small). Rejected: the event now (gap-025-rating-charge-created-event stays open for when something must be told); reading Rating's tables (service boundary). A Rating outage fails the run with 502 and stores nothing."
+    },
+    {
+      "timestamp": "2026-12-25T21:02:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Bills are keyed per billing account by the id Rating puts on charges (billingAccount.id = the customer id); Account Payment is not called.",
+      "rationale": "Account Payment keeps one account per customer and Rating already names the account by the customer id, so the key is the same with no lookup. Rejected: resolving Account Payment's own account uuid per run (a second runtime dependency; an account created late would block billing)."
+    },
+    {
+      "timestamp": "2026-12-25T21:02:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Bill run trigger: on-demand POST billRun per billing account and calendar month only; the periodic cycle is follow-up gap-025-invoicing-periodic-run. Idempotent per (account, period) by an advisory per-account lock plus unique keys on (account, period, currency) and on bill_lines.charge_id.",
+      "rationale": "A cycle needs the accounts that have unbilled charges, which no existing API enumerates (the Rating event would). A re-run returns the existing bills and bills nothing; the lock also serialises runs of different periods so a charge is on exactly one bill (race test with 8 concurrent runs over two periods; it fails when the lock is removed). Rejected: a timer guessing accounts; relying on unique keys alone (the loser would fail with a 500 instead of seeing the winner's bill)."
+    },
+    {
+      "timestamp": "2026-12-25T21:02:08Z",
+      "recorded_by": "task-worker",
+      "decision": "VAT is Rating's per-charge rate; a charge with an unknown rate (absent or null) is held back and reported in the run's heldCharge list (taxRateUnknown), never billed at 0% or a guessed rate; a real 0% is billed with no VAT. The one-time fee is a separate oneTime line with its own VAT, billed with the first bill that follows it; the service changes no amount (no discount, campaign or recomputed tax).",
+      "rationale": "Owner decisions. Holding (rather than failing the run) keeps other charges billable. Bill totals are sums of line amounts, so no bill-wide rate rounding. Charges of several currencies get one bill per currency."
+    },
+    {
+      "timestamp": "2026-12-25T21:02:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Late charges of a billed period are billed with the next period's run; a month that has not begun is refused (400); a run with nothing to bill creates no bill.",
+      "rationale": "Keeps a bill immutable once made and a charge billable exactly once; rejected: amending an existing bill (needs credit/adjustment semantics out of scope)."
+    },
+    {
+      "timestamp": "2026-12-25T21:02:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The bill run is a non-TMF operation at /billRun rather than TMF678 customerBillOnDemand.",
+      "rationale": "customerBillOnDemand yields one bill ref of one account; a run here yields bills per currency plus held charges, so it gets its own response resource. Documented as an extension."
+    },
+    {
+      "timestamp": "2026-12-25T21:02:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Charts, api-auth and the periodic cycle are recorded as follow-up tasks (gap-025-invoicing-chart, -api-auth, -periodic-run); no definitions.json change was needed.",
+      "rationale": "Pattern of other new services; the service has no broker bindings, so no topology tests or recordedSeams change."
+    }
+  ],
+  "stage": "implementing"
 }

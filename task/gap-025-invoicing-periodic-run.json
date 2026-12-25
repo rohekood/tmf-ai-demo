@@ -1,0 +1,26 @@
+{
+  "title": "Run the bill run periodically for every billing account with unbilled charges",
+  "description": "services/billing-invoicing only bills on demand (POST billRun for one billing account): a periodic cycle needs the set of billing accounts that have unbilled charges, which neither Rating's appliedCustomerBillingRate API (listed per account) nor Account Payment's billingAccount API (filtered per customer) gives. Decide the source: a charge-created event from Rating (gap-025-rating-charge-created-event, the service would record the accounts) or an enumeration endpoint, then add a monthly cycle that runs the bill run for each such account for the month that ended, safe with several replicas (the bill run is already idempotent per account and period, and serialised per account) and with a run failure of one account not stopping the others. Also decide whether to write billed state back to Rating (isBilled is never set today).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing, services/rating",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: how accounts with unbilled charges are enumerated, and the schedule",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: a cycle bills each account once; a second replica or a re-run bills nothing more; one account failing does not stop the others",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

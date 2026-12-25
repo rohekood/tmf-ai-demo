@@ -1,0 +1,132 @@
+package ratingclient_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/billing-invoicing/internal/adapter/ratingclient"
+	"tmf/services/billing-invoicing/internal/core/domain"
+)
+
+const full = `{"id":"%s","type":"oneTime","date":"2026-12-10T08:00:00Z","isBilled":false,"description":"order o1 item i1",
+"taxExcludedAmount":{"unit":"EUR","value":198.00},"taxIncludedAmount":{"unit":"EUR","value":217.80},
+"appliedTax":[{"taxRate":0.1000,"taxAmount":{"unit":"EUR","value":19.80}}],
+"characteristic":[{"name":"orderId","value":"o1"},{"name":"itemId","value":"i1"},{"name":"offeringId","value":"off-1"},
+{"name":"quantity","value":"2"},{"name":"unitAmount","value":"99.00"}]}`
+
+func client(t *testing.T, h http.HandlerFunc) *ratingclient.Client {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return ratingclient.New(srv.URL, 2*time.Second)
+}
+
+func TestCharges_ReadsEveryPageOfTheBillingAccount(t *testing.T) {
+	var offsets []string
+	c := client(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate", r.URL.Path)
+		assert.Equal(t, "c 1&x", r.URL.Query().Get("billingAccount.id"), "the account id is escaped")
+		assert.Equal(t, "500", r.URL.Query().Get("limit"))
+		assert.Equal(t, "corr-1", r.Header.Get(rabbitmq.HeaderCorrelationID))
+		offsets = append(offsets, r.URL.Query().Get("offset"))
+		w.Header().Set("X-Total-Count", "3")
+		if r.URL.Query().Get("offset") == "0" {
+			_, _ = fmt.Fprintf(w, "[%s,%s]", fmt.Sprintf(full, "a"), fmt.Sprintf(full, "b"))
+			return
+		}
+		_, _ = fmt.Fprintf(w, "[%s]", fmt.Sprintf(full, "c"))
+	})
+
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "corr-1")
+	got, err := c.Charges(ctx, "c 1&x")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"0", "2"}, offsets)
+	require.Len(t, got, 3)
+	assert.Equal(t, domain.RatedCharge{
+		ID: "a", Type: "oneTime", Date: "2026-12-10T08:00:00Z", Currency: "EUR", Net: "198.00", Tax: "19.80", Gross: "217.80",
+		TaxRate: "0.1000", Description: "order o1 item i1", OrderID: "o1", ItemID: "i1", OfferingID: "off-1", Quantity: "2",
+	}, got[0])
+}
+
+func TestCharges_AnUnknownTaxRateStaysUnknown(t *testing.T) {
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Total-Count", "3")
+		_, _ = fmt.Fprint(w, `[
+{"id":"null-rate","appliedTax":[{"taxRate":null,"taxAmount":{"unit":"EUR","value":0}}]},
+{"id":"no-rate","appliedTax":[{"taxAmount":{"unit":"EUR","value":0}}]},
+{"id":"no-tax","appliedTax":[]}]`)
+	})
+
+	got, err := c.Charges(context.Background(), "c1")
+
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	for _, rc := range got {
+		assert.Empty(t, rc.TaxRate, rc.ID+": an unknown rate is never read as 0")
+	}
+}
+
+func TestCharges_Failures(t *testing.T) {
+	cases := map[string]http.HandlerFunc{
+		"status":   func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+		"no total": func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "[]") },
+		"not a list": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Total-Count", "1")
+			_, _ = fmt.Fprint(w, "{}")
+		},
+		"too many": func(w http.ResponseWriter, r *http.Request) {
+			// Always one more charge than was asked for so far.
+			off, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+			w.Header().Set("X-Total-Count", strconv.Itoa(off+500+1))
+			items := make([]string, 500)
+			for i := range items {
+				items[i] = `{"id":"x"}`
+			}
+			_, _ = fmt.Fprintf(w, "[%s]", strings.Join(items, ","))
+		},
+	}
+	for name, h := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := client(t, h).Charges(context.Background(), "c1")
+			assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
+		})
+	}
+
+	t.Run("unreachable", func(t *testing.T) {
+		srv := httptest.NewServer(http.NotFoundHandler())
+		url := srv.URL
+		srv.Close()
+		_, err := ratingclient.New(url, time.Second).Charges(context.Background(), "c1")
+		assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
+	})
+	t.Run("bad base url", func(t *testing.T) {
+		_, err := ratingclient.New("http://bad host", time.Second).Charges(context.Background(), "c1")
+		assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
+	})
+}
+
+func TestCharges_AnEmptyPageEndsTheReadEvenIfTheTotalIsLarger(t *testing.T) {
+	calls := 0
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("X-Total-Count", "5")
+		_, _ = fmt.Fprint(w, "[]")
+	})
+
+	got, err := c.Charges(context.Background(), "c1")
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Equal(t, 1, calls)
+}
