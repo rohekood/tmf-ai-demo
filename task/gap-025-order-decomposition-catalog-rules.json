@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "Deployment bindings of the replica (SERVICE_CATALOG_URL in the chart, network policies, the queue topology in tmf-gitops) recorded as the new task gap-025-order-decomposition-catalog-rules-deployment; no tmf-gitops change and no edit of gap-025-order-decomposition-chart.",
       "rationale": "Owner rule 2026-12-24: never edit another task's checklist; tmf-gitops is on hold, needs are recorded only. scripts/rabbitmq/definitions.json was extended additively (queue, dlx, dlq, three bindings)."
+    },
+    {
+      "timestamp": "2026-12-25T03:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "DLQ replay goes through the default exchange to the consumer's own queue, not ex.domain.*, so other queues bound to the same key get no duplicate; primary path is the management UI/shovel move, rabbitmqadmin v1 is a save, publish, verify, purge fallback.",
+      "rationale": "Rejected consume-and-ack-then-publish (loses messages on abort) and replay via ex.domain.* (fans out to other bound queues). Both paths run against rabbitmq:3.12-management with definitions.json (.smoke/runbook-path1-ui.log, .smoke/runbook-path2-rabbitmqadmin.log); the shovel plugins are not enabled in the image, so the runbook says to enable them."
     }
   ],
   "git": {
@@ -102,5 +108,5 @@
     ],
     "notes": "Rework round 1 re-review. DLQ replay runbook (services/order-decomposition/docs/ARCHITECTURE.md, 'Replaying the dead letters') verified by running it against the compose broker (project gap025rv2, rabbitmq 3.12 image with definitions.json, torn down with -v): published an order-completed event on ex.domain.order and a specification.updated event on ex.domain.service, rejected both without requeue so they dead-lettered to q.order.decomposition.dlq and q.order.decomposition.catalog.dlq; `rabbitmqadmin get queue=<dlq> ackmode=ack_requeue_false count=100` returned them, `rabbitmqadmin publish exchange=amq.default routing_key=<consumer queue> payload=...` put each back on its own queue only, and `get` on q.order.decomposition / q.order.decomposition.catalog returned them (DLQs empty afterwards). Replay through the default exchange is the better choice: the same domain-exchange publish also lands in q.agreement, q.pocv.saga and q.product.inventory, so ex.domain.* replay would duplicate for them; the doc states the ex.domain.* alternative and its cost. No decisions entry was recorded for this choice (the doc carries the rationale; judged acceptable). Main merged cleanly. go test -count=1 -cover ./... 100% in every package of order-decomposition and service-catalog; gofmt, go vet and golangci-lint clean. Two small non-blocking findings added to the follow-ups task. PR-decision override: the reviewer filed the destructive-get defect as a non-blocking follow-up, but it is a defect in the runbook this PR adds and a few lines to fix; fold it. Tests (100%), gofmt, vet, merge state (0 behind origin/main) re-run and fine."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

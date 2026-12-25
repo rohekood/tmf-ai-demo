@@ -94,18 +94,42 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   not make the pod unfit for the event stream.
 * **Replaying the dead letters (runbook).** Do it once the replica is loaded (`catalog_replica_state`
   has its row) and the cause is fixed; an event that was invalid stays invalid and is dead-lettered
-  again. Move the messages with the RabbitMQ management UI (queue, "Move messages", destination queue)
-  or a shovel, or publish them back with `rabbitmqadmin`. Replay to the consumer's own queue through
-  the default exchange (routing key = queue name), not through `ex.domain.*`, so that other services'
-  queues bound to the same key do not see the event twice:
-  `q.order.decomposition.dlq` to `q.order.decomposition` (originally `evt.order.management.completed`
-  on `ex.domain.order`) and `q.order.decomposition.catalog.dlq` to `q.order.decomposition.catalog`
-  (originally `evt.service.specification.*` on `ex.domain.service`). With `rabbitmqadmin`: `rabbitmqadmin get
-  queue=q.order.decomposition.dlq ackmode=ack_requeue_false count=100`, then `rabbitmqadmin publish
-  exchange=amq.default routing_key=q.order.decomposition payload=...` per message (the management
-  UI's move keeps the headers and body as they are). If you must go through the domain exchange,
-  use `ex.domain.order` with `evt.order.management.completed`, or `ex.domain.service` with the original
-  key; the extra deliveries to other consumers are their concern. Replay is safe: a decomposition is idempotent per order
+  again. Replay goes **through the default exchange to the consumer's own queue** (routing key = queue
+  name), never through `ex.domain.*`: the domain exchanges fan out to every bound queue, so other
+  services' queues bound to the same key would see the event twice. The pairs are
+  `q.order.decomposition.dlq` to `q.order.decomposition` (originally `evt.order.management.completed` on
+  `ex.domain.order`) and `q.order.decomposition.catalog.dlq` to `q.order.decomposition.catalog`
+  (originally `evt.service.specification.*` on `ex.domain.service`).
+  1. **Primary: the management UI "Move messages"** (queue page of the DLQ, "Move messages",
+     destination queue = the consumer queue). It is a shovel: a message leaves the DLQ only after the
+     consumer queue confirmed it (atomic per message), and headers and body are kept as they are. If it is
+     interrupted, what was not yet confirmed is still in the DLQ. It needs the `rabbitmq_shovel` and
+     `rabbitmq_shovel_management` plugins (`rabbitmq-plugins enable rabbitmq_shovel
+     rabbitmq_shovel_management`, no restart); the compose image does not enable them.
+  2. **Same thing from the CLI: a dynamic shovel** (what the UI creates; it deletes itself once the
+     messages present at the start are moved, and can be re-issued safely):
+     `rabbitmqctl set_parameter shovel replay-dlq '{"src-protocol":"amqp091","src-uri":"amqp:///%2F","src-queue":"q.order.decomposition.dlq","dest-protocol":"amqp091","dest-uri":"amqp:///%2F","dest-queue":"q.order.decomposition","src-delete-after":"queue-length","ack-mode":"on-confirm"}'`
+     (same for the catalog pair; the vhost is `/` in compose and `tmf` in gitops, so there use
+     `-p tmf` and `amqp:///tmf`). Afterwards `rabbitmqctl clear_parameter shovel replay-dlq` if it is
+     still listed.
+  3. **Fallback: `rabbitmqadmin`**, the v1 Python script shipped in `rabbitmq:3.12-management` (v2 has
+     other syntax). Never consume-and-ack first (`ackmode=ack_requeue_false` before the publish): a
+     failure in between loses the messages. Save, publish, verify, and only then purge; every step can be
+     repeated:
+     1. Save without removing: `rabbitmqadmin get queue=q.order.decomposition.dlq ackmode=ack_requeue_true
+        count=1000 -f raw_json > dlq-saved.json` (the messages go back to the DLQ). `jq length
+        dlq-saved.json` is how many; `jq -r '.[].payload_encoding' dlq-saved.json` must say only `string`.
+     2. Publish each one to the consumer queue: `jq -c '.[]' dlq-saved.json | while read -r m; do
+        rabbitmqadmin publish exchange=amq.default routing_key=q.order.decomposition
+        properties='{"delivery_mode":2}' payload="$(jq -r .payload <<<"$m")"; done` (persistent; this
+        path keeps the body only, not the headers). Aborting here loses nothing: the DLQ still holds
+        every message. Running it again publishes the already published ones a second time, which is
+        harmless (see below).
+     3. Purge only once all were published and the DLQ still holds exactly what was saved: repeat
+        step 1 into `dlq-check.json`, compare `jq -S 'map(.payload)|sort'` of both files, and only if equal
+        `rabbitmqadmin purge queue name=q.order.decomposition.dlq`. If they differ (new dead letters
+        arrived), do not purge: save again and publish the new ones first.
+  Replay is safe: a decomposition is idempotent per order
   (`decompositions.order_id` is unique, `idx_decompositions_order`, and `SaveDecomposition` turns a redelivery
   into a no-op), and a replica apply is ordered by the catalog's `lastUpdate` (the upsert only
   overwrites a row whose `last_update` is not newer, and a delete only a row that is not newer, see
