@@ -58,5 +58,11 @@
       "rationale": "Verified, not assumed."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/malformed-id-handling-alignment",
+    "pr_number": 732,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/732",
+    "pushed_at": "2026-12-25T10:13:03Z"
+  }
 }
