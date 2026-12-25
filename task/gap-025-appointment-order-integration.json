@@ -60,11 +60,34 @@
       "rationale": "Same enforcement-point pattern as GET /api/me/orders/{id}. A database unique index per order would change services/appointment's schema for a rare race and is listed as a follow-up item."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-appointment-order-integration",
     "pr_number": 774,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/774",
     "pushed_at": "2026-12-25T20:00:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T20:28:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/774",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Moved target is wrong: installation gating of the service order points at gap-025-service-activation-and-test, which does not do it (PR #772 moved it to gap-025-service-ordering-activation). Fix the doc, the decision and the followups item.",
+        "file": "services/order-management/docs/ARCHITECTURE.md",
+        "line": 257
+      },
+      {
+        "summary": "Installed-order cancel 409 is not in the s.1.5 cancel rule list nor in the cancelProductOrder text of the interface doc; 'not decided: cancel after installation' now contradicts the code.",
+        "file": "services/order-management/docs/ARCHITECTURE.md",
+        "line": 207
+      },
+      {
+        "summary": "Cancelled order keeps its technician slot: add to #769's Known limitations (s.1.5 and docs/interfaces/order-management.json evt.order.management.cancelled).",
+        "file": "docs/interfaces/order-management.json",
+        "line": 68
+      }
+    ],
+    "notes": "Code, 100% coverage (go -race, UI), lint/build/stories, mutation checks (ownership, idempotency) and isolated smoke all pass; only the three documentation findings block. One-booking-per-order race stays the filed follow-up."
   }
 }
