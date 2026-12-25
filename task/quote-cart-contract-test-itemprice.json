@@ -46,6 +46,12 @@
       "recorded_by": "task-worker",
       "decision": "Old-snapshot handling needed no code change; added a test only.",
       "rationale": "ParsePricedCart already decodes itemPrice as an optional slice and resets OneTime to nil, so absent/null/empty all mean no fee and the always-present recurring-only entry is ignored; the new test pins this."
+    },
+    {
+      "timestamp": "2026-12-25T09:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "TestOneTimeFeeMatchesTheCartContract is now structural: cart.go is parsed with go/parser (const PriceTypeOneTime value, json tags via reflect.StructTag.Lookup on the CartTotalPrice/ItemPrice fields), and every item of the shopping-cart.json query.cart.get example must carry an itemPrice list with a recurring priceType first and a oneTime second.",
+      "rationale": "Replaces the doc-prose and gofmt-alignment greps; quote still does not import shopping-cart (only the source file is parsed). Mutations: itemPrice,omitempty in cart.go FAILS the test; rewording the doc \"_\" text and reformatting (4-space JSON, un-aligned const) do NOT fail it. All mutations reverted. Rejected: keeping Contains greps (brittle to wording/gofmt)."
     }
   ],
   "git": {
@@ -66,5 +72,5 @@
     ],
     "notes": "Mutation checked: re-adding omitempty in shopping-cart CartItem.MarshalJSON fails TestOneTimeFeeMatchesTheCartContract; dropping 'always present' from shopping-cart.json also fails it. quote.json matches the cart's MarshalJSON and cart_item_contract_test. services/quote -race 100% on all packages; gofmt, vet, golangci-lint, check-modules-standalone pass; branch up to date with origin/main; go test ./... green in all 20 modules (tests/e2e reports no failure here). Non-blocking findings tracked in quote-cart-contract-test-itemprice-followups. PR-decision override: the brittleness follow-up is added by this PR itself (verified: contract_test.go asserts the 'always present' doc wording and greps cart.go tag text), so it is blocking, not a follow-up. Independently re-run OK: services/quote -race 100%, gofmt/vet/golangci-lint, check-modules-standalone. tests/e2e passes on this branch because it predates #724/#725 (main's e2e fix #727 is now merged), explaining why the review saw no e2e failure."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
