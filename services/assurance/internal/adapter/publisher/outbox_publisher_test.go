@@ -3,6 +3,7 @@ package publisher_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestCreatedAndResolvedEventsCarryTheTicketAndItsContext(t *testing.T) {
 	assert.JSONEq(t, `{"troubleTicket":{"id":"`+tk.ID+`","name":"Fulfilment fallout: service order so-1 failed",
 		"description":"Service order so-1 of product order po-1 failed: no capacity","severity":"major","ticketType":"fulfilmentFallout",
 		"source":"serviceOrderFailed","status":"acknowledged","orderId":"po-1","serviceOrderId":"so-1","sagaId":"saga-1","customerId":"cust-1",
-		"creationDate":"2026-12-28T09:00:00Z","statusChangeDate":"2026-12-28T09:00:00Z",
+		"creationDate":"2026-12-28T09:00:00Z","expectedResolutionDate":"2026-12-28T13:00:00Z","statusChangeDate":"2026-12-28T09:00:00Z",
 		"relatedEntity":[{"id":"po-1","role":"productOrder","@referredType":"ProductOrder"},{"id":"so-1","role":"serviceOrder","@referredType":"ServiceOrder"}]}}`,
 		string(rows[0].Payload))
 
@@ -94,7 +95,7 @@ func TestCreatedAndResolvedEventsCarryTheTicketAndItsContext(t *testing.T) {
 		"description":"Service order so-1 of product order po-1 failed: no capacity","severity":"major","ticketType":"fulfilmentFallout",
 		"source":"serviceOrderFailed","status":"resolved","resolution":"retried by hand","resolutionCode":"retry",
 		"orderId":"po-1","serviceOrderId":"so-1","sagaId":"saga-1","customerId":"cust-1",
-		"creationDate":"2026-12-28T09:00:00Z","statusChangeDate":"2026-12-28T09:00:00Z","resolutionDate":"2026-12-28T09:00:00Z",
+		"creationDate":"2026-12-28T09:00:00Z","expectedResolutionDate":"2026-12-28T13:00:00Z","statusChangeDate":"2026-12-28T09:00:00Z","resolutionDate":"2026-12-28T09:00:00Z",
 		"relatedEntity":[{"id":"po-1","role":"productOrder","@referredType":"ProductOrder"},{"id":"so-1","role":"serviceOrder","@referredType":"ServiceOrder"}]}}`,
 		string(rows[1].Payload))
 }
@@ -116,6 +117,7 @@ func TestPublishNeedsATransaction(t *testing.T) {
 	tk := domain.NewTicket(failedOrder(), now)
 	assert.ErrorIs(t, publisher.NewOutboxPublisher().PublishCreated(context.Background(), tk), repository.ErrNoTransaction)
 	assert.ErrorIs(t, publisher.NewOutboxPublisher().PublishResolved(context.Background(), tk), repository.ErrNoTransaction)
+	assert.ErrorIs(t, publisher.NewOutboxPublisher().PublishSLABreached(context.Background(), tk), repository.ErrNoTransaction)
 }
 
 func TestAnEventThatCannotBeWrittenRollsTheTicketBack(t *testing.T) {
@@ -197,4 +199,171 @@ func TestRacingResolutionsRecordOneEvent(t *testing.T) {
 	require.NoError(t, db.Table("outbox_events").Where("routing_key = ?", domain.EvtTicketResolved).Count(&n).Error)
 	assert.EqualValues(t, 1, n)
 	assert.Len(t, gate.entered, 0, "the second resolution never reached the event")
+}
+
+// slaFlow is a service whose clock the test moves and whose rule gives a ticket an hour.
+func slaFlow(t *testing.T) (flow, *time.Time) {
+	t.Helper()
+	db := newDB(t)
+	clock := now
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
+		usecase.WithClock(func() time.Time { return clock }), usecase.WithSLARules(domain.SLARules{"major/*": time.Hour}))
+	return flow{db: db, uc: uc}, &clock
+}
+
+func (f flow) breachEvents(t *testing.T) []repository.OutboxEventModel {
+	t.Helper()
+	var rows []repository.OutboxEventModel
+	require.NoError(t, f.db.Where("routing_key = ?", domain.EvtTicketSLABreached).Order("created_at, id").Find(&rows).Error)
+	return rows
+}
+
+func TestBreachEventCarriesTheTicketAndItsDueDateAndIsPublishedOnce(t *testing.T) {
+	f, clock := slaFlow(t)
+	ctx := userCtx()
+	tk, _, err := f.uc.OpenTicket(ctx, failedOrder())
+	require.NoError(t, err)
+
+	n, err := f.uc.BreachOverdue(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n, "not due yet")
+	require.Empty(t, f.breachEvents(t))
+
+	*clock = now.Add(time.Hour + time.Minute)
+	n, err = f.uc.BreachOverdue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	rows := f.breachEvents(t)
+	require.Len(t, rows, 1)
+	assert.Equal(t, repository.StatusPending, rows[0].Status)
+	assert.JSONEq(t, `{"X-User-ID":"alice","X-Correlation-ID":"corr-1"}`, string(rows[0].Headers))
+	assert.JSONEq(t, `{"troubleTicket":{"id":"`+tk.ID+`","name":"Fulfilment fallout: service order so-1 failed",
+		"description":"Service order so-1 of product order po-1 failed: no capacity","severity":"major","ticketType":"fulfilmentFallout",
+		"source":"serviceOrderFailed","status":"acknowledged","orderId":"po-1","serviceOrderId":"so-1","sagaId":"saga-1","customerId":"cust-1",
+		"creationDate":"2026-12-28T09:00:00Z","statusChangeDate":"2026-12-28T09:00:00Z",
+		"expectedResolutionDate":"2026-12-28T10:00:00Z","slaBreachDate":"2026-12-28T10:01:00Z",
+		"relatedEntity":[{"id":"po-1","role":"productOrder","@referredType":"ProductOrder"},{"id":"so-1","role":"serviceOrder","@referredType":"ServiceOrder"}]}}`,
+		string(rows[0].Payload))
+
+	*clock = now.Add(48 * time.Hour)
+	n, err = f.uc.BreachOverdue(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Len(t, f.breachEvents(t), 1, "breached exactly once")
+}
+
+func TestAResolvedOrClosedOrCancelledTicketNeverBreaches(t *testing.T) {
+	f, clock := slaFlow(t)
+	ctx := context.Background()
+	resolved, _, err := f.uc.OpenTicket(ctx, failedOrder())
+	require.NoError(t, err)
+	_, err = f.uc.Transition(ctx, domain.TransitionRequest{ID: resolved.ID, To: domain.StatusResolved, Resolution: "fixed"})
+	require.NoError(t, err)
+	closed, _, err := f.uc.OpenTicket(ctx, domain.TicketRequest{Name: "c", Severity: domain.SeverityMajor, TicketType: "x", Source: domain.SourceManual})
+	require.NoError(t, err)
+	for _, to := range []string{domain.StatusResolved, domain.StatusClosed} {
+		_, err = f.uc.Transition(ctx, domain.TransitionRequest{ID: closed.ID, To: to, Resolution: "fixed"})
+		require.NoError(t, err)
+	}
+	cancelled, _, err := f.uc.OpenTicket(ctx, domain.TicketRequest{Name: "x", Severity: domain.SeverityMajor, TicketType: "x", Source: domain.SourceManual})
+	require.NoError(t, err)
+	_, err = f.uc.Transition(ctx, domain.TransitionRequest{ID: cancelled.ID, To: domain.StatusCancelled})
+	require.NoError(t, err)
+
+	*clock = now.Add(48 * time.Hour)
+	n, err := f.uc.BreachOverdue(ctx)
+
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Empty(t, f.breachEvents(t))
+}
+
+func TestATicketOpenedBeforeTheClockExistedNeverBreaches(t *testing.T) {
+	f, clock := slaFlow(t)
+	tk, _, err := f.uc.OpenTicket(context.Background(), failedOrder())
+	require.NoError(t, err)
+	require.NoError(t, f.db.Exec("UPDATE trouble_tickets SET expected_resolution_date = NULL WHERE id = ?", tk.ID).Error)
+
+	*clock = now.Add(48 * time.Hour)
+	n, err := f.uc.BreachOverdue(context.Background())
+
+	require.NoError(t, err)
+	assert.Zero(t, n)
+}
+
+func TestBreachSkipsATicketAStatusChangeHolds(t *testing.T) {
+	f, clock := slaFlow(t)
+	ctx := context.Background()
+	tk, _, err := f.uc.OpenTicket(ctx, failedOrder())
+	require.NoError(t, err)
+	*clock = now.Add(2 * time.Hour)
+
+	// A transaction that holds the row (a resolution in flight): the monitor does not wait for it.
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	tm, repo := repository.NewTransactionManager(f.db), repository.NewRepo(f.db)
+	go func() {
+		done <- tm.Run(ctx, func(ctx context.Context) error {
+			if _, err := repo.FindTicket(ctx, tk.ID, true); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	n, err := f.uc.BreachOverdue(ctx)
+	close(release)
+	require.NoError(t, <-done)
+	require.NoError(t, err)
+	assert.Zero(t, n, "the held row is skipped")
+	assert.Empty(t, f.breachEvents(t))
+
+	n, err = f.uc.BreachOverdue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "the next tick takes it")
+}
+
+// Several replicas ticking at once breach a ticket once: one event, however they interleave.
+func TestReplicasTickingTogetherPublishOneBreachEvent(t *testing.T) {
+	f, clock := slaFlow(t)
+	for i := 0; i < 5; i++ {
+		_, _, err := f.uc.OpenTicket(context.Background(), domain.TicketRequest{Name: "t", Severity: domain.SeverityMajor, TicketType: "x", Source: domain.SourceManual})
+		require.NoError(t, err)
+	}
+	*clock = now.Add(2 * time.Hour)
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	total := 0
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n, err := f.uc.BreachOverdue(context.Background())
+			assert.NoError(t, err)
+			mu.Lock()
+			total += n
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+
+	assert.Equal(t, 5, total)
+	assert.Len(t, f.breachEvents(t), 5, "one event per ticket")
+}
+
+func TestAnEventThatCannotBeWrittenLeavesTheTicketUnmarked(t *testing.T) {
+	f, clock := slaFlow(t)
+	tk, _, err := f.uc.OpenTicket(context.Background(), failedOrder())
+	require.NoError(t, err)
+	*clock = now.Add(2 * time.Hour)
+	require.NoError(t, f.db.Exec("ALTER TABLE outbox_events ADD CONSTRAINT never CHECK (routing_key <> 'evt.troubleticket.sla.breached') NOT VALID").Error)
+
+	_, err = f.uc.BreachOverdue(context.Background())
+
+	require.Error(t, err)
+	got, err := f.uc.GetTicket(context.Background(), tk.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.SLABreachedAt, "no breach without its event")
 }

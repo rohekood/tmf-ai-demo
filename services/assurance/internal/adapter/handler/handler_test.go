@@ -29,11 +29,12 @@ var (
 )
 
 func sampleTicket() domain.Ticket {
-	resolved := at.Add(time.Hour)
+	resolved, due, breached := at.Add(time.Hour), at.Add(8*time.Hour), at.Add(9*time.Hour)
 	return domain.Ticket{
 		ID: ticketID, Name: "n", Description: "d", Severity: "major", TicketType: "fulfilmentFallout", Source: "serviceOrderFailed",
 		Status: domain.StatusResolved, OrderID: "po-1", ServiceOrderID: "so-1", SagaID: "saga-1", CustomerID: "cust-1",
 		StatusChangeReason: "why", Resolution: "fixed", ResolutionCode: "retry", CreatedAt: at, UpdatedAt: resolved, ResolvedAt: &resolved,
+		ExpectedResolutionDate: &due, SLABreachedAt: &breached,
 	}
 }
 
@@ -104,6 +105,8 @@ func TestCreateTicket_OpensAManualTicketWithDefaults(t *testing.T) {
 	assert.Equal(t, "2026-12-28T10:00:00Z", got["resolutionDate"])
 	assert.Equal(t, "2026-12-28T09:00:00Z", got["creationDate"])
 	assert.Equal(t, "fixed", got["resolution"])
+	assert.Equal(t, "2026-12-28T17:00:00Z", got["expectedResolutionDate"])
+	assert.Equal(t, "2026-12-28T18:00:00Z", got["slaBreachDate"])
 	assert.Equal(t, []any{
 		map[string]any{"id": "po-1", "role": "productOrder", "@referredType": "ProductOrder"},
 		map[string]any{"id": "so-1", "role": "serviceOrder", "@referredType": "ServiceOrder"},
@@ -117,11 +120,14 @@ func TestCreateTicket_OpensAManualTicketWithDefaults(t *testing.T) {
 func TestTicketWithoutDatesOrOrdersOmitsThem(t *testing.T) {
 	tk := sampleTicket()
 	tk.ResolvedAt, tk.OrderID, tk.ServiceOrderID = nil, "", ""
+	tk.ExpectedResolutionDate, tk.SLABreachedAt = nil, nil
 
 	rec := call(serve(&fakeSvc{ticket: tk}), http.MethodGet, handler.TicketPath+"/"+ticketID, "")
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "resolutionDate")
+	assert.NotContains(t, rec.Body.String(), "expectedResolutionDate")
+	assert.NotContains(t, rec.Body.String(), "slaBreachDate")
 	assert.NotContains(t, rec.Body.String(), "relatedEntity")
 }
 

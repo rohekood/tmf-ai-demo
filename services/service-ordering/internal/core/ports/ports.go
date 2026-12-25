@@ -30,9 +30,9 @@ type Repository interface {
 	// SaveTransition stores the state of o and of its items after domain.Order.Transition.
 	SaveTransition(ctx context.Context, o domain.Order) error
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
-	// ListInProgressSince returns the ids of at most limit orders that have been inProgress since
-	// before cutoff and still have a resource order requested (they wait for an answer), oldest
-	// first. It reads without a lock: the ids are candidates, LockInProgressSince decides.
+	// ListInProgressSince returns the ids of at most limit orders that wait for an answer too long:
+	// inProgress since before cutoff with a resource order still requested, or with an activation
+	// requested since before cutoff, oldest first. It reads without a lock: the ids are candidates, LockInProgressSince decides.
 	ListInProgressSince(ctx context.Context, cutoff time.Time, limit int) ([]string, error)
 	// LockInProgressSince returns the order with the id, locked until the transaction ends, when it
 	// is still inProgress since before cutoff, and domain.ErrNotFound when it is not (it moved on)
@@ -48,6 +48,15 @@ type Repository interface {
 	ListRequests(ctx context.Context, serviceOrderID string) ([]domain.ResourceRequest, error)
 	// SaveRequest stores the state and reason of r.
 	SaveRequest(ctx context.Context, r domain.ResourceRequest) error
+	// CreateActivations stores the activation requests of an order whose resources are allocated.
+	CreateActivations(ctx context.Context, acts []domain.Activation) error
+	// FindActivation returns the activation with the external id, domain.ErrNotFound when this
+	// service asked for no such activation.
+	FindActivation(ctx context.Context, externalID string) (domain.Activation, error)
+	// ListActivations returns the activations of a service order in item order.
+	ListActivations(ctx context.Context, serviceOrderID string) ([]domain.Activation, error)
+	// SaveActivation stores the state and reason of a.
+	SaveActivation(ctx context.Context, a domain.Activation) error
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -65,6 +74,8 @@ type EventPublisher interface {
 	PublishResourceCreate(ctx context.Context, r domain.ResourceRequest) error
 	// PublishResourceCancel records cmd.resource.order.cancel for the resource order of r.
 	PublishResourceCancel(ctx context.Context, r domain.ResourceRequest, reason string) error
+	// PublishActivationCreate records cmd.service.activation.create for the activation.
+	PublishActivationCreate(ctx context.Context, a domain.Activation) error
 }
 
 // Ordering is what the command handlers and the REST handlers call.
@@ -79,6 +90,11 @@ type Ordering interface {
 	// that asked for the resource order: the answer of an order this service did not ask for is
 	// ignored, a redelivery changes nothing.
 	ApplyResourceAnswer(ctx context.Context, a domain.ResourceAnswer) error
+	// ApplyActivationResult applies evt.service.activation.completed or .failed to the service
+	// order that asked for the activation: the last completed result completes the order, a
+	// failed one fails it with the reason. A result of an activation this service did not ask for,
+	// a redelivery, and a result after the order failed, timed out or was cancelled are ignored.
+	ApplyActivationResult(ctx context.Context, r domain.ActivationResult) error
 	// CancelForProductOrder cancels the service order whose external id is the product order's id,
 	// which releases its resources like a REST cancel. An order that is final already, or that no
 	// order of this service belongs to, is left alone (no error): the event is idempotent. A cancel
@@ -92,7 +108,7 @@ type Ordering interface {
 // FulfilmentTimeout is what the fulfilment timeout monitor calls.
 type FulfilmentTimeout interface {
 	// ExpireStale fails the orders that have waited longer than timeout for the answers of their
-	// resource orders, releasing the resources, and returns how many it failed. An order that
+	// resource orders or the results of their activations, releasing the resources, and returns how many it failed. An order that
 	// moved on, or that another transaction is working on, is left alone.
 	ExpireStale(ctx context.Context, timeout time.Duration) (int, error)
 }

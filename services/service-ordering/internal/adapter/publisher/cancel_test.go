@@ -47,7 +47,7 @@ func TestCancelForProductOrder_ACompletedOrderIsLeftAlone(t *testing.T) {
 	f := allocatingFlow(newDB(t), publisher.NewOutboxPublisher())
 	o, _, err := f.uc.CreateOrder(userCtx(), request("po-1"))
 	require.NoError(t, err)
-	require.NoError(t, f.uc.ApplyResourceAnswer(userCtx(), domain.ResourceAnswer{ExternalID: f.requests(t, o.ID)[0].ExternalID, State: domain.RequestCompleted}))
+	f.pass(t, o.ID)
 	before := len(f.outbox(t))
 
 	require.NoError(t, f.uc.CancelForProductOrder(userCtx(), "po-1"))
@@ -83,7 +83,7 @@ func TestRace_TheCancelHoldingTheOrderMakesALateAnswerReleaseAgain(t *testing.T)
 	assert.Equal(t, 1, f.countState(t, "cancelled"))
 }
 
-func TestRace_TheAnswerHoldingTheOrderMakesTheCancelFindItCompleted(t *testing.T) {
+func TestRace_TheAnswerHoldingTheOrderMakesTheCancelCancelTheActivationItStarted(t *testing.T) {
 	g := newGate()
 	t.Cleanup(g.open)
 	db := newDB(t)
@@ -96,16 +96,17 @@ func TestRace_TheAnswerHoldingTheOrderMakesTheCancelFindItCompleted(t *testing.T
 	go func() {
 		answered <- f.uc.ApplyResourceAnswer(context.Background(), domain.ResourceAnswer{ExternalID: key, State: domain.RequestCompleted})
 	}()
-	waitFor(t, g, "the answer to complete the order", func() bool { return len(g.entered) == 1 })
+	waitFor(t, g, "the answer to start the activation", func() bool { return len(g.entered) == 1 })
 	go func() { cancelled <- f.uc.CancelForProductOrder(context.Background(), "po-race") }()
 	waitFor(t, g, "the cancel to wait for the order's lock", func() bool { return lockWaiters(t, f.db) == 1 })
 	g.open()
 
 	require.NoError(t, collect(t, g, answered, 1)[0])
 	require.NoError(t, collect(t, g, cancelled, 1)[0])
-	assert.Equal(t, domain.StateCompleted, f.order(t, o.ID).State, "the answer won and the completed order stays")
-	assert.Empty(t, f.commandsOf(t, domain.CmdResourceOrderCancel))
-	assert.Zero(t, f.countState(t, "cancelled"))
+	assert.Equal(t, domain.StateCancelled, f.order(t, o.ID).State, "the order is not complete until the activation passes: the cancel wins")
+	assert.Equal(t, domain.ActivationCancelled, f.activations(t, o.ID)[0].State)
+	assert.Len(t, f.commandsOf(t, domain.CmdResourceOrderCancel), 1, "the allocated resources are given back")
+	assert.Equal(t, 1, f.countState(t, "cancelled"))
 }
 
 func TestRace_TheCancelHoldingTheOrderMakesTheTimeoutSkipItWithoutWaiting(t *testing.T) {

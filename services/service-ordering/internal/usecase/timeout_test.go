@@ -74,7 +74,7 @@ func TestExpireStale_LeavesWhatIsNotStaleOrNotWaiting(t *testing.T) {
 	*s.at = t0.Add(10 * limit)
 	// An order whose answers all came is completed.
 	done := s.order(t, "done", 1, 10*limit)
-	require.NoError(t, s.ApplyResourceAnswer(context.Background(), answer(done.ID+":i1.2", domain.RequestCompleted, "")))
+	activated(t, s.Service, s.repo, done.ID)
 	*s.at = t0.Add(10*limit + limit) // fresh and done are old now; only the unanswered ones may expire
 	commands := len(s.pub.commands)
 
@@ -119,7 +119,7 @@ func TestExpireStale_AnOrderTheAnswerOrAnotherReplicaHoldsIsSkippedAndTriedAgain
 func TestExpireStale_ACandidateThatMovedOnIsLeftAlone(t *testing.T) {
 	s := newTiming()
 	completed := s.order(t, "completed", 1, 0)
-	require.NoError(t, s.ApplyResourceAnswer(context.Background(), answer(completed.ID+":i1.2", domain.RequestCompleted, "")))
+	activated(t, s.Service, s.repo, completed.ID)
 	// In progress with every request answered: nothing is waiting any more.
 	answered := s.order(t, "answered", 1, 2*limit)
 	for i := range s.repo.requests {

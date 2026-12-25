@@ -136,8 +136,8 @@ product order (`externalId` = the product order id). Order Management records it
 * **What the service order's states mean** (Service Ordering, `gap-025-resource-allocation-saga`): `acknowledged` when stored,
   `inProgress` once its resource orders were requested from Resource Allocation (a new order with resource facing items is
   stored and started in one transaction, so its `acknowledged` and `inProgress` events are two events, the first written
-  first), `completed` means **resources allocated** (every resource order answered `completed`; activation and test, not built,
-  will move it later), `failed` is the first failed resource order (reason `resource allocation failed: <reason>`), and
+  first), `completed` means **the service works** (every resource order answered `completed` and every activation passed its test:
+  `gap-025-service-ordering-activation`), `failed` is the first failed resource order or activation (reason `resource allocation failed: <reason>` or `service activation failed: <reason>`), and
   `cancelled` can follow `acknowledged` or `inProgress`. All are covered by the rank below: `cancelled` after `inProgress` is a
   forward move to a final state and is recorded.
 * Each recorded state queues the new product order notification `evt.order.management.fulfilment.changed {sagaId, orderId,

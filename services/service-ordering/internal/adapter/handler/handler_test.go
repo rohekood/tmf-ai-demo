@@ -55,6 +55,7 @@ type fakeSvc struct {
 	gotTransition domain.TransitionRequest
 	gotID         string
 	gotAnswer     domain.ResourceAnswer
+	gotResult     domain.ActivationResult
 	gotCancelled  []string
 	gotFilter     domain.OrderFilter
 }
@@ -69,6 +70,10 @@ func (f *fakeSvc) Transition(_ context.Context, r domain.TransitionRequest) (dom
 }
 func (f *fakeSvc) ApplyResourceAnswer(_ context.Context, a domain.ResourceAnswer) error {
 	f.gotAnswer = a
+	return f.err
+}
+func (f *fakeSvc) ApplyActivationResult(_ context.Context, r domain.ActivationResult) error {
+	f.gotResult = r
 	return f.err
 }
 func (f *fakeSvc) CancelForProductOrder(_ context.Context, id string) error {
@@ -323,6 +328,39 @@ func TestEvents_ResourceAnswers(t *testing.T) {
 
 		svc.err = errBoom
 		err := h(ctx, []byte(completedEvent))
+		assert.ErrorIs(t, err, errBoom)
+		assert.False(t, rabbitmq.IsPermanent(err), name+": any other failure is retried")
+		svc.err = nil
+	}
+}
+
+// The events of Service Activation (docs/interfaces/service-activation.json).
+const (
+	activationCompletedEvent = `{"serviceActivation":{"id":"a-1","externalId":"so-1:i1.2","serviceOrderId":"so-1","itemId":"i1.2","state":"completed",
+		"configurationRef":"mock-nms:so-1:i1.2","serviceTest":{"result":"passed","detail":"ok"}}}`
+	activationFailedEvent = `{"serviceActivation":{"id":"a-1","externalId":"so-1:i1.2","serviceOrderId":"so-1","itemId":"i1.2","state":"failed",
+		"reason":"post-activation test failed: no sync","rolledBack":true,"serviceTest":{"result":"failed","detail":"no sync"}}}`
+)
+
+func TestEvents_ActivationResults(t *testing.T) {
+	ctx := context.Background()
+	svc := &fakeSvc{}
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandleActivationCompleted(ctx, []byte(activationCompletedEvent)))
+	assert.Equal(t, domain.ActivationResult{ExternalID: "so-1:i1.2", State: domain.ActivationCompleted}, svc.gotResult)
+
+	require.NoError(t, ev.HandleActivationFailed(ctx, []byte(activationFailedEvent)))
+	assert.Equal(t, domain.ActivationResult{ExternalID: "so-1:i1.2", State: domain.ActivationFailed, Reason: "post-activation test failed: no sync"}, svc.gotResult)
+
+	for name, h := range map[string]func(context.Context, []byte) error{"completed": ev.HandleActivationCompleted, "failed": ev.HandleActivationFailed} {
+		assert.True(t, rabbitmq.IsPermanent(h(ctx, []byte("not json"))), name+": not JSON is dead-lettered")
+
+		svc.err = domain.ErrInvalidRequest
+		assert.True(t, rabbitmq.IsPermanent(h(ctx, []byte(`{}`))), name+": an event naming no activation is dead-lettered")
+
+		svc.err = errBoom
+		err := h(ctx, []byte(activationCompletedEvent))
 		assert.ErrorIs(t, err, errBoom)
 		assert.False(t, rabbitmq.IsPermanent(err), name+": any other failure is retried")
 		svc.err = nil
