@@ -333,6 +333,32 @@ describe('CheckoutPage payment note and qualified details', () => {
             expect(screen.getByRole('button', { name: /Place Order/i })).toBeEnabled();
         });
 
+        it('shows the one-time fee as its own line, the total per month, and an item fee', () => {
+            const fee = { amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' };
+            mountWith({
+                status: 'Active', items: [{ ...item, oneTime: fee }], totalPrice: 95.88, netAmount: 79.9,
+                taxAmount: 15.98, taxRate: 0.2, currency: 'EUR', oneTime: fee,
+            });
+            expect(screen.getByText('Total per month')).toBeInTheDocument();
+            expect(screen.getByTestId('cart-onetime-gross')).toHaveTextContent('€59.99');
+            expect(screen.getByTestId('cart-onetime-net')).toHaveTextContent('€49.99');
+            expect(screen.getByTestId('item-onetime')).toHaveTextContent('one-time install fee');
+            expect(screen.getByText(/charged with first bill/i)).toBeInTheDocument();
+        });
+
+        it('shows the fee in its own currency', () => {
+            mountWith({
+                status: 'Active', items: [item], totalPrice: 95.88, currency: 'EUR', oneTime: { amount: 40, currency: 'USD' },
+            });
+            expect(screen.getByTestId('cart-onetime-gross')).toHaveTextContent('US$40.00');
+        });
+
+        it('has no fee line without a fee', () => {
+            mountWith({ status: 'Active', items: [item], totalPrice: 79.9, currency: 'EUR' });
+            expect(screen.queryByTestId('cart-onetime')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('item-onetime')).not.toBeInTheDocument();
+        });
+
         it('hides the tax lines without tax', () => {
             mountWith({ status: 'Active', items: [item], totalPrice: 79.9, currency: 'EUR' });
             expect(screen.queryByTestId('cart-tax')).not.toBeInTheDocument();

@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups of gap-008-onetime-fee-ui",
+  "description": "Non-blocking findings of gap-008-onetime-fee-ui.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "gap-008-onetime-fee-ui"
+  ],
+  "checklist": [
+    {
+      "step": "Order confirmation: read the TMF622 productOrder orderTotalPrice/itemPrice through a new BFF read endpoint (owner-checked) instead of the closed cart",
+      "done": false
+    },
+    {
+      "step": "Quote screens: show the quote's oneTime price if a quote UI is added (none exists in demo-ui today)",
+      "done": false
+    },
+    {
+      "step": "yarn lint could not run here (eslint-plugin-jsx-a11y missing from the shared node_modules): rerun it with a full install",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

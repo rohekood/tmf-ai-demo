@@ -13,7 +13,7 @@ import { saveErrorMessage } from '../../lib/saveError';
 import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
-import { PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
+import { ItemFee, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { isPricing } from './cartState';
 
 const CART_GONE_MESSAGE =
@@ -98,9 +98,12 @@ export default function CartPage() {
                                 </div>
                                 <div className="row row--gap-lg">
                                     {!pricing && (
-                                        <p className="cart-item__price">
-                                            {formatMoney(item.price, item.currency)}
-                                        </p>
+                                        <div>
+                                            <p className="cart-item__price">
+                                                {formatMoney(item.price, item.currency)}
+                                            </p>
+                                            <ItemFee item={item} />
+                                        </div>
                                     )}
                                     <Button
                                         variant="link"
@@ -121,10 +124,11 @@ export default function CartPage() {
                             ) : (
                                 <>
                                     <TaxBreakdown cart={cart} />
-                                    <p className="cart-total__label">Total</p>
+                                    <p className="cart-total__label">Total per month</p>
                                     <p className="cart-total__amount">
                                         {formatMoney(cart.totalPrice, cart.currency)}
                                     </p>
+                                    <OneTimeFee cart={cart} />
                                 </>
                             )}
                         </div>
