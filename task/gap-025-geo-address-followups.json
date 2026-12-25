@@ -99,27 +99,17 @@
     "pushed_at": "2026-12-25T08:31:52Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T08:40:08Z",
+    "reviewed_at": "2026-12-25T08:55:13Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/725",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Compose default GEO_ADDRESS_ID_KEY is empty: random key per start, every issued id 404s after any restart (and each peerguard restart). Needs a fixed, clearly dev-only default.",
-        "file": "docker-compose.yml",
-        "line": 301
-      },
-      {
-        "summary": "Id token has no version prefix: format or key rotation cannot be told apart from forgery. Add a version prefix; old (unprefixed) and unknown versions give 404.",
-        "file": "services/geo-address/internal/core/domain/idcodec.go",
-        "line": null
-      },
-      {
-        "summary": "Decode runs base64 and AES-GCM on input of any length. Add an explicit length cap before decoding; longer ids give 404; test the boundary.",
-        "file": "services/geo-address/internal/core/domain/idcodec.go",
-        "line": null
+        "summary": "Branch is 2 commits behind origin/main (#723 54044a8e, #724 0d5cf0e2) and does not merge cleanly: git merge-tree reports a content conflict in docs/ANALYSIS.md (docker-compose.yml auto-merges). Merge origin/main, resolve, and re-run tests, checks and the compose smoke on the merged tree.",
+        "file": "docs/ANALYSIS.md",
+        "line": 1
       }
     ],
-    "notes": "Head f43ddbe6, merges cleanly into origin/main. geo-address and qualification: go test -race all packages 100% statements; gofmt, go vet, golangci-lint, go build clean; check-modules-standalone ok; board validator clean (578 files). Checklist rewrite compared with origin/main: every original item is done here or carried into gap-025-geo-address-persistence (register, gazetteer, partial, provideAlternative, stored checks, hrefs), gap-025-geo-address-api-auth, gap-025-qualification-gis-reason; nothing dropped. Crypto: AES-256-GCM, nonce = HMAC-SHA256(siv key, address JSON)[:12] (SIV style, so a nonce repeats only for the same plaintext), separate enc and siv keys derived by HMAC from the secret, min 16 byte secret, tag verified by Open (constant time), base64url raw, decode also requires normalized and valid address; deterministic so equality leaks (acceptable, noted). peerguard: passive queue-declare on its own channel (no management API/credentials), broker error is not a conflict at tick and fails start; restart loop is by exit code. Compose smoke (project revgap025, BFF with local issuer): validate returns a 155 char opaque id, same address same id, GET 200, tampered, garbage, 3000-char and legacy readable ids 404; BFF qualification Berlin Qualified, Nowhere Unqualified; logs contain no street or number; with mock-gis up, geo-address logs 'another GIS provider ... has 1 consumer(s)' and exits; compose torn down with down -v. Non-blocking findings tracked in gap-025-geo-address-followups-followups (fixed dev key in compose and required key in charts, backlog on q.geo.address.rpc during the restart loop, id version prefix and length cap, equality leak documented). I did not edit compose myself (reviewers never edit code). OVERRIDE by pr-decision: re-ran tests (geo-address and qualification 100%), gofmt, vet, golangci-lint, check-modules-standalone, board validator: all clean, and the diff otherwise holds; verdict changed to needs_work only for the three gaps in review.comments. Not required: the equality-leak doc note, already explicit in services/geo-address/docs/ARCHITECTURE.md ('the id reveals only that equality'). The chart part of the key follow-up and the q.geo.address.rpc backlog stay in gap-025-geo-address-followups-followups (no geo-address chart exists; definitions.json and gitops sync are on hold)."
+    "notes": "Everything else verified on head eb4693b5: AAD-drop mutation fails TestDecodeRefusesLegacyAndUnknownVersions and TestDecodeCapsTheIDLengthAtTheBoundary; version-check-drop mutation fails the version_255 case; MaxIDLen 6540 derivation correct (200 runes/field via RuneCountInString, 6-byte JSON escape worst case, 4 fields + zip 10 + 64 overhead) and the cap is checked before base64 decode; compose default key is dev-only and no chart references GEO_ADDRESS_ID_KEY; gofmt/vet clean and 100% -race coverage in geo-address and qualification. Compose smoke not run because the stale base must be merged first."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
