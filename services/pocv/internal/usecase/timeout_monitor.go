@@ -194,11 +194,7 @@ func (m *TimeoutMonitor) compensationTimeout(ctx context.Context, saga *domain.S
 			"reason", "CompensationTimedOut", "attempts", saga.CompensationAttempts)
 		// The FAILED event carries the reason the compensation was started for, as
 		// HandleInventoryReleased does.
-		var opts []func(map[string]any)
-		if reason := saga.FailureReason(); reason != "" {
-			opts = append(opts, withReason(reason, nil))
-		}
-		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, opts...)})
+		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, failedWithReason(saga)...)})
 	}
 	saga.CompensationAttempts++
 	cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": "CompensationRetry", "attempt": saga.CompensationAttempts})

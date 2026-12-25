@@ -8,7 +8,7 @@
       "currentStep": "string (INIT | ORDER_HOLD | INVENTORY | PAYMENT | ORDER_CREATION)",
       "orderId?": "uuid (only once the order exists: when Order Management created it, or stored it held)",
       "reason?": "string (only for a saga that ended FAILED by a decision: a quote handover refused without an order: CREDIT_DECLINED | CREDIT_CURRENCY_UNSUPPORTED | CART_ALREADY_ORDERED | CART_SAGA_MISMATCH; or a held order the operator rejected: CREDIT_REVIEW_REJECTED; or a held order that was no longer held when reviewed: CREDIT_REVIEW_CONFLICT; or a failed provider step: INVENTORY_UNAVAILABLE (reservation failed), PAYMENT_FAILED (payment declined) | PAYMENT_NOT_ATTEMPTED (cart total unusable, no payment sent); the FAILED event carries it, whether the release was confirmed or the compensation timed out, not the COMPENSATING one)",
-      "detail?": "object (with reason: the credit decision and reason codes, or the other saga's id)"
+      "detail?": "object (with reason: the credit decision and reason codes, or the other saga's id; with reason PAYMENT_FAILED: {declineReason}, the provider's decline code such as AmountAboveThreshold or BillingAccountNotActive, when the decline reply carried a code-shaped reason: letters and digits, at most 64, see docs/interfaces/billing.json for the codes. The same code is query.pocv.saga.get's declineReason, next to failureReason PAYMENT_FAILED)"
     }
   }
 }

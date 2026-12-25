@@ -57,7 +57,7 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 		{"payment authorized", "PAYMENT", "IN_PROGRESS", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "ORDER_CREATION", "IN_PROGRESS", 1, ""},
 		{"inventory released", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandleInventoryReleased(ctx, id) }, "evt.order.saga.status.changed", "PAYMENT", "FAILED", 1, ""},
 		{"inventory failed", "INVENTORY", "IN_PROGRESS", func(id string) error { return uc.HandleInventoryFailed(ctx, id) }, "evt.order.saga.status.changed", "INVENTORY", "FAILED", 1, ""},
-		{"payment declined", "PAYMENT", "IN_PROGRESS", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 1, ""},
+		{"payment declined", "PAYMENT", "IN_PROGRESS", func(id string) error { return uc.HandlePaymentDeclined(ctx, id, "") }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 1, ""},
 		{"order created", "ORDER_CREATION", "IN_PROGRESS", func(id string) error { return uc.HandleOrderCreated(ctx, id, uuid.New().String()) }, "evt.order.saga.status.changed", "ORDER_CREATION", "COMPLETED", 1, ""},
 		// Replies that arrive concurrently for a saga that no longer expects them
 		// change nothing and queue nothing.
@@ -67,15 +67,15 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 		{"payment authorized while failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "FAILED", 0, ""},
 		{"payment authorized while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "COMPENSATING", 0, ""},
 		{"payment authorized while completed", "PAYMENT", "COMPLETED", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "COMPLETED", 0, ""},
-		{"payment declined after failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "FAILED", 0, ""},
-		{"payment declined while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 0, ""},
-		{"payment declined while completed", "PAYMENT", "COMPLETED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPLETED", 0, ""},
+		{"payment declined after failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id, "") }, "cmd.inventory.resource.release", "PAYMENT", "FAILED", 0, ""},
+		{"payment declined while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentDeclined(ctx, id, "") }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 0, ""},
+		{"payment declined while completed", "PAYMENT", "COMPLETED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id, "") }, "cmd.inventory.resource.release", "PAYMENT", "COMPLETED", 0, ""},
 		// A decline for a TIMED_OUT saga is turned away by inLockedTx's late-reply
 		// branch, before the handler runs. The warning pins that branch: without
 		// it the handler's own guard would still leave the saga unchanged, so the
 		// end state alone cannot tell the layers apart. (The handler guard for a
 		// TIMED_OUT saga is pinned by a usecase unit test.)
-		{"payment declined while timed out (late-reply branch)", "PAYMENT", "TIMED_OUT", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "TIMED_OUT", 0, "Ignoring reply for timed-out saga"},
+		{"payment declined while timed out (late-reply branch)", "PAYMENT", "TIMED_OUT", func(id string) error { return uc.HandlePaymentDeclined(ctx, id, "") }, "cmd.inventory.resource.release", "PAYMENT", "TIMED_OUT", 0, "Ignoring reply for timed-out saga"},
 		{"inventory failed after failed", "INVENTORY", "FAILED", func(id string) error { return uc.HandleInventoryFailed(ctx, id) }, "evt.order.saga.status.changed", "INVENTORY", "FAILED", 0, ""},
 		{"order created after completed", "ORDER_CREATION", "COMPLETED", func(id string) error { return uc.HandleOrderCreated(ctx, id, uuid.New().String()) }, "evt.order.saga.status.changed", "ORDER_CREATION", "COMPLETED", 0, ""},
 	}

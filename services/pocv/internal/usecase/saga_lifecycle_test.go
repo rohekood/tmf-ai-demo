@@ -399,7 +399,7 @@ func TestHandlePaymentDeclined(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			uc := NewSagaUseCase(tt.repo, tt.repo, nil)
-			err := uc.HandlePaymentDeclined(ctx, sagaID)
+			err := uc.HandlePaymentDeclined(ctx, sagaID, "")
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandlePaymentDeclined() error = %v, expectError %v", err, tt.expectError)
 			}
@@ -795,7 +795,7 @@ func TestDeclinedPaymentSagaEndsFailedAfterRelease(t *testing.T) {
 	}
 	uc := NewSagaUseCase(repo, repo, nil)
 
-	if err := uc.HandlePaymentDeclined(ctx, "saga-1"); err != nil {
+	if err := uc.HandlePaymentDeclined(ctx, "saga-1", ""); err != nil {
 		t.Fatal(err)
 	}
 	if stored.Status != domain.SagaStatusCompensating {
@@ -821,7 +821,7 @@ func TestSagaHandlers_LockSagaInsideTransaction(t *testing.T) {
 		"InventoryReserved": func(u *sagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") },
 		"InventoryFailed":   func(u *sagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") },
 		"PaymentAuthorized": func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") },
-		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") },
+		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s", "") },
 		"InventoryReleased": func(u *sagaUseCase) error { return u.HandleInventoryReleased(ctx, "s") },
 		"OrderCreated":      func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") },
 	}
@@ -991,7 +991,7 @@ func TestReplySteps_StampSagaUser(t *testing.T) {
 			func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(context.Background(), "s") },
 			[]string{rabbitmq.CmdOrderManagementCreate, rabbitmq.EvtOrderSagaStatusChanged}, "IN_PROGRESS"},
 		"payment declined": {&domain.SagaInstance{ID: "s", CurrentStep: domain.StepPayment, Payload: []byte(`{}`)},
-			func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(context.Background(), "s") },
+			func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(context.Background(), "s", "") },
 			[]string{rabbitmq.CmdInventoryResourceRelease, rabbitmq.EvtOrderSagaStatusChanged}, "COMPENSATING"},
 		"inventory failed": {&domain.SagaInstance{ID: "s", CurrentStep: domain.StepInventory},
 			func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(context.Background(), "s") },
@@ -1054,7 +1054,7 @@ func TestSagaHandlers_IgnoreHarmlessRepliesForTimedOutSaga(t *testing.T) {
 	handlers := map[string]func(*sagaUseCase) error{
 		"InventoryReserved": func(u *sagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") },
 		"InventoryFailed":   func(u *sagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") },
-		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") },
+		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s", "") },
 		"InventoryReleased": func(u *sagaUseCase) error { return u.HandleInventoryReleased(ctx, "s") },
 	}
 	for name, call := range handlers {
@@ -1230,7 +1230,7 @@ func replyHandlers(ctx context.Context) []struct {
 		{"inventory reserved", domain.StepInventory, domain.SagaStatusInProgress, func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }},
 		{"payment authorized", domain.StepPayment, domain.SagaStatusInProgress, func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }},
 		{"inventory failed", domain.StepInventory, domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") }},
-		{"payment declined", domain.StepPayment, domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }},
+		{"payment declined", domain.StepPayment, domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s", "") }},
 		{"order created", domain.StepOrderCreation, domain.SagaStatusCompleted, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "order-1") }},
 	}
 }
@@ -1326,8 +1326,8 @@ func TestSagaHandlers_IgnoredReplyLogLevel(t *testing.T) {
 		kind   string
 		level  string
 	}{
-		{"payment declined after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
-		{"payment declined while COMPENSATING", domain.SagaStatusCompensating, "", func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
+		{"payment declined after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s", "") }, "payment-declined", "WARN"},
+		{"payment declined while COMPENSATING", domain.SagaStatusCompensating, "", func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s", "") }, "payment-declined", "WARN"},
 		{"inventory failed after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") }, "inventory-failed", "WARN"},
 		{"inventory reserved after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
 		{"inventory reserved while COMPENSATING", domain.SagaStatusCompensating, "", func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
@@ -1445,7 +1445,7 @@ func TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard(t *testing.T) {
 	}}
 	saga := &domain.SagaInstance{ID: "s", Status: domain.SagaStatusTimedOut, CurrentStep: domain.StepPayment}
 	u := NewSagaUseCase(repo, repo, nil).(*sagaUseCase)
-	if err := u.handlePaymentDeclined(context.Background(), saga); err != nil {
+	if err := u.handlePaymentDeclined(context.Background(), saga, ""); err != nil {
 		t.Fatal(err)
 	}
 	if saga.Status != domain.SagaStatusTimedOut || saga.CurrentStep != domain.StepPayment {

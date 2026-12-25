@@ -74,6 +74,26 @@ func TestOrderHandler_GetSagaStatus_ForwardsTheFailureReasonOfAFailedSaga(t *tes
 	}
 }
 
+// A declined payment's decline code (declineReason, from POCV) reaches the UI untouched too.
+func TestOrderHandler_GetSagaStatus_ForwardsTheDeclineReasonOfAFailedSaga(t *testing.T) {
+	fixture := ownedBy(t, "../../../../docs/contracts/saga-status-failed-payment-declined.json", testCustomer)
+	client := &MockRPCClient{CallRPCFunc: callerPeers(func(context.Context, string, string, any, map[string]any) ([]byte, error) {
+		return fixture, nil
+	})}
+	mux := http.NewServeMux()
+	NewOrderHandler(client).RegisterRoutes(mux)
+
+	w := serveAsCaller(mux, "GET", "/api/orders/saga/7c1a2b3c-6a53-4c8e-9f55-0e0b3a8e7a55", "")
+
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusOK || got["failureReason"] != "PAYMENT_FAILED" || got["declineReason"] != "AmountAboveThreshold" {
+		t.Errorf("status %d body %s", w.Code, w.Body)
+	}
+}
+
 // ownedBy reads a saga fixture and names customerID as the customer of its cart snapshot, as POCV's
 // saga payload does for a real checkout.
 func ownedBy(t *testing.T, path, customerID string) []byte {

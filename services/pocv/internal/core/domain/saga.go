@@ -3,6 +3,8 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -101,13 +103,15 @@ type OutboxEvent struct {
 type sagaWire SagaInstance
 
 // MarshalJSON is the saga query's reply (query.pocv.saga.get): the saga plus failureReason, the
-// reason a FAILED saga ended (see FailureReason). Nothing is stored for it: it is derived from the
+// reason a FAILED saga ended (see FailureReason), and declineReason, why its payment was declined
+// (see DeclineReason). Nothing is stored for it: it is derived from the
 // history, so it reads the same for sagas that failed before it existed.
 func (s SagaInstance) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		sagaWire
 		FailureReason string `json:"failureReason,omitempty"`
-	}{sagaWire(s), s.FailureReason()})
+		DeclineReason string `json:"declineReason,omitempty"`
+	}{sagaWire(s), s.FailureReason(), s.DeclineReason()})
 }
 
 // FailureReason is the reason code a FAILED saga ended with: the reason of the newest history entry
@@ -121,6 +125,39 @@ func (s SagaInstance) FailureReason() string {
 	_ = json.Unmarshal(s.History, &entries)
 	for i := len(entries) - 1; i >= 0; i-- {
 		if reason, ok := entries[i]["reason"].(string); ok && reason != "" {
+			return reason
+		}
+	}
+	return ""
+}
+
+// declineReasonPattern is the shape of a payment decline code (BillingAccountNotActive,
+// AmountAboveThreshold...): a word of letters and digits. Anything else is not a code.
+var declineReasonPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,63}$`)
+
+// NormalizeDeclineReason returns the decline reason of evt.payment.transaction.declined if it is
+// code-shaped, else "" (missing, free text, too long): such a reply keeps the generic
+// PAYMENT_FAILED with no declineReason, and nothing but a code is ever stored or exposed.
+func NormalizeDeclineReason(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if !declineReasonPattern.MatchString(raw) {
+		return ""
+	}
+	return raw
+}
+
+// DeclineReason is why a FAILED saga's payment was declined, the provider's decline code (for
+// example AmountAboveThreshold, BillingAccountNotActive), from the newest history entry that has a
+// declineReason. It is empty for a saga that is not FAILED, did not fail on a decline, or failed
+// before the reason was recorded (failureReason is PAYMENT_FAILED either way).
+func (s SagaInstance) DeclineReason() string {
+	if s.Status != SagaStatusFailed {
+		return ""
+	}
+	var entries []map[string]any
+	_ = json.Unmarshal(s.History, &entries)
+	for i := len(entries) - 1; i >= 0; i-- {
+		if reason, ok := entries[i]["declineReason"].(string); ok && reason != "" {
 			return reason
 		}
 	}
