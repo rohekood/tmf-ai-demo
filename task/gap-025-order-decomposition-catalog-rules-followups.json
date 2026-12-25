@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-catalog-rules review",
+  "description": "Non-blocking findings from the review of gap-025-order-decomposition-catalog-rules (PR #704).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition, services/service-catalog",
+  "depends_on": [
+    "gap-025-order-decomposition-catalog-rules"
+  ],
+  "checklist": [
+    {
+      "step": "Document in services/order-decomposition/docs/ARCHITECTURE.md how to replay orders dead-lettered to q.order.decomposition.dlq after the 8 retries (about 2 minutes) ran out during a catalog outage (shovel/move the messages back to ex.domain.order with key evt.order.management.completed once the replica is loaded; decomposition is idempotent per order), and the same for q.order.decomposition.catalog.dlq; the architecture doc covers only outbox replay today. Verified in the smoke: orders waited and succeeded when the catalog came back within the window; beyond it they land in the DLQ, not lost silently, but there is no runbook",
+      "done": false
+    },
+    {
+      "step": "Reconcile the catalog replica after the first load: it is loaded over REST once and then follows events only, so a lost or dead-lettered specification event (purged queue, DLQ) leaves a stale rule until the replica table is cleared by hand. Decide and implement a periodic or on-demand REST resync (the lastUpdate/tombstone ordering already makes it safe) with a test, or record the decision to accept the gap",
+      "done": false
+    },
+    {
+      "step": "Record in services/service-catalog/docs/ARCHITECTURE.md that PATCH/POST of productOffering now steers order decomposition while the service-catalog write API is still unauthenticated (gap-010-backend-scope-enforcement): no new hole (same network-policy trust as other writes), but the link is a more sensitive write; make sure gap-010 covers service-catalog writes",
+      "done": false
+    },
+    {
+      "step": "Decision note: one specification per offering (offering_id primary key, 409 on a second link) is acceptable for TMF633 (an offering maps to one CFS) but forbids an offering delivered by two CFSs; revisit if a bundle offering needs more than one CFS",
+      "done": false
+    }
+  ]
+}
