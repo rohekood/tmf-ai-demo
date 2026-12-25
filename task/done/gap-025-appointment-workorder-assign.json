@@ -1,7 +1,7 @@
 {
   "title": "Appointment work order assign and reassign a technician",
   "description": "Split from gap-025-appointment-technician-availability, which delivered per-technician shifts, coverage areas, the technician admin API and availability-aware search, book and reschedule. Add the flow that assigns or reassigns the technician of a live work order (and its appointment) without breaking the no-double-booking guarantee. Build on Technician.CanTake and the candidates helper of services/appointment/internal/usecase. See services/appointment/docs/ARCHITECTURE.md s.6 (cancel model, lock order, technician availability).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -56,11 +56,17 @@
       "rationale": "Same stance as cancel, reschedule and the technician admin API; adding auth here would be a different task's scope."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-workorder-assign",
     "pr_number": 746,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/746",
     "pushed_at": "2026-12-25T13:05:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:12:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/746",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (-race) for services/appointment; race tests -count=10 pass; mutations (no work order lock, CanTake bypass) fail the assign tests every run, reverted; go fmt/vet/build/lint, shellcheck, check-modules-standalone pass; compose smoke covered 200/409/400/404 paths and events in outbox. Non-blocking findings in gap-025-appointment-workorder-assign-followups."
   }
 }
