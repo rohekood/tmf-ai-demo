@@ -1,7 +1,7 @@
 {
   "title": "Replace the saga's mock-billing payment step with Payment Management",
   "description": "The checkout saga (services/pocv) still authorises payments through mock-billing over RabbitMQ (cmd.payment.transaction.authorize, evt.payment.transaction.authorized/declined, cmd.payment.void; docs/interfaces/billing.json). services/account-payment (gap-025-account-and-payment-management) now captures payments over REST against a mock gateway with an idempotency key, but nothing calls it. Decide and implement how the saga's PAYMENT step uses it: the customer's billing account must exist (see gap-025-account-payment-customer-created-consumer), the saga id is the natural idempotency key, a decline maps to the saga's existing decline path, and the timeout compensation (cmd.payment.void) needs a void/refund operation that the first slice does not have. gap-003-mock-billing-deployable keeps the mock meanwhile. Edits services/pocv, which was out of scope of the first slice.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/account-payment, services/pocv, docs/interfaces",
   "depends_on": [
@@ -23,6 +23,14 @@
     {
       "step": "mock-billing is removed from compose and charts, or kept behind a flag, as decided; harness:run-checks, coverage 100% on every touched module, smoke through checkout",
       "done": true
+    },
+    {
+      "step": "Fix the two-connection defect: the saga's capture reuses the outer transaction (one connection per command), with a pool-limited concurrency test that fails/hangs before the fix, and correct the WithPaymentLock doc comment",
+      "done": false
+    },
+    {
+      "step": "releases/README.md states that sagaPayment.enabled and the mock-billing chart are mutually exclusive and that the cluster topology (q.account.payment.saga and its dead-letter chain) must exist first",
+      "done": false
     }
   ],
   "questions": [],
@@ -67,8 +75,20 @@
   "review": {
     "reviewed_at": "2026-12-25T08:04:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/723",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Coverage 100% on account-payment and pocv; gofmt/vet/golangci-lint, pkg/rabbitmq guards and topologytest, helm lint, shellcheck, check-modules-standalone pass; branch is one commit behind main (#722) but merges cleanly and the guards pass on the merge. tests/e2e TestE2ESuite Test1 fails identically on clean origin/main (acknowledged vs completed), pre-existing, tracked by e2e-order-state-completed-after-saga. Compose smoke via the BFF: approved -> COMPLETED with one captured payment of the recurring gross 37.08 (108.90 one-time fee not charged); 1051.89 -> declined AmountAboveThreshold, saga FAILED at PAYMENT; order-management down -> TIMED_OUT and payment voided. Non-blocking findings in gap-025-account-payment-saga-payment-step-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "BLOCKING (pr-decision): AuthorizeSagaPayment holds two DB connections per command, a liveness defect on the money path. services/account-payment/internal/usecase/saga.go:36 takes the saga lock via repo.WithPaymentLock (one transaction, one pooled connection), and inside it CapturePayment (usecase.go:144) calls WithPaymentLock again; adapter/repository/postgres_repo.go:212 opens that transaction on r.db, not on the outer transaction carried in ctx (conn(ctx)), so a second connection is checked out while the first is held. With N saga commands (or REST captures) in flight against a pool of N, every one holds a connection and waits for a second: pool-exhaustion deadlock, for any pool size under enough concurrency. The WithPaymentLock doc comment (postgres_repo.go:206-211) claims the transaction is the only connection the call holds, which is false for the nested call. Required fix: one connection per command. The capture inside the saga lock must reuse the outer transaction (WithPaymentLock called with a ctx that already carries txKey takes only the additional advisory lock on that same tx, not a new transaction), keeping the lock order saga lock, capture lock, account row. Update the doc comment. Required test (fails/hangs before the fix): a repository or usecase test against real Postgres with the pool limited to N (SetMaxOpenConns(N)) and more than N concurrent AuthorizeSagaPayment commands for distinct saga ids (plus a mix with concurrent REST captures), bounded by a timeout (context or test deadline) that all complete. Keep 100% coverage.",
+        "file": "services/account-payment/internal/adapter/repository/postgres_repo.go",
+        "line": 212,
+        "blocking": true
+      },
+      {
+        "summary": "BLOCKING (pr-decision, small doc gap this PR introduces): releases/README.md must state that sagaPayment.enabled on the account-payment chart and the mock-billing chart are mutually exclusive (both bound to the same keys would answer every command twice) and that the cluster topology (q.account.payment.saga and its dead-letter chain) must exist before enabling it; gap-025-account-payment-saga-cluster-enable carries the actual enablement. This and the connection finding folded in from the reviewer's non-blocking follow-ups file, which is deleted.",
+        "file": "releases/README.md"
+      }
+    ],
+    "notes": "Coverage 100% on account-payment and pocv; gofmt/vet/golangci-lint, pkg/rabbitmq guards and topologytest, helm lint, shellcheck, check-modules-standalone pass; branch is one commit behind main (#722) but merges cleanly and the guards pass on the merge. tests/e2e TestE2ESuite Test1 fails identically on clean origin/main (acknowledged vs completed), pre-existing, tracked by e2e-order-state-completed-after-saga. Compose smoke via the BFF: approved -> COMPLETED with one captured payment of the recurring gross 37.08 (108.90 one-time fee not charged); 1051.89 -> declined AmountAboveThreshold, saga FAILED at PAYMENT; order-management down -> TIMED_OUT and payment voided. Non-blocking findings in gap-025-account-payment-saga-payment-step-followups. PR-DECISION OVERRIDE 2026-12-25: reviewer accepted with the two-connection finding as a non-blocking follow-up; verified in code that it is a real deadlock risk in code this PR adds, so the verdict is needs_work. Everything else re-verified: 100% coverage account-payment and pocv with -race, gofmt/vet/golangci-lint, pkg/rabbitmq tests, helm lint, check-modules-standalone, merge clean vs origin/main (one commit behind)."
+  },
+  "stage": "needs_work"
 }
