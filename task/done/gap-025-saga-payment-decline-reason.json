@@ -1,7 +1,7 @@
 {
   "title": "Record the payment decline reason on the saga",
   "description": "Account Payment declines with reasons (BillingAccountNotFound, BillingAccountNotActive, AmountAboveThreshold, InvalidAmount, SagaVoided...) but pocv's evt.payment.transaction.declined handler reads only sagaId, so the saga fails with a generic PaymentDeclined and failureReason null. Read the reason, keep it in the saga history and expose it as failureReason through query.pocv.saga.get so the order page can say why. Product call on wording may need the owner.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, services/demo-ui",
   "depends_on": [
@@ -50,11 +50,17 @@
       "rationale": "Wording is the owner's product call; neutral and honest wording chosen so it does not block, and the table is one place to adjust. Rejected: showing the threshold amount (internal limit), exposing the raw code."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-saga-payment-decline-reason",
     "pr_number": 745,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/745",
     "pushed_at": "2026-12-25T12:59:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T13:06:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/745",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (pocv, bff -race; UI vitest 100% thresholds, 1894 tests); go fmt/vet/golangci-lint (all modules), build, helm lint, shellcheck, UI lint/lint:classes/build, check-modules-standalone pass. No merge conflicts (1 commit behind main). Exposure acceptable: decline codes are stable public codes in billing.json, shape-validated at pocv (ASCII alnum <=64), UI shows only fixed text; failureReason PAYMENT_FAILED unchanged so consumers unaffected; old sagas/events without reason read the same; extends #739 mechanism (history reason + failedWithReason). Screenshots AmountAboveThreshold, BillingAccountNotActive, SagaVoided inspected: neutral, say nothing charged. Compose smoke not re-run by reviewer. Follow-ups in gap-025-saga-payment-decline-reason-followups."
   }
 }
