@@ -242,11 +242,13 @@ sequenceDiagram
 *   **Why a saga FAILED.** `query.pocv.saga.get` (BFF `GET /api/orders/saga/{id}`) carries `failureReason` for a `FAILED`
     saga (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, or the refusal reason of a quote handover), derived from the
     newest history entry that has a reason. The order status page reads it (not the history) to say "not approved" for a
-    rejection and "no longer under review" for a conflict; any other failure keeps the generic message. The saga query is as
-    open as before (the BFF forwards the answer for any saga id; the id is a UUID only the caller holds).
+    rejection and "no longer under review" for a conflict; any other failure keeps the generic message. The BFF answers
+    only the customer the saga was started for (the caller's customer, resolved from the verified token, must equal
+    `payload.customerId` of the saga's cart snapshot); another customer's saga, a saga whose snapshot names no customer and a caller
+    with no customer yet all get 404, like an unknown id, so a saga id is not a capability to learn a credit outcome.
 *   **Reaching the held order again.** The checkout page URL carries the saga id, but the customer does not need it: the
     cart is kept while the saga is `HELD` and holds the cart's single active slot, so "Proceed to Checkout" on the cart
     again folds into the held saga (an alias) and lands on the same status page showing `HELD` and the held order's id. No
     "my orders" list exists in the BFF (only `GET /api/me/orders/{id}`), and building one is a separate feature.
 *   **Known limits.** No review expiry or SLA (a held order waits until decided: the business policy is an open question on
-    `gap-025-credit-referral-review-followups`), no reviewer identity beyond the broker user.
+    `gap-025-credit-referral-review-sla`), no reviewer identity beyond the broker user.

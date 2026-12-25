@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Decide a review SLA and what happens when it passes (a reminder event for the operator, or an automatic reject/cancel of the held order and a FAILED saga with a reason) and record it in decisions; implement it in the saga monitor with failing tests first",
-      "done": false
-    },
-    {
       "step": "Tell the operator when an order is held: publish a notification event (or log line with the order id, customer and reasons at a level an alert can match) and document how an operator finds held orders without the saga id",
       "done": true
     },
@@ -61,19 +57,23 @@
     {
       "timestamp": "2026-12-25T06:26:13Z",
       "recorded_by": "task-worker",
-      "decision": "The review SLA and its expiry are not decided or implemented: recorded as a blocking question with a recommendation. gap-025-quote-ui-decision is not edited; follow-up task gap-025-quote-ui-credit-referred-held carries its stale CREDIT_REFERRED item.",
+      "decision": "The review SLA and its expiry are not decided or implemented here (see the decision below: moved to gap-025-credit-referral-review-sla). gap-025-quote-ui-decision is not edited; follow-up task gap-025-quote-ui-credit-referred-held carries its stale CREDIT_REFERRED item.",
       "rationale": "How long a customer's order may wait and whether it is then reminded, auto-rejected or cancelled is a business-policy choice (customer experience versus operator load) the task and docs give no basis for. The owner rule forbids editing another task's checklist, so a new task depending on it records the correction."
+    },
+    {
+      "timestamp": "2026-12-25T06:34:33Z",
+      "recorded_by": "task-worker",
+      "decision": "The review SLA item and its blocking question moved to the new task gap-025-credit-referral-review-sla, pending the owner's answer; this task covers the other follow-ups only.",
+      "rationale": "The SLA is a business-policy choice the owner must settle; keeping it here would block review and merge of the finished items (operator notification, failure reason, status messages). The question is moved verbatim, unanswered."
+    },
+    {
+      "timestamp": "2026-12-25T06:34:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Added an owner check to the BFF saga status endpoint in this PR: the caller's customer (verified token) must equal payload.customerId of the saga's cart snapshot, otherwise 404 (also for a saga whose snapshot has no customer, a caller with no customer, and an unknown id); an unparseable POCV reply is a sanitised 500 instead of a passthrough.",
+      "rationale": "failureReason exposes a customer's credit review outcome, so the saga id could no longer be a capability; the change is about 30 lines in one handler with tests for another customer. The saga's own customer column is never filled, so the cart snapshot is the only source (quote snapshots carry customerId too). Rejected: scoping in POCV (the RPC carries no caller identity) and a follow-up task (small, and the exposure is introduced here). Deny-by-default for a snapshot without a customer means a saga started without one is unreadable through the BFF, which is accepted: checkout requires the cart to carry the caller's customer."
     }
   ],
   "stage": "in_review",
-  "questions": [
-    {
-      "timestamp": "2026-12-25T06:26:13Z",
-      "raised_by": "task-worker",
-      "question": "What is the review SLA for a held credit-referral order, and what happens when it passes?",
-      "context": "A HELD saga waits for a person indefinitely: the saga monitor never touches it, so it holds the cart's single active slot and the customer's order forever if nobody reviews. Options: (A) reminder only: after N hours with no decision, log a WARN (and later publish an event) for the operator, the order stays held; (B) auto-reject after M days: reject the held order (held -> rejected, saga FAILED with CREDIT_REVIEW_REJECTED or a new reason CREDIT_REVIEW_EXPIRED) so the cart is freed and the customer told; (C) auto-cancel. Recommendation: (A)+(B): a reminder after 4 working hours and an automatic reject with a distinct reason CREDIT_REVIEW_EXPIRED after 3 days, because a customer cannot wait indefinitely but a person should get the first chance. Needs from the owner: N and M, and whether expiry may reject without a person. Not implemented; the other checklist items are done."
-    }
-  ],
   "git": {
     "branch": "task/gap-025-credit-referral-review-followups",
     "pr_number": 719,

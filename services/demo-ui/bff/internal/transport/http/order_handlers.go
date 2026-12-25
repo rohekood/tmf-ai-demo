@@ -458,6 +458,19 @@ func (h *OrderHandler) GetSagaStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A saga is readable by the customer it was started for: its status carries the credit review
+	// outcome (failureReason), so the saga id alone is not a capability. Another customer's saga, one
+	// whose cart snapshot names no customer and a caller with no customer yet all answer 404, like an
+	// unknown id, so the endpoint does not reveal which ids exist.
+	callerID, found, ok := h.me.resolveCallerCustomerID(w, r)
+	if !ok {
+		return
+	}
+	if !found {
+		http.Error(w, "Saga not found", http.StatusNotFound)
+		return
+	}
+
 	payload := map[string]string{"sagaId": sagaId}
 
 	ctx, cancel := context.WithTimeout(r.Context(), sagaRPCTimeout)
@@ -469,11 +482,19 @@ func (h *OrderHandler) GetSagaStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// POCV answers an unknown saga id with {"error":"saga not found"}.
+	// POCV answers an unknown saga id with {"error":"saga not found"}; the customer is on the saga's
+	// cart snapshot (payload.customerId).
 	var reply struct {
-		Error string `json:"error"`
+		Error   string `json:"error"`
+		Payload struct {
+			CustomerID string `json:"customerId"`
+		} `json:"payload"`
 	}
-	if json.Unmarshal(responseBytes, &reply) == nil && reply.Error == sagaNotFoundError {
+	if err := json.Unmarshal(responseBytes, &reply); err != nil {
+		writeRPCFailure(w, "read saga status", err)
+		return
+	}
+	if reply.Error == sagaNotFoundError || reply.Payload.CustomerID == "" || reply.Payload.CustomerID != callerID {
 		http.Error(w, "Saga not found", http.StatusNotFound)
 		return
 	}

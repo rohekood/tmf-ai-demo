@@ -570,13 +570,13 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 	t.Run("Success_ReturnsSagaStatus", func(t *testing.T) {
 		var capturedRoutingKey string
 		var capturedPayload any
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			capturedRoutingKey = routingKey
 			capturedPayload = payload
-			return []byte(`{"id":"saga1","status":"COMPLETED","currentStep":"ORDER_CREATION"}`), nil
-		}
+			return []byte(`{"id":"saga1","status":"COMPLETED","currentStep":"ORDER_CREATION","payload":{"customerId":"cust1"}}`), nil
+		})
 
-		req := httptest.NewRequest("GET", "/api/orders/saga/saga1", nil)
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/saga1", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 
@@ -601,10 +601,10 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 	})
 
 	t.Run("UnknownSaga_Returns404", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return []byte(`{"error":"saga not found"}`), nil
-		}
-		req := httptest.NewRequest("GET", "/api/orders/saga/unknown", nil)
+		})
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/unknown", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusNotFound {
@@ -612,23 +612,23 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 		}
 	})
 
-	t.Run("NonJSONReply_PassedThrough", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+	t.Run("NonJSONReply_CannotBeVerified", func(t *testing.T) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return []byte(`not json`), nil
-		}
-		req := httptest.NewRequest("GET", "/api/orders/saga/saga1", nil)
+		})
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/saga1", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
-		if w.Code != http.StatusOK || w.Body.String() != "not json" {
-			t.Errorf("Expected passthrough, got %v %q", w.Code, w.Body.String())
+		if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "not json") {
+			t.Errorf("Expected a sanitised failure, got %v %q", w.Code, w.Body.String())
 		}
 	})
 
 	t.Run("RPCError_Returns500", func(t *testing.T) {
-		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+		mockClient.CallRPCFunc = callerPeers(func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return nil, errors.New("rpc error")
-		}
-		req := httptest.NewRequest("GET", "/api/orders/saga/saga1", nil)
+		})
+		req := asCaller(httptest.NewRequest("GET", "/api/orders/saga/saga1", nil))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusInternalServerError {
