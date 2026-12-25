@@ -117,7 +117,7 @@ type Place struct {
 	Postcode string
 }
 
-// IsZero reports whether no place was named: the technician's area is then not considered.
+// IsZero reports whether no place was named: only technicians covering AnyArea can then take the work.
 func (p Place) IsZero() bool { return AreaKey(p.City) == "" && AreaKey(p.Postcode) == "" }
 
 // Validate refuses a city or postcode too long to be one.
@@ -170,15 +170,13 @@ func (t Technician) OnShift(s Slot) bool {
 	return false
 }
 
-// Covers reports whether the technician works at the place: any place when none is named or when
-// they cover AnyArea, else when their areas include the place's city or postcode.
+// Covers reports whether the technician works at the place: always when they cover AnyArea, else
+// when their areas include the place's city or postcode. A request that names no place is not a way
+// around coverage: only a technician covering AnyArea matches it (an area-only technician never does).
 func (t Technician) Covers(p Place) bool {
-	if p.IsZero() {
-		return true
-	}
 	city, post := AreaKey(p.City), AreaKey(p.Postcode)
 	for _, a := range t.Areas {
-		if a == AnyArea || a == city || a == post {
+		if a == AnyArea || (a != "" && (a == city || a == post)) {
 			return true
 		}
 	}

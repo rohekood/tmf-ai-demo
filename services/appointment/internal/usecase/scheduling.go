@@ -27,6 +27,9 @@ type Scheduling struct {
 	// afterLock, when set, runs inside each reschedule attempt's transaction right after the work
 	// order is locked. It is nil in production; tests use it to hold a transaction open.
 	afterLock func(ctx context.Context, appointmentID string)
+	// beforeTechLock, when set, runs inside each booking and reschedule attempt's transaction right
+	// before the technician row is locked. Nil in production.
+	beforeTechLock func(ctx context.Context, technicianID string)
 }
 
 // Option adjusts a Scheduling; tests use them to fix the clock and the ids.
@@ -46,6 +49,34 @@ func WithCalendar(c domain.Calendar) Option { return func(s *Scheduling) { s.cal
 // one transaction open while another starts, so a race is decided by the lock and not by timing.
 func WithAfterLockHook(f func(ctx context.Context, appointmentID string)) Option {
 	return func(s *Scheduling) { s.afterLock = f }
+}
+
+// WithBeforeTechnicianLockHook sets a function that runs inside every booking and reschedule
+// attempt, in its transaction, right before the technician row is locked FOR SHARE and availability
+// is re-checked (for a reschedule that is after the work order lock). Tests use it to edit the
+// technician's shifts between the availability read and the insert, deterministically.
+func WithBeforeTechnicianLockHook(f func(ctx context.Context, technicianID string)) Option {
+	return func(s *Scheduling) { s.beforeTechLock = f }
+}
+
+// lockTechnician locks the technician row FOR SHARE and re-checks on the locked row that they can
+// still take the slot for the place, as the shifts and areas may have been edited since the
+// candidates were read. If not it is domain.ErrSlotUnavailable. UpdateTechnician locks the same row
+// FOR UPDATE and takes no other lock a booking holds (work orders, appointments), and a booking
+// takes this lock after the work order lock and before touching any appointment row, so the lock
+// order is work order, then technician, then appointment: no cycle is possible.
+func (s *Scheduling) lockTechnician(ctx context.Context, id string, slot domain.Slot, place domain.Place) error {
+	if s.beforeTechLock != nil {
+		s.beforeTechLock(ctx, id)
+	}
+	t, err := s.repo.LockTechnicianShared(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !t.CanTake(slot, place) {
+		return fmt.Errorf("%w: technician %s is no longer on shift in that slot or no longer covers the place", domain.ErrSlotUnavailable, t.ID)
+	}
+	return nil
 }
 
 var _ ports.Scheduling = (*Scheduling)(nil)
@@ -141,6 +172,9 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 			CreatedAt: now, UpdatedAt: now,
 		}
 		err := s.tm.Run(ctx, func(ctx context.Context) error {
+			if err := s.lockTechnician(ctx, tech, domain.Slot{Start: start, End: end}, r.Place); err != nil {
+				return err
+			}
 			if err := s.repo.CreateAppointment(ctx, &a, &w); err != nil {
 				return err
 			}
@@ -264,6 +298,9 @@ func (s *Scheduling) moveTo(ctx context.Context, id, tech string, start, end tim
 		out = a
 		if a.TechnicianID == tech && a.Start.Equal(start) && a.End.Equal(end) && a.Status == domain.AppointmentConfirmed {
 			return nil
+		}
+		if err := s.lockTechnician(ctx, tech, domain.Slot{Start: start, End: end}, a.Place); err != nil {
+			return err
 		}
 		now := s.now().UTC()
 		next, err := w.Reschedule(tech, start, end, now)

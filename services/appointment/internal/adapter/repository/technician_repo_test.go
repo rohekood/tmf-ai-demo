@@ -98,3 +98,53 @@ func TestAppointment_StoresThePlaceItWasBookedFor(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, domain.Place{City: "Utrecht", Postcode: "3511 AB"}, got.Place)
 }
+
+func TestLockTechnicianShared_ReadsUnderAShareLockThatBlocksAReplacement(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+
+	_, err := repo.LockTechnicianShared(ctx, "TECH-001")
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	err = run(t, db, func(ctx context.Context) error {
+		_, err := repo.LockTechnicianShared(ctx, "nobody")
+		return err
+	})
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	locked, release := make(chan struct{}), make(chan struct{})
+	held := make(chan error, 1)
+	go func() {
+		held <- run(t, db, func(ctx context.Context) error {
+			got, err := repo.LockTechnicianShared(ctx, "TECH-001")
+			if err != nil {
+				return err
+			}
+			assert.Equal(t, domain.WorkWeek(8, 16), got.Shifts)
+			assert.Equal(t, []string{domain.AnyArea}, got.Areas)
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	<-locked
+	replaced := make(chan error, 1)
+	go func() {
+		replaced <- run(t, db, func(ctx context.Context) error {
+			return repo.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n"})
+		})
+	}()
+	select {
+	case err := <-replaced:
+		t.Errorf("the replacement finished while the share lock was held: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	// Another share lock is not blocked by the first (bookings do not queue behind each other).
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		_, err := repo.LockTechnicianShared(ctx, "TECH-002")
+		return err
+	}))
+	close(release)
+	require.NoError(t, <-held)
+	require.NoError(t, <-replaced)
+}

@@ -40,8 +40,8 @@
     {
       "timestamp": "2026-12-25T12:03:07Z",
       "recorded_by": "task-worker",
-      "decision": "Area model: a coverage area is a city, a postcode or '*', compared lower-case without white space against relatedPlace.city/postcode sent in the search or booking request; placeId is NOT resolved and stays an opaque reference. No place named = no area considered (keeps current callers working); a named place must be covered. The appointment stores the city and postcode so a reschedule keeps to the same area. Seeded technicians get Mon-Fri 08-16 and '*'.",
-      "rationale": "geo-address ids are sealed opaque tokens only that service opens; decrypting here would couple to its key and bring the street address in. Rejected a place-to-area lookup table (no data source exists) and geo polygons/distance (no coordinates in requests). The order integration already holds the address and can send city/postcode next to the id."
+      "decision": "Area model: a coverage area is a city, a postcode or '*', compared lower-case without white space against relatedPlace.city/postcode sent in the search or booking request; placeId is NOT resolved and stays an opaque reference. A request that names no city or postcode matches only technicians whose areas include '*' (an area-only technician is never offered or booked without a place); a named place must be covered by its city, postcode or '*'. The appointment stores the city and postcode so a reschedule keeps to the same area. Seeded technicians get Mon-Fri 08-16 and '*'.",
+      "rationale": "geo-address ids are sealed opaque tokens only that service opens; decrypting here would couple to its key and bring the street address in. Rejected a place-to-area lookup table (no data source exists) and geo polygons/distance (no coordinates in requests). The order integration already holds the address and can send city/postcode next to the id. Reworked after review: 'no place = no area considered' let a client skip coverage by omitting relatedPlace; the seeded crew has '*', so existing callers still work."
     },
     {
       "timestamp": "2026-12-25T12:03:07Z",
@@ -52,14 +52,32 @@
     {
       "timestamp": "2026-12-25T12:03:07Z",
       "recorded_by": "task-worker",
-      "decision": "Booking and the unique index: availability is a read that only narrows the candidate technicians (Technician.CanTake: on shift and covering the place); the partial unique index (technician_id, slot_start) still decides every race. No eligible technician for a slot is a 400 (not offered), a requested technician who cannot take it is a 409. A shift edited between the read and the insert is not guarded; existing appointments keep their technician.",
-      "rationale": "Making shifts part of the database guard (exclusion constraints joined to shifts) would need triggers on a mutable roster for a window of milliseconds that the demo has no use for; the same read-then-write already applied to the calendar check. The existing race tests are kept and a new one covers eight racers for a slot only one technician covers."
+      "decision": "Booking and the unique index: availability is a read that only narrows the candidate technicians (Technician.CanTake: on shift and covering the place); the partial unique index (technician_id, slot_start) still decides every race. No eligible technician for a slot is a 400 (not offered), a requested technician who cannot take it is a 409. A shift or area edit between the read and the insert is guarded: Book and Reschedule lock the technician row FOR SHARE in the booking transaction and re-check CanTake on the locked row (failure: ErrSlotUnavailable, 409, or the next candidate when none was requested); existing appointments keep their technician.",
+      "rationale": "Making shifts part of the database guard (exclusion constraints joined to shifts) would need triggers on a mutable roster for the shift window; a row lock plus a re-check closes it without triggers (the unique index still decides the slot race). The existing race tests are kept and a new one covers eight racers for a slot only one technician covers."
     },
     {
       "timestamp": "2026-12-25T12:03:07Z",
       "recorded_by": "task-worker",
       "decision": "Split: the work order assign/reassign flow moved to a new task gap-025-appointment-workorder-assign (depends on this one); this PR delivers shifts, areas, the admin API and availability-aware search, book and reschedule.",
       "rationale": "The delivered scope already adds a migration, two tables, a technician domain model, an admin API, and a rewrite of search, book and reschedule; assign/reassign needs its own design (API shape, events, interaction with the lock order and the unique index) and a deterministic reassign-vs-book race test with WithAfterLockHook, which deserves its own review. Reschedule remains the way a visit changes technician meanwhile, and it keeps the no-double-booking guarantee."
+    },
+    {
+      "timestamp": "2026-12-25T12:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Technician lock: new port method LockTechnicianShared (SELECT ... FOR SHARE on the technician row, shifts and areas read after the lock). Lock order work order (FOR UPDATE, reschedule only), then technician (FOR SHARE), then appointment rows. UpdateTechnician takes only the technician row (FOR UPDATE) and its shift and area rows, never a work order or appointment lock, so no cycle and no deadlock; bookings share the lock.",
+      "rationale": "Rejected FOR UPDATE on the technician (would serialise every booking of a technician needlessly) and a trigger/exclusion constraint (see the booking decision). FOR SHARE conflicts exactly with UpdateTechnician's FOR UPDATE."
+    },
+    {
+      "timestamp": "2026-12-25T12:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Test seam: a separate option WithBeforeTechnicianLockHook (nil in production) fires in Book and Reschedule transactions right before the technician lock, instead of extending WithAfterLockHook.",
+      "rationale": "WithAfterLockHook fires only after the work order lock (reschedule); Book has no work order lock and the gated race tests count and block on its first call, so firing it from Book would stall them. The new hook edits the shifts in a separate committed transaction after the availability read, so the outcome is deterministic. An additional test holds a shift edit open and asserts the booking waits for it."
+    },
+    {
+      "timestamp": "2026-12-25T12:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Shift times stay UTC with an explicit note in the ARCHITECTURE.md technician API rows (local time and DST move the working day twice a year). No OpenAPI document exists for the service, so nothing else to update.",
+      "rationale": "Review follow-up; a time zone model is out of scope."
     }
   ],
   "git": {
@@ -91,5 +109,5 @@
     ],
     "notes": "Coverage 100% with -race (appointment module); -count=10 -race on all concurrency/reschedule tests pass; gofmt, vet, golangci-lint, check-modules-standalone clean; no merge conflicts with origin/main. API smoke in a unique compose project (search by city/postcode, 409/400 mappings, reschedule keeps area, no errors or city/postcode in logs); torn down. Non-blocking findings tracked in gap-025-appointment-technician-availability-followups: place-less request skips coverage (documented, but a bypass), unguarded shift edit window (documented), UTC/DST operator note, smoke podman workarounds. Split task checklist is real and the Moved line is honest. OVERRIDDEN by pr-decision: independent re-run is green (go test -race -cover 100% all packages, -count=5 race on usecase/repository/handler, gofmt/vet/golangci-lint, check-modules-standalone, merge-tree clean), but follow-up items 1-3 are gaps in the feature this PR introduces and are folded into it (orchestrator policy: small defects a PR introduces are folded). Item 4 (podman smoke docs) stays in the follow-up task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

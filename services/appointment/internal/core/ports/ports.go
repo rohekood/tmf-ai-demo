@@ -33,6 +33,11 @@ type Repository interface {
 	// ListTechnicians returns every technician, by id, with shifts and coverage areas.
 	ListTechnicians(ctx context.Context) ([]domain.Technician, error)
 	GetTechnician(ctx context.Context, id string) (*domain.Technician, error)
+	// LockTechnicianShared reads one technician with their shifts and areas and locks the row
+	// FOR SHARE for the transaction (domain.ErrNotFound when there is none; it needs a
+	// transaction). UpdateTechnician takes the same row FOR UPDATE, so a booking or reschedule
+	// that re-checks availability on this read cannot be overtaken by a shift edit before it commits.
+	LockTechnicianShared(ctx context.Context, id string) (*domain.Technician, error)
 	// CreateTechnician inserts a technician with its shifts and areas (domain.ErrAlreadyExists when
 	// the id is taken). It needs a transaction.
 	CreateTechnician(ctx context.Context, t *domain.Technician) error
@@ -88,7 +93,7 @@ type EventPublisher interface {
 // SearchRequest is a TMF646 searchTimeSlot: the zero times mean "from now" and "to the horizon".
 type SearchRequest struct {
 	From, To time.Time
-	// Place restricts the slots to technicians covering it; the zero Place considers no area.
+	// Place restricts the slots to technicians covering it; the zero Place matches only technicians covering "*".
 	Place domain.Place
 }
 
@@ -108,7 +113,7 @@ type BookingRequest struct {
 	CustomerID   string
 	OrderID      string
 	PlaceID      string
-	// Place is the city and postcode the technician must cover; the zero Place considers no area.
+	// Place is the city and postcode the technician must cover; the zero Place matches only technicians covering "*".
 	Place domain.Place
 }
 

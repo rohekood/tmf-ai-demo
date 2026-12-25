@@ -23,12 +23,27 @@ var _ ports.Repository = (*Repo)(nil)
 
 // ListTechnicians returns every technician, by id, with their shifts and coverage areas.
 func (r *Repo) ListTechnicians(ctx context.Context) ([]domain.Technician, error) {
-	return r.technicians(ctx, "")
+	return r.read(ctx, "", false)
 }
 
 // GetTechnician returns one technician or domain.ErrNotFound.
 func (r *Repo) GetTechnician(ctx context.Context, id string) (*domain.Technician, error) {
-	techs, err := r.technicians(ctx, id)
+	return r.oneTechnician(ctx, id, false)
+}
+
+// LockTechnicianShared reads one technician like GetTechnician, with the row locked FOR SHARE:
+// bookings share it, UpdateTechnician (FOR UPDATE) waits for them and they wait for it. The shifts
+// and areas are read after the lock is held, so they are the committed state of any edit that ran
+// first. It needs a transaction.
+func (r *Repo) LockTechnicianShared(ctx context.Context, id string) (*domain.Technician, error) {
+	if _, err := WriteTx(ctx); err != nil {
+		return nil, err
+	}
+	return r.oneTechnician(ctx, id, true)
+}
+
+func (r *Repo) oneTechnician(ctx context.Context, id string, lock bool) (*domain.Technician, error) {
+	techs, err := r.read(ctx, id, lock)
 	if err != nil {
 		return nil, err
 	}
@@ -38,8 +53,9 @@ func (r *Repo) GetTechnician(ctx context.Context, id string) (*domain.Technician
 	return &techs[0], nil
 }
 
-// technicians reads the technicians (one when id is set) and attaches shifts and areas.
-func (r *Repo) technicians(ctx context.Context, id string) ([]domain.Technician, error) {
+// read reads the technicians (one when id is set) and attaches shifts and areas; lock takes the
+// technician rows FOR SHARE first.
+func (r *Repo) read(ctx context.Context, id string, lock bool) ([]domain.Technician, error) {
 	db := GetTx(ctx, r.db)
 	filter := func(q *gorm.DB, column string) *gorm.DB {
 		if id == "" {
@@ -48,7 +64,11 @@ func (r *Repo) technicians(ctx context.Context, id string) ([]domain.Technician,
 		return q.Where(column+" = ?", id)
 	}
 	var models []TechnicianModel
-	if err := filter(db.Order("id"), "id").Find(&models).Error; err != nil {
+	find := filter(db.Order("id"), "id")
+	if lock {
+		find = find.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	if err := find.Find(&models).Error; err != nil {
 		return nil, err
 	}
 	var shifts []ShiftModel

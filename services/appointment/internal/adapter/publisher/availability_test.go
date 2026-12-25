@@ -1,15 +1,20 @@
 package publisher_test
 
 import (
+	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/appointment/internal/adapter/publisher"
+	"tmf/services/appointment/internal/adapter/repository"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
+	"tmf/services/appointment/internal/usecase"
 )
 
 // regions makes TECH-001 and TECH-002 cover Delft only and adds TECH-U, who works Monday to Friday
@@ -111,4 +116,146 @@ func TestConcurrentBookings_InAnAreaOneTechnicianCoversAdmitExactlyOne(t *testin
 	assert.Equal(t, 1, wins)
 	assert.Equal(t, racers-1, refused)
 	f.assertSlotHeldOnce(t, "TECH-U holds the slot once")
+}
+
+// newFlowWith is newFlow with extra use case options.
+func newFlowWith(t *testing.T, opts ...usecase.Option) flow {
+	t.Helper()
+	db := newDB(t)
+	opts = append([]usecase.Option{usecase.WithClock(func() time.Time { return now })}, opts...)
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), opts...)
+	return flow{db: db, uc: uc}
+}
+
+// retireOnce returns a hook that, the first time technician id is about to be locked, removes the
+// technician's shifts in a separate committed transaction: the edit lands after the availability
+// read and before the insert, deterministically.
+func retireOnce(t *testing.T, id string, uc func() *usecase.Scheduling) func(context.Context, string) {
+	var once sync.Once
+	return func(_ context.Context, locking string) {
+		if locking != id {
+			return
+		}
+		once.Do(func() {
+			_, err := uc().UpdateTechnician(userCtx(), domain.Technician{ID: id, Name: id, Areas: []string{domain.AnyArea}})
+			require.NoError(t, err)
+		})
+	}
+}
+
+// A shift removed after the candidates were read and before the insert: the booking is refused
+// (409) for a requested technician, and goes to the next technician otherwise; nothing is recorded
+// for the refused attempt.
+func TestBook_AShiftEditedBeforeTheInsertIsSeen(t *testing.T) {
+	var f flow
+	hook := retireOnce(t, "TECH-001", func() *usecase.Scheduling { return f.uc })
+	f = newFlowWith(t, usecase.WithBeforeTechnicianLockHook(hook))
+	ctx := userCtx()
+
+	_, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+	assert.ErrorIs(t, err, domain.ErrSlotUnavailable)
+	assert.Zero(t, f.count(t, domain.EvtAppointmentBooked))
+
+	// The edit is committed: the next candidate takes a fresh booking; the retired one is not offered.
+	a, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", a.TechnicianID)
+}
+
+func TestBook_AShiftEditedBeforeTheInsertMovesToTheNextTechnician(t *testing.T) {
+	var f flow
+	hook := retireOnce(t, "TECH-001", func() *usecase.Scheduling { return f.uc })
+	f = newFlowWith(t, usecase.WithBeforeTechnicianLockHook(hook))
+
+	a, _, err := f.uc.Book(userCtx(), ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	assert.Equal(t, "TECH-002", a.TechnicianID, "TECH-001 was first in line but lost the shift after the read")
+	assert.Equal(t, 1, f.count(t, domain.EvtAppointmentBooked))
+	f.assertSlotHeldOnce(t, "TECH-002 holds the slot once")
+}
+
+func TestReschedule_AShiftEditedBeforeTheMoveIsSeen(t *testing.T) {
+	ctx := userCtx()
+	for _, requested := range []string{"TECH-001", ""} {
+		t.Run("requested="+requested, func(t *testing.T) {
+			var f flow
+			armed := false
+			inner := retireOnce(t, "TECH-001", func() *usecase.Scheduling { return f.uc })
+			f = newFlowWith(t, usecase.WithBeforeTechnicianLockHook(func(c context.Context, id string) {
+				if armed {
+					inner(c, id)
+				}
+			}))
+			a, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+			require.NoError(t, err)
+			armed = true
+
+			got, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour), TechnicianID: requested})
+			if requested != "" {
+				assert.ErrorIs(t, err, domain.ErrSlotUnavailable)
+				assert.Equal(t, tue, f.finalState(t, a.ID).ApptStart, "the refused move left the slot")
+				assert.Zero(t, f.count(t, domain.EvtAppointmentRescheduled))
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "TECH-002", got.TechnicianID, "the current technician lost the shift: the visit goes to the next one")
+			s := f.finalState(t, a.ID)
+			assert.Equal(t, s.ApptTech, s.WOTech)
+			assert.Equal(t, 1, f.count(t, domain.EvtAppointmentRescheduled))
+			f.assertSlotHeldOnce(t, "partial unique index")
+		})
+	}
+}
+
+// A shift edit that is still in flight (technician row locked FOR UPDATE, not committed) holds a
+// booking back until it commits, and the booking then sees the committed edit. Deterministic: the
+// booking is watched not to finish while the edit is open.
+func TestBook_WaitsForAnOpenShiftEditAndSeesIt(t *testing.T) {
+	f := newFlow(t)
+	repo := repository.NewRepo(f.db)
+	tm := repository.NewTransactionManager(f.db)
+	editing, commit := make(chan struct{}), make(chan struct{})
+	edited := make(chan error, 1)
+	go func() {
+		edited <- tm.Run(userCtx(), func(ctx context.Context) error {
+			if err := repo.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "TECH-001", Areas: []string{domain.AnyArea}}); err != nil {
+				return err
+			}
+			close(editing)
+			<-commit
+			return nil
+		})
+	}()
+	select {
+	case <-editing:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the edit never started")
+	}
+	defer func() {
+		select {
+		case <-commit:
+		default:
+			close(commit)
+		}
+	}()
+
+	booked := make(chan error, 1)
+	go func() {
+		_, _, err := f.uc.Book(userCtx(), ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
+		booked <- err
+	}()
+	select {
+	case err := <-booked:
+		t.Fatalf("the booking finished while the shift edit was open: %v", err)
+	case <-time.After(leakWindow):
+	}
+	close(commit)
+	require.NoError(t, <-edited)
+	select {
+	case err := <-booked:
+		assert.ErrorIs(t, err, domain.ErrSlotUnavailable, "the edit removed the shift: the booking sees it")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the booking did not finish: deadlock")
+	}
+	assert.Zero(t, f.count(t, domain.EvtAppointmentBooked))
 }

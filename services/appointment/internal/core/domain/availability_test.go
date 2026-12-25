@@ -91,12 +91,15 @@ func TestTechnicianAvailability(t *testing.T) {
 	assert.True(t, tech.OnShift(at(29, 14)), "Tuesday")
 	assert.False(t, tech.OnShift(at(30, 8)), "Wednesday: no shift")
 
-	assert.True(t, tech.Covers(domain.Place{}), "no place named: no area is considered")
+	assert.False(t, tech.Covers(domain.Place{}), "no place named: an area-only technician never matches")
+	assert.False(t, tech.Covers(domain.Place{City: " ", Postcode: ""}), "blank is no place")
 	assert.True(t, tech.Covers(domain.Place{City: "Utrecht"}))
 	assert.True(t, tech.Covers(domain.Place{City: "Amsterdam", Postcode: "1011 AB"}), "either key matches")
 	assert.False(t, tech.Covers(domain.Place{City: "Amsterdam", Postcode: "1012 CD"}))
 	assert.False(t, tech.Covers(domain.Place{Postcode: "3511"}))
 	assert.True(t, domain.Technician{Areas: []string{domain.AnyArea}}.Covers(domain.Place{City: "anywhere"}))
+	assert.True(t, domain.Technician{Areas: []string{domain.AnyArea}}.Covers(domain.Place{}), "'*' covers a request with no place")
+	assert.False(t, domain.Technician{Areas: []string{""}}.Covers(domain.Place{}), "an empty area is not a wildcard")
 	assert.False(t, domain.Technician{}.Covers(domain.Place{City: "Utrecht"}), "no areas: covers no named place")
 
 	assert.True(t, tech.CanTake(at(28, 8), domain.Place{City: "utrecht"}))
