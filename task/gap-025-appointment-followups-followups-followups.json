@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-appointment-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/741).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The race tests watch the second call for a fixed 750ms (leakWindow) while the first holds the lock, about 2.3s of idle wait over the three tests. On a very slow machine a lock-less mutation could slip past the window (a false pass, never a false failure on correct code). Consider replacing the fixed window with an observable signal, e.g. poll pg_locks/pg_stat_activity until the second backend reports waiting on the lock, then assert, so the test is both faster and independent of machine speed.",
+      "done": false
+    },
+    {
+      "step": "WithAfterLockHook is a test seam exported from the usecase package (internal/, so unreachable outside the module, nil by default). Consider moving it to an export_test.go-style or build-tagged option, or note in the package doc that production wiring must never call it, so a future main.go change cannot set it by accident.",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

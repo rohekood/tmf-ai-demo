@@ -163,6 +163,10 @@ func (r *fakeRepo) SetAppointmentStatus(_ context.Context, id, status string, _ 
 		return err
 	}
 	r.statuses[id] = status
+	if a, ok := r.apps[id]; ok {
+		a.Status = status
+		r.apps[id] = a
+	}
 	return nil
 }
 
@@ -638,4 +642,51 @@ func TestReschedule_Failures(t *testing.T) {
 	slot.TechnicianID = "TECH-001"
 	_, err = uc.Reschedule(ctx, a.ID, slot)
 	assert.ErrorIs(t, err, errBoom, "the requested-technician path reads the appointment too")
+}
+
+func TestReschedule_ACancelledOrCompletedAppointmentOpensNoTransaction(t *testing.T) {
+	ctx := context.Background()
+	slot := ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)}
+	for _, final := range []string{domain.AppointmentCancelled, domain.AppointmentCompleted} {
+		uc, _, _, tm := setup()
+		a, w, err := uc.Book(ctx, ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), OrderID: "o"})
+		require.NoError(t, err)
+		if final == domain.AppointmentCancelled {
+			_, err = uc.Cancel(ctx, a.ID)
+		} else {
+			start(t, uc, w.ID)
+			_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+		}
+		require.NoError(t, err)
+
+		before := tm.runs
+		_, err = uc.Reschedule(ctx, a.ID, slot)
+		assert.ErrorIs(t, err, domain.ErrInvalidTransition, final)
+		assert.Equal(t, before, tm.runs, "%s: refused before any transaction, not once per technician", final)
+	}
+}
+
+func TestReschedule_AnInProgressJobOpensOneTransactionNotOnePerTechnician(t *testing.T) {
+	ctx := context.Background()
+	uc, _, _, tm := setup()
+	a, w, err := uc.Book(ctx, ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), OrderID: "o"})
+	require.NoError(t, err)
+	start(t, uc, w.ID)
+
+	before := tm.runs
+	_, err = uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)})
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.Equal(t, before+1, tm.runs, "the first invalid transition ends the loop")
+}
+
+func TestReschedule_TheAfterLockHookRunsInEachAttemptWhenSet(t *testing.T) {
+	var hooked []string
+	repo, ev, tm := newRepo(), &fakeEvents{fail: map[string]error{}}, &fakeTM{}
+	uc := usecase.New(repo, tm, ev, usecase.WithClock(func() time.Time { return now }),
+		usecase.WithAfterLockHook(func(_ context.Context, id string) { hooked = append(hooked, id) }))
+	a, _, err := uc.Book(context.Background(), ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), OrderID: "o"})
+	require.NoError(t, err)
+	_, err = uc.Reschedule(context.Background(), a.ID, ports.RescheduleRequest{Start: wed10(), End: wed10().Add(2 * time.Hour)})
+	require.NoError(t, err)
+	assert.Equal(t, []string{a.ID}, hooked)
 }

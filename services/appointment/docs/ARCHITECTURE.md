@@ -86,6 +86,19 @@ appointment and cannot deadlock. Tests: `TestConcurrentRescheduleAndBooking_OfOn
 5 times), `TestMoveAppointment_RacingABookingForTheSameSlotAdmitsExactlyOne` (the same at repository
 level), `TestConcurrentCancelAndCompletion_ExactlyOneWins`.
 
+**Concurrent reschedules to different slots are last-writer-wins.** Two reschedules of one
+appointment to different free slots both succeed: the second waits on the work order lock, then
+moves the appointment from where the first left it, so the final state is the later move and the
+two `evt.appointment.rescheduled` events chain (`previous` of the second is the new slot of the
+first). This is by design: the TMF646 PATCH carries no version or `If-Match` precondition, so the
+service cannot tell the second caller that the appointment changed under it. The races are tested
+deterministically (`TestConcurrentReschedules_ToDifferentSlotsApplySeriallyAndAgree`,
+`TestConcurrentReschedules_ToTheSameSlotApplyOnce`,
+`TestConcurrentRescheduleAndCancel_OfOneAppointmentEndConsistent`): `usecase.WithAfterLockHook`, nil
+in production, holds the first transaction open right after it locked the work order, and the test
+asserts the second cannot get past the lock meanwhile, so replacing the lock with a plain read fails
+every run. A cancelled or completed appointment is refused up front, before any transaction.
+
 Completion locks the work order row (`SELECT ... FOR UPDATE` on the transaction), so concurrent
 completions serialise and exactly one records the event
 (`TestConcurrentCompletions_RecordOneEvent`).
