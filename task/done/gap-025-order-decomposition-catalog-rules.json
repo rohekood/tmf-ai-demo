@@ -100,5 +100,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 re-review at 188f0c89. git diff fec29343..HEAD touches only ARCHITECTURE.md (one sentence in rabbitmqadmin fallback step 3) and the task JSON; no code changed since 1649b303 (100% coverage and checks then), so tests not re-run. The sentence resolves the round-2 blocking finding: use the fallback only while the DLQ is quiet (consumer stopped/scaled to zero or cause fixed), run check and purge back to back since not atomic, if in doubt use the shovel. Runbook reads coherently: shovel primary (reproduced earlier), CLI shovel, rabbitmqadmin fallback save/publish/verify/purge, replay idempotency. Merges cleanly with origin/main (git merge-tree). Non-blocking follow-ups already tracked in gap-025-order-decomposition-catalog-rules-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T03:28:12Z",
+    "verdict": "merge",
+    "notes": "Round-3 confirmation at 0c20e346. Read the whole PR diff (service-catalog productOffering links + migration 000005, order-decomposition replica/consumer/decomposer/matrix, definitions.json, compose, interface doc, both ARCHITECTURE docs incl. DLQ runbook with shovel-first and quiet-DLQ fallback caveat). Fresh go test -race -count=1 -cover on services/order-decomposition and services/service-catalog: all packages 100.0%. gofmt, go vet, golangci-lint clean on both modules; scripts/check-modules-standalone.sh passes; board validator: no violations; 0 commits behind origin/main, merge-tree clean. Spec rule (replica ordered by catalog lastUpdate/deletedAt, tombstones) checked by running the catalog_repo tests alone: pass. Non-blocking items are carried by gap-025-order-decomposition-catalog-rules-followups and -deployment."
   }
 }
