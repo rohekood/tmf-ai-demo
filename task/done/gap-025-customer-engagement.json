@@ -1,7 +1,7 @@
 {
   "title": "Communication Management and Loyalty Management (TMF681, TMF658)",
   "description": "New, grouped (both are event-driven customer side effects of orders, docs/ANALYSIS.md s.2.2). First slice: send order notifications (TMF681, log/mock channel) and accrue points from completed orders (TMF658). Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "skill": "harness:spec-review",
@@ -79,7 +79,6 @@
       "rationale": "The checklist item allows recording the chart wiring as a follow-up; the compose, go.work, Dockerfile and db-init wiring are done here. No existing task was edited."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement",
     "pr_number": 729,
@@ -87,16 +86,10 @@
     "pushed_at": "2026-12-25T09:40:49Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T09:51:00Z",
+    "reviewed_at": "2026-12-25T10:09:25Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/729",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING: go test ./rabbitmq/... in pkg fails: TestEveryServiceConsumerGoesThroughARecordedSeam. customer-engagement/cmd/server/main.go constructs a consumer but is missing from recordedSeams in pkg/rabbitmq/topologytest/seams_test.go (the list must include \"customer-engagement/cmd/server/main.go\", alphabetically after credit-check). The service already has topology_test.go with AssertConsumes, so only the list entry is missing.",
-        "file": "pkg/rabbitmq/topologytest/seams_test.go",
-        "line": 24
-      }
-    ],
-    "notes": "Everything else verified: 100% coverage with -race on customer-engagement and order-management; gofmt, vet, golangci-lint, shellcheck, check-modules-standalone pass; no merge conflicts with origin/main; created-event change is additive (pocv uses a plain struct unmarshal, the smoke script reads orderId only; no other consumer); concurrent-duplicate tests exist for CreateMessage and Accrue; compose smoke in project rv729 (saga via smoke-pocv-saga-payment.sh): one created + one completed notification, 100 points once for a 100 EUR net recurring order, declined saga produced nothing; 3x republished created/completed changed nothing (2 messages, 1 accrual, balance 100); customerId-less created warned and acked; malformed completed dead-lettered (DLQ 1); no-filter list returns 400; logs carry ids only. Net basis accepted as documented first-slice default (follow-up exists). Non-blocking findings added to gap-025-customer-engagement-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 9618ec5e + merge of origin/main incl. #730). Diff since last verdict is only the seams_test.go entry, the ARCHITECTURE.md s.2 rollout note, the followups edit, and main merges. Full go test -race in pkg incl. rabbitmq/topologytest passes; 100% coverage (-race) customer-engagement and order-management; gofmt, vet, golangci-lint, check-modules-standalone pass; merge with origin/main clean. Earlier smoke stands (merge changes no runtime wiring of this service). Non-blocking items remain in gap-025-customer-engagement-followups."
   }
 }
