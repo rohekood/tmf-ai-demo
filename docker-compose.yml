@@ -673,8 +673,8 @@ services:
     # the result, evt.service.activation.completed or .failed, through the transactional outbox to
     # ex.domain.service. Nothing sends the command yet (gap-025-service-ordering-activation) and nothing
     # consumes the result yet. Read API (activations are created by the command only):
-    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8101}/tmf-api/serviceActivationAndConfiguration/v4/monitor
-    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8101}/tmf-api/serviceTest/v1/serviceTest?serviceOrderId=<id>&state=failed
+    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceActivationAndConfiguration/v4/monitor
+    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceTest/v1/serviceTest?serviceOrderId=<id>&state=failed
     # The mock NMS refuses the configuration, or fails the test, of a command whose externalId or
     # specification id contains one of the comma-separated patterns (empty: nothing fails).
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
@@ -687,7 +687,7 @@ services:
     container_name: tmf-service-activation
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${SERVICE_ACTIVATION_PORT:-8101}:8080"
+      - "127.0.0.1:${SERVICE_ACTIVATION_PORT:-8102}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_activation_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/

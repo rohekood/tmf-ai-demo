@@ -28,7 +28,7 @@
     },
     {
       "step": "usecase.Service.Activate doc comment says 'Service Ordering completes its order only on the completed result: the test gates completion' as if built; reword to the future tense (gap-025-service-ordering-activation)",
-      "done": false
+      "done": true
     },
     {
       "step": "A real NMS adapter must honour the ports.Network idempotency contract because the apply runs outside the transaction and two replicas can both apply; add a contract test the adapter has to pass, and a rollback-vs-second-apply note (a replica that rolls back a failed test while another still applies)",

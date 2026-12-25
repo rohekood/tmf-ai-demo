@@ -132,7 +132,7 @@ the mandatory-free relay on `ex.domain.service`.
 * Probes on the HTTP port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
   consumer). Shutdown on SIGTERM stops the consumer's reconnection supervisor, the HTTP server and waits for the
   relay and pruner before the pool and publisher close.
-* Compose: port 8101 (`SERVICE_ACTIVATION_PORT`), database `tmf_service_activation_db` from
+* Compose: port 8102 (`SERVICE_ACTIVATION_PORT`), database `tmf_service_activation_db` from
   `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
 * **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
   and umbrella entry, and the gitops mirror of the topology this service added to

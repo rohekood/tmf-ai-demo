@@ -16,7 +16,7 @@
       "done": true
     },
     {
-      "step": "Post-activation test result is the gate: the test runs after the configuration, its result is published (evt.service.activation.completed or .failed with the reason). Moved, not implemented here: making it gate service order completion in services/service-ordering is gap-025-service-ordering-activation (decision recorded)",
+      "step": "Post-activation test result gates service order completion. Moved, not implemented here — gap-025-service-ordering-activation (decision recorded). Delivered here: the test runs after the configuration and its result is published (evt.service.activation.completed or .failed with the reason)",
       "done": true
     },
     {
@@ -64,8 +64,8 @@
     {
       "timestamp": "2026-12-25T19:11:43Z",
       "recorded_by": "task-worker",
-      "decision": "Read-only API only (TMF640 monitor, TMF653 serviceTest); no POST service. Port 8101 in compose; chart, api-auth and a real NMS/deactivation recorded as follow-up tasks; gitops items recorded in gap-025-service-activation-chart (gitops on hold, nothing raised there).",
-      "rationale": "A POST on an unauthenticated API would let anyone push configuration to a network. 8097-8100 are taken (8098 by rating's open PR). definitions.json and db-init.sql were edited mid-array; the only exact-set test affected was services/service-catalog's TestDefinitionsDeclareTheEventsExchange (updated); pkg/rabbitmq/topologytest recordedSeams gained the new service."
+      "decision": "Read-only API only (TMF640 monitor, TMF653 serviceTest); no POST service. Port 8102 in compose; chart, api-auth and a real NMS/deactivation recorded as follow-up tasks; gitops items recorded in gap-025-service-activation-chart (gitops on hold, nothing raised there).",
+      "rationale": "A POST on an unauthenticated API would let anyone push configuration to a network. 8097-8101 are taken (8098 by rating, 8101 by resource-inventory). definitions.json and db-init.sql were edited mid-array; the only exact-set test affected was services/service-catalog's TestDefinitionsDeclareTheEventsExchange (updated); pkg/rabbitmq/topologytest recordedSeams gained the new service."
     }
   ],
   "stage": "needs_work",

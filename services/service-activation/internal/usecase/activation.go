@@ -50,7 +50,8 @@ func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPubl
 //     row lock: a second replica that did the same work finds the result recorded and announces
 //     nothing.
 //
-// Service Ordering completes its order only on the completed result: the test gates completion.
+// The result is published; nothing gates service order completion on it yet (that wiring in Service
+// Ordering is gap-025-service-ordering-activation).
 func (s *Service) Activate(ctx context.Context, r domain.ActivationRequest) (domain.Activation, error) {
 	if err := r.Validate(); err != nil {
 		return domain.Activation{}, err
