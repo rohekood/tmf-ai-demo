@@ -45,7 +45,9 @@ done
 psql_cmd=(${CREDIT_PSQL:-docker compose exec -T postgres psql -U postgres -d tmf_credit_check_db})
 
 # An empty option is NULL: a new row gets 0 (or an unknown tenure), an existing row keeps its value.
-"${psql_cmd[@]}" -v ON_ERROR_STOP=1 -v customer="$customer" -v defaults="$defaults" -v arrears="$arrears" -v since="$since" <<'SQL'
+# RETURNING hands back what the row holds afterwards, which is what the summary prints (-qAt:
+# quiet, unaligned, tuples only, so the one output line is defaults|arrears|since).
+row="$("${psql_cmd[@]}" -qAt -v ON_ERROR_STOP=1 -v customer="$customer" -v defaults="$defaults" -v arrears="$arrears" -v since="$since" <<'SQL'
 INSERT INTO credit_history (customer_id, customer_since, defaults_last_24_months, arrears_amount)
 VALUES (:'customer', NULLIF(:'since', '')::timestamptz,
         COALESCE(NULLIF(:'defaults', '')::int, 0), COALESCE(NULLIF(:'arrears', '')::numeric, 0))
@@ -53,6 +55,10 @@ ON CONFLICT (customer_id) DO UPDATE SET
   customer_since = COALESCE(EXCLUDED.customer_since, credit_history.customer_since),
   defaults_last_24_months = COALESCE(NULLIF(:'defaults', '')::int, credit_history.defaults_last_24_months),
   arrears_amount = COALESCE(NULLIF(:'arrears', '')::numeric, credit_history.arrears_amount),
-  updated_at = CURRENT_TIMESTAMP;
+  updated_at = CURRENT_TIMESTAMP
+RETURNING defaults_last_24_months, arrears_amount, customer_since;
 SQL
-echo "seed-credit-history: $customer defaults=${defaults:-kept} arrears=${arrears:-kept} since=${since:-unknown}"
+)"
+[ -n "$row" ] || { echo "seed-credit-history: the database returned no row for $customer" >&2; exit 1; }
+IFS='|' read -r stored_defaults stored_arrears stored_since <<<"$row"
+echo "seed-credit-history: $customer defaults=$stored_defaults arrears=$stored_arrears since=${stored_since:-unknown}"
