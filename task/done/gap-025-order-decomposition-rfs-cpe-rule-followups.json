@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-rfs-cpe-rule review",
   "description": "Non-blocking findings from the review of PR #706 (https://github.com/rohekood/tmf-ai-demo/pull/706), parent task gap-025-order-decomposition-rfs-cpe-rule.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/order-decomposition, services/service-catalog",
   "depends_on": [
@@ -28,15 +28,10 @@
     "pushed_at": "2026-12-25T06:09:31Z"
   },
   "review": {
-    "reviewed_at": "2026-12-25T06:06:36Z",
+    "reviewed_at": "2026-12-25T06:10:44Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/717",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision override: the two non-blocking follow-ups are gaps in this PR's own test and docs and are a few lines, so they must be folded here. REQUIRED: (1) Extend services/service-catalog/internal/adapter/repository/migrations_down_test.go: after the down in the edited-specification and relationship-dependent subtests, run repository.Migrate(url) again and assert the up is idempotent, the kept RFS_CPE row is not overwritten (the edited description survives), and the seeded PO_WIFI6_ROUTER link is restored (up/down/up on a populated DB). Keep service-catalog at 100% coverage. (2) Document in the 000006 migration comment and services/service-catalog/docs/ARCHITECTURE.md that the 000006 up is ON CONFLICT DO NOTHING, so it never overwrites an admin-edited RFS_CPE on a re-run, and that the down's as-seeded comparison ignores last_update on purpose. (3) Then delete task/gap-025-order-decomposition-rfs-cpe-rule-followups-followups.json (both items folded; nothing else references it)."
-      }
-    ],
-    "notes": "Tests (service-catalog 100%), gofmt, vet, golangci-lint, check-modules-standalone pass; branch is up to date with origin/main. Down compares every column the up sets except last_update (deliberately: an edit via the API changes other columns; a bare timestamp bump is not an edit). characteristics is a jsonb column, no child tables; only FKs are relationship source/target and offering links, both guarded. Non-blocking findings tracked in -followups. pr-decision: overridden to needs_work; fold both follow-ups instead of deferring (test migrations_down_test.go lacks up-after-down for edited-spec and relationship cases; docs lack the ON CONFLICT DO NOTHING and last_update-ignored notes). Everything else re-verified: service-catalog 100% under -race, gofmt/vet/golangci-lint clean, branch current with origin/main."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 536d85c4). Diff since last verdict is only: up-after-down assertions in the modified-specification and dependent-specification subtests (idempotent up, edited description survives, PO_WIFI6_ROUTER link restored, relationship row intact; assertions are real count queries on the seeded state), docs in the 000006 up comment and service-catalog ARCHITECTURE.md (ON CONFLICT DO NOTHING; down ignores last_update on purpose), and the -followups task deleted. service-catalog go test -race -cover 100% in every package, gofmt/vet/golangci-lint/build clean, check-modules-standalone passes, branch contains origin/main. Note: the earlier needs_work notes in history mention a -followups file that no longer exists; no live reference remains. No visible surface, so no smoke run."
+  }
 }
