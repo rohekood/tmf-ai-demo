@@ -42,15 +42,15 @@
     },
     {
       "step": "docker-compose.yml: geo-address gets a fixed, clearly labelled dev-only key by default (GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-<dev-only literal, >=16 chars>} with a comment 'development only, never use outside compose'), so ids survive restarts of the default dev stack (including each peerguard restart); test or script check proves the default key is accepted by the service (>= MinIDKeyLen) and that an id issued before a restart still resolves; docs (services/geo-address/docs/ARCHITECTURE.md env table and the compose comment) updated",
-      "done": false
+      "done": true
     },
     {
       "step": "IDCodec id format carries a version prefix (one byte, or a short literal prefix, inside the base64url token); Decode returns ErrUnknownAddress (404) for old (unprefixed) ids and for unknown versions; tests for current, unknown-version, and legacy-unprefixed ids; docs updated (compatibility note)",
-      "done": false
+      "done": true
     },
     {
       "step": "IDCodec.Decode caps the id length before base64 decoding or AES work (an explicit named constant a little above the real id length, ids are about 155 chars); longer ids give ErrUnknownAddress (404); test at the boundary (max accepted, max+1 rejected) and that the cap never rejects a valid maximum-size address id",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -84,6 +84,12 @@
       "recorded_by": "task-worker",
       "decision": "Also removed street and house number from three qualification log lines (Received Check Command, the per-check logger attribute 'address', and the GIS Cache Hit key); they now log the city only, with tests.",
       "rationale": "The compose smoke through the BFF showed these leaked the address although geo-address did not; the task's goal (no street/number in any log line) is not met otherwise and the fix is three lines. Not done: the Valkey GIS cache key still holds street and number (24 h TTL, not a log line or id); moving it to a hash is a separate change, noted in the qualification docs."
+    },
+    {
+      "timestamp": "2026-12-25T08:54:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Id format v1: base64url(0x01 || nonce || ciphertext || tag) with the version byte bound as GCM additional data; MaxIDLen is 6540, computed from the field limit (4 fields x 200 runes x 6 JSON-escaped bytes + zip + 64 bytes of JSON framing), 12 characters above the true worst-case id of 6528. Compose default key is the literal dev-only-geo-address-id-key-never-use-outside-compose, checked by a Go test that reads docker-compose.yml.",
+      "rationale": "The review asked for a cap 'a little above ids of about 155 chars', but a valid address may have 200-rune fields, so a cap near 155 would reject valid ids (the task's own condition that the cap never rejects a valid maximum address); the cap is therefore derived from the limits and tested against the real worst case. Version as AAD (not only a prefix) so relabelling a sealed id fails authentication; unknown and unprefixed ids are 404 without a distinct error, as forged ids are. Rejected: a version-less cap of 256 (rejects valid ids), a runtime-only dev key warning (ids would still 404 after restart)."
     }
   ],
   "git": {
@@ -115,5 +121,5 @@
     ],
     "notes": "Head f43ddbe6, merges cleanly into origin/main. geo-address and qualification: go test -race all packages 100% statements; gofmt, go vet, golangci-lint, go build clean; check-modules-standalone ok; board validator clean (578 files). Checklist rewrite compared with origin/main: every original item is done here or carried into gap-025-geo-address-persistence (register, gazetteer, partial, provideAlternative, stored checks, hrefs), gap-025-geo-address-api-auth, gap-025-qualification-gis-reason; nothing dropped. Crypto: AES-256-GCM, nonce = HMAC-SHA256(siv key, address JSON)[:12] (SIV style, so a nonce repeats only for the same plaintext), separate enc and siv keys derived by HMAC from the secret, min 16 byte secret, tag verified by Open (constant time), base64url raw, decode also requires normalized and valid address; deterministic so equality leaks (acceptable, noted). peerguard: passive queue-declare on its own channel (no management API/credentials), broker error is not a conflict at tick and fails start; restart loop is by exit code. Compose smoke (project revgap025, BFF with local issuer): validate returns a 155 char opaque id, same address same id, GET 200, tampered, garbage, 3000-char and legacy readable ids 404; BFF qualification Berlin Qualified, Nowhere Unqualified; logs contain no street or number; with mock-gis up, geo-address logs 'another GIS provider ... has 1 consumer(s)' and exits; compose torn down with down -v. Non-blocking findings tracked in gap-025-geo-address-followups-followups (fixed dev key in compose and required key in charts, backlog on q.geo.address.rpc during the restart loop, id version prefix and length cap, equality leak documented). I did not edit compose myself (reviewers never edit code). OVERRIDE by pr-decision: re-ran tests (geo-address and qualification 100%), gofmt, vet, golangci-lint, check-modules-standalone, board validator: all clean, and the diff otherwise holds; verdict changed to needs_work only for the three gaps in review.comments. Not required: the equality-leak doc note, already explicit in services/geo-address/docs/ARCHITECTURE.md ('the id reveals only that equality'). The chart part of the key follow-up and the q.geo.address.rpc backlog stay in gap-025-geo-address-followups-followups (no geo-address chart exists; definitions.json and gitops sync are on hold)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

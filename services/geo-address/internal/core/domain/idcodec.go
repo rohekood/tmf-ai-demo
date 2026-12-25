@@ -13,6 +13,32 @@ import (
 // MinIDKeyLen is the shortest secret NewIDCodec accepts, in bytes.
 const MinIDKeyLen = 16
 
+// idVersion is the version byte that starts every id and is bound to the seal as additional
+// data. A format change (or a new key scheme) takes the next value; Decode accepts only the
+// versions it knows, so an id of another version, or of the unversioned first format, is unknown
+// (404) rather than a failed authentication.
+const idVersion byte = 1
+
+// The longest id a valid address can have, so Decode can refuse longer input before it does any
+// base64 or AES work. Per field the worst case is maxFieldLen runes that JSON escapes to six
+// bytes (such as "<" or a control character); the zip is at most 10 characters.
+const (
+	maxEscapedRuneLen = 6
+	maxZipLen         = 10
+	// maxAddressJSON: four free-text fields, the zip, and the braces, keys, quotes and commas
+	// (57 bytes) rounded up to 64.
+	maxAddressJSON = 4*maxFieldLen*maxEscapedRuneLen + maxZipLen + 64
+	// MaxIDLen is the length cap of an id in characters: version byte, nonce, sealed address
+	// and tag, as unpadded base64url. A valid id is at most a few characters shorter.
+	MaxIDLen = (1 + gcmNonceSize + maxAddressJSON + gcmTagSize + 2) / 3 * 4
+)
+
+// Sizes of the GCM nonce and tag (the standard library's fixed values).
+const (
+	gcmNonceSize = 12
+	gcmTagSize   = 16
+)
+
 // ErrWeakIDKey is returned for a secret shorter than MinIDKeyLen.
 var ErrWeakIDKey = errors.New("address id key is too short")
 
@@ -20,6 +46,8 @@ var ErrWeakIDKey = errors.New("address id key is too short")
 // the id carries the address, but sealed: AES-256-GCM under a key derived from a secret. Nobody
 // without the secret can read the street and number out of a URL or an access log, nor mint an
 // id for an address that was never validated (a forged or altered id fails authentication).
+//
+// An id is base64url(version || nonce || ciphertext || tag): see idVersion and MaxIDLen.
 //
 // The id is deterministic: the nonce is an HMAC of the address (a synthetic IV, so a nonce is
 // never reused for two different addresses), which makes the same address always get the same
@@ -53,18 +81,23 @@ func (c IDCodec) ID(a Address) string {
 	m := hmac.New(sha256.New, c.sivKey)
 	m.Write(raw)
 	nonce := m.Sum(nil)[:c.aead.NonceSize()]
-	return base64.RawURLEncoding.EncodeToString(c.aead.Seal(nonce, nonce, raw, nil))
+	out := append([]byte{idVersion}, nonce...)
+	return base64.RawURLEncoding.EncodeToString(c.aead.Seal(out, nonce, raw, []byte{idVersion}))
 }
 
 // Decode is the inverse of ID. An id that was not issued under this codec's secret, or that does
-// not hold a valid normalized address, is unknown.
+// not hold a valid normalized address, is unknown; so is one longer than MaxIDLen, which is
+// refused before any decoding, and one of another version (or of the unversioned first format).
 func (c IDCodec) Decode(id string) (Address, error) {
-	sealed, err := base64.RawURLEncoding.DecodeString(id)
-	n := c.aead.NonceSize()
-	if err != nil || len(sealed) < n+c.aead.Overhead() {
+	if len(id) > MaxIDLen {
 		return Address{}, ErrUnknownAddress
 	}
-	raw, err := c.aead.Open(nil, sealed[:n], sealed[n:], nil)
+	sealed, err := base64.RawURLEncoding.DecodeString(id)
+	n := c.aead.NonceSize()
+	if err != nil || len(sealed) < 1+n+c.aead.Overhead() || sealed[0] != idVersion {
+		return Address{}, ErrUnknownAddress
+	}
+	raw, err := c.aead.Open(nil, sealed[1:1+n], sealed[1+n:], sealed[:1])
 	if err != nil {
 		return Address{}, ErrUnknownAddress
 	}

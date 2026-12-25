@@ -29,7 +29,13 @@ rule-based and stateless.
 * **Address id** (`domain.IDCodec`): the service keeps no address table, so the id of a valid
   address carries the address, **sealed**: the JSON of the address encrypted and authenticated
   with AES-256-GCM, under keys derived (HMAC-SHA-256) from the secret `GEO_ADDRESS_ID_KEY`, and
-  written as unpadded base64url. The id is deterministic (the GCM nonce is an HMAC of the
+  written as unpadded base64url. **Format**: `base64url(version || nonce || ciphertext || tag)`;
+  `version` is one byte (currently `1`) and is bound to the seal as additional data, so it
+  cannot be relabelled. An id of an unknown version, and an id of the first sealed format
+  (which had no version byte), is unknown (404), and so is an id longer than `MaxIDLen`
+  (6540 characters, a little above the longest id a valid address can have, 6528: every field at 200 runes that JSON
+  escapes to six bytes), which is refused before any base64 or AES work. A new format takes the
+  next version number. The id is deterministic (the GCM nonce is an HMAC of the
   address, a synthetic IV), so one address always has one id and the id reveals only that
   equality. Consequences: street and number (personal data) never appear in URLs, access logs or
   proxies, whatever those record; nobody without the secret can read an id or mint one for an
@@ -41,7 +47,8 @@ rule-based and stateless.
   those ids are no longer accepted (404). Nothing stores them: qualification, the BFF and the
   cart and order snapshots pass the address by value (`query.gis.geography.check`, `place`) and
   never keep a geographicAddress id. Rotating the secret likewise invalidates every id issued
-  under the old one; anyone who stores ids must re-validate after a rotation.
+  under the old one; anyone who stores ids must re-validate after a rotation. The version-less
+  sealed ids of the earlier revision of this slice were never released and are 404 too.
 
 ## 2. REST API (`internal/adapter/handler`)
 | Method and path | Result |
@@ -91,7 +98,7 @@ database).
 | `RABBITMQ_URL` | Broker (default `amqp://guest:guest@localhost:5672/`) |
 | `HTTP_PORT` | REST and probe port (default 8080) |
 | `GEO_UNSERVED_CITIES` | Cities outside the footprint (default `Nowhere`) |
-| `GEO_ADDRESS_ID_KEY` | Secret (at least 16 bytes) that seals the address ids. Share it between replicas; keep it in a secret store. Unset: a random key per start and a warning, so ids do not outlive the process |
+| `GEO_ADDRESS_ID_KEY` | Secret (at least 16 bytes) that seals the address ids. Share it between replicas; keep it in a secret store. Unset: a random key per start and a warning, so ids do not outlive the process. `docker-compose.yml` defaults it to a fixed, public, **dev-only** literal so ids survive restarts of the dev stack; never use it outside compose, and charts must supply a real secret |
 
 ## 5. Not in this slice
 Persistent addresses, a real gazetteer, TMF673 `partial`/`provideAlternative` and a stored,

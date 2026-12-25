@@ -281,8 +281,11 @@ services:
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/geographicAddressManagement/v4/geographicAddressValidation
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/serviceQualificationManagement/v4/checkServiceQualification
   # GEO_UNSERVED_CITIES (comma-separated, default Nowhere) lists the cities outside the footprint.
-  # GEO_ADDRESS_ID_KEY (at least 16 characters) seals the address ids in the URLs; unset, the
-  # service makes up a key at every start and ids do not outlive the process.
+  # GEO_ADDRESS_ID_KEY (at least 16 characters) seals the address ids in the URLs. Compose
+  # defaults it to a fixed literal so ids survive restarts of this dev stack (including the
+  # restarts the single-provider guard causes); that literal is public and for development
+  # only: charts and every other deployment must supply a real secret. Unset in the service
+  # itself, it makes up a key at every start and ids do not outlive the process.
   # It replaces mock-gis, which answers the same query: run one of the two, never both. The
   # service enforces it: it refuses to start while mock-gis consumes q.mock.gis.rpc, and exits
   # (restart policy: it keeps retrying) when mock-gis shows up. To use the mock:
@@ -298,7 +301,8 @@ services:
     environment:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}
-      - GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-}
+      # development only, never use outside compose
+      - GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-dev-only-geo-address-id-key-never-use-outside-compose}
     depends_on:
       rabbitmq:
         condition: service_healthy

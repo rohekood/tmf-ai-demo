@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -461,4 +462,32 @@ func TestRun_FailsWhenThePeerCannotBeChecked(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, peerguard.ErrPeerActive)
 	assert.Contains(t, err.Error(), "failed to open channel")
+}
+
+// docker-compose.yml gives geo-address a fixed, dev-only key, so ids survive restarts of the
+// default dev stack. The default must be accepted by the service (at least MinIDKeyLen bytes),
+// must be labelled as dev-only, and an id issued before a restart (a new codec from the same
+// key) must still resolve.
+func TestComposeDefaultIDKey(t *testing.T) {
+	raw, err := os.ReadFile("../../../../docker-compose.yml")
+	require.NoError(t, err)
+	compose := string(raw)
+
+	m := regexp.MustCompile(`GEO_ADDRESS_ID_KEY=\$\{GEO_ADDRESS_ID_KEY:-([^}]+)\}`).FindStringSubmatch(compose)
+	require.NotNil(t, m, "docker-compose.yml must give GEO_ADDRESS_ID_KEY a default")
+	key := m[1]
+	assert.GreaterOrEqual(t, len(key), domain.MinIDKeyLen)
+	assert.Contains(t, strings.ToLower(key), "dev-only", "the key literal says it is dev-only")
+	assert.Contains(t, compose, "development only, never use outside compose")
+
+	logger := slog.New(slog.NewTextHandler(&strings.Builder{}, nil))
+	before, err := newIDCodec(key, logger)
+	require.NoError(t, err, "the service accepts the compose default")
+	a := domain.Address{Street: "Main St", City: "Berlin"}
+	id := before.ID(a)
+	after, err := newIDCodec(key, logger) // the restarted process
+	require.NoError(t, err)
+	got, err := after.Decode(id)
+	require.NoError(t, err)
+	assert.Equal(t, a, got)
 }
