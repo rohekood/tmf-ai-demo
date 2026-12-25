@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,60 @@ func TestCachedGISClient_HitLogsNoStreetOrNumber(t *testing.T) {
 		if strings.Contains(logs.String(), leak) {
 			t.Errorf("log leaks %q: %s", leak, logs.String())
 		}
+	}
+}
+
+// The key must not hold personal data: street and number never appear in a Valkey key, the key
+// keeps the prefix, and spelling variants of one address share an entry.
+func TestCachedGISClient_KeyIsHashedNormalizedAddress(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	mock := &mockNextGIS{result: true}
+	c := NewCachedGISClient(mock, rdb, slog.New(slog.NewTextHandler(io.Discard, nil)), "qualification:")
+	ctx := context.Background()
+
+	a := domain.Address{Zip: "10115", City: "Berlin", Street: "Confidential Allee", Number: "7741"}
+	b := domain.Address{Zip: " 10115", City: "BERLIN ", Street: "confidential   allee", Number: "7741 "}
+	for _, addr := range []domain.Address{a, b} {
+		if _, err := c.CheckPolygon(ctx, addr); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if mock.called != 1 {
+		t.Errorf("spelling variants must share one entry, source called %d times", mock.called)
+	}
+	keys := mr.Keys()
+	if len(keys) != 1 {
+		t.Fatalf("expected one key, got %v", keys)
+	}
+	hashed := regexp.MustCompile(`^qualification:gis:polygon:v2:[0-9a-f]{64}$`)
+	if !hashed.MatchString(keys[0]) {
+		t.Errorf("key %q is not prefix + hex SHA-256", keys[0])
+	}
+	for _, leak := range []string{"Confidential", "confidential", "7741", "Berlin", "berlin", "10115"} {
+		if strings.Contains(keys[0], leak) {
+			t.Errorf("key leaks %q: %s", leak, keys[0])
+		}
+	}
+	if ttl := mr.TTL(keys[0]); ttl != gisCacheTTL {
+		t.Errorf("ttl = %v, want %v", ttl, gisCacheTTL)
+	}
+
+	// Different addresses (also ones whose fields only differ by where the boundary falls) differ.
+	for _, other := range []domain.Address{
+		{Zip: "10115", City: "Berlin", Street: "Confidential Allee", Number: "7742"},
+		{Zip: "10115", City: "Berlin", Street: "Confidential Alle", Number: "e7741"},
+	} {
+		if _, err := c.CheckPolygon(ctx, other); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if len(mr.Keys()) != 3 {
+		t.Errorf("expected 3 distinct keys, got %v", mr.Keys())
 	}
 }
 

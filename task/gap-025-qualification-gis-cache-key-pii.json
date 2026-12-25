@@ -1,7 +1,7 @@
 {
   "title": "Qualification: GIS cache key without street and house number",
   "description": "services/qualification caches the GIS answer in Valkey for 24 h under a key that contains the zip, city, street and house number in the clear (cached_gis_client.go), so personal data sits in the cache and in any Valkey tooling output. Log lines were fixed in gap-025-geo-address-followups; the key is not a log. Key the cache by a hash (e.g. SHA-256 of the normalized address, with the key prefix). Note the entry also outlives a change of GEO_UNSERVED_CITIES for up to 24 h, which makes provider switches look stale: consider a shorter TTL or a provider tag in the key.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "Cache key is a hash of the normalized address; test that no Valkey key contains the street or number",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide and record the TTL/provider-tag question; docs updated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; qualification at 100% coverage",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,19 @@
       "recorded_by": "task-worker",
       "decision": "Split off from gap-025-geo-address-followups.",
       "rationale": "Not a log line; changes cache keys (a cold cache after deploy), so it deserves its own review."
+    },
+    {
+      "timestamp": "2026-12-25T10:31:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Plain SHA-256 (hex) of the normalized address, not an HMAC.",
+      "rationale": "Cached value is one bit and Valkey is internal and password-protected; an HMAC needs a new secret/config in every environment and rotation would cold-start the cache. Rejected HMAC for the demo threat model; residual risk (guessing from a street list by someone with Valkey access) documented in ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2026-12-25T10:31:41Z",
+      "recorded_by": "task-worker",
+      "decision": "TTL cut from 24 h to 1 h, plus a key version segment (v2); no provider tag.",
+      "rationale": "Qualification does not know which provider (geo-address or mock-gis) answers, so a tag would need new config; a shorter TTL bounds staleness after a provider or GEO_UNSERVED_CITIES change. Version segment lets old-scheme entries be ignored and retired at once. Old plaintext keys are not migrated and expire within 24 h."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
