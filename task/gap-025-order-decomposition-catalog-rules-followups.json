@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Document in services/order-decomposition/docs/ARCHITECTURE.md how to replay orders dead-lettered to q.order.decomposition.dlq after the 8 retries (about 2 minutes) ran out during a catalog outage (shovel/move the messages back to ex.domain.order with key evt.order.management.completed once the replica is loaded; decomposition is idempotent per order), and the same for q.order.decomposition.catalog.dlq; the architecture doc covers only outbox replay today. Verified in the smoke: orders waited and succeeded when the catalog came back within the window; beyond it they land in the DLQ, not lost silently, but there is no runbook",
-      "done": false
-    },
-    {
       "step": "Reconcile the catalog replica after the first load: it is loaded over REST once and then follows events only, so a lost or dead-lettered specification event (purged queue, DLQ) leaves a stale rule until the replica table is cleared by hand. Decide and implement a periodic or on-demand REST resync (the lastUpdate/tombstone ordering already makes it safe) with a test, or record the decision to accept the gap",
       "done": false
     },
