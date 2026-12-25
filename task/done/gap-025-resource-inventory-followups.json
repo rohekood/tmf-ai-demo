@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Other tasks' files equal origin/main; only this task's files plus new follow-up gap-025-mock-inventory-retired-board-cleanup changed under task/. Task JSON intact (4 checklist items, 4 prior decisions plus the new one). Code unchanged since the earlier smoke. resource-allocation 100% with -race; definitions-reading topology tests, tests/e2e, check-helm-charts, check-modules-standalone and the board validator pass (shopping-cart topology test hit a RabbitMQ container start timeout under parallel load and passed alone). Merges cleanly with origin/main 44346d9e (#776)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T21:45:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran: resource-allocation go test -race -cover (all packages 100%); mutation GPON_PORT->RS_VLAN failed TestSpecificationForResourceType (reverted); qualification tests; pkg/rabbitmq, tests/e2e, resource-allocation cmd/server topology tests; check-helm-charts.sh; check-modules-standalone.sh; board validator clean; merge-tree with origin/main 44346d9e clean. Diff skimmed (capacity handler, usecase, mapping, definitions.json, mock-inventory removal). task/ changes limited to this task plus two new follow-ups; other tasks untouched. Not run: check-rabbitmq-gitops-sync.sh (needs a tmf-gitops checkout, on hold)."
   }
 }
