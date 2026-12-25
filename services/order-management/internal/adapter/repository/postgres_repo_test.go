@@ -740,3 +740,19 @@ func TestReviewOrder_FailureLeavesNothingBehind(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateOrder_ACartWithAOneTimeFeeIsPersistedWhole(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	sagaID := uuid.NewString()
+	cart := `{"sagaId":"` + sagaID + `","items":[{"offeringId":"o1","quantity":1,"itemPrice":[{"priceType":"recurring","unitPrice":50},{"priceType":"oneTime","unitPrice":99,"taxRate":0.2}]}],
+		"cartTotalPrice":[{"priceType":"recurring","amount":60},{"priceType":"oneTime","amount":118.8,"netAmount":99,"taxAmount":19.8}]}`
+	order := domain.NewOrder(domain.CreateCommand{SagaID: sagaID, CartID: "cart-1", Cart: []byte(cart)}, t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+
+	got, err := repo.GetOrder(context.Background(), order.ID)
+
+	require.NoError(t, err)
+	assert.JSONEq(t, cart, string(got.Cart), "the oneTime entries of the items and of the total are stored as received")
+}

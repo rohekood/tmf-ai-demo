@@ -120,9 +120,24 @@ checkout whose credit check was referred POCV sends `cmd.order.management.hold` 
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,
 `href`, `externalId` (the saga id), `state` (`acknowledged`, `held`, `inProgress`, `rejected`, `completed`, `cancelled`), `orderDate`, `cartId`, `relatedParty` (the customer),
-`productOrderItem` (the cart's items), and for a held order a `note` with the referral reasons. There is no POST: orders exist only as the result of a
+`productOrderItem` (the cart's items), `orderTotalPrice` (the cart's total price list, see below), and for a held order a `note` with the referral reasons. There is no POST: orders exist only as the result of a
 saga. The API has no authentication and no gateway route yet (published on `127.0.0.1` in the
 compose stack only); the BFF/UI integration is a follow-up.
+
+### 2.1 One-time fee (`gap-008-onetime-fee-order`)
+An order whose cart has an install fee carries it as its own price next to the recurring one (owner decision
+2026-12-24: a separate `oneTime` line, VAT applies, no tier discount or campaigns, charged once with the first
+bill). Nothing new is stored: the order keeps the cart payload as received (JSONB), whose `cartTotalPrice` and
+per-item `itemPrice` lists (`docs/interfaces/shopping-cart.json`) already carry the fee. The read derives the TMF622
+view from it:
+* `productOrderItem[].itemPrice` is the cart item's list as is (recurring entry, then `oneTime`), present only on an
+  item with a fee; the item's `price` stays the recurring price.
+* `orderTotalPrice` is the cart's `cartTotalPrice` as is (recurring entry first, then `oneTime`
+  `{priceType, amount (gross), netAmount, taxAmount, taxRate, currency}`), always present when the stored cart
+  has a `cartTotalPrice` (the recurring entry alone for an order without a fee, so a client reads one shape); omitted
+  only for an order stored before `cartTotalPrice` existed.
+Not charged yet: the checkout saga's payment step still authorises the recurring gross only
+(`gap-008-onetime-fee-payment` charges the fee).
 
 ## 3. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_OUTBOX_RETENTION` (Go duration, default

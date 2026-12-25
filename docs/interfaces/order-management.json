@@ -1,11 +1,12 @@
 {
   "cmd.order.management.create": {
-    "description": "Command to store the final order (the cart payload plus sagaId). Consumed by services/order-management from q.order.management (bound to ex.domain.order); it stores one ProductOrder per sagaId (a redelivery repeats the reply with the first order's id) and replies evt.order.management.created. A sagaId that is not a UUID is dead-lettered (q.order.management.dlq).",
+    "description": "Command to store the final order (the cart payload plus sagaId; a cart with an install fee carries it as a oneTime entry of cartTotalPrice and of its items' itemPrice, which POCV forwards from the priced cart it loaded; the checkout's payment step still charges the recurring gross only). Consumed by services/order-management from q.order.management (bound to ex.domain.order); it stores one ProductOrder per sagaId (a redelivery repeats the reply with the first order's id) and replies evt.order.management.created. A sagaId that is not a UUID is dead-lettered (q.order.management.dlq).",
     "payload": {
       "sagaId": "uuid",
       "cartId": "uuid (optional: POCV sends the cart as the shopping cart serialises it, whose own id is \"id\"; Order Management takes cartId, else id)",
       "customerId": "string (optional, from the cart)",
-      "items": "[cart items]"
+      "items": "[cart items; an item with a one-time fee also carries itemPrice, see docs/interfaces/shopping-cart.json]",
+      "cartTotalPrice": "[optional, the cart's price list: recurring first, then a oneTime entry when the cart has a fee; stored with the order and read back as orderTotalPrice of GET .../productOrder, always present when the stored cart has it: the recurring entry alone when there is no fee]"
     }
   },
   "evt.order.management.created": {
@@ -21,7 +22,8 @@
       "sagaId": "uuid",
       "cartId": "uuid (optional: as for cmd.order.management.create)",
       "customerId": "string (optional, from the cart)",
-      "items": "[cart items]",
+      "items": "[cart items, as for cmd.order.management.create]",
+      "cartTotalPrice": "[optional, as for cmd.order.management.create]",
       "creditReferral": "object {reasons: [string] Credit Check's reason codes}"
     }
   },

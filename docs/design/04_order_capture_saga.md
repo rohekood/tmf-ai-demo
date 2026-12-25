@@ -86,6 +86,8 @@ The **BFF owns the saga id**. `POST /api/orders/checkout` generates a UUID, retu
 }
 ```
 
+**One-time fee** (`gap-008-onetime-fee-order`). The cart POCV loads (`query.cart.session.get`) may carry an install fee as a `oneTime` entry of `cartTotalPrice` and of an item's `itemPrice` (`docs/interfaces/shopping-cart.json`; VAT applies, no tier discount or campaigns). POCV keeps the cart as the saga's payload and forwards it unchanged: the items (with `itemPrice`) in `cmd.inventory.resource.reserve`, the whole cart in `cmd.order.management.create` / `.hold`, where Order Management stores it and serves it as the TMF622 `orderTotalPrice` and item `itemPrice`. The payment command above is **unchanged**: `amount` is still the cart's recurring gross (`totalPriceAmount`), the fee is not included; charging it once with the first bill is `gap-008-onetime-fee-payment`. A quote handover does not carry the fee yet (`gap-008-onetime-fee-quote-pocv-handover`).
+
 ### 4.3 Compensation (Undo)
 If Payment fails, we must undo the Inventory reservation.
 **Command**: `cmd.inventory.resource.release`
