@@ -499,12 +499,14 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	// Order Management completes the order itself when it consumes the saga's COMPLETED status
 	// event (services/order-management/docs/ARCHITECTURE.md 1.2): asynchronous to the saga row
 	// turning COMPLETED, so wait for the terminal state instead of reading it once.
-	s.Require().Eventually(func() bool {
-		if err := orderDB.QueryRow(s.ctx, "SELECT state FROM product_orders WHERE id = $1", orderID).Scan(&storedState); err != nil {
-			return false
-		}
-		return storedState == "completed"
-	}, 30*time.Second, 250*time.Millisecond, "Order Management must complete the order once the saga is COMPLETED")
+	var lastState string
+	var lastErr error
+	if !s.Eventually(func() bool {
+		lastErr = orderDB.QueryRow(s.ctx, "SELECT state FROM product_orders WHERE id = $1", orderID).Scan(&lastState)
+		return lastErr == nil && lastState == "completed"
+	}, 30*time.Second, 250*time.Millisecond, "Order Management must complete the order once the saga is COMPLETED") {
+		s.FailNow(fmt.Sprintf("Order Management must complete the order once the saga is COMPLETED: last state=%q, last err=%v", lastState, lastErr))
+	}
 	s.Equal(cartID, storedCart)
 
 	// 5. Every status transition was published with the user and the saga id; the last one
