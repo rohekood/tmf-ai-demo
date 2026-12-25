@@ -97,5 +97,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified. Every recurring charge is prepaid at checkout (saga PAYMENT step precedes order creation for cart checkout, quote handover and resumed held orders; free carts have no recurring charge); bill amountDue = remainingAmount = gross - paidAtCheckoutAmount (TMF678 extension). Migration 000003 backfill, CHECK and down verified by test. -race coverage 100% on all packages; gofmt/vet/golangci-lint, check-modules-standalone clean; merge-tree vs origin/main clean; mutations (AmountDue ignoring Prepaid, Prepaid forced 0) killed; isolated smoke: amountDue 217.80 = one-time fee gross, paid 131.98. Non-blocking findings in gap-025-invoicing-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T21:24:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in services/billing-invoicing (100% all packages); gofmt, go vet, golangci-lint (0 issues), go build all modules, check-modules-standalone, docker compose config, board validator (682 files clean), merge-tree vs origin/main clean. Mutations killed and reverted: dropping bill_lines charge_id unique key (TestUniqueKeysRefuseDoubleBilling) and no-op advisory lock (TestLockAccountSerialisesRunsOfOneAccountOnly, TestRun_ConcurrentRunsBillEveryChargeOnce x3). Diff outside the new module is only go.work, db-init.sql, compose, ANALYSIS.md and this task's own task files; skimmed usecase RunBill (lock, existing bills, held unknown VAT, prepaid) and migrations 1-3. Non-blocking findings are in gap-025-invoicing-followups and payment-allocation tasks."
   }
 }
