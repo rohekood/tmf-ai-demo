@@ -12,7 +12,7 @@ reassignment** (`gap-025-appointment-followups`, `gap-025-appointment-technician
 `gap-025-appointment-workorder-assign`): search the
 free slots (those a technician on shift in the area can take), book one without ever double-booking a technician, get the work order the booking
 creates, complete it (which publishes the completion event), and cancel or reschedule the
-appointment. Nothing calls it yet from the ordering flow (section 6).
+appointment. The demo BFF now offers and books slots for a customer's own order (section 7); the booking events have no consumer.
 
 Northbound interface: REST (TMF Open APIs, like `service-catalog`), unauthenticated until the
 follow-up `gap-025-appointment-api-auth`. Southbound: events through the transactional outbox.
@@ -153,9 +153,9 @@ only `X-User-ID` and `X-Correlation-ID` re-attached). Published rows older than
 | `evt.appointment.reassigned` | the same transaction | the booked body as it is now (new technician, same slot) plus `previous: {technicianId, startDateTime, endDateTime}` (the shape of the rescheduled event) |
 
 Only `q.workforce.completed` (dead-letter chain `q.workforce.completed.dlx` / `.dlq`) is bound,
-to `evt.workorder.completed`: the first consumer is the order fulfilment step
-(`gap-025-appointment-order-integration`), which will take over the queue. Until then the
-broker keeps the events there (a publish with no bound queue is dropped without error, which is
+to `evt.workorder.completed`: its consumer is Order Management (`gap-025-appointment-order-integration`, which records the
+installation on the product order, `services/order-management/docs/ARCHITECTURE.md` s.1.6). The queue and binding are unchanged. Before
+that consumer ran the broker kept the events there (a publish with no bound queue is dropped without error, which is
 why the completion event has one). The booked, created, cancelled, rescheduled, assigned and reassigned events have no consumer yet and no queue (nothing to
 add to `definitions.json` or `recordedSeams`: the new keys use the existing exchange, and a consumer
 such as the order integration binds its own queue when it arrives).
@@ -305,3 +305,20 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   here.
 * **No chart yet** (`gap-025-appointment-chart`), and the API is unauthenticated
   (`gap-025-appointment-api-auth`), as the other first-slice services were.
+
+## 7. Order integration (`gap-025-appointment-order-integration`)
+* **Decision: the slot is booked after the product order exists, by the customer, not held at checkout.** The BFF books on the order
+  confirmation page (`POST /api/me/orders/{id}/appointment`), tied to the product order id and the caller's customer id. Rejected:
+  a hold before payment (this service has no hold concept, the order id does not exist yet, and every abandoned or declined checkout
+  would lock a technician slot until a timeout and need a compensation step in the saga), and booking automatically from
+  `evt.order.management.completed` (the customer would not choose the time, and a taken slot has nobody to ask). Cost: the slot can be taken
+  between the search and the booking, the BFF answers 409 and the UI shows the free slots again.
+* **Optional, for every order** (no offering is marked as needing an installation; the catalog holds no such rule): the order is complete
+  without a visit. A held, cancelled or rejected order is offered no slot; one appointment per order (checked by the BFF, not a database
+  rule: two simultaneous bookings of one order could both succeed).
+* **Customers cannot reschedule or cancel yet**, although this service supports both; the BFF exposes search, read and book only.
+* **Not done (follow-up `gap-025-appointment-order-integration-followups`):** releasing the booking when the product order is cancelled
+  (`evt.order.management.cancelled` is not consumed here, so a cancelled order keeps its technician slot until an operator cancels the
+  appointment), a unique live appointment per order in the database, customer reschedule/cancel, and activation gating the service order.
+* BFF: `/api/me/orders/{id}/appointment[/slots]` (`services/demo-ui/docs`): ownership is checked against the order read from Order
+  Management; the city and postcode the customer types go to this service only and are never logged.

@@ -49,6 +49,14 @@ type Repository interface {
 	// is queued. It returns the result; a duplicate or stale event changes and queues nothing. An
 	// unknown order is domain.ErrNotFound. The order's own state never changes.
 	RecordFulfilment(ctx context.Context, cmd domain.FulfilmentCommand, at time.Time, changed func(order domain.ProductOrder, previous string) domain.OutboxEvent) (string, error)
+	// RecordInstallation records the completed work order in cmd on the order cmd.OrderID names: the
+	// order row is locked, domain.ApplyInstallation decides, and when it is domain.InstallationApplied
+	// the installation columns are updated (updated_at = at) and, in the same transaction, the outbox
+	// event built by installed for the updated order is queued. It returns the result and the order's
+	// state when it was recorded (so the caller can tell that a cancelled order was visited); a
+	// duplicate changes and queues nothing. An unknown order is domain.ErrNotFound. The order's own
+	// state never changes.
+	RecordInstallation(ctx context.Context, cmd domain.InstallationCommand, at time.Time, installed func(order domain.ProductOrder) domain.OutboxEvent) (result, orderState string, err error)
 	// GetOrder returns the order with the id, or domain.ErrNotFound.
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	// ListOrders returns orders newest first.
@@ -89,6 +97,12 @@ type OrderUseCase interface {
 	// queues evt.order.management.fulfilment.changed when it moved. An unknown order is
 	// domain.ErrNotFound, an event that can never be processed domain.ErrInvalidCommand.
 	RecordFulfilment(ctx context.Context, cmd domain.FulfilmentCommand) error
+	// RecordInstallation handles evt.workorder.completed: it records the completed visit on the
+	// product order the work order names (idempotent on the work order id, the first visit stands)
+	// and queues evt.order.management.installation.completed when it was recorded. A work order of
+	// no product order is ignored (nil). An unknown order is domain.ErrNotFound, an event that can
+	// never be processed domain.ErrInvalidCommand.
+	RecordInstallation(ctx context.Context, cmd domain.InstallationCommand) error
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
 }

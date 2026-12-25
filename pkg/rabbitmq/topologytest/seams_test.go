@@ -42,6 +42,7 @@ var recordedSeams = []string{
 	"rating/cmd/server/main.go",
 	"resource-allocation/cmd/server/main.go",
 	"resource-inventory/cmd/server/main.go",
+	"service-activation/cmd/server/main.go",
 	"service-inventory/cmd/server/main.go",
 	"service-ordering/cmd/server/main.go",
 	"shopping-cart/cmd/server/main.go",

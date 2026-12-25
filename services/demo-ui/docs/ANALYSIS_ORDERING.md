@@ -1249,3 +1249,11 @@ The Debug Console must show all ordering-related messages so the async flow is v
 
 *Document version 1.0 — Created 2026-04-19*
 *Services covered: Qualification (TMF679), Shopping Cart (TMF663), POCV (TMF C002), Product Catalog (TMF620), Customer Management (TMF629)*
+
+## Installation step (`gap-025-appointment-order-integration`)
+`OrderConfirmationPage` renders `InstallationStep`: an optional card "Schedule your installation" (city and postcode of the area, the free
+slots grouped by UTC day as radio buttons, "Book selected slot"), replaced by "Installation booked" once the order has an appointment. The
+BFF routes (`POST /api/me/orders/{id}/appointment/slots`, `GET` and `POST .../appointment`, registered when `APPOINTMENT_URL` and
+`ORDER_MANAGEMENT_URL` are set; compose sets both) check that the order's customer relatedParty is the caller's (404 otherwise), refuse
+orders whose state takes no installation (409), answer 409 for a taken slot or an order that has an appointment already, and reply with the
+slot and status only (no technician, no place). The area is never logged. Times are UTC, as the appointment service has no time zone model.

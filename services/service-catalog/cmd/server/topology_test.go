@@ -54,13 +54,15 @@ func TestDefinitionsDeclareTheEventsExchange(t *testing.T) {
 			bound[b.Destination+" : "+b.Key] = true
 		}
 	}
-	// Service Ordering Management binds the command cmd.service.order.create to its queue, and
-	// Order Management and Service Inventory bind the service order state to their queues.
+	// Service Ordering Management binds the command cmd.service.order.create to its queue, Service
+	// Activation binds cmd.service.activation.create to its queue, and Order Management and
+	// Service Inventory bind the service order state to their queues.
 	assert.Equal(t, map[string]bool{
 		"q.order.decomposition.catalog : evt.service.specification.created": true,
 		"q.order.decomposition.catalog : evt.service.specification.updated": true,
 		"q.order.decomposition.catalog : evt.service.specification.deleted": true,
 		"q.service.ordering : cmd.service.order.create":                     true,
+		"q.service.activation : cmd.service.activation.create":              true,
 		"q.order.management.fulfilment : evt.service.order.state.changed":   true,
 		"q.assurance.service : evt.service.order.state.changed":             true,
 		"q.service.inventory : evt.service.order.state.changed":             true,

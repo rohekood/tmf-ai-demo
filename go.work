@@ -25,6 +25,7 @@ use (
 	./services/recommendation
 	./services/resource-allocation
 	./services/resource-inventory
+	./services/service-activation
 	./services/service-catalog
 	./services/service-inventory
 	./services/service-ordering

@@ -7,8 +7,8 @@ Service Ordering Management (TMF641) is the service-domain step of the order-to-
 service order and commands it; this service **owns** that service order from then on: it stores it,
 keeps its state machine, and announces every state. It also **requests the resources** of the order's
 resource facing services from Resource Allocation and is driven by the answers (section 9,
-`gap-025-resource-allocation-saga`); service activation and test plugs in later
-(`gap-025-service-activation-and-test`).
+`gap-025-resource-allocation-saga`); service activation and test is built as a service and plugs in later
+(`gap-025-service-ordering-activation`).
 
 This is the **first slice**: the ServiceOrder and its state machine over REST and over the
 decomposition's command, with the state changes as events. Hexagonal layout like the other Postgres
@@ -88,7 +88,7 @@ acknowledged --> inProgress --> completed
   an order in progress gives back what its resource orders hold: the state change queues
   `cmd.resource.order.cancel` for each of them in the same transaction (section 9). A `completed`,
   `failed` or `cancelled` order is final: a cancel of it is a 409. Undoing activation (deactivation)
-  belongs to `gap-025-service-activation-and-test`.
+  belongs to `gap-025-service-activation-followups`.
 * **Idempotent**: a request for the state the order is in changes nothing and records no event
   (REST 200), so a redelivered "start" or "complete" from a fulfilment component is harmless.
   A move the machine does not allow is `ErrInvalidTransition` (409).
@@ -378,9 +378,13 @@ bindings `ex.domain.order -> q.service.ordering.cancel` for `evt.order.managemen
 `q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq` (the exchange `ex.domain.order` exists).
 
 ### Completion
-`completed` means **resources allocated**. Service activation and test is not built
-(`gap-025-service-activation-and-test`); when it is, `completed` moves to its result and the allocation
-answer ends at a step before it. Until then the first slice's honest end state is this one.
+`completed` means **resources allocated**. Service Activation and Test is built as a service
+(`services/service-activation`, `gap-025-service-activation-and-test`) but **not wired in here yet**: it consumes
+`cmd.service.activation.create` and answers `evt.service.activation.completed` / `.failed`, and nothing in this
+service sends the command or consumes the answer. Moved, not implemented here: sending the command after the last
+allocation answer and completing the order only on a passing test result (a new `inProgress` sub-step, the
+fulfilment timeout and the cancel path covering the activation, its race tests) is `gap-025-service-ordering-activation`.
+Until then the first slice's honest end state is this one.
 
 ### The checkout hold is unchanged (decision)
 `cmd.inventory.resource.reserve` / `.release` (and, then, `mock-inventory`) stay as the checkout's capacity

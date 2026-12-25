@@ -7,6 +7,10 @@ import * as api from './api';
 vi.mock('./api', () => ({
     useOrder: vi.fn(),
 }));
+// The installation step has its own tests (InstallationStep.test.tsx); here it is a marker.
+vi.mock('./InstallationStep', () => ({
+    default: ({ orderId }: { orderId: string }) => <div data-testid="installation-step-stub" data-order-id={orderId} />,
+}));
 
 const fee = { amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' };
 const cart = {
@@ -48,6 +52,23 @@ describe('OrderConfirmationPage', () => {
         expect(link).toHaveAttribute('href', '/order/qualify');
         expect(screen.queryByTestId('order-summary')).not.toBeInTheDocument();
         expect(screen.getByTestId('order-summary-status')).toBeEmptyDOMElement();
+    });
+
+    it('offers the installation step for the order of the route', () => {
+        renderPage();
+        expect(screen.getByTestId('installation-step-stub')).toHaveAttribute('data-order-id', 'ord-1');
+    });
+
+    it('has no installation step without an order id in the route', () => {
+        vi.mocked(api.useOrder).mockReturnValue({} as unknown as ReturnType<typeof api.useOrder>);
+        render(
+            <MemoryRouter initialEntries={['/order/confirmation']}>
+                <Routes>
+                    <Route path="/order/confirmation" element={<OrderConfirmationPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+        expect(screen.queryByTestId('installation-step-stub')).not.toBeInTheDocument();
     });
 
     it('reads the order by its id from the route, not the cart', () => {

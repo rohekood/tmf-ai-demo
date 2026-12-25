@@ -4,6 +4,7 @@ import { ButtonLink } from '../../components/button/Button';
 import { formatMoney } from '../../lib/format';
 import { useOrder } from './api';
 import { ItemFee, OneTimeFee, TaxBreakdown } from './cartTotals';
+import InstallationStep from './InstallationStep';
 
 const ORDER_SUMMARY_UNAVAILABLE =
     'The order summary is not available right now. Your order is placed; keep the order ID above.';
@@ -54,6 +55,8 @@ export default function OrderConfirmationPage() {
             <p className="field-hint" role="status" data-testid="order-summary-status">
                 {status}
             </p>
+
+            {orderId && <InstallationStep orderId={orderId} />}
 
             <div className="pt-4">
                 <ButtonLink variant="link" to="/order/qualify">Check availability for another address</ButtonLink>

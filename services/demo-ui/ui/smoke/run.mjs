@@ -120,6 +120,12 @@ const orderReply = (id, cart) => ({
         { priceType: 'recurring', amount: cart.totalPriceAmount, netAmount: cart.totalNetAmount, taxAmount: cart.totalTaxAmount, taxRate: cart.taxRate, currency: cart.totalPriceCurrency },
     ],
 });
+// Free installation slots as the BFF offers them (UTC, grouped by day on screen).
+const installSlots = [
+    { startDateTime: '2026-12-28T08:00:00Z', endDateTime: '2026-12-28T10:00:00Z' },
+    { startDateTime: '2026-12-28T10:00:00Z', endDateTime: '2026-12-28T12:00:00Z' },
+    { startDateTime: '2026-12-29T08:00:00Z', endDateTime: '2026-12-29T10:00:00Z' },
+];
 const apiRoutes = {
     '/api/me/orders/ORD-1001': orderReply('ORD-1001', cartReply('cart-1', 'Active', pricedTotals)),
     '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
@@ -1170,6 +1176,82 @@ const scenarios = [
     { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
     { name: 'cart-narrow', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
         viewport: { width: 390, height: 800 }, check: checkCart },
+    {
+        // The installation step of the confirmation: the free slots of the area, grouped by day (UTC), one is
+        // chosen and booked, and the card turns into the booked appointment. The request carries the area and
+        // the chosen slot, nothing else.
+        name: 'installation-book', path: '/order/confirmation/ord-inst', expect: 'Order Confirmed!', alsoExpect: 'Schedule your installation',
+        routes: {
+            '/api/me/orders/ord-inst': orderReply('ord-inst', cartReply('cart-1', 'Active', pricedTotals)),
+            'POST /api/me/orders/ord-inst/appointment/slots': { slots: installSlots },
+            'POST /api/me/orders/ord-inst/appointment': { appointment: { id: 'ap-1', status: 'confirmed', ...installSlots[1] } },
+        },
+        async check(page, problems, requests, shot) {
+            await page.getByLabel('City').fill('Tallinn');
+            await page.getByLabel('Postcode').fill('10111');
+            await page.getByRole('button', { name: 'Show free slots' }).click();
+            await page.getByTestId('installation-slots').waitFor({ timeout: 5_000 });
+            const days = await page.locator('.installation__day').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+            if (days.join('|') !== 'Monday 28 December|Tuesday 29 December') problems.push(`unexpected slot days: ${days}`);
+            if (!(await page.getByRole('button', { name: 'Book selected slot' }).isDisabled())) problems.push('booking is enabled before a slot is chosen');
+            await shot('installation-free-slots');
+            await page.getByLabel('10:00-12:00 UTC').check();
+            await shot('installation-slot-chosen');
+            const booking = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/ord-inst/appointment'));
+            await page.getByRole('button', { name: 'Book selected slot' }).click();
+            const body = JSON.parse((await booking).postData() ?? '{}');
+            if (JSON.stringify(body) !== JSON.stringify({ ...installSlots[1], city: 'Tallinn', postcode: '10111' })) problems.push(`unexpected booking body: ${JSON.stringify(body)}`);
+            await page.getByTestId('installation-booked').waitFor({ timeout: 5_000 });
+            const text = plainSpaces((await page.getByTestId('installation-booked').textContent()) ?? '');
+            if (!text.includes('Monday 28 December, 10:00-12:00 UTC')) problems.push(`the booked card lacks the slot: ${text}`);
+            await expectContrast(page.getByTestId('installation-booked').locator('p').first(), problems, 'installation booked text');
+            await shot('installation-booked-after-booking');
+        },
+    },
+    {
+        // A reload of the confirmation shows the appointment the order already has, not the form.
+        name: 'installation-already-booked', path: '/order/confirmation/ord-inst', expect: 'Installation booked',
+        routes: {
+            '/api/me/orders/ord-inst': orderReply('ord-inst', cartReply('cart-1', 'Active', pricedTotals)),
+            '/api/me/orders/ord-inst/appointment': { appointment: { id: 'ap-1', status: 'confirmed', ...installSlots[1] } },
+        },
+        async check(page, problems, requests, shot) {
+            if (await page.getByRole('button', { name: 'Show free slots' }).count()) problems.push('the form is shown for an order that has an appointment');
+            await shot('installation-already-booked-check');
+        },
+    },
+    {
+        // Another customer took the slot first: the BFF answers 409, the step says so, drops the choice and
+        // shows what is free now.
+        name: 'installation-slot-taken', path: '/order/confirmation/ord-inst', expect: 'Order Confirmed!', alsoExpect: 'Schedule your installation',
+        routes: {
+            '/api/me/orders/ord-inst': orderReply('ord-inst', cartReply('cart-1', 'Active', pricedTotals)),
+            'POST /api/me/orders/ord-inst/appointment/slots': { slots: installSlots },
+        },
+        conflicts: { 'POST /api/me/orders/ord-inst/appointment': 'That time slot is no longer available. Choose another.' },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Show free slots' }).click();
+            await page.getByTestId('installation-slots').waitFor({ timeout: 5_000 });
+            await page.getByLabel('08:00-10:00 UTC').first().check();
+            await page.getByRole('button', { name: 'Book selected slot' }).click();
+            const alert = page.getByRole('alert').filter({ hasText: 'no longer available' });
+            await alert.waitFor({ timeout: 5_000 });
+            await expectContrast(alert, problems, 'installation conflict alert');
+            if (await page.getByRole('radio', { checked: true }).count()) problems.push('the taken slot is still chosen');
+            await shot('installation-slot-taken-check');
+        },
+    },
+    {
+        // The appointment service is not reachable (the BFF answers 502): the confirmation stays usable and
+        // says scheduling is not available.
+        name: 'installation-unavailable', path: '/order/confirmation/ord-inst', expect: 'Order Confirmed!', alsoExpect: 'Installation scheduling is not available right now.',
+        routes: { '/api/me/orders/ord-inst': orderReply('ord-inst', cartReply('cart-1', 'Active', pricedTotals)) },
+        failing: ['/api/me/orders/ord-inst/appointment'],
+        async check(page, problems, requests, shot) {
+            if (await page.getByRole('button', { name: 'Show free slots' }).count()) problems.push('the form is shown although scheduling is unavailable');
+            await shot('installation-unavailable-check');
+        },
+    },
     { name: 'confirmation', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!', check: checkConfirmation },
     { name: 'confirmation-narrow', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!',
         viewport: { width: 390, height: 800 }, check: checkConfirmation },
@@ -1911,8 +1993,13 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}, l
         // `failingWrites`: `METHOD /api/...` keys that fail with a 500 while the GETs of the same path still answer.
         if (scenario.failingWrites?.includes(`${route.request().method()} ${pathname}`)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
+        // `conflicts`: `METHOD /api/...` keys that answer 409 with the BFF's error body (a slot taken meanwhile).
+        const conflict = scenario.conflicts?.[`${route.request().method()} ${pathname}`];
+        if (conflict) return route.fulfill({ status: 409, json: { error: conflict, correlationId: 'smoke' } });
         const routes = { ...apiRoutes, ...scenario.routes };
         if (route.request().method() === 'GET' && pathname in routes) return route.fulfill({ json: routes[pathname] });
+        // The installation step of every confirmation reads the order's appointment: none unless a scenario says so.
+        if (route.request().method() === 'GET' && /^\/api\/me\/orders\/[^/]+\/appointment$/.test(pathname)) return route.fulfill({ json: { appointment: null } });
         // Non-GET mocks are keyed `POST /api/...` in the scenario's routes.
         const methodKey = `${route.request().method()} ${pathname}`;
         if (methodKey in routes) return route.fulfill({ json: routes[methodKey] });
@@ -1977,7 +2064,7 @@ async function main() {
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.failingWrites && /status of 500/.test(m.text()) && s.failingWrites.some((key) => m.location().url.endsWith(key.slice(key.indexOf(' ') + 1)))) && !(s.signInFails && /^Error starting sign in/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.failingWrites && /status of 500/.test(m.text()) && s.failingWrites.some((key) => m.location().url.endsWith(key.slice(key.indexOf(' ') + 1)))) && !(s.signInFails && /^Error starting sign in/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.conflicts && /status of 409/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });

@@ -1184,3 +1184,138 @@ func TestRequestCancel_FailureLeavesNothingBehind(t *testing.T) {
 		})
 	}
 }
+
+func installCmd(order domain.ProductOrder, wo string, at time.Time) domain.InstallationCommand {
+	return domain.InstallationCommand{WorkOrderID: wo, AppointmentID: uuid.NewString(), OrderID: order.ID, State: "completed", CompletedAt: at}
+}
+
+func installed(o domain.ProductOrder) domain.OutboxEvent {
+	payload, _ := json.Marshal(map[string]string{"sagaId": o.SagaID, "orderId": o.ID, "state": o.State, "workOrderId": o.Installation.WorkOrderID})
+	return domain.OutboxEvent{ID: uuid.NewString(), Topic: domain.EvtInstallationCompleted, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
+}
+
+func installations(t *testing.T, db *gorm.DB, sagaID string) []repository.OutboxTable {
+	t.Helper()
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("topic = ? AND payload->>'sagaId' = ?", domain.EvtInstallationCompleted, sagaID).Order("created_at, id").Find(&rows).Error)
+	return rows
+}
+
+func TestRecordInstallation_RecordsTheFirstVisitOnceAndNeverTouchesTheOrderState(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	_, err := repo.CompleteOrder(context.Background(), order.ID, t0, completedEvent(order.SagaID, order.ID))
+	require.NoError(t, err)
+	wo := uuid.NewString()
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1")
+
+	result, state, err := repo.RecordInstallation(ctx, installCmd(order, wo, t0.Add(time.Minute)), t0.Add(time.Hour), installed)
+	require.NoError(t, err)
+	assert.Equal(t, domain.InstallationApplied, result)
+	assert.Equal(t, domain.StateCompleted, state)
+
+	stored, err := repo.GetOrder(ctx, order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, stored.State, "the product order's own state is untouched")
+	require.NotNil(t, stored.Installation)
+	assert.Equal(t, domain.Installation{WorkOrderID: wo, CompletedAt: t0.Add(time.Minute)}, *stored.Installation)
+	assert.Nil(t, stored.Fulfilment, "the fulfilment is a separate fact")
+	rows := installations(t, db, order.SagaID)
+	require.Len(t, rows, 1)
+	assert.JSONEq(t, `{"user":"auth0|u1","X-User-ID":"auth0|u1"}`, string(rows[0].Headers))
+	var auditUser string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'U' AND new_data->>'installation_work_order_id' = ? AND new_data->>'id' = ?`, wo, order.ID).Scan(&auditUser).Error)
+	assert.Equal(t, "auth0|u1", auditUser)
+}
+
+func TestRecordInstallation_ARedeliveryAndASecondVisitChangeAndQueueNothing(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	wo := uuid.NewString()
+	record := func(id string) string {
+		result, _, err := repo.RecordInstallation(context.Background(), installCmd(order, id, t0), t0, installed)
+		require.NoError(t, err)
+		return result
+	}
+
+	assert.Equal(t, domain.InstallationApplied, record(wo))
+	assert.Equal(t, domain.InstallationDuplicate, record(wo), "a redelivery")
+	assert.Equal(t, domain.InstallationOther, record(uuid.NewString()), "the first visit stands")
+
+	stored, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, wo, stored.Installation.WorkOrderID)
+	assert.Len(t, installations(t, db, order.SagaID), 1)
+}
+
+func TestRecordInstallation_AnUnknownOrderIsNotFoundAndAnOrderWithoutAVisitHasNone(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	stored, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Nil(t, stored.Installation)
+
+	_, _, err = repo.RecordInstallation(context.Background(), domain.InstallationCommand{WorkOrderID: uuid.NewString(), OrderID: uuid.NewString(), State: "completed", CompletedAt: t0}, t0, installed)
+
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestRecordInstallation_ConcurrentDeliveriesRecordOneVisit(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	wos := []string{uuid.NewString(), uuid.NewString()}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, err := repo.RecordInstallation(context.Background(), installCmd(order, wos[i%2], t0), t0, installed)
+			assert.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+
+	stored, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Contains(t, wos, stored.Installation.WorkOrderID)
+	assert.Len(t, installations(t, db, order.SagaID), 1, "one notification, for the visit that stands")
+}
+
+func TestRecordInstallation_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"user setting", "raw", "set_config"},
+		{"lock", "query", "product_orders"},
+		{"update", "update", "product_orders"},
+		{"outbox insert", "create", "outbox_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo, order := storedOrder(t, db)
+			failWhen(t, db, tc.kind, tc.needle)
+
+			_, _, err := repo.RecordInstallation(context.Background(), installCmd(order, uuid.NewString(), t0), t0, installed)
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db record installation failed")
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			assert.Empty(t, installations(t, clean, order.SagaID))
+			var wo *string
+			require.NoError(t, clean.Raw(`SELECT installation_work_order_id FROM product_orders WHERE id = ?`, order.ID).Scan(&wo).Error)
+			assert.Nil(t, wo)
+		})
+	}
+}
+
+// The installation columns are set together or not at all.
+func TestInstallationColumns_AreConstrained(t *testing.T) {
+	db := setupDB(t)
+	_, order := storedOrder(t, db)
+
+	partial := db.Exec(`UPDATE product_orders SET installation_work_order_id = ? WHERE id = ?`, uuid.NewString(), order.ID).Error
+	assert.ErrorContains(t, partial, "product_orders_installation_all_or_none")
+}

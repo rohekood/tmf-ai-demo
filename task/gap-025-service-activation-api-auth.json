@@ -1,0 +1,30 @@
+{
+  "title": "Authenticate the Service Activation read API",
+  "description": "The TMF640 monitor and TMF653 serviceTest read API of services/service-activation is unauthenticated: it exposes configuration references and failure reasons of every service order. cmd/server/main.go carries a TODO(gap-025-service-activation-api-auth) at the route mount. Add authentication and authorisation (operators only), following gap-025-service-inventory-api-auth, gap-025-service-ordering-api-auth and gap-025-resource-allocation-api-auth, and remove the TODO.",
+  "area": "services/service-activation",
+  "depends_on": [
+    "gap-025-service-activation-and-test"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": false
+    },
+    {
+      "step": "Service docs, docs/interfaces/service-activation.json and docs/ANALYSIS.md row updated; the TODO removed",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "status": "open",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": []
+}

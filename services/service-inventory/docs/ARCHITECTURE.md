@@ -19,7 +19,7 @@ ex.domain.service  evt.service.order.state.changed {serviceOrder: {id, orderId, 
 * **Only `completed` creates services.** Service Ordering publishes every state change; the
   consumer acknowledges and ignores `acknowledged`, `inProgress`, `failed` and `cancelled`
   (no service is created for an order that never completed). `completed` currently means the
-  resource orders were allocated, until activation drives the end (`gap-025-service-activation-and-test`),
+  resource orders were allocated, until activation drives the end (`gap-025-service-ordering-activation`),
   so the services are recorded `active` as of that moment; an activation step may later create them
   `inactive` and activate them.
 * **The event carries what the services need**: the customer (`customerId`, set when the service
@@ -73,4 +73,4 @@ own through the BFF) like its siblings.
   (`gap-025-service-inventory-chart`), authentication (`gap-025-service-inventory-api-auth`),
   terminating the services of a cancelled service order or product order
   (`gap-025-service-inventory-terminate-on-cancel`), service lifecycle states beyond `active` and
-  modify/delete actions (with `gap-025-service-activation-and-test`), the BFF/UI.
+  modify/delete actions (with `gap-025-service-activation-followups`), the BFF/UI.
