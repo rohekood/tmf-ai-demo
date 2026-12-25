@@ -13,7 +13,7 @@
     }
   },
   "cmd.inventory.resource.reserve": {
-    "description": "Command to lock a resource for a specific Saga. The demo has no per-port locations on a cart, so the command carries the saga's cart items (each as the shopping-cart service snapshots it, below; itemPrice is the TMF663 price list, always present: the recurring entry first, then a oneTime entry only for an item whose offering has a one-time fee, see docs/interfaces/shopping-cart.json; a provider may ignore it: price and unitAmount stay the recurring price) and the provider decides what to lock (mock-inventory always succeeds: it is a checkout capacity hold that holds nothing; the real per-RFS allocation is requested later by Service Ordering through cmd.resource.order.create, docs/interfaces/resource-allocation.json). The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
+    "description": "Command that asks the Inventory provider whether the checkout can be served, as the saga's INVENTORY step. The provider is services/resource-allocation (queue q.resource.checkout bound to ex.domain.order, answers on ex.domain.order): it checks that the pools of an access service (RS_PORT, RS_VLAN, RS_ONT) each have a free resource and answers evt.inventory.resource.reserved or evt.inventory.resource.failed. It is a capacity check, not a hold: nothing is locked or stored, because the cart names offerings and not the resource facing services, and the real per-RFS allocation is requested after checkout by Service Ordering through cmd.resource.order.create (docs/interfaces/resource-allocation.json); between the check and the allocation another checkout can take the last resource, which then fails the service order (fallout), never double-allocates. The check is one read without locks and answers at once, never waiting for a contended pool. The demo has no per-port locations on a cart, so the command carries the saga's cart items (each as the shopping-cart service snapshots it, below; itemPrice is the TMF663 price list, always present: the recurring entry first, then a oneTime entry only for an item whose offering has a one-time fee, see docs/interfaces/shopping-cart.json); a provider may ignore them (resource-allocation reads only sagaId). The answer is a pure function of the pools, so a redelivered command is answered again and pocv ignores an answer it no longer waits for (docs/design/04_order_capture_saga.md section 5). The reservation key is the sagaId; neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
     "payload": {
       "sagaId": "uuid",
       "items": [
@@ -45,13 +45,21 @@
     }
   },
   "evt.inventory.resource.reserved": {
-    "description": "Reply to cmd.inventory.resource.reserve: the resources are locked. POCV moves the saga to PAYMENT. The id field is named orderId for historical reasons but carries the sagaId (there is no separate order or reservation id at this step); pocv reads it as the saga id.",
+    "description": "Reply to cmd.inventory.resource.reserve: every pool of the checkout plan has a free resource (nothing is locked, see the command). POCV moves the saga to PAYMENT. The id field is named orderId for historical reasons but carries the sagaId (there is no separate order or reservation id at this step); pocv reads it as the saga id.",
     "payload": {
       "orderId": "uuid (the sagaId of the command)"
     }
   },
+  "evt.inventory.resource.failed": {
+    "description": "Reply to cmd.inventory.resource.reserve: a pool of the checkout plan has no free resource, so the checkout is refused before any payment is asked for. POCV ends the saga FAILED with failureReason INVENTORY_UNAVAILABLE and sends no release (nothing was held). pocv reads orderId (the sagaId) only; reason and resourceSpecifications are for operators and logs.",
+    "payload": {
+      "orderId": "uuid (the sagaId of the command)",
+      "reason": "string (InsufficientCapacity)",
+      "resourceSpecifications": ["string (the resource specifications whose pool has no free resource: RS_PORT | RS_VLAN | RS_ONT)"]
+    }
+  },
   "cmd.inventory.resource.release": {
-    "description": "Compensation Command to unlock resources. It carries no resource id or resources list on purpose: the provider looks up the reservation it keyed by sagaId on cmd.inventory.resource.reserve and releases it, and a repeated release for the same sagaId is a no-op that is still confirmed.",
+    "description": "Compensation Command to unlock resources. It carries no resource id or resources list on purpose: the provider looks up the reservation it keyed by sagaId on cmd.inventory.resource.reserve and releases it, and a repeated release for the same sagaId is a no-op that is still confirmed. resource-allocation holds nothing at the checkout (its reserve is a capacity check), so it only confirms: every release, a repeat and one for an unknown sagaId included, is answered with evt.inventory.resource.released.",
     "payload": {
       "sagaId": "uuid",
       "reason": "string (PaymentDeclined | SagaTimedOut | CompensationRetry)"
