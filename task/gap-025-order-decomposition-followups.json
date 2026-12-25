@@ -50,7 +50,12 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/702",
     "verdict": "needs_work",
     "comments": [
-      "docs/interfaces/order-decomposition.json:12 (cmd.service.order.create description) still says \"until then the broker drops the message (the publish is not mandatory, like the service catalog's events)\". This change makes the relay publish mandatory and hold unroutable rows PENDING, so the governed interface contract (docs.specs: docs/interfaces/) now states the opposite of the behaviour. The PR updated only services/order-decomposition/docs/ARCHITECTURE.md. Update the contract text (held PENDING and retried until a queue is bound; consumer idempotent on orderId/externalId) and keep contract_test passing."
+      {
+        "summary": "docs/interfaces/order-decomposition.json:12 (cmd.service.order.create description) still says \"until then the broker drops the message (the publish is not mandatory, like the service catalog's events)\". This change makes the relay publish mandatory and hold unroutable rows PENDING, so the governed interface contract (docs.specs: docs/interfaces/) now states the opposite of the behaviour. The PR updated only services/order-decomposition/docs/ARCHITECTURE.md. Update the contract text (held PENDING and retried until a queue is bound; consumer idempotent on orderId/externalId) and keep contract_test passing.",
+        "file": "docs/interfaces/order-decomposition.json",
+        "line": 12,
+        "severity": "blocking"
+      }
     ],
     "notes": "order-decomposition 100% coverage incl. real-broker TestRun_HoldsTheCommandUntilAQueueIsBound; pkg untouched (WithMandatory existing, matches return to publish by unique MessageId, return handled before ack result); gofmt/vet/golangci-lint/check-modules-standalone pass. The service has a single routing key so a held row cannot block another topic today. Non-blocking: warn log per held row per poll, and batch starvation if other topics are added; tracked in gap-025-order-decomposition-followups-followups. pr-decision override: code, tests (100% cover, -race) and diff verified, but the interface contract doc is stale and now false; see comments."
   },
