@@ -11,6 +11,14 @@
     {
       "step": "customer-management logAndReply now logs every ErrNotFound at Info for all handlers (e.g. onboarding with a missing party, or any future patch/delete reply). Acceptable today (each is the caller's 404) but decide and record whether non-read handlers should keep Error/Warn, or scope the Info level to the read handler",
       "done": false
+    },
+    {
+      "step": "cache.Catalog.lead has no defer: if next.Offerings panics, c.flight stays set and done is never closed, so every later caller becomes a follower and waits until its own ctx ends (cache wedged for the process). Make lead clear the flight and close done in a defer (treat a panic as an abandoned flight) and add a test",
+      "done": false
+    },
+    {
+      "step": "cache.Catalog: a caller arriving after Invalidate while an older flight is still running joins that flight and gets the pre-Invalidate read (it is not stored, but is returned). Decide whether Invalidate should also detach the current flight so later callers start a fresh read, and record the decision",
+      "done": false
     }
   ]
 }
