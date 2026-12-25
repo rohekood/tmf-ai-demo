@@ -5,11 +5,13 @@ The Geographic Address service answers two questions about a service location: *
 address** (TMF673 Geographic Address Management) and **can the service be delivered there**
 (technical feasibility, TMF645 Service Qualification). It replaces `mock-gis` as the GIS provider
 of the qualification flow (`docs/design/02_qualification_flow.md`, `docs/ANALYSIS.md` s.2.1 and
-s.2.4; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slice**:
-rule-based and stateless.
+s.2.4; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slices**:
+rule-based feasibility, plus a persistent address register.
 
-* It owns **no database**. Validation is a set of rules (section 1) and the footprint is
-  configuration, so the service scales horizontally with nothing to migrate.
+* It owns **one table**, the address register (section 1): every valid address it has seen, once,
+  under a random id. Validation is a set of rules and the footprint is configuration, so a
+  feasibility answer needs no state; the register is what makes an address id durable and shared
+  by all replicas. Postgres: database `tmf_geo_address_db`, migrations run at start.
 * It speaks **REST** to TMF clients (section 2) and **RabbitMQ request-reply** to qualification
   (section 3), on one HTTP port (`HTTP_PORT`, default 8080) shared with the probes.
 
@@ -26,43 +28,51 @@ rule-based and stateless.
   technology `GPON`, the values `mock-gis` answers.
 * **Feasibility** of an address: invalid -> not feasible (`INVALID_ADDRESS`); valid but in an
   unserved city -> not feasible (`OUT_OF_FOOTPRINT`); otherwise feasible.
-* **Address id** (`domain.IDCodec`): the service keeps no address table, so the id of a valid
-  address carries the address, **sealed**: the JSON of the address encrypted and authenticated
-  with AES-256-GCM, under keys derived (HMAC-SHA-256) from the secret `GEO_ADDRESS_ID_KEY`, and
-  written as unpadded base64url. **Format**: `base64url(version || nonce || ciphertext || tag)`;
-  `version` is one byte (currently `1`) and is bound to the seal as additional data, so it
-  cannot be relabelled. An id of an unknown version, and an id of the first sealed format
-  (which had no version byte), is unknown (404), and so is an id longer than `MaxIDLen`
-  (6540 characters, a little above the longest id a valid address can have, 6528: every field at 200 runes that JSON
-  escapes to six bytes), which is refused before any base64 or AES work. A new format takes the
-  next version number, and that version must derive a new SIV key or include the version byte
-  in the nonce HMAC input (today the HMAC covers only the address, so two versions would share a
-  nonce for the same address). A (key, nonce) pair must never repeat across versions: AES-GCM
-  nonce reuse, here with different additional data, leaks the GHASH authentication key and
-  enables forgery. The id is deterministic (the GCM nonce is an HMAC of the
-  address, a synthetic IV), so one address always has one id and the id reveals only that
-  equality. Consequences: street and number (personal data) never appear in URLs, access logs or
-  proxies, whatever those record; nobody without the secret can read an id or mint one for an
-  address that was not validated (a forged, altered, truncated or foreign id fails
-  authentication and is unknown, 404); replicas with the same secret retrieve each other's ids.
-  Only the holder of the secret can recover the address (the service itself does, on GET): the id
-  is opaque, not one-way. **Malformed ids**: the id is not a UUID, so the platform's canonical-UUID
-  path rule (appointment, agreement) does not apply here; the rule is "opaque id, anything that is
-  not an id this service sealed is 404" (a UUID in any spelling included), with no database or
-  use case work beyond the codec's own checks. A one-way id needs a stored register (`gap-025-geo-address-persistence`).
-  **Compatibility**: the first version issued the plain base64url JSON of the address as id;
-  those ids are no longer accepted (404). Nothing stores them: qualification, the BFF and the
-  cart and order snapshots pass the address by value (`query.gis.geography.check`, `place`) and
-  never keep a geographicAddress id. Rotating the secret likewise invalidates every id issued
-  under the old one; anyone who stores ids must re-validate after a rotation. The version-less
-  sealed ids of the earlier revision of this slice were never released and are 404 too.
+* **Address register** (`internal/adapter/repository`, Postgres, `addresses` table): a valid
+  address is stored once, keyed by `fingerprint`, the SHA-256 of its normalized fields (`Address.Key`,
+  each field length-prefixed; case-sensitive, there is no fuzzy matching until there is a
+  gazetteer). The fingerprint is unique, so one address has one row and one id however often and
+  from whichever replica it is validated. The unique index is on the hash because five 200-character
+  fields do not fit a btree entry.
+* **Address id**: a random version-4 UUID (`domain.NewAddressID`, canonical lowercase form), drawn
+  from the system's random source when the address is first registered and **unrelated to the
+  address**: one-way, it cannot be derived from the address, nor an address read from it, nor
+  another id guessed. Street and number (personal data) never appear in URLs, access logs or
+  proxies; only the register resolves an id. **Malformed ids**: `domain.IsAddressID` accepts the
+  canonical form only (no upper case, braces, URN prefix or missing hyphens); anything else is 404
+  without a database query. An id the register does not hold is 404.
+  **Concurrency**: `Register` is `INSERT ... ON CONFLICT (fingerprint) DO NOTHING`, then, when no
+  row was inserted, a read of the id by fingerprint, in one transaction (READ COMMITTED). A
+  concurrent insert of the same address waits on the unique index until the first commits (then
+  the waiter reads its id) or rolls back (then it inserts). Nothing is read before the insert, so
+  there is no check-then-act window; a conflict changes no row, so repeating a validation adds no
+  audit row. Tests: `register_test.go` holds one insert uncommitted, proves the second is waiting
+  on its lock (`pg_stat_activity`), then commits or rolls back (bounded waits, no sleeps).
+  **Audit**: the table has the standard audit trigger (migration 000002); the insert runs in a
+  transaction that first sets `app.current_user` (the propagated user, else `system.geo-address`).
+  **Retention**: there is none yet; the register only grows (an address is personal data: an
+  erasure/retention policy is a follow-up, `gap-025-geo-address-register-retention`).
+* **Legacy ids (migration)**: before the register the id was a sealed token (AES-256-GCM under
+  `GEO_ADDRESS_ID_KEY`, `base64url(version || nonce || ciphertext || tag)`, see
+  `domain.IDCodec`) that carried the address. Those tokens may sit in clients' bookmarks, so
+  they are **accepted on read**: `GET geographicAddress/{token}` opens the token (only the holder
+  of the secret can, so nobody can mint one), **registers the address it carries** (idempotent)
+  and answers with the address under its **register id** and href, which is the id to keep
+  from then on. Reading the same token again gives the same register id. Nothing is written
+  except that upsert and no table maps tokens to ids. This needs `GEO_ADDRESS_ID_KEY` still
+  configured; **without it a sealed token is 404** (as is an unknown, malformed, over-long
+  (`MaxIDLen`) or unversioned one) and the service logs nothing about it. New ids are never sealed.
+  The codec is removed once no sealed id is in use (`gap-025-geo-address-legacy-id-retire`);
+  nothing inside the platform stores an id (qualification, the BFF, carts and orders pass the
+  address by value), so the exposure is external clients only. Rotating the secret invalidates the
+  legacy tokens issued under the old one, not the register ids.
 
 ## 2. REST API (`internal/adapter/handler`)
 | Method and path | Result |
 |-----------------|--------|
-| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying `id` and `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation resource has **no `href`**: it is not stored, so no GET could serve it (a dangling href is worse than none). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body is a 400. `partial` and `provideAlternative` are not supported yet. |
-| `GET /tmf-api/geographicAddressManagement/v4/geographicAddress/{id}` | 200 `GeographicAddress` for an id a successful validation returned, 404 otherwise. |
-| `POST /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 201 `CheckServiceQualification`, state `done`, answered synchronously. Body `{"serviceQualificationItem": [{"id", "service": {"serviceSpecification": {"id"}, "place": [{"role", "streetName", ...}]}}]}` (1 to 20 items, the first `place` of an item is its address). Each item gets `qualificationResult` `qualified` (with `serviceCharacteristic` `zoneId` and `technology`) or `unqualified` (with `eligibilityUnavailabilityReason` `[{code, label}]`, codes `INVALID_ADDRESS` or `OUT_OF_FOOTPRINT`). The specification is echoed, not evaluated: feasibility depends on the address only. Not stored, so it has **no `href`** and there is no `GET` on a check; both come with stored checks (`gap-025-geo-address-persistence`). |
+| `POST /tmf-api/geographicAddressManagement/v4/geographicAddressValidation` | 201 `GeographicAddressValidation`. Body `{"submittedGeographicAddress": {"streetName","streetNr","city","postcode","country"}}`. `validationResult` is `success` (with `validGeographicAddress`, carrying the register `id` and its `href`; `submittedGeographicAddress` echoes the address **normalized** (trimmed), not as submitted) or `fail` (with `validationFailures`, a non-TMF extension: `[{field, reason}]`). The validation resource has **no `href`**: it is not stored, so no GET could serve it (a dangling href is worse than none). An invalid address is still a 201: the validation ran and failed. A missing or non-JSON body is a 400; a register failure is a 500 (`internal error`, nothing about the address in the body or the log). `partial` and `provideAlternative` are not supported yet (`gap-025-geo-address-partial-validation`). |
+| `GET /tmf-api/geographicAddressManagement/v4/geographicAddress/{id}` | 200 `GeographicAddress` for a register id (what a successful validation returned, in any replica and after any restart), 404 otherwise; a legacy sealed id also gives 200, under its register id (section 1). |
+| `POST /tmf-api/serviceQualificationManagement/v4/checkServiceQualification` | 201 `CheckServiceQualification`, state `done`, answered synchronously. Body `{"serviceQualificationItem": [{"id", "service": {"serviceSpecification": {"id"}, "place": [{"role", "streetName", ...}]}}]}` (1 to 20 items, the first `place` of an item is its address). Each item gets `qualificationResult` `qualified` (with `serviceCharacteristic` `zoneId` and `technology`) or `unqualified` (with `eligibilityUnavailabilityReason` `[{code, label}]`, codes `INVALID_ADDRESS` or `OUT_OF_FOOTPRINT`). The specification is echoed, not evaluated: feasibility depends on the address only. Not stored, so it has **no `href`** and there is no `GET` on a check; both come with stored checks (`gap-025-geo-address-stored-checks`). |
 
 Errors are the TMF error body `{code, reason, message, status}`. The API is unauthenticated and
 cluster-internal like the other order-to-cash services; authentication follows
@@ -96,20 +106,28 @@ convention or be added to the guard.
 ## 4. Layout and configuration
 Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usecase`,
 `internal/adapter/handler` (HTTP and RPC), `internal/adapter/peerguard` (single GIS provider),
-`cmd/server` (wiring). Probes come from `pkg/health`
-(`/healthz`, `/readyz`, `/health`; readiness is the broker connection and the consumer, there is no
-database).
+`internal/adapter/repository` (the register), `cmd/server` (wiring). Probes come from `pkg/health`
+(`/healthz`, `/readyz`, `/health`; readiness is the database, the broker connection and the consumer).
+`internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit), run
+by `golang-migrate` at start; the image copies it next to the binary.
 
 | Variable | Meaning |
 |----------|---------|
 | `RABBITMQ_URL` | Broker (default `amqp://guest:guest@localhost:5672/`) |
 | `HTTP_PORT` | REST and probe port (default 8080) |
 | `GEO_UNSERVED_CITIES` | Cities outside the footprint (default `Nowhere`) |
-| `GEO_ADDRESS_ID_KEY` | Secret (at least 16 bytes) that seals the address ids. Share it between replicas; keep it in a secret store. Unset: a random key per start and a warning, so ids do not outlive the process. `docker-compose.yml` defaults it to a fixed, public, **dev-only** literal so ids survive restarts of the dev stack; never use it outside compose, and charts must supply a real secret |
+| `DB_URL` | Postgres of the register (**required**), e.g. `postgres://user:pass@host:5432/tmf_geo_address_db?sslmode=disable`; the `DB_MAX_OPEN_CONNS` family sizes the pool (`POSTGRES_STANDARDS.md` s.4) |
+| `GEO_ADDRESS_ID_KEY` | Optional. The secret (at least 16 bytes) the sealed ids of the first version were issued under; set, those ids keep resolving (section 1), unset they are 404. It seals nothing new. `docker-compose.yml` keeps a fixed, public, **dev-only** literal so ids from an older dev stack still work; no other deployment should carry it |
 
 ## 5. Not in this slice
-Persistent addresses, a real gazetteer, TMF673 `partial`/`provideAlternative` and a stored,
-retrievable `checkServiceQualification` (`gap-025-geo-address-persistence`), API authentication
-(`gap-025-geo-address-api-auth`), the reason in qualification's constraint
-(`gap-025-qualification-gis-reason`), the Helm chart and cluster deployment
-(`gap-025-geo-address-chart`; it must provide `GEO_ADDRESS_ID_KEY` from a secret).
+Moved, not implemented here (each is its own task, split off `gap-025-geo-address-persistence`):
+* A gazetteer (street-level coverage, zone and technology per address instead of the fixed
+  `ZONE_A`/`GPON`): `gap-025-geo-address-gazetteer`.
+* TMF673 `partial` results and `provideAlternative`: `gap-025-geo-address-partial-validation`.
+* A stored `CheckServiceQualification` with `GET`, the `serviceSpecification` filter and the
+  restored `href`s of the check and the validation: `gap-025-geo-address-stored-checks`.
+* Retention and erasure of registered addresses: `gap-025-geo-address-register-retention`.
+* Removing the legacy sealed-id codec: `gap-025-geo-address-legacy-id-retire`.
+* The Helm chart and cluster deployment, with `DB_URL` from a secret and the `dbPool.*` values
+  (`gap-025-geo-address-chart`); API authentication (`gap-025-geo-address-api-auth`); the reason in
+  qualification's constraint (`gap-025-qualification-gis-reason`).

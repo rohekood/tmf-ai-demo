@@ -277,15 +277,18 @@ services:
         condition: service_healthy
 
   # Geographic Address service (TMF673 address validation and retrieval, TMF645 technical
-  # feasibility): the GIS provider qualification queries (query.gis.geography.check). Stateless.
+  # feasibility): the GIS provider qualification queries (query.gis.geography.check). Valid
+  # addresses are kept in its own database, tmf_geo_address_db (created by scripts/db-init.sql on
+  # a fresh volume; on an existing one: docker compose exec postgres psql -U postgres -c
+  # "CREATE DATABASE tmf_geo_address_db").
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/geographicAddressManagement/v4/geographicAddressValidation
   #   POST http://localhost:${GEO_ADDRESS_PORT:-8091}/tmf-api/serviceQualificationManagement/v4/checkServiceQualification
   # GEO_UNSERVED_CITIES (comma-separated, default Nowhere) lists the cities outside the footprint.
-  # GEO_ADDRESS_ID_KEY (at least 16 characters) seals the address ids in the URLs. Compose
-  # defaults it to a fixed literal so ids survive restarts of this dev stack (including the
-  # restarts the single-provider guard causes); that literal is public and for development
-  # only: charts and every other deployment must supply a real secret. Unset in the service
-  # itself, it makes up a key at every start and ids do not outlive the process.
+  # Address ids are random register keys. GEO_ADDRESS_ID_KEY (at least 16 characters) is only
+  # the secret the sealed ids of the service's first version were issued under: with it those
+  # ids keep resolving (they are registered on first read), without it they are 404. Compose
+  # keeps a fixed literal so such ids from an older dev stack still work; that literal is
+  # public and for development only: no other deployment should carry it.
   # It replaces mock-gis, which answers the same query: run one of the two, never both. The
   # service enforces it: it refuses to start while mock-gis consumes q.mock.gis.rpc, and exits
   # (restart policy: it keeps retrying) when mock-gis shows up. To use the mock:
@@ -300,10 +303,13 @@ services:
       - "127.0.0.1:${GEO_ADDRESS_PORT:-8091}:8080"
     environment:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_geo_address_db?sslmode=disable
       - GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}
       # development only, never use outside compose
       - GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-dev-only-geo-address-id-key-never-use-outside-compose}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
 

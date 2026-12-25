@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
-	"log/slog"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,22 +19,50 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/modules/rabbitmq"
+	"github.com/testcontainers/testcontainers-go/wait"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
 
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/services/geo-address/internal/adapter/peerguard"
+	"tmf/services/geo-address/internal/adapter/repository"
 	"tmf/services/geo-address/internal/core/domain"
 )
 
-var testRabbitURL string
+var testRabbitURL, testDBURL string
 
 func TestMain(m *testing.M) { os.Exit(runTests(m)) }
 
 // runTests starts the broker and runs the tests; the container is terminated by a defer.
 func runTests(m *testing.M) int {
+	// The migrations are read from the working directory, the service's root, as in the image.
+	if err := os.Chdir("../../"); err != nil {
+		log.Printf("Failed to chdir: %v", err)
+		return 1
+	}
 	ctx := context.Background()
+	pg, err := postgres.Run(ctx, "postgres:15",
+		postgres.WithDatabase("geo_address_db"), postgres.WithUsername("testuser"), postgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
+			WithOccurrence(2).WithStartupTimeout(30*time.Second)))
+	// Terminate even when Run returns an error: it may still hand back the started container.
+	defer func() {
+		if pg != nil {
+			_ = pg.Terminate(ctx)
+		}
+	}()
+	if err != nil {
+		log.Printf("Failed to start postgres container: %v", err)
+		return 1
+	}
+	if testDBURL, err = pg.ConnectionString(ctx, "sslmode=disable"); err != nil {
+		log.Printf("Failed to get postgres connection string: %v", err)
+		return 1
+	}
 	rmq, err := rabbitmq.Run(ctx, "rabbitmq:3.12-management-alpine",
 		testcontainers.WithEnv(map[string]string{"RABBITMQ_DEFAULT_USER": "admin", "RABBITMQ_DEFAULT_PASS": "admin"}))
 	defer func() {
@@ -86,6 +115,8 @@ func testEnv(extra map[string]string) func(string) string {
 		switch k {
 		case "RABBITMQ_URL":
 			return testRabbitURL
+		case "DB_URL":
+			return testDBURL
 		case "HTTP_PORT":
 			return porttest.Sentinel
 		}
@@ -131,8 +162,11 @@ func TestRun_DefaultsTheBrokerURL(t *testing.T) {
 	defer func() { newPublisher = orig }()
 
 	require.Error(t, run(context.Background(), func(k string) string {
-		if k == "HTTP_PORT" {
+		switch k {
+		case "HTTP_PORT":
 			return porttest.Sentinel
+		case "DB_URL":
+			return testDBURL
 		}
 		return ""
 	}))
@@ -270,8 +304,8 @@ func TestNewID(t *testing.T) {
 }
 
 func TestMain_Signal(t *testing.T) {
-	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
-	t.Cleanup(func() { _ = os.Unsetenv("RABBITMQ_URL") })
+	t.Setenv("RABBITMQ_URL", testRabbitURL)
+	t.Setenv("DB_URL", testDBURL)
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		if p, err := os.FindProcess(os.Getpid()); err == nil {
@@ -353,52 +387,141 @@ func TestRun_RejectsAWeakIDKey(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrWeakIDKey)
 }
 
-func TestNewIDCodec(t *testing.T) {
-	var logs strings.Builder
-	logger := slog.New(slog.NewTextHandler(&logs, nil))
-
-	configured, err := newIDCodec("a-configured-secret-key", logger)
+func TestNewLegacyCodec(t *testing.T) {
+	none, err := newLegacyCodec("")
 	require.NoError(t, err)
-	again, err := newIDCodec("a-configured-secret-key", logger)
+	assert.Nil(t, none, "without a key the sealed ids of the first version are not opened")
+
+	configured, err := newLegacyCodec("a-configured-secret-key")
+	require.NoError(t, err)
+	again, err := newLegacyCodec("a-configured-secret-key")
 	require.NoError(t, err)
 	a := domain.Address{Street: "Main St", City: "Berlin"}
-	assert.Equal(t, configured.ID(a), again.ID(a), "a configured key gives the same ids in every process")
-	assert.Empty(t, logs.String())
-
-	ephemeral, err := newIDCodec("", logger)
+	got, err := again.Decode(configured.ID(a))
 	require.NoError(t, err)
-	other, err := newIDCodec("", logger)
-	require.NoError(t, err)
-	assert.NotEqual(t, ephemeral.ID(a), other.ID(a), "without a key every process has its own")
-	assert.Contains(t, logs.String(), "GEO_ADDRESS_ID_KEY is not set")
-	assert.NotContains(t, logs.String(), ephemeral.ID(a))
+	assert.Equal(t, a, got, "a configured key opens the ids it sealed, in every process")
 }
 
-// The address id is opaque end to end: validated through the real wiring, the id and the href
-// carry no part of the address, and the same id retrieves it.
-func TestRun_IssuesOpaqueAddressIDs(t *testing.T) {
+func TestRun_RequiresDBURL(t *testing.T) {
+	err := run(context.Background(), testEnv(map[string]string{"DB_URL": ""}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "DB_URL environment variable is required")
+}
+
+func TestRun_DatabaseUnreachable(t *testing.T) {
+	err := run(context.Background(), testEnv(map[string]string{"DB_URL": "postgres://invalid:invalid@127.0.0.1:1/invalid?sslmode=disable"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to database")
+}
+
+var dbCounter atomic.Int64
+
+// newDatabase creates an empty, uniquely named database on the test Postgres and returns its URL;
+// it is dropped on cleanup.
+func newDatabase(t *testing.T, prefix string) string {
+	t.Helper()
+	name := fmt.Sprintf("%s_%d_%d", prefix, dbCounter.Add(1), time.Now().UnixNano())
+	admin, err := gorm.Open(gormPostgres.Open(testDBURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := admin.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
+	return strings.Replace(testDBURL, "/geo_address_db?", "/"+name+"?", 1)
+}
+
+func TestRun_MigrationSourceMissing(t *testing.T) {
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.Chdir(t.TempDir()))
+	defer func() { require.NoError(t, os.Chdir(wd)) }()
+
+	err = run(context.Background(), testEnv(nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to initialize migrations")
+}
+
+func TestRun_MigrationUpFails(t *testing.T) {
+	url := newDatabase(t, "conflicting")
+	db, err := gorm.Open(gormPostgres.Open(url), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	// A pre-existing table makes the first migration fail with "already exists".
+	require.NoError(t, db.Exec("CREATE TABLE addresses (id int)").Error)
+
+	err = run(context.Background(), testEnv(map[string]string{"DB_URL": url}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to run migrations")
+}
+
+func get(t *testing.T, url string) (int, map[string]any) {
+	t.Helper()
+	resp, err := http.Get(url)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// startService runs the service on env and returns its base URL and a stop that waits for it.
+func startService(t *testing.T, env map[string]string) (base string, stop func()) {
+	t.Helper()
 	port := boundPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, testEnv(map[string]string{"GEO_ADDRESS_ID_KEY": "an-integration-secret"})) }()
+	go func() { done <- run(ctx, testEnv(env)) }()
 	p := port()
 	waitStatus(t, p, "/readyz", http.StatusOK)
+	return "http://127.0.0.1:" + p, func() {
+		cancel()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(30 * time.Second):
+			t.Fatal("run did not stop after the context was cancelled")
+		}
+	}
+}
 
-	base := "http://127.0.0.1:" + p + "/tmf-api/geographicAddressManagement/v4/"
-	v := post(t, base+"geographicAddressValidation",
-		`{"submittedGeographicAddress":{"streetName":"Confidential Allee","streetNr":"7741","city":"Berlin"}}`)
-	valid := v["validGeographicAddress"].(map[string]any)
-	href := valid["href"].(string)
+// The address id is a random register key end to end: validated through the real wiring, the id
+// and the href carry no part of the address; the same address keeps its id; the id retrieves it,
+// and still does after the service restarted (the register is in the database, not in the
+// process); an id of the first sealed format resolves to the same register id.
+func TestRun_IssuesRegisterIDsThatSurviveARestart(t *testing.T) {
+	env := map[string]string{"DB_URL": newDatabase(t, "ids"), "GEO_ADDRESS_ID_KEY": "an-integration-secret"}
+	base, stop := startService(t, env)
+
+	api := base + "/tmf-api/geographicAddressManagement/v4/"
+	body := `{"submittedGeographicAddress":{"streetName":"Confidential Allee","streetNr":"7741","city":"Berlin"}}`
+	valid := post(t, api+"geographicAddressValidation", body)["validGeographicAddress"].(map[string]any)
+	id, href := valid["id"].(string), valid["href"].(string)
+	assert.True(t, domain.IsAddressID(id))
 	for _, leak := range []string{"Confidential", "7741", "Berlin"} {
 		assert.NotContains(t, href, leak)
 	}
-	resp, err := http.Get("http://127.0.0.1:" + p + href)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	again := post(t, api+"geographicAddressValidation", body)["validGeographicAddress"].(map[string]any)
+	assert.Equal(t, id, again["id"])
+	stop()
 
-	cancel()
-	require.NoError(t, <-done)
+	base, stop = startService(t, env)
+	defer stop()
+	code, got := get(t, base+href)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, valid, got)
+
+	codec, err := domain.NewIDCodec([]byte("an-integration-secret"))
+	require.NoError(t, err)
+	legacy := codec.ID(domain.Address{Street: "Confidential Allee", Number: "7741", City: "Berlin"})
+	code, got = get(t, base+"/tmf-api/geographicAddressManagement/v4/geographicAddress/"+legacy)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, valid, got, "the sealed id of the first version resolves to the register id")
+
+	code, _ = get(t, base+"/tmf-api/geographicAddressManagement/v4/geographicAddress/"+domain.NewAddressID())
+	assert.Equal(t, http.StatusNotFound, code)
 }
 
 // holdPeerQueue makes the test broker look as if mock-gis were running: a consumer on its queue.
@@ -464,12 +587,13 @@ func TestRun_FailsWhenThePeerCannotBeChecked(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to open channel")
 }
 
-// docker-compose.yml gives geo-address a fixed, dev-only key, so ids survive restarts of the
-// default dev stack. The default must be accepted by the service (at least MinIDKeyLen bytes),
-// must be labelled as dev-only, and an id issued before a restart (a new codec from the same
-// key) must still resolve.
-func TestComposeDefaultIDKey(t *testing.T) {
-	raw, err := os.ReadFile("../../../../docker-compose.yml")
+// docker-compose.yml gives geo-address a fixed, dev-only key, so the sealed ids of the first
+// version keep resolving on the default dev stack. The default must be accepted by the service
+// (at least MinIDKeyLen bytes), must be labelled as dev-only, and an id sealed under it must
+// still open under a codec built from the same key (the restarted process); the compose file
+// must also give the service its database.
+func TestComposeDefaults(t *testing.T) {
+	raw, err := os.ReadFile("../../docker-compose.yml")
 	require.NoError(t, err)
 	compose := string(raw)
 
@@ -479,15 +603,42 @@ func TestComposeDefaultIDKey(t *testing.T) {
 	assert.GreaterOrEqual(t, len(key), domain.MinIDKeyLen)
 	assert.Contains(t, strings.ToLower(key), "dev-only", "the key literal says it is dev-only")
 	assert.Contains(t, compose, "development only, never use outside compose")
+	assert.Contains(t, compose, "DB_URL=postgres://postgres:password@postgres:5432/tmf_geo_address_db?sslmode=disable")
 
-	logger := slog.New(slog.NewTextHandler(&strings.Builder{}, nil))
-	before, err := newIDCodec(key, logger)
+	sealer, err := newLegacyCodec(key)
 	require.NoError(t, err, "the service accepts the compose default")
 	a := domain.Address{Street: "Main St", City: "Berlin"}
-	id := before.ID(a)
-	after, err := newIDCodec(key, logger) // the restarted process
+	id := sealer.ID(a)
+	after, err := newLegacyCodec(key) // the restarted process
 	require.NoError(t, err)
 	got, err := after.Decode(id)
 	require.NoError(t, err)
 	assert.Equal(t, a, got)
+
+	initSQL, err := os.ReadFile("../../scripts/db-init.sql")
+	require.NoError(t, err)
+	assert.Contains(t, string(initSQL), "CREATE DATABASE tmf_geo_address_db;")
+}
+
+// GORM's default logger prints a failed statement with its parameters inlined, which would put the
+// street and city of an address in the service log. The pool run opens must log neither: a
+// Register the schema refuses (a street longer than the column) writes no address to stdout.
+func TestOpenDB_NeverLogsTheAddressOfAFailedWrite(t *testing.T) {
+	url := newDatabase(t, "nolog")
+	require.NoError(t, migrateUp(url))
+	db, err := openDB(url, testEnv(nil))
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	street := "Secret" + strings.Repeat("x", 201)
+	var werr error
+	out := captureStdout(t, func() {
+		_, werr = repository.NewRegister(db).Register(context.Background(), domain.Address{Street: street, City: "Hiddenstadt"})
+	})
+	require.Error(t, werr)
+	assert.NotContains(t, out, "Secret")
+	assert.NotContains(t, out, "Hiddenstadt")
+	assert.NotContains(t, werr.Error(), "Hiddenstadt")
 }

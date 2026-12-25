@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-persistence review",
+  "description": "Non-blocking findings from the review of PR #751 (https://github.com/rohekood/tmf-ai-demo/pull/751) of gap-025-geo-address-persistence.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "docs/architecture/POSTGRES_STANDARDS.md s.2 describes a write guard (write_guard_test.go: a write on a bare context must not reach an audited table unattributed); geo-address's Register always sets the audit user in its own transaction, so decide whether a small guard test (every write method on a bare and on a user context asserts the audit row's user) is wanted and add it or record why not",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
