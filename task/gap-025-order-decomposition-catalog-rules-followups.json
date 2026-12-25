@@ -19,6 +19,14 @@
     {
       "step": "Decision note: one specification per offering (offering_id primary key, 409 on a second link) is acceptable for TMF633 (an offering maps to one CFS) but forbids an offering delivered by two CFSs; revisit if a bundle offering needs more than one CFS",
       "done": false
+    },
+    {
+      "step": "Runbook hardening: `rabbitmqadmin get ... ackmode=ack_requeue_false` deletes the messages from the DLQ before they are republished; say in services/order-decomposition/docs/ARCHITECTURE.md to save the get output first (or use ack_requeue_true, then purge after the publish), and that the syntax is rabbitmqadmin v1 as shipped in the rabbitmq:3.12-management image",
+      "done": false
+    },
+    {
+      "step": "Record the DLQ replay path (default exchange to the consumer's own queue, not ex.domain.*, so other bound queues get no duplicate) as a decisions entry or in the shared messaging doc so other consumers' runbooks follow the same rule",
+      "done": false
     }
   ]
 }
