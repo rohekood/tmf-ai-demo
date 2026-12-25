@@ -74,5 +74,11 @@
       "rationale": "The compose smoke through the BFF showed these leaked the address although geo-address did not; the task's goal (no street/number in any log line) is not met otherwise and the fix is three lines. Not done: the Valkey GIS cache key still holds street and number (24 h TTL, not a log line or id); moving it to a hash is a separate change, noted in the qualification docs."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-followups",
+    "pr_number": 725,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/725",
+    "pushed_at": "2026-12-25T08:31:52Z"
+  }
 }
