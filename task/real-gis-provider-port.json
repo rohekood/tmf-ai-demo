@@ -1,0 +1,32 @@
+{
+  "title": "GIS provider port and contract in geo-address",
+  "description": "Priority: P1. Address service area comes from a gazetteer table; GIS is an external system and needs a port with a documented contract, the table becoming the mock adapter. Note for gap-028-mock-images-ci (not edited here): mock images should be limited to test/staging. Evidence: services/geo-address/internal (adapter/repository gazetteer, usecase), services/geo-address/cmd/server/main.go:58. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "GIS provider port in services/geo-address: address -> served, zone, technology, reason",
+      "done": false
+    },
+    {
+      "step": "docs/interfaces/external/gis.md documents the contract; the current gazetteer becomes the mock adapter, selected by configuration",
+      "done": false
+    },
+    {
+      "step": "Mock adapter refused when APP_ENV=production",
+      "done": false
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

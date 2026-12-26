@@ -1,0 +1,32 @@
+{
+  "title": "Field workforce (WFM) port and contract in appointment",
+  "description": "Priority: P1. Technicians, crews and slots are seeded in migrations and a work order can complete before its slot starts; a real field workforce system owns that data. Evidence: services/appointment/internal/adapter/repository/migrations/000001_init_schema.up.sql and 000005_technician_availability.up.sql (seeded demo crew), services/appointment/internal/core/domain/domain.go:119-121 (no 'not before the slot starts' rule). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "WFM port and docs/interfaces/external/wfm.md: dispatch work orders out, status and availability back; mock adapter implements it",
+      "done": false
+    },
+    {
+      "step": "Seeded demo crew removed from migrations 000001/000005 (new migration or seed script for test/staging only)",
+      "done": false
+    },
+    {
+      "step": "'Not before the slot starts' rule restored for work order start/complete, with tests",
+      "done": false
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}
