@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 1874f2fc). Blocking finding fixed: quote.json evt.quote.accepted and the task description now say replay cannot help and an operator rates the order by hand; no other replay claim about missing taxRate remains (grep). Diff 1cf23506..HEAD excluding main merge touches only quote.json, quote ARCHITECTURE, pocv QuoteItem tag (omitempty dropped, nil still marshals null and parse handles it), task JSON. quote and pocv go test -race 100.0%; contract tests in all other modules reading docs/interfaces pass; gofmt, vet, check-modules-standalone pass; merge-tree vs origin/main clean. Remaining follow-up (no real path for pre-change quotes) stays in task/gap-025-rating-quote-order-tax-rate-followups.json."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-26T12:38:12Z",
+    "verdict": "merge",
+    "notes": "Diff origin/main...HEAD holds only this PR's intent (16 files); skimmed quote ParsePricedCart (nil taxRate stays nil, oneTime nil rate parsed as 0 only for the fee entry) and pocv CartSnapshot (taxRate set only when non-nil). Fresh go test -race -count=1 -cover ./... in services/quote and services/pocv: all 100.0%. Mutation (drop a real 0 in CartSnapshot) failed TestAcceptedQuote_TheOneTimeFeeBecomesTheCartsOneTimePrices, reverted uncommitted. Contract tests in services/rating and services/order-management pass. gofmt, go vet, golangci-lint clean on quote and pocv; check-modules-standalone passes; board validator clean (689 files); merge-tree vs origin/main clean; reviewed_at is full RFC3339."
   }
 }
