@@ -20,3 +20,13 @@ type ResourceTable struct {
 
 // TableName is the resource table.
 func (ResourceTable) TableName() string { return "resources" }
+
+// ActivationTable marks an activation externalId whose evt.service.activation.completed was seen.
+type ActivationTable struct {
+	ExternalID  string `gorm:"primaryKey"`
+	CompletedAt time.Time
+	CreatedAt   time.Time
+}
+
+// TableName is the activation marker table.
+func (ActivationTable) TableName() string { return "service_activations" }

@@ -47,3 +47,29 @@ func TestConsumedEventsMatchThePublishedContract(t *testing.T) {
 		assert.True(t, ok, "resource-inventory.json documents %s", path)
 	}
 }
+
+// TestActivationEventMatchesThePublishedContract pins the join of the lifecycle: the activation
+// event carries the externalId and state Resource Inventory reads (docs/interfaces/service-activation.json),
+// that externalId is the one the resource order has (service-ordering.json), and the consumer's
+// contract documents the queue and the rule.
+func TestActivationEventMatchesThePublishedContract(t *testing.T) {
+	type doc map[string]struct {
+		Description string            `json:"description"`
+		Payload     map[string]string `json:"payload"`
+	}
+	var published, consumed, ordering doc
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "service-activation.json"), &published))
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "resource-inventory.json"), &consumed))
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "service-ordering.json"), &ordering))
+
+	const evt = "evt.service.activation.completed"
+	for _, key := range []string{"externalId", "state"} {
+		assert.Contains(t, published[evt].Payload["serviceActivation"], key, "service-activation.json documents %s", key)
+		assert.Contains(t, consumed[evt].Payload["serviceActivation"], key, "resource-inventory.json documents %s", key)
+	}
+	assert.Contains(t, ordering["cmd.service.activation.create"].Description, "the same key as the item's resource order",
+		"the activation externalId is the resource order's: the join key")
+	for _, want := range []string{"q.resource.inventory.activation", "inService", "externalId"} {
+		assert.Contains(t, consumed[evt].Description, want)
+	}
+}

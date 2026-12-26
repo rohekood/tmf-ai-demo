@@ -21,6 +21,7 @@ import (
 type fakeUC struct {
 	completed []domain.ResourceOrderEvent
 	cancelled []domain.ResourceOrderEvent
+	activated []domain.ServiceActivationEvent
 	err       error
 	resource  domain.Resource
 	list      []domain.Resource
@@ -38,6 +39,11 @@ func (f *fakeUC) ResourceOrderCompleted(_ context.Context, e domain.ResourceOrde
 
 func (f *fakeUC) ResourceOrderCancelled(_ context.Context, e domain.ResourceOrderEvent) error {
 	f.cancelled = append(f.cancelled, e)
+	return f.err
+}
+
+func (f *fakeUC) ServiceActivationCompleted(_ context.Context, e domain.ServiceActivationEvent) error {
+	f.activated = append(f.activated, e)
 	return f.err
 }
 
@@ -79,6 +85,36 @@ func TestHandleCancelled_PassesTheEventToTheUseCase(t *testing.T) {
 
 	assert.Equal(t, []domain.ResourceOrderEvent{wantEvent}, uc.cancelled)
 	assert.Empty(t, uc.completed)
+}
+
+const activationEvent = `{"serviceActivation":{"id":"a1","externalId":"so1:1","serviceOrderId":"so1","itemId":"1","state":"completed","serviceTest":{"result":"passed"}}}`
+
+func TestHandleServiceActivationCompleted_PassesTheEventToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleServiceActivationCompleted(context.Background(), []byte(activationEvent)))
+
+	assert.Equal(t, []domain.ServiceActivationEvent{{ExternalID: "so1:1", State: "completed"}}, uc.activated)
+	assert.Empty(t, uc.completed)
+}
+
+func TestHandleServiceActivationCompleted_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	for name, tc := range map[string]struct {
+		payload   string
+		err       error
+		permanent bool
+	}{
+		"not JSON":          {"{", nil, true},
+		"invalid event":     {activationEvent, domain.ErrInvalidEvent, true},
+		"transient failure": {activationEvent, boom, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleServiceActivationCompleted(context.Background(), []byte(tc.payload))
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, rabbitmq.IsPermanent(err))
+		})
+	}
 }
 
 func TestHandle_ErrorClassification(t *testing.T) {

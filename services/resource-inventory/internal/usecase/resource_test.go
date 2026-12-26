@@ -29,6 +29,14 @@ type fakeRepo struct {
 	offset    int
 	limit     int
 	total     int
+	activated []string
+	activeAt  time.Time
+}
+
+func (f *fakeRepo) ActivateResources(_ context.Context, externalID string, at time.Time) error {
+	f.activated = append(f.activated, externalID)
+	f.activeAt = at
+	return f.err
 }
 
 func (f *fakeRepo) CreateResources(_ context.Context, r []domain.Resource) error {
@@ -160,4 +168,34 @@ func TestListResources_PassesTheFilterAndPaging(t *testing.T) {
 	assert.Equal(t, f, repo.filter)
 	assert.Equal(t, 5, repo.offset)
 	assert.Equal(t, 10, repo.limit)
+}
+
+func TestServiceActivationCompleted_PutsTheItemsResourcesInService(t *testing.T) {
+	repo := &fakeRepo{}
+
+	err := newUC(repo).ServiceActivationCompleted(context.Background(), domain.ServiceActivationEvent{ExternalID: "so:1", State: "completed"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"so:1"}, repo.activated)
+	assert.Equal(t, fixed, repo.activeAt)
+	assert.Nil(t, repo.created)
+	assert.Zero(t, repo.releases)
+}
+
+func TestServiceActivationCompleted_Failures(t *testing.T) {
+	for name, evt := range map[string]domain.ServiceActivationEvent{
+		"no externalId": {State: "completed"},
+		"not completed": {ExternalID: "so:1", State: "failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &fakeRepo{}
+			assert.ErrorIs(t, newUC(repo).ServiceActivationCompleted(context.Background(), evt), domain.ErrInvalidEvent)
+			assert.Empty(t, repo.activated)
+		})
+	}
+	t.Run("repository failure is returned", func(t *testing.T) {
+		boom := errors.New("db down")
+		err := newUC(&fakeRepo{err: boom}).ServiceActivationCompleted(context.Background(), domain.ServiceActivationEvent{ExternalID: "so:1", State: "completed"})
+		assert.ErrorIs(t, err, boom)
+	})
 }

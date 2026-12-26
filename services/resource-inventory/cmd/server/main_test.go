@@ -357,10 +357,35 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.resource.inventory")
 	})
 
+	t.Run("create the activation consumer", func(t *testing.T) {
+		created := 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			created++
+			if queue == "q.resource.inventory.activation" {
+				return nil, errors.New("channel refused")
+			}
+			calls, failOn := 0, 0
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.resource.inventory.activation")
+		assert.GreaterOrEqual(t, created, 2)
+	})
+
 	for _, tc := range []struct {
 		failOn int
+		queue  string
 		key    string
-	}{{1, "evt.resource.order.completed"}, {2, "evt.resource.order.cancelled"}} {
+	}{
+		{1, "q.resource.inventory", "evt.resource.order.completed"},
+		{2, "q.resource.inventory", "evt.resource.order.cancelled"},
+		{3, "q.resource.inventory.activation", "evt.service.activation.completed"},
+	} {
 		t.Run("subscribe "+tc.key, func(t *testing.T) {
 			calls, failOn := 0, tc.failOn
 			orig := newConsumerFunc
@@ -372,7 +397,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 			err := run(context.Background(), testEnv)
 
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "failed to subscribe q.resource.inventory to "+tc.key)
+			assert.Contains(t, err.Error(), "failed to subscribe "+tc.queue+" to "+tc.key)
 		})
 	}
 }
@@ -509,6 +534,107 @@ func TestRun_RecordsResourcesEndToEnd(t *testing.T) {
 	assert.Empty(t, list("&lifecycleState=reserved"))
 }
 
+// TestRun_ActivationPutsTheResourcesInService drives the activation flow on the real wiring:
+// evt.service.activation.completed on ex.domain.service moves the resources whose externalId is the
+// activation's externalId (<service order id>:<item id>) in service, once per event; a redelivery
+// changes nothing; an activation seen before the completion of its resource order is applied when
+// the completion arrives; the cancellation that follows a failed activation (service ordering
+// gives the resources back) retires resources that are in service; and an activation of another
+// item, or a failed one, moves nothing.
+func TestRun_ActivationPutsTheResourcesInService(t *testing.T) {
+	dbURL := newDatabase(t, "activation_e2e")
+	spec := "RS_ACT_E2E_" + uuid.NewString()
+	soID := uuid.NewString()
+	order1, order2, order3 := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	ext := map[string]string{order1: soID + ":1", order2: soID + ":2", order3: soID + ":3"}
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.Background()
+	resourceEvent := func(key, id string) {
+		_ = pub.Publish(pubCtx, "ex.domain.resource", key, map[string]any{
+			"resourceOrder": map[string]any{
+				"id": id, "externalId": ext[id], "state": "completed",
+				"orderItem": []map[string]any{{"id": "1", "action": "add", "state": "completed", "resource": map[string]any{
+					"id": "pool-" + id, "name": "PORT-" + id, "resourceSpecification": map[string]any{"id": spec}}}},
+			},
+		})
+	}
+	activation := func(externalID, state string) {
+		key := "evt.service.activation." + state
+		_ = pub.Publish(pubCtx, "ex.domain.service", key, map[string]any{
+			"serviceActivation": map[string]any{"id": uuid.NewString(), "externalId": externalID, "serviceOrderId": soID, "itemId": "1", "state": state},
+		})
+	}
+	stateOf := func(id string) string {
+		resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/resourceInventoryManagement/v4/resource?resourceSpecification.id=" + spec + "&name=PORT-" + id)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		if len(out) != 1 {
+			return ""
+		}
+		return out[0]["lifecycleState"].(string)
+	}
+
+	require.Eventually(t, func() bool {
+		resourceEvent("evt.resource.order.completed", order1)
+		resourceEvent("evt.resource.order.completed", order2)
+		return stateOf(order1) == "reserved" && stateOf(order2) == "reserved"
+	}, 30*time.Second, 500*time.Millisecond)
+
+	// Item 1 passes: its resources go in service, the other item's stay reserved.
+	require.Eventually(t, func() bool {
+		activation(ext[order1], "completed")
+		return stateOf(order1) == "inService"
+	}, 30*time.Second, 500*time.Millisecond, "the activation did not put the resources in service")
+	activation(ext[order1], "completed")
+	activation(soID+":9", "completed")
+	time.Sleep(2 * time.Second)
+	assert.Equal(t, "inService", stateOf(order1), "a redelivery changes nothing")
+	assert.Equal(t, "reserved", stateOf(order2))
+
+	// A failed activation is not consumed: nothing moves; the cancellation that follows it
+	// retires, whatever the state.
+	activation(ext[order2], "failed")
+	time.Sleep(time.Second)
+	assert.Equal(t, "reserved", stateOf(order2))
+	resourceEvent("evt.resource.order.cancelled", order2)
+	resourceEvent("evt.resource.order.cancelled", order1)
+	require.Eventually(t, func() bool { return stateOf(order1) == "retired" && stateOf(order2) == "retired" }, 30*time.Second, 200*time.Millisecond)
+	activation(ext[order2], "completed")
+	time.Sleep(time.Second)
+	assert.Equal(t, "retired", stateOf(order2), "a retired resource is not revived by a late activation")
+
+	// The activation overtakes the completion of its resource order.
+	activation(ext[order3], "completed")
+	time.Sleep(time.Second)
+	require.Eventually(t, func() bool {
+		resourceEvent("evt.resource.order.completed", order3)
+		return stateOf(order3) == "inService"
+	}, 30*time.Second, 500*time.Millisecond, "the late completion must record the resources in service")
+}
+
 // The production failure: the broker drops the service's connections while it runs. The service
 // must keep working afterwards, not just stay up: the consumers are rebuilt on the reconnected
 // connection (every queue has a consumer again) and readiness follows the outage. Runs against a
@@ -564,8 +690,8 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 				return false
 			}
 			defer func() { _ = conn.Close() }()
-			return consumerCount(conn, "q.resource.inventory") == 1
-		}, 60*time.Second, 200*time.Millisecond, "the service inventory queue must have a consumer")
+			return consumerCount(conn, "q.resource.inventory") == 1 && consumerCount(conn, "q.resource.inventory.activation") == 1
+		}, 60*time.Second, 200*time.Millisecond, "both resource inventory queues must have a consumer")
 	}
 
 	waitConsumers()

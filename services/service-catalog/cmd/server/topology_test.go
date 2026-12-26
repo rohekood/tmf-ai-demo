@@ -57,17 +57,19 @@ func TestDefinitionsDeclareTheEventsExchange(t *testing.T) {
 	// Service Ordering Management binds the command cmd.service.order.create to its queue and the
 	// two results of Service Activation to its activation queue, Service Activation binds
 	// cmd.service.activation.create to its queue, and Order Management, Assurance and Service
-	// Inventory bind the service order state to their queues.
+	// Inventory bind the service order state to their queues, and Resource Inventory binds the
+	// completed activation to its activation queue.
 	assert.Equal(t, map[string]bool{
-		"q.order.decomposition.catalog : evt.service.specification.created": true,
-		"q.order.decomposition.catalog : evt.service.specification.updated": true,
-		"q.order.decomposition.catalog : evt.service.specification.deleted": true,
-		"q.service.ordering : cmd.service.order.create":                     true,
-		"q.service.activation : cmd.service.activation.create":              true,
-		"q.service.ordering.activation : evt.service.activation.completed":  true,
-		"q.service.ordering.activation : evt.service.activation.failed":     true,
-		"q.order.management.fulfilment : evt.service.order.state.changed":   true,
-		"q.assurance.service : evt.service.order.state.changed":             true,
-		"q.service.inventory : evt.service.order.state.changed":             true,
+		"q.order.decomposition.catalog : evt.service.specification.created":  true,
+		"q.order.decomposition.catalog : evt.service.specification.updated":  true,
+		"q.order.decomposition.catalog : evt.service.specification.deleted":  true,
+		"q.service.ordering : cmd.service.order.create":                      true,
+		"q.service.activation : cmd.service.activation.create":               true,
+		"q.service.ordering.activation : evt.service.activation.completed":   true,
+		"q.service.ordering.activation : evt.service.activation.failed":      true,
+		"q.resource.inventory.activation : evt.service.activation.completed": true,
+		"q.order.management.fulfilment : evt.service.order.state.changed":    true,
+		"q.assurance.service : evt.service.order.state.changed":              true,
+		"q.service.inventory : evt.service.order.state.changed":              true,
 	}, bound, "a consumer is bound together with its queue: add it to this test")
 }
