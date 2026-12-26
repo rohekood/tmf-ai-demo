@@ -129,7 +129,7 @@ func TestAcceptedEvent_CarriesTheQuoteSnapshotAsAPendingOutboxEvent(t *testing.T
 
 const feeCart = `{"id":"cart-1","customerId":"u1","version":2,
 	"items":[{"id":"i1","offeringId":"off","quantity":2,"unitAmount":29.9,"currency":"EUR",
-		"itemPrice":[{"priceType":"recurring","unitPrice":29.9,"currency":"EUR"},
+		"itemPrice":[{"priceType":"recurring","unitPrice":29.9,"currency":"EUR","taxRate":0.24},
 			{"priceType":"oneTime","unitPrice":99,"currency":"EUR","taxRate":0.24,"netAmount":198,"taxAmount":47.52}]},
 		{"id":"i2","offeringId":"other","quantity":1,"unitAmount":5,"currency":"EUR"}],
 	"totalPriceAmount":88.0,"totalNetAmount":70.97,"totalTaxAmount":17.03,"taxRate":0.24,"totalPriceCurrency":"EUR",
@@ -182,4 +182,38 @@ func TestAcceptedEvent_CarriesTheOneTimeFeeAdditively(t *testing.T) {
 
 	assert.Contains(t, string(e.Payload), `"oneTime":{"unitAmount":99,"taxRate":0.24,"netAmount":198,"taxAmount":47.52}`)
 	assert.Contains(t, string(e.Payload), `"oneTime":{"net":198,"tax":47.52,"gross":245.52,"taxRate":0.24}`)
+}
+
+// The per-item VAT rate of the recurring entry is read as Pricing answered it: a real 0% stays 0,
+// an entry without taxRate (priced before the cart published it) is unknown (nil), never 0.
+func TestParsePricedCart_ReadsTheRecurringTaxRatePerItem(t *testing.T) {
+	c, err := domain.ParsePricedCart([]byte(feeCart))
+	require.NoError(t, err)
+	require.NotNil(t, c.Items[0].TaxRate)
+	assert.InDelta(t, 0.24, *c.Items[0].TaxRate, 1e-9)
+	assert.Nil(t, c.Items[1].TaxRate, "an item without itemPrice has an unknown rate")
+
+	c, err = domain.ParsePricedCart([]byte(`{"id":"c","items":[
+		{"id":"zero","itemPrice":[{"priceType":"recurring","unitPrice":1,"taxRate":0}]},
+		{"id":"unknown","itemPrice":[{"priceType":"recurring","unitPrice":1}]},
+		{"id":"fee","itemPrice":[{"priceType":"recurring","unitPrice":1,"taxRate":0.1},{"priceType":"oneTime","unitPrice":5}]}]}`))
+	require.NoError(t, err)
+	require.NotNil(t, c.Items[0].TaxRate)
+	assert.Zero(t, *c.Items[0].TaxRate, "a real 0% rate is kept")
+	assert.Nil(t, c.Items[1].TaxRate, "no taxRate is unknown, not 0")
+	assert.InDelta(t, 0.1, *c.Items[2].TaxRate, 1e-9)
+	assert.Zero(t, c.Items[2].OneTime.TaxRate, "a oneTime entry without taxRate reads as before: 0")
+}
+
+func TestAcceptedEvent_CarriesTheRecurringTaxRateAdditively(t *testing.T) {
+	rate, zero := 0.24, 0.0
+	q := domain.Quote{ID: "q1", Items: []domain.Item{
+		{ID: "a", UnitAmount: 5, TaxRate: &rate}, {ID: "z", UnitAmount: 5, TaxRate: &zero}, {ID: "u", UnitAmount: 5}}}
+
+	e := domain.AcceptedEvent("e", q, t0)
+
+	assert.Contains(t, string(e.Payload), `{"id":"a","offeringId":"","quantity":0,"unitAmount":5,"currency":"","taxRate":0.24}`)
+	assert.Contains(t, string(e.Payload), `"taxRate":0}`, "a real 0% rate is emitted")
+	assert.Contains(t, string(e.Payload), `{"id":"u","offeringId":"","quantity":0,"unitAmount":5,"currency":""}`,
+		"an unknown rate is omitted, never 0")
 }

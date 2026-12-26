@@ -1,0 +1,73 @@
+{
+  "title": "Carry the recurring VAT rate on orders started from an accepted quote",
+  "description": "services/rating dead-letters an order whose recurring itemPrice entry has no taxRate. Orders started from an accepted quote have none: pocv's AcceptedQuote.CartSnapshot (services/pocv/internal/core/domain/quote.go) builds the recurring entry from the quote item's unit price only, and the quote keeps one tax rate for its totals, not per item. Carry Pricing's per-item rate through the quote (services/quote stores the priced cart snapshot; evt.quote.accepted, docs/interfaces/quote.json) and into the snapshot's recurring entry, additively, so quote-started orders are rated like cart-started ones. Orders of quotes accepted before the rate existed sit in q.rating.dlq; replay cannot fix them (the order carries no rate), an operator rates them by hand.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/quote, services/pocv",
+  "depends_on": [
+    "gap-025-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: a quote-started order's completed event carries taxRate on the recurring itemPrice entry (pocv CartSnapshot + contract tests; compose smoke shows it on evt.order.management.completed)",
+      "done": true
+    },
+    {
+      "step": "Quote stores the per-item rate (in the items JSONB, so no DDL migration: rows stored before read as unknown, never 0) and evt.quote.accepted carries it; docs/interfaces/quote.json updated",
+      "done": true
+    },
+    {
+      "step": "Rating rates a quote-started order end to end (compose smoke); the touched Go files at 100% coverage",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T22:14:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The quote keeps the per-item VAT rate in the existing items JSONB (Item.TaxRate *float64, json taxRate,omitempty) instead of a new SQL column; no DDL migration is added. Quotes and replica rows stored before have no taxRate in their items and read as nil = unknown.",
+      "rationale": "Items are already a JSONB array of domain.Item, so the field is additive on the wire and in storage. The checklist asked for a migration 'with a default for existing quotes'; the owner decision (VAT comes from the catalog tax category, never invent 0%) forbids a default of 0, and NULL/unknown is exactly what a missing JSON key means, so a column would add a migration with the same semantics. Rejected: a tax_rate column with DEFAULT 0 (invents 0%); backfilling from the quote's totals.taxRate (one rate for mixed-rate carts is a guess). A repository test inserts an older-shaped row and checks it reads nil and its accepted event has no taxRate."
+    },
+    {
+      "timestamp": "2026-12-25T22:14:24Z",
+      "recorded_by": "task-worker",
+      "decision": "An existing quote (or one created from a replica priced before the cart published per-item rates) that is accepted after this change keeps omitting taxRate on the recurring entry; Rating dead-letters its order to q.rating.dlq as before. There is no honest automatic path: the rate is not in the order, so replaying the dead letter cannot help and an operator has to rate it by hand. Documented in rating, quote and pocv ARCHITECTURE and in quote.json.",
+      "rationale": "Owner decision: VAT comes from the catalog tax category, never an invented 0%. Rejected: pocv or quote falling back to totals.taxRate or PRICING_VAT_RATE, or asking Pricing/the catalog at accept time (a rate decided after the price was quoted may differ from what the customer accepted). Corrected the earlier claim that such orders are replayable once fixed."
+    },
+    {
+      "timestamp": "2026-12-25T22:14:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time fee entry on a quote-started order needs no change: items[].oneTime already carries taxRate, netAmount and taxAmount and pocv already puts them on the oneTime itemPrice entry, which is all Rating reads for it (it uses the entry's netAmount/taxAmount as given).",
+      "rationale": "Verified in pocv CartSnapshot and Rating's domain; the compose smoke priced a one-item cart. The quote REST view (quoteItemPrice unitPrice) is left without taxRate: nothing consumes it and it is a public TMF648 shape."
+    },
+    {
+      "timestamp": "2026-12-25T22:14:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose smoke ran against rabbitmq, postgres, pocv, resource-allocation, account-payment, order-management, shopping-cart, pricing, quote, rating and credit-check (own project, renamed containers, unique image tags, no host ports). An offering with tax category reduced (rate 0.10, not the 0.24 default) was priced in a cart of quantity 2, quoted, accepted: evt.quote.accepted items[0].taxRate=0.1, evt.order.management.completed carries taxRate 0.1 on the recurring entry, Rating recorded recurring net 200.00, tax 20.00 (rate 0.1000), gross 220.00; no error or panic in the service logs.",
+      "rationale": "A rate different from the default proves the per-item rate travels, rather than a fallback."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-quote-order-tax-rate",
+    "pr_number": 780,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/780",
+    "pushed_at": "2026-12-25T22:14:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T22:43:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/780",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 1874f2fc). Blocking finding fixed: quote.json evt.quote.accepted and the task description now say replay cannot help and an operator rates the order by hand; no other replay claim about missing taxRate remains (grep). Diff 1cf23506..HEAD excluding main merge touches only quote.json, quote ARCHITECTURE, pocv QuoteItem tag (omitempty dropped, nil still marshals null and parse handles it), task JSON. quote and pocv go test -race 100.0%; contract tests in all other modules reading docs/interfaces pass; gofmt, vet, check-modules-standalone pass; merge-tree vs origin/main clean. Remaining follow-up (no real path for pre-change quotes) stays in task/gap-025-rating-quote-order-tax-rate-followups.json."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-26T12:38:12Z",
+    "verdict": "merge",
+    "notes": "Diff origin/main...HEAD holds only this PR's intent (16 files); skimmed quote ParsePricedCart (nil taxRate stays nil, oneTime nil rate parsed as 0 only for the fee entry) and pocv CartSnapshot (taxRate set only when non-nil). Fresh go test -race -count=1 -cover ./... in services/quote and services/pocv: all 100.0%. Mutation (drop a real 0 in CartSnapshot) failed TestAcceptedQuote_TheOneTimeFeeBecomesTheCartsOneTimePrices, reverted uncommitted. Contract tests in services/rating and services/order-management pass. gofmt, go vet, golangci-lint clean on quote and pocv; check-modules-standalone passes; board validator clean (689 files); merge-tree vs origin/main clean; reviewed_at is full RFC3339."
+  }
+}
