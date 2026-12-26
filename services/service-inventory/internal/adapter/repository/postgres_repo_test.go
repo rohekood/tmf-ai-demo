@@ -249,3 +249,141 @@ func TestListServices_PageQueryFailure(t *testing.T) {
 	assert.ErrorIs(t, err, errInjected)
 	assert.Contains(t, err.Error(), "list services")
 }
+
+func stateOf(t *testing.T, repo interface {
+	GetService(context.Context, string) (domain.Service, error)
+}, id string) string {
+	t.Helper()
+	s, err := repo.GetService(context.Background(), id)
+	require.NoError(t, err)
+	return s.State
+}
+
+// A cancel terminates every non-terminated service of the product order and nothing else; a
+// redelivery moves nothing, the update is audited and the state filter finds the result.
+func TestTerminateForProductOrder_TerminatesOnlyThatOrdersServices(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	customer := "cust-" + uuid.NewString()
+	po := uuid.NewString()
+	a, b, other := newService(uuid.NewString(), "1", customer, domain.StateActive, t0), newService(uuid.NewString(), "1", customer, domain.StateInactive, t0), newService(uuid.NewString(), "1", customer, domain.StateActive, t0)
+	a.ProductOrderID, b.ProductOrderID = po, po
+	already := newService(uuid.NewString(), "1", customer, domain.StateTerminated, t0)
+	already.ProductOrderID = po
+	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{a, b, other, already}))
+
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "bob")
+	at := t0.Add(time.Hour)
+	n, err := repo.TerminateForProductOrder(ctx, po, at)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, n, "the already terminated service is not counted")
+	assert.Equal(t, domain.StateTerminated, stateOf(t, repo, a.ID))
+	assert.Equal(t, domain.StateTerminated, stateOf(t, repo, b.ID))
+	assert.Equal(t, domain.StateActive, stateOf(t, repo, other.ID), "another order's service is untouched")
+	got, err := repo.GetService(context.Background(), a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, t0, got.CreatedAt, "the creation date is kept")
+	var updated time.Time
+	require.NoError(t, db.Raw("SELECT updated_at FROM services WHERE id = ?", a.ID).Scan(&updated).Error)
+	assert.WithinDuration(t, at, updated, time.Second)
+	terminated, total, err := repo.ListServices(context.Background(), domain.Filter{CustomerID: customer, State: domain.StateTerminated}, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.Len(t, terminated, 3)
+
+	var user string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE action = 'U' AND original_data->>'id' = ? AND new_data->>'state' = 'terminated'`, a.ID).Scan(&user).Error)
+	assert.Equal(t, "bob", user)
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE action = 'I' AND table_name = 'cancelled_product_orders' AND new_data->>'product_order_id' = ?`, po).Scan(&user).Error)
+	assert.Equal(t, "bob", user, "the remembered cancel is audited too")
+
+	n, err = repo.TerminateForProductOrder(context.Background(), po, at.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Zero(t, n, "a redelivery terminates nothing")
+	var updates int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE action = 'U' AND original_data->>'id' = ?`, a.ID).Scan(&updates).Error)
+	assert.Equal(t, 1, updates, "a redelivery writes no second update")
+}
+
+// The cancel of an order with no services is remembered, and the services that appear later
+// (the completed event overtook by the cancel) are created terminated, never active. A service
+// of another order, or of none, created at the same time stays active.
+func TestCreateServices_AfterTheCancelIsBornTerminated(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	po := uuid.NewString()
+	n, err := repo.TerminateForProductOrder(context.Background(), po, t0)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	late := newService(uuid.NewString(), "1", "c", domain.StateActive, t0.Add(time.Minute))
+	late.ProductOrderID = po
+	elsewhere := newService(uuid.NewString(), "1", "c", domain.StateActive, t0)
+	noOrder := newService(uuid.NewString(), "1", "c", domain.StateActive, t0)
+	noOrder.ProductOrderID = ""
+	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{late, elsewhere, noOrder}))
+	// A redelivery of the event changes nothing more.
+	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{late}))
+
+	assert.Equal(t, domain.StateTerminated, stateOf(t, repo, late.ID))
+	assert.Equal(t, domain.StateActive, stateOf(t, repo, elsewhere.ID))
+	assert.Equal(t, domain.StateActive, stateOf(t, repo, noOrder.ID))
+}
+
+// An empty product order id (a service order created over REST) is not a cancel's business: its
+// service is never matched by a cancel of the empty id either.
+func TestCreateServices_WithoutProductOrdersTakesNoLockAndTerminatesNothing(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	s := newService(uuid.NewString(), "1", "c", domain.StateActive, t0)
+	s.ProductOrderID = ""
+	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{s}))
+	assert.Equal(t, domain.StateActive, stateOf(t, repo, s.ID))
+}
+
+// The cancel and the creation of the same order's services run together: whatever the
+// interleaving, no service of the cancelled order stays active.
+func TestCreateAndTerminate_ConcurrentlyLeaveNothingActive(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	for i := 0; i < 20; i++ {
+		po := uuid.NewString()
+		s := newService(uuid.NewString(), "1", "c", domain.StateActive, t0)
+		s.ProductOrderID = po
+		errs := make(chan error, 2)
+		go func() { errs <- repo.CreateServices(context.Background(), []domain.Service{s}) }()
+		go func() { _, err := repo.TerminateForProductOrder(context.Background(), po, t0); errs <- err }()
+		require.NoError(t, <-errs)
+		require.NoError(t, <-errs)
+		assert.Equal(t, domain.StateTerminated, stateOf(t, repo, s.ID), "round %d", i)
+	}
+}
+
+func TestTerminateForProductOrder_Failures(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"set_config", "raw", "set_config"},
+		{"lock", "raw", "pg_advisory_xact_lock"},
+		{"remember", "raw", "cancelled_product_orders"},
+		{"update", "raw", "UPDATE services"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			failWhen(t, db, tc.kind, tc.needle)
+			_, err := repository.NewRepository(db).TerminateForProductOrder(context.Background(), uuid.NewString(), t0)
+			assert.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "terminate services")
+		})
+	}
+}
+
+func TestCreateServices_FailuresAroundTheCancelCheck(t *testing.T) {
+	for _, tc := range []struct{ name, needle string }{
+		{"lock", "pg_advisory_xact_lock"},
+		{"terminate the late services", "cancelled_product_orders"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			failWhen(t, db, "raw", tc.needle)
+			err := repository.NewRepository(db).CreateServices(context.Background(), []domain.Service{newService(uuid.NewString(), "i", "c", "active", t0)})
+			assert.ErrorIs(t, err, errInjected)
+		})
+	}
+}

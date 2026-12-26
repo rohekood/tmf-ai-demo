@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"tmf/pkg/audituser"
 	"tmf/services/service-inventory/internal/core/domain"
@@ -46,19 +48,85 @@ func (r *postgresRepo) CreateServices(ctx context.Context, services []domain.Ser
 		}
 	}
 	user := audituser.FromContext(ctx, systemUser)
+	orderIDs := productOrderIDs(services)
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
 			return err
 		}
-		return tx.Clauses(clause.OnConflict{
+		if err := lockProductOrders(tx, orderIDs); err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "service_order_id"}, {Name: "service_order_item_id"}},
 			DoNothing: true,
-		}).Create(&rows).Error
+		}).Create(&rows).Error; err != nil {
+			return err
+		}
+		if len(orderIDs) == 0 {
+			return nil
+		}
+		// A cancel that overtook this event is remembered: its services are born terminated.
+		return tx.Exec(`UPDATE services SET state = ?, updated_at = ? WHERE state <> ? AND product_order_id IN
+			(SELECT product_order_id FROM cancelled_product_orders WHERE product_order_id IN ?)`,
+			domain.StateTerminated, services[0].CreatedAt.UTC(), domain.StateTerminated, orderIDs).Error
 	})
 	if err != nil {
 		return fmt.Errorf("db create services failed: %w", err)
 	}
 	return nil
+}
+
+// productOrderIDs returns the distinct product order ids of the services, sorted: the order the
+// advisory locks are taken in, so two writers cannot deadlock. A service of no product order
+// (a service order created over REST) is no cancel's business and is left out.
+func productOrderIDs(services []domain.Service) []string {
+	ids := make([]string, 0, len(services))
+	for _, s := range services {
+		if s.ProductOrderID != "" && !slices.Contains(ids, s.ProductOrderID) {
+			ids = append(ids, s.ProductOrderID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// lockProductOrders takes a transaction-scoped advisory lock per product order id, serialising the
+// creation of an order's services with its cancel: without it, the two transactions could each
+// miss the other's uncommitted row and leave an active service for a cancelled order.
+func lockProductOrders(tx *gorm.DB, ids []string) error {
+	for _, id := range ids {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "service-inventory:"+id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// TerminateForProductOrder records the cancel and terminates the order's services in one
+// transaction, audited like the creation. The conditional update makes a redelivery a no-op.
+func (r *postgresRepo) TerminateForProductOrder(ctx context.Context, productOrderID string, at time.Time) (int, error) {
+	user := audituser.FromContext(ctx, systemUser)
+	var terminated int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
+		}
+		if err := lockProductOrders(tx, []string{productOrderID}); err != nil {
+			return err
+		}
+		if err := tx.Exec("INSERT INTO cancelled_product_orders (product_order_id, cancelled_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+			productOrderID, at.UTC()).Error; err != nil {
+			return err
+		}
+		res := tx.Exec("UPDATE services SET state = ?, updated_at = ? WHERE product_order_id = ? AND state <> ?",
+			domain.StateTerminated, at.UTC(), productOrderID, domain.StateTerminated)
+		terminated = res.RowsAffected
+		return res.Error
+	})
+	if err != nil {
+		return 0, fmt.Errorf("db terminate services failed: %w", err)
+	}
+	return int(terminated), nil
 }
 
 func (r *postgresRepo) GetService(ctx context.Context, id string) (domain.Service, error) {

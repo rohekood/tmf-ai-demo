@@ -8,23 +8,55 @@
   "checklist": [
     {
       "step": "Decision recorded: which event or action terminates a service, and what a cancel after completion means for the product order",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; the update is idempotent and mutation-proven",
-      "done": false
+      "done": true
     },
     {
       "step": "Queue, dead-letter chain and bindings added to scripts/rabbitmq/definitions.json with topology tests in every module that pins the exchange",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs, interface doc and docs/ANALYSIS.md row updated; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T22:48:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Services are terminated by evt.order.management.cancelled (result cancelled or already_cancelled) matched on the stored product_order_id, on its own queue q.service.inventory.cancel (+ .dlx/.dlq) bound to ex.domain.order. A service order delete action is not implemented and is a documented follow-up.",
+      "rationale": "Reachability checked against main: cancelProductOrder (#769) allows only a completed product order whose recorded fulfilment is not completed, refuses an installed order (#774), and the POCV compensation cancel concerns never-decomposed orders; services only exist after a service order completes (#777, after activation passes). So a cancel after service order completion happens only through the documented race (recorded fulfilment lags the completed event by about a second); Service Ordering (#763) then leaves its completed service order as is (Warn) and the services are active, so this consumer is what ends them. Rejected: waiting for the delete action (Service Ordering has only add, nothing would ever terminate); sharing q.service.inventory (different exchange, and a failure of one stream must not stall the other)."
+    },
+    {
+      "timestamp": "2026-12-25T22:48:25Z",
+      "recorded_by": "task-worker",
+      "decision": "A cancel is remembered in a new audited table cancelled_product_orders (migration 000003), and CreateServices terminates the services of a remembered order in the same transaction; a per-product-order pg advisory transaction lock serialises creation and cancel.",
+      "rationale": "The cancel and the service order completed event travel on independent queues, so the cancel can be processed first (terminate finds nothing) and the services would then be created active for a cancelled order forever. Rejected: ignoring the ordering (leaves active services of cancelled orders); a foreign key or state check on the services table alone (nothing exists to flag). Without the advisory lock two concurrent transactions each miss the other's uncommitted row; a mutation removing the lock fails TestCreateAndTerminate_ConcurrentlyLeaveNothingActive. Cost: one row per cancelled order, never pruned (documented, retention a follow-up)."
+    },
+    {
+      "timestamp": "2026-12-25T22:48:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Resource Inventory is not told and no resource is retired by this task; the inconsistency in the race case (services terminated, resources still allocated/inService) is documented, not fixed here.",
+      "rationale": "Resource retire runs on evt.resource.order.cancelled, which Service Ordering sends only when it cancels a service order in progress; for a completed one it releases nothing (the race follow-up in gap-025-product-order-cancel-followups). services/resource-inventory is in flight in PR #781 and out of scope; the fix belongs in Service Ordering releasing a completed order's resources on cancel, after which both inventories follow the existing events. A not_found result and any other result are acknowledged and ignored; a cancelled result without an orderId is dead-lettered."
+    },
+    {
+      "timestamp": "2026-12-25T22:48:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The termination is recorded as updated_at only; no new column (terminatedAt) and no service-ordering/order-management change; tmf-gitops mirror of the queue and binding is left out (gitops on hold) and listed in the service ARCHITECTURE.",
+      "rationale": "TMF638 Service has no terminated date in the slice served; the audit trigger keeps the before/after rows with the acting user. Rejected: an extra column for one date nobody reads yet."
+    }
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-terminate-on-cancel",
+    "pr_number": 783,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/783",
+    "pushed_at": "2026-12-25T22:49:01Z"
+  }
 }
