@@ -1,0 +1,22 @@
+{
+  "title": "Board cleanup after mock-inventory was retired: gap-028-mock-images-ci and gap-025-checkout-capacity-hold-followups",
+  "description": "Split from gap-025-resource-inventory-followups, which retired mock-inventory (resource-allocation now answers both the saga and the capacity query, see q.resource.capacity). Two other tasks still mention it. Per the owner rule nobody edits another task's checklist: the owners update their tasks when they pick them up, this task only records what is stale.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "task",
+  "depends_on": [
+    "gap-025-resource-inventory-followups"
+  ],
+  "checklist": [
+    {
+      "step": "gap-028-mock-images-ci: drop mock-inventory from the image jobs (title, description and the first checklist step); only mock-gis and mock-billing images are still needed",
+      "done": false
+    },
+    {
+      "step": "gap-025-checkout-capacity-hold-followups: reword the first step, whose mock-inventory chart/README wording is stale (resource-allocation answers both the saga and the capacity query; the mock-inventory chart and README line are gone)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

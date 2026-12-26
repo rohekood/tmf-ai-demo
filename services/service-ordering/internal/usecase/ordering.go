@@ -127,7 +127,7 @@ func (s *Service) Transition(ctx context.Context, r domain.TransitionRequest) (d
 			return err
 		}
 		if order.State == domain.StateFailed || order.State == domain.StateCancelled {
-			return s.releaseResources(ctx, order.ID, r.Reason)
+			return s.giveBack(ctx, order.ID, r.Reason)
 		}
 		return nil
 	})

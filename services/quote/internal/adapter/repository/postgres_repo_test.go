@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -560,4 +561,44 @@ func TestOneTimeFee_ACorruptStoredTotalCannotBeReadBack(t *testing.T) {
 	t.Cleanup(func() { _ = db.Exec("DELETE FROM quotes WHERE id = ?", id).Error })
 	_, err = repo.GetQuote(ctx, id)
 	assert.ErrorContains(t, err, "decode stored one-time total")
+}
+
+// The per-item VAT rate lives in the items JSON (no column, so no migration or default): it
+// survives the replica, the quote and the accepted event; a quote stored before it existed has none
+// and keeps reading, and being accepted, as unknown rather than a 0% rate.
+func TestItemTaxRate_SurvivesAndAnOlderQuoteStaysUnknown(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	rate := 0.24
+	cart := newCart("cart-"+uuid.NewString(), 2, 39.66)
+	cart.Items[0].TaxRate = &rate
+	require.NoError(t, repo.UpsertPricedCart(ctx, cart))
+	got, err := repo.GetPricedCart(ctx, cart.CartID)
+	require.NoError(t, err)
+	assert.Equal(t, cart, got)
+
+	q, err := domain.NewQuote(uuid.NewString(), cart, t0, time.Hour)
+	require.NoError(t, err)
+	require.NoError(t, repo.CreateQuote(ctx, q))
+	require.NoError(t, repo.MarkAccepted(ctx, q.ID, t0, acceptedEvent))
+	var payload string
+	require.NoError(t, db.Raw("SELECT payload::text FROM outbox_events WHERE payload->>'quoteId' = ?", q.ID).Scan(&payload).Error)
+	assert.Contains(t, payload, `"taxRate": 0.24`)
+
+	old := uuid.NewString()
+	require.NoError(t, db.Exec(`INSERT INTO quotes (id, cart_id, cart_version, customer_id, state, items, net_amount, tax_amount, gross_amount, tax_rate, valid_until)
+		VALUES (?, 'c', 1, 'u', 'approved', '[{"id":"i","offeringId":"o","quantity":1,"unitAmount":10,"currency":"EUR"}]', 10, 2.4, 12.4, 0.24, now() + interval '1 hour')`, old).Error)
+	t.Cleanup(func() { _ = db.Exec("DELETE FROM quotes WHERE id = ?", old).Error })
+	stored, err := repo.GetQuote(ctx, old)
+	require.NoError(t, err)
+	assert.Nil(t, stored.Items[0].TaxRate)
+	require.NoError(t, repo.MarkAccepted(ctx, old, t0, acceptedEvent))
+	require.NoError(t, db.Raw("SELECT payload::text FROM outbox_events WHERE payload->>'quoteId' = ?", old).Scan(&payload).Error)
+	var evt struct {
+		Items []map[string]any `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(payload), &evt))
+	require.Len(t, evt.Items, 1)
+	assert.NotContains(t, evt.Items[0], "taxRate", "an older quote is not given a 0% rate")
 }

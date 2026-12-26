@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,7 +24,33 @@ var (
 	// ErrInsufficientPoints is a redemption of more points than the customer's balance (or than
 	// the points still unexpired and unreversed): the balance never goes negative.
 	ErrInsufficientPoints = errors.New("insufficient points")
+	// ErrRedemptionTooLarge is a redemption that would pay for more of the order than the
+	// configured maximum share (Rules.MaxShareBP).
+	ErrRedemptionTooLarge = errors.New("redemption exceeds the maximum share of the order")
+	// ErrUnclassifiedCustomer is a customer the points basis cannot be decided for: unknown to
+	// Customer Management, or with a party type that is neither Individual nor Organization. The
+	// event is dead-lettered (never guessed at) and replayed once the customer is fixed.
+	ErrUnclassifiedCustomer = errors.New("customer is neither B2C nor B2B")
 )
+
+// Customer types: the points basis depends on them (B2C earns on the gross amount, B2B on the net).
+const (
+	CustomerB2C = "B2C"
+	CustomerB2B = "B2B"
+)
+
+// CustomerType classifies a customer from the party type Customer Management records: an
+// Individual is a consumer (B2C), an Organization a business (B2B). Anything else, including no
+// party type at all, is ErrUnclassifiedCustomer: the basis is not guessed.
+func CustomerType(partyType string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(partyType)) {
+	case "individual":
+		return CustomerB2C, nil
+	case "organization":
+		return CustomerB2B, nil
+	}
+	return "", ErrUnclassifiedCustomer
+}
 
 // Ledger transaction types (TMF658 loyaltyTransaction). Points are signed: an accrual adds, every
 // other type takes points away.
@@ -50,12 +77,102 @@ type Transaction struct {
 	CreatedAt time.Time
 }
 
-// Rules are the owner-tunable points rules; the zero value is the documented default.
+// Defaults of the redemption rules (owner, 2026-12-26): one point is worth 0.01 of the order's
+// currency, and points may pay for at most half of an order.
+const (
+	DefaultPointValueMicro = 10_000 // 0.01 in millionths of a currency unit
+	DefaultMaxShareBP      = 5_000  // 50% in basis points
+	// MicroPerUnit is the fixed-point scale of amounts and point values: millionths.
+	MicroPerUnit = 1_000_000
+)
+
+// Rules are the owner-tunable points rules; the zero value is the documented default. Which
+// amount points are earned on is not a rule but the customer's type (CustomerB2C: gross,
+// CustomerB2B: net).
 type Rules struct {
-	// Gross earns on the recurring gross amount (net plus the item's taxRate) instead of net.
-	Gross bool
 	// ExpiryDays is how many days after the accrual its unspent points expire; 0: never.
 	ExpiryDays int
+	// PointValueMicro is what one point is worth when redeemed, in millionths of the order's
+	// currency; 0 means DefaultPointValueMicro.
+	PointValueMicro int64
+	// MaxShareBP is the largest share of an order points may pay for, in basis points (1-10000);
+	// 0 means DefaultMaxShareBP.
+	MaxShareBP int64
+}
+
+// PointValue is the value of one point in millionths of a currency unit.
+func (r Rules) PointValue() int64 {
+	if r.PointValueMicro <= 0 {
+		return DefaultPointValueMicro
+	}
+	return r.PointValueMicro
+}
+
+// MaxShare is the largest share of an order points may pay for, in basis points.
+func (r Rules) MaxShare() int64 {
+	if r.MaxShareBP <= 0 {
+		return DefaultMaxShareBP
+	}
+	return r.MaxShareBP
+}
+
+// RedemptionLimit is what points may pay for on an order of a given amount.
+type RedemptionLimit struct {
+	// MaxPoints is the most points the order can be paid with (rounded down).
+	MaxPoints int64
+	// MaxDiscount is the money MaxPoints are worth, with two decimals (up to six when the point
+	// value has more).
+	MaxDiscount string
+}
+
+// Limit is the most points an order of orderAmount (a decimal string, up to six decimals) may be
+// paid with: floor(orderAmount x max share / point value).
+func (r Rules) Limit(orderAmount string) (RedemptionLimit, error) {
+	micro, err := ParseMicro(orderAmount)
+	if err != nil || micro <= 0 {
+		return RedemptionLimit{}, fmt.Errorf("%w: orderAmount must be a positive decimal", ErrInvalidRequest)
+	}
+	// micro x share / 10000 is the money cap; dividing by the point value gives points. In big
+	// integers so the product cannot wrap; the quotient is at most the amount in micro (a share of
+	// at most 10000 bp, a value of at least one micro), which ParseMicro keeps below 1e18.
+	limit := new(big.Int).Mul(big.NewInt(micro), big.NewInt(r.MaxShare()))
+	points := limit.Quo(limit, new(big.Int).Mul(big.NewInt(10_000), big.NewInt(r.PointValue())))
+	return RedemptionLimit{MaxPoints: points.Int64(), MaxDiscount: r.Discount(points.Int64())}, nil
+}
+
+// Discount is what points are worth as money, as a decimal string with at least two decimals.
+func (r Rules) Discount(points int64) string {
+	v := new(big.Int).Mul(big.NewInt(points), big.NewInt(r.PointValue()))
+	return FormatMicro(v)
+}
+
+// ParseMicro reads a non-negative decimal ("12", "12.5", "0.0001") of at most six decimals into
+// millionths. Signs, exponents, separators and anything that does not fit an int64 are refused.
+func ParseMicro(s string) (int64, error) {
+	whole, frac, _ := strings.Cut(s, ".")
+	if whole == "" || len(whole) > 12 || len(frac) > 6 || strings.Contains(s, ".") && frac == "" {
+		return 0, fmt.Errorf("%w: %q is not a decimal", ErrInvalidRequest, s)
+	}
+	for _, c := range whole + frac {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("%w: %q is not a decimal", ErrInvalidRequest, s)
+		}
+	}
+	frac += strings.Repeat("0", 6-len(frac))
+	w, _ := strconv.ParseInt(whole, 10, 64)
+	f, _ := strconv.ParseInt(frac, 10, 64)
+	return w*MicroPerUnit + f, nil
+}
+
+// FormatMicro writes millionths as a decimal string with two decimals, or six when the value has
+// sub-cent precision.
+func FormatMicro(micro *big.Int) string {
+	q, r := new(big.Int).QuoRem(micro, big.NewInt(MicroPerUnit), new(big.Int))
+	frac := fmt.Sprintf("%06d", r.Int64())
+	if strings.HasSuffix(frac, "0000") {
+		frac = frac[:2]
+	}
+	return q.String() + "." + frac
 }
 
 // ExpiresAt is when points accrued at t expire under the rules, nil when they never do.
@@ -171,9 +288,13 @@ type Accrual struct {
 	CustomerID string
 	OrderID    string
 	Points     int64
-	// Basis is the recurring net amount the points were computed from, with two decimals.
-	Basis    string
-	Currency string
+	// Basis is the recurring amount the points were computed from, with two decimals: gross
+	// (VAT included, where the item carries a taxRate) for a B2C customer, net for a B2B one.
+	Basis string
+	// CustomerType is the customer's type at accrual (CustomerB2C or CustomerB2B), which decided
+	// the basis.
+	CustomerType string
+	Currency     string
 	// CreatedAt is when the order's points were accrued.
 	CreatedAt time.Time
 	// ExpiresAt is when the unspent points expire, nil when they never do.
@@ -209,8 +330,9 @@ func (e OrderEvent) Validate() error {
 func ValidCustomerID(id string) bool { return id != "" && len(id) <= maxCustomerIDLen }
 
 // PointsRule is the earning rule, documented in docs/ARCHITECTURE.md s.4: one point per whole
-// currency unit of the order's recurring net amount (the sum over the items of the recurring unit
-// price times the quantity), rounded down. A one-time fee earns nothing.
+// currency unit of the order's recurring amount (the sum over the items of the recurring unit
+// price times the quantity), rounded down: gross for a B2C customer, net for a B2B one (gross is
+// the parameter). A one-time fee earns nothing.
 //
 // The recurring unit price is the itemPrice entry of priceType recurring, else unitAmount; an item
 // without either adds nothing, an item without a quantity counts once. With gross, an item's

@@ -69,3 +69,30 @@ func TestReportAddFailed_StoreErrorIsReturned(t *testing.T) {
 
 	assert.ErrorContains(t, err, "db down")
 }
+
+func TestReportAddFailed_ConfigurationReasons(t *testing.T) {
+	cases := map[string]struct {
+		f    ports.AddFailure
+		want string
+	}{
+		"invalid shows the configurator's violation text": {
+			ports.AddFailure{CartID: "c1", OfferingID: "o1", Reason: ports.AddFailedConfigInvalid, Detail: "Router needs an access line."},
+			"Router needs an access line."},
+		"invalid without a detail has a standard text": {
+			ports.AddFailure{CartID: "c1", OfferingID: "o1", Reason: ports.AddFailedConfigInvalid},
+			"This item cannot be combined with the items in your cart."},
+		"no verdict": {
+			ports.AddFailure{CartID: "c1", OfferingID: "o1", Reason: ports.AddFailedConfiguratorDown},
+			"The compatibility check is not available right now. Please try again in a moment."},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeEventStore{}
+			require.NoError(t, usecase.NewReportAddFailureUseCase(store).ReportAddFailed(context.Background(), tc.f))
+			var p map[string]any
+			require.NoError(t, json.Unmarshal(store.events[0].Payload, &p))
+			assert.Equal(t, tc.f.Reason, p["reason"])
+			assert.Equal(t, tc.want, p["message"])
+		})
+	}
+}

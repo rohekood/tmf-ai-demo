@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/shopping-cart/internal/adapter/configurator"
 	"tmf/services/shopping-cart/internal/adapter/handler"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/adapter/rpc"
@@ -84,6 +86,22 @@ func pricingOptions(value string) ([]usecase.Option, error) {
 	return nil, fmt.Errorf("CART_PRICING_SOURCE must be %q or %q, got %q", pricingSourceInline, pricingSourcePricing, value)
 }
 
+// configuratorOptions maps CART_CONFIGURATOR_URL to the manage-items options. Unset or empty means
+// no configuration check: the cart runs without the Product Configurator (it is not in every
+// environment, and a release of this service must not make every add depend on it). Once set, the
+// check is mandatory and fails closed. A value that is not an absolute http(s) URL is a startup
+// error: ignoring it would silently turn the check off.
+func configuratorOptions(value string, timeout time.Duration) ([]usecase.Option, error) {
+	if value == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("CART_CONFIGURATOR_URL must be an absolute http(s) URL, got %q", value)
+	}
+	return []usecase.Option{usecase.WithConfigurationChecker(configurator.NewClient(value, timeout))}, nil
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -118,6 +136,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	configuratorURL := getEnv("CART_CONFIGURATOR_URL")
+	configuratorOpts, err := configuratorOptions(configuratorURL, configurator.DefaultTimeout)
+	if err != nil {
+		return err
+	}
+	pricingOpts = append(pricingOpts, configuratorOpts...)
+
 	// 2. Database Connection
 	db, err := openDB(dbURL, getEnv)
 	if err != nil {
@@ -141,7 +166,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 	slog.Info("database migrations applied successfully")
-	slog.Info("Cart pricing source", "source", pricingSource, "externalPricing", len(pricingOpts) > 0)
+	slog.Info("Cart pricing source", "source", pricingSource, "externalPricing", pricingSource == pricingSourcePricing)
+	slog.Info("Cart configuration check", "enabled", configuratorURL != "")
 
 	// 4. Infrastructure (RabbitMQ)
 	pub, err := newPublisher(rabbitURL)

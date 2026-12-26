@@ -32,7 +32,7 @@ func NewAddFailureHook(reporter ports.AddFailureReporter) rabbitmq.DeadLetterHoo
 			slog.WarnContext(ctx, "Add item failure not reported: payload is not an add command", "error", err)
 			return
 		}
-		f := ports.AddFailure{CartID: cmd.CartID, OfferingID: cmd.OfferingID, Quantity: cmd.Quantity, Reason: addFailureReason(cause)}
+		f := ports.AddFailure{CartID: cmd.CartID, OfferingID: cmd.OfferingID, Quantity: cmd.Quantity, Reason: addFailureReason(cause), Detail: addFailureDetail(cause)}
 		if err := reporter.ReportAddFailed(ctx, f); err != nil {
 			slog.ErrorContext(ctx, "Add item failure not reported", "cartId", cmd.CartID, "offeringId", cmd.OfferingID, "error", err)
 		}
@@ -52,7 +52,21 @@ func addFailureReason(err error) string {
 		return ports.AddFailedOfferingNotInSession
 	case errors.Is(err, ports.ErrOfferingNotEligible):
 		return ports.AddFailedOfferingNotEligible
+	case errors.Is(err, ports.ErrConfigurationInvalid):
+		return ports.AddFailedConfigInvalid
+	case errors.Is(err, ports.ErrConfiguratorUnavailable):
+		return ports.AddFailedConfiguratorDown
 	default:
 		return ports.AddFailedGeneric
 	}
+}
+
+// addFailureDetail is the text the user reads for a refused configuration: the configurator's own
+// violation messages. Other reasons use their standard message.
+func addFailureDetail(err error) string {
+	var invalid *ports.ConfigurationInvalidError
+	if errors.As(err, &invalid) {
+		return invalid.Messages()
+	}
+	return ""
 }

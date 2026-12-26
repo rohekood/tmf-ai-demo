@@ -96,7 +96,6 @@ func (s *E2ESuite) SetupSuite() {
 	s.buildService("pricing", "../../services/pricing/cmd/server", "../../services/pricing")
 	s.buildService("order-management", "../../services/order-management/cmd/server", "../../services/order-management")
 	s.buildService("resource-allocation", "../../services/resource-allocation/cmd/server", "")
-	s.buildService("mock-inventory", "../../services/qualification/cmd/mock-inventory", "")
 	s.buildService("mock-gis", "../../services/qualification/cmd/mock-gis", "")
 	s.buildService("mock-billing", "../../services/pocv/cmd/mock-billing", "")
 
@@ -104,9 +103,8 @@ func (s *E2ESuite) SetupSuite() {
 	s.startService("customer-management", "customer", "starting customer management service")
 	s.startService("party-management", "party", "party management service is running")
 	s.startService("product-catalog-management", "catalog", "Product Catalog Management Service Started")
-	s.startService("mock-inventory", "", "Mock Inventory Started")
 	// Resource Allocation answers the checkout saga's capacity hold (cmd.inventory.resource.reserve
-	// and .release) from its seeded pools; mock-inventory only answers the capacity query now.
+	// and .release) and qualification's capacity query from its seeded pools.
 	s.resourcePort = s.freePort()
 	s.startService("resource-allocation", "resourcealloc", "Resource Allocation Service Started", "HTTP_PORT="+s.resourcePort)
 	s.startService("mock-gis", "", "Mock GIS Started")

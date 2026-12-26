@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/rabbitmq/topologytest"
+)
+
+// TestRun_ConsumedQueuesMatchDefinitions runs the real setup with a recording constructor: the
+// queue it consumes must be the expected one and be provisioned in scripts/rabbitmq/definitions.json.
+func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "activation_topology")})) }()
+
+	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+
+	topologytest.AssertConsumes(t, &rec, "q.service.activation")
+}
+
+// The broker of the compose stack and of production is provisioned from definitions.json alone
+// (its queues are declared passively), so a binding missing there silently drops the command
+// and nothing is ever activated. The queue dead-letters to its own exchange and queue (a
+// poisoned command is kept for an operator), and nothing else feeds it. The result events are
+// published to the same topic exchange as the service order's, and no queue of this service is
+// bound to them.
+// (The tests run in cmd/server, hence the relative path.)
+func TestDefinitionsBindTheActivationCommand(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source          string `json:"source"`
+			Destination     string `json:"destination"`
+			DestinationType string `json:"destination_type"`
+			Key             string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.service.activation", activationQueue)
+	assert.Equal(t, "ex.domain.service", serviceExchange)
+
+	fed := map[string]bool{}
+	dead := false
+	for _, b := range defs.Bindings {
+		if b.Destination == activationQueue {
+			assert.Equal(t, "queue", b.DestinationType)
+			fed[b.Source+" : "+b.Key] = true
+		}
+		dead = dead || (b.Source == activationQueue+".dlx" && b.Destination == activationQueue+".dlq" && b.Key == "" && b.DestinationType == "queue")
+	}
+	assert.Equal(t, map[string]bool{"ex.domain.service : cmd.service.activation.create": true}, fed,
+		"the queue is bound to the activation command and nothing else")
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == activationQueue || q.Name == activationQueue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, activationQueue)
+	assert.Equal(t, activationQueue+".dlx", queues[activationQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, activationQueue+".dlq")
+
+	found := map[string]string{}
+	for _, e := range defs.Exchanges {
+		if e.Name == activationQueue+".dlx" || e.Name == serviceExchange {
+			found[e.Name] += e.Type
+			assert.True(t, e.Durable, e.Name)
+			assert.False(t, e.AutoDelete, e.Name)
+		}
+	}
+	assert.Equal(t, map[string]string{activationQueue + ".dlx": "fanout", serviceExchange: "topic"}, found,
+		"both exchanges are declared exactly once")
+}

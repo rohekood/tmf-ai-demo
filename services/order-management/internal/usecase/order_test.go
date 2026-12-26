@@ -55,6 +55,14 @@ type fakeRepo struct {
 	fulfilAt     []time.Time
 	fulfilEvents []domain.OutboxEvent
 
+	installErr    error
+	installResult string
+	installState  string
+	installOrder  domain.ProductOrder
+	installCmds   []domain.InstallationCommand
+	installAt     []time.Time
+	installEvents []domain.OutboxEvent
+
 	requestErr    error
 	requestResult string
 	requestOrder  domain.ProductOrder
@@ -71,6 +79,18 @@ func (f *fakeRepo) RequestCancel(_ context.Context, id string, at time.Time, ans
 	f.requestedAt = append(f.requestedAt, at)
 	f.requestEvents = append(f.requestEvents, answer(f.requestOrder, f.requestResult))
 	return f.requestResult, nil
+}
+
+func (f *fakeRepo) RecordInstallation(_ context.Context, cmd domain.InstallationCommand, at time.Time, installed func(domain.ProductOrder) domain.OutboxEvent) (string, string, error) {
+	if f.installErr != nil {
+		return "", "", f.installErr
+	}
+	f.installCmds = append(f.installCmds, cmd)
+	f.installAt = append(f.installAt, at)
+	if f.installResult == domain.InstallationApplied {
+		f.installEvents = append(f.installEvents, installed(f.installOrder))
+	}
+	return f.installResult, f.installState, nil
 }
 
 func (f *fakeRepo) RecordFulfilment(_ context.Context, cmd domain.FulfilmentCommand, at time.Time, changed func(domain.ProductOrder, string) domain.OutboxEvent) (string, error) {
@@ -592,4 +612,101 @@ func TestRequestCancel_PassesTheRepositoryFailuresOn(t *testing.T) {
 		_, err := NewOrderUseCase(&fakeRepo{requestErr: want}).RequestCancel(context.Background(), domain.CancelRequest{OrderID: uuid.NewString()})
 		require.ErrorIs(t, err, want)
 	}
+}
+
+func installCmd() domain.InstallationCommand {
+	return domain.InstallationCommand{
+		WorkOrderID: uuid.NewString(), AppointmentID: uuid.NewString(), OrderID: uuid.NewString(),
+		State: domain.WorkOrderStateCompleted, CompletedAt: time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC),
+	}
+}
+
+func TestRecordInstallation_AppliedQueuesTheNotification(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 5, 0, 0, time.UTC)
+	cmd := installCmd()
+	order := domain.ProductOrder{
+		ID: cmd.OrderID, SagaID: uuid.NewString(), CustomerID: "cust-1", State: domain.StateCompleted,
+		Installation: &domain.Installation{WorkOrderID: cmd.WorkOrderID, CompletedAt: cmd.CompletedAt},
+	}
+	repo := &fakeRepo{installResult: domain.InstallationApplied, installState: domain.StateCompleted, installOrder: order}
+	uc := &orderUseCase{repo: repo, now: func() time.Time { return now }}
+
+	require.NoError(t, uc.RecordInstallation(context.Background(), cmd))
+
+	assert.Equal(t, []domain.InstallationCommand{cmd}, repo.installCmds)
+	assert.Equal(t, []time.Time{now}, repo.installAt)
+	require.Len(t, repo.installEvents, 1)
+	evt := repo.installEvents[0]
+	assert.Equal(t, domain.EvtInstallationCompleted, evt.Topic)
+	assert.Equal(t, domain.OutboxStatusPending, evt.Status)
+	assert.True(t, evt.CreatedAt.Equal(now))
+	assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`","customerId":"cust-1","state":"completed",
+		"workOrderId":"`+cmd.WorkOrderID+`","appointmentId":"`+cmd.AppointmentID+`","date":"2026-12-03T10:00:00Z"}`, string(evt.Payload))
+}
+
+func TestRecordInstallation_ARepeatOrASecondVisitQueuesNothingAndIsNotAnError(t *testing.T) {
+	for _, result := range []string{domain.InstallationDuplicate, domain.InstallationOther} {
+		repo := &fakeRepo{installResult: result}
+
+		require.NoError(t, NewOrderUseCase(repo).RecordInstallation(context.Background(), installCmd()), result)
+
+		assert.Len(t, repo.installCmds, 1)
+		assert.Empty(t, repo.installEvents, result)
+	}
+}
+
+func TestRecordInstallation_ACancelledOrderIsStillRecorded(t *testing.T) {
+	cmd := installCmd()
+	repo := &fakeRepo{installResult: domain.InstallationApplied, installState: domain.StateCancelled, installOrder: domain.ProductOrder{
+		ID: cmd.OrderID, State: domain.StateCancelled, Installation: &domain.Installation{WorkOrderID: cmd.WorkOrderID, CompletedAt: cmd.CompletedAt},
+	}}
+
+	require.NoError(t, NewOrderUseCase(repo).RecordInstallation(context.Background(), cmd))
+
+	assert.Len(t, repo.installEvents, 1, "the visit happened: the fact is recorded and announced")
+}
+
+func TestRecordInstallation_AVisitOfNoProductOrderIsIgnoredAndFailuresAreReturned(t *testing.T) {
+	repo := &fakeRepo{}
+	byHand := installCmd()
+	byHand.OrderID = ""
+	require.NoError(t, NewOrderUseCase(repo).RecordInstallation(context.Background(), byHand))
+	assert.Empty(t, repo.installCmds, "no product order: nothing is looked up")
+
+	bad := installCmd()
+	bad.State = "inProgress"
+	assert.ErrorIs(t, NewOrderUseCase(repo).RecordInstallation(context.Background(), bad), domain.ErrInvalidCommand)
+
+	boom := errors.New("db down")
+	assert.ErrorIs(t, NewOrderUseCase(&fakeRepo{installErr: boom}).RecordInstallation(context.Background(), installCmd()), boom)
+}
+
+// TestInstallationCompletedMatchesTheDocumentedContract pins evt.order.management.installation.completed:
+// the keys docs/interfaces/order-management.json documents are exactly the keys the service publishes.
+func TestInstallationCompletedMatchesTheDocumentedContract(t *testing.T) {
+	var iface map[string]struct {
+		Payload map[string]string `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(repoFile(t, "docs", "interfaces", "order-management.json"), &iface))
+	var documented []string
+	for k := range iface[domain.EvtInstallationCompleted].Payload {
+		documented = append(documented, k)
+	}
+	require.NotEmpty(t, documented)
+	assert.Contains(t, iface, "evt.workorder.completed", "the consumed event is documented too")
+
+	cmd := installCmd()
+	repo := &fakeRepo{installResult: domain.InstallationApplied, installOrder: domain.ProductOrder{
+		ID: cmd.OrderID, SagaID: uuid.NewString(), State: domain.StateCompleted,
+		Installation: &domain.Installation{WorkOrderID: cmd.WorkOrderID, CompletedAt: cmd.CompletedAt},
+	}}
+	require.NoError(t, NewOrderUseCase(repo).RecordInstallation(context.Background(), cmd))
+
+	var published map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(repo.installEvents[0].Payload, &published))
+	keys := make([]string, 0, len(published))
+	for k := range published {
+		keys = append(keys, k)
+	}
+	assert.ElementsMatch(t, documented, keys)
 }

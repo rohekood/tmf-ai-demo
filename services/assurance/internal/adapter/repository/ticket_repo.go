@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -105,4 +106,49 @@ func (r *Repo) ListTickets(ctx context.Context, f domain.TicketFilter) ([]domain
 		out[i] = m.toDomain()
 	}
 	return out, total, nil
+}
+
+// overdue selects the open tickets whose SLA due date passed before now and that were not marked.
+func overdue(q *gorm.DB, now time.Time) *gorm.DB {
+	return q.Where("status IN ? AND expected_resolution_date < ? AND sla_breached_at IS NULL",
+		[]string{domain.StatusAcknowledged, domain.StatusInProgress}, now)
+}
+
+// ListOverdue returns the ids of the overdue tickets, the longest overdue first, without locking them.
+func (r *Repo) ListOverdue(ctx context.Context, now time.Time, limit int) ([]string, error) {
+	var ids []string
+	err := overdue(GetTx(ctx, r.db).Model(&TicketModel{}), now).
+		Order("expected_resolution_date, id").Limit(limit).Pluck("id", &ids).Error
+	return ids, err
+}
+
+// LockOverdue locks the ticket's row if it is still overdue. SKIP LOCKED makes a row somebody else
+// holds count as not found instead of waiting for it.
+func (r *Repo) LockOverdue(ctx context.Context, id string, now time.Time) (domain.Ticket, error) {
+	var m TicketModel
+	err := overdue(GetTx(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}), now).
+		First(&m, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Ticket{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Ticket{}, err
+	}
+	return m.toDomain(), nil
+}
+
+// SaveBreach stores the breach date of t. Nothing else changes: the status and its date stay.
+func (r *Repo) SaveBreach(ctx context.Context, t domain.Ticket) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	res := tx.Model(&TicketModel{}).Where("id = ?", t.ID).UpdateColumn("sla_breached_at", t.SLABreachedAt)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }

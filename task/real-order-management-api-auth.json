@@ -1,0 +1,26 @@
+{
+  "title": "Order management API authentication, scopes and customer-scoped access",
+  "description": "Priority: P1. productOrder read and cancelProductOrder have no JWT/scope/ownership checks; any caller can read or cancel any order. Evidence: services/order-management (HTTP handlers for productOrder read and cancelProductOrder). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "JWT validation and scopes on productOrder read and cancelProductOrder, following the pattern of the other *-api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "A customer token can only read or cancel its own orders; operator scope can access any; others get 403/404 without leaking existence",
+      "done": false
+    },
+    {
+      "step": "OpenAPI/docs updated",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

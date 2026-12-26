@@ -196,3 +196,21 @@ func TestCheckCapacity(t *testing.T) {
 
 	assert.Equal(t, []string{"RS_PORT", "RS_VLAN", "RS_ONT"}, domain.CheckCapacity(nil).Short, "a missing pool is short")
 }
+
+func TestSpecificationForResourceType(t *testing.T) {
+	for typ, want := range map[string]string{"OLT_PORT": "RS_PORT", "GPON_PORT": "RS_PORT"} {
+		got, ok := domain.SpecificationForResourceType(typ)
+		assert.True(t, ok, typ)
+		assert.Equal(t, want, got, typ)
+	}
+	for _, typ := range []string{"", "olt_port", "VLAN", "RS_PORT"} {
+		_, ok := domain.SpecificationForResourceType(typ)
+		assert.False(t, ok, typ)
+	}
+}
+
+func TestCapacityOf(t *testing.T) {
+	assert.Equal(t, domain.Capacity{Total: 8, Used: 3, Reserved: 0, Free: 5},
+		domain.CapacityOf(domain.Pool{Total: 8, Allocated: 3, Retired: 2}))
+	assert.Equal(t, domain.Capacity{}, domain.CapacityOf(domain.Pool{}))
+}

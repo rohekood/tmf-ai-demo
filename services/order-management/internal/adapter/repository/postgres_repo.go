@@ -52,6 +52,9 @@ func toDomain(row OrderTable) domain.ProductOrder {
 			o.Fulfilment.Reason = *row.FulfilmentReason
 		}
 	}
+	if row.InstallationWorkOrderID != nil {
+		o.Installation = &domain.Installation{WorkOrderID: *row.InstallationWorkOrderID, CompletedAt: row.InstallationCompletedAt.UTC()}
+	}
 	return o
 }
 
@@ -287,6 +290,43 @@ func (r *postgresRepo) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 		return "", fmt.Errorf("db record fulfilment failed: %w", err)
 	}
 	return result, nil
+}
+
+func (r *postgresRepo) RecordInstallation(ctx context.Context, cmd domain.InstallationCommand, at time.Time, installed func(domain.ProductOrder) domain.OutboxEvent) (string, string, error) {
+	var result, state string
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// The row lock serialises concurrent events of one order, so the first visit is the one
+		// that stands whatever the interleaving.
+		var row OrderTable
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", cmd.OrderID).Error; err != nil {
+			return err
+		}
+		order := toDomain(row)
+		state = order.State
+		result = domain.ApplyInstallation(order.Installation, cmd)
+		if result != domain.InstallationApplied {
+			return nil
+		}
+		completed := cmd.CompletedAt.UTC()
+		if err := tx.Model(&OrderTable{}).Where("id = ?", cmd.OrderID).Updates(map[string]any{
+			"installation_work_order_id": cmd.WorkOrderID, "installation_completed_at": completed, "updated_at": at.UTC(),
+		}).Error; err != nil {
+			return err
+		}
+		order.Installation = &domain.Installation{WorkOrderID: cmd.WorkOrderID, CompletedAt: completed}
+		evt := installed(order)
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("db record installation failed: %w", err)
+	}
+	return result, state, nil
 }
 
 func (r *postgresRepo) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {

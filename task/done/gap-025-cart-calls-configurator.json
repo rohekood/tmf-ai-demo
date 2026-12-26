@@ -1,0 +1,77 @@
+{
+  "title": "Shopping cart calls the Product Configurator before accepting a bundle",
+  "description": "services/product-configurator (gap-025-configurator-and-policy) exposes POST /tmf-api/productConfigurationManagement/v4/checkProductConfiguration (contract: services/product-configurator/docs/ARCHITECTURE.md s.3). The cart does not call it yet. The cart adds items asynchronously (cmd.cart.item.add, 202 at the BFF, failures through evt.cart.item.add_failed), so decide where the check sits (per add against the cart's current lines, or at checkout) and wire it: an HTTP client with a timeout, fail closed on transport errors and 5xx, state invalid reported to the user through the existing add-failure path (violation messages). Off by default behind a setting (CART_CONFIGURATOR_URL empty = no check) so the cart runs without the configurator.",
+  "milestone": "M6",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-025-configurator-and-policy"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: where the check sits and how an invalid configuration reaches the user",
+      "done": true
+    },
+    {
+      "step": "Cart HTTP client with timeout; fail closed; disabled when CART_CONFIGURATOR_URL is empty; tests for valid, invalid, 502 and timeout",
+      "done": true
+    },
+    {
+      "step": "Compose: cart gets CART_CONFIGURATOR_URL; smoke: an incompatible bundle is refused, a valid one accepted",
+      "done": true
+    },
+    {
+      "step": "Docs updated (services/shopping-cart/docs, services/product-configurator/docs/ARCHITECTURE.md s.3)",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The check sits per add, inside the per-cart lock, against the cart's current lines plus the new one; not at checkout.",
+      "rationale": "The user learns at the add which item conflicts and an invalid cart can never reach checkout (nothing downstream needs a re-check). Under the lock, concurrent adds cannot each pass against a cart the other changes. Cost: the lock is held for the HTTP call (3s timeout). Rejected: checking before the lock on a snapshot (racy), checkout-time only (the owner-decided user notification is per add and a checkout refusal has no existing async channel)."
+    },
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "An invalid configuration reaches the user as evt.cart.item.add_failed with new reason CONFIGURATION_INVALID, message = the configurator's violation messages; no verdict is CONFIGURATOR_UNAVAILABLE.",
+      "rationale": "Owner decision: reuse the add_failed path. The BFF already relays the event to the user's /ws/events and the UI toast falls back to event.message for a reason it has no copy for, so the violation text is shown with no BFF or topology change (UI tests added to pin it). Rejected: a new event or binding (none needed), a UI copy per reason (the violation text is specific, a fixed copy would lose it)."
+    },
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Fail closed: only a 200 with state valid adds the item. Transport error, 3s timeout, 5xx, unreadable body and unknown state are retryable no-verdict errors (bounded retry then dead-letter, add refused); a 4xx is permanent; a refusal is permanent.",
+      "rationale": "A purchase gate must never accept on a guess. Retrying a down configurator is cheap and rides out a restart, but the serial command queue (one consumer per replica, so every customer's cart commands on it) stalls about 3.5s per add when the connection is refused and about 15.5s when the configurator hangs (3s timeout x 4 attempts + backoff) while it is down (documented). Rejected: dead-lettering no-verdict at once (a restart would refuse every add), fail open (never)."
+    },
+    {
+      "timestamp": "2026-12-25T22:03:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The check is disabled when CART_CONFIGURATOR_URL is empty (the service default); compose sets it to http://product-configurator:8080. A non-http(s) value fails the startup.",
+      "rationale": "The configurator has no chart yet (gap-025-configurator-chart, gitops on hold), so the cluster cart must keep working without it, and a release must not make every add depend on another service. A malformed URL that silently disabled the check would be a fail-open, so it is a startup error. The chart gets no value yet (empty default = off)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-cart-calls-configurator",
+    "pr_number": 779,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/779",
+    "pushed_at": "2026-12-25T22:03:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-25T22:19:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/779",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Doc corrections verified accurate and complete: ARCHITECTURE.md fails-closed bullet, client.go DefaultTimeout comment and decision 3 now say ~3.5s refused / ~15.5s hanging and that q.cart.commands is one serial consumer per replica so every customer's cart commands are delayed (hence opt-in); no remaining 12s / few-seconds claims. Since the pr-decision commit only the clean merge and a docs/comments/task-JSON commit (3 files). Post-merge: shopping-cart go test -race 100% every package, gofmt/vet clean, check-modules-standalone passes, merge-tree vs origin/main clean. No new smoke (no behaviour change). Circuit breaker / call-outside-transaction / chart value remain in gap-025-cart-calls-configurator-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-25T22:22:03Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check at e5109a75. Required doc changes verified exact: ARCHITECTURE.md Fails closed bullet and client.go DefaultTimeout comment say ~3.5s refused / ~15.5s hanging, one serial consumer per replica delaying every customer's cart commands, hence opt-in; no leftover 12s or few-seconds claims. Since the override only the main merge plus docs/comment/task JSON changed (3 files). git diff origin/main...HEAD holds only this PR's intent. Re-ran in services/shopping-cart: go test -race -count=1 -cover ./... 100% every package, gofmt, go vet clean; check-modules-standalone passes; board validator clean (688 files); merge-tree vs origin/main (2db3c2df, already an ancestor) clean; review.reviewed_at full RFC3339. No go.work.sum churn."
+  }
+}

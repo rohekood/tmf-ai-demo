@@ -3,6 +3,8 @@ package usecase
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -14,22 +16,24 @@ import (
 
 // Service implements ports.Engagement.
 type Service struct {
-	repo    ports.Repository
-	tm      ports.TransactionManager
-	channel ports.Channel
-	rules   domain.Rules
-	now     func() time.Time
+	repo      ports.Repository
+	tm        ports.TransactionManager
+	channel   ports.Channel
+	customers ports.Customers
+	rules     domain.Rules
+	now       func() time.Time
 }
 
 // Option tunes the service.
 type Option func(*Service)
 
-// WithRules sets the points rules (the zero value is the default: net basis, no expiry).
+// WithRules sets the points rules (the zero value is the default: no expiry, 1 point = 0.01, at most 50% of an order).
 func WithRules(r domain.Rules) Option { return func(s *Service) { s.rules = r } }
 
-// New returns the service over its repository, transaction manager and notification channel.
-func New(repo ports.Repository, tm ports.TransactionManager, channel ports.Channel, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, channel: channel, now: time.Now}
+// New returns the service over its repository, transaction manager, notification channel and
+// customer lookup.
+func New(repo ports.Repository, tm ports.TransactionManager, channel ports.Channel, customers ports.Customers, opts ...Option) *Service {
+	s := &Service{repo: repo, tm: tm, channel: channel, customers: customers, now: time.Now}
 	for _, o := range opts {
 		o(s)
 	}
@@ -47,19 +51,36 @@ func (s *Service) OrderCreated(ctx context.Context, e domain.OrderEvent) error {
 	return s.notify(ctx, domain.TypeOrderCreated, e)
 }
 
-// OrderCompleted accrues the order's points, then notifies the customer. Both are idempotent per
-// order, so a redelivery (after a failure of either) repeats neither.
+// OrderCompleted notifies the customer, then accrues the order's points. Both are idempotent per
+// order, so a redelivery (after a failure of either) repeats neither. The notification comes
+// first so that an order whose points cannot be decided (a customer of unknown type, dead-lettered
+// for an operator) still tells its customer the order is completed.
 func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error {
 	e, skip, err := s.triage(ctx, e, "order completed", false)
 	if skip {
 		return err
 	}
-	points, basis, currency, err := domain.PointsRule(e.Items, s.rules.Gross)
+	if err := s.notify(ctx, domain.TypeOrderCompleted, e); err != nil {
+		return err
+	}
+	return s.accrue(ctx, e)
+}
+
+// accrue credits the completed order's points on the basis its customer's type decides: gross
+// (VAT included) for a B2C customer, net for a B2B one. A customer whose type cannot be
+// determined earns nothing and the event fails (domain.ErrUnclassifiedCustomer): it is never
+// guessed at.
+func (s *Service) accrue(ctx context.Context, e domain.OrderEvent) error {
+	customerType, err := s.customerType(ctx, e.CustomerID)
+	if err != nil {
+		return err
+	}
+	points, basis, currency, err := domain.PointsRule(e.Items, customerType == domain.CustomerB2C)
 	if err != nil {
 		return err
 	}
 	a := domain.Accrual{
-		ID: uuid.NewString(), CustomerID: e.CustomerID, OrderID: e.OrderID,
+		ID: uuid.NewString(), CustomerID: e.CustomerID, OrderID: e.OrderID, CustomerType: customerType,
 		Points: points, Basis: basis, Currency: currency, CreatedAt: s.now().UTC(),
 	}
 	a.ExpiresAt = s.rules.ExpiresAt(a.CreatedAt)
@@ -71,11 +92,30 @@ func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error
 		return err
 	}
 	if accrued {
-		slog.InfoContext(ctx, "loyalty points accrued", "orderId", e.OrderID, "customerId", e.CustomerID, "points", points)
+		slog.InfoContext(ctx, "loyalty points accrued", "orderId", e.OrderID, "customerId", e.CustomerID,
+			"points", points, "customerType", customerType)
 	} else {
 		slog.InfoContext(ctx, "loyalty points already accrued for the order", "orderId", e.OrderID)
 	}
-	return s.notify(ctx, domain.TypeOrderCompleted, e)
+	return nil
+}
+
+// customerType looks the customer up in Customer Management and classifies it. An unknown customer
+// or a party type that is neither Individual nor Organization is ErrUnclassifiedCustomer; a failed
+// lookup is returned as it is (the event is retried).
+func (s *Service) customerType(ctx context.Context, customerID string) (string, error) {
+	partyType, err := s.customers.PartyType(ctx, customerID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", fmt.Errorf("%w: customer %s is unknown to Customer Management", domain.ErrUnclassifiedCustomer, customerID)
+	}
+	if err != nil {
+		return "", err
+	}
+	t, err := domain.CustomerType(partyType)
+	if err != nil {
+		return "", fmt.Errorf("%w: customer %s has party type %q", err, customerID, partyType)
+	}
+	return t, nil
 }
 
 // OrderHeld notifies the customer that the order is on hold (a credit referral).
@@ -132,24 +172,38 @@ func (s *Service) reversePoints(ctx context.Context, orderID string) error {
 	return nil
 }
 
-// Redeem spends points of the customer under reference, once per reference: a repeat (a
-// redelivered command, a retried request) spends nothing more and succeeds. The balance never goes
-// negative: more than the unexpired, unreversed points left is domain.ErrInsufficientPoints.
-func (s *Service) Redeem(ctx context.Context, customerID string, points int64, reference string) error {
+// Redeem spends points of the customer as a discount on an order of orderAmount, once per
+// reference: a repeat (a redelivered command, a retried request) spends nothing more and succeeds.
+// The points may pay for at most the configured share of the order (domain.ErrRedemptionTooLarge)
+// and the balance never goes negative: more than the unexpired, unreversed points left is
+// domain.ErrInsufficientPoints. It returns the discount the points are worth.
+func (s *Service) Redeem(ctx context.Context, customerID string, points int64, reference, orderAmount string) (string, error) {
 	if !domain.ValidCustomerID(customerID) || points <= 0 || reference == "" || len(reference) > domain.MaxReferenceLen {
-		return domain.ErrInvalidRequest
+		return "", domain.ErrInvalidRequest
+	}
+	limit, err := s.rules.Limit(orderAmount)
+	if err != nil {
+		return "", err
+	}
+	if points > limit.MaxPoints {
+		return "", domain.ErrRedemptionTooLarge
 	}
 	var applied bool
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
 		applied, err = s.repo.Redeem(ctx, uuid.NewString(), customerID, points, reference, s.now().UTC())
 		return err
 	}); err != nil {
-		return err
+		return "", err
 	}
 	if !applied {
 		slog.InfoContext(ctx, "loyalty redemption already applied", "customerId", customerID, "reference", reference)
 	}
-	return nil
+	return s.rules.Discount(points), nil
+}
+
+// RedemptionLimit is the most points an order of orderAmount may be paid with.
+func (s *Service) RedemptionLimit(orderAmount string) (domain.RedemptionLimit, error) {
+	return s.rules.Limit(orderAmount)
 }
 
 // expireBatch is how many due lots one sweep step reads.

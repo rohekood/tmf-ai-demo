@@ -1,0 +1,28 @@
+{
+  "title": "Network inventory of record port and contract in resource-allocation",
+  "description": "Priority: P1. Resource pools are seeded in a migration and owned by this service; the network inventory of record is an external OSS system. Evidence: services/resource-allocation/internal/adapter/repository/migrations/000001_init_schema.up.sql (seeded pools), services/resource-allocation/internal/core/ports. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/resource-allocation, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "Port and docs/interfaces/external/network-inventory.md: reserve, release, capacity or pool sync; mock adapter implements it",
+      "done": false
+    },
+    {
+      "step": "Pools removed from migration 000001 (seed script for test/staging only)",
+      "done": false
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

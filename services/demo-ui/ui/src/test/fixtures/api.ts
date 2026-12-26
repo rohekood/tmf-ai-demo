@@ -20,6 +20,7 @@ const offering = {
 const spec = { ...common, productNumber: 'P-1', isBundle: false, characteristics: [] }
 const category = { ...common, isRoot: true }
 const byUrl: Array<[RegExp, unknown]> = [
+    [/^\/api\/me\/orders\/[^/?]+\/appointment/, { appointment: null }],
     [/^\/api\/parties\/[^/?]+/, party],
     [/^\/api\/parties/, [party]],
     [/^\/api\/customers\/[^/?]+/, customer],

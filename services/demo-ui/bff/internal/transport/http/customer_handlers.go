@@ -34,11 +34,13 @@ type Handler struct {
 	meHandler      *MeHandler
 	productHandler *ProductHandler
 	meOrderHandler *MeOrderHandler
+	appointment    *MeAppointmentHandler
 	hub            *Hub
 }
 
 // NewHandler creates a new Handler
 func NewHandler(client RPCClient, hub *Hub) *Handler {
+	meOrders := NewMeOrderHandler(client)
 	return &Handler{
 		rpcClient:      client,
 		partyHandler:   NewPartyHandler(client),
@@ -46,7 +48,8 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 		orderHandler:   NewOrderHandler(client),
 		meHandler:      NewMeHandler(client),
 		productHandler: NewProductHandler(client),
-		meOrderHandler: NewMeOrderHandler(client),
+		meOrderHandler: meOrders,
+		appointment:    NewMeAppointmentHandler(meOrders),
 		hub:            hub,
 	}
 }
@@ -61,6 +64,10 @@ func (h *Handler) EnableProductInventory(baseURL string) { h.productHandler.Enab
 // EnableOrderManagement points /api/me/orders/{id} at Order Management's base URL; empty keeps the
 // route off.
 func (h *Handler) EnableOrderManagement(baseURL string) { h.meOrderHandler.Enable(baseURL) }
+
+// EnableAppointment points /api/me/orders/{id}/appointment at Appointment Management's base URL;
+// empty keeps the routes off (they also need Order Management, see EnableOrderManagement).
+func (h *Handler) EnableAppointment(baseURL string) { h.appointment.Enable(baseURL) }
 
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -89,6 +96,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 	// The caller's own order (auth required; registered only when Order Management is configured)
 	h.meOrderHandler.RegisterRoutes(mux)
+
+	// The caller's installation appointment of their own order (auth required; registered only when
+	// Appointment Management and Order Management are configured)
+	h.appointment.RegisterRoutes(mux)
 }
 
 func getHeaders(r *http.Request) map[string]any {

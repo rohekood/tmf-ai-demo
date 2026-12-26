@@ -15,24 +15,27 @@ type ticketEvent struct {
 }
 
 type ticketPayload struct {
-	ID                 string          `json:"id"`
-	Name               string          `json:"name"`
-	Description        string          `json:"description,omitempty"`
-	Severity           string          `json:"severity"`
-	TicketType         string          `json:"ticketType"`
-	Source             string          `json:"source"`
-	Status             string          `json:"status"`
-	StatusChangeReason string          `json:"statusChangeReason,omitempty"`
-	Resolution         string          `json:"resolution,omitempty"`
-	ResolutionCode     string          `json:"resolutionCode,omitempty"`
-	OrderID            string          `json:"orderId,omitempty"`
-	ServiceOrderID     string          `json:"serviceOrderId,omitempty"`
-	SagaID             string          `json:"sagaId,omitempty"`
-	CustomerID         string          `json:"customerId,omitempty"`
-	CreationDate       time.Time       `json:"creationDate"`
-	StatusChangeDate   time.Time       `json:"statusChangeDate"`
-	ResolutionDate     *time.Time      `json:"resolutionDate,omitempty"`
-	RelatedEntity      []relatedEntity `json:"relatedEntity,omitempty"`
+	ID                 string     `json:"id"`
+	Name               string     `json:"name"`
+	Description        string     `json:"description,omitempty"`
+	Severity           string     `json:"severity"`
+	TicketType         string     `json:"ticketType"`
+	Source             string     `json:"source"`
+	Status             string     `json:"status"`
+	StatusChangeReason string     `json:"statusChangeReason,omitempty"`
+	Resolution         string     `json:"resolution,omitempty"`
+	ResolutionCode     string     `json:"resolutionCode,omitempty"`
+	OrderID            string     `json:"orderId,omitempty"`
+	ServiceOrderID     string     `json:"serviceOrderId,omitempty"`
+	SagaID             string     `json:"sagaId,omitempty"`
+	CustomerID         string     `json:"customerId,omitempty"`
+	CreationDate       time.Time  `json:"creationDate"`
+	StatusChangeDate   time.Time  `json:"statusChangeDate"`
+	ResolutionDate     *time.Time `json:"resolutionDate,omitempty"`
+	// ExpectedResolutionDate is the SLA due date (TMF621); SLABreachDate when it was found passed.
+	ExpectedResolutionDate *time.Time      `json:"expectedResolutionDate,omitempty"`
+	SLABreachDate          *time.Time      `json:"slaBreachDate,omitempty"`
+	RelatedEntity          []relatedEntity `json:"relatedEntity,omitempty"`
 }
 
 // relatedEntity is the TMF621 RelatedEntity: the order the ticket is about.
@@ -48,6 +51,7 @@ func toEvent(t domain.Ticket) ticketEvent {
 		Source: t.Source, Status: t.Status, StatusChangeReason: t.StatusChangeReason, Resolution: t.Resolution,
 		ResolutionCode: t.ResolutionCode, OrderID: t.OrderID, ServiceOrderID: t.ServiceOrderID, SagaID: t.SagaID,
 		CustomerID: t.CustomerID, CreationDate: t.CreatedAt, StatusChangeDate: t.UpdatedAt, ResolutionDate: t.ResolvedAt,
+		ExpectedResolutionDate: t.ExpectedResolutionDate, SLABreachDate: t.SLABreachedAt,
 	}
 	if t.OrderID != "" {
 		p.RelatedEntity = append(p.RelatedEntity, relatedEntity{ID: t.OrderID, Role: "productOrder", ReferredType: "ProductOrder"})

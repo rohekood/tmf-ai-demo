@@ -158,7 +158,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// Events handles the command, the answers of Resource Allocation and the product order's cancel.
+// Events handles the command, the answers of Resource Allocation, the results of Service
+// Activation and the product order's cancel.
 type Events struct{ svc ports.Ordering }
 
 // NewEvents returns the command handler over svc.
@@ -209,6 +210,43 @@ func (e *Events) handleResource(ctx context.Context, payload []byte, state strin
 	}
 	err := e.svc.ApplyResourceAnswer(ctx, domain.ResourceAnswer{
 		ExternalID: in.ResourceOrder.ExternalID, State: state, Reason: in.ResourceOrder.Reason,
+	})
+	if errors.Is(err, domain.ErrInvalidRequest) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
+// activationResult is the part of evt.service.activation.completed and .failed this service reads.
+type activationResult struct {
+	ServiceActivation struct {
+		ExternalID string `json:"externalId"`
+		Reason     string `json:"reason"`
+	} `json:"serviceActivation"`
+}
+
+// HandleActivationCompleted handles evt.service.activation.completed: the item is configured and
+// its post-activation test passed.
+func (e *Events) HandleActivationCompleted(ctx context.Context, payload []byte) error {
+	return e.handleActivation(ctx, payload, domain.ActivationCompleted)
+}
+
+// HandleActivationFailed handles evt.service.activation.failed: the network refused the
+// configuration or the test failed.
+func (e *Events) HandleActivationFailed(ctx context.Context, payload []byte) error {
+	return e.handleActivation(ctx, payload, domain.ActivationFailed)
+}
+
+// handleActivation applies the result to the service order that asked for it. An event that is not
+// JSON or names no activation can never be processed and is dead-lettered; any other failure is
+// returned, so the event is retried (applying a result is idempotent).
+func (e *Events) handleActivation(ctx context.Context, payload []byte, state string) error {
+	var in activationResult
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := e.svc.ApplyActivationResult(ctx, domain.ActivationResult{
+		ExternalID: in.ServiceActivation.ExternalID, State: state, Reason: in.ServiceActivation.Reason,
 	})
 	if errors.Is(err, domain.ErrInvalidRequest) {
 		return rabbitmq.Permanent(err)

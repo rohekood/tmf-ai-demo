@@ -1,0 +1,26 @@
+{
+  "title": "Authenticate the bill read API and the bill run of Billing and Invoicing",
+  "description": "The TMF678 customerBill read endpoints and the billRun operation of services/billing-invoicing are unauthenticated and take the billing account from the query string or body (billingAccount.id), like the other first-slice services. Add authentication and authorisation: a customer reads only their own bills, and the bill run (which creates bills) is an operator-only operation. Follow gap-025-rating-api-auth, gap-025-account-payment-api-auth and gap-010-jwt-roles-scopes-authorization.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: a customer cannot read another account's bill or run a bill run; an operator can",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

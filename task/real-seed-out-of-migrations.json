@@ -1,0 +1,22 @@
+{
+  "title": "Move seed data out of migrations into operator seed scripts",
+  "description": "Priority: P2. Migrations must be schema-only; catalog/policy data belongs to operators. Evidence: services/product-configurator/internal/infrastructure/postgres/migrations/000003_demo_policies.up.sql, services/service-catalog/internal/adapter/repository/migrations/000002_seed_broadband_specs.up.sql and 000006_seed_rfs_cpe.up.sql. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/product-configurator, services/service-catalog, scripts/seed",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Seed content moved to scripts/seed (idempotent, documented); migrations schema-only; compose still seeds through the scripts",
+      "done": false
+    },
+    {
+      "step": "Fresh DB migrates to an empty catalog; tests and docs updated",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

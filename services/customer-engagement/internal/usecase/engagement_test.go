@@ -205,13 +205,31 @@ func (c *fakeChannel) Send(_ context.Context, m domain.Message) error {
 	return nil
 }
 
+// fakeCustomers answers the customer lookup: every customer is an Individual (B2C) unless the
+// test sets partyType, makes it unknown or makes the lookup fail.
+type fakeCustomers struct {
+	partyType string
+	err       error
+	asked     []string
+}
+
+func (f *fakeCustomers) PartyType(_ context.Context, id string) (string, error) {
+	f.asked = append(f.asked, id)
+	return f.partyType, f.err
+}
+
 var now = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 
 func setup() (*Service, *fakeRepo, *fakeChannel) {
-	repo, ch := newFakeRepo(), &fakeChannel{}
-	s := New(repo, fakeTM{}, ch)
-	s.now = func() time.Time { return now }
+	s, repo, ch, _ := setupCustomers()
 	return s, repo, ch
+}
+
+func setupCustomers(opts ...Option) (*Service, *fakeRepo, *fakeChannel, *fakeCustomers) {
+	repo, ch, cs := newFakeRepo(), &fakeChannel{}, &fakeCustomers{partyType: "Individual"}
+	s := New(repo, fakeTM{}, ch, cs, opts...)
+	s.now = func() time.Time { return now }
+	return s, repo, ch, cs
 }
 
 func event(items string) domain.OrderEvent {
@@ -340,16 +358,19 @@ func TestOrderCompleted_FailuresAreReturnedForRedelivery(t *testing.T) {
 		s, _, ch := setup()
 		s.repo.(*fakeRepo).accrueErr = errors.New("db")
 		assert.EqualError(t, s.OrderCompleted(context.Background(), event(`[]`)), "db")
-		assert.Empty(t, ch.sent, "no notification before the points are safe")
+		assert.Len(t, ch.sent, 1, "the customer is told the order is completed whatever the points do")
 	})
-	t.Run("notification after the points", func(t *testing.T) {
+	t.Run("points after the notification", func(t *testing.T) {
 		s, repo, ch := setup()
 		ch.err = errors.New("channel down")
 		e := event(`[{"unitAmount": 10}]`)
 		require.Error(t, s.OrderCompleted(context.Background(), e))
+		assert.Empty(t, repo.accruals, "no points before the notification has been settled")
 		ch.err = nil
 		require.NoError(t, s.OrderCompleted(context.Background(), e))
-		assert.Equal(t, int64(10), repo.balances["cust-1"], "the retry does not credit again")
+		assert.Equal(t, int64(10), repo.balances["cust-1"])
+		require.NoError(t, s.OrderCompleted(context.Background(), e))
+		assert.Equal(t, int64(10), repo.balances["cust-1"], "a redelivery does not credit again")
 		assert.Len(t, ch.sent, 1)
 	})
 }
@@ -512,22 +533,80 @@ func TestHeldCancelledAndReviewedAreTriaged(t *testing.T) {
 }
 
 func TestOrderCompleted_UsesTheConfiguredRules(t *testing.T) {
-	repo := newFakeRepo()
-	s := New(repo, fakeTM{}, &fakeChannel{}, WithRules(domain.Rules{Gross: true, ExpiryDays: 30}))
-	s.now = func() time.Time { return now }
+	s, repo, _, _ := setupCustomers(WithRules(domain.Rules{ExpiryDays: 30}))
 	items := `[{"quantity": 1, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 100, "taxRate": 0.25}]}]`
 
 	require.NoError(t, s.OrderCompleted(context.Background(), event(items)))
 
 	require.Len(t, repo.accruals, 1)
-	assert.Equal(t, int64(125), repo.accruals[0].Points, "gross basis")
+	assert.Equal(t, int64(125), repo.accruals[0].Points, "an Individual (B2C) earns on the gross amount")
+	assert.Equal(t, "125.00", repo.accruals[0].Basis)
+	assert.Equal(t, domain.CustomerB2C, repo.accruals[0].CustomerType)
 	require.NotNil(t, repo.accruals[0].ExpiresAt)
 	assert.Equal(t, now.AddDate(0, 0, 30), *repo.accruals[0].ExpiresAt)
 
 	s2, repo2, _ := setup()
 	require.NoError(t, s2.OrderCompleted(context.Background(), event(items)))
-	assert.Equal(t, int64(100), repo2.accruals[0].Points, "the default basis is net")
-	assert.Nil(t, repo2.accruals[0].ExpiresAt, "and points never expire")
+	assert.Nil(t, repo2.accruals[0].ExpiresAt, "the default: points never expire")
+}
+
+func TestOrderCompleted_TheBasisFollowsTheCustomerType(t *testing.T) {
+	items := `[{"quantity": 2, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 50, "taxRate": 0.25},
+		{"priceType": "oneTime", "unitPrice": 30}]}]`
+	for name, tc := range map[string]struct {
+		partyType, customerType, basis string
+		points                         int64
+	}{
+		"individual":        {"Individual", domain.CustomerB2C, "125.00", 125},
+		"spelling is loose": {" individual ", domain.CustomerB2C, "125.00", 125},
+		"organization":      {"Organization", domain.CustomerB2B, "100.00", 100},
+		"upper case":        {"ORGANIZATION", domain.CustomerB2B, "100.00", 100},
+	} {
+		s, repo, ch, cs := setupCustomers()
+		cs.partyType = tc.partyType
+		require.NoError(t, s.OrderCompleted(context.Background(), event(items)), name)
+		require.Len(t, repo.accruals, 1, name)
+		assert.Equal(t, tc.points, repo.accruals[0].Points, name)
+		assert.Equal(t, tc.basis, repo.accruals[0].Basis, name)
+		assert.Equal(t, tc.customerType, repo.accruals[0].CustomerType, name)
+		assert.Equal(t, []string{"cust-1"}, cs.asked, name)
+		assert.Len(t, ch.sent, 1, name)
+	}
+}
+
+func TestOrderCompleted_ACustomerOfUnknownTypeEarnsNothingAndIsDeadLettered(t *testing.T) {
+	logs := captureLog(t)
+	for name, tc := range map[string]struct {
+		partyType string
+		err       error
+	}{
+		"no party type":      {"", nil},
+		"another party type": {"Robot", nil},
+		"unknown customer":   {"", domain.ErrNotFound},
+	} {
+		s, repo, ch, cs := setupCustomers()
+		cs.partyType, cs.err = tc.partyType, tc.err
+		err := s.OrderCompleted(context.Background(), event(`[{"unitAmount": 10}]`))
+		assert.ErrorIs(t, err, domain.ErrUnclassifiedCustomer, name)
+		assert.Empty(t, repo.accruals, "%s: never guessed at", name)
+		assert.Len(t, ch.sent, 1, "%s: the customer is still notified", name)
+	}
+	assert.NotContains(t, logs.String(), "loyalty points accrued")
+}
+
+func TestOrderCompleted_AFailedCustomerLookupIsRetried(t *testing.T) {
+	s, repo, ch, cs := setupCustomers()
+	cs.err = errors.New("no answer")
+	e := event(`[{"unitAmount": 10}]`)
+	err := s.OrderCompleted(context.Background(), e)
+	assert.EqualError(t, err, "no answer")
+	assert.NotErrorIs(t, err, domain.ErrUnclassifiedCustomer, "a dependency failure is not a verdict on the customer")
+	assert.Empty(t, repo.accruals)
+
+	cs.err = nil
+	require.NoError(t, s.OrderCompleted(context.Background(), e), "the redelivery accrues")
+	assert.Equal(t, int64(10), repo.balances["cust-1"])
+	assert.Len(t, ch.sent, 1, "the notification went out once")
 }
 
 func TestOrderCancelled_ReversesThePointsOfTheOrder(t *testing.T) {
@@ -579,30 +658,65 @@ func TestRedeem(t *testing.T) {
 	logs := captureLog(t)
 
 	repo.redeemAs = true
-	require.NoError(t, s.Redeem(ctx, "c1", 40, "ref-1"))
+	discount, err := s.Redeem(ctx, "c1", 40, "ref-1", "100.00")
+	require.NoError(t, err)
+	assert.Equal(t, "0.40", discount, "the default point value is 0.01")
 	assert.Equal(t, []string{"c1/40/ref-1"}, repo.redeemed)
 	assert.NotContains(t, logs.String(), "already applied")
 
 	repo.redeemAs = false
-	require.NoError(t, s.Redeem(ctx, "c1", 40, "ref-1"), "a repeat is not an error")
+	_, err = s.Redeem(ctx, "c1", 40, "ref-1", "100.00")
+	require.NoError(t, err, "a repeat is not an error")
 	assert.Contains(t, logs.String(), "redemption already applied")
 
 	repo.redeemErr = domain.ErrInsufficientPoints
-	assert.ErrorIs(t, s.Redeem(ctx, "c1", 400, "ref-2"), domain.ErrInsufficientPoints)
+	_, err = s.Redeem(ctx, "c1", 400, "ref-2", "100.00")
+	assert.ErrorIs(t, err, domain.ErrInsufficientPoints)
 
 	before := len(repo.redeemed)
 	for name, call := range map[string]func() error{
-		"no customer":    func() error { return s.Redeem(ctx, "", 1, "r") },
-		"zero points":    func() error { return s.Redeem(ctx, "c", 0, "r") },
-		"negative":       func() error { return s.Redeem(ctx, "c", -5, "r") },
-		"no reference":   func() error { return s.Redeem(ctx, "c", 1, "") },
-		"long reference": func() error { return s.Redeem(ctx, "c", 1, strings.Repeat("r", 129)) },
+		"no customer":    func() error { _, err := s.Redeem(ctx, "", 1, "r", "10"); return err },
+		"zero points":    func() error { _, err := s.Redeem(ctx, "c", 0, "r", "10"); return err },
+		"negative":       func() error { _, err := s.Redeem(ctx, "c", -5, "r", "10"); return err },
+		"no reference":   func() error { _, err := s.Redeem(ctx, "c", 1, "", "10"); return err },
+		"long reference": func() error { _, err := s.Redeem(ctx, "c", 1, strings.Repeat("r", 129), "10"); return err },
+		"no amount":      func() error { _, err := s.Redeem(ctx, "c", 1, "r", ""); return err },
+		"zero amount":    func() error { _, err := s.Redeem(ctx, "c", 1, "r", "0"); return err },
+		"bad amount":     func() error { _, err := s.Redeem(ctx, "c", 1, "r", "1e3"); return err },
 	} {
 		assert.ErrorIs(t, call(), domain.ErrInvalidRequest, name)
 	}
 	assert.Len(t, repo.redeemed, before, "nothing reaches the repository")
 	repo.redeemErr = nil
-	assert.NoError(t, s.Redeem(ctx, "c", 1, strings.Repeat("r", 128)), "128 characters is allowed")
+	_, err = s.Redeem(ctx, "c", 1, strings.Repeat("r", 128), "10")
+	assert.NoError(t, err, "128 characters is allowed")
+}
+
+func TestRedeem_PointsMayPayForTheConfiguredShareOfTheOrderOnly(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _ := setup() // 1 point = 0.01, at most 50%
+	repo.redeemAs = true
+
+	_, err := s.Redeem(ctx, "c", 5001, "r1", "100.00")
+	assert.ErrorIs(t, err, domain.ErrRedemptionTooLarge, "5001 points are 50.01 of a 100.00 order")
+	assert.Empty(t, repo.redeemed, "refused before the balance is touched")
+	discount, err := s.Redeem(ctx, "c", 5000, "r2", "100.00")
+	require.NoError(t, err, "exactly half is allowed")
+	assert.Equal(t, "50.00", discount)
+
+	limit, err := s.RedemptionLimit("100.00")
+	require.NoError(t, err)
+	assert.Equal(t, domain.RedemptionLimit{MaxPoints: 5000, MaxDiscount: "50.00"}, limit)
+	_, err = s.RedemptionLimit("-1")
+	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+
+	cfg, repo2, _, _ := setupCustomers(WithRules(domain.Rules{PointValueMicro: 50_000, MaxShareBP: 2_500}))
+	repo2.redeemAs = true
+	_, err = cfg.Redeem(ctx, "c", 501, "r", "100.00")
+	assert.ErrorIs(t, err, domain.ErrRedemptionTooLarge, "a quarter of 100.00 at 0.05 a point is 500 points")
+	discount, err = cfg.Redeem(ctx, "c", 500, "r", "100.00")
+	require.NoError(t, err)
+	assert.Equal(t, "25.00", discount)
 }
 
 func TestExpirePoints(t *testing.T) {

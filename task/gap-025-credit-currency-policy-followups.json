@@ -22,7 +22,17 @@
       "timestamp": "2026-12-24T23:30:00Z",
       "raised_by": "pr-decision",
       "question": "Credit Check refuses an exempt customer (CREDIT_EXEMPT_CUSTOMER_IDS) whose cart is in a currency without configured limits: the currency is checked before the exemption, so no market without a credit policy is waved through. Is that the intended rule, or should exempt customers be approved in any currency?",
-      "context": "Today it is only a worker decision recorded on gap-025-credit-currency-policy (services/credit-check/internal/core/domain/credit.go, Policy.Assess). Recommendation: keep it refused, one rule for every customer; then document it in services/credit-check/docs/ARCHITECTURE.md."
+      "context": "Today it is only a worker decision recorded on gap-025-credit-currency-policy (services/credit-check/internal/core/domain/credit.go, Policy.Assess). Recommendation: keep it refused, one rule for every customer; then document it in services/credit-check/docs/ARCHITECTURE.md.",
+      "answer": "Still refuse: an exempt customer in a currency without configured limits is refused (owner, 2026-12-26).",
+      "answered_at": "2026-12-26T12:42:35Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-26T12:42:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answer recorded: Still refuse: an exempt customer in a currency without configured limits is refused (owner, 2026-12-26).",
+      "rationale": "The owner answered on 2026-12-26; recorded here so the worker implements it. Rejected: keeping the question open."
     }
   ]
 }

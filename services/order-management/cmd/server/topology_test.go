@@ -28,11 +28,14 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.order.management", "q.order.management.fulfilment")
+	topologytest.AssertConsumes(t, &rec, "q.order.management", "q.order.management.fulfilment", "q.workforce.completed")
+	// The completed field work orders (ex.domain.workforce) feed the one queue Order Management consumes
+	// (the installation visit of the product order), and nothing else is bound to the event yet.
+	assert.Equal(t, []string{"q.workforce.completed"}, topologytest.Routes(t, "ex.domain.workforce", "evt.workorder.completed"))
 	// The state changes of Service Ordering (ex.domain.service) feed the fulfilment queue, Assurance's own
 	// queue (it opens a fallout ticket for a failed service order) and Service Inventory's, and nothing else.
 	assert.Equal(t, []string{"q.assurance.service", "q.order.management.fulfilment", "q.service.inventory"}, topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
@@ -75,6 +78,10 @@ func TestDefinitionsBindTheOrderFlow(t *testing.T) {
 		// The service order's state, recorded as the product order's fulfilment.
 		"ex.domain.service -> q.order.management.fulfilment : evt.service.order.state.changed",
 		"q.order.management.fulfilment.dlx -> q.order.management.fulfilment.dlq : ",
+		// The completed field work order, recorded as the product order's installation (the queue and its
+		// dead-letter chain are provisioned with the exchange by the appointment service's slice).
+		"ex.domain.workforce -> q.workforce.completed : evt.workorder.completed",
+		"q.workforce.completed.dlx -> q.workforce.completed.dlq : ",
 		// The reply: the service publishes it to ex.domain.order, POCV consumes q.pocv.saga.
 		"ex.domain.order -> q.pocv.saga : #",
 	} {
@@ -87,6 +94,10 @@ func TestDefinitionsBindTheOrderFlow(t *testing.T) {
 	assert.Equal(t, "q.order.management.dlx", dlx["q.order.management"])
 	assert.Equal(t, "q.order.management.fulfilment.dlx", dlx["q.order.management.fulfilment"])
 	assert.Contains(t, dlx, "q.order.management.fulfilment.dlq")
+	assert.Equal(t, "q.workforce.completed.dlx", dlx["q.workforce.completed"])
+	assert.Equal(t, "ex.domain.workforce", workforceExchange)
+	assert.Equal(t, "q.workforce.completed", workforceCompletedQueue)
+	assert.Equal(t, "evt.workorder.completed", evtWorkOrderCompleted)
 	assert.Equal(t, "evt.service.order.state.changed", evtServiceOrderStateChanged)
 	assert.Equal(t, "ex.domain.service", serviceExchange)
 }

@@ -20,9 +20,12 @@ const (
 	StateCancelled = "cancelled"
 )
 
-// priceTypeOneTime is the priceType of the cart's one-time price entries (TMF663), pinned to the
-// cart's constant by a contract test.
-const priceTypeOneTime = "oneTime"
+// The priceTypes of the cart's price entries (TMF663), pinned to the cart's constants by a
+// contract test.
+const (
+	priceTypeRecurring = "recurring"
+	priceTypeOneTime   = "oneTime"
+)
 
 var (
 	// ErrInvalidEvent marks an event that can never be processed, however often it is
@@ -52,6 +55,12 @@ type Item struct {
 	Quantity   int     `json:"quantity"`
 	UnitAmount float64 `json:"unitAmount"`
 	Currency   string  `json:"currency"`
+	// TaxRate is the VAT rate (a fraction) Pricing answered for the recurring UnitAmount, read from
+	// the cart's recurring itemPrice entry; Rating needs it to rate an order started from the
+	// quote. nil = unknown (an item priced before the cart published it, or a quote accepted
+	// before this field existed): absent from the JSON, never defaulted to 0, which is a real 0%
+	// rate. VAT comes from the catalog's tax category, so an unknown rate is passed on as unknown.
+	TaxRate *float64 `json:"taxRate,omitempty"`
 	// OneTime is the item's one-time fee (an install fee) next to the recurring UnitAmount; nil
 	// when the offering has none. Net of VAT, in Currency; absent from the JSON when nil.
 	OneTime *OneTimeFee `json:"oneTime,omitempty"`
@@ -110,11 +119,11 @@ func ParsePricedCart(payload []byte) (PricedCart, error) {
 		Items      []struct {
 			Item
 			ItemPrice []struct {
-				PriceType string  `json:"priceType"`
-				UnitPrice float64 `json:"unitPrice"`
-				TaxRate   float64 `json:"taxRate"`
-				Net       float64 `json:"netAmount"`
-				Tax       float64 `json:"taxAmount"`
+				PriceType string   `json:"priceType"`
+				UnitPrice float64  `json:"unitPrice"`
+				TaxRate   *float64 `json:"taxRate"`
+				Net       float64  `json:"netAmount"`
+				Tax       float64  `json:"taxAmount"`
 			} `json:"itemPrice"`
 		} `json:"items"`
 		TotalPrice []struct {
@@ -148,9 +157,17 @@ func ParsePricedCart(payload []byte) (PricedCart, error) {
 		// The cart once published its CHAR(3) currency blank-padded for unpriced carts: trim it.
 		items[i].Currency = strings.TrimSpace(ci.Currency)
 		items[i].OneTime = nil
+		items[i].TaxRate = nil
 		for _, p := range ci.ItemPrice {
-			if p.PriceType == priceTypeOneTime {
-				items[i].OneTime = &OneTimeFee{UnitAmount: p.UnitPrice, TaxRate: p.TaxRate, Net: p.Net, Tax: p.Tax}
+			switch p.PriceType {
+			case priceTypeRecurring:
+				items[i].TaxRate = p.TaxRate
+			case priceTypeOneTime:
+				var rate float64
+				if p.TaxRate != nil {
+					rate = *p.TaxRate
+				}
+				items[i].OneTime = &OneTimeFee{UnitAmount: p.UnitPrice, TaxRate: rate, Net: p.Net, Tax: p.Tax}
 			}
 		}
 	}

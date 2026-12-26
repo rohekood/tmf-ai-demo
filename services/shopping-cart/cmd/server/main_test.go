@@ -973,3 +973,34 @@ func TestRun_RejectsAnInvalidPricingSourceBeforeConnecting(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "CART_PRICING_SOURCE")
 }
+
+func TestConfiguratorOptions(t *testing.T) {
+	opts, err := configuratorOptions("", time.Second)
+	require.NoError(t, err)
+	assert.Empty(t, opts, "an empty URL turns the check off")
+
+	for _, ok := range []string{"http://product-configurator:8080", "https://cfg.example/"} {
+		opts, err = configuratorOptions(ok, time.Second)
+		require.NoError(t, err)
+		assert.Len(t, opts, 1)
+	}
+	for _, bad := range []string{"product-configurator:8080", "ftp://x", "http://", "://", "/relative"} {
+		_, err = configuratorOptions(bad, time.Second)
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "CART_CONFIGURATOR_URL")
+	}
+}
+
+func TestRun_RejectsAnInvalidConfiguratorURLBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "CART_CONFIGURATOR_URL":
+			return "nonsense"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "CART_CONFIGURATOR_URL")
+}

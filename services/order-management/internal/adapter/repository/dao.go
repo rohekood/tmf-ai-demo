@@ -19,6 +19,9 @@ type OrderTable struct {
 	FulfilmentState          *string
 	FulfilmentReason         *string
 	FulfilmentAt             *time.Time
+	// The installation (the completed field work order): both NULL until the visit is reported.
+	InstallationWorkOrderID *string `gorm:"type:uuid"`
+	InstallationCompletedAt *time.Time
 }
 
 // TableName is the order table.

@@ -1,0 +1,121 @@
+package domain
+
+import (
+	"strings"
+	"time"
+)
+
+// Routing keys of Service Activation (docs/interfaces/service-activation.json): the command this
+// service sends on ex.domain.service (q.service.activation) and the two results it consumes from
+// q.service.ordering.activation, bound on the same exchange.
+const (
+	CmdServiceActivationCreate    = "cmd.service.activation.create"
+	EvtServiceActivationCompleted = "evt.service.activation.completed"
+	EvtServiceActivationFailed    = "evt.service.activation.failed"
+)
+
+// Activation request states. An activation is the configuration and post-activation test this
+// service asked Service Activation for, for one resource facing service (RFS) item of a service
+// order. It is requested until the result arrives, then completed (configured and the test
+// passed) or failed (refused, or the test failed). cancelled means the service order failed, timed
+// out or was cancelled first: a result that arrives later is ignored.
+const (
+	ActivationRequested = "requested"
+	ActivationCompleted = "completed"
+	ActivationFailed    = "failed"
+	ActivationCancelled = "cancelled"
+)
+
+// maxActivationCharacteristicNameLen is the longest characteristic name Service Activation accepts
+// (a longer one would dead-letter the whole command, so the order would wait for a result that
+// never comes); an order item may carry names of up to 256 characters.
+const maxActivationCharacteristicNameLen = 128
+
+// Activation is the activation requested for one RFS item of a service order.
+type Activation struct {
+	// ExternalID is the idempotency key of the command: ResourceExternalID, the same shape as the
+	// key of the item's resource order.
+	ExternalID     string
+	ServiceOrderID string
+	ItemID         string
+	SagaID         string
+	// SpecificationID and SpecificationType are the item's service specification.
+	SpecificationID   string
+	SpecificationType string
+	// Characteristics are the item's, sent with the command. They are only set on the plan (the
+	// order keeps them), never read back from the table.
+	Characteristics []Characteristic
+	State           string
+	// Reason is why the activation failed, as Service Activation stated it.
+	Reason    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// ActivationCharacteristics are the characteristics the command carries: those Service Activation
+// can accept (a name of at most 128 characters).
+func (a Activation) ActivationCharacteristics() []Characteristic {
+	out := make([]Characteristic, 0, len(a.Characteristics))
+	for _, c := range a.Characteristics {
+		if len([]rune(c.Name)) <= maxActivationCharacteristicNameLen {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// isResourceFacing reports whether the item is a resource facing service: its specification says
+// so, or it is one that needs resources (an item of an older sender without @referredType).
+func isResourceFacing(it OrderItem) bool {
+	if it.SpecificationType == typeResourceFacingSpec {
+		return true
+	}
+	_, planned := resourcePlan[it.SpecificationID]
+	return it.SpecificationType == "" && planned
+}
+
+// PlanActivations returns one activation per resource facing item of o, in item order.
+func PlanActivations(o Order, now time.Time) []Activation {
+	var out []Activation
+	for _, it := range o.Items {
+		if !isResourceFacing(it) {
+			continue
+		}
+		out = append(out, Activation{
+			ExternalID: ResourceExternalID(o.ID, it.ID), ServiceOrderID: o.ID, ItemID: it.ID, SagaID: o.SagaID,
+			SpecificationID: it.SpecificationID, SpecificationType: it.SpecificationType,
+			Characteristics: append([]Characteristic(nil), it.Characteristics...),
+			State:           ActivationRequested, CreatedAt: stamp(now), UpdatedAt: stamp(now),
+		})
+	}
+	return out
+}
+
+// ActivationResult is evt.service.activation.completed or .failed as this service reads it.
+type ActivationResult struct {
+	ExternalID string
+	// State is ActivationCompleted or ActivationFailed.
+	State  string
+	Reason string
+}
+
+// Validate refuses a result that names no activation.
+func (r ActivationResult) Validate() error {
+	if r.ExternalID == "" || tooLong(r.ExternalID, maxResourceExternalIDLen) {
+		return invalid("serviceActivation.externalId is required, at most %d characters", maxResourceExternalIDLen)
+	}
+	return nil
+}
+
+// FailureReason is the reason of a service order that failed because an activation did.
+func (r ActivationResult) FailureReason() string {
+	reason := "service activation failed"
+	if r.Reason != "" {
+		reason += ": " + strings.TrimSpace(r.Reason)
+	}
+	rs := []rune(reason)
+	if len(rs) > maxReasonLen {
+		rs = rs[:maxReasonLen]
+	}
+	return string(rs)
+}

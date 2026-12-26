@@ -11,13 +11,14 @@ both are driven by the same two Order Management events and neither has another 
 
 This is the **first slice**: notifications go through a **mock channel** that writes a redacted
 line to the log, and the points follow one rule (section 4). Northbound: a read-only REST API,
-unauthenticated until `gap-025-customer-engagement-api-auth`. Southbound: nothing; the service
-publishes no events (so it has no outbox).
+unauthenticated until `gap-025-customer-engagement-api-auth`. Southbound: one RPC query to
+Customer Management (`query.customer.get`, section 4.4) to learn whether a customer is B2C or B2B;
+the service publishes no events (so it has no outbox).
 
 ```
 ex.domain.order  evt.order.management.created   -> q.customer.engagement -> notification "orderCreated"
-                 evt.order.management.completed -> q.customer.engagement -> points accrued, then
-                                                                            notification "orderCompleted"
+                 evt.order.management.completed -> q.customer.engagement -> notification "orderCompleted",
+                                                                            then points accrued
                  evt.order.management.held      -> q.customer.engagement -> notification "orderHeld"
                  evt.order.management.cancelled -> q.customer.engagement -> unspent points reversed, then "orderCancelled" (result cancelled)
                  evt.order.management.reviewed  -> q.customer.engagement -> "orderRejected" (decision rejected)
@@ -34,7 +35,9 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
   the real channel (follow-up) resolves the contact from Customer Management when it sends.
 * **LoyaltyAccount** (TMF658): one per customer, `balance` in points (`unit: point`). Created by the
   customer's first accrual.
-* **Accrual**: the audit row of one order: points, the basis they were computed from and its currency.
+* **Accrual**: the audit row of one order: points, the amount they were computed from (gross for a
+  B2C customer, net for a B2B one), the customer type that decided it (`customer_type`, NULL on the
+  accruals of before it was recorded, which were earned on net) and its currency.
 * **Transaction** (TMF658 `loyaltyTransaction`): one entry of the customer's points ledger, with
   signed points: an `accrual` adds; a `reversal`, a `redemption` and an `expiry` take away. The
   balance is always the sum of the customer's transactions. An accrual is also a **lot**: its
@@ -49,7 +52,7 @@ transient failure three times, then the broker redelivers; a permanent failure i
 | Event | Payload read | Effect |
 | --- | --- | --- |
 | `evt.order.management.created` | `orderId`, `customerId` | one `orderCreated` message, sent through the channel |
-| `evt.order.management.completed` | `orderId`, `customerId`, `items` | points accrued (section 4), then one `orderCompleted` message |
+| `evt.order.management.completed` | `orderId`, `customerId`, `items` | one `orderCompleted` message, then points accrued (section 4) |
 | `evt.order.management.held` | `orderId`, `customerId` | one `orderHeld` message |
 | `evt.order.management.cancelled` | `orderId`, `result`, `customerId` | the order's unspent points reversed (section 4.3) when `result` is `cancelled` or `already_cancelled`, then one `orderCancelled` message when `result` is `cancelled`; `not_found` and any other result do nothing |
 | `evt.order.management.reviewed` | `orderId`, `decision`, `result`, `customerId` | one `orderRejected` message when `decision` is `rejected` and `result` is `applied` or `already_applied`; an approval (the order resumes and its completion notifies) and a `conflict` send nothing |
@@ -78,7 +81,7 @@ acknowledged with the warning above and those orders get no `orderCreated` notif
 `completed` event is unaffected. **Decision (`gap-025-customer-engagement-followups`): no backfill.**
 The broker does not retain consumed events and Order Management offers no replay, so a backfill
 would have to re-derive "order received" from the order table of another service, and would send
-a late "your order has been received" for orders that may long be completed. The demo accepts the
+a late "your order has been received" for orders that may long be completed. The service accepts the
 gap; only orders created after the `customerId` change are notified.
 
 ## 3. Idempotency
@@ -102,8 +105,10 @@ replicas:
   again by an event; re-sending it is an operator action (`gap-025-customer-engagement-resend`,
   which needs the API's operator role first). Tests: `TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling`,
   `TestRecordSendFailure_CountsAndFailsAtTheCeiling`.
-* For a completed order the points are accrued **before** the notification, so a retried
-  notification never touches the balance.
+* For a completed order the notification comes **before** the points: the points need a lookup of
+  the customer's type that can fail or refuse (section 4.4), and the customer must still be told
+  the order is completed. Both steps are idempotent per order, so a redelivery repeats neither and
+  a retried notification never touches the balance.
 * The reversal of an order's points is `UNIQUE (order_id, type)` on the ledger (one reversal per
   order); every change of a customer's points (accrual, reversal, redemption, expiry) first takes
   the customer's `loyalty_accounts` row `FOR UPDATE`, so they are serialized per customer and each
@@ -114,24 +119,27 @@ Tests: `TestAccrue_ConcurrentRedeliveriesCreditOnce`, `TestCreateMessage_Concurr
 `TestRun_EndToEnd` (real broker and database: duplicated events change nothing).
 
 ## 4. The points rule
-**One point per whole currency unit of the order's recurring net amount, rounded down.** The amount
-is the sum over the order's items of the recurring unit price times the quantity.
+**One point per whole currency unit of the order's recurring amount, rounded down, on the gross
+amount for a B2C customer and on the net amount for a B2B customer** (owner, 2026-12-26). The
+amount is the sum over the order's items of the recurring unit price times the quantity.
 * The unit price is the `itemPrice` entry of `priceType` `recurring`, else `unitAmount` (docs/interfaces/shopping-cart.json);
   an item with neither adds nothing, an item without `quantity` counts once.
 * A one-time fee (install fee) earns nothing: it is not the customer's commitment.
-* **Net or gross** (`LOYALTY_POINTS_BASIS`, default `net`). The completed event already carries
-  what gross needs: the recurring `itemPrice` entry's `taxRate` (a fraction, nullable; Pricing's
-  answer, which Rating reads too), so **no Order Management contract change** was made. With
-  `gross` an item counts `unitPrice x (1 + taxRate)`; an item whose entry has no `taxRate` (or
-  that is priced by `unitAmount` only) counts its net price; a `taxRate` outside 0..1 is an
-  invalid event. Which basis the programme earns on is the owner's call
-  (`questions` of `gap-025-customer-engagement-points`); the default stays net, the rule this
-  service shipped with, so no balance changes unless the owner flips it. A change applies to
-  later orders only (an accrual is never recomputed).
-* No currency conversion: points are currency-agnostic; the basis and the first item's currency
+* **Gross for B2C, net for B2B.** The completed event already carries what gross needs: the
+  recurring `itemPrice` entry's `taxRate` (a fraction, nullable; Pricing's answer, which Rating
+  reads too), so **no Order Management contract change** was made. For a B2C customer an item
+  counts `unitPrice x (1 + taxRate)`; an item whose entry has no `taxRate` (or that is priced by
+  `unitAmount` only) counts its net price; a `taxRate` outside 0..1 is an invalid event. For a B2B
+  customer an item counts its net price and the tax rate is not read. Which type a customer is
+  comes from Customer Management (section 4.4). The basis is **not configuration** any more: the
+  global `LOYALTY_POINTS_BASIS` of the first version is retired, and a deployment that still sets
+  it fails to start rather than earn on a basis nobody chose. A change applies to later orders
+  only (an accrual is never recomputed); accruals made before this rule were earned on net.
+* No currency conversion: points are currency-agnostic; the amount and the first item's currency
   are kept on the accrual for audit. An order under one currency unit earns 0 points and still
   records its accrual (so it is not re-evaluated).
-* Example: 2 x 49.99 + 10.00 (EUR, plus a 99 one-time fee) = 109.98 -> **109 points**.
+* Example, an order of 2 x 49.99 recurring at 20% VAT (EUR, plus a 99 one-time fee): a B2C
+  customer earns floor(119.976) = **119 points**, a B2B customer floor(99.98) = **99 points**.
 
 ### 4.1 Ledger and lots
 Every accrual writes a ledger entry (`loyalty_transactions`, type `accrual`, `remaining` = its
@@ -139,16 +147,29 @@ points, `expires_at` when an expiry period is configured) in the same transactio
 credit. The migration backfilled the accruals of before the ledger as never-expiring lots with
 their original ids.
 
-### 4.2 Redemption and expiry (mechanism only; the rule values are the owner's)
-* **Redemption** (`Engagement.Redeem(customer, points, reference)`): spends points soonest-expiring
-  lot first (never-expiring lots last), skipping lots already past `expires_at`. More than the
-  unexpired points left is `ErrInsufficientPoints` and **nothing changes** (the whole
-  transaction rolls back), so the balance never goes negative; the table also has
-  `CHECK (balance >= 0)` as the last guard. The `reference` makes a redemption idempotent per
-  customer: a repeat spends nothing more and is not an error, even when the balance would no
-  longer cover it. What a point is worth in money, and whether the demo redeems at all, is
-  undecided, so redemption is **not on the REST API** (it would be a write on an unauthenticated
-  API; `gap-025-customer-engagement-api-auth` first) and nothing calls it yet.
+### 4.2 Redemption and expiry
+* **Redemption** (`Engagement.Redeem(customer, points, reference, orderAmount)`): the points are a
+  discount on an order of `orderAmount` (a decimal string, up to six decimals). **What a point is
+  worth** is `LOYALTY_POINT_VALUE` (a decimal above 0 and up to 1000 with at most six decimals,
+  default `0.01`: 1 point = 0.01 in the order's currency; points are currency-agnostic) and **the
+  largest share of the order points may pay for** is `LOYALTY_REDEEM_MAX_SHARE` (above 0 and up to
+  1 with at most four decimals, default `0.5`), both the owner's (2026-12-26), both validated at
+  startup (a bad value stops the start). The cap is `floor(orderAmount x share / point value)`
+  points (`Engagement.RedemptionLimit` returns it with its money value, for the checkout to
+  display), computed in integers (millionths and basis points, no floats); more is
+  `ErrRedemptionTooLarge` and nothing is touched. `Redeem` returns the discount the points are
+  worth. It spends points soonest-expiring lot first (never-expiring lots last), skipping lots
+  already past `expires_at`. More than the unexpired points left is `ErrInsufficientPoints` and
+  **nothing changes** (the whole transaction rolls back), so the balance never goes negative; the
+  table also has `CHECK (balance >= 0)` as the last guard. The `reference` makes a redemption
+  idempotent per customer: a repeat spends nothing more and is not an error, even when the balance
+  would no longer cover it. **Redemption is a use case with no caller in this service**: it is not
+  on the REST API (a write on an unauthenticated API; `gap-025-customer-engagement-api-auth`
+  first) and no bus command reaches it. The checkout flow that spends points as a discount, with
+  the points reserved in the saga and released on compensation, is the task
+  `real-loyalty-checkout-redemption`; it takes the limit and the discount from here. Points
+  earned and redeemed are currency-agnostic, so the B2C gross / B2B net rule above is about earning
+  only; a redemption is capped on the order amount the checkout passes.
 * **Expiry** (`LOYALTY_POINTS_EXPIRY_DAYS`, default `0`: points never expire): an accrual's
   `expires_at` is its date plus that many days, fixed at accrual time. A sweeper started by the
   service (only when the period is above 0, every hour) forfeits the unspent points of each lot
@@ -168,6 +189,36 @@ finds no lot and does nothing. It needs no new queue or binding: `q.customer.eng
 already bound to `evt.order.management.cancelled` in `scripts/rabbitmq/definitions.json` (the
 notification), so `TestDefinitionsBindTheEngagementFlow` is unchanged; the reversal runs before the
 notification, so a retried notification never reverses twice.
+
+### 4.4 Where the customer type comes from
+Customer Management owns the customer and records the `partyType` it was onboarded with
+(`Individual` or `Organization`, the party type of Party Management). The completed event carries
+only the customer id, and no other event or service says whether a customer is a consumer or a
+business, so the service asks: RPC `query.customer.get` on `customer.events` with
+`{"customerId"}`, the same pricing-summary query Pricing and Recommendation use, whose reply
+Customer Management extended (additively) with `partyType` for this. The binding exists in
+`scripts/rabbitmq/definitions.json`; the service declares no queue for it (replies come back on the
+RPC client's direct reply-to), so the topology is unchanged. The lookup has a 5 s timeout.
+`Individual` is **B2C** (gross), `Organization` is **B2B** (net), compared case-insensitively.
+
+What is not guessed at: a customer that Customer Management does not know (a `NOT_FOUND` reply), a
+`partyType` that is neither of the two, and none at all (a customer onboarded without one, or an
+older Customer Management whose reply has no `partyType`) earn **nothing** and the event fails with
+`ErrUnclassifiedCustomer`, which is **dead-lettered** (`q.customer.engagement.dlq`, no retries: it
+would answer the same) with an error log that names the order and customer ids. The completion
+notification is sent anyway (it comes first). An operator fixes the customer (or Customer
+Management) and replays the dead letter: the accrual is idempotent per order. Treating unknown as
+B2C or B2B was rejected: either would silently credit the wrong amount to a customer whose
+classification nobody recorded. A failed lookup (no answer, an unreadable or erroneous reply) is
+**not** a verdict on the customer: it is a plain error, so the event is retried and then redelivered.
+
+Rejected sources: the order's `relatedParty` roles (the event does not carry them and Order
+Management does not store a customer type); Party Management's `@type` through the customer's
+`partyId` (authoritative, but the pricing-summary reply does not carry the `partyId` and a second
+hop doubles the dependencies; Customer Management's `partyType` is the copy it keeps from
+onboarding, which the BFF's `provision` and `cmd.customer.onboard` set); replicating
+`evt.customer.created` (a replica that can be empty for customers created before this service ran,
+which the query cannot be).
 
 ## 5. REST API (`internal/adapter/handler`)
 | Method and path | Meaning |
@@ -199,23 +250,31 @@ HTTP request logs carry method, path, status and correlation id, **never the que
 
 ## 8. Operations
 Environment: `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080), the `DB_*` pool
-settings of `pkg/dbpool`, `LOYALTY_POINTS_BASIS` (`net` default | `gross`) and
-`LOYALTY_POINTS_EXPIRY_DAYS` (0-3650, default 0: never); a bad value stops the start. Compose: service `customer-engagement`, port
+settings of `pkg/dbpool`, `LOYALTY_POINTS_EXPIRY_DAYS` (0-3650, default 0: never),
+`LOYALTY_POINT_VALUE` (default 0.01) and `LOYALTY_REDEEM_MAX_SHARE` (default 0.5); a bad value stops
+the start, and so does the retired `LOYALTY_POINTS_BASIS`. The service needs Customer Management
+answering `query.customer.get` on `customer.events` to accrue points (section 4.4). Compose: service `customer-engagement`, port
 `${CUSTOMER_ENGAGEMENT_PORT:-8094}`, database from `scripts/db-init.sql`. The broker topology is in
 `scripts/rabbitmq/definitions.json` (queue, dead-letter exchange and queue, six bindings; pinned
 by `TestDefinitionsBindTheEngagementFlow`); the tmf-gitops mirror is recorded in
 `gap-025-customer-engagement-chart` (its binding list predates the held, cancelled and reviewed
 bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exist).
 
-## 9. Not here yet
+## 9. Known limitations
 * No chart (`gap-025-customer-engagement-chart`); the API is unauthenticated
   (`gap-025-customer-engagement-api-auth`).
 * BFF and demo-ui view: `gap-025-customer-engagement-bff-ui`.
 * A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
   the operator re-send of a `failed` or `initial` message: `gap-025-customer-engagement-resend`.
-* The owner's points rules (gross or net, the expiry period, whether and how points are redeemed
-  and what they are worth): the values are configuration with the defaults above; a redemption
-  entry point on the API needs `gap-025-customer-engagement-api-auth` and the points-to-money rule.
+* Redemption has no caller yet: the checkout flow is `real-loyalty-checkout-redemption` (on the
+  board). That flow spends points as a discount with the point value and maximum share above; the
+  B2C gross / B2B net rule is about what is earned, not what is spent.
+* The B2C/B2B type is Customer Management's `partyType` copy; a customer whose party type changes
+  in Party Management is not re-typed there (party type does not change in practice). A customer
+  of unknown type is dead-lettered and needs an operator (section 4.4); there is no automatic
+  replay of the dead-letter queue.
+* The accruals made before the B2C/B2B rule were earned on net (their `customer_type` is NULL)
+  and are not recomputed.
 * Rating's charges and the payment of a cancelled order are not reversed here
   (`gap-025-product-order-cancel-followups`).
 * Appointment notifications: `gap-025-customer-engagement-appointment-notifications`.

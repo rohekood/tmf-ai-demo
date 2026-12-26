@@ -9,8 +9,9 @@ opened with the order's context so an operator can work it, and **resolving the 
 resolving a ticket resumes nothing today; see section 3).
 
 This is the **first slice** (`gap-025-assurance-sla-and-fallout`): tickets from the two events that
-mean "an order needs attention", a REST API to work them, and the resolution event. SLA clocks
-(TMF623) are a follow-up (section 7). Hexagonal layout like the other Postgres services
+mean "an order needs attention", a REST API to work them, and the resolution event; the **SLA clock**
+(`gap-025-assurance-sla-clock`, section 8) adds a due date per ticket and the breach event. The B2B
+order level clock is a follow-up (section 7). Hexagonal layout like the other Postgres services
 (`internal/core`, `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate
 migrations, the transactional outbox for publishing, RabbitMQ consumers for the events.
 
@@ -20,7 +21,8 @@ ex.domain.service  evt.service.order.state.changed -> q.assurance.service -> sta
 ex.domain.order    evt.order.management.held       -> q.assurance.order   -> open a ticket
                    (dead letters: q.assurance.order.dlx -> q.assurance.order.dlq)
 REST               POST/GET/PATCH troubleTicket (the same use cases)
-outbox relay       -> ex.domain.assurance  evt.troubleticket.created | evt.troubleticket.resolved
+SLA monitor        every ASSURANCE_SLA_INTERVAL: open ticket past its due date -> breached (one tx with its outbox row)
+outbox relay       -> ex.domain.assurance  evt.troubleticket.created | .resolved | .sla.breached
 ```
 
 ## 1. What opens a ticket (decision)
@@ -132,13 +134,56 @@ spelling is a 404 without a lookup), bodies capped at 1 MiB, paging `offset`/`li
 
 ## 6. Configuration and running
 `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080; REST under `/tmf-api/`, probes
-`/healthz`, `/readyz`, `/health` on the same port), `ASSURANCE_OUTBOX_RETENTION`, the `DB_*` pool
-settings. Compose: service `assurance`, port 8097, database `tmf_assurance_db` (from
+`/healthz`, `/readyz`, `/health` on the same port), `ASSURANCE_OUTBOX_RETENTION`, `ASSURANCE_SLA_RULES` and
+`ASSURANCE_SLA_INTERVAL` (section 8), the `DB_*` pool settings. Compose: service `assurance`, port 8097, database `tmf_assurance_db` (from
 `scripts/db-init.sql`, fresh postgres volume only). Chart and gitops mirror of the topology:
 `gap-025-assurance-chart` (tmf-gitops work is on hold: the items are recorded there).
 
 ## 7. Not in this slice
-* **SLA clocks (TMF623) and the breach event:** `gap-025-assurance-sla-clock` (a due date per
-  ticket and order from a rule table, a monitor that publishes `evt.troubleticket.sla.breached`;
-  split because it is a second component (clock, monitor, event) on top of the first slice).
+* **The B2B order level SLA clock** (`docs/ANALYSIS.md` s.2.2 lists SLA Management as "tracks service
+  level agreements for B2B orders"): `gap-025-assurance-b2b-order-sla`. See section 8.
 * The resume consumers (section 3), the chart, API auth, and the compose smoke of the whole chain.
+
+## 8. SLA clock (TMF623) and breach event (`gap-025-assurance-sla-clock`)
+* **Due date per ticket.** When a ticket is opened (an event or by hand) its due date
+  (`trouble_tickets.expected_resolution_date`, TMF621 `expectedResolutionDate`) is its creation plus
+  the duration of the **rule table**, keyed by severity and ticket type (`domain.SLARules`): the exact
+  `severity/type` rule, else the severity's `severity/*` rule. Defaults (they cover every severity,
+  so every ticket gets a clock; **they are placeholders, not owner figures**): critical 4h, major 8h,
+  minor 72h, with major `fulfilmentFallout` 4h (a customer is waiting for an order) and minor
+  `creditReview` 24h. `ASSURANCE_SLA_RULES` overrides them (`major/*=2h,minor/creditReview=48h`;
+  an invalid entry stops the start). The due date is fixed when the ticket is opened, so changing
+  the rules never moves a ticket already open. Tickets that predate the migration have no due date
+  and never breach.
+* **Monitor** (`adapter/worker.SLAMonitor`, `usecase.BreachOverdue`, like Service Ordering's
+  fulfilment monitor, every `ASSURANCE_SLA_INTERVAL`, default 30s, at most 100 tickets per tick,
+  longest overdue first). It lists the open tickets (`acknowledged`, `inProgress`) whose due date
+  is before now and that are not marked, then for each locks the row `FOR UPDATE SKIP LOCKED`,
+  re-checks it, stores `sla_breached_at` and writes `evt.troubleticket.sla.breached` to the outbox
+  in **one transaction**. So: a ticket breaches **exactly once** (a marked ticket is not selected
+  again; the event commits with the mark), a **resolved, closed or cancelled ticket never breaches**
+  (a resolution that holds the row wins and the re-check then finds it no longer open; one that
+  came before the monitor looked is not selected), and any number of **replicas** may run it (a
+  row another replica or a status change holds is skipped and left to it). The clock is injectable
+  (`usecase.WithClock`), so the tests need no sleeping.
+* **A breach does not change the ticket**: no status change, `statusChangeDate` stays, only
+  `slaBreachDate` (REST extension, `sla_breached_at`) appears. The audit trigger records the
+  update like any other; the outbox is the unchanged `outbox_events`.
+* **What a breach triggers (decision): only the event.** A customer notice belongs to
+  customer-engagement (a consumer of the event, no task yet) and an escalation (raising the
+  severity, which would restart the clock) is a product decision for later; this service neither
+  notifies nor escalates. Nothing consumes the event yet and the relay does not publish mandatory,
+  so with no queue bound the broker drops it (the topology test fails when one is bound without
+  updating it; no new binding is needed to publish).
+* **No TMF623 REST resource (decision).** Nothing needs to read or edit rules at runtime and a
+  rule editor would be a second API with its own auth for no consumer; the rule table is
+  configuration and each ticket shows its due date and breach. Rejected: a `sla` table with REST
+  (revisit if operators need to change rules without a restart).
+* **B2B order level clock: not delivered, follow-up `gap-025-assurance-b2b-order-sla`.**
+  `docs/ANALYSIS.md` s.6 (and s.2.2) give no order level SLA: no duration, no definition of a B2B
+  order and nothing in the events this service consumes (`evt.service.order.state.changed`,
+  `evt.order.management.held`) says whether an order is B2B (no customer segment or contract
+  reference). An order clock would need that data from Order Management or the customer, and the
+  order's start and end (fulfilment complete), so it is recorded rather than guessed.
+* Migration `000004_sla_clock` adds the two columns and a partial index for the monitor's scan
+  (`down` drops them).

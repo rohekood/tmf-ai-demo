@@ -1,0 +1,27 @@
+{
+  "title": "Resource Inventory lifecycle: installed and inService transitions on service activation",
+  "description": "Split from gap-025-resource-inventory-followups. The lifecycle states installed and inService of services/resource-inventory exist but no transition reaches them. Blocked: nothing triggers service activation yet (gap-025-service-activation-and-test; PR #772 publishes evt.service.activation.completed but is not merged and nothing starts an activation). Once that event exists: consume it in services/resource-inventory (queue, binding in scripts/rabbitmq/definitions.json, exact-set topology tests), move the resources of the activated service to installed and inService, idempotent per event (and out of order against evt.resource.order.completed), and retire them on termination. Also record in tmf-gitops (on hold) the broker entries it needs.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-inventory",
+  "depends_on": [
+    "gap-025-resource-inventory-followups",
+    "gap-025-service-activation-and-test"
+  ],
+  "checklist": [
+    {
+      "step": "Decide how an activation event names the resources of its service (the service order id and item ids the resource order externalId already carries) and record a decision",
+      "done": false
+    },
+    {
+      "step": "installed and inService transitions on the activation event, idempotent per event, termination retires, with tests first (mutation-proven), docs updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks, coverage and check-modules-standalone pass",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

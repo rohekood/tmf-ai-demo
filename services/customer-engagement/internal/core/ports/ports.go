@@ -56,6 +56,14 @@ type TransactionManager interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
+// Customers tells what kind of customer an id is (Customer Management owns that).
+type Customers interface {
+	// PartyType returns the party type recorded on the customer (Individual, Organization, or ""
+	// when none was recorded). domain.ErrNotFound for an unknown customer; any other error is a
+	// failure of the lookup itself (retryable).
+	PartyType(ctx context.Context, customerID string) (string, error)
+}
+
 // Channel delivers a message to its receiver. The first slice has one implementation, the mock
 // channel that writes a redacted line to the log.
 type Channel interface {
@@ -86,10 +94,16 @@ type Engagement interface {
 	ListTransactions(ctx context.Context, customerID string, offset, limit int) ([]domain.Transaction, int64, error)
 	GetTransaction(ctx context.Context, id string) (domain.Transaction, error)
 
-	// Redeem spends points of the customer under the caller's reference, once per reference;
-	// domain.ErrInsufficientPoints when the unexpired points do not cover it. It is not on the
-	// REST API: its caller (and the points-to-money rule) is a follow-up.
-	Redeem(ctx context.Context, customerID string, points int64, reference string) error
+	// Redeem spends points of the customer as a discount on an order of orderAmount (a decimal
+	// string), under the caller's reference, once per reference. It refuses more points than
+	// the configured maximum share of the order (domain.ErrRedemptionTooLarge) and more than the
+	// customer has unexpired (domain.ErrInsufficientPoints); then nothing changes. The result is
+	// the discount the points are worth. It is not on the REST API: the checkout flow that calls
+	// it is real-loyalty-checkout-redemption.
+	Redeem(ctx context.Context, customerID string, points int64, reference, orderAmount string) (discount string, err error)
+	// RedemptionLimit is the most points an order of orderAmount may be paid with, and what they
+	// are worth (the configured point value and maximum share).
+	RedemptionLimit(orderAmount string) (domain.RedemptionLimit, error)
 	// ExpirePoints forfeits the unspent points of every accrual that expired, and returns how
 	// many points it took.
 	ExpirePoints(ctx context.Context) (int64, error)

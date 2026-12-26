@@ -13,7 +13,6 @@ releases/
 │   ├── demo-ui/                     # Frontend SPA served by nginx (port 80)
 │   ├── mock-billing/                # Demo stand-in Billing provider (no HTTP, off by default in umbrella)
 │   ├── mock-gis/                    # Demo stand-in GIS provider (no HTTP, off by default in umbrella)
-│   ├── mock-inventory/              # Demo stand-in Inventory provider (no HTTP, off by default in umbrella)
 │   ├── party-management/            # Party Management service (port 8080)
 │   ├── pocv/                        # POCV consumer service (no HTTP)
 │   ├── pricing/                     # Pricing consumer service (no HTTP)
@@ -183,21 +182,23 @@ helm template customer-management releases/charts/customer-management \
 
 ## Mock providers (demo/dev only)
 
-`mock-gis`, `mock-inventory` and `mock-billing` answer the RPCs qualification (GIS and inventory
-capacity) and the order saga (payment authorize) need; `mock-inventory` no longer answers the saga's
-inventory reserve/release (`services/resource-allocation` does, `gap-025-checkout-capacity-hold`, and has no
-chart yet: `gap-025-resource-allocation-chart`). Each is its own
+`mock-gis` and `mock-billing` answer the RPCs qualification (GIS) and the order saga (payment
+authorize) need. There is no `mock-inventory` any more: `services/resource-allocation` answers both the
+saga's inventory reserve/release (`gap-025-checkout-capacity-hold`) and qualification's capacity query
+(`gap-025-resource-inventory-followups`) from its pools, and has no chart yet
+(`gap-025-resource-allocation-chart`), so a chart-deployed qualification has no capacity responder
+until that chart is deployed. Each is its own
 chart (one HelmRelease per chart, like every other service) and also a sub-chart of `tmf-platform`
 gated by `<name>.enabled`, which defaults to `false` so production never ships them. Enable with
-e.g. `--set mock-gis.enabled=true --set mock-inventory.enabled=true --set mock-billing.enabled=true`.
+e.g. `--set mock-gis.enabled=true --set mock-billing.enabled=true`.
 
-- Images: `ghcr.io/rohekood/mock-gis`, `mock-inventory` (built from `services/qualification/Dockerfile`
-  with `CMD_PATH=./cmd/mock-gis/main.go` / `./cmd/mock-inventory/main.go`) and `mock-billing` (built
+- Images: `ghcr.io/rohekood/mock-gis` (built from `services/qualification/Dockerfile`
+  with `CMD_PATH=./cmd/mock-gis/main.go`) and `mock-billing` (built
   from `services/pocv/Dockerfile` with `CMD_PATH=./cmd/mock-billing/main.go`), as in `docker-compose.yml`.
   CI does not publish these images yet; they must be built and pushed before enabling the charts.
 - Env: only `RABBITMQ_URL`, from `tmf-secrets` key `RABBITMQ_URL` like the other consumers.
 - Restarts: the mocks fail fast on connection loss: they do not reconnect in-process, they exit 1
-  (`mock-gis` and `mock-inventory` after a 2s pause, so an outage does not spin) and rely on being
+  (`mock-gis` after a 2s pause, so an outage does not spin) and rely on being
   restarted. A Deployment pod always uses `restartPolicy: Always`, so the kubelet restarts the
   container, and CrashLoopBackOff supplies the backoff that compose's restart policy lacks; there is
   no HTTP endpoint, so no liveness probe is configured.

@@ -24,7 +24,8 @@ To maintain consistency with the wider system, strict adherence to these princip
 - **Timeouts**: Every external RPC call (GIS, Inventory) MUST have a strict timeout derived from the parent context.
 - **Partial Failures**: The service must decide whether to fail the whole request or return "Unknown" if a non-critical backend fails (Configurable).
 - **Broker connection loss**: The command (`q.qual.command`) and RPC (`q.qual.rpc`) consumers run under `rabbitmq.Supervise` on one named connection (`tmf-qualification`): when the broker drops it they are rebuilt on a fresh connection with exponential backoff, so the process never stays up without consumers. The publisher (`tmf-qualification-publisher`) and the RPC clients redial on their own. `TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss` proves it against a broker that is told to `close_all_connections`.
-- **Mocks** (`mock-gis`, `mock-inventory`; `mock-inventory` answers only the capacity query, the saga's reserve and release belong to `services/resource-allocation` since `gap-025-checkout-capacity-hold`): they keep one connection and do not rebuild their topology; when the broker drops it they exit non-zero and the container's `restart: unless-stopped` policy starts a fresh process that declares everything again.
+- **Capacity provider**: qualification's `query.inventory.resource.capacity` (always `CABINET_BERLIN_05` / `OLT_PORT`) is answered by `services/resource-allocation` from the `RS_PORT` pool (`gap-025-resource-inventory-followups`; `mock-inventory` is retired). The pools have no location, so the free count is that of the whole pool whatever the cabinet (`services/resource-allocation/docs/ARCHITECTURE.md` s.11); an empty pool answers `free: 0`, so the check is not feasible. Run `resource-allocation` (and its database) next to qualification, or the capacity RPC times out.
+- **Mock** (`mock-gis`): they keep one connection and do not rebuild their topology; when the broker drops it they exit non-zero and the container's `restart: unless-stopped` policy starts a fresh process that declares everything again.
 - **GIS provider**: qualification sends `query.gis.geography.check` and does not care who answers. `services/geo-address` answers it by default (compose); `mock-gis` answers the same query and runs under `--profile mock-gis` (stop `geo-address` first, never run both: `geo-address` refuses to start next to the mock and exits if it appears). See `services/geo-address/docs/ARCHITECTURE.md` s.3.
 
 ### 1.4 Logging
@@ -54,7 +55,7 @@ The service participates in a **Request-Response via Events** flow:
 | **Input (Command)** | `cmd.qual.eligibility.check` | Request to check eligibility for an address. |
 | **Output (Event)** | `evt.qual.checked` | Result of the check (Qualified/Unqualified). |
 | **Dependency (Query)** | `query.gis.geography.check` | RPC to GIS Service. |
-| **Dependency (Query)** | `query.inventory.resource.capacity` | RPC to Inventory Service. |
+| **Dependency (Query)** | `query.inventory.resource.capacity` | RPC to the Inventory provider: `services/resource-allocation`, from its `RS_PORT` pool (no location). |
 | **Dependency (Query)** | `query.catalog.offering.filter` | RPC to Product Catalog Service. |
 
 ## 3. Interface Definition (AsyncAPI)

@@ -1,0 +1,20 @@
+{
+  "title": "BFF order cancel endpoint, ownership check and UI button",
+  "description": "Priority: P2. A customer cannot cancel an order from the UI. Evidence: services/demo-ui (BFF, ui), services/order-management cancelProductOrder. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "real-order-management-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "BFF endpoint with ownership check; UI cancel button with confirmation",
+      "done": false
+    },
+    {
+      "step": "Tests; smoke screenshots",
+      "done": false
+    }
+  ]
+}

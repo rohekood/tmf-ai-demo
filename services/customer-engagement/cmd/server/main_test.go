@@ -93,9 +93,75 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
+	stop, err := startCustomerManagement(testRabbitURL)
+	if err != nil {
+		log.Printf("Failed to start the Customer Management responder: %v", err)
+		return 1
+	}
+	defer stop()
+
 	defaultPort = testProbePort
 	listen = kernelAssignedPort(listen)
 	return m.Run()
+}
+
+// startCustomerManagement answers query.customer.get on customer.events the way Customer
+// Management's pricing-summary RPC handler does, from the prefix of the customer id: "cust-" is an
+// Individual, "org-" an Organization, "robot-" has another party type, "blank-" none, and any other
+// customer is unknown (a NOT_FOUND error reply).
+func startCustomerManagement(url string) (func(), error) {
+	conn, err := amqp.Dial(url)
+	if err != nil {
+		return nil, err
+	}
+	ch, err := conn.Channel()
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if err := ch.ExchangeDeclare("customer.events", "topic", true, false, false, false, nil); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if err := ch.QueueBind(q.Name, "query.customer.get", "customer.events", false, nil); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	deliveries, err := ch.Consume(q.Name, "", true, false, false, false, nil)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	go func() {
+		for d := range deliveries {
+			var req struct {
+				CustomerID string `json:"customerId"`
+			}
+			_ = json.Unmarshal(d.Body, &req)
+			reply := map[string]any{"id": req.CustomerID, "tier": "Standard", "segment": "Residential", "status": "Active"}
+			switch {
+			case strings.HasPrefix(req.CustomerID, "cust-"):
+				reply["partyType"] = "Individual"
+			case strings.HasPrefix(req.CustomerID, "org-"):
+				reply["partyType"] = "Organization"
+			case strings.HasPrefix(req.CustomerID, "robot-"):
+				reply["partyType"] = "Robot"
+			case strings.HasPrefix(req.CustomerID, "blank-"):
+				reply["partyType"] = ""
+			default:
+				reply = map[string]any{"error": "customer not found", "code": "NOT_FOUND"}
+			}
+			body, _ := json.Marshal(reply)
+			_ = ch.PublishWithContext(context.Background(), "", d.ReplyTo, false, false,
+				amqp.Publishing{ContentType: "application/json", CorrelationId: d.CorrelationId, Body: body})
+		}
+	}()
+	return func() { _ = conn.Close() }, nil
 }
 
 // testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
@@ -494,44 +560,146 @@ func TestRun_EndToEnd(t *testing.T) {
 }
 
 func TestRulesFromEnv(t *testing.T) {
-	env := func(basis, days string) func(string) string {
-		return func(k string) string {
-			switch k {
-			case "LOYALTY_POINTS_BASIS":
-				return basis
-			case "LOYALTY_POINTS_EXPIRY_DAYS":
-				return days
-			}
-			return ""
-		}
+	env := func(vars map[string]string) func(string) string {
+		return func(k string) string { return vars[k] }
 	}
 	for name, tc := range map[string]struct {
-		basis, days string
-		want        domain.Rules
+		vars map[string]string
+		want domain.Rules
 	}{
-		"defaults":     {"", "", domain.Rules{}},
-		"explicit net": {"net", "0", domain.Rules{}},
-		"gross":        {"gross", "", domain.Rules{Gross: true}},
-		"expiry":       {"net", "365", domain.Rules{ExpiryDays: 365}},
-		"the maximum":  {"gross", "3650", domain.Rules{Gross: true, ExpiryDays: 3650}},
+		"defaults":    {nil, domain.Rules{}},
+		"never":       {map[string]string{"LOYALTY_POINTS_EXPIRY_DAYS": "0"}, domain.Rules{}},
+		"expiry":      {map[string]string{"LOYALTY_POINTS_EXPIRY_DAYS": "365"}, domain.Rules{ExpiryDays: 365}},
+		"the maximum": {map[string]string{"LOYALTY_POINTS_EXPIRY_DAYS": "3650"}, domain.Rules{ExpiryDays: 3650}},
+		"point value": {map[string]string{"LOYALTY_POINT_VALUE": "0.025"}, domain.Rules{PointValueMicro: 25_000}},
+		"whole value": {map[string]string{"LOYALTY_POINT_VALUE": "1000"}, domain.Rules{PointValueMicro: 1_000_000_000}},
+		"smallest":    {map[string]string{"LOYALTY_POINT_VALUE": "0.000001"}, domain.Rules{PointValueMicro: 1}},
+		"share":       {map[string]string{"LOYALTY_REDEEM_MAX_SHARE": "0.3333"}, domain.Rules{MaxShareBP: 3333}},
+		"all of it":   {map[string]string{"LOYALTY_REDEEM_MAX_SHARE": "1"}, domain.Rules{MaxShareBP: 10_000}},
+		"one bp":      {map[string]string{"LOYALTY_REDEEM_MAX_SHARE": "0.0001"}, domain.Rules{MaxShareBP: 1}},
+		"everything": {
+			map[string]string{"LOYALTY_POINTS_EXPIRY_DAYS": "30", "LOYALTY_POINT_VALUE": "0.02", "LOYALTY_REDEEM_MAX_SHARE": "0.25"},
+			domain.Rules{ExpiryDays: 30, PointValueMicro: 20_000, MaxShareBP: 2_500},
+		},
 	} {
-		got, err := rulesFromEnv(env(tc.basis, tc.days))
+		got, err := rulesFromEnv(env(tc.vars))
 		require.NoError(t, err, name)
 		assert.Equal(t, tc.want, got, name)
 	}
-	for name, tc := range map[string]struct{ basis, days, msg string }{
-		"unknown basis": {"brut", "", "LOYALTY_POINTS_BASIS"},
-		"text days":     {"", "soon", "LOYALTY_POINTS_EXPIRY_DAYS"},
-		"negative days": {"", "-1", "LOYALTY_POINTS_EXPIRY_DAYS"},
-		"too many days": {"", "3651", "LOYALTY_POINTS_EXPIRY_DAYS"},
+	for name, tc := range map[string]struct{ key, value string }{
+		"text days":        {"LOYALTY_POINTS_EXPIRY_DAYS", "soon"},
+		"negative days":    {"LOYALTY_POINTS_EXPIRY_DAYS", "-1"},
+		"too many days":    {"LOYALTY_POINTS_EXPIRY_DAYS", "3651"},
+		"zero value":       {"LOYALTY_POINT_VALUE", "0"},
+		"text value":       {"LOYALTY_POINT_VALUE", "cheap"},
+		"negative value":   {"LOYALTY_POINT_VALUE", "-0.01"},
+		"seven decimals":   {"LOYALTY_POINT_VALUE", "0.0000001"},
+		"huge value":       {"LOYALTY_POINT_VALUE", "1000.01"},
+		"exponent":         {"LOYALTY_POINT_VALUE", "1e-2"},
+		"zero share":       {"LOYALTY_REDEEM_MAX_SHARE", "0"},
+		"over all of it":   {"LOYALTY_REDEEM_MAX_SHARE", "1.0001"},
+		"a percentage":     {"LOYALTY_REDEEM_MAX_SHARE", "50%"},
+		"finer than a bp":  {"LOYALTY_REDEEM_MAX_SHARE", "0.00005"},
+		"fractions of bps": {"LOYALTY_REDEEM_MAX_SHARE", "0.333333"},
+		"the retired one":  {"LOYALTY_POINTS_BASIS", "gross"},
+		"even its default": {"LOYALTY_POINTS_BASIS", "net"},
 	} {
-		_, err := rulesFromEnv(env(tc.basis, tc.days))
+		_, err := rulesFromEnv(env(map[string]string{tc.key: tc.value}))
 		require.Error(t, err, name)
-		assert.Contains(t, err.Error(), tc.msg, name)
+		assert.Contains(t, err.Error(), tc.key, name)
 	}
 
-	err := run(context.Background(), envWith(map[string]string{"LOYALTY_POINTS_BASIS": "brut"}))
-	assert.ErrorContains(t, err, "LOYALTY_POINTS_BASIS must be net or gross", "a bad rule stops the start")
+	err := run(context.Background(), envWith(map[string]string{"LOYALTY_REDEEM_MAX_SHARE": "2"}))
+	assert.ErrorContains(t, err, "LOYALTY_REDEEM_MAX_SHARE", "a bad rule stops the start")
+	err = run(context.Background(), envWith(map[string]string{"LOYALTY_POINTS_BASIS": "gross"}))
+	assert.ErrorContains(t, err, "retired", "so does the old global basis")
+}
+
+func TestNewRPCClient_FailsWhenTheBrokerIsUnreachable(t *testing.T) {
+	c, err := newRPCClient("amqp://nobody:nobody@127.0.0.1:1/")
+	assert.Error(t, err)
+	assert.Nil(t, c, "an error is not wrapped in a non-nil interface")
+}
+
+func TestRun_CustomerLookupClientFailsToStart(t *testing.T) {
+	orig := newRPCClient
+	newRPCClient = func(string) (rpcClient, error) { return nil, errors.New("rpc refused") }
+	defer func() { newRPCClient = orig }()
+
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_rpc")}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to RabbitMQ")
+}
+
+// The points basis follows the customer's type as Customer Management records it: an Individual
+// (B2C) earns on the gross amount, an Organization (B2B) on the net one. A customer whose type
+// cannot be told earns nothing and is not guessed at, but is still told the order is completed.
+func TestRun_PointsBasisFollowsTheCustomerType(t *testing.T) {
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_basis"), "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	get := func(path string, out any) {
+		resp, err := http.Get(base + path)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+	}
+	balance := func(customer string) float64 {
+		var accounts []map[string]any
+		get("/tmf-api/loyaltyManagement/v4/loyaltyAccount?relatedParty.id="+customer, &accounts)
+		if len(accounts) == 0 {
+			return -1
+		}
+		return accounts[0]["balance"].(map[string]any)["amount"].(float64)
+	}
+	completedMessages := func(customer string) int {
+		var msgs []map[string]any
+		get("/tmf-api/communicationManagement/v4/communicationMessage?receiver.id="+customer, &msgs)
+		return len(msgs)
+	}
+	// One order of 100.00 net a month at 25% VAT: 125.00 gross.
+	complete := func(customer, orderID string) {
+		require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", "evt.order.management.completed", map[string]any{
+			"sagaId": uuid.NewString(), "orderId": orderID, "customerId": customer,
+			"items": []map[string]any{{"id": "i1", "quantity": 1, "currency": "EUR",
+				"itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 100, "taxRate": 0.25, "currency": "EUR"}}}},
+		}))
+	}
+
+	b2c, b2b := "cust-"+uuid.NewString(), "org-"+uuid.NewString()
+	order1, order2 := uuid.NewString(), uuid.NewString()
+	require.Eventually(t, func() bool {
+		complete(b2c, order1)
+		complete(b2b, order2)
+		return balance(b2c) > 0 && balance(b2b) > 0
+	}, 30*time.Second, 500*time.Millisecond, "the orders did not accrue")
+	assert.EqualValues(t, 125, balance(b2c), "B2C: the VAT-inclusive amount")
+	assert.EqualValues(t, 100, balance(b2b), "B2B: the net amount")
+
+	// Not guessed at: unknown to Customer Management, another party type, none recorded.
+	for _, customer := range []string{"ghost-" + uuid.NewString(), "robot-" + uuid.NewString(), "blank-" + uuid.NewString()} {
+		order := uuid.NewString()
+		require.Eventually(t, func() bool {
+			complete(customer, order)
+			return completedMessages(customer) == 1
+		}, 30*time.Second, 500*time.Millisecond, "the customer was not told the order is completed: %s", customer)
+		time.Sleep(time.Second)
+		assert.EqualValues(t, -1, balance(customer), "no points for %s", customer)
+	}
 }
 
 // sweeper is an Engagement whose only working method is ExpirePoints.

@@ -50,6 +50,15 @@ const (
 	evtServiceOrderStateChanged = "evt.service.order.state.changed"
 )
 
+// The queue that carries the completed field work orders (ex.domain.workforce, provisioned in
+// scripts/rabbitmq/definitions.json together with its dead-letter chain by the appointment service's
+// slice): the installation visit of a product order.
+const (
+	workforceExchange       = "ex.domain.workforce"
+	workforceCompletedQueue = "q.workforce.completed"
+	evtWorkOrderCompleted   = "evt.workorder.completed"
+)
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
@@ -197,6 +206,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		// Service Ordering's state changes: recorded as the product order's fulfilment.
 		if err := listen(serviceExchange, fulfilmentQueue,
 			route{evtServiceOrderStateChanged, h.HandleServiceOrderStateChanged}); err != nil {
+			return nil, err
+		}
+		// The completed work orders of Appointment and Work Force Management: the installation visit.
+		if err := listen(workforceExchange, workforceCompletedQueue,
+			route{evtWorkOrderCompleted, h.HandleWorkOrderCompleted}); err != nil {
 			return nil, err
 		}
 		return stop, nil

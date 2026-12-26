@@ -280,7 +280,39 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.resource.checkout")
 	})
 
-	// The allocation consumer subscribes twice (calls 1, 2), the checkout consumer twice (3, 4).
+	t.Run("create capacity consumer", func(t *testing.T) {
+		orig, calls := newConsumerFunc, 0
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			calls++
+			if calls == 3 {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.resource.capacity")
+	})
+
+	t.Run("subscribe the capacity query", func(t *testing.T) {
+		calls, failOn := 0, 5
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.resource.capacity to query.inventory.resource.capacity")
+	})
+
+	// The allocation consumer subscribes twice (calls 1, 2), the checkout consumer twice (3, 4),
+	// the capacity consumer once (5).
 	for failOn, key := range map[int]string{1: "cmd.resource.order.create", 2: "cmd.resource.order.cancel"} {
 		t.Run("subscribe "+key, func(t *testing.T) {
 			calls, failOn := 0, failOn
@@ -742,4 +774,65 @@ func TestRun_CheckoutCapacityHold(t *testing.T) {
 		q, err := ch.QueueDeclarePassive("q.resource.checkout.dlq", true, false, false, false, nil)
 		return err == nil && q.Messages == 1
 	}, 30*time.Second, 50*time.Millisecond)
+}
+
+// Qualification's capacity query through the real broker, with the client qualification uses: the
+// answer is the RS_PORT pool (8 seeded ports, whatever the location), fewer free once an order
+// holds ports, zero free when the pool is drained, and zero for a resource type no pool serves.
+// The query is asked until the first answer arrives (the consumer binds its queue asynchronously).
+func TestRun_CapacityQueryIsAnsweredFromThePools(t *testing.T) {
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "allocation_capacity"), "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+
+	rpc, err := prabbit.NewRPCClient(testRabbitURL, prabbit.WithExchange("ex.domain.market"), prabbit.WithReplyQueue(prabbit.DirectReplyToQueue))
+	require.NoError(t, err)
+	defer func() { _ = rpc.Close() }()
+
+	ask := func(location, resourceType string) map[string]any {
+		t.Helper()
+		var got map[string]any
+		require.Eventually(t, func() bool {
+			reqCtx, stop := context.WithTimeout(context.Background(), 2*time.Second)
+			defer stop()
+			raw, err := rpc.Request(reqCtx, "query.inventory.resource.capacity",
+				map[string]any{"locationId": location, "resourceType": resourceType, "requestId": uuid.NewString()})
+			return err == nil && json.Unmarshal(raw, &got) == nil
+		}, 30*time.Second, 50*time.Millisecond, "the capacity query was not answered")
+		return got
+	}
+
+	assert.Equal(t, map[string]any{"total": 8.0, "used": 0.0, "reserved": 0.0, "free": 8.0}, ask("CABINET_BERLIN_05", "OLT_PORT"))
+	assert.Equal(t, ask("CABINET_BERLIN_05", "OLT_PORT"), ask("CABINET_HAMBURG_01", "GPON_PORT"),
+		"the pools have no location: every location and both port types read the same pool")
+
+	order := func(externalID string, n int) {
+		t.Helper()
+		items := []map[string]any{}
+		for i := 0; i < n; i++ {
+			items = append(items, map[string]any{"id": fmt.Sprint(i + 1), "action": "add",
+				"resource": map[string]any{"resourceSpecification": map[string]any{"id": "RS_PORT"}}})
+		}
+		raw, err := json.Marshal(map[string]any{"externalId": externalID, "orderItem": items})
+		require.NoError(t, err)
+		resp, err := http.Post(base+"/tmf-api/resourceOrderingManagement/v4/resourceOrder", "application/json", bytes.NewReader(raw))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+	}
+	order("hold-"+uuid.NewString(), 3)
+	assert.Equal(t, map[string]any{"total": 8.0, "used": 3.0, "reserved": 0.0, "free": 5.0}, ask("CABINET_BERLIN_05", "OLT_PORT"))
+
+	order("drain-"+uuid.NewString(), 5)
+	assert.Equal(t, map[string]any{"total": 8.0, "used": 8.0, "reserved": 0.0, "free": 0.0}, ask("CABINET_BERLIN_05", "OLT_PORT"),
+		"a drained pool answers no free port")
+	assert.Equal(t, map[string]any{"total": 0.0, "used": 0.0, "reserved": 0.0, "free": 0.0}, ask("CABINET_BERLIN_05", "COPPER_PAIR"))
 }

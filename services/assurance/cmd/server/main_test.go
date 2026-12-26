@@ -679,3 +679,87 @@ func TestRun_EndToEnd(t *testing.T) {
 	require.Equal(t, http.StatusOK, send(http.MethodPatch, path, map[string]any{"status": "resolved", "resolution": "again"}, nil))
 	noEvent("a repeated resolution")
 }
+
+func TestRun_InvalidSLAConfiguration(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"ASSURANCE_SLA_RULES": "major=1h"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ASSURANCE_SLA_RULES")
+
+	err = run(context.Background(), envWith(map[string]string{"ASSURANCE_SLA_INTERVAL": "often"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ASSURANCE_SLA_INTERVAL")
+}
+
+// TestRun_SLABreachEndToEnd runs the monitor for real with a short rule: a major ticket left open
+// breaches after its second and publishes evt.troubleticket.sla.breached once through the broker,
+// a major ticket resolved in time never does, and a minor ticket (an hour) is not due.
+func TestRun_SLABreachEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "assurance_sla")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{
+			"DB_URL": dbURL, "HTTP_PORT": testProbePort,
+			"ASSURANCE_SLA_RULES": "major/*=2s,minor/*=1h", "ASSURANCE_SLA_INTERVAL": "100ms",
+		}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.assurance", "topic", true, false, false, false, nil))
+	evq, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(evq.Name, "evt.troubleticket.sla.breached", "ex.domain.assurance", false, nil))
+	events, err := ch.Consume(evq.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	post := func(method, path string, body any) map[string]any {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		req, err := http.NewRequest(method, base+path, bytes.NewReader(raw))
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		require.Less(t, resp.StatusCode, 300)
+		var out map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		return out
+	}
+	const path = "/tmf-api/troubleTicket/v4/troubleTicket"
+	open := post(http.MethodPost, path, map[string]any{"name": "left open", "severity": "major"})
+	assert.NotEmpty(t, open["expectedResolutionDate"], "the due date is on the ticket")
+	resolved := post(http.MethodPost, path, map[string]any{"name": "resolved in time", "severity": "major"})
+	post(http.MethodPatch, path+"/"+resolved["id"].(string), map[string]any{"status": "resolved", "resolution": "fixed"})
+	post(http.MethodPost, path, map[string]any{"name": "not due", "severity": "minor"})
+
+	select {
+	case d := <-events:
+		var body struct {
+			TroubleTicket map[string]any `json:"troubleTicket"`
+		}
+		require.NoError(t, json.Unmarshal(d.Body, &body))
+		assert.Equal(t, open["id"], body.TroubleTicket["id"])
+		assert.NotEmpty(t, body.TroubleTicket["slaBreachDate"])
+	case <-time.After(30 * time.Second):
+		t.Fatal("no breach event within 30s")
+	}
+	select {
+	case d := <-events:
+		t.Fatalf("unexpected second breach event %s", d.Body)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	got := post(http.MethodGet, path+"/"+open["id"].(string), nil)
+	assert.NotEmpty(t, got["slaBreachDate"])
+}

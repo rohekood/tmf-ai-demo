@@ -258,3 +258,15 @@ func TestLoad_OrderManagementURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_AppointmentURL(t *testing.T) {
+	for _, tc := range []struct{ env, want string }{
+		{"", ""}, // off by default
+		{"http://appt:9/", "http://appt:9"},
+	} {
+		t.Setenv("APPOINTMENT_URL", tc.env)
+		if got := Load().AppointmentURL; got != tc.want {
+			t.Errorf("APPOINTMENT_URL %q: got %q, want %q", tc.env, got, tc.want)
+		}
+	}
+}

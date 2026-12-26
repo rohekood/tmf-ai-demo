@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-cart-calls-configurator review",
+  "description": "Non-blocking findings from the review of gap-025-cart-calls-configurator (PR https://github.com/rohekood/tmf-ai-demo/pull/779).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-025-cart-calls-configurator"
+  ],
+  "checklist": [
+    {
+      "step": "A down or hanging configurator stalls the cart's whole command queue, not one cart: q.cart.commands is one serial consumer per replica, so the per-add retry (3s timeout x 4 attempts + 3.5s backoff, about 15.5s when it hangs, 3.5s when connection is refused) delays every customer's add AND every other cart command (remove, etc.) behind it. Review measured it: with the configurator stopped, two simultaneous adds from different customers refused after 3.6s and 7.6s. Decide and implement a bound (for example a circuit breaker that fails fast after consecutive no-verdicts, fewer retries for no-verdict, or running the check before taking the cart lock/DB transaction and re-validating the line set under it) (the docs correction of the 12s claim moved into gap-025-cart-calls-configurator).",
+      "done": false
+    },
+    {
+      "step": "The configurator HTTP call runs inside the cart's WithCartLock database transaction, so a pooled DB connection and the cart row lock are held for up to the whole HTTP timeout per attempt; record whether that is acceptable for the pool size or move the call out of the transaction",
+      "done": false
+    },
+    {
+      "step": "CART_CONFIGURATOR_URL has no chart wiring and the chart follow-up is not recorded: releases/charts/shopping-cart has no value (only env.extra can set it) and gap-025-configurator-chart does not mention the cart. Add a documented env.configuratorUrl value (empty default = off) to the shopping-cart chart (a chart change in this repository is fine while gitops is on hold) and add a step to gap-025-configurator-chart to set it when the configurator is deployed",
+      "done": false
+    }
+  ]
+}

@@ -88,3 +88,11 @@ type CheckoutCapacity interface {
 	// hold.
 	CheckCapacity(ctx context.Context) (domain.CapacityVerdict, error)
 }
+
+// PoolCapacity answers qualification's capacity query (query.inventory.resource.capacity).
+type PoolCapacity interface {
+	// PoolCapacity reads the pool that serves the resource type (domain.SpecificationForResourceType)
+	// once, without locks. A type no pool serves, or a pool that does not exist, has no capacity:
+	// the zero domain.Capacity, not an error.
+	PoolCapacity(ctx context.Context, resourceType string) (domain.Capacity, error)
+}

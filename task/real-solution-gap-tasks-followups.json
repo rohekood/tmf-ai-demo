@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from real-solution-gap-tasks review",
+  "description": "Non-blocking findings from PR #784 review of real-solution-gap-tasks.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "task",
+  "depends_on": [
+    "real-solution-gap-tasks"
+  ],
+  "checklist": [
+    {
+      "step": "Board has no way to close a task as superseded/wontfix: gap-008-onetime-fee-payment had to mark unimplemented items done with a '[superseded...]' prefix. Decide (harness issue or board convention) a 'superseded' marker the validator accepts, and document it",
+      "done": false
+    },
+    {
+      "step": "real-no-default-credentials says guest:guest is in 19 files; grep of services/*/cmd/server/main.go finds guest:guest in 17 (rest use postgres:password). Re-check the count when the task is picked up",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

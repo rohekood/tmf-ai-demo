@@ -64,7 +64,11 @@ type Config struct {
 	// OrderManagementURL is the base URL of Order Management's TMF622 API (ORDER_MANAGEMENT_URL,
 	// default empty: off). The BFF serves a customer their own order from it (the confirmation page).
 	OrderManagementURL string
-	Port               string
+	// AppointmentURL is the base URL of Appointment Management's TMF646 API (APPOINTMENT_URL, default
+	// empty: off). The BFF offers a customer the free installation slots and books one for their own
+	// order from it (the order confirmation page); it needs OrderManagementURL for the ownership check.
+	AppointmentURL string
+	Port           string
 }
 
 func Load() *Config {
@@ -81,6 +85,7 @@ func Load() *Config {
 	}
 	cfg.ProductInventoryURL = strings.TrimRight(getEnv("PRODUCT_INVENTORY_URL", ""), "/")
 	cfg.OrderManagementURL = strings.TrimRight(getEnv("ORDER_MANAGEMENT_URL", ""), "/")
+	cfg.AppointmentURL = strings.TrimRight(getEnv("APPOINTMENT_URL", ""), "/")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}

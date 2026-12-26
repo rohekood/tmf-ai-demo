@@ -226,6 +226,55 @@ func fulfilmentChangedEvent(order domain.ProductOrder, previous string, now time
 	}
 }
 
+func (u *orderUseCase) RecordInstallation(ctx context.Context, cmd domain.InstallationCommand) error {
+	if err := cmd.Validate(); err != nil {
+		return err
+	}
+	if !cmd.ForOrder() {
+		// A visit booked by hand for no product order: not ours, nothing to record or retry.
+		slog.InfoContext(ctx, "completed work order names no product order, ignored", "workOrderId", cmd.WorkOrderID)
+		return nil
+	}
+	now := u.now()
+	result, state, err := u.repo.RecordInstallation(ctx, cmd, now, func(o domain.ProductOrder) domain.OutboxEvent {
+		return installationCompletedEvent(o, cmd.AppointmentID, now)
+	})
+	if err != nil {
+		return err
+	}
+	switch {
+	case result != domain.InstallationApplied:
+		// A redelivery, or a second work order of an order whose first visit stands.
+		slog.InfoContext(ctx, "completed work order not recorded", "orderId", cmd.OrderID, "workOrderId", cmd.WorkOrderID, "result", result)
+	case state == domain.StateCancelled:
+		// The visit happened although the order was cancelled: recorded, for an operator to reconcile.
+		slog.WarnContext(ctx, "installation completed for a cancelled product order", "orderId", cmd.OrderID, "workOrderId", cmd.WorkOrderID)
+	}
+	return nil
+}
+
+// installationCompletedEvent is evt.order.management.installation.completed, the product order's
+// notification that its installation visit was completed: the order and saga, the product order's
+// own state (which the installation never changes), the work order and its appointment, and the
+// completion date.
+func installationCompletedEvent(order domain.ProductOrder, appointmentID string, now time.Time) domain.OutboxEvent {
+	i := order.Installation
+	// Marshalling strings and a time cannot fail.
+	payload, _ := json.Marshal(struct {
+		SagaID        string    `json:"sagaId"`
+		OrderID       string    `json:"orderId"`
+		CustomerID    string    `json:"customerId"`
+		State         string    `json:"state"`
+		WorkOrderID   string    `json:"workOrderId"`
+		AppointmentID string    `json:"appointmentId,omitempty"`
+		Date          time.Time `json:"date"`
+	}{order.SagaID, order.ID, order.CustomerID, order.State, i.WorkOrderID, appointmentID, i.CompletedAt})
+	return domain.OutboxEvent{
+		ID: uuid.NewString(), Topic: domain.EvtInstallationCompleted, Payload: payload,
+		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
+	}
+}
+
 func (u *orderUseCase) GetOrder(ctx context.Context, id string) (domain.ProductOrder, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.ProductOrder{}, domain.ErrNotFound

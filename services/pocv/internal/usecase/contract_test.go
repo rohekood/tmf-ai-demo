@@ -3,6 +3,8 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -296,5 +298,39 @@ func TestStatusEventsMatchInterfaceContract(t *testing.T) {
 		if has := strings.Contains(string(ev.Payload), `"orderId":"order-1"`); has != strings.HasPrefix(name, "order created") {
 			t.Errorf("%s: status event %s: orderId present = %v", name, ev.Payload, has)
 		}
+	}
+}
+
+// pocv reads the recurring VAT rate of an accepted quote (items[].taxRate, docs/interfaces/quote.json)
+// and puts it on the recurring itemPrice entry of the cart snapshot, the key Rating reads there:
+// an order started from a quote is rated like one started from a cart. An unknown rate stays
+// absent, so Rating dead-letters it instead of rating an invented 0%.
+func TestAcceptedQuoteRecurringTaxRateMatchesTheContracts(t *testing.T) {
+	spec, err := contract.Load("quote.json", rabbitmq.EvtQuoteAccepted, "payload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := spec.(map[string]any)["items"].(string); !strings.Contains(items, "taxRate? (VAT rate") {
+		t.Errorf("quote.json does not document items[].taxRate: %s", items)
+	}
+
+	rating, err := os.ReadFile(filepath.Join("..", "..", "..", "rating", "internal", "core", "domain", "domain.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{`json:"taxRate"`, `json:"priceType"`, `json:"unitPrice"`} {
+		if !strings.Contains(string(rating), tag) {
+			t.Errorf("Rating no longer reads %s", tag)
+		}
+	}
+
+	var q domain.AcceptedQuote
+	if err := json.Unmarshal([]byte(`{"quoteId":"q","cartId":"c","customerId":"u","items":[
+		{"id":"i","offeringId":"o","quantity":1,"unitAmount":10,"currency":"EUR","taxRate":0.24}]}`), &q); err != nil {
+		t.Fatal(err)
+	}
+	entry := q.CartSnapshot()["items"].([]any)[0].(map[string]any)["itemPrice"].([]any)[0].(map[string]any)
+	if entry["priceType"] != "recurring" || entry["taxRate"] != 0.24 {
+		t.Errorf("recurring entry = %v, want taxRate 0.24", entry)
 	}
 }

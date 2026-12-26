@@ -23,6 +23,18 @@
     {
       "step": "Cosmetic: the run() doc comment in services/geo-address/cmd/server/main.go and the HandleGeographyCheck comment in handler/rpc.go carry over-long lines from the edit; re-wrap them",
       "done": false
+    },
+    {
+      "step": "Owner decision 2026-12-26: make GEO_GAZETTEER_STRICT default to true (lenient opt-in), remove the GEO_UNSERVED_CITIES 'Nowhere' default; update tests, chart/compose values for test/staging and docs",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-26T12:42:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner decided (2026-12-26): a street missing from the gazetteer counts as NOT served in real deployments. The system is now a real solution, so strict (GEO_GAZETTEER_STRICT=true) becomes the default and lenient is opt-in; the GEO_UNSERVED_CITIES default 'Nowhere' (services/geo-address/cmd/server/main.go:58) is removed as part of it.",
+      "rationale": "Owner answer to the street-coverage question; a lenient default would sell broadband at addresses that are not served. Rejected: keeping lenient as default with strict only in real deploys, since every deployment is now real."
     }
   ]
 }

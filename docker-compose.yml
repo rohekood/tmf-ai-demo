@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, rating, resource-allocation, service-ordering, service-inventory, assurance, order-management, order-decomposition, pocv, product-configurator): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, service-catalog, appointment, customer-engagement, rating, resource-allocation, service-ordering, service-inventory, resource-inventory, assurance, order-management, order-decomposition, pocv, product-configurator): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -117,6 +117,11 @@ services:
       # /api/me/orders/{id} reads the caller's TMF622 order from Order Management (the order
       # confirmation page; the BFF default is off, set ORDER_MANAGEMENT_URL= empty to turn it off here).
       - ORDER_MANAGEMENT_URL=${ORDER_MANAGEMENT_URL-http://order-management:8080}
+      # /api/me/orders/{id}/appointment[/slots] offers the free installation slots and books one for the
+      # caller's own order (the order confirmation page) through Appointment Management; it also needs
+      # ORDER_MANAGEMENT_URL for the ownership check. The BFF default is off, set APPOINTMENT_URL= empty
+      # to turn it off here.
+      - APPOINTMENT_URL=${APPOINTMENT_URL-http://appointment:8080}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -395,22 +400,6 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # Stand-in Inventory provider: the qualification capacity query only. The POCV saga's reserve and release
-  # (cmd.inventory.resource.reserve / .release) are answered by resource-allocation (gap-025-checkout-capacity-hold).
-  mock-inventory:
-    build:
-      context: .
-      dockerfile: services/qualification/Dockerfile
-      args:
-        CMD_PATH: ./cmd/mock-inventory/main.go
-    container_name: tmf-mock-inventory
-    restart: unless-stopped
-    environment:
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-
   # Stand-in Billing provider: answers cmd.payment.transaction.authorize with
   # evt.payment.transaction.authorized, or .declined for amounts above 1000. Same pocv
   # image recipe as the saga, built from cmd/mock-billing. Compose-only (see
@@ -449,11 +438,17 @@ services:
       # Pricing service needed); compose runs the pricing service below, so the cart waits for it
       # here. CART_PRICING_SOURCE=inline restores the cart's own pricing.
       - CART_PRICING_SOURCE=${CART_PRICING_SOURCE:-pricing}
+      # Every add is checked against the Product Configurator (fails closed). The service default
+      # is empty = no check; compose runs the configurator, so it is on here. Set
+      # CART_CONFIGURATOR_URL= (empty) to run the cart without it.
+      - CART_CONFIGURATOR_URL=${CART_CONFIGURATOR_URL-http://product-configurator:8080}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      product-configurator:
+        condition: service_started
 
   pricing:
     build:
@@ -514,7 +509,9 @@ services:
     #   GET/POST/PUT http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/workOrderManagement/v4/technician (shifts and coverage areas)
     # Publishes evt.appointment.booked, evt.workorder.created and evt.workorder.completed to
     # ex.domain.workforce through its transactional outbox (q.workforce.completed is bound to the
-    # completion event). The database comes from scripts/db-init.sql, which only runs on a fresh
+    # completion event, which Order Management consumes: the installation visit of the product order).
+    # The demo BFF offers and books the slots of a customer's own order (APPOINTMENT_URL). The
+    # database comes from scripts/db-init.sql, which only runs on a fresh
     # postgres volume (docker compose down -v, or CREATE DATABASE tmf_appointment_db by hand on an
     # existing one). The API is unauthenticated, like the other first-slice domain services.
     build:
@@ -539,9 +536,13 @@ services:
     # (ex.domain.order -> q.customer.engagement). Each order gets one "order received", "order
     # completed", "on hold", "cancelled" or "not approved" notification per type through the mock log channel (it logs a redacted summary: ids only, no contact
     # data) and its completion accrues loyalty points once (1 point per whole currency unit of the
-    # recurring net amount; LOYALTY_POINTS_BASIS=gross adds the item's tax rate). A cancel after completion
-    # takes the unspent points back (once per order). LOYALTY_POINTS_EXPIRY_DAYS (default 0: never) lets
-    # unspent points expire. Redeliveries and duplicates change nothing.
+    # recurring amount: gross, VAT included, for a B2C customer (party type Individual) and net for
+    # a B2B one (Organization), the type being read from Customer Management's query.customer.get;
+    # a customer of unknown type earns nothing and the event is dead-lettered). A cancel after
+    # completion takes the unspent points back (once per order). LOYALTY_POINTS_EXPIRY_DAYS (default
+    # 0: never) lets unspent points expire; LOYALTY_POINT_VALUE (default 0.01 per point) and
+    # LOYALTY_REDEEM_MAX_SHARE (default 0.5 of an order) set what points are worth as a checkout
+    # discount. Redeliveries and duplicates change nothing.
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=<customer id>
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/loyaltyManagement/v4/loyaltyAccount?relatedParty.id=<customer id>
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id=<customer id>
@@ -557,8 +558,9 @@ services:
       - "127.0.0.1:${CUSTOMER_ENGAGEMENT_PORT:-8094}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_customer_engagement_db?sslmode=disable
-      - LOYALTY_POINTS_BASIS=${LOYALTY_POINTS_BASIS:-net}
       - LOYALTY_POINTS_EXPIRY_DAYS=${LOYALTY_POINTS_EXPIRY_DAYS:-0}
+      - LOYALTY_POINT_VALUE=${LOYALTY_POINT_VALUE:-0.01}
+      - LOYALTY_REDEEM_MAX_SHARE=${LOYALTY_REDEEM_MAX_SHARE:-0.5}
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     depends_on:
       postgres:
@@ -592,6 +594,39 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  billing-invoicing:
+    # TMF678 Customer Bill Management / Invoicing, first slice: an on-demand bill run turns the
+    # unbilled charges of a billing account (read from Rating's appliedCustomerBillingRate API,
+    # RATING_URL) that were rated before the end of a calendar month into a CustomerBill, one per
+    # currency: a line per charge (recurring lines and the one-time install fee as a line of its
+    # own) with the VAT rate of the charge's catalog tax category and a taxItem per rate. A charge
+    # whose VAT rate is unknown is held back and reported, never billed at a guessed rate.
+    # Idempotent per (billing account, period): a re-run returns the existing bills and bills
+    # nothing; a charge is on exactly one bill. No broker, no events.
+    #   POST http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/billRun
+    #        {"billingAccount":{"id":"<customer id>"},"period":"2026-12"}   (period optional: this month)
+    #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill?billingAccount.id=<customer id>
+    #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill/{id}
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_billing_invoicing_db by hand on an existing
+    # one). The API, the bill run included, is unauthenticated, like the other first-slice domain
+    # services (follow-up: gap-025-invoicing-api-auth).
+    build:
+      context: .
+      dockerfile: services/billing-invoicing/Dockerfile
+    container_name: tmf-billing-invoicing
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BILLING_INVOICING_PORT:-8103}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_billing_invoicing_db?sslmode=disable
+      - RATING_URL=http://rating:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rating:
+        condition: service_started
+
   resource-allocation:
     # TMF652 Resource Ordering, TMF634 Resource Catalog and the pools of TMF685 (Resource Pool
     # Management), first slice: a resource order allocates a port, a VLAN id or an ONT from a
@@ -613,6 +648,9 @@ services:
     # (gap-025-checkout-capacity-hold): cmd.inventory.resource.reserve and .release on ex.domain.order ->
     # q.resource.checkout, a capacity check of the access pools (evt.inventory.resource.reserved |
     # .failed | .released back on ex.domain.order); an exhausted pool refuses the checkout before payment.
+    # It also answers qualification's capacity query (gap-025-resource-inventory-followups):
+    # query.inventory.resource.capacity on ex.domain.market -> q.resource.capacity, the RS_PORT pool as
+    # {total, used, reserved, free} on the caller's reply queue (mock-inventory is gone).
     # pocv's saga needs this service running (the compose stack starts it by default).
     build:
       context: .
@@ -646,8 +684,9 @@ services:
     # one). The API is unauthenticated, like the other first-slice domain services. A new service order
     # with resource facing items starts at once: inProgress, and one cmd.resource.order.create per RFS
     # item to resource-allocation (ex.domain.resource); its evt.resource.order.completed|failed
-    # complete or fail the order (SERVICE_ORDERING_RESOURCE_ALLOCATION=false leaves the states to
-    # REST). Order Management and service-inventory consume the state events; activation is gap-025-service-activation-and-test.
+    # start the activation of each RFS item (cmd.service.activation.create to service-activation, whose
+    # evt.service.activation.completed|failed complete or fail the order; SERVICE_ORDERING_RESOURCE_ALLOCATION=false
+    # leaves the states to REST). Order Management and service-inventory consume the state events.
     build:
       context: .
       dockerfile: services/service-ordering/Dockerfile
@@ -659,8 +698,8 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_ordering_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - SERVICE_ORDERING_RESOURCE_ALLOCATION=${SERVICE_ORDERING_RESOURCE_ALLOCATION:-true}
-      # An order still inProgress after this long without the answers of its resource orders fails
-      # (with a reason) and releases them; the monitor looks every _INTERVAL.
+      # An order still inProgress after this long without the answers of its resource orders, or
+      # (from the activation request) the results of its activations, fails (with a reason) and releases them; the monitor looks every _INTERVAL.
       - SERVICE_ORDERING_FULFILMENT_TIMEOUT=${SERVICE_ORDERING_FULFILMENT_TIMEOUT:-30m}
       - SERVICE_ORDERING_FULFILMENT_INTERVAL=${SERVICE_ORDERING_FULFILMENT_INTERVAL:-30s}
     depends_on:
@@ -696,6 +735,68 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  service-activation:
+    # TMF640 Service Activation and TMF653 Service Test, first slice: consumes
+    # cmd.service.activation.create (ex.domain.service -> q.service.activation, dead-letter chain
+    # q.service.activation.dlx/.dlq), one command per RFS item. It configures the service on the network
+    # (a MOCK NMS: deterministic, no real network), runs the post-activation service test and publishes
+    # the result, evt.service.activation.completed or .failed, through the transactional outbox to
+    # ex.domain.service. service-ordering sends the command after resource allocation and completes
+    # (or fails) the service order from the result (gap-025-service-ordering-activation). Read API (activations are created by the command only):
+    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceActivationAndConfiguration/v4/monitor
+    #   GET http://localhost:${SERVICE_ACTIVATION_PORT:-8102}/tmf-api/serviceTest/v1/serviceTest?serviceOrderId=<id>&state=failed
+    # The mock NMS refuses the configuration, or fails the test, of a command whose externalId or
+    # specification id contains one of the comma-separated patterns (empty: nothing fails).
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_service_activation_db by hand on an existing one).
+    # The API is unauthenticated, like the other first-slice domain services
+    # (gap-025-service-activation-api-auth).
+    build:
+      context: .
+      dockerfile: services/service-activation/Dockerfile
+    container_name: tmf-service-activation
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SERVICE_ACTIVATION_PORT:-8102}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_activation_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - SERVICE_ACTIVATION_MOCK_FAIL_APPLY=${SERVICE_ACTIVATION_MOCK_FAIL_APPLY:-}
+      - SERVICE_ACTIVATION_MOCK_FAIL_TEST=${SERVICE_ACTIVATION_MOCK_FAIL_TEST:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  resource-inventory:
+    # TMF639 Resource Inventory, first slice: consumes evt.resource.order.completed and
+    # evt.resource.order.cancelled (ex.domain.resource -> q.resource.inventory, dead-letter chain
+    # q.resource.inventory.dlx/.dlq). A completed resource order records one reserved Resource per
+    # add item (the port, VLAN id or ONT it holds), idempotent on resource order id and item id; a
+    # cancelled one retires them (also when the cancellation overtakes the completion). Read API:
+    #   GET http://localhost:${RESOURCE_INVENTORY_PORT:-8101}/tmf-api/resourceInventoryManagement/v4/resource?lifecycleState=reserved&resourceSpecification.id=RS_PORT
+    #   GET http://localhost:${RESOURCE_INVENTORY_PORT:-8101}/tmf-api/resourceInventoryManagement/v4/resource/{id}
+    # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
+    # (docker compose down -v, or CREATE DATABASE tmf_resource_inventory_db by hand on an existing one).
+    # The API is unauthenticated, like the other first-slice domain services
+    # (gap-025-resource-inventory-api-auth).
+    build:
+      context: .
+      dockerfile: services/resource-inventory/Dockerfile
+    container_name: tmf-resource-inventory
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RESOURCE_INVENTORY_PORT:-8101}:8080"
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_resource_inventory_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   assurance:
     # TMF621 Assurance (first slice): opens one trouble ticket per failed service order (consumes
     # evt.service.order.state.changed, ex.domain.service -> q.assurance.service, state failed) and per
@@ -704,7 +805,10 @@ services:
     # evt.troubleticket.resolved through the transactional outbox to ex.domain.assurance. Resolving a
     # ticket is the signal to resume the process; nothing consumes it yet (Service Ordering retry:
     # gap-025-assurance-resume-failed-service-order, Order Management credit review:
-    # gap-025-assurance-resume-held-order). SLA clocks (TMF623): gap-025-assurance-sla-clock.
+    # gap-025-assurance-resume-held-order). Every ticket has an SLA due date (expectedResolutionDate) from
+    # a rule table by severity and type; an open ticket past it is marked breached once and
+    # evt.troubleticket.sla.breached is published (ASSURANCE_SLA_RULES overrides the durations, for
+    # example ASSURANCE_SLA_RULES=major/*=2m, ASSURANCE_SLA_INTERVAL how often the monitor looks).
     #   GET   http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket
     #   POST  http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket   {"name":"..."}
     #   PATCH http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket/{id}   {"status":"resolved","resolution":"...","resolutionCode":"retry"}
@@ -721,6 +825,8 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_assurance_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - ASSURANCE_SLA_RULES=${ASSURANCE_SLA_RULES:-}
+      - ASSURANCE_SLA_INTERVAL=${ASSURANCE_SLA_INTERVAL:-30s}
     depends_on:
       postgres:
         condition: service_healthy

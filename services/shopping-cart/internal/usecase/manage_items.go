@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -18,6 +19,7 @@ type manageItemsUseCase struct {
 	repo            ports.CartRepository
 	qualClient      QualificationClient
 	externalPricing bool
+	configurator    ports.ConfigurationChecker // nil: no configuration check
 }
 
 // Option configures NewManageItemsUseCase.
@@ -31,6 +33,15 @@ type Option func(*manageItemsUseCase)
 // the default until Pricing is deployed everywhere (CART_PRICING_SOURCE).
 func WithExternalPricing() Option {
 	return func(u *manageItemsUseCase) { u.externalPricing = true }
+}
+
+// WithConfigurationChecker makes every add ask the Product Configurator whether the cart's lines
+// plus the new one may be bought together (CART_CONFIGURATOR_URL). The check runs under the cart
+// lock, against the lines the cart holds at that moment, so two concurrent adds cannot each pass
+// against a cart the other one is about to change. A refusal or a missing verdict fails the add
+// (see ports.ConfigurationChecker); without the option nothing is checked.
+func WithConfigurationChecker(c ports.ConfigurationChecker) Option {
+	return func(u *manageItemsUseCase) { u.configurator = c }
 }
 
 // QualificationSession interface for session data
@@ -233,6 +244,10 @@ func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, customerID, of
 		cart.CustomerID = customerID
 	}
 
+	if err := u.checkConfiguration(ctx, cart, offeringID, qty); err != nil {
+		return err
+	}
+
 	// 3. Add Item Logic
 	newItem := domain.CartItem{
 		ID:         uuid.New().String(),
@@ -270,4 +285,24 @@ func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, customerID, of
 	}
 
 	return nil
+}
+
+// checkConfiguration asks the configurator about the cart's lines plus the one being added. A
+// refused configuration is permanent (the same command is refused again); no verdict is returned
+// as the checker's retryable error, and the add never proceeds on it (fail closed).
+func (u *manageItemsUseCase) checkConfiguration(ctx context.Context, cart *domain.Cart, offeringID string, qty int) error {
+	if u.configurator == nil {
+		return nil
+	}
+	lines := make([]ports.ConfigurationLine, 0, len(cart.Items)+1)
+	for _, item := range cart.Items {
+		lines = append(lines, ports.ConfigurationLine{OfferingID: item.OfferingID, Quantity: item.Quantity})
+	}
+	lines = append(lines, ports.ConfigurationLine{OfferingID: offeringID, Quantity: qty})
+	err := u.configurator.Check(ctx, lines)
+	if errors.Is(err, ports.ErrConfigurationInvalid) {
+		slog.WarnContext(ctx, "Item not added: configuration refused", "cartId", cart.ID, "offeringId", offeringID)
+		return rabbitmq.Permanent(err)
+	}
+	return err
 }

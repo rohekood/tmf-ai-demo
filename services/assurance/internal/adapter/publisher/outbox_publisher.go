@@ -32,6 +32,11 @@ func (p *OutboxPublisher) PublishResolved(ctx context.Context, t domain.Ticket) 
 	return p.save(ctx, domain.EvtTicketResolved, toEvent(t))
 }
 
+// PublishSLABreached records evt.troubleticket.sla.breached.
+func (p *OutboxPublisher) PublishSLABreached(ctx context.Context, t domain.Ticket) error {
+	return p.save(ctx, domain.EvtTicketSLABreached, toEvent(t))
+}
+
 // save writes one row. Only the acting user and the correlation id are stored: the caller's
 // credentials never are (a token at rest in outbox_events could be replayed by anyone with
 // database access while it is valid, GAP-012). The relay re-attaches them as the X-User-ID and

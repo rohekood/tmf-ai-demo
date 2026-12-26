@@ -135,6 +135,9 @@ func (r *Repo) Accrue(ctx context.Context, a domain.Accrual, accountID string) (
 		ID: a.ID, CustomerID: a.CustomerID, OrderID: a.OrderID, Points: a.Points, Basis: a.Basis,
 		Currency: a.Currency, CreatedAt: a.CreatedAt,
 	}
+	if a.CustomerType != "" {
+		row.CustomerType = &a.CustomerType
+	}
 	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 	if res.Error != nil {
 		return false, res.Error

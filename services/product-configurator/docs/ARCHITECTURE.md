@@ -93,11 +93,14 @@ quantity) and:
   to the credit check): do not treat it as valid.
 
 Cluster-internal URL: `http://product-configurator:8080` (compose service `product-configurator`).
-**Not implemented here: moved, not implemented here - `gap-025-cart-calls-configurator`.** The cart
-adds items asynchronously (`cmd.cart.item.add`, a 202 at the BFF, failures reported by
-`evt.cart.item.add_failed`), so wiring it means an HTTP client, a decision on where the check sits
-(per add against the cart's current lines, or at checkout) and a failure path through the existing
-add-failure reporting: more than a small change, and it touches `services/shopping-cart`.
+
+**Implemented by the shopping cart (`gap-025-cart-calls-configurator`)**, see
+`services/shopping-cart/docs/ARCHITECTURE.md` "Configuration check": the cart checks **per add**
+(its lines plus the new one, under the cart lock), only when `CART_CONFIGURATOR_URL` is set (compose
+sets it; empty means no check), with a 3s timeout, failing closed. A refusal reaches the user as
+`evt.cart.item.add_failed` (reason `CONFIGURATION_INVALID`, `message` = the `violation[].message`
+texts); no verdict is `CONFIGURATOR_UNAVAILABLE`. A checkout-time check is not done: an invalid cart
+cannot be built.
 
 ## 4. Logging, privacy and auth
 The service logs counts, the verdict and dependency errors; no names, no contact data. Policy

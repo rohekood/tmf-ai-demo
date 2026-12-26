@@ -27,6 +27,24 @@ describe('addFailureMessage', () => {
             .toBe('The item was not added to your cart. Something broke.')
     })
 
+    // The configurator's reasons have no UI copy of their own: the cart's message (the violation
+    // texts) is what the user reads.
+    it('shows the configurator violation text for CONFIGURATION_INVALID', () => {
+        expect(addFailureMessage({
+            eventType: CART_ADD_FAILED_EVENT,
+            reason: 'CONFIGURATION_INVALID',
+            message: 'Wifi 6 Router requires an Internet offering.',
+        })).toBe('The item was not added to your cart. Wifi 6 Router requires an Internet offering.')
+    })
+
+    it('shows the cart message for CONFIGURATOR_UNAVAILABLE', () => {
+        expect(addFailureMessage({
+            eventType: CART_ADD_FAILED_EVENT,
+            reason: 'CONFIGURATOR_UNAVAILABLE',
+            message: 'The compatibility check is not available right now. Please try again in a moment.',
+        })).toBe('The item was not added to your cart. The compatibility check is not available right now. Please try again in a moment.')
+    })
+
     it('falls back to a generic hint with no reason and no message', () => {
         expect(addFailureMessage({ eventType: CART_ADD_FAILED_EVENT }))
             .toBe('The item was not added to your cart. Please try again.')

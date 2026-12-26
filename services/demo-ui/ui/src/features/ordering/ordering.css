@@ -252,6 +252,64 @@
   font-weight: 700;
 }
 
+/* ---- Installation step (order confirmation) ---- */
+.installation {
+  width: 100%;
+  max-width: 28rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.installation__slots {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.installation__legend {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  padding: 0;
+  margin-bottom: 0.25rem;
+}
+
+.installation__day-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+.installation__times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.installation__slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.installation__slot:has(input:checked) {
+  border-color: var(--primary-text);
+  color: var(--primary-text);
+}
+
+.installation__slot:has(input:focus-visible) {
+  outline: 2px solid var(--primary-text);
+  outline-offset: 2px;
+}
+
 /* ---- Cart badge (sidebar nav) ---- */
 .cart-badge {
   margin-left: auto;

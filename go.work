@@ -6,6 +6,7 @@ use (
 	./services/agreement
 	./services/appointment
 	./services/assurance
+	./services/billing-invoicing
 	./services/credit-check
 	./services/customer-engagement
 	./services/customer-management
@@ -24,6 +25,8 @@ use (
 	./services/rating
 	./services/recommendation
 	./services/resource-allocation
+	./services/resource-inventory
+	./services/service-activation
 	./services/service-catalog
 	./services/service-inventory
 	./services/service-ordering

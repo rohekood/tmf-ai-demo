@@ -36,8 +36,9 @@ The diagram above shows the technical scatter. The check also prices the offers,
 RPC to `product-catalog-management` (catalog pricing). To drive `cmd.qual.eligibility.check` to
 `evt.qual.checked` with `docker compose`, run at least:
 
-`qualification`, `mock-gis`, `mock-inventory`, `product-catalog-management`, plus their
-infrastructure (`postgres`, `rabbitmq`, `valkey`).
+`qualification`, `mock-gis` (or `geo-address`), `resource-allocation` (answers the capacity query
+from its pools), `product-catalog-management`, plus their infrastructure (`postgres`, `rabbitmq`,
+`valkey`).
 
 Without `product-catalog-management` GIS and inventory both reply, but the check ends in
 `Catalog Check failed ... context deadline exceeded` after the 10 s RPC timeout. This is a
@@ -77,11 +78,14 @@ cleanly).
   address into one stale result, so publishers other than the BFF should set one of the two ids.
 
 ### 3.2 Query: `query.inventory.resource.capacity`
-**Topic**: `query.inventory.capacity` (RPC Pattern)
+**Topic**: `query.inventory.resource.capacity` on `ex.domain.market` (RPC Pattern). Answered by
+`services/resource-allocation` from its `RS_PORT` pool (`gap-025-resource-inventory-followups`):
+`OLT_PORT` and `GPON_PORT` both read that pool and `locationId` is ignored (the pools have no
+location), so the answer is the free ports of the whole pool; a drained pool answers `free: 0`.
 **Payload**:
 ```json
 {
-  "locationId": "CABINET_BERLIN_05", // Resolved from Address
+  "locationId": "CABINET_BERLIN_05", // Resolved from Address (accepted, not used by the pools)
   "resourceType": "OLT_PORT"
 }
 ```

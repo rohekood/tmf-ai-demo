@@ -1,0 +1,32 @@
+{
+  "title": "Payment method tokenization end to end (provider token UI to account-payment)",
+  "description": "Priority: P1. Checkout sends a constant fake token; a real gateway needs the customer's provider-issued token carried through every hop. Evidence: services/pocv/internal/usecase/saga_lifecycle.go:456-458,503 (mockPaymentMethodToken), services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx:79,132 (tok_visa_demo and the Demo payment note). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/pocv, services/demo-ui, services/account-payment",
+  "depends_on": [
+    "real-payment-gateway-contract"
+  ],
+  "checklist": [
+    {
+      "step": "Provider token carried UI -> BFF -> pocv -> account-payment; pocv's constant token and the UI's fixed token and 'Demo payment' note removed",
+      "done": false
+    },
+    {
+      "step": "Hosted-fields slot behind a UI interface (a mock implementation for test/staging, a provider implementation pluggable); the token never logged or stored beyond what the contract allows",
+      "done": false
+    },
+    {
+      "step": "Contract docs (payment-gateway.md, BFF/pocv API docs) updated",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    },
+    {
+      "step": "Compose smoke through checkout with screenshots",
+      "done": false
+    }
+  ]
+}

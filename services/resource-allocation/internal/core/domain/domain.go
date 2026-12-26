@@ -367,3 +367,36 @@ func CheckCapacity(pools []Pool) CapacityVerdict {
 	}
 	return v
 }
+
+// Capacity query (gap-025-resource-inventory-followups). Qualification asks for the free ports of
+// a location (query.inventory.resource.capacity on ex.domain.market: locationId and resourceType)
+// and this service answers from its pools. The pools hold no location (a pool is all the
+// resources of one specification), so the answer is the capacity of the whole pool whatever the
+// location: a deliberate simplification, see docs/ARCHITECTURE.md section 11.
+
+// capacityPools maps the resource types of the query to the specification whose pool answers.
+// Both port types of docs/interfaces/inventory.json are the access port, RS_PORT.
+var capacityPools = map[string]string{"OLT_PORT": "RS_PORT", "GPON_PORT": "RS_PORT"}
+
+// SpecificationForResourceType returns the specification whose pool answers a capacity query for
+// the resource type, and false for a type no pool serves.
+func SpecificationForResourceType(resourceType string) (string, bool) {
+	id, ok := capacityPools[resourceType]
+	return id, ok
+}
+
+// Capacity is the answer of the capacity query, the shape of docs/interfaces/inventory.json.
+// Reserved is always 0: the checkout check holds nothing, so no resource is reserved apart from
+// the allocated ones.
+type Capacity struct {
+	Total    int `json:"total"`
+	Used     int `json:"used"`
+	Reserved int `json:"reserved"`
+	Free     int `json:"free"`
+}
+
+// CapacityOf reads the capacity of a pool: its resources in service (retired ones are not stock),
+// those held by an order item, and the rest.
+func CapacityOf(p Pool) Capacity {
+	return Capacity{Total: p.Total, Used: p.Allocated, Free: p.Available()}
+}

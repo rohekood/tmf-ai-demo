@@ -177,13 +177,17 @@ func (r *Repo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.O
 	return orders, total, err
 }
 
-// ListInProgressSince returns the ids of the orders inProgress since before cutoff that still
-// have a requested resource order, oldest first, without locking them.
+// ListInProgressSince returns the ids of the orders that wait too long, oldest first, without
+// locking them: inProgress since before cutoff with a requested resource order, or with an
+// activation requested since before cutoff (the activation starts after the allocation, so its
+// age is its own).
 func (r *Repo) ListInProgressSince(ctx context.Context, cutoff time.Time, limit int) ([]string, error) {
 	var ids []string
 	err := GetTx(ctx, r.db).Model(&OrderModel{}).
 		Where("state = ? AND started_at < ?", domain.StateInProgress, cutoff).
-		Where("EXISTS (SELECT 1 FROM resource_requests q WHERE q.service_order_id = service_orders.id AND q.state = ?)", domain.RequestRequested).
+		Where("EXISTS (SELECT 1 FROM resource_requests q WHERE q.service_order_id = service_orders.id AND q.state = ?) "+
+			"OR EXISTS (SELECT 1 FROM activation_requests a WHERE a.service_order_id = service_orders.id AND a.state = ? AND a.created_at < ?)",
+			domain.RequestRequested, domain.ActivationRequested, cutoff).
 		Order("started_at, id").Limit(limit).Pluck("id", &ids).Error
 	return ids, err
 }

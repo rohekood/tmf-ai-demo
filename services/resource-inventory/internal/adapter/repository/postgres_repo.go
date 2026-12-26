@@ -1,0 +1,139 @@
+// Package repository is the PostgreSQL adapter of ports.Repository.
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"tmf/pkg/audituser"
+	"tmf/services/resource-inventory/internal/core/domain"
+	"tmf/services/resource-inventory/internal/core/ports"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// systemUser is the audit identity of a write that carries no user.
+var systemUser = audituser.SystemUser("resource-inventory")
+
+type postgresRepo struct{ db *gorm.DB }
+
+// NewRepository returns the PostgreSQL repository.
+func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+
+func toDomain(row ResourceTable) domain.Resource {
+	r := domain.Resource{
+		ID: row.ID, ResourceOrderID: row.ResourceOrderID, ResourceOrderItemID: row.ResourceOrderItemID,
+		ExternalID: row.ExternalID, PoolResourceID: row.PoolResourceID, Name: row.Name,
+		SpecificationID: row.SpecificationID, State: row.State, CreatedAt: row.CreatedAt.UTC(),
+	}
+	if row.RetiredAt != nil {
+		at := row.RetiredAt.UTC()
+		r.RetiredAt = &at
+	}
+	return r
+}
+
+func toRows(resources []domain.Resource) []ResourceTable {
+	rows := make([]ResourceTable, len(resources))
+	for i, r := range resources {
+		rows[i] = ResourceTable{
+			ID: r.ID, ResourceOrderID: r.ResourceOrderID, ResourceOrderItemID: r.ResourceOrderItemID,
+			ExternalID: r.ExternalID, PoolResourceID: r.PoolResourceID, Name: r.Name,
+			SpecificationID: r.SpecificationID, State: r.State, RetiredAt: r.RetiredAt,
+			CreatedAt: r.CreatedAt, UpdatedAt: r.CreatedAt,
+		}
+	}
+	return rows
+}
+
+// insertIgnoringDuplicates stores rows, skipping those whose (resource order, item) exists.
+func insertIgnoringDuplicates(tx *gorm.DB, rows []ResourceTable) error {
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "resource_order_id"}, {Name: "resource_order_item_id"}},
+		DoNothing: true,
+	}).Create(&rows).Error
+}
+
+// inTransaction runs fn in a transaction whose first statement sets app.current_user, so the audit
+// trigger attributes the writes (docs/architecture/POSTGRES_STANDARDS.md s.5).
+func (r *postgresRepo) inTransaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	user := audituser.FromContext(ctx, systemUser)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+// CreateResources: the unique (resource_order_id, resource_order_item_id) makes a redelivery a no-op.
+func (r *postgresRepo) CreateResources(ctx context.Context, resources []domain.Resource) error {
+	if len(resources) == 0 {
+		return nil
+	}
+	err := r.inTransaction(ctx, func(tx *gorm.DB) error { return insertIgnoringDuplicates(tx, toRows(resources)) })
+	if err != nil {
+		return fmt.Errorf("db create resources failed: %w", err)
+	}
+	return nil
+}
+
+// ReleaseResources inserts first, then retires, so a cancellation that overtook its completion
+// leaves retired resources that the late completion cannot revive (its insert conflicts).
+func (r *postgresRepo) ReleaseResources(ctx context.Context, resourceOrderID string, retired []domain.Resource, at time.Time) error {
+	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if len(retired) > 0 {
+			if err := insertIgnoringDuplicates(tx, toRows(retired)); err != nil {
+				return err
+			}
+		}
+		return tx.Model(&ResourceTable{}).
+			Where("resource_order_id = ? AND state <> ?", resourceOrderID, domain.StateRetired).
+			Updates(map[string]any{"state": domain.StateRetired, "retired_at": at, "updated_at": at}).Error
+	})
+	if err != nil {
+		return fmt.Errorf("db release resources failed: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepo) GetResource(ctx context.Context, id string) (domain.Resource, error) {
+	var row ResourceTable
+	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Resource{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Resource{}, fmt.Errorf("db get resource failed: %w", err)
+	}
+	return toDomain(row), nil
+}
+
+func (r *postgresRepo) ListResources(ctx context.Context, f domain.Filter, offset, limit int) ([]domain.Resource, int, error) {
+	filtered := r.db.WithContext(ctx).Model(&ResourceTable{})
+	for column, value := range map[string]string{
+		"state": f.State, "specification_id": f.SpecificationID, "name": f.Name, "external_id": f.ExternalID,
+	} {
+		if value != "" {
+			filtered = filtered.Where(column+" = ?", value)
+		}
+	}
+	// Session makes filtered safe to run twice: Count must not leak its SELECT into the page query.
+	filtered = filtered.Session(&gorm.Session{})
+	var total int64
+	if err := filtered.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("db count resources failed: %w", err)
+	}
+	var rows []ResourceTable
+	if err := filtered.Order("created_at DESC, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("db list resources failed: %w", err)
+	}
+	resources := make([]domain.Resource, len(rows))
+	for i, row := range rows {
+		resources[i] = toDomain(row)
+	}
+	return resources, int(total), nil
+}

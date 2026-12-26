@@ -1,0 +1,26 @@
+{
+  "title": "BFF rate limiting per user and per IP",
+  "description": "Priority: P1. The BFF API and websockets have no limits. Evidence: services/demo-ui (BFF). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/demo-ui",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Per-user and per-IP limits on BFF API and websocket connections, configurable",
+      "done": false
+    },
+    {
+      "step": "429 with Retry-After; tests",
+      "done": false
+    },
+    {
+      "step": "Documented in the BFF docs",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

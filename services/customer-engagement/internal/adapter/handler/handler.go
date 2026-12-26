@@ -200,7 +200,7 @@ func handle(ctx context.Context, payload []byte, fn func(context.Context, domain
 	err := fn(ctx, domain.OrderEvent{
 		OrderID: evt.OrderID, CustomerID: evt.CustomerID, Items: evt.Items, Result: evt.Result, Decision: evt.Decision,
 	})
-	if errors.Is(err, domain.ErrInvalidEvent) {
+	if errors.Is(err, domain.ErrInvalidEvent) || errors.Is(err, domain.ErrUnclassifiedCustomer) {
 		return rabbitmq.Permanent(err)
 	}
 	return err

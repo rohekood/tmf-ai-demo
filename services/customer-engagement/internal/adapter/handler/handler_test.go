@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -90,7 +91,13 @@ func (f *fakeSvc) GetTransaction(context.Context, string) (domain.Transaction, e
 	return f.txs[0], nil
 }
 
-func (f *fakeSvc) Redeem(context.Context, string, int64, string) error { return f.err }
+func (f *fakeSvc) Redeem(context.Context, string, int64, string, string) (string, error) {
+	return "", f.err
+}
+
+func (f *fakeSvc) RedemptionLimit(string) (domain.RedemptionLimit, error) {
+	return domain.RedemptionLimit{}, f.err
+}
 
 func (f *fakeSvc) ExpirePoints(context.Context) (int64, error) { return 0, f.err }
 
@@ -333,6 +340,9 @@ func TestEvents_PermanentVersusTransientFailures(t *testing.T) {
 
 	svc.err = domain.ErrInvalidEvent
 	assert.True(t, isPermanent(ev.HandleOrderCompleted(ctx, []byte(`{}`))), "an invalid event is dead-lettered")
+
+	svc.err = fmt.Errorf("%w: customer c has party type %q", domain.ErrUnclassifiedCustomer, "")
+	assert.True(t, isPermanent(ev.HandleOrderCompleted(ctx, []byte(`{}`))), "a customer of unknown type is dead-lettered for an operator")
 
 	svc.err = errors.New("database down")
 	err := ev.HandleOrderCompleted(ctx, []byte(`{}`))

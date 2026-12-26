@@ -42,6 +42,11 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Steps(url, -1))
+	var typeCol int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
+		WHERE table_name = 'loyalty_accruals' AND column_name = 'customer_type'`).Scan(&typeCol).Error)
+	assert.Zero(t, typeCol, "the customer type migration is reverted on its own")
+	require.NoError(t, repository.Steps(url, -1))
 	var ledger int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'loyalty_transactions'`).Scan(&ledger).Error)
 	assert.Zero(t, ledger, "the ledger migration is reverted on its own")
@@ -243,6 +248,23 @@ func accrual(customer, orderID string, points int64) domain.Accrual {
 	return domain.Accrual{ID: uuid.NewString(), CustomerID: customer, OrderID: orderID, Points: points, Basis: "10.50", Currency: "EUR", CreatedAt: t0}
 }
 
+func TestAccrue_RecordsTheCustomerTypeThatDecidedTheBasis(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	for orderType, want := range map[string]string{domain.CustomerB2C: "B2C", domain.CustomerB2B: "B2B"} {
+		a := accrual("c-"+orderType, uuid.NewString(), 3)
+		a.CustomerType = orderType
+		require.NoError(t, run(t, db, func(ctx context.Context) error { _, err := repo.Accrue(ctx, a, uuid.NewString()); return err }))
+		var got string
+		require.NoError(t, db.Model(&repository.AccrualModel{}).Where("order_id = ?", a.OrderID).Select("customer_type").Scan(&got).Error)
+		assert.Equal(t, want, got)
+	}
+	bad := accrual("c-bad", uuid.NewString(), 3)
+	bad.CustomerType = "B2X"
+	err := run(t, db, func(ctx context.Context) error { _, err := repo.Accrue(ctx, bad, uuid.NewString()); return err })
+	assert.Error(t, err, "the table only knows B2C and B2B")
+}
+
 func TestAccrue_CreditsOncePerOrder(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)
@@ -275,6 +297,12 @@ func TestAccrue_CreditsOncePerOrder(t *testing.T) {
 	var basis string
 	require.NoError(t, db.Model(&repository.AccrualModel{}).Where("order_id = ?", order).Select("basis").Scan(&basis).Error)
 	assert.Equal(t, "10.50", basis)
+	var rows []repository.AccrualModel
+	require.NoError(t, db.Where("customer_id = ?", "c1").Find(&rows).Error)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		assert.Nil(t, row.CustomerType, "an accrual without a customer type is stored without one")
+	}
 
 	none, err := repo.ListAccounts(ctx, "nobody")
 	require.NoError(t, err)

@@ -16,8 +16,9 @@ const expireBatch = 100
 
 var _ ports.FulfilmentTimeout = (*Service)(nil)
 
-// ExpireStale fails every order that has been inProgress for longer than timeout while a resource
-// order of it is still unanswered, with a reason, and releases the resources its resource orders
+// ExpireStale fails every order that has waited for longer than timeout for a resource order's
+// answer (measured from the order's start) or for an activation's result (measured from the
+// activation's request, which starts after the allocation), with a reason, and releases the resources its resource orders
 // hold or will hold (the same release as a REST cancel: cmd.resource.order.cancel per request,
 // queued in the transaction of the state change). It returns how many orders it failed; an order
 // that fails to be expired is logged and skipped and the first error returned after the rest
@@ -67,19 +68,29 @@ func (s *Service) expire(ctx context.Context, id string, cutoff time.Time, timeo
 		if err != nil {
 			return err
 		}
-		waiting := false
-		for _, r := range reqs {
-			waiting = waiting || r.State == domain.RequestRequested
+		acts, err := s.repo.ListActivations(ctx, order.ID)
+		if err != nil {
+			return err
 		}
-		if !waiting {
+		reason := ""
+		for _, r := range reqs {
+			if r.State == domain.RequestRequested {
+				reason = fmt.Sprintf("fulfilment timed out: resource allocation gave no answer within %s", timeout)
+			}
+		}
+		for _, a := range acts {
+			if a.State == domain.ActivationRequested && a.CreatedAt.Before(cutoff) {
+				reason = fmt.Sprintf("fulfilment timed out: service activation gave no result within %s", timeout)
+			}
+		}
+		if reason == "" {
 			return nil
 		}
-		reason := fmt.Sprintf("fulfilment timed out: resource allocation gave no answer within %s", timeout)
 		if err := s.move(ctx, order, domain.StateFailed, reason); err != nil {
 			return err
 		}
-		slog.WarnContext(ctx, "service order timed out waiting for resource allocation",
-			"serviceOrderId", order.ID, "externalId", order.ExternalID, "timeout", timeout.String())
+		slog.WarnContext(ctx, "service order timed out waiting for resource allocation or service activation",
+			"serviceOrderId", order.ID, "externalId", order.ExternalID, "timeout", timeout.String(), "reason", reason)
 		done = true
 		return nil
 	})

@@ -1,0 +1,325 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/resource-inventory/internal/adapter/repository"
+	"tmf/services/resource-inventory/internal/core/domain"
+
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+// setupDB migrates the test database and returns a handle whose pool is closed with the test.
+func setupDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	dbURL := strings.TrimSpace(dbURL)
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", dbURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	_ = m.Up()
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db
+}
+
+var errInjected = errors.New("injected db failure")
+
+// failWhen registers a callback on db that fails every statement of the given kind that touches
+// needle. db comes from setupDB, so the callback only affects the calling test.
+func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
+	t.Helper()
+	fn := func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), needle) || tx.Statement.Table == needle {
+			_ = tx.AddError(errInjected)
+		}
+	}
+	var err error
+	switch kind {
+	case "create":
+		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+needle, fn)
+	case "query":
+		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
+	case "update":
+		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
+	case "raw":
+		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
+	default:
+		t.Fatalf("unknown kind %q", kind)
+	}
+	require.NoError(t, err)
+}
+
+var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+// newResource builds a resource of order orderID; name is unique per call so a test can filter on it.
+func newResource(orderID, itemID, spec, state string, at time.Time) domain.Resource {
+	r := domain.Resource{
+		ID: uuid.NewString(), ResourceOrderID: orderID, ResourceOrderItemID: itemID, ExternalID: "so:" + itemID,
+		PoolResourceID: uuid.NewString(), Name: "res-" + uuid.NewString(), SpecificationID: spec, State: state, CreatedAt: at,
+	}
+	if state == domain.StateRetired {
+		end := at.Add(time.Hour)
+		r.RetiredAt = &end
+	}
+	return r
+}
+
+func TestCreateResources_StoresAndReadsBack(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	r := newResource(uuid.NewString(), "1", "RS_PORT", domain.StateReserved, t0)
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{r}))
+
+	got, err := repo.GetResource(context.Background(), r.ID)
+	require.NoError(t, err)
+	assert.Equal(t, r, got)
+
+	retired := newResource(uuid.NewString(), "1", "RS_PORT", domain.StateRetired, t0)
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{retired}))
+	got, err = repo.GetResource(context.Background(), retired.ID)
+	require.NoError(t, err)
+	assert.Equal(t, retired, got)
+	assert.Equal(t, time.UTC, got.RetiredAt.Location())
+}
+
+func TestCreateResources_NothingToStore(t *testing.T) {
+	assert.NoError(t, repository.NewRepository(setupDB(t)).CreateResources(context.Background(), nil))
+}
+
+func idsOf(rs []domain.Resource) []string {
+	ids := make([]string, len(rs))
+	for i, r := range rs {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
+// A redelivered event builds new resource ids for the same resource order items: nothing may be
+// stored twice, and another order's item with the same id is a different resource.
+func TestCreateResources_IsIdempotentPerResourceOrderItem(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	orderID, spec := uuid.NewString(), "RS_IDEM_"+uuid.NewString()
+	first := []domain.Resource{newResource(orderID, "1", spec, "reserved", t0), newResource(orderID, "2", spec, "reserved", t0)}
+	again := []domain.Resource{newResource(orderID, "1", spec, "reserved", t0), newResource(orderID, "2", spec, "reserved", t0)}
+	otherOrder := newResource(uuid.NewString(), "1", spec, "reserved", t0)
+
+	require.NoError(t, repo.CreateResources(context.Background(), first))
+	require.NoError(t, repo.CreateResources(context.Background(), again))
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{otherOrder}))
+
+	got, total, err := repo.ListResources(context.Background(), domain.Filter{SpecificationID: spec}, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.ElementsMatch(t, []string{first[0].ID, first[1].ID, otherOrder.ID}, idsOf(got), "the first delivery's resources are kept")
+}
+
+func TestReleaseResources_RetiresTheOrdersResourcesOnly(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	orderID, spec := uuid.NewString(), "RS_REL_"+uuid.NewString()
+	mine := []domain.Resource{newResource(orderID, "1", spec, "reserved", t0), newResource(orderID, "2", spec, "installed", t0)}
+	other := newResource(uuid.NewString(), "1", spec, "reserved", t0)
+	require.NoError(t, repo.CreateResources(context.Background(), append(mine, other)))
+	at := t0.Add(2 * time.Hour)
+
+	retiredEvent := []domain.Resource{newResource(orderID, "1", spec, "retired", at), newResource(orderID, "2", spec, "retired", at)}
+	require.NoError(t, repo.ReleaseResources(context.Background(), orderID, retiredEvent, at))
+
+	for _, r := range mine {
+		got, err := repo.GetResource(context.Background(), r.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "retired", got.State)
+		require.NotNil(t, got.RetiredAt)
+		assert.True(t, got.RetiredAt.Equal(at), "retired at the release time, got %s", got.RetiredAt)
+		assert.Equal(t, r.ID, got.ID, "the existing record is retired, not replaced")
+	}
+	got, err := repo.GetResource(context.Background(), other.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "reserved", got.State, "another order's resource is untouched")
+	assert.Nil(t, got.RetiredAt)
+	_, total, err := repo.ListResources(context.Background(), domain.Filter{SpecificationID: spec}, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, 3, total, "the event's own resources did not duplicate the stored ones")
+}
+
+func TestReleaseResources_IsIdempotent(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	orderID, spec := uuid.NewString(), "RS_REL2_"+uuid.NewString()
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{newResource(orderID, "1", spec, "reserved", t0)}))
+	first, later := t0.Add(time.Hour), t0.Add(5*time.Hour)
+
+	require.NoError(t, repo.ReleaseResources(context.Background(), orderID, []domain.Resource{newResource(orderID, "1", spec, "retired", first)}, first))
+	require.NoError(t, repo.ReleaseResources(context.Background(), orderID, []domain.Resource{newResource(orderID, "1", spec, "retired", later)}, later))
+
+	got, total, err := repo.ListResources(context.Background(), domain.Filter{SpecificationID: spec}, 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	assert.True(t, got[0].RetiredAt.Equal(first), "the first retirement time is kept, got %s", got[0].RetiredAt)
+}
+
+// A cancellation that overtakes its completion stores the resources retired; the late completion
+// conflicts on the unique key and must not bring them back.
+func TestReleaseResources_BeforeTheCompletionIsNotRevived(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	orderID, spec := uuid.NewString(), "RS_ORD_"+uuid.NewString()
+	at := t0.Add(time.Hour)
+
+	require.NoError(t, repo.ReleaseResources(context.Background(), orderID, []domain.Resource{newResource(orderID, "1", spec, "retired", at)}, at))
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{newResource(orderID, "1", spec, "reserved", t0)}))
+
+	got, total, err := repo.ListResources(context.Background(), domain.Filter{SpecificationID: spec}, 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	assert.Equal(t, "retired", got[0].State)
+}
+
+func TestReleaseResources_NothingStoredForAnOrderWithoutItems(t *testing.T) {
+	assert.NoError(t, repository.NewRepository(setupDB(t)).ReleaseResources(context.Background(), uuid.NewString(), nil, t0))
+}
+
+func TestWrites_AuditTheActingUser(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	orderID, spec := uuid.NewString(), "RS_AUD_"+uuid.NewString()
+	r := newResource(orderID, "1", spec, "reserved", t0)
+
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
+	require.NoError(t, repo.CreateResources(ctx, []domain.Resource{r}))
+	r2 := newResource(uuid.NewString(), "1", spec, "reserved", t0)
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{r2}))
+	require.NoError(t, repo.ReleaseResources(ctx, orderID, nil, t0.Add(time.Hour)))
+
+	var users []string
+	require.NoError(t, db.Raw("SELECT user_name FROM audit.logged_actions WHERE new_data->>'id' = ? ORDER BY action_tstamp_clk", r.ID).Scan(&users).Error)
+	assert.Equal(t, []string{"alice", "alice"}, users, "the insert and the retirement are attributed")
+	var user string
+	require.NoError(t, db.Raw("SELECT user_name FROM audit.logged_actions WHERE new_data->>'id' = ?", r2.ID).Scan(&user).Error)
+	assert.Equal(t, "system.resource-inventory", user)
+}
+
+func TestWriteFailures(t *testing.T) {
+	r := func() []domain.Resource {
+		return []domain.Resource{newResource(uuid.NewString(), "1", "RS_PORT", "reserved", t0)}
+	}
+	t.Run("create: set_config", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "set_config")
+		err := repository.NewRepository(db).CreateResources(context.Background(), r())
+		assert.ErrorIs(t, err, errInjected)
+		assert.Contains(t, err.Error(), "db create resources failed")
+	})
+	t.Run("create: insert", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "resources")
+		assert.ErrorIs(t, repository.NewRepository(db).CreateResources(context.Background(), r()), errInjected)
+	})
+	t.Run("release: set_config", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "set_config")
+		err := repository.NewRepository(db).ReleaseResources(context.Background(), uuid.NewString(), r(), t0)
+		assert.ErrorIs(t, err, errInjected)
+		assert.Contains(t, err.Error(), "db release resources failed")
+	})
+	t.Run("release: insert", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "resources")
+		assert.ErrorIs(t, repository.NewRepository(db).ReleaseResources(context.Background(), uuid.NewString(), r(), t0), errInjected)
+	})
+	t.Run("release: update", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "resources")
+		assert.ErrorIs(t, repository.NewRepository(db).ReleaseResources(context.Background(), uuid.NewString(), nil, t0), errInjected)
+	})
+}
+
+func TestGetResource(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	_, err := repo.GetResource(context.Background(), uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	db := setupDB(t)
+	failWhen(t, db, "query", "resources")
+	_, err = repository.NewRepository(db).GetResource(context.Background(), uuid.NewString())
+	assert.ErrorIs(t, err, errInjected)
+	assert.NotErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestListResources_FiltersPagesAndOrders(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	spec, otherSpec := "RS_LIST_"+uuid.NewString(), "RS_OTHER_"+uuid.NewString()
+	orderID := uuid.NewString()
+	oldest := newResource(orderID, "1", spec, "reserved", t0)
+	middle := newResource(orderID, "2", spec, "retired", t0.Add(time.Minute))
+	newest := newResource(orderID, "3", spec, "reserved", t0.Add(2*time.Minute))
+	elsewhere := newResource(uuid.NewString(), "1", otherSpec, "reserved", t0.Add(3*time.Minute))
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{oldest, middle, newest, elsewhere}))
+	list := func(f domain.Filter, offset, limit int) ([]string, int) {
+		got, total, err := repo.ListResources(context.Background(), f, offset, limit)
+		require.NoError(t, err)
+		return idsOf(got), total
+	}
+
+	ids, total := list(domain.Filter{SpecificationID: spec}, 0, 10)
+	assert.Equal(t, []string{newest.ID, middle.ID, oldest.ID}, ids, "newest first")
+	assert.Equal(t, 3, total)
+
+	ids, total = list(domain.Filter{SpecificationID: spec}, 1, 1)
+	assert.Equal(t, []string{middle.ID}, ids)
+	assert.Equal(t, 3, total, "the total ignores paging")
+
+	ids, total = list(domain.Filter{SpecificationID: spec, State: "reserved"}, 0, 10)
+	assert.Equal(t, []string{newest.ID, oldest.ID}, ids)
+	assert.Equal(t, 2, total)
+
+	ids, _ = list(domain.Filter{Name: middle.Name}, 0, 10)
+	assert.Equal(t, []string{middle.ID}, ids)
+
+	ids, _ = list(domain.Filter{ExternalID: "so:3", SpecificationID: spec}, 0, 10)
+	assert.Equal(t, []string{newest.ID}, ids)
+
+	ids, total = list(domain.Filter{SpecificationID: spec, State: "inService"}, 0, 10)
+	assert.Empty(t, ids)
+	assert.Zero(t, total)
+
+	ids, total = list(domain.Filter{SpecificationID: otherSpec, Name: oldest.Name}, 0, 10)
+	assert.Empty(t, ids, "the filters combine (and)")
+	assert.Zero(t, total)
+}
+
+func TestListResources_Failures(t *testing.T) {
+	t.Run("count", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "resources")
+		_, _, err := repository.NewRepository(db).ListResources(context.Background(), domain.Filter{}, 0, 10)
+		assert.ErrorIs(t, err, errInjected)
+		assert.Contains(t, err.Error(), "count")
+	})
+	t.Run("page", func(t *testing.T) {
+		db := setupDB(t)
+		// The count has no LIMIT clause; only the page query does.
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail:page", func(tx *gorm.DB) {
+			if _, ok := tx.Statement.Clauses["LIMIT"]; ok {
+				_ = tx.AddError(errInjected)
+			}
+		}))
+		_, _, err := repository.NewRepository(db).ListResources(context.Background(), domain.Filter{}, 0, 10)
+		assert.ErrorIs(t, err, errInjected)
+		assert.Contains(t, err.Error(), "db list resources failed")
+	})
+}

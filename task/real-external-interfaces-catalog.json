@@ -1,0 +1,26 @@
+{
+  "title": "External systems interface catalog and provider contracts (NMS, notification channel, credit bureau)",
+  "description": "Priority: P1. The owner decided (2026-12-26) the system is a real production solution; OSS systems are external and mocks are acceptable only behind a port with a documented contract. Nothing documents what an outside provider must implement. Docs only. Evidence: services/service-activation/internal/core/ports/ports.go:42 (Network), services/customer-engagement/internal/core/ports/ports.go:42 (Channel), services/credit-check/internal/core/ports/ports.go:19 (HistoryStore). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "docs/interfaces/external/README.md exists: index of every external system (NMS, network inventory, GIS, WFM, payment gateway, credit bureau, notification channel) with its port, mock adapter and contract doc, plus a contract template (operations, data, idempotency, errors, timeouts/retries, auth, SLAs)",
+      "done": false
+    },
+    {
+      "step": "Provider contract docs for the NMS (service-activation Network port), the notification channel (customer-engagement Channel port) and the credit bureau (credit-check HistoryStore) written from the current ports",
+      "done": false
+    },
+    {
+      "step": "Each contract names the mock adapter that implements it today and states that mocks are for test/staging only",
+      "done": false
+    },
+    {
+      "step": "harness:validate-task-board passes; links between the docs resolve",
+      "done": false
+    }
+  ]
+}

@@ -327,3 +327,22 @@ func (s *Service) CheckCapacity(ctx context.Context) (domain.CapacityVerdict, er
 	}
 	return domain.CheckCapacity(pools), nil
 }
+
+var _ ports.PoolCapacity = (*Service)(nil)
+
+// PoolCapacity is the capacity query: the pool of the resource type's specification, read once
+// without a lock. The location of the query is not a dimension of the pools, so it is not here.
+func (s *Service) PoolCapacity(ctx context.Context, resourceType string) (domain.Capacity, error) {
+	id, ok := domain.SpecificationForResourceType(resourceType)
+	if !ok {
+		return domain.Capacity{}, nil
+	}
+	pool, err := s.repo.GetPool(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Capacity{}, nil
+	}
+	if err != nil {
+		return domain.Capacity{}, err
+	}
+	return domain.CapacityOf(pool), nil
+}

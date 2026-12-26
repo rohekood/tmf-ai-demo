@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"encoding/json"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -147,4 +148,69 @@ func TestRules_ExpiresAt(t *testing.T) {
 	got := domain.Rules{ExpiryDays: 365}.ExpiresAt(at)
 	require.NotNil(t, got)
 	assert.Equal(t, time.Date(2027, 1, 31, 9, 0, 0, 0, time.UTC), *got)
+}
+
+func TestCustomerType(t *testing.T) {
+	for in, want := range map[string]string{
+		"Individual": domain.CustomerB2C, "individual": domain.CustomerB2C, " Individual\n": domain.CustomerB2C,
+		"Organization": domain.CustomerB2B, "ORGANIZATION": domain.CustomerB2B,
+	} {
+		got, err := domain.CustomerType(in)
+		require.NoError(t, err, in)
+		assert.Equal(t, want, got, in)
+	}
+	for _, in := range []string{"", " ", "Robot", "B2B", "Organisation"} {
+		_, err := domain.CustomerType(in)
+		assert.ErrorIs(t, err, domain.ErrUnclassifiedCustomer, "%q is not guessed at", in)
+	}
+}
+
+func TestRules_Defaults(t *testing.T) {
+	assert.EqualValues(t, 10_000, domain.Rules{}.PointValue(), "1 point = 0.01")
+	assert.EqualValues(t, 5_000, domain.Rules{}.MaxShare(), "at most 50%")
+	assert.EqualValues(t, 10_000, domain.Rules{PointValueMicro: -1}.PointValue())
+	assert.EqualValues(t, 5_000, domain.Rules{MaxShareBP: -1}.MaxShare())
+	assert.EqualValues(t, 250_000, domain.Rules{PointValueMicro: 250_000}.PointValue())
+	assert.EqualValues(t, 10_000, domain.Rules{MaxShareBP: 10_000}.MaxShare())
+}
+
+func TestRules_Limit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rules  domain.Rules
+		amount string
+		points int64
+		money  string
+	}{
+		"defaults":          {domain.Rules{}, "100.00", 5000, "50.00"},
+		"rounds down":       {domain.Rules{}, "0.03", 1, "0.01"},
+		"too small for one": {domain.Rules{}, "0.01", 0, "0.00"},
+		"whole units":       {domain.Rules{}, "20", 1000, "10.00"},
+		"point worth 0.05":  {domain.Rules{PointValueMicro: 50_000, MaxShareBP: 2_500}, "100", 500, "25.00"},
+		"the whole order":   {domain.Rules{MaxShareBP: 10_000}, "12.34", 1234, "12.34"},
+		"sub-cent value":    {domain.Rules{PointValueMicro: 1_234, MaxShareBP: 10_000}, "1", 810, "0.999540"},
+	} {
+		got, err := tc.rules.Limit(tc.amount)
+		require.NoError(t, err, name)
+		assert.Equal(t, domain.RedemptionLimit{MaxPoints: tc.points, MaxDiscount: tc.money}, got, name)
+	}
+	for _, bad := range []string{"", "0", "-1", "abc", "1e3", "1.1234567", "1.", ".5", "1,5", "9999999999999"} {
+		_, err := domain.Rules{}.Limit(bad)
+		assert.ErrorIs(t, err, domain.ErrInvalidRequest, "%q", bad)
+	}
+	_, err := domain.Rules{PointValueMicro: 1, MaxShareBP: 10_000}.Limit("999999999999")
+	assert.NoError(t, err, "the largest amount still fits")
+}
+
+func TestParseMicro(t *testing.T) {
+	for in, want := range map[string]int64{"0": 0, "12": 12_000_000, "12.5": 12_500_000, "0.000001": 1, "007.10": 7_100_000} {
+		got, err := domain.ParseMicro(in)
+		require.NoError(t, err, in)
+		assert.Equal(t, want, got, in)
+	}
+}
+
+func TestFormatMicro(t *testing.T) {
+	for in, want := range map[int64]string{0: "0.00", 10_000: "0.01", 12_500_000: "12.50", 1_234: "0.001234", 100: "0.000100", 999_999_000_000: "999999.00"} {
+		assert.Equal(t, want, domain.FormatMicro(big.NewInt(in)), in)
+	}
 }

@@ -165,6 +165,34 @@ func (h *OrderHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 	return err
 }
 
+// HandleWorkOrderCompleted handles evt.workorder.completed {workOrder: {id, state, appointmentId,
+// productOrderId, completionDate}} from Appointment and Work Force Management: the installation
+// visit of the product order is recorded. A payload that can never be processed (not JSON, a work
+// order id that is no UUID, a state other than completed, no date) or that names an unknown
+// product order is dead-lettered; any other failure is returned so the message is redelivered.
+func (h *OrderHandler) HandleWorkOrderCompleted(ctx context.Context, payload []byte) error {
+	var evt struct {
+		WorkOrder struct {
+			ID             string    `json:"id"`
+			State          string    `json:"state"`
+			AppointmentID  string    `json:"appointmentId"`
+			ProductOrderID string    `json:"productOrderId"`
+			CompletionDate time.Time `json:"completionDate"`
+		} `json:"workOrder"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	wo := evt.WorkOrder
+	err := h.uc.RecordInstallation(ctx, domain.InstallationCommand{
+		WorkOrderID: wo.ID, AppointmentID: wo.AppointmentID, OrderID: wo.ProductOrderID, State: wo.State, CompletedAt: wo.CompletionDate,
+	})
+	if errors.Is(err, domain.ErrInvalidCommand) || errors.Is(err, domain.ErrNotFound) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // HandleCancel handles cmd.order.management.cancel {sagaId, orderId, reason}. A payload that can
 // never be processed (not JSON, sagaId not a UUID) is dead-lettered like a create; any other
 // failure is returned so the message is redelivered (the cancel is idempotent).

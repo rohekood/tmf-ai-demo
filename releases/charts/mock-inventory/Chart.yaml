@@ -1,6 +1,0 @@
-apiVersion: v2
-name: mock-inventory
-description: Mock Inventory provider (qualification capacity query, saga reservation and release). Demo/dev stand-in, not for production.
-type: application
-version: 0.2.0
-appVersion: "latest"

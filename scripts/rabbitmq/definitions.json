@@ -346,6 +346,15 @@
       "arguments": {}
     },
     {
+      "name": "q.resource.inventory.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.agreement.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -499,6 +508,15 @@
       "arguments": {}
     },
     {
+      "name": "q.resource.capacity.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.service.ordering.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -518,6 +536,24 @@
     },
     {
       "name": "q.service.ordering.cancel.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.activation.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.activation.dlx",
       "vhost": "/",
       "type": "fanout",
       "durable": true,
@@ -930,6 +966,22 @@
       "arguments": {}
     },
     {
+      "name": "q.resource.inventory",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.resource.inventory.dlx"
+      }
+    },
+    {
+      "name": "q.resource.inventory.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
       "name": "q.agreement",
       "vhost": "/",
       "durable": true,
@@ -1202,6 +1254,22 @@
       "arguments": {}
     },
     {
+      "name": "q.resource.capacity",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.resource.capacity.dlx"
+      }
+    },
+    {
+      "name": "q.resource.capacity.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
       "name": "q.service.ordering",
       "vhost": "/",
       "durable": true,
@@ -1244,6 +1312,38 @@
     },
     {
       "name": "q.service.ordering.cancel.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.activation",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.ordering.activation.dlx"
+      }
+    },
+    {
+      "name": "q.service.ordering.activation.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.activation",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.activation.dlx"
+      }
+    },
+    {
+      "name": "q.service.activation.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -1884,6 +1984,30 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.resource",
+      "vhost": "/",
+      "destination": "q.resource.inventory",
+      "destination_type": "queue",
+      "routing_key": "evt.resource.order.completed",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.resource",
+      "vhost": "/",
+      "destination": "q.resource.inventory",
+      "destination_type": "queue",
+      "routing_key": "evt.resource.order.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "q.resource.inventory.dlx",
+      "vhost": "/",
+      "destination": "q.resource.inventory.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
       "source": "ex.domain.order",
       "vhost": "/",
       "destination": "q.agreement",
@@ -2236,6 +2360,22 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.market",
+      "vhost": "/",
+      "destination": "q.resource.capacity",
+      "destination_type": "queue",
+      "routing_key": "query.inventory.resource.capacity",
+      "arguments": {}
+    },
+    {
+      "source": "q.resource.capacity.dlx",
+      "vhost": "/",
+      "destination": "q.resource.capacity.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
       "source": "ex.domain.service",
       "vhost": "/",
       "destination": "q.assurance.service",
@@ -2319,6 +2459,46 @@
       "source": "q.service.ordering.cancel.dlx",
       "vhost": "/",
       "destination": "q.service.ordering.cancel.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.ordering.activation",
+      "destination_type": "queue",
+      "routing_key": "evt.service.activation.completed",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.ordering.activation",
+      "destination_type": "queue",
+      "routing_key": "evt.service.activation.failed",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.ordering.activation.dlx",
+      "vhost": "/",
+      "destination": "q.service.ordering.activation.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.activation",
+      "destination_type": "queue",
+      "routing_key": "cmd.service.activation.create",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.activation.dlx",
+      "vhost": "/",
+      "destination": "q.service.activation.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

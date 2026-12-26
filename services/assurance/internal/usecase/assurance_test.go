@@ -24,6 +24,11 @@ type memRepo struct {
 	keys    map[string]string
 	failOn  string
 	locked  []bool
+	// lockedByOther holds the ids another replica has locked; staleLock makes LockOverdue return
+	// the ticket as resolved, as if it was resolved after the listing, to reach the use case's own
+	// re-check.
+	lockedByOther map[string]bool
+	staleLock     bool
 }
 
 func newRepo() *memRepo {
@@ -81,6 +86,49 @@ func (r *memRepo) ListTickets(_ context.Context, f domain.TicketFilter) ([]domai
 	return out, int64(len(out)), nil
 }
 
+func (r *memRepo) ListOverdue(_ context.Context, now time.Time, limit int) ([]string, error) {
+	if err := r.fail("listOverdue"); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for id, t := range r.tickets {
+		open := t.Status == domain.StatusAcknowledged || t.Status == domain.StatusInProgress
+		if open && t.ExpectedResolutionDate != nil && t.ExpectedResolutionDate.Before(now) && t.SLABreachedAt == nil && len(ids) < limit {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func (r *memRepo) LockOverdue(_ context.Context, id string, now time.Time) (domain.Ticket, error) {
+	if err := r.fail("lockOverdue"); err != nil {
+		return domain.Ticket{}, err
+	}
+	if r.lockedByOther[id] {
+		return domain.Ticket{}, domain.ErrNotFound
+	}
+	if r.staleLock {
+		t := r.tickets[id]
+		t.Status = domain.StatusResolved
+		return t, nil
+	}
+	ids, _ := r.ListOverdue(context.Background(), now, 1000)
+	for _, o := range ids {
+		if o == id {
+			return r.tickets[id], nil
+		}
+	}
+	return domain.Ticket{}, domain.ErrNotFound
+}
+
+func (r *memRepo) SaveBreach(_ context.Context, t domain.Ticket) error {
+	if err := r.fail("saveBreach"); err != nil {
+		return err
+	}
+	r.tickets[t.ID] = t
+	return nil
+}
+
 // tx counts the units of work and mirrors the rollback: a failed unit leaves no trace.
 type tx struct {
 	repo *memRepo
@@ -101,8 +149,8 @@ func (m *tx) Run(ctx context.Context, fn func(context.Context) error) error {
 }
 
 type pub struct {
-	created, resolved []domain.Ticket
-	failOn            string
+	created, resolved, breached []domain.Ticket
+	failOn                      string
 }
 
 func (p *pub) PublishCreated(_ context.Context, t domain.Ticket) error {
@@ -118,6 +166,14 @@ func (p *pub) PublishResolved(_ context.Context, t domain.Ticket) error {
 		return errBoom
 	}
 	p.resolved = append(p.resolved, t)
+	return nil
+}
+
+func (p *pub) PublishSLABreached(_ context.Context, t domain.Ticket) error {
+	if p.failOn == "breached" {
+		return errBoom
+	}
+	p.breached = append(p.breached, t)
 	return nil
 }
 

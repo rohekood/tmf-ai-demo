@@ -1,0 +1,22 @@
+{
+  "title": "Per-table data retention policy and pruning",
+  "description": "Priority: P2. No retention is defined; dedupe, tombstone and processed-event tables grow (e.g. payment_voids). Evidence: services/account-payment migrations (payment_voids), processed-event tables in every service. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs, services/*",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Full sweep: per-table retention doc",
+      "done": false
+    },
+    {
+      "step": "Prune jobs for payment_voids and other dedupe/tombstone/processed-event tables, configurable",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

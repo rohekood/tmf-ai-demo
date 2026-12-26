@@ -1,0 +1,32 @@
+{
+  "title": "Loyalty points redeemed as a checkout discount",
+  "description": "Priority: P2. Owner (2026-12-26): customers spend points as a checkout discount. Point value and max share of the order configurable; defaults 1 point = 0.01 in the order currency, max 50%. Evidence: services/pocv saga, services/customer-engagement points. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/pocv, services/customer-engagement, services/demo-ui",
+  "depends_on": [
+    "gap-025-customer-engagement-points"
+  ],
+  "checklist": [
+    {
+      "step": "Discount line on the order; points reserved in the saga and released on compensation; never overdraws",
+      "done": false
+    },
+    {
+      "step": "Point value and maximum share configurable with the stated defaults",
+      "done": false
+    },
+    {
+      "step": "UI shows the redemption at checkout",
+      "done": false
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

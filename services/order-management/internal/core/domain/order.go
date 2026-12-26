@@ -87,8 +87,9 @@ type CancelRequest struct {
 //   - a cancelled order stays cancelled (CancelResultAlreadyCancelled, idempotent);
 //   - a completed order, that is one whose checkout saga completed (payment authorised, inventory
 //     reserved, evt.order.management.completed published, so decomposition is or will be under
-//     way), is cancelled (CancelResultCancelled) unless its service order completed: once the
-//     resources are allocated (installed) the cancel is a return, which is not built;
+//     way), is cancelled (CancelResultCancelled) unless its service order completed (once the
+//     resources are allocated the cancel is a return, which is not built) or its installation visit
+//     was completed (the technician has been);
 //   - any other order is ErrNotCancellable: acknowledged and inProgress orders are still inside the
 //     checkout saga, which a cancel would not stop (payment and inventory would be left behind), a
 //     held order is decided by the review (reject), a rejected order is final.
@@ -99,6 +100,9 @@ func RequestCancel(order ProductOrder) (string, error) {
 	case StateCompleted:
 		if f := order.Fulfilment; f != nil && f.State == FulfilmentCompleted {
 			return "", fmt.Errorf("%w: its service order is completed (the resources are allocated), a return is not supported", ErrNotCancellable)
+		}
+		if order.Installation != nil {
+			return "", fmt.Errorf("%w: it is installed (a technician completed the visit), a return is not supported", ErrNotCancellable)
 		}
 		return CancelResultCancelled, nil
 	case StateHeld:
@@ -215,6 +219,9 @@ type ProductOrder struct {
 	// Fulfilment is the state of the order's service order as Service Ordering reported it; nil
 	// until the first report. It never changes State (see Fulfilment).
 	Fulfilment *Fulfilment
+	// Installation is the field visit that completed the order's installation (the work order of
+	// Appointment and Work Force Management); nil until reported. Like Fulfilment it never changes State.
+	Installation *Installation
 }
 
 // NewOrder builds the order for a validated command.
@@ -339,4 +346,78 @@ func ApplyFulfilment(current *Fulfilment, c FulfilmentCommand) string {
 		return FulfilmentApplied
 	}
 	return FulfilmentStale
+}
+
+// EvtInstallationCompleted is the product order notification published when the installation visit
+// of an order is recorded (routing key on ex.domain.order).
+const EvtInstallationCompleted = "evt.order.management.installation.completed"
+
+// Results of recording a completed work order.
+const (
+	// InstallationApplied: the visit was recorded and the notification queued.
+	InstallationApplied = "applied"
+	// InstallationDuplicate: this work order is already recorded (a redelivery); nothing changed.
+	InstallationDuplicate = "duplicate"
+	// InstallationOther: another work order of the order is recorded already (the first completed
+	// visit stands); nothing changed.
+	InstallationOther = "other"
+)
+
+// WorkOrderStateCompleted is the state of a completed work order in evt.workorder.completed.
+const WorkOrderStateCompleted = "completed"
+
+// Installation is the installation of a product order: the work order whose completion
+// (evt.workorder.completed) recorded the visit, recorded beside the order's State and Fulfilment.
+type Installation struct {
+	WorkOrderID string
+	// CompletedAt is the completion date the work order event carries.
+	CompletedAt time.Time
+}
+
+// InstallationCommand is evt.workorder.completed: one completed field work order.
+type InstallationCommand struct {
+	WorkOrderID string
+	// AppointmentID is the appointment the work order belongs to (carried into the notification).
+	AppointmentID string
+	// OrderID is the work order's productOrderId: empty for a visit booked by hand for no order.
+	OrderID     string
+	State       string
+	CompletedAt time.Time
+}
+
+// Validate rejects an event that can never be processed: a work order id that is not a UUID, a
+// state other than completed, or no completion date. An empty or non-UUID order id is not invalid
+// (see ForOrder): the visit just is not one of a product order's.
+func (c InstallationCommand) Validate() error {
+	if _, err := uuid.Parse(c.WorkOrderID); err != nil {
+		return fmt.Errorf("%w: workOrder.id %q is not a UUID", ErrInvalidCommand, c.WorkOrderID)
+	}
+	if c.State != WorkOrderStateCompleted {
+		return fmt.Errorf("%w: workOrder.state %q is not completed", ErrInvalidCommand, c.State)
+	}
+	if c.CompletedAt.IsZero() {
+		return fmt.Errorf("%w: workOrder.completionDate is missing", ErrInvalidCommand)
+	}
+	return nil
+}
+
+// ForOrder reports whether the work order belongs to a product order of this service: a visit
+// booked by hand names none, or one that is no UUID, and is none of this service's business.
+func (c InstallationCommand) ForOrder() bool {
+	_, err := uuid.Parse(c.OrderID)
+	return err == nil
+}
+
+// ApplyInstallation decides what a completed work order does to the installation recorded so far
+// (nil: none yet). It is idempotent on the work order id, and the first completed visit stands: a
+// second work order of the same order (an appointment cancelled and booked again cannot complete
+// twice, but two bookings of one order could) is InstallationOther.
+func ApplyInstallation(current *Installation, c InstallationCommand) string {
+	switch {
+	case current == nil:
+		return InstallationApplied
+	case current.WorkOrderID == c.WorkOrderID:
+		return InstallationDuplicate
+	}
+	return InstallationOther
 }

@@ -16,6 +16,7 @@ type Service struct {
 	tm   ports.TransactionManager
 	pub  ports.EventPublisher
 	now  func() time.Time
+	sla  domain.SLARules
 }
 
 // Option configures a Service.
@@ -24,9 +25,12 @@ type Option func(*Service)
 // WithClock replaces the clock, for tests.
 func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
 
+// WithSLARules replaces the SLA rule table (default domain.DefaultSLARules).
+func WithSLARules(r domain.SLARules) Option { return func(s *Service) { s.sla = r } }
+
 // New returns the service over its repository, transaction manager and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now}
+	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now, sla: domain.DefaultSLARules()}
 	for _, o := range opts {
 		o(s)
 	}
@@ -46,7 +50,9 @@ func (s *Service) OpenTicket(ctx context.Context, r domain.TicketRequest) (domai
 	var created bool
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		var err error
-		ticket, created, err = s.repo.CreateTicket(ctx, domain.NewTicket(r, s.now()))
+		t := domain.NewTicket(r, s.now())
+		t.StartClock(s.sla)
+		ticket, created, err = s.repo.CreateTicket(ctx, t)
 		if err != nil || !created {
 			return err
 		}

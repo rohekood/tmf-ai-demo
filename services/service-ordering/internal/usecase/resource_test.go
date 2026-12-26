@@ -56,6 +56,27 @@ func answer(externalID, state, reason string) domain.ResourceAnswer {
 	return domain.ResourceAnswer{ExternalID: externalID, State: state, Reason: reason}
 }
 
+func result(externalID, state, reason string) domain.ActivationResult {
+	return domain.ActivationResult{ExternalID: externalID, State: state, Reason: reason}
+}
+
+// activated allocates every resource order and passes every activation: the order completes.
+func activated(t *testing.T, svc *usecase.Service, repo *fakeRepo, orderID string) {
+	t.Helper()
+	for _, r := range append([]domain.ResourceRequest(nil), repo.requests...) {
+		if r.ServiceOrderID != orderID {
+			continue
+		}
+		require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(r.ExternalID, domain.RequestCompleted, "")))
+	}
+	for _, a := range append([]domain.Activation(nil), repo.activations...) {
+		if a.ServiceOrderID != orderID {
+			continue
+		}
+		require.NoError(t, svc.ApplyActivationResult(context.Background(), result(a.ExternalID, domain.ActivationCompleted, "")))
+	}
+}
+
 func TestCreateOrder_RequestsOneResourceOrderPerResourceFacingItem(t *testing.T) {
 	svc, repo, pub := allocating()
 
@@ -170,7 +191,7 @@ func states(repo *fakeRepo) []string {
 	return out
 }
 
-func TestApplyResourceAnswer_CompletedCompletesTheOrderWhenEveryRequestIs(t *testing.T) {
+func TestApplyResourceAnswer_CompletedStartsTheActivationWhenEveryRequestIsCompleted(t *testing.T) {
 	svc, repo, pub, o := started(t, 2)
 	ctx := context.Background()
 	first, second := repo.requests[0].ExternalID, repo.requests[1].ExternalID
@@ -178,25 +199,58 @@ func TestApplyResourceAnswer_CompletedCompletesTheOrderWhenEveryRequestIs(t *tes
 	require.NoError(t, svc.ApplyResourceAnswer(ctx, answer(first, domain.RequestCompleted, "")))
 	assert.Equal(t, domain.StateInProgress, repo.orders[o.ID].State, "one of two RFS is not the order")
 	assert.Empty(t, pub.events)
+	assert.Empty(t, repo.activations)
 
 	require.NoError(t, svc.ApplyResourceAnswer(ctx, answer(second, domain.RequestCompleted, "")))
-	assert.Equal(t, domain.StateCompleted, repo.orders[o.ID].State)
-	assert.NotNil(t, repo.orders[o.ID].CompletedAt)
-	require.Len(t, pub.events, 1)
-	assert.Equal(t, domain.StateCompleted, pub.events[0].order.State)
-	assert.Equal(t, domain.StateInProgress, pub.events[0].previous)
+	assert.Equal(t, domain.StateInProgress, repo.orders[o.ID].State, "allocated is not working: the service is not configured and tested yet")
+	assert.Nil(t, repo.orders[o.ID].CompletedAt)
+	assert.Empty(t, pub.events, "no state change: the order stays inProgress")
 	assert.Equal(t, []string{domain.RequestCompleted, domain.RequestCompleted}, states(repo))
 	assert.Empty(t, cancels(pub))
+	// One activation per RFS item, in item order, keyed like the resource orders.
+	cmds := commandsOf(pub, domain.CmdServiceActivationCreate)
+	require.Len(t, cmds, 2)
+	for i, c := range cmds {
+		assert.Equal(t, o.ID+":"+repo.requests[i].ItemID, c.activation.ExternalID)
+		assert.Equal(t, o.ID, c.activation.ServiceOrderID)
+		assert.Equal(t, "RFS_GPON", c.activation.SpecificationID)
+		assert.Equal(t, domain.ActivationRequested, c.activation.State)
+	}
+	assert.Equal(t, repo.activations, []domain.Activation{cmds[0].activation, cmds[1].activation})
+}
+
+func TestApplyResourceAnswer_ActivationCoversEveryRFSItemEvenOneThatNeedsNoResources(t *testing.T) {
+	svc, repo, pub := allocating()
+	o, _, err := svc.CreateOrder(context.Background(), broadband(1, true))
+	require.NoError(t, err)
+
+	require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, domain.RequestCompleted, "")))
+
+	cmds := commandsOf(pub, domain.CmdServiceActivationCreate)
+	require.Len(t, cmds, 2, "the GPON access and the router: the CFS is not activated")
+	assert.Equal(t, o.ID+":i1.2", cmds[0].activation.ExternalID)
+	assert.Equal(t, o.ID+":i2.1", cmds[1].activation.ExternalID)
+}
+
+func TestApplyResourceAnswer_ARedeliveredLastAnswerRequestsNoSecondActivation(t *testing.T) {
+	svc, repo, pub, _ := started(t, 1)
+	ctx := context.Background()
+	key := repo.requests[0].ExternalID
+	require.NoError(t, svc.ApplyResourceAnswer(ctx, answer(key, domain.RequestCompleted, "")))
+	pub.events, pub.commands = nil, nil
+
+	require.NoError(t, svc.ApplyResourceAnswer(ctx, answer(key, domain.RequestCompleted, "")))
+
+	assert.Empty(t, pub.commands)
+	assert.Len(t, repo.activations, 1)
 }
 
 func TestApplyResourceAnswer_RedeliveryChangesNothing(t *testing.T) {
 	svc, repo, pub, o := started(t, 1)
-	ctx := context.Background()
-	key := repo.requests[0].ExternalID
-	require.NoError(t, svc.ApplyResourceAnswer(ctx, answer(key, domain.RequestCompleted, "")))
-	pub.events = nil
+	activated(t, svc, repo, o.ID)
+	pub.events, pub.commands = nil, nil
 
-	require.NoError(t, svc.ApplyResourceAnswer(ctx, answer(key, domain.RequestCompleted, "")))
+	require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, domain.RequestCompleted, "")))
 
 	assert.Equal(t, domain.StateCompleted, repo.orders[o.ID].State)
 	assert.Empty(t, pub.events, "no second completion event")
@@ -341,12 +395,25 @@ func TestApplyResourceAnswer_Failures(t *testing.T) {
 		"publish the move": func(_ *fakeRepo, p *fakePub) { p.err = boom },
 	} {
 		for _, state := range []string{domain.RequestCompleted, domain.RequestFailed} {
+			if state == domain.RequestCompleted && (name == "save order" || name == "publish the move") {
+				continue // a completed answer moves no order any more: the activation's result does
+			}
 			t.Run(name+" "+state, func(t *testing.T) {
 				svc, repo, pub, _ := started(t, 1)
 				arrange(repo, pub)
 				assert.ErrorIs(t, svc.ApplyResourceAnswer(ctx, answer(repo.requests[0].ExternalID, state, "x")), boom)
 			})
 		}
+	}
+	for name, arrange := range map[string]func(*fakeRepo, *fakePub){
+		"create the activations": func(r *fakeRepo, _ *fakePub) { r.actCreateErr = boom },
+		"queue the activation":   func(_ *fakeRepo, p *fakePub) { p.cmdErr = boom },
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo, pub, _ := started(t, 1)
+			arrange(repo, pub)
+			assert.ErrorIs(t, svc.ApplyResourceAnswer(ctx, answer(repo.requests[0].ExternalID, domain.RequestCompleted, "")), boom)
+		})
 	}
 	t.Run("release of the others fails", func(t *testing.T) {
 		svc, repo, pub, _ := started(t, 2)
@@ -391,7 +458,8 @@ func TestTransition_FailedOrCancelledGivesBackWhatTheResourceOrdersHold(t *testi
 
 func TestTransition_CompletedGivesNothingBack(t *testing.T) {
 	svc, repo, pub, o := started(t, 1)
-	require.NoError(t, svc.ApplyResourceAnswer(context.Background(), answer(repo.requests[0].ExternalID, domain.RequestCompleted, "")))
+	activated(t, svc, repo, o.ID)
+	pub.commands = nil
 
 	_, err := svc.Transition(context.Background(), domain.TransitionRequest{Order: byID(o.ID), To: domain.StateCancelled})
 

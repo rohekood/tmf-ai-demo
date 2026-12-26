@@ -3,6 +3,8 @@ package ports
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"tmf/services/shopping-cart/internal/core/domain"
 )
@@ -32,8 +34,60 @@ const (
 	AddFailedQualificationFault   = "QUALIFICATION_UNAVAILABLE"
 	AddFailedOfferingNotInSession = "OFFERING_NOT_QUALIFIED"
 	AddFailedOfferingNotEligible  = "OFFERING_NOT_ELIGIBLE"
+	AddFailedConfigInvalid        = "CONFIGURATION_INVALID"
+	AddFailedConfiguratorDown     = "CONFIGURATOR_UNAVAILABLE"
 	AddFailedGeneric              = "ADD_FAILED"
 )
+
+// ErrConfigurationInvalid is matched (errors.Is) by the ConfigurationInvalidError AddItem returns,
+// marked rabbitmq.Permanent, when the Product Configurator refuses the cart's lines with the new
+// one added. ErrConfiguratorUnavailable is returned (wrapped) when the configurator gave no
+// verdict (transport error, timeout, 5xx, an answer that is not a verdict): the add fails closed,
+// never as if the configuration were valid.
+var (
+	ErrConfigurationInvalid    = errors.New("configuration refused by the product configurator")
+	ErrConfiguratorUnavailable = errors.New("product configurator gave no verdict")
+)
+
+// ConfigurationViolation is one reason the configurator refused a configuration.
+type ConfigurationViolation struct {
+	Code    string
+	Message string // user-readable, as the configurator wrote it
+}
+
+// ConfigurationInvalidError carries the violations of a refused configuration.
+type ConfigurationInvalidError struct {
+	Violations []ConfigurationViolation
+}
+
+func (e *ConfigurationInvalidError) Error() string {
+	return fmt.Sprintf("%v: %s", ErrConfigurationInvalid, e.Messages())
+}
+
+// Is makes errors.Is(err, ErrConfigurationInvalid) true.
+func (e *ConfigurationInvalidError) Is(target error) bool { return target == ErrConfigurationInvalid }
+
+// Messages joins the violation messages into one user-readable text.
+func (e *ConfigurationInvalidError) Messages() string {
+	msgs := make([]string, 0, len(e.Violations))
+	for _, v := range e.Violations {
+		msgs = append(msgs, v.Message)
+	}
+	return strings.Join(msgs, " ")
+}
+
+// ConfigurationLine is one line of the configuration to check: an offering and its quantity.
+type ConfigurationLine struct {
+	OfferingID string
+	Quantity   int
+}
+
+// ConfigurationChecker asks the Product Configurator whether the lines may be bought together.
+// It returns nil for a valid configuration, a *ConfigurationInvalidError for a refused one and an
+// error wrapping ErrConfiguratorUnavailable when there is no verdict.
+type ConfigurationChecker interface {
+	Check(ctx context.Context, lines []ConfigurationLine) error
+}
 
 // AddFailure describes a cmd.cart.item.add the cart gave up on (dead-lettered).
 type AddFailure struct {
@@ -41,6 +95,9 @@ type AddFailure struct {
 	OfferingID string
 	Quantity   int
 	Reason     string // one of the AddFailed* constants
+	// Detail is a user-readable text that replaces the reason's standard message (the
+	// configurator's violation messages); empty uses the standard one.
+	Detail string
 }
 
 // AddFailureReporter tells the user whose cmd.cart.item.add failed after the BFF answered 202. The

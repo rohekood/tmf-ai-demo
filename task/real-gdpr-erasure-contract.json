@@ -1,0 +1,22 @@
+{
+  "title": "GDPR erasure contract: personal data inventory and erase on evt.customer.deleted",
+  "description": "Priority: P1. Only account-payment and customer-management consume evt.customer.deleted; personal data also lives in customer-engagement, appointment, order-management, quote, credit-check, shopping-cart and geo-address. Evidence: services/account-payment/internal/adapter/handler/event_handler.go, services/customer-management/internal/transport/rabbitmq/constants.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs, services/*",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Personal-data inventory per service (tables, columns, purpose, retention) in docs",
+      "done": false
+    },
+    {
+      "step": "Erase/anonymise contract on evt.customer.deleted (idempotent, what is kept for legal reasons e.g. invoices)",
+      "done": false
+    },
+    {
+      "step": "Per-service follow-up tasks created and listed for each service that holds personal data but does not consume the event",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+package domain_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/service-ordering/internal/core/domain"
+)
+
+func TestPlanActivations_OnePerResourceFacingItemInItemOrder(t *testing.T) {
+	o := domain.Order{ID: "so-1", SagaID: "saga-1", Items: []domain.OrderItem{
+		{ID: "cfs", SpecificationID: "CFS_HSI", SpecificationType: "CustomerFacingServiceSpecification"},
+		{ID: "gpon", SpecificationID: "RFS_GPON", SpecificationType: "ResourceFacingServiceSpecification",
+			Characteristics: []domain.Characteristic{{Name: "vlan", Value: "100"}}},
+		{ID: "cpe", SpecificationID: "RFS_CPE", SpecificationType: "ResourceFacingServiceSpecification"},
+		{ID: "untyped", SpecificationID: "RFS_GPON"},
+		{ID: "unknown", SpecificationID: "SOMETHING"},
+	}}
+
+	got := domain.PlanActivations(o, time.Date(2026, 12, 28, 9, 0, 0, 123456789, time.UTC))
+
+	require.Len(t, got, 3, "the CFS and an untyped item that needs no resources are not activated")
+	assert.Equal(t, "so-1:gpon", got[0].ExternalID)
+	assert.Equal(t, "so-1:cpe", got[1].ExternalID)
+	assert.Equal(t, "so-1:untyped", got[2].ExternalID, "an item without @referredType that needs resources is resource facing")
+	assert.Equal(t, domain.ActivationRequested, got[0].State)
+	assert.Equal(t, "saga-1", got[0].SagaID)
+	assert.Equal(t, "RFS_GPON", got[0].SpecificationID)
+	assert.Equal(t, []domain.Characteristic{{Name: "vlan", Value: "100"}}, got[0].Characteristics)
+	assert.Equal(t, 123456000, got[0].CreatedAt.Nanosecond(), "stamped to the microsecond like the database")
+}
+
+func TestActivation_OnlyCharacteristicsTheNetworkSideAcceptsAreSent(t *testing.T) {
+	a := domain.Activation{Characteristics: []domain.Characteristic{
+		{Name: "ok", Value: "1"}, {Name: strings.Repeat("n", 129), Value: "dropped"}, {Name: strings.Repeat("é", 128), Value: "kept"},
+	}}
+
+	got := a.ActivationCharacteristics()
+
+	require.Len(t, got, 2)
+	assert.Equal(t, "ok", got[0].Name)
+	assert.Equal(t, "kept", got[1].Value)
+}
+
+func TestActivationResult_ValidateAndFailureReason(t *testing.T) {
+	assert.Error(t, domain.ActivationResult{}.Validate())
+	assert.Error(t, domain.ActivationResult{ExternalID: strings.Repeat("x", 129)}.Validate())
+	assert.NoError(t, domain.ActivationResult{ExternalID: "so:i"}.Validate())
+
+	assert.Equal(t, "service activation failed", domain.ActivationResult{}.FailureReason())
+	assert.Equal(t, "service activation failed: no sync", domain.ActivationResult{Reason: " no sync "}.FailureReason())
+	assert.Len(t, []rune(domain.ActivationResult{Reason: strings.Repeat("é", 400)}.FailureReason()), 256)
+}

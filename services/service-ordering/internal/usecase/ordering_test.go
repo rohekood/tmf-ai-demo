@@ -44,6 +44,11 @@ type fakeRepo struct {
 	cancelled                           map[string]time.Time
 	lockExtErr, recordErr, cancelledErr error
 	lockedIDs                           []string
+	// activations are the activation requests in creation order; the err fields make one call fail.
+	activations                                      []domain.Activation
+	actCreateErr, actFindErr, actListErr, actSaveErr error
+	// actSaveFailAfter, when set, lets that many SaveActivation calls work and fails the later ones.
+	actSaveFailAfter, actSaves int
 }
 
 func (r *fakeRepo) LockExternalID(_ context.Context, id string) error {
@@ -81,6 +86,12 @@ func (r *fakeRepo) ListInProgressSince(_ context.Context, cutoff time.Time, limi
 		}
 		for _, q := range r.requests {
 			if q.ServiceOrderID == o.ID && q.State == domain.RequestRequested {
+				ids = append(ids, o.ID)
+				break
+			}
+		}
+		for _, a := range r.activations {
+			if a.ServiceOrderID == o.ID && a.State == domain.ActivationRequested && a.CreatedAt.Before(cutoff) {
 				ids = append(ids, o.ID)
 				break
 			}
@@ -154,6 +165,54 @@ func (r *fakeRepo) SaveRequest(_ context.Context, q domain.ResourceRequest) erro
 	return nil
 }
 
+func (r *fakeRepo) CreateActivations(_ context.Context, acts []domain.Activation) error {
+	if r.actCreateErr != nil {
+		return r.actCreateErr
+	}
+	r.activations = append(r.activations, acts...)
+	return nil
+}
+
+func (r *fakeRepo) FindActivation(_ context.Context, externalID string) (domain.Activation, error) {
+	if r.actFindErr != nil {
+		return domain.Activation{}, r.actFindErr
+	}
+	for _, a := range r.activations {
+		if a.ExternalID == externalID {
+			return a, nil
+		}
+	}
+	return domain.Activation{}, domain.ErrNotFound
+}
+
+func (r *fakeRepo) ListActivations(_ context.Context, serviceOrderID string) ([]domain.Activation, error) {
+	if r.actListErr != nil {
+		return nil, r.actListErr
+	}
+	var out []domain.Activation
+	for _, a := range r.activations {
+		if a.ServiceOrderID == serviceOrderID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) SaveActivation(_ context.Context, a domain.Activation) error {
+	if r.actSaveErr != nil {
+		return r.actSaveErr
+	}
+	if r.actSaves++; r.actSaveFailAfter > 0 && r.actSaves > r.actSaveFailAfter {
+		return errBoom
+	}
+	for i := range r.activations {
+		if r.activations[i].ExternalID == a.ExternalID {
+			r.activations[i] = a
+		}
+	}
+	return nil
+}
+
 func (r *fakeRepo) CreateOrder(_ context.Context, o domain.Order) (domain.Order, bool, error) {
 	if r.createErr != nil {
 		return domain.Order{}, false, r.createErr
@@ -214,6 +273,7 @@ type command struct {
 	routingKey string
 	request    domain.ResourceRequest
 	reason     string
+	activation domain.Activation
 }
 
 type fakePub struct {
@@ -231,7 +291,7 @@ func (p *fakePub) command(key string, r domain.ResourceRequest, reason string) e
 	if p.cmdErr != nil {
 		return p.cmdErr
 	}
-	p.commands = append(p.commands, command{key, r, reason})
+	p.commands = append(p.commands, command{routingKey: key, request: r, reason: reason})
 	return nil
 }
 
@@ -241,6 +301,14 @@ func (p *fakePub) PublishResourceCreate(_ context.Context, r domain.ResourceRequ
 
 func (p *fakePub) PublishResourceCancel(_ context.Context, r domain.ResourceRequest, reason string) error {
 	return p.command(domain.CmdResourceOrderCancel, r, reason)
+}
+
+func (p *fakePub) PublishActivationCreate(_ context.Context, a domain.Activation) error {
+	if p.cmdErr != nil {
+		return p.cmdErr
+	}
+	p.commands = append(p.commands, command{routingKey: domain.CmdServiceActivationCreate, activation: a})
+	return nil
 }
 
 func (p *fakePub) PublishStateChanged(_ context.Context, o domain.Order, previous string) error {

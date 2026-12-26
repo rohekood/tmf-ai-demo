@@ -35,7 +35,9 @@
       "timestamp": "2026-12-25T19:25:54Z",
       "raised_by": "task-worker",
       "question": "What are the loyalty programme's rule values: (a) earn on net or gross amount, (b) how many days until unspent points expire (or never), (c) does the demo redeem points at all, and if so what is a point worth in money and which flow (checkout discount?) calls it?",
-      "context": "All four are implemented as configuration with the behaviour-preserving defaults net / never expire / no redemption caller: LOYALTY_POINTS_BASIS (net|gross), LOYALTY_POINTS_EXPIRY_DAYS (0 = never), Engagement.Redeem (not on the API). Nothing in docs/ANALYSIS.md or the plan states them. Answering sets the compose/chart values and decides whether a redemption endpoint (after gap-025-customer-engagement-api-auth) or checkout integration is a follow-up task."
+      "context": "All four are implemented as configuration with the behaviour-preserving defaults net / never expire / no redemption caller: LOYALTY_POINTS_BASIS (net|gross), LOYALTY_POINTS_EXPIRY_DAYS (0 = never), Engagement.Redeem (not on the API). Nothing in docs/ANALYSIS.md or the plan states them. Answering sets the compose/chart values and decides whether a redemption endpoint (after gap-025-customer-engagement-api-auth) or checkout integration is a follow-up task.",
+      "answer": "Owner, 2026-12-26: (a) basis depends on the customer: B2C (consumers) earn on the VAT-inclusive (gross) amount, B2B (business) customers earn on the net amount. (b) Expiry is configurable (LOYALTY_POINTS_EXPIRY_DAYS; default never). (c) Yes, points are redeemed as a checkout discount; point value and the maximum share of an order points may pay are configurable, defaults 1 point = 0.01 in the order's currency and at most 50% of the order. The checkout redemption flow is task real-loyalty-checkout-redemption (on main after PR #784).",
+      "answered_at": "2026-12-26T12:57:40Z"
     }
   ],
   "decisions": [
@@ -68,6 +70,30 @@
       "recorded_by": "task-worker",
       "decision": "The ledger API is GET loyaltyTransaction?relatedParty.id= (required, 400 without) and /{id}, newest first by created_at then insertion order, offset/limit paging with X-Total-Count, read-only and unauthenticated like the rest.",
       "rationale": "Mirrors the existing communicationMessage list (same paging and total header). A stable second sort key (identity column seq) keeps pages deterministic for entries created in the same instant."
+    },
+    {
+      "timestamp": "2026-12-26T12:57:40Z",
+      "recorded_by": "task-worker",
+      "decision": "The points basis follows the customer's type, read from Customer Management: Individual is B2C (gross), Organization is B2B (net). The completed event carries only the customer id, so Customer Engagement asks query.customer.get on customer.events (the pricing-summary RPC Pricing and Recommendation already use), whose reply Customer Management now extends, additively, with partyType. The global LOYALTY_POINTS_BASIS is retired and a deployment that still sets it fails to start.",
+      "rationale": "Customer Management records partyType at onboarding (the BFF provisions Individual, cmd.customer.onboard sets either) and is the one service that can answer for any customer id at any time. Rejected: the order's relatedParty roles (not in the event, Order Management stores no customer type); Party Management's @type via partyId (authoritative, but the pricing-summary reply has no partyId and a second hop doubles the dependencies); a replica of evt.customer.created (empty for customers created before the service ran, which a query cannot be); adding a customer-type field to evt.order.management.completed (an Order Management contract change that would have to be sourced from the same lookup anyway). The query needs no new queue or binding (direct reply-to, the key is already bound), so the topology and definitions.json are unchanged. Ignoring a leftover LOYALTY_POINTS_BASIS silently would earn on a basis nobody chose, so it is refused loudly."
+    },
+    {
+      "timestamp": "2026-12-26T12:57:40Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer whose type cannot be determined (unknown to Customer Management, a partyType other than Individual/Organization, or none) earns nothing and the completed event fails with ErrUnclassifiedCustomer, which is dead-lettered without retries; the order-completed notification is still sent because it now comes before the accrual. A failed lookup (timeout, unreadable or erroneous reply) is a plain error: retried, then redelivered. The accrual stays idempotent per order, so replaying the dead letter after the customer is fixed credits it.",
+      "rationale": "The owner calls this a real solution: crediting a guessed basis would silently pay the wrong amount to a customer nobody classified, and a replayable dead letter is the visible, repairable alternative. Rejected: treating unknown as B2C gross (documented and tested but invents a rule and over-credits businesses), treating it as net (under-credits consumers), skipping silently (loses the points with no trace), retrying forever (the answer would not change). Notification first, accrual second keeps the customer informed whatever the points do; both steps are idempotent so a redelivery repeats neither. Operator replay of those dead letters is a follow-up task."
+    },
+    {
+      "timestamp": "2026-12-26T12:57:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Redemption values are configuration validated at startup: LOYALTY_POINT_VALUE (default 0.01, above 0 up to 1000, at most six decimals) and LOYALTY_REDEEM_MAX_SHARE (default 0.5, above 0 up to 1, at most four decimals). Engagement.Redeem now takes the order amount, refuses more than floor(amount x share / value) points with ErrRedemptionTooLarge and returns the discount; Engagement.RedemptionLimit gives the cap for the checkout to show. Amounts are fixed-point integers (millionths, basis points), never floats. Redemption still has no caller or REST route in this PR: the checkout flow is real-loyalty-checkout-redemption.",
+      "rationale": "The cap belongs next to the balance check so no caller can bypass it, and the checkout needs the same number to display, hence two methods on one rule. Integers keep the 50% boundary exact (5000 of 10000 points on a 100.00 order passes, 5001 fails, tested). Rejected: floats (rounding at the boundary), percent syntax such as 50% (a second format to parse), a REST write now (unauthenticated API; the checkout flow is its own task, whose checklist this PR does not touch). The accrual row records the customer type that decided its basis (loyalty_accruals.customer_type, NULL for the earlier net accruals) for audit; earlier accruals are not recomputed."
+    },
+    {
+      "timestamp": "2026-12-26T12:57:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer Management's query.customer.get reply gains partyType, and the e2e test of this service runs a small Customer Management responder on customer.events instead of mocking the lookup in process.",
+      "rationale": "The lookup is the only new cross-service dependency, so its wire contract (exchange, key, request, reply, NOT_FOUND envelope) is exercised against a real broker; Customer Management's own handler test pins the reply field, and its architecture doc states the reply. Rejected: a separate partyType query (a new contract for a field the existing reply can carry additively)."
     }
   ],
   "stage": "in_review",

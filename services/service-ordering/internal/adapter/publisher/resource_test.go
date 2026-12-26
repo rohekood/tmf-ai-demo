@@ -98,6 +98,11 @@ func TestTheWholeFlowFromCreateToCompletedAndToCompensation(t *testing.T) {
 			require.NoError(t, f.uc.ApplyResourceAnswer(ctx, domain.ResourceAnswer{ExternalID: id, State: domain.RequestCompleted}))
 		}
 
+		// Allocated is not completed: the activation of each RFS item is asked for and awaited.
+		assert.Equal(t, domain.StateInProgress, f.order(t, o.ID).State)
+		assert.Len(t, f.commandsOf(t, domain.CmdServiceActivationCreate), 2)
+		f.pass(t, o.ID)
+
 		got, err := f.uc.GetOrder(ctx, o.ID)
 		require.NoError(t, err)
 		assert.Equal(t, domain.StateCompleted, got.State)
@@ -169,13 +174,14 @@ func TestResourcePublishNeedsATransaction(t *testing.T) {
 	p := publisher.NewOutboxPublisher()
 	assert.ErrorIs(t, p.PublishResourceCreate(context.Background(), domain.ResourceRequest{}), repository.ErrNoTransaction)
 	assert.ErrorIs(t, p.PublishResourceCancel(context.Background(), domain.ResourceRequest{}, ""), repository.ErrNoTransaction)
+	assert.ErrorIs(t, p.PublishActivationCreate(context.Background(), domain.Activation{}), repository.ErrNoTransaction)
 }
 
 // Deterministic races (bounded by raceTimeout): the first racer holds the service order's row lock
 // at the gate, the second waits for it, then both run to the end.
 
 func TestRace_CompletedAnswerAgainstACancelHasOneConsistentOutcome(t *testing.T) {
-	t.Run("the answer wins: the cancel finds a completed order", func(t *testing.T) {
+	t.Run("the answer wins: it starts the activation and the cancel then cancels the order, the activation and the resources", func(t *testing.T) {
 		g := newGate()
 		t.Cleanup(g.open)
 		db := newDB(t)
@@ -198,9 +204,12 @@ func TestRace_CompletedAnswerAgainstACancelHasOneConsistentOutcome(t *testing.T)
 		g.open()
 
 		require.NoError(t, collect(t, g, answer, 1)[0])
-		assert.ErrorIs(t, collect(t, g, cancel, 1)[0], domain.ErrInvalidTransition)
-		assert.Empty(t, f.commandsOf(t, domain.CmdResourceOrderCancel), "a completed order keeps its resources")
-		assert.Equal(t, domain.RequestCompleted, f.requests(t, o.ID)[0].State)
+		require.NoError(t, collect(t, g, cancel, 1)[0])
+		assert.Equal(t, domain.StateCancelled, f.order(t, o.ID).State)
+		assert.Len(t, f.commandsOf(t, domain.CmdServiceActivationCreate), 1, "the activation was asked for before the cancel")
+		assert.Equal(t, domain.ActivationCancelled, f.activations(t, o.ID)[0].State, "so a result of it is ignored")
+		assert.Len(t, f.commandsOf(t, domain.CmdResourceOrderCancel), 1, "the allocated resources are given back")
+		assert.Equal(t, domain.RequestReleased, f.requests(t, o.ID)[0].State)
 	})
 	t.Run("the cancel wins: the late answer releases again and completes nothing", func(t *testing.T) {
 		g := newGate()

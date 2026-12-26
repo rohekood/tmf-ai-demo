@@ -46,6 +46,19 @@ func (g *gate) PublishStateChanged(ctx context.Context, o domain.Order, previous
 	return g.inner.PublishStateChanged(ctx, o, previous)
 }
 
+// PublishActivationCreate holds the transaction like a state change: the answer that completes
+// the last resource order queues the activations instead of moving the order, and is the one
+// that holds the order's lock at the gate.
+func (g *gate) PublishActivationCreate(ctx context.Context, a domain.Activation) error {
+	g.entered <- struct{}{}
+	select {
+	case <-g.release:
+	case <-time.After(raceTimeout):
+		return errors.New("the test never released the gate")
+	}
+	return g.inner.PublishActivationCreate(ctx, a)
+}
+
 func (g *gate) PublishResourceCreate(ctx context.Context, r domain.ResourceRequest) error {
 	return g.inner.PublishResourceCreate(ctx, r)
 }

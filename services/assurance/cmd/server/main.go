@@ -69,6 +69,9 @@ var (
 	outboxPruneInterval = time.Hour
 )
 
+// defaultSLAInterval is how often the SLA monitor looks, unless ASSURANCE_SLA_INTERVAL says otherwise.
+const defaultSLAInterval = 30 * time.Second
+
 // defaultOutboxRetention is how long a published outbox row is kept, unless
 // ASSURANCE_OUTBOX_RETENTION says otherwise.
 const defaultOutboxRetention = 7 * 24 * time.Hour
@@ -89,8 +92,8 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080), ASSURANCE_OUTBOX_RETENTION
-// and the DB_* pool settings of pkg/dbpool.
+// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080), ASSURANCE_OUTBOX_RETENTION,
+// the SLA clock (ASSURANCE_SLA_RULES, ASSURANCE_SLA_INTERVAL) and the DB_* pool settings of pkg/dbpool.
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -104,6 +107,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return errors.New("RABBITMQ_URL environment variable is required")
 	}
 	retention, err := envconfig.PositiveDuration("ASSURANCE_OUTBOX_RETENTION", getEnv("ASSURANCE_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
+	}
+	slaRules, err := domain.ParseSLARules(getEnv("ASSURANCE_SLA_RULES"))
+	if err != nil {
+		return fmt.Errorf("ASSURANCE_SLA_RULES: %w", err)
+	}
+	slaInterval, err := envconfig.PositiveDuration("ASSURANCE_SLA_INTERVAL", getEnv("ASSURANCE_SLA_INTERVAL"), defaultSLAInterval, "30s")
 	if err != nil {
 		return err
 	}
@@ -135,7 +146,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
+		usecase.WithSLARules(slaRules))
 	events := handler.NewEvents(uc)
 
 	// The consumers run on the broker connection and die with it: the supervisor builds them on the
@@ -194,7 +206,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, slaDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	outboxWorker := worker.NewOutboxWorker(db, pub, assuranceExchange)
 	go func() {
 		defer close(outboxDone)
@@ -204,8 +216,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		defer close(prunerDone)
 		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
-	defer func() { <-outboxDone; <-prunerDone }()
+	go func() {
+		defer close(slaDone)
+		worker.NewSLAMonitor(uc, slaInterval).Run(ctx)
+	}()
+	defer func() { <-outboxDone; <-prunerDone; <-slaDone }()
 
+	slog.Info("SLA rules", "rules", slaRules.String(), "interval", slaInterval.String())
 	slog.Info("Assurance Service Started", "addr", srv.Addr())
 	<-ctx.Done()
 	slog.Info("Shutting down...")

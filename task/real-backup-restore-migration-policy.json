@@ -1,0 +1,22 @@
+{
+  "title": "Backup/restore runbook, RPO/RTO and expand/contract migration rules",
+  "description": "Priority: P2. Production needs recovery targets and safe migrations. The gitops part is on hold. Evidence: docs/. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "RPO/RTO stated; backup and restore runbook tested once",
+      "done": false
+    },
+    {
+      "step": "Expand/contract migration rules documented and linked from POSTGRES_STANDARDS.md",
+      "done": false
+    },
+    {
+      "step": "Gitops part listed as on hold",
+      "done": false
+    }
+  ]
+}

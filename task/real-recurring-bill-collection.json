@@ -1,0 +1,33 @@
+{
+  "title": "Collect every issued bill through account-payment",
+  "description": "Priority: P1. Bills are issued but nothing charges them. Owner decision (2026-12-26): the one-time install fee is not taken at checkout, it is charged on the first bill, one fee per unit. Evidence: services/billing-invoicing, services/account-payment. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "real-payment-method-tokenization",
+    "gap-025-invoicing-payment-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Each issued bill is charged through account-payment using the stored token/mandate, idempotent per bill",
+      "done": false
+    },
+    {
+      "step": "Install fee included on the first bill, one per unit (quantity 2 -> two fees)",
+      "done": false
+    },
+    {
+      "step": "Failed collection recorded on the bill; payment allocation per gap-025-invoicing-payment-allocation",
+      "done": false
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

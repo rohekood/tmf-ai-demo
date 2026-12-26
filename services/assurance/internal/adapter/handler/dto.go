@@ -18,26 +18,30 @@ type relatedEntityDTO struct {
 // ticketType and the extensions orderId, serviceOrderId, sagaId and customerId are read, the rest is
 // ignored) and in the response. source, resolution and resolutionCode are extensions.
 type troubleTicketDTO struct {
-	ID                 string             `json:"id,omitempty"`
-	Href               string             `json:"href,omitempty"`
-	Name               string             `json:"name"`
-	Description        string             `json:"description,omitempty"`
-	Severity           string             `json:"severity,omitempty"`
-	TicketType         string             `json:"ticketType,omitempty"`
-	Status             string             `json:"status,omitempty"`
-	StatusChangeReason string             `json:"statusChangeReason,omitempty"`
-	StatusChangeDate   string             `json:"statusChangeDate,omitempty"`
-	CreationDate       string             `json:"creationDate,omitempty"`
-	ResolutionDate     *string            `json:"resolutionDate,omitempty"`
-	Resolution         string             `json:"resolution,omitempty"`
-	ResolutionCode     string             `json:"resolutionCode,omitempty"`
-	Source             string             `json:"source,omitempty"`
-	OrderID            string             `json:"orderId,omitempty"`
-	ServiceOrderID     string             `json:"serviceOrderId,omitempty"`
-	SagaID             string             `json:"sagaId,omitempty"`
-	CustomerID         string             `json:"customerId,omitempty"`
-	RelatedEntity      []relatedEntityDTO `json:"relatedEntity,omitempty"`
-	AtType             string             `json:"@type,omitempty"`
+	ID                 string  `json:"id,omitempty"`
+	Href               string  `json:"href,omitempty"`
+	Name               string  `json:"name"`
+	Description        string  `json:"description,omitempty"`
+	Severity           string  `json:"severity,omitempty"`
+	TicketType         string  `json:"ticketType,omitempty"`
+	Status             string  `json:"status,omitempty"`
+	StatusChangeReason string  `json:"statusChangeReason,omitempty"`
+	StatusChangeDate   string  `json:"statusChangeDate,omitempty"`
+	CreationDate       string  `json:"creationDate,omitempty"`
+	ResolutionDate     *string `json:"resolutionDate,omitempty"`
+	// ExpectedResolutionDate is the SLA due date (TMF621); slaBreachDate (extension) is set once
+	// the monitor found the ticket open after it.
+	ExpectedResolutionDate *string            `json:"expectedResolutionDate,omitempty"`
+	SLABreachDate          *string            `json:"slaBreachDate,omitempty"`
+	Resolution             string             `json:"resolution,omitempty"`
+	ResolutionCode         string             `json:"resolutionCode,omitempty"`
+	Source                 string             `json:"source,omitempty"`
+	OrderID                string             `json:"orderId,omitempty"`
+	ServiceOrderID         string             `json:"serviceOrderId,omitempty"`
+	SagaID                 string             `json:"sagaId,omitempty"`
+	CustomerID             string             `json:"customerId,omitempty"`
+	RelatedEntity          []relatedEntityDTO `json:"relatedEntity,omitempty"`
+	AtType                 string             `json:"@type,omitempty"`
 }
 
 // toRequest is the manual ticket of a POST: the severity defaults to minor and the type to general.
@@ -67,6 +71,8 @@ func fromTicket(t domain.Ticket) troubleTicketDTO {
 		s := t.ResolvedAt.Format(rfc3339)
 		d.ResolutionDate = &s
 	}
+	d.ExpectedResolutionDate = formatDate(t.ExpectedResolutionDate)
+	d.SLABreachDate = formatDate(t.SLABreachedAt)
 	if t.OrderID != "" {
 		d.RelatedEntity = append(d.RelatedEntity, relatedEntityDTO{ID: t.OrderID, Role: "productOrder", ReferredType: "ProductOrder"})
 	}
@@ -74,6 +80,14 @@ func fromTicket(t domain.Ticket) troubleTicketDTO {
 		d.RelatedEntity = append(d.RelatedEntity, relatedEntityDTO{ID: t.ServiceOrderID, Role: "serviceOrder", ReferredType: "ServiceOrder"})
 	}
 	return d
+}
+
+func formatDate(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format(rfc3339)
+	return &s
 }
 
 // patchDTO is the body of PATCH troubleTicket/{id}.

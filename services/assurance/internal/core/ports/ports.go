@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"tmf/services/assurance/internal/core/domain"
 )
@@ -19,6 +20,15 @@ type Repository interface {
 	// SaveTransition stores the status, reason, resolution and dates of t.
 	SaveTransition(ctx context.Context, t domain.Ticket) error
 	ListTickets(ctx context.Context, f domain.TicketFilter) ([]domain.Ticket, int64, error)
+	// ListOverdue returns the ids of the open tickets (acknowledged or inProgress) whose due date
+	// is before now and that were not marked breached, oldest due date first, without locking them.
+	ListOverdue(ctx context.Context, now time.Time, limit int) ([]string, error)
+	// LockOverdue locks the ticket's row if it is still overdue by the ListOverdue criteria. SKIP
+	// LOCKED makes a row somebody else holds (a status change, another replica) count as
+	// domain.ErrNotFound instead of waiting for it.
+	LockOverdue(ctx context.Context, id string, now time.Time) (domain.Ticket, error)
+	// SaveBreach stores the breach date of t.
+	SaveBreach(ctx context.Context, t domain.Ticket) error
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -33,6 +43,16 @@ type EventPublisher interface {
 	PublishCreated(ctx context.Context, t domain.Ticket) error
 	// PublishResolved records evt.troubleticket.resolved: the signal to resume the process.
 	PublishResolved(ctx context.Context, t domain.Ticket) error
+	// PublishSLABreached records evt.troubleticket.sla.breached.
+	PublishSLABreached(ctx context.Context, t domain.Ticket) error
+}
+
+// SLAMonitor is what the monitor loop calls.
+type SLAMonitor interface {
+	// BreachOverdue marks every open ticket whose due date passed as breached, once, and records
+	// evt.troubleticket.sla.breached with it. It returns how many it marked; a ticket that fails
+	// is logged and skipped and the first error returned after the rest were tried.
+	BreachOverdue(ctx context.Context) (int, error)
 }
 
 // Assurance is what the event handlers and the REST handlers call.

@@ -101,8 +101,10 @@ type AccrualModel struct {
 	OrderID    string `gorm:"type:uuid"`
 	Points     int64
 	Basis      string
-	Currency   string
-	CreatedAt  time.Time
+	// CustomerType is B2C or B2B; empty (stored NULL) for an accrual of before it was recorded.
+	CustomerType *string
+	Currency     string
+	CreatedAt    time.Time
 }
 
 // TableName is the table of the model.

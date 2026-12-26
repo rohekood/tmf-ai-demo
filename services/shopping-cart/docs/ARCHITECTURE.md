@@ -43,7 +43,7 @@ The service emits events to broadcast state changes.
 | `evt.cart.item.add_failed` | `{eventType, cartId, offeringId, quantity, reason, message, failedAt}` ([`docs/interfaces/shopping-cart.json`](../../../docs/interfaces/shopping-cart.json)) | A `cmd.cart.item.add` was dead-lettered after the BFF had answered 202. Addressed to the command's user (see below). |
 
 #### Add failure event
-`cmd.cart.item.add` is fire-and-forget, so a failure after the BFF's 202 would leave the item silently missing. The command consumer (`q.cart.commands`) is built with `rabbitmq.WithDeadLetterHook`: when it dead-letters a message (a permanent error at once, a transient one after its retries) the hook (`internal/adapter/handler/add_failure_hook.go`) turns an add command into `evt.cart.item.add_failed` with a `reason` (`PRICE_NOT_SYNCED`, `QUALIFICATION_SESSION_EXPIRED`, `QUALIFICATION_UNAVAILABLE`, `OFFERING_NOT_QUALIFIED`, `OFFERING_NOT_ELIGIBLE`, or `ADD_FAILED`). The event is written to the outbox (`outbox_events`, no cart row changes) with the headers of the consumed command (`X-User-ID`, `user`, `X-Correlation-ID`), so the relay publishes it as that user's event; the BFF's `/ws/events` hub delivers it only to that user's connections. It is best effort: a failed write is logged and the message is dead-lettered anyway. The event is late by the retry time (about 3.5s for `ErrPriceNotSynced`).
+`cmd.cart.item.add` is fire-and-forget, so a failure after the BFF's 202 would leave the item silently missing. The command consumer (`q.cart.commands`) is built with `rabbitmq.WithDeadLetterHook`: when it dead-letters a message (a permanent error at once, a transient one after its retries) the hook (`internal/adapter/handler/add_failure_hook.go`) turns an add command into `evt.cart.item.add_failed` with a `reason` (`PRICE_NOT_SYNCED`, `QUALIFICATION_SESSION_EXPIRED`, `QUALIFICATION_UNAVAILABLE`, `OFFERING_NOT_QUALIFIED`, `OFFERING_NOT_ELIGIBLE`, `CONFIGURATION_INVALID`, `CONFIGURATOR_UNAVAILABLE`, or `ADD_FAILED`). The event is written to the outbox (`outbox_events`, no cart row changes) with the headers of the consumed command (`X-User-ID`, `user`, `X-Correlation-ID`), so the relay publishes it as that user's event; the BFF's `/ws/events` hub delivers it only to that user's connections. It is best effort: a failed write is logged and the message is dead-lettered anyway. The event is late by the retry time (about 3.5s for `ErrPriceNotSynced`).
 
 ### 2.3 Queries (RPC)
 *   **Queue**: `query.cart.session.get`
@@ -159,3 +159,36 @@ answer for an older version is dropped. A cart Pricing cannot price (no customer
 offering price replicated yet) stays in `Pricing`; the order saga refuses to charge a cart in
 `Pricing`. An unknown value fails the startup. The inline path and `product_prices` are removed by
 `gap-023-pricing-cart-inline-removal`, after Pricing is deployed (`raise-gitops-pricing-deployment-items`).
+
+## Configuration check (`CART_CONFIGURATOR_URL`, `gap-025-cart-calls-configurator`)
+
+Before an item is added, the cart asks the Product Configurator
+(`POST /tmf-api/productConfigurationManagement/v4/checkProductConfiguration`, contract:
+`services/product-configurator/docs/ARCHITECTURE.md` s.3) whether the cart's current lines **plus the
+new one** may be bought together (`internal/adapter/configurator`, `usecase.WithConfigurationChecker`).
+
+* **Disabled by default.** `CART_CONFIGURATOR_URL` unset or empty means no check, so the cart runs
+  where the configurator is not deployed (the cluster has no chart for it yet,
+  `gap-025-configurator-chart`) and a release of the cart never makes every add depend on another
+  service. `docker-compose.yml` sets it to `http://product-configurator:8080`
+  (`CART_CONFIGURATOR_URL=` empty there turns it off). A value that is not an absolute http(s) URL fails the startup
+  rather than silently turning the check off.
+* **Per add, not at checkout.** The user learns at the add which item conflicts, next to the item,
+  and an invalid cart can never reach checkout. The check runs inside the per-cart lock, on the
+  lines read under it, so two concurrent adds cannot each pass against a cart the other changes. The
+  price of that: the lock is held for the HTTP call (timeout 3s).
+* **Fails closed.** Only a 200 with `state: "valid"` adds the item. A transport error, the 3s timeout,
+  a 5xx (502 when the catalog is down), an unreadable body or an unknown `state` is `ErrConfiguratorUnavailable`:
+  retryable (the consumer's bounded backoff), then dead-lettered. Measured cost per add: about 3.5s
+  when the connection is refused, about 15.5s when the configurator hangs (3s timeout x 4 attempts
+  plus backoff). `q.cart.commands` is one serial consumer per replica, so a down or hanging
+  configurator delays every customer's cart commands (adds, removes, ...) on that replica, not just
+  the failing add; this is why the check is opt-in. A 4xx is permanent (the same request is rejected
+  again). Nothing is ever added on a guess.
+* **Reaches the user through the existing add-failure path.** A `state: "invalid"` answer is
+  `ErrConfigurationInvalid` (permanent: dead-lettered at once) carrying the violations; the
+  dead-letter hook reports `evt.cart.item.add_failed` with reason `CONFIGURATION_INVALID` and
+  `message` = the configurator's violation messages (user-readable), or `CONFIGURATOR_UNAVAILABLE`
+  with a standard text. The BFF relays the event to the user's `/ws/events`; the demo UI toast shows
+  `message` for a reason it has no own copy for. No new binding, queue or event.
+* A cart is checked with one line per cart item (the configurator merges lines of the same offering).

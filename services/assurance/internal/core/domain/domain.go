@@ -32,6 +32,8 @@ const (
 
 	EvtTicketCreated  = "evt.troubleticket.created"
 	EvtTicketResolved = "evt.troubleticket.resolved"
+	// EvtTicketSLABreached is published once for a ticket still open when its due date passed.
+	EvtTicketSLABreached = "evt.troubleticket.sla.breached"
 )
 
 // Ticket statuses (TMF621 TroubleTicketStatusType, the subset of this slice). A ticket is
@@ -118,6 +120,12 @@ type Ticket struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	ResolvedAt         *time.Time
+	// ExpectedResolutionDate (TMF621) is the SLA due date, from the rule table when the ticket was
+	// opened; nil for a ticket that predates the clock, which never breaches.
+	ExpectedResolutionDate *time.Time
+	// SLABreachedAt is when the monitor marked the ticket breached; nil until it did, then never
+	// changed (the event is published once).
+	SLABreachedAt *time.Time
 }
 
 // TicketRequest asks for a new ticket. The event constructors (FailedServiceOrder.Request,
@@ -182,6 +190,28 @@ func NewTicket(r TicketRequest, now time.Time) Ticket {
 		OrderID: r.OrderID, ServiceOrderID: r.ServiceOrderID, SagaID: r.SagaID, CustomerID: r.CustomerID,
 		CreatedAt: stamp(now), UpdatedAt: stamp(now),
 	}
+}
+
+// StartClock sets the ticket's due date from the rule table: its creation plus the duration of
+// its severity and type. A ticket no rule covers gets no clock.
+func (t *Ticket) StartClock(rules SLARules) {
+	if d, ok := rules.Duration(t.Severity, t.TicketType); ok {
+		due := stamp(t.CreatedAt.Add(d))
+		t.ExpectedResolutionDate = &due
+	}
+}
+
+// MarkBreached marks the ticket breached at now and reports whether it did: only a ticket that is
+// still open (acknowledged or inProgress; a resolved, closed or cancelled ticket never breaches),
+// has a due date that is before now, and was not marked before.
+func (t *Ticket) MarkBreached(now time.Time) bool {
+	open := t.Status == StatusAcknowledged || t.Status == StatusInProgress
+	if !open || t.ExpectedResolutionDate == nil || t.SLABreachedAt != nil || !t.ExpectedResolutionDate.Before(now) {
+		return false
+	}
+	at := stamp(now)
+	t.SLABreachedAt = &at
+	return true
 }
 
 // FailedServiceOrder is the part of evt.service.order.state.changed (state failed) that opens a
