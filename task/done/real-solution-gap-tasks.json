@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Diff touches only task/: 29 real-* tasks, this task, and the four named tasks (gap-025 x3 edited only with owner answers/decisions/one new gazetteer checklist item; gap-008 moved to done/). gap-025-customer-engagement-points untouched. All depends_on resolve, every new task has a priority, why, checklist; evidence paths exist (only docs/interfaces/external/* are files to be created); no duplicate titles; real-rename-structural-decision has one unanswered question. gap-008 closure: items prefixed '[superseded ... not implemented]' with a decision stating honesty is acceptable; process gap tracked in follow-up. Validator clean (719 files); branch up to date with origin/main."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-26T12:44:27Z",
+    "verdict": "merge",
+    "notes": "Board-only PR: diff touches only task/ (36 files). The four existing-task diffs contain only owner answers/decisions/closure; gap-008 items prefixed superseded. Skimmed 5 new tasks (wfm-port, recurring-bill-collection, no-default-credentials, payment-gateway-contract, loyalty-checkout-redemption): priority, why, checklist ok. All depends_on resolve across 720 files. real-rename-structural-decision has an unanswered question. Validator clean; git merge-tree vs origin/main clean; reviewed_at is full RFC3339 (12:43:50Z in file). No code, so tests/smoke not applicable."
   }
 }
