@@ -2,7 +2,7 @@
   "title": "Board: tasks for production gaps and owner answers of 2026-12-26",
   "description": "The owner decided (2026-12-26) the system is a real production solution, not a demo. OSS systems (NMS, network inventory of record, GIS, field workforce, payment gateway, credit bureau) are external: mocks are acceptable now, but each must sit behind a port with a documented contract. This board-only task creates the real-* tasks for the production gaps and records the owner's answers on the open questions.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "task",
   "depends_on": [],
@@ -21,5 +21,11 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [],
+  "git": {
+    "branch": "task/real-solution-gap-tasks",
+    "pr_number": 784,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/784",
+    "pushed_at": "2026-12-26T12:43:04Z"
+  }
 }
