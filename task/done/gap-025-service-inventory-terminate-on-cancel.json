@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -52,11 +52,17 @@
       "rationale": "TMF638 Service has no terminated date in the slice served; the audit trigger keeps the before/after rows with the acting user. Rejected: an extra column for one date nobody reads yet."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-terminate-on-cancel",
     "pr_number": 783,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/783",
     "pushed_at": "2026-12-25T22:49:01Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-26T12:49:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/783",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "go test -race 100.0% on every service-inventory package; advisory-lock mutation (lock replaced by a no-op) fails TestCreateAndTerminate_ConcurrentlyLeaveNothingActive 3/3 (probabilistic, deterministic variant is a follow-up); sequential both-orders tests pass; every definitions.json topology test in every module passes; go-format/vet/build/lint/shellcheck/helm-lint and check-modules-standalone pass; merge-tree vs origin/main clean (no conflict with #780/#781 as of review; #781 also edits definitions.json and resource-inventory topology test, re-check after it lands); worker edited only its own task JSON. Smoke in isolated compose project: active -> cancelled -> terminated with updated audit rows, redelivery terminated 0, not_found ignored, cancel without orderId dead-lettered, cancel-then-completed born terminated, other order unaffected. Non-blocking findings tracked in gap-025-service-inventory-terminate-on-cancel-followups. check-rabbitmq-gitops-sync not run (gitops paused)."
   }
 }
