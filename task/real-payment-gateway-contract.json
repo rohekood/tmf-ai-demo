@@ -1,0 +1,32 @@
+{
+  "title": "Payment gateway contract, shared contract test, adapter by config, mock refused in production",
+  "description": "Priority: P1. Account-payment is wired to the in-process mock gateway; a production system needs a documented gateway contract and the mock must not run in production. Evidence: services/account-payment/cmd/server/main.go:121, services/account-payment/internal/adapter/gateway/mock.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/external/payment-gateway.md: capture, void, refund, idempotency key, SCA/3DS asynchronous flow, error mapping (decline vs retryable)",
+      "done": false
+    },
+    {
+      "step": "A shared port contract test suite that the mock adapter passes and a real adapter must pass",
+      "done": false
+    },
+    {
+      "step": "Gateway adapter chosen by configuration (GATEWAY_PROVIDER or similar); startup fails when the mock is selected and APP_ENV=production; tests cover both",
+      "done": false
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

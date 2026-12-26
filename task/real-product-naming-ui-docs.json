@@ -1,0 +1,22 @@
+{
+  "title": "Product name instead of 'TMF Demo' / 'Demo UI' in UI, README and chart descriptions",
+  "description": "Priority: P2. The system is a real solution; user-facing text must not say demo. Structural renames excluded (see real-rename-structural-decision). Evidence: services/demo-ui/ui/src/components/layout/Layout.tsx:111, README.md, releases/charts/*/Chart.yaml. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/demo-ui, docs, releases/charts",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Product name configurable/decided; UI title, layout, sidebar and favicon use it",
+      "done": false
+    },
+    {
+      "step": "README no longer presents an 'LLM demonstration'; chart descriptions and 'demo' wording in comments updated",
+      "done": false
+    },
+    {
+      "step": "UI tests updated, smoke screenshots",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "title": "Payment and billing: charge the one-time fee once, with the first bill",
+  "description": "The fee is charged once, with the first bill. Today payment is captured at checkout through the saga (mock-billing, being replaced by services/account-payment in gap-025-account-payment-saga-payment-step) and invoicing/rating do not exist yet (gap-025-rating, gap-025-invoicing). Decide and implement what 'first bill' means while there is no bill run: the first captured amount is the first recurring period plus the fee (with VAT on both), and later bills carry only the recurring price; once invoicing exists the fee is a separate invoice line on the first CustomerBill. Decided by the owner (2026-12-24, question on gap-008-catalog-cart-offering-payload-followups-followups-followups): a one-time fee is a separate line; cart and order carry it as its own price of priceType oneTime next to the recurring monthly total; VAT applies to the fee, the customer-tier discount and campaigns do not; it is charged once, with the first bill.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/account-payment, services/pocv, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-order",
+    "gap-025-account-payment-saga-payment-step"
+  ],
+  "checklist": [
+    {
+      "step": "[superseded by owner decision 2026-12-26, not implemented] Decision recorded: the amount the saga's payment step authorises for the first charge (first period plus fee, VAT per line) and how a retried or compensated (void) payment handles the fee; the owner is asked only if the saga contract must change",
+      "done": true
+    },
+    {
+      "step": "[superseded by owner decision 2026-12-26, not implemented] Saga PAYMENT step amount = recurring gross + oneTime gross for the first charge, idempotency key unchanged; fee never charged twice on retry, late reply or void; tests first",
+      "done": true
+    },
+    {
+      "step": "[superseded by owner decision 2026-12-26, not implemented] Hand-off for billing recorded: gap-025-invoicing/gap-025-rating get the fee as a one-time charge on the first bill (a decision entry here; do not edit their checklists, owner rule 2026-12-24)",
+      "done": true
+    },
+    {
+      "step": "[superseded by owner decision 2026-12-26, not implemented] Failing tests first for each new behaviour; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "[superseded by owner decision 2026-12-26, not implemented] harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "[superseded by owner decision 2026-12-26, not implemented] Compose smoke through checkout: the captured payment amount equals first period plus fee",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-26T12:42:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed without implementation. Owner decided (2026-12-26): the install fee is NOT taken at checkout; it is charged on the first bill. billing-invoicing already bills it; collecting the bill is tracked in real-recurring-bill-collection. One fee per unit (quantity 2 gives two fees). The description and checklist above, which add the fee to the first captured amount in the saga, are superseded and left unchanged as history. The checklist items are marked done only because the board requires it for a closed task; each is prefixed as superseded and none was implemented.",
+      "rationale": "Owner answer to the checkout-fee question. Rejected: taking the fee at checkout as the saga's first captured amount, since a bill run exists now and the fee is a separate invoice line."
+    }
+  ]
+}

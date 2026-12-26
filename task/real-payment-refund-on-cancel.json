@@ -1,0 +1,28 @@
+{
+  "title": "Void or refund the payment when a product order is cancelled",
+  "description": "Priority: P1. Cancelling an order leaves the payment captured. Item 4 of gap-025-product-order-cancel-followups names this (not edited). Evidence: services/account-payment/internal/adapter/handler/event_handler.go; evt.order.management.cancelled. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-payment-gateway-contract"
+  ],
+  "checklist": [
+    {
+      "step": "account-payment consumes evt.order.management.cancelled and voids (uncaptured) or refunds (captured), idempotent",
+      "done": false
+    },
+    {
+      "step": "Refund recorded and event published; tests for retry and late redelivery",
+      "done": false
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

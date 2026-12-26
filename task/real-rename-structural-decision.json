@@ -1,0 +1,26 @@
+{
+  "title": "Decide whether to rename tmf-ai-demo structurally (owner decision)",
+  "description": "Priority: P3. Repo name, services/demo-ui, charts, DEMO_UI_PORT and module paths still say demo. This task is blocked until the owner answers. Evidence: repo name tmf-ai-demo, services/demo-ui, releases/charts, DEMO_UI_PORT. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "repo",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Owner answer recorded as a decision",
+      "done": false
+    },
+    {
+      "step": "If renaming: split into follow-up tasks per area",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-26T00:00:00Z",
+      "raised_by": "task-worker",
+      "question": "Should the structural names that still say demo (repository tmf-ai-demo, services/demo-ui, chart names, DEMO_UI_PORT, Go module paths) be renamed, and to what?",
+      "context": "User-facing wording is handled by real-product-naming-ui-docs; a structural rename touches every import path, chart, pipeline and the GitOps repo, so it needs the owner's call first."
+    }
+  ]
+}

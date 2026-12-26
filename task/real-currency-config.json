@@ -1,0 +1,22 @@
+{
+  "title": "One configured market currency and locale",
+  "description": "Priority: P2. EUR is hard-coded in several services. Evidence: services/credit-check/internal/core/domain/credit.go:77, services/product-catalog-management/internal/adapter/handler/catalog_rpc_handler.go:50, services/shopping-cart/internal/usecase/manage_items.go:175, services/pocv/internal/usecase/saga_lifecycle.go:455, services/pocv/internal/core/domain/credit.go:18, services/demo-ui/ui/src/lib/format.ts:5. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/*, services/demo-ui",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Market currency and locale configured once (env/chart value), read by each listed place; no hard-coded EUR left outside defaults of tests (grep)",
+      "done": false
+    },
+    {
+      "step": "Docs and chart values updated",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

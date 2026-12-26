@@ -1,0 +1,18 @@
+{
+  "title": "audit.logged_actions retention or partitioning per service",
+  "description": "Priority: P2. The audit table grows forever. Evidence: audit.logged_actions in each service's migrations. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/*",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Retention/prune or partitioning decided and implemented per service; documented",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}
