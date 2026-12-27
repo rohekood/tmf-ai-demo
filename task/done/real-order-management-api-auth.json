@@ -1,7 +1,7 @@
 {
   "title": "Order management API authentication, scopes and customer-scoped access",
   "description": "Priority: P1. productOrder read and cancelProductOrder have no JWT/scope/ownership checks; any caller can read or cancel any order. Evidence: services/order-management (HTTP handlers for productOrder read and cancelProductOrder). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management",
   "depends_on": [],
@@ -23,7 +23,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:43:05Z",
@@ -51,16 +50,10 @@
     "pushed_at": "2026-12-27T20:24:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T20:07:04Z",
+    "reviewed_at": "2026-12-27T20:45:39Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/794",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "tests/e2e starts the real order-management binary without AUTH_ISSUER_URL/AUTH_AUDIENCE, which the service now requires: Test1 and Test8 fail with 'AUTH_ISSUER_URL environment variable is required' / timeout waiting for order-management. Pass the auth settings (e.g. an apiauthtest issuer) via extraEnv.",
-        "file": "tests/e2e/e2e_test.go",
-        "line": 390
-      }
-    ],
-    "notes": "Everything else passed: 100% coverage under -race, checks, mutation proofs of ownership, isolated compose smoke (401/403/404/200, cancel, BFF, browser). Non-blocking findings in real-order-management-api-auth-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1 (head 334db4ad, origin/main merged). Full tests/e2e suite passes (94s); e2e go.mod/go.sum changes are only the three indirect deps pulled by apiauthtest (go-jwt-middleware, go-jose, x/sync). 100% coverage under -race for pkg, order-management and BFF; gofmt, vet, golangci-lint (all modules), check-modules-standalone, rabbitmq import guard, order-management and BFF topology tests, board validator pass (shellcheck binary absent in this container; no shell scripts besides a small smoke-script edit). Isolated compose smoke (own project, images, volumes, torn down): 401 without/with bad/expired/wrong-audience token and with X-User-ID only, 200 owner and operator, 404 foreign order identical to unknown id, 403 missing scope, cancel own 201, foreign 404. Alg-confusion tests assert rejection; pinning mutation (RS256->HS256) fails the positive tests, loosening cannot be mutated through the library (tracked as follow-up)."
   }
 }

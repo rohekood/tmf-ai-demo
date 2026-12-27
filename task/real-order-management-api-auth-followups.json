@@ -31,6 +31,10 @@
     {
       "step": "compose: BFF AUTH0_AUDIENCE has no default while order-management defaults to http://localhost/api; align the defaults so a default compose run validates the same audience on both",
       "done": true
+    },
+    {
+      "step": "pkg/apiauth alg-confusion tests only prove rejection; they would not fail if the pinned algorithm list were loosened (go-jwt-middleware accepts a single alg and fails signature checks anyway). Consider a test that parses the validator config or asserts a token signed RS384 with a matching key is rejected",
+      "done": false
     }
   ]
 }
