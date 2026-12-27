@@ -108,7 +108,9 @@
       "timestamp": "2026-12-27T20:58:37Z",
       "raised_by": "orchestrator",
       "question": "PR #795 reached the 3-round review cap. One finding is still open: docs/interfaces/external/payment-gateway.md:192 says the customer \"can try again with a freshly authenticated method\", which is impossible today because the shop has no SCA step (lines 175-179 say so). The fix is a one-sentence rewording. Allow one more rework round to fix it, or take another route?",
-      "context": "Rounds: (1) pr-decision more_work: citations, SCA statement, refund section, chart forwarding; (2) pr-reviewer needs_work: stale tmf-platform Chart.lock; (3) pr-decision more_work: the leftover sentence at line 192. Everything else verified: account-payment 100% -race, lint, helm, citations, merge clean."
+      "context": "Rounds: (1) pr-decision more_work: citations, SCA statement, refund section, chart forwarding; (2) pr-reviewer needs_work: stale tmf-platform Chart.lock; (3) pr-decision more_work: the leftover sentence at line 192. Everything else verified: account-payment 100% -race, lint, helm, citations, merge clean.",
+      "answer": "Owner, 2026-12-27: allow one more rework round to fix the sentence.",
+      "answered_at": "2026-12-27T21:13:31Z"
     }
   ]
 }
