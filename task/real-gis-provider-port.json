@@ -1,7 +1,7 @@
 {
   "title": "GIS provider port and contract in geo-address",
   "description": "Priority: P1. Address service area comes from a gazetteer table; GIS is an external system and needs a port with a documented contract, the table becoming the mock adapter. Note for gap-028-mock-images-ci (not edited here): mock images should be limited to test/staging. Evidence: services/geo-address/internal (adapter/repository gazetteer, usecase), services/geo-address/cmd/server/main.go:58. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address, docs/interfaces/external",
   "depends_on": [
@@ -76,8 +76,25 @@
   "review": {
     "reviewed_at": "2026-12-27T19:51:12Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/793",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Head 352fbab9, 0 commits behind origin/main, merge-tree clean. geo-address 100% statements with -race in every package; qualification tests pass; gofmt, vet, build (all modules), golangci-lint (geo-address), shellcheck, helm lint, check-modules-standalone, tests/e2e vet, UI yarn install/lint/build pass. 9 mutations of the stand-in and the contract (field swap, wrong reason, inverted strict, error swallowed, ranges dropped/forged, served/unserved/ranges checks disabled) all killed by giscontract + stand-in tests. All gis.md file:line citations checked against the tree and correct; referenced tasks and files exist. Isolated compose smoke (own project, own images, down -v): AMQP geography query served ZONE_A/GPON, unserved OUT_OF_FOOTPRINT, invalid INVALID_ADDRESS; REST qualified ZONE_A/GPON, unqualified OUT_OF_FOOTPRINT, unqualified INVALID_ADDRESS; postgres down gives 500 internal error (a GIS failure is an error, not an unserved answer); APP_ENV=production refuses start with a clear message; with GEO_GIS_ALLOW_STANDIN=true it starts and logs the warning; GEO_GIS_PROVIDER=acme refuses. Reason mapping judged safe: transient provider failures are errors (not served=false), only an unserved answer with an unknown reason collapses to OUT_OF_FOOTPRINT, documented and tracked by gap-025-qualification-gis-reason. No deployment breaks: only compose references APP_ENV, geo-address has no chart, tmf-gitops has no geo-address or APP_ENV. Qualification was not run through the qualification service itself (needs catalog and inventory consumers; its client is unchanged and its tests pass). Non-blocking findings tracked in real-gis-provider-port-followups: compose does not forward APP_ENV/GEO_GIS_* to geo-address, silent reason collapse, contract Check misses documented limits, end-to-end qualification once a real adapter exists."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: docker-compose.yml geo-address service (environment block, ~line 318-326) forwards neither APP_ENV nor GEO_GIS_PROVIDER / GEO_GIS_ALLOW_STANDIN, while the compose comment at docker-compose.yml:102-103 tells operators 'Set APP_ENV=production for any shared/production compose run'. A production-marked compose run therefore starts geo-address on the stand-in with no refusal and no warning, which defeats the checklist item 'Mock adapter refused when APP_ENV=production' on this path. Required: add APP_ENV=${APP_ENV:-}, GEO_GIS_PROVIDER=${GEO_GIS_PROVIDER:-} and GEO_GIS_ALLOW_STANDIN=${GEO_GIS_ALLOW_STANDIN:-} to geo-address, and verify with 'APP_ENV=production docker compose config' (geo-address shows APP_ENV) and that the empty values keep local behaviour unchanged. Update the decision text that says compose sets neither variable.",
+        "file": "docker-compose.yml",
+        "line": 318
+      },
+      {
+        "summary": "pr-decision: services/geo-address/internal/usecase/address.go (CheckFeasibility, where an unserved Reason other than empty or OUT_OF_FOOTPRINT collapses to OUT_OF_FOOTPRINT): the collapse is silent, so a real provider reason (for example a temporary or capacity condition) would refuse customers with no trace. This PR introduces the collapse. Required: log slog.Warn with the reason value only (never the address or any customer data) when the reason is neither empty nor OUT_OF_FOOTPRINT, with a test asserting the warning is logged and carries no address, keeping 100% coverage.",
+        "file": "services/geo-address/internal/usecase/address.go",
+        "line": null
+      },
+      {
+        "summary": "pr-decision: optional hardening to consider in the same pass (not required): checkGISProvider (cmd/server/gis.go) recognises only APP_ENV=production, while the BFF refuses production|prod; align or document the difference. The remaining follow-ups (giscontract enforcing documented limits; end-to-end qualification with a real adapter) stay in real-gis-provider-port-followups.",
+        "file": "services/geo-address/cmd/server/gis.go",
+        "line": null
+      }
+    ],
+    "notes": "Head 352fbab9, 0 commits behind origin/main, merge-tree clean. geo-address 100% statements with -race in every package; qualification tests pass; gofmt, vet, build (all modules), golangci-lint (geo-address), shellcheck, helm lint, check-modules-standalone, tests/e2e vet, UI yarn install/lint/build pass. 9 mutations of the stand-in and the contract (field swap, wrong reason, inverted strict, error swallowed, ranges dropped/forged, served/unserved/ranges checks disabled) all killed by giscontract + stand-in tests. All gis.md file:line citations checked against the tree and correct; referenced tasks and files exist. Isolated compose smoke (own project, own images, down -v): AMQP geography query served ZONE_A/GPON, unserved OUT_OF_FOOTPRINT, invalid INVALID_ADDRESS; REST qualified ZONE_A/GPON, unqualified OUT_OF_FOOTPRINT, unqualified INVALID_ADDRESS; postgres down gives 500 internal error (a GIS failure is an error, not an unserved answer); APP_ENV=production refuses start with a clear message; with GEO_GIS_ALLOW_STANDIN=true it starts and logs the warning; GEO_GIS_PROVIDER=acme refuses. Reason mapping judged safe: transient provider failures are errors (not served=false), only an unserved answer with an unknown reason collapses to OUT_OF_FOOTPRINT, documented and tracked by gap-025-qualification-gis-reason. No deployment breaks: only compose references APP_ENV, geo-address has no chart, tmf-gitops has no geo-address or APP_ENV. Qualification was not run through the qualification service itself (needs catalog and inventory consumers; its client is unchanged and its tests pass). Non-blocking findings tracked in real-gis-provider-port-followups: compose does not forward APP_ENV/GEO_GIS_* to geo-address, silent reason collapse, contract Check misses documented limits, end-to-end qualification once a real adapter exists. OVERRIDE by pr-decision 2026-12-27: re-ran geo-address -race -cover (100% every package), gofmt, vet, golangci-lint, check-modules-standalone, merge-tree clean, and one mutation (provider comparison inverted) was killed. The verdict is overturned only because two items filed as non-blocking undermine the owner's production direction: the production refusal does not reach geo-address under compose, and the reason collapse is unobservable. Both are small and belong to this PR; the follow-up task should keep only the giscontract limits and the end-to-end item."
+  },
+  "stage": "needs_work"
 }

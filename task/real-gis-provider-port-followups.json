@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "docker-compose.yml geo-address forwards APP_ENV and GEO_GIS_PROVIDER / GEO_GIS_ALLOW_STANDIN (empty by default), so the compose comment 'Set APP_ENV=production for any shared/production compose run' also protects geo-address: today the BFF gets APP_ENV but geo-address does not, so a production-marked compose run silently uses the stand-in GIS (verified: APP_ENV=production docker compose config shows no APP_ENV for geo-address)",
-      "done": false
-    },
-    {
-      "step": "Make the collapse of a provider's unknown unserved reason to OUT_OF_FOOTPRINT observable: log a warning (reason value only, never the address) in usecase CheckFeasibility when Serviceability.Reason is neither empty nor OUT_OF_FOOTPRINT, with a test; today it is silent, so a provider reason such as a temporary or capacity condition would refuse customers unnoticed. Keep gis.md section 4 saying a transient condition must be an error, not served=false",
-      "done": false
-    },
-    {
       "step": "giscontract.Check also enforces the documented limits (zone and technology 1-50 characters, at most 1000 ranges, from <= to for whole=false), with a broken-provider test for each, so a real adapter cannot pass the contract test and still overflow the platform's columns",
       "done": false
     },
