@@ -14,7 +14,6 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
-	"tmf/services/account-payment/internal/adapter/gateway"
 	"tmf/services/account-payment/internal/adapter/handler"
 	"tmf/services/account-payment/internal/adapter/repository"
 	"tmf/services/account-payment/internal/usecase"
@@ -81,7 +80,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	// 1. Config
+	// 1. Config. The payment gateway adapter is chosen first (GATEWAY_PROVIDER, refused as the mock
+	// in production: gateway.go), so a bad choice stops the start before the database or the
+	// broker is opened.
+	gw, err := newGateway(getEnv)
+	if err != nil {
+		return err
+	}
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
@@ -118,8 +123,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	slog.Info("database migrations applied successfully")
 
-	// 4. Layers. The payment gateway is the in-process mock: no network, no container.
-	uc := usecase.New(repository.NewRepository(db), gateway.NewMock())
+	// 4. Layers. The payment gateway is the adapter newGateway chose.
+	uc := usecase.New(repository.NewRepository(db), gw)
 	events := handler.NewEventHandler(uc)
 
 	sagaPayments := getEnv(sagaPaymentEnvFlag) != "false"

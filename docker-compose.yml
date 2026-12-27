@@ -998,6 +998,11 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_account_payment_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - SAGA_PAYMENT_CONSUMER=${SAGA_PAYMENT_CONSUMER:-true}
+      # Empty: the service's defaults (the mock gateway, no production refusal). With
+      # APP_ENV=production the mock is refused unless GATEWAY_ALLOW_MOCK=true.
+      - APP_ENV=${APP_ENV:-}
+      - GATEWAY_PROVIDER=${GATEWAY_PROVIDER:-}
+      - GATEWAY_ALLOW_MOCK=${GATEWAY_ALLOW_MOCK:-}
     depends_on:
       postgres:
         condition: service_healthy

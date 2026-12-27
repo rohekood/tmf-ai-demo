@@ -1,5 +1,6 @@
 // Package gateway holds the payment gateway adapters. The only one is the in-process mock that
-// stands in for a real provider.
+// stands in for a real provider (test and staging only; the contract is
+// docs/interfaces/external/payment-gateway.md, checked by ports/gatewaycontract).
 package gateway
 
 import (
@@ -60,8 +61,11 @@ func (m *Mock) Captures() int {
 	return m.captures
 }
 
-// Capture approves any amount up to DeclineAboveMinor except for DecliningMethod.
-func (m *Mock) Capture(_ context.Context, req domain.CaptureRequest) (domain.GatewayResult, error) {
+// Capture, like every port call, fails with the context's error once it is done. It approves any amount up to DeclineAboveMinor except for DecliningMethod.
+func (m *Mock) Capture(ctx context.Context, req domain.CaptureRequest) (domain.GatewayResult, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.GatewayResult{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sum := sha256.Sum256([]byte(req.AccountID + "\x00" + req.IdempotencyKey))
@@ -93,7 +97,10 @@ func (m *Mock) Voids() int {
 
 // Void gives back the capture with the reference. It is idempotent: the mock remembers the
 // reference, so a repeat changes nothing.
-func (m *Mock) Void(_ context.Context, reference string) error {
+func (m *Mock) Void(ctx context.Context, reference string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.voided[reference] = true

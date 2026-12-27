@@ -66,8 +66,10 @@ type Repository interface {
 	IsVoided(ctx context.Context, key string) (bool, error)
 }
 
-// Gateway is the secondary port to the payment gateway that captures the money. The only
-// implementation is the in-process mock (adapter/gateway).
+// Gateway is the secondary port to the payment gateway that captures the money, an external
+// system: its provider contract is docs/interfaces/external/payment-gateway.md and every adapter
+// must pass ports/gatewaycontract. The only implementation is the in-process mock
+// (adapter/gateway), for test and staging; GATEWAY_PROVIDER chooses it (cmd/server/gateway.go).
 type Gateway interface {
 	// Capture asks the gateway to capture the amount. A refusal is a result (Approved false),
 	// not an error; an error means the gateway could not be asked or did not answer, and nothing

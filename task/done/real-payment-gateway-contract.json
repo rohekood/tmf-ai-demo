@@ -1,0 +1,114 @@
+{
+  "title": "Payment gateway contract, shared contract test, adapter by config, mock refused in production",
+  "description": "Priority: P1. Account-payment is wired to the in-process mock gateway; a production system needs a documented gateway contract and the mock must not run in production. Evidence: services/account-payment/cmd/server/main.go:121, services/account-payment/internal/adapter/gateway/mock.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/account-payment, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/external/payment-gateway.md: capture, void, refund, idempotency key, SCA/3DS asynchronous flow, error mapping (decline vs retryable)",
+      "done": true
+    },
+    {
+      "step": "A shared port contract test suite that the mock adapter passes and a real adapter must pass",
+      "done": true
+    },
+    {
+      "step": "Gateway adapter chosen by configuration (GATEWAY_PROVIDER or similar); startup fails when the mock is selected and APP_ENV=production; tests cover both",
+      "done": true
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Rework (pr-decision): payment-gateway.md ports.go citations re-cited to the real lines (or by symbol) at every occurrence.",
+      "done": true
+    },
+    {
+      "step": "Rework (pr-decision): payment-gateway.md states the shop has no SCA/3DS step and a customer whose bank demands authentication is declined; the 'try again with a freshly authenticated method' sentence is removed. [pr-decision: reopen, payment-gateway.md:192 still contains 'try again with a freshly authenticated method']",
+      "done": true
+    },
+    {
+      "step": "Rework (pr-decision): section 2.3 names real-payment-refund-on-cancel and its open questions.",
+      "done": true
+    },
+    {
+      "step": "Rework (pr-decision): releases/charts/account-payment forwards APP_ENV, GATEWAY_PROVIDER, GATEWAY_ALLOW_MOCK (empty default); helm lint and helm template of both settings pass; values comment and docs (sections 10/11, ARCHITECTURE.md:144) updated; the followups task trimmed of the done items.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T20:24:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Refund is documented as a gap, not added to ports.Gateway. docs/interfaces/external/payment-gateway.md section 2.3 records why and the shape a refund will have.",
+      "rationale": "Nothing calls a refund: the saga compensates with a void, there is no TMF676 refund endpoint and no credit-note flow reaches account-payment. A port method with no use case is unreachable code that also needs a mock method and a contract case. Rejected: adding Refund now (dead code, an unvalidated guess at the use case); the refund is added with the use case that needs it."
+    },
+    {
+      "timestamp": "2026-12-27T20:24:14Z",
+      "recorded_by": "task-worker",
+      "decision": "The adapter is chosen by GATEWAY_PROVIDER (default and only value 'mock'); APP_ENV production/prod refuses the mock unless GATEWAY_ALLOW_MOCK=true, which logs a warning; the check runs in run() before the database and broker open (cmd/server/gateway.go). docker-compose forwards APP_ENV, GATEWAY_PROVIDER, GATEWAY_ALLOW_MOCK.",
+      "rationale": "Mirrors geo-address (GEO_GIS_PROVIDER / GEO_GIS_ALLOW_STANDIN) so the services stay consistent. isProduction is repeated per service as geo-address does, because each service is its own module and no shared package holds it. Rejected: a shared pkg helper (a module dependency change in a shared area for six lines). The Helm chart does not forward the variables (gitops on hold); recorded in the contract's section 11."
+    },
+    {
+      "timestamp": "2026-12-27T20:24:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Added ports/gatewaycontract (Check/Run, Fixture of an approvable and a declinable request) and made the mock honour a cancelled context, which the contract requires and the mock did not do.",
+      "rationale": "Contract test must be reusable by a real adapter against a sandbox, as giscontract is. A cancelled context returning the context's error is a README convention every adapter must follow. Rejected: omitting the cancellation case because the mock ignored the context (it would leave the convention untested)."
+    },
+    {
+      "timestamp": "2026-12-27T20:24:14Z",
+      "recorded_by": "task-worker",
+      "decision": "services/pocv/cmd/mock-billing is not an adapter of ports.Gateway and is not selected by GATEWAY_PROVIDER. The contract (section 10) states it is a RabbitMQ-level stand-in for the whole saga payment provider that replaces account-payment's saga consumer (SAGA_PAYMENT_CONSUMER=false). The cluster still runs it until gap-025-account-payment-saga-cluster-enable, so the production refusal protects only deployments where account-payment answers the saga.",
+      "rationale": "It sits one level above the port (commands in, events out) and never reaches ports.Gateway. Rejected: making the refusal cover it (a different binary in another module, and that task owns retiring it) and editing that task (told not to). Its decline threshold of 1000 matches the mock's DeclineAboveMinor."
+    },
+    {
+      "timestamp": "2026-12-27T20:24:14Z",
+      "recorded_by": "task-worker",
+      "decision": "SCA/3DS is specified as: authentication happens in the shop before the capture; Capture is synchronous; a provider's 'requires action' is mapped to a decline AuthenticationRequired; pending/webhook completion is a documented gap.",
+      "rationale": "The port has no pending result and the service has no inbound webhook, so an asynchronous capture cannot be represented. Rejected: adding a pending state to GatewayResult (a use-case and saga change, not a contract task). All recommended numbers in the doc are labelled recommendations."
+    },
+    {
+      "timestamp": "2026-12-27T20:24:14Z",
+      "recorded_by": "task-worker",
+      "decision": "services/account-payment/Dockerfile now builds ./cmd/server instead of ./cmd/server/main.go.",
+      "rationale": "The compose smoke failed to build once the package had a second non-test file (gateway.go): 'undefined: newGateway'. geo-address already builds the package. Rejected: putting the selection in main.go (would hide a real Dockerfile defect and make main.go larger)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-payment-gateway-contract",
+    "pr_number": 795,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
+    "pushed_at": "2026-12-27T21:27:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T21:30:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after the extra round. grep -i freshly in docs/ and account-payment: only an unrelated UX_ANALYSIS hit. payment-gateway.md read end to end; lines 175-196 and section 11 state the shop has no SCA step, a 3DS customer is declined, order not placed, retry needs the unbuilt SCA step. All file:line citations re-verified by script against the current tree (ports.go 41/73/76-79/80/84, domain.go, saga.go, usecase.go, mock.go, main.go 86/170, gateway.go 23, rest_handler.go 326, consumer.go 37/40, mock-billing main.go 24); board tasks real-payment-refund-on-cancel, gap-025-account-payment-saga-cluster-enable, gap-028-mock-images-ci exist. account-payment go test -race: 100% in every package. gofmt, vet, golangci-lint, build clean; helm lint all charts OK; helm dependency build on a temp copy leaves Chart.lock identical and template renders APP_ENV/GATEWAY_PROVIDER/GATEWAY_ALLOW_MOCK when set and none by default; check-modules-standalone OK. Branch is 1 commit behind origin/main (#794, unrelated), merges cleanly. Checklist items verified true. Non-blocking doc inaccuracies tracked in real-payment-gateway-contract-followups: shop passes a fixed tok_visa_mock rather than a given token; REST 503 for context errors; stale decision text on chart forwarding."
+  },
+  "questions": [
+    {
+      "timestamp": "2026-12-27T20:58:37Z",
+      "raised_by": "orchestrator",
+      "question": "PR #795 reached the 3-round review cap. One finding is still open: docs/interfaces/external/payment-gateway.md:192 says the customer \"can try again with a freshly authenticated method\", which is impossible today because the shop has no SCA step (lines 175-179 say so). The fix is a one-sentence rewording. Allow one more rework round to fix it, or take another route?",
+      "context": "Rounds: (1) pr-decision more_work: citations, SCA statement, refund section, chart forwarding; (2) pr-reviewer needs_work: stale tmf-platform Chart.lock; (3) pr-decision more_work: the leftover sentence at line 192. Everything else verified: account-payment 100% -race, lint, helm, citations, merge clean.",
+      "answer": "Owner, 2026-12-27: allow one more rework round to fix the sentence.",
+      "answered_at": "2026-12-27T21:13:31Z"
+    }
+  ],
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T21:33:25Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in account-payment (100% every package), gofmt, vet, golangci-lint, check-modules-standalone, helm lint, board validator (clean); merge-tree against origin/main clean. Mutation (mock.go:83 > to >=) failed TestMockApprovesUpToTheThreshold, reverted. Read the SCA section (lines 175-196): states the shop has no SCA step and a 3DS customer is declined, so the owner's fix is done. Follow-ups (tok_visa_mock, 503 vs 500, stale chart decision) are tracked in real-payment-gateway-contract-followups."
+  }
+}
