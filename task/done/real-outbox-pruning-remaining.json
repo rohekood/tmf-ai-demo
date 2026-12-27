@@ -1,7 +1,7 @@
 {
   "title": "Wire the outbox Pruner with retention in the remaining services",
   "description": "Priority: P2. Published outbox rows grow unbounded in: customer-management, party-management, pocv, product-catalog-management, qualification, service-catalog, shopping-cart. Evidence: pkg/outbox/pruner.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/*",
   "depends_on": [],
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T23:34:28Z",
@@ -63,5 +62,12 @@
     "pr_number": 801,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/801",
     "pushed_at": "2026-12-27T23:35:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T23:57:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/801",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "100% coverage under -race in all seven modules; checks, e2e, standalone modules, helm lint/check-helm-charts and Chart.lock rebuild pass; merge-tree clean; mutations caught; shopping-cart compose run pruned PUBLISHED rows only. Non-blocking findings (PUBLISHED partial index, unbatched delete, tmf-platform renumbering vs #800) are in real-outbox-pruning-remaining-followups."
   }
 }
