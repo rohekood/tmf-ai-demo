@@ -1,0 +1,100 @@
+{
+  "title": "BFF rate limiting per user and per IP",
+  "description": "Priority: P1. The BFF API and websockets have no limits. Evidence: services/self-service (BFF). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Per-user and per-IP limits on BFF API and websocket connections, configurable",
+      "done": true
+    },
+    {
+      "step": "429 with Retry-After; tests",
+      "done": true
+    },
+    {
+      "step": "Documented in the BFF docs",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T19:42:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Limits are in memory and per replica (golang.org/x/time/rate, BSD-3); no shared store. Cluster-wide ceiling = limit x replicas, documented with the R/N tuning rule.",
+      "rationale": "Redis exists in the stack but outside the cluster and the BFF does not use it. A shared store adds a round trip to every request and a fail-open/fail-closed dilemma when it is down. Limits are an abuse guard, not a quota meter. Rejected: Redis-backed limiter (revisit if exact quotas are needed; Store.Allow is the seam); hand-rolled buckets."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-user key is the token sub for authenticated /api; per-IP key only for requests without identity (public qualification routes). The limiter sits after auth, so invalid-token 401s are not counted (documented known limitation).",
+      "rationale": "Per-user avoids punishing NAT'd users and follows users across addresses. Limiting before auth would need IP limits that hurt shared NATs. Rejected: IP limit on all traffic; moving the check before auth."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Client IP comes from X-Forwarded-For only through RATE_LIMIT_TRUSTED_PROXIES, read right-to-left skipping trusted hops; untrusted peer means header ignored; IPv6 keyed by /64. Binary default trusts none; chart and compose default to private ranges. The UI nginx now uses real_ip (private ranges) and overwrites X-Forwarded-For with $remote_addr instead of appending.",
+      "rationale": "Appending the client's own header let a client choose its bucket. Behind nginx with no trusted list all anonymous callers would share one bucket. Rejected: trusting the leftmost entry; trusting the header blindly. Smoke caveat: compose callers are private-range, so they count as trusted hops there; untrusted-peer behaviour was shown by the BFF with a non-matching list."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Memory bound: per-store idle expiry (refill time, 1 min to 24 h, on the LRU tail while serving, no goroutine) plus LRU eviction at RATE_LIMIT_MAX_KEYS (default 50000).",
+      "rationale": "Idle expiry is lossless (a refilled bucket equals a new one); the LRU cap is a hard bound at the cost of a fresh burst for evicted keys under a key flood."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Websockets: connect limit per IP (before token validation, both /ws routes) and per user (/ws/events); per-connection data-frame limit closes with 1008. /ws/debug has no per-user connect limit. /healthz, /readyz and OPTIONS are outside the limiter.",
+      "rationale": "Control frames are handled inside ReadMessage and do not count, so keepalive is never limited. Debug is a dev feed already behind IP limit and token."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Rejections are logged (first, then every 100th per scope) and counted in RateLimiter.Rejected; no Prometheus endpoint added.",
+      "rationale": "The BFF has no /metrics today; adding one is a separate observability gap, listed in Known limitations. Throttled logging avoids a log flood."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:50Z",
+      "recorded_by": "task-worker",
+      "decision": "UI: apiClient waits Retry-After (<= 5 s) and retries once on 429, for all methods; otherwise the error reaches the page as before. Minimal change; no new UI components.",
+      "rationale": "A 429 is sent before processing so a retry is safe; the shop previously had no 429 handling (react-query retries only GETs)."
+    },
+    {
+      "timestamp": "2026-12-27T20:25:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: UI retries a 429 for GET/HEAD always, and for POST/PUT/PATCH/DELETE only when the body code is RATE_LIMITED; docs state the in-cluster X-Forwarded-For spoofing exposure and that no ingress limiter is configured.",
+      "rationale": "Rejected keeping retry-all-methods: a 429 relayed by a proxy or upstream may already have been acted on, and only the BFF limiter sends RATE_LIMITED before processing. Rejected adding an ingress limiter here: it stays a follow-up."
+    },
+    {
+      "timestamp": "2026-12-27T20:41:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the first UI decision (retry a 429 for all methods, 'safe because sent before processing'): the shop retries GET/HEAD always and POST/PUT/PATCH/DELETE only when the body code is RATE_LIMITED. BFF_RATE_LIMITING.md now says so (rework 2); no code change.",
+      "rationale": "A 429 relayed by a proxy or upstream may already have been acted on; only the BFF limiter sends RATE_LIMITED before processing. Rejected editing the old decision text: decisions are append-only. Grep of services/self-service docs, code comments and docs/ found no other wording on the retry."
+    }
+  ],
+  "git": {
+    "branch": "task/real-bff-rate-limiting",
+    "pr_number": 792,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/792",
+    "pushed_at": "2026-12-27T19:43:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T20:48:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/792",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review (docs-only rework 63a48397). BFF_RATE_LIMITING.md:45-52 now matches isRetrySafe in ui/src/api/client.ts (GET/HEAD always retried; POST/PUT/PATCH/DELETE only on body code RATE_LIMITED; <=5 s wait; once). Every other claim in the doc re-checked against code: defaults and scopes, config variables and validation, X-Forwarded-For walk from the right, /64 keying, LRU+idle-TTL eviction with maxKeys 50000, log throttling (first then every 100th), no ingress limiter configured anywhere (grep clean). BFF_RUNBOOK.md and other docs have no conflicting claim. Full verification fresh: BFF go test -race -count=1 -cover 100% in every package (TESTCONTAINERS_HOST_OVERRIDE set); UI coverage gate 100%; yarn lint and build pass; gofmt, go vet, golangci-lint 0 issues in all modules; check-modules-standalone ok; helm lint ok; merge-tree against origin/main clean. Open follow-ups remain in real-bff-rate-limiting-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T20:57:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran fresh: BFF go test -race -count=1 all packages 100%; UI vitest coverage 100% (1941 tests), eslint clean; gofmt, go vet, golangci-lint clean; helm lint bff ok; check-modules-standalone ok; board validator clean; merge-tree vs origin/main clean; reviewed_at is full RFC3339. Own mutation (Retry-After minimum 1 -> 2) failed TestRateLimiter_APIPerUser and RetryAfterRounds test, reverted. Spot-checked BFF_RATE_LIMITING.md against code (429 body/code, 1008 close, defaults, max keys, /64, client retry rule). Diff scope is limited to rate limiting."
+  }
+}

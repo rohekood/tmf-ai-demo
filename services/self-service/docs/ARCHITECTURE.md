@@ -88,6 +88,7 @@ Both the **UI** and **BFF** components are designed to be **stateless** and **ho
     -   **Session Data**: None (Stateless JWT validation).
     -   **Correlation Data**: Stored in RabbitMQ reply queues (auto-deleted).
 -   **Stateless Request Handling**: Each HTTP request is independent; any BFF instance can handle any request.
+-   **Rate limiting**: per user (token `sub`) on `/api`, per client address for anonymous calls and websocket connects, per connection for websocket frames; `429` with `Retry-After`. The buckets are in memory and per replica, so the cluster-wide ceiling is the limit times the replica count. See [BFF_RATE_LIMITING.md](BFF_RATE_LIMITING.md).
 -   **Horizontal Scaling**:
     -   Deploy multiple BFF replicas behind a Kubernetes Service or Load Balancer.
     -   No session affinity (sticky sessions) required.

@@ -270,3 +270,29 @@ func TestLoad_AppointmentURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_RateLimitDefaultsAndOverrides(t *testing.T) {
+	t.Setenv("RATE_LIMIT_USER_RPS", "")
+	cfg := Load()
+	if !cfg.RateLimit.Enabled || cfg.RateLimit.User.Rate <= 0 {
+		t.Fatalf("defaults not applied: %+v", cfg.RateLimit)
+	}
+	if err := cfg.validate(env(nil)); err != nil {
+		t.Fatalf("defaults refused: %v", err)
+	}
+	t.Setenv("RATE_LIMIT_USER_RPS", "7")
+	t.Setenv("RATE_LIMIT_TRUSTED_PROXIES", "10.0.0.0/8")
+	cfg = Load()
+	if cfg.RateLimit.User.Rate != 7 || len(cfg.RateLimit.TrustedProxies) != 1 {
+		t.Fatalf("overrides not read: %+v", cfg.RateLimit)
+	}
+}
+
+func TestValidate_RateLimit(t *testing.T) {
+	t.Setenv("RATE_LIMIT_IP_BURST", "0")
+	cfg := Load()
+	err := cfg.validate(env(nil))
+	if err == nil || !strings.Contains(err.Error(), "RATE_LIMIT_IP_BURST") {
+		t.Fatalf("validate = %v, want an error naming RATE_LIMIT_IP_BURST", err)
+	}
+}

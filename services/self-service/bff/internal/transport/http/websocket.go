@@ -11,6 +11,7 @@ import (
 	"tmf/services/self-service/bff/internal/auth"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/time/rate"
 )
 
 // Client represents a connected WebSocket client
@@ -18,6 +19,8 @@ type Client struct {
 	hub  *Hub
 	conn *websocket.Conn
 	send chan []byte
+	// msgLimit bounds the data frames the peer sends (nil = unlimited)
+	msgLimit *rate.Limiter
 	// stopExpiry cancels the close-at-token-expiry timer (nil in tests)
 	stopExpiry func() bool
 }
@@ -55,6 +58,8 @@ type Hub struct {
 	// first, so a failed start of the debug consumer is retried when the next
 	// client connects.
 	activityHook func()
+	// limiter limits each client's data frames (nil = unlimited)
+	limiter *RateLimiter
 }
 
 // broadcastQueueSize is how many marshaled messages may wait for Run before
@@ -87,6 +92,10 @@ func (h *Hub) SetTokenValidator(v auth.TokenValidator) {
 func (h *Hub) SetAllowedOrigins(origins []string) {
 	h.upgrader = NewWSUpgrader(origins)
 }
+
+// SetRateLimiter limits the data frames each /ws/debug client may send. Call it
+// before serving.
+func (h *Hub) SetRateLimiter(rl *RateLimiter) { h.limiter = rl }
 
 // SetActivityHook registers fn to be called, in a new goroutine, whenever the
 // hub gains a client or loses its last one. fn should read Active for the
@@ -219,7 +228,7 @@ func (h *Hub) ServeWs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := &Client{hub: h, conn: conn, send: make(chan []byte, 256), stopExpiry: closeAtExpiry(conn, claims)}
+	client := &Client{hub: h, conn: conn, send: make(chan []byte, 256), msgLimit: h.limiter.messageLimiter(), stopExpiry: closeAtExpiry(conn, claims)}
 	client.hub.register <- client
 
 	// Allow collection of memory referenced by the caller by doing all work in
@@ -245,6 +254,9 @@ func (c *Client) readPump() {
 
 	for {
 		_, _, err := c.conn.ReadMessage()
+		if err == nil && c.hub.limiter.closeIfOverMessageLimit(c.conn, c.msgLimit) {
+			break
+		}
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 				slog.Error("WebSocket read error", "error", err)

@@ -7,6 +7,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"tmf/services/self-service/bff/internal/ratelimit"
 )
 
 // Auth issuer modes. Auth0 is the default and the only mode production uses.
@@ -68,7 +70,11 @@ type Config struct {
 	// empty: off). The BFF offers a customer the free installation slots and books one for their own
 	// order from it (the order confirmation page); it needs OrderManagementURL for the ownership check.
 	AppointmentURL string
-	Port           string
+	// RateLimit holds the per-user / per-IP request limits (RATE_LIMIT_*; see
+	// ratelimit.ParseEnv). Defaults apply for unset variables.
+	RateLimit    ratelimit.Config
+	rateLimitErr error
+	Port         string
 }
 
 func Load() *Config {
@@ -92,6 +98,7 @@ func Load() *Config {
 	// Empty or unparsable (Validate refuses the latter) means off.
 	cfg.creditPrecheckRaw = getEnv("CREDIT_PRECHECK_ENABLED", "")
 	cfg.CreditPrecheckEnabled, _ = strconv.ParseBool(cfg.creditPrecheckRaw)
+	cfg.RateLimit, cfg.rateLimitErr = ratelimit.ParseEnv(os.LookupEnv)
 	cfg.WSAllowedOrigins = splitList(getEnv("WS_ALLOWED_ORIGINS", ""))
 	// An empty value (e.g. compose passing ${AUTH_ISSUER_MODE:-}) means the default.
 	if cfg.AuthIssuerMode == "" {
@@ -121,6 +128,9 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 		if _, err := strconv.ParseBool(c.creditPrecheckRaw); err != nil {
 			return fmt.Errorf("CREDIT_PRECHECK_ENABLED %q is not a boolean (use true or false)", c.creditPrecheckRaw)
 		}
+	}
+	if c.rateLimitErr != nil {
+		return fmt.Errorf("invalid rate limit configuration: %w", c.rateLimitErr)
 	}
 	switch c.AuthIssuerMode {
 	case IssuerModeAuth0:

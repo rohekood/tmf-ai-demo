@@ -160,7 +160,29 @@ const redirectToLogin = async () => {
     await bridge!.login(pathname + search + hash);
 };
 
-type RetriableConfig = InternalAxiosRequestConfig & { _authRetried?: boolean };
+type RetriableConfig = InternalAxiosRequestConfig & { _authRetried?: boolean; _rateLimitRetried?: boolean };
+
+// ---- 429 handling -----------------------------------------------------------
+// The BFF (and any proxy in front of it) answers 429 with Retry-After when a caller exceeds its
+// rate limit. GET and HEAD are safe to repeat whoever sent the 429. For POST, PUT, PATCH and DELETE
+// retry only when the body code is RATE_LIMITED, which only the BFF limiter sends, before the
+// request is processed; a 429 from anything else (a proxy or an upstream) may have been forwarded
+// and acted on, and repeating it could do the work twice. Wait the advertised time and retry once,
+// as long as the wait is short enough to feel like a slow response; a longer wait, or a second 429,
+// reaches the caller as the usual request error.
+export const MAX_RATE_LIMIT_WAIT_MS = 5_000;
+
+const isRetrySafe = (method: string | undefined, data: unknown): boolean => {
+    const m = (method ?? 'get').toUpperCase();
+    if (m === 'GET' || m === 'HEAD') return true;
+    return typeof data === 'object' && data !== null && (data as { code?: unknown }).code === 'RATE_LIMITED';
+};
+
+const retryAfterMs = (headers: unknown): number | null => {
+    const raw = (headers as Record<string, unknown> | undefined)?.['retry-after'];
+    const seconds = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : NaN;
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+};
 
 export const apiClient = axios.create({
     baseURL: baseURL,
@@ -181,12 +203,20 @@ apiClient.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
-// Response interceptor: on 401 for an authenticated request, refresh the token
+// Response interceptor: on 429 with a short Retry-After wait and retry once; on 401 for an authenticated request, refresh the token
 // once and retry; if that fails (or the retry is 401 again) go to login once.
 apiClient.interceptors.response.use(
     (response) => response,
     async (error) => {
         const config: RetriableConfig | undefined = error.config;
+        if (error.response?.status === 429 && config && !config._rateLimitRetried) {
+            const waitMs = retryAfterMs(error.response.headers);
+            if (waitMs !== null && waitMs <= MAX_RATE_LIMIT_WAIT_MS && isRetrySafe(config.method, error.response.data)) {
+                config._rateLimitRetried = true;
+                await new Promise((resolve) => setTimeout(resolve, waitMs));
+                return apiClient.request(config);
+            }
+        }
         if (error.response?.status !== 401 || !bridge || !config?.headers?.Authorization) {
             throw error;
         }
