@@ -1,7 +1,7 @@
 {
   "title": "BFF rate limiting per user and per IP",
   "description": "Priority: P1. The BFF API and websockets have no limits. Evidence: services/self-service (BFF). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [],
@@ -86,17 +86,10 @@
     "pushed_at": "2026-12-27T19:43:09Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T20:36:32Z",
+    "reviewed_at": "2026-12-27T20:48:33Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/792",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BFF_RATE_LIMITING.md still claims the UI retries a 429 for every method; code retries mutations only on body code RATE_LIMITED. Rewrite that sentence to match the code (and the rationale: a 429 from a proxy/upstream may have been acted on). Docs are a checklist item and a false claim in them blocks.",
-        "file": "services/self-service/docs/BFF_RATE_LIMITING.md",
-        "line": 46
-      }
-    ],
-    "notes": "Re-review of rework 99d2c756. All three pr-decision requirements met: (1) BFF_RATE_LIMITING.md states in-cluster X-Forwarded-For spoofing of the private-range default and gives the narrowing step (RATE_LIMIT_TRUSTED_PROXIES to ingress/pod CIDRs plus networkPolicy, which exists in the self-service chart values); (2) docs say no ingress limiter is configured today, and no doc or chart/compose file claims one covers 401s (grep clean, no limit-rps/limit_req anywhere); (3) UI client retries POST/PUT/PATCH/DELETE on 429 only when body code is RATE_LIMITED; GET/HEAD still retry. Mutations of the guard (drop GET/HEAD branch, always true, remove guard, drop HEAD, loosen code check) each failed at least one test. UI coverage gate 100%, 1941 tests, lint and build pass. BFF go test -race 100% all packages. gofmt, vet, golangci-lint, check-modules-standalone, helm lint pass; merge-tree against origin/main clean, 0 behind. Follow-up 3 marked done in real-bff-rate-limiting-followups; remaining follow-ups: narrow default proxies + networkPolicy default, ingress/pre-auth limiter, 429 browser smoke, rejection metrics. OVERRIDE by pr-decision: accept withdrawn solely for the stale doc claim at BFF_RATE_LIMITING.md:46; everything else spot-checked looked consistent. Fix is one doc sentence; then re-run UI/BFF gates only if code changes (none expected)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review (docs-only rework 63a48397). BFF_RATE_LIMITING.md:45-52 now matches isRetrySafe in ui/src/api/client.ts (GET/HEAD always retried; POST/PUT/PATCH/DELETE only on body code RATE_LIMITED; <=5 s wait; once). Every other claim in the doc re-checked against code: defaults and scopes, config variables and validation, X-Forwarded-For walk from the right, /64 keying, LRU+idle-TTL eviction with maxKeys 50000, log throttling (first then every 100th), no ingress limiter configured anywhere (grep clean). BFF_RUNBOOK.md and other docs have no conflicting claim. Full verification fresh: BFF go test -race -count=1 -cover 100% in every package (TESTCONTAINERS_HOST_OVERRIDE set); UI coverage gate 100%; yarn lint and build pass; gofmt, go vet, golangci-lint 0 issues in all modules; check-modules-standalone ok; helm lint ok; merge-tree against origin/main clean. Open follow-ups remain in real-bff-rate-limiting-followups."
+  }
 }
