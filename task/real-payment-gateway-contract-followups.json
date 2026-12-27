@@ -27,6 +27,18 @@
     {
       "step": "docker-compose account-payment has restart: unless-stopped, so APP_ENV=production without GATEWAY_ALLOW_MOCK crash-loops visibly instead of staying down; acceptable, but note it in the contract's section 10 so an operator who sees the restart loop finds the cause.",
       "done": false
+    },
+    {
+      "step": "payment-gateway.md:176 says the shop passes paymentMethodToken 'through as given'. In fact the checkout saga sends the fixed constant tok_visa_mock (services/pocv/internal/usecase/saga_lifecycle.go:458, :503) and the shop UI collects no payment details (CheckoutPage.tsx 'Demo payment' note), so no customer method exists to pass. Reword section 4 'SCA and 3-D Secure' and section 2.1 to say the token is a fixed placeholder until a payment-method capture flow exists, and name that flow as a gap in section 11.",
+      "done": false
+    },
+    {
+      "step": "payment-gateway.md:209 says a failed REST capture answers 500. A gateway error wrapping context.DeadlineExceeded or Canceled answers 503 'unavailable' (rest_handler.go: the DeadlineExceeded/Canceled case); every other gateway error answers 500. Say so, so adapters wrap their timeouts with the context error.",
+      "done": false
+    },
+    {
+      "step": "Task real-payment-gateway-contract decision 2 still says 'The Helm chart does not forward the variables'; the chart now does (rework round 1). Superseded; the contract doc section 10 and ARCHITECTURE.md are correct. Check no other doc repeats the stale statement.",
+      "done": false
     }
   ]
 }
