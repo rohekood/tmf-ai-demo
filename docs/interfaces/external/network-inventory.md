@@ -331,7 +331,7 @@ before the database or the broker is opened (`services/resource-allocation/cmd/s
 precedes `services/resource-allocation/cmd/server/main.go:127`). A real adapter is one more case in
 `readInventoryConfig` and one more constructor. `docker-compose.yml` forwards `APP_ENV`,
 `RESOURCE_INVENTORY_PROVIDER`, `RESOURCE_INVENTORY_ALLOW_STANDIN` and `RESOURCE_STANDIN_SEED_POOLS` to
-the service (`docker-compose.yml:697`).
+the service (`docker-compose.yml:712`).
 `RESOURCE_INVENTORY_TIMEOUT` (default 10 seconds) is the per-call deadline of section 5.1.
 Resource Allocation has no Helm chart yet (`gap-025-resource-allocation-chart`), so nothing forwards
 the settings in a cluster; that task must forward all five, and the tmf-gitops values that set

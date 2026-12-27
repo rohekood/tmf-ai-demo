@@ -1,7 +1,7 @@
 {
   "title": "Network inventory of record port and contract in resource-allocation",
   "description": "Priority: P1. Resource pools are seeded in a migration and owned by this service; the network inventory of record is an external OSS system. Evidence: services/resource-allocation/internal/adapter/repository/migrations/000001_init_schema.up.sql (seeded pools), services/resource-allocation/internal/core/ports. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/resource-allocation, docs/interfaces/external",
   "depends_on": [
@@ -10,19 +10,58 @@
   "checklist": [
     {
       "step": "Port and docs/interfaces/external/network-inventory.md: reserve, release, capacity or pool sync; mock adapter implements it",
-      "done": false
+      "done": true
     },
     {
       "step": "Pools removed from migration 000001 (seed script for test/staging only)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Stand-in pool seed moved out of migration 000001 into StandIn.Seed (RESOURCE_STANDIN_SEED_POOLS=true, loads only when no pool has any resource). Existing databases keep their rows: the edited migration is not re-run, and the seed skips any database with stock. Compose and tests/e2e set the option.",
+      "rationale": "Same approach as #796. Rejected: keeping the seed in a 'demo' migration (runs in production) and a delete-and-reseed migration (would destroy an operator's stock and break held allocations)."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The reservation key is the order item UID, now a name-based UUID of (external id, item id) instead of random per attempt.",
+      "rationale": "An external inventory cannot commit with the DB transaction; a stable key lets the retried command re-ask for the same reservation and lets a provider reconcile. Rejected: random key per attempt (orphans cannot be found or released)."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Order items store the reserved resource (resource_ref, resource_value; migration 000005, backfilled from pool_items) instead of joining pool_items on read.",
+      "rationale": "An external inventory's resources have no pool_items row. Rejected: keeping the join (order reads would depend on the stand-in's tables)."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Reserve and Release are called inside the order transaction, each under a 10s deadline (RESOURCE_INVENTORY_TIMEOUT) within the existing 20s budget. A failed order releases all item keys inside the transaction that stored it; cancel releases before storing. The partial-failure gap (orphaned reservation when a command is dead-lettered and never replayed; no list-reservations call) is documented in the contract section 5.3.",
+      "rationale": "Reserving before the transaction or via a pending state were rejected: the first leaves nothing naming the reservation on a failed commit, the second changes order states and the meaning of completed. Compensating release after rollback was rejected: it can free a concurrent request's committed reservations."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Pool administration is an optional port PoolAdmin; without it the use cases answer ErrNotSupported and the routes 501. The catalog entries stay seeded in migration 000001.",
+      "rationale": "The stock of an external inventory is administered in the OSS; the specification ids are the platform's own catalog."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No Helm chart exists for resource-allocation, so no chart or umbrella version bump; the contract doc records that the future chart must forward the five settings.",
+      "rationale": "Nothing to bump; the pattern's chart step does not apply."
     }
   ]
 }
