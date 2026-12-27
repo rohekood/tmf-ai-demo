@@ -25,16 +25,17 @@ const (
 
 // ProductHandler serves the caller's own products (GET /api/me/products[/{id}]).
 //
-// Product Inventory has no authentication of its own: it trusts the cluster network and scopes
-// by the relatedParty.id query parameter. This handler is the enforcement point. The customer id
-// is never read from the request: it is resolved from the verified email claim of the JWT (party,
-// then customer) and forwarded as relatedParty.id, so a caller can read only products whose
-// related party is their own customer. Product Inventory must therefore stay reachable only
-// from inside the cluster / compose network.
+// Product Inventory authenticates its callers (a bearer token, scope-checked): the BFF reads as
+// itself, with its own service credential (SetTokenSource) holding product:read:any, because the
+// caller's token carries no customer id for Product Inventory to scope by. So this handler is the
+// customer-scoping point. The customer id is never read from the request: it is resolved from the
+// verified email claim of the JWT (party, then customer) and forwarded as relatedParty.id, so a
+// caller can read only products whose related party is their own customer.
 type ProductHandler struct {
 	me      *MeHandler
 	baseURL string
 	client  *http.Client
+	tokens  TokenSource
 }
 
 // NewProductHandler returns a ProductHandler that is off until Enable is called.
@@ -44,6 +45,10 @@ func NewProductHandler(rpc RPCClient) *ProductHandler {
 
 // Enable sets Product Inventory's base URL; empty leaves the routes off.
 func (h *ProductHandler) Enable(baseURL string) { h.baseURL = baseURL }
+
+// SetTokenSource sets the service credential presented to Product Inventory; without one the
+// requests carry no token and Product Inventory refuses them.
+func (h *ProductHandler) SetTokenSource(ts TokenSource) { h.tokens = ts }
 
 // RegisterRoutes registers the routes when a Product Inventory URL is configured. They are not in
 // the public allowlist, so the auth middleware requires a valid JWT.
@@ -103,6 +108,14 @@ func (h *ProductHandler) forward(w http.ResponseWriter, r *http.Request, pathAnd
 	if err != nil {
 		writeProductUpstreamFailure(w, err)
 		return
+	}
+	if h.tokens != nil {
+		token, err := h.tokens.Token(ctx)
+		if err != nil {
+			writeProductUpstreamFailure(w, err)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {

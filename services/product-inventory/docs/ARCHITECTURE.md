@@ -58,27 +58,55 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
 customer), `productOrderItem` (`productOrderId`, `orderItemId`), `productCharacteristic`
 (`quantity`). There is no POST: products exist only as the result of an order.
 
-**Authorisation.** The service itself does not authenticate: no backend service validates a JWT yet
-(that is `gap-010-jwt-roles-scopes-authorization` / `gap-010-backend-scope-enforcement`), so it must
-be reachable only from inside the cluster / compose network (it is published on `127.0.0.1` in
-compose for development only) and has no gateway route. A customer reads their own products through
-the BFF, which is the enforcement point: `GET /api/me/products[/{id}]` resolves the customer from
-the verified JWT email (party, then customer; the id is never taken from the request) and forwards
-it as `relatedParty.id`. The service honours that scope: on the list it filters, on `GET {id}` it
-answers 404 for a product of another customer (indistinguishable from a missing one), and an empty
-`relatedParty.id` is 400 rather than "everyone". Without the parameter the API is unscoped (the
-internal view). The BFF reaches the service at `PRODUCT_INVENTORY_URL` (compose sets
-`http://product-inventory:8080`; the BFF default is empty, which leaves the routes unregistered, so
-a deployment without Product Inventory, e.g. the Helm chart before
-`gap-025-product-inventory-chart`, answers 404 rather than 502).
+**Authentication and authorisation** (`real-product-inventory-api-auth`; mechanism and conventions
+`docs/architecture/API_AUTH.md`). Every request needs a bearer JWT of the configured issuer and
+audience (RS256, JWKS, expiry): `apiauth.Middleware` answers `401` (`WWW-Authenticate: Bearer`) for a
+missing or invalid token, also for an unknown path; the probes `/healthz`, `/readyz` and `/health`
+stay open. A product record is personal data of the customer, so what a caller reads depends on its
+scope:
+
+| Scope | Allows |
+| --- | --- |
+| `product:read` plus the customer claim | the token's own products only: the list is implied to be its own (`relatedParty.id` may be omitted; naming another customer is `403`) and `GET {id}` of a product of another customer, of no customer or of an unknown id is the same `404 {code:notFound}` (no existence leak) |
+| `product:read:any` | every product, the list with or without the `relatedParty.id` filter (operators, and the service credentials of the BFF and Recommendation) |
+
+A token without either scope, or with `product:read` but no customer claim (the claim is
+`https://tmf.rohekood.com/customer_id`, `CUSTOMER_ID_CLAIM_KEY` overrides the name), is `403` with
+`WWW-Authenticate: ... error="insufficient_scope"`; the scope is checked before the query is validated,
+so a caller without it learns nothing from a `400`. An empty `relatedParty.id` is still `400` rather
+than "everyone". The service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (a plain-`http`
+issuer is refused with `APP_ENV=production` or in Kubernetes).
+
+**Callers.** A customer reaches its products through the BFF, which is still the customer-scoping
+point: `GET /api/me/products[/{id}]` resolves the customer from the verified JWT email (party, then
+customer; the id is never taken from the request) and forwards it as `relatedParty.id`, reading as
+itself with a client-credentials token for `product:read:any` (`PRODUCT_INVENTORY_CLIENT_ID` /
+`_SECRET`, required whenever `PRODUCT_INVENTORY_URL` is set; the caller's own token carries no customer
+id yet, `real-auth0-customer-id-claim`). Recommendation reads a customer's holdings the same way
+(`AUTH_TOKEN_URL`, `AUTH_AUDIENCE`, `PRODUCT_INVENTORY_CLIENT_ID`/`_SECRET`, see its ARCHITECTURE.md s.5).
+The BFF reaches the service at `PRODUCT_INVENTORY_URL` (compose sets `http://product-inventory:8080`; the
+BFF default is empty, which leaves the routes unregistered, so a deployment without Product Inventory,
+e.g. the Helm chart before `gap-025-product-inventory-chart`, answers 404 rather than 502). A rejected
+service credential is a generic `502` on the BFF routes. The blast radius of the two `product:read:any`
+credentials and the network policy to restrict them are in `API_AUTH.md` (Operational notes).
 
 ## 3. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST
+* `DB_URL` (required), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required, s.2), `APP_ENV`, `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST
   API and the probes `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of
   `pkg/dbpool`.
 * Compose database `tmf_product_inventory_db` (`scripts/db-init.sql`, fresh volume only), host port
   `PRODUCT_INVENTORY_PORT` (default 8085).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-product-inventory-chart`),
   activation and the later TMF637 lifecycle states (they arrive with service activation and the
-  service inventory), the self-service page (`gap-025-product-inventory-customer-products-ui`), JWT
-  validation in the service itself (gap-010).
+  service inventory), the self-service page (`gap-025-product-inventory-customer-products-ui`).
+
+## 4. Known limitations
+* The identity provider does not emit the customer claim yet (`real-auth0-customer-id-claim`), so
+  `product:read` works only for tokens that carry it (the dev-auth issuer's `customerId`); until then
+  the BFF reads with its service credential. The role model that grants the scopes to people is
+  `gap-010-jwt-roles-scopes-authorization`.
+* Tokens are not revocable before they expire; the JWKS is cached for five minutes
+  (`docs/architecture/API_AUTH.md`).
+* No audit of who read which product beyond the request log; the service has no read-side audit trail.
+* The chart and network policy that keep the service reachable only by its callers are
+  `gap-025-product-inventory-chart` (gitops on hold).
