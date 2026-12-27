@@ -1,8 +1,10 @@
 package usecase_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -81,4 +83,23 @@ func TestValidateAsksTheGISForRangesOnlyWithoutAHouseNumber(t *testing.T) {
 	_, err = gisSvc(g).Validate(ctx, domain.Address{Street: "Main St", City: "Berlin"}, false)
 	require.NoError(t, err)
 	assert.Equal(t, 1, g.calls)
+}
+
+func TestCheckFeasibilityLogsTheCollapsedReasonButNotTheAddress(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	_, _, err := gisSvc(&fakeGIS{answer: domain.Serviceability{Reason: "CAPACITY_EXHAUSTED"}}).CheckFeasibility(ctx, berlin)
+	require.NoError(t, err)
+	assert.Contains(t, buf.String(), "level=WARN")
+	assert.Contains(t, buf.String(), "CAPACITY_EXHAUSTED")
+	assert.NotContains(t, buf.String(), "Main St")
+	assert.NotContains(t, buf.String(), "Berlin")
+
+	buf.Reset()
+	_, _, err = gisSvc(&fakeGIS{answer: domain.Serviceability{Reason: domain.ReasonOutOfFootprint}}).CheckFeasibility(ctx, berlin)
+	require.NoError(t, err)
+	assert.Empty(t, buf.String(), "the contract's own reason is not logged")
 }

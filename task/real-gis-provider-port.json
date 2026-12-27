@@ -65,6 +65,24 @@
       "recorded_by": "task-worker",
       "decision": "Verification: geo-address 100% statement coverage under -race (testcontainers); mutations of the selection (provider comparison inverted, production test inverted, allow flag inverted, default provider changed) all fail the tests; compose smoke (own project, unique image names, down -v) with rabbitmq, postgres and geo-address: the AMQP geography query answers served ZONE_A/GPON, unserved OUT_OF_FOOTPRINT, invalid INVALID_ADDRESS, identical to before; the REST checkServiceQualification answers qualified with ZONE_A/GPON, a seeded street ZONE_B/VDSL, and unqualified OUT_OF_FOOTPRINT; APP_ENV=production refuses to start, with the override it starts with the warning. The full qualification service was not started: its GIS client is unchanged and needs catalog and inventory consumers; the geography query it sends was driven directly. The ui-lint and ui-build checks could not run (node_modules absent in the worktree) and are unaffected.",
       "rationale": "Scope of the change is geo-address and docs; qualification is not touched."
+    },
+    {
+      "timestamp": "2026-12-27T20:00:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrective: the earlier verification and notes treat compose as setting neither APP_ENV nor GEO_GIS_*; that was wrong for the shipped compose. docker-compose.yml's geo-address service now forwards APP_ENV, GEO_GIS_PROVIDER and GEO_GIS_ALLOW_STANDIN, each defaulting to empty (empty is read as unset by the service), so APP_ENV=production docker compose up now reaches the production refusal. Verified in an isolated compose project (own image tags, no fixed container names, down -v): APP_ENV=production makes geo-address exit with the refusal, the default run starts and consumes q.geo.address.rpc as before.",
+      "rationale": "The compose comment tells operators to set APP_ENV=production for any shared run, so not forwarding it made the refusal unreachable on that path. Rejected: hard-coding the values in compose (would stop operators setting them) and a separate production compose file (more to keep in step)."
+    },
+    {
+      "timestamp": "2026-12-27T20:00:50Z",
+      "recorded_by": "task-worker",
+      "decision": "CheckFeasibility logs slog.Warn with the reason value only when an unserved provider reason is not OUT_OF_FOOTPRINT (an empty reason included) before reporting OUT_OF_FOOTPRINT; the address is never logged. Tested for the logged reason, absence of address parts, and silence for the contract's own reason.",
+      "rationale": "The collapse was unobservable, so a real provider's reasons that need a contract change could not be noticed. Rejected: returning the reason (the REST label and qualification know only OUT_OF_FOOTPRINT; gap-025-qualification-gis-reason owns that)."
+    },
+    {
+      "timestamp": "2026-12-27T20:00:50Z",
+      "recorded_by": "task-worker",
+      "decision": "checkGISProvider now treats APP_ENV 'prod' like 'production' (case-insensitive, trimmed), a small isProduction in cmd/server mirroring the self-service BFF's config.isProduction.",
+      "rationale": "No shared package holds the notion (the BFF's is unexported in its own module and each service is a standalone module), so a shared helper would need a new module dependency. Mirroring it keeps the refusal fail-safe for both spellings. Rejected: leaving only 'production', which lets a 'prod' deployment run the stand-in unnoticed."
     }
   ],
   "git": {
@@ -96,5 +114,5 @@
     ],
     "notes": "Head 352fbab9, 0 commits behind origin/main, merge-tree clean. geo-address 100% statements with -race in every package; qualification tests pass; gofmt, vet, build (all modules), golangci-lint (geo-address), shellcheck, helm lint, check-modules-standalone, tests/e2e vet, UI yarn install/lint/build pass. 9 mutations of the stand-in and the contract (field swap, wrong reason, inverted strict, error swallowed, ranges dropped/forged, served/unserved/ranges checks disabled) all killed by giscontract + stand-in tests. All gis.md file:line citations checked against the tree and correct; referenced tasks and files exist. Isolated compose smoke (own project, own images, down -v): AMQP geography query served ZONE_A/GPON, unserved OUT_OF_FOOTPRINT, invalid INVALID_ADDRESS; REST qualified ZONE_A/GPON, unqualified OUT_OF_FOOTPRINT, unqualified INVALID_ADDRESS; postgres down gives 500 internal error (a GIS failure is an error, not an unserved answer); APP_ENV=production refuses start with a clear message; with GEO_GIS_ALLOW_STANDIN=true it starts and logs the warning; GEO_GIS_PROVIDER=acme refuses. Reason mapping judged safe: transient provider failures are errors (not served=false), only an unserved answer with an unknown reason collapses to OUT_OF_FOOTPRINT, documented and tracked by gap-025-qualification-gis-reason. No deployment breaks: only compose references APP_ENV, geo-address has no chart, tmf-gitops has no geo-address or APP_ENV. Qualification was not run through the qualification service itself (needs catalog and inventory consumers; its client is unchanged and its tests pass). Non-blocking findings tracked in real-gis-provider-port-followups: compose does not forward APP_ENV/GEO_GIS_* to geo-address, silent reason collapse, contract Check misses documented limits, end-to-end qualification once a real adapter exists. OVERRIDE by pr-decision 2026-12-27: re-ran geo-address -race -cover (100% every package), gofmt, vet, golangci-lint, check-modules-standalone, merge-tree clean, and one mutation (provider comparison inverted) was killed. The verdict is overturned only because two items filed as non-blocking undermine the owner's production direction: the production refusal does not reach geo-address under compose, and the reason collapse is unobservable. Both are small and belong to this PR; the follow-up task should keep only the giscontract limits and the end-to-end item."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

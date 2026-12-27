@@ -15,7 +15,7 @@ const gisStandIn = "standin"
 // rules and gazetteer table answering as the GIS (a test double, for tests and staging). It is the
 // only adapter until a real provider's is written (docs/interfaces/external/gis.md), so any other
 // value is refused. A production deployment must not run the stand-in without anyone noticing:
-// with APP_ENV=production the start is refused unless GEO_GIS_ALLOW_STANDIN=true says it is
+// with APP_ENV=production (or "prod", as the self-service BFF also reads it) the start is refused unless GEO_GIS_ALLOW_STANDIN=true says it is
 // intended (a pilot on the table data), and then a warning is logged.
 func checkGISProvider(getEnv func(string) string) error {
 	provider := strings.ToLower(strings.TrimSpace(getEnv("GEO_GIS_PROVIDER")))
@@ -25,7 +25,7 @@ func checkGISProvider(getEnv func(string) string) error {
 	if provider != gisStandIn {
 		return fmt.Errorf("GEO_GIS_PROVIDER %q is unknown: the only provider is %q", provider, gisStandIn)
 	}
-	if !strings.EqualFold(strings.TrimSpace(getEnv("APP_ENV")), "production") {
+	if !isProduction(getEnv("APP_ENV")) {
 		return nil
 	}
 	allowed := false
@@ -42,4 +42,15 @@ func checkGISProvider(getEnv func(string) string) error {
 	}
 	slog.Warn("running the stand-in GIS in production: coverage comes from the gazetteer table, not a GIS", "provider", provider)
 	return nil
+}
+
+// isProduction mirrors the self-service BFF's reading of APP_ENV (services/self-service/bff/internal/config):
+// "production" and "prod", case-insensitive. Each service is a module of its own and no shared
+// package holds the notion, so it is repeated here rather than a module dependency added.
+func isProduction(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "production", "prod":
+		return true
+	}
+	return false
 }

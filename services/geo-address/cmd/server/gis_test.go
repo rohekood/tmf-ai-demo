@@ -24,6 +24,7 @@ func TestCheckGISProvider(t *testing.T) {
 		"unknown provider is refused in production too": {map[string]string{"GEO_GIS_PROVIDER": "acme", "APP_ENV": "production"}, "is unknown"},
 		"production refuses the default":                {map[string]string{"APP_ENV": "production"}, "refused with APP_ENV=production"},
 		"production refuses the named stand-in":         {map[string]string{"APP_ENV": " Production ", "GEO_GIS_PROVIDER": "standin"}, "refused with APP_ENV=production"},
+		"prod is production too":                        {map[string]string{"APP_ENV": "PROD"}, "refused with APP_ENV=production"},
 		"production refuses with the override false":    {map[string]string{"APP_ENV": "production", "GEO_GIS_ALLOW_STANDIN": "false"}, "refused with APP_ENV=production"},
 		"production accepts the explicit override":      {map[string]string{"APP_ENV": "production", "GEO_GIS_ALLOW_STANDIN": "true"}, ""},
 		"production rejects a malformed override":       {map[string]string{"APP_ENV": "production", "GEO_GIS_ALLOW_STANDIN": "yes please"}, "GEO_GIS_ALLOW_STANDIN must be true or false"},

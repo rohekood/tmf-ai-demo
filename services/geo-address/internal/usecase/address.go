@@ -4,6 +4,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/core/ports"
@@ -121,7 +122,11 @@ func (s *Address) CheckFeasibility(ctx context.Context, a domain.Address) (domai
 	if !c.Served {
 		// ReasonOutOfFootprint is the only reason the contract defines (and the only one the REST
 		// answer's label and qualification know), so a provider's other or missing reason is
-		// reported as it, not passed on.
+		// reported as it, not passed on. The collapse is logged, the reason value only (never the
+		// address), so a real provider's reasons that need a contract change can be noticed.
+		if c.Reason != domain.ReasonOutOfFootprint {
+			slog.Warn("GIS unserved reason is not in the contract, reported as OUT_OF_FOOTPRINT", "reason", c.Reason)
+		}
 		return a, domain.Feasibility{Reason: domain.ReasonOutOfFootprint}, nil
 	}
 	return a, domain.Feasibility{Feasible: true, Zone: c.Zone, Technology: c.Technology}, nil
