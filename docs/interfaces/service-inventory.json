@@ -5,6 +5,13 @@
       "serviceOrder": "{id: uuid (required), orderId? (the product order id, kept on the service), sagaId?, customerId? (the service owner), state: completed creates services, serviceOrderItem: [{id (required), action: add, service: {serviceSpecification: {id}}}]}"
     }
   },
+  "evt.order.management.cancelled": {
+    "description": "Consumed by services/service-inventory from q.service.inventory.cancel (bound to ex.domain.order with this routing key, dead-letter chain q.service.inventory.cancel.dlx -> q.service.inventory.cancel.dlq); published by Order Management (docs/interfaces/order-management.json). Result cancelled or already_cancelled terminates (state terminated, updated_at moved, audited) every service whose stored product order id (the service order's orderId) equals the event's orderId, and remembers the order in cancelled_product_orders, so a service created for it afterwards (the service order's completed event overtaking the cancel, the queues being independent) is created terminated; not_found is acknowledged and ignored. Idempotent: a redelivery terminates nothing more. An event that is not JSON, or a cancelled one without an orderId, is dead-lettered (q.service.inventory.cancel.dlq); a database failure is retried. Cancel after completion is only possible through the race of docs/interfaces/order-management.json (a cancel while the recorded fulfilment still lags a completed service order): Service Ordering leaves such a service order completed, so this is what ends its services. Resource Inventory is not told (its resources stay as they are).",
+    "payload": {
+      "orderId": "string (required for a cancelled result; the product order id the services were created for)",
+      "result": "string: cancelled | already_cancelled terminate, anything else is ignored"
+    }
+  },
   "GET /tmf-api/serviceInventory/v4/service": {
     "description": "TMF638 Service collection (read only; there is no POST: services exist only as the result of a completed service order). Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count (every match) and X-Result-Count (this page) headers. relatedParty.id=<customerId> lists one customer's services; state=<state> keeps one TMF638 state (feasibilityChecked, designed, reserved, inactive, active, terminated; anything else, an empty value included, is 400); the filters combine. An empty relatedParty.id is 400, never 'everybody'. Unauthenticated until gap-025-service-inventory-api-auth.",
     "response": {

@@ -37,6 +37,14 @@ const (
 	inventoryQueue              = "q.service.inventory"
 )
 
+// The product order cancel: Order Management's evt.order.management.cancelled terminates the services of
+// the order, on a queue of its own (provisioned in scripts/rabbitmq/definitions.json).
+const (
+	evtProductOrderCancelled = "evt.order.management.cancelled"
+	orderExchange            = "ex.domain.order"
+	cancelQueue              = "q.service.inventory.cancel"
+)
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
@@ -122,7 +130,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", inventoryQueue, evtServiceOrderStateChanged, err)
 		}
-		return func() { _ = c.Close() }, nil
+		cancels, err := newConsumerFunc(conn, orderExchange, cancelQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", cancelQueue, err)
+		}
+		if err := cancels.Subscribe(evtProductOrderCancelled, events.HandleProductOrderCancelled); err != nil {
+			_ = cancels.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", cancelQueue, evtProductOrderCancelled, err)
+		}
+		return func() { _ = cancels.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

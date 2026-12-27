@@ -28,15 +28,17 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.service.inventory")
+	topologytest.AssertConsumes(t, &rec, "q.service.inventory", "q.service.inventory.cancel")
 	// The service order state events reach this queue, Order Management's fulfilment queue and
 	// Assurance's fallout queue, and nothing else.
 	assert.ElementsMatch(t, []string{"q.service.inventory", "q.order.management.fulfilment", "q.assurance.service"},
 		topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
+	// The product order cancel reaches this queue next to the other order consumers' queues.
+	assert.Contains(t, topologytest.Routes(t, "ex.domain.order", "evt.order.management.cancelled"), "q.service.inventory.cancel")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -68,6 +70,8 @@ func TestDefinitionsBindTheServiceFlow(t *testing.T) {
 	for _, want := range []string{
 		"ex.domain.service -> q.service.inventory : evt.service.order.state.changed",
 		"q.service.inventory.dlx -> q.service.inventory.dlq : ",
+		"ex.domain.order -> q.service.inventory.cancel : evt.order.management.cancelled",
+		"q.service.inventory.cancel.dlx -> q.service.inventory.cancel.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
@@ -76,6 +80,7 @@ func TestDefinitionsBindTheServiceFlow(t *testing.T) {
 		exchanges[e.Name] = true
 	}
 	assert.True(t, exchanges["q.service.inventory.dlx"], "the dead-letter exchange is declared")
+	assert.True(t, exchanges["q.service.inventory.cancel.dlx"], "the cancel queue's dead-letter exchange is declared")
 	queues := map[string]map[string]any{}
 	for _, q := range defs.Queues {
 		queues[q.Name] = q.Arguments
@@ -83,4 +88,14 @@ func TestDefinitionsBindTheServiceFlow(t *testing.T) {
 	require.Contains(t, queues, "q.service.inventory")
 	assert.Equal(t, "q.service.inventory.dlx", queues["q.service.inventory"]["x-dead-letter-exchange"])
 	assert.Contains(t, queues, "q.service.inventory.dlq")
+	require.Contains(t, queues, "q.service.inventory.cancel")
+	assert.Equal(t, "q.service.inventory.cancel.dlx", queues["q.service.inventory.cancel"]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, "q.service.inventory.cancel.dlq")
+	// The cancel queue is bound to the cancel event and nothing else.
+	for _, b := range defs.Bindings {
+		if b.Destination == "q.service.inventory.cancel" {
+			assert.Equal(t, "ex.domain.order", b.Source)
+			assert.Equal(t, "evt.order.management.cancelled", b.Key)
+		}
+	}
 }

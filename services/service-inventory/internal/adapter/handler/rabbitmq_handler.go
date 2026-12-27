@@ -68,3 +68,23 @@ func (h *EventHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 	}
 	return err
 }
+
+// HandleProductOrderCancelled handles evt.order.management.cancelled
+// (docs/interfaces/order-management.json): a cancelled product order (result cancelled or
+// already_cancelled) terminates the services created for it; not_found is ignored. An event that
+// is not JSON, or says cancelled without naming the order, is dead-lettered (rabbitmq.Permanent);
+// any other failure is returned so the message is redelivered (the termination is idempotent).
+func (h *EventHandler) HandleProductOrderCancelled(ctx context.Context, payload []byte) error {
+	var evt struct {
+		OrderID string `json:"orderId"`
+		Result  string `json:"result"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := h.uc.ProductOrderCancelled(ctx, domain.ProductOrderCancelledEvent{OrderID: evt.OrderID, Result: evt.Result})
+	if errors.Is(err, domain.ErrInvalidEvent) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}

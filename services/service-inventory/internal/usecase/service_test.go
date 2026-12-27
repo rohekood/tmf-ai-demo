@@ -22,12 +22,22 @@ type fakeRepo struct {
 	list      []domain.Service
 	listArgs  [3]any
 	listTotal int
+	// terminated records TerminateForProductOrder's arguments.
+	terminated []string
+	termAt     time.Time
+	termCount  int
+	termErr    error
 }
 
 func (f *fakeRepo) CreateServices(_ context.Context, s []domain.Service) error {
 	f.calls++
 	f.created = append(f.created, s...)
 	return f.createEr
+}
+func (f *fakeRepo) TerminateForProductOrder(_ context.Context, id string, at time.Time) (int, error) {
+	f.terminated = append(f.terminated, id)
+	f.termAt = at
+	return f.termCount, f.termErr
 }
 func (f *fakeRepo) GetService(context.Context, string) (domain.Service, error) {
 	return f.service, f.getErr
@@ -117,4 +127,38 @@ func TestListServices_PassesTheFilterAndPaging(t *testing.T) {
 	assert.Len(t, got, 1)
 	assert.Equal(t, 9, total)
 	assert.Equal(t, [3]any{f, 5, 10}, repo.listArgs)
+}
+
+func TestProductOrderCancelled_TerminatesTheServicesOfACancelledOrder(t *testing.T) {
+	for _, result := range []string{"cancelled", "already_cancelled"} {
+		repo := &fakeRepo{termCount: 2}
+
+		require.NoError(t, newUC(repo).ProductOrderCancelled(context.Background(), domain.ProductOrderCancelledEvent{OrderID: "po-1", Result: result}), result)
+
+		assert.Equal(t, []string{"po-1"}, repo.terminated, result)
+		assert.Equal(t, fixed, repo.termAt, result)
+	}
+}
+
+func TestProductOrderCancelled_NotFoundAndOtherResultsAreIgnored(t *testing.T) {
+	for _, result := range []string{"not_found", "", "whatever"} {
+		repo := &fakeRepo{}
+		// Not even an invalid id is worth dead-lettering when nothing is cancelled.
+		require.NoError(t, newUC(repo).ProductOrderCancelled(context.Background(), domain.ProductOrderCancelledEvent{Result: result}), result)
+		assert.Empty(t, repo.terminated, result)
+	}
+}
+
+func TestProductOrderCancelled_Failures(t *testing.T) {
+	t.Run("no order id", func(t *testing.T) {
+		repo := &fakeRepo{}
+		err := newUC(repo).ProductOrderCancelled(context.Background(), domain.ProductOrderCancelledEvent{Result: "cancelled"})
+		assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
+		assert.Empty(t, repo.terminated)
+	})
+	t.Run("repository", func(t *testing.T) {
+		boom := errors.New("boom")
+		err := newUC(&fakeRepo{termErr: boom}).ProductOrderCancelled(context.Background(), domain.ProductOrderCancelledEvent{OrderID: "po", Result: "cancelled"})
+		assert.Equal(t, boom, err)
+	})
 }

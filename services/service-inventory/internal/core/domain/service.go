@@ -10,8 +10,9 @@ import (
 )
 
 // Service states (TMF638 ServiceStateType). A service is created active when its service order
-// completes; the other states are valid filter values, and the transitions to them (terminated
-// when a service order cancels it, inactive and the rest with activation) are follow-ups.
+// completes and becomes terminated when its product order is cancelled (ProductOrderCancelled); the
+// other states are valid filter values, and the transitions to them (inactive and the rest with
+// activation, terminated by a service order delete action) are follow-ups.
 const (
 	StateFeasibilityChecked = "feasibilityChecked"
 	StateDesigned           = "designed"
@@ -42,6 +43,34 @@ var ErrInvalidEvent = errors.New("invalid service order event")
 
 // ErrNotFound is returned when no service has the requested id.
 var ErrNotFound = errors.New("service not found")
+
+// Results of evt.order.management.cancelled (docs/interfaces/order-management.json). Only the first two
+// mean a cancelled product order; not_found names no order.
+const (
+	ProductCancelResultCancelled        = "cancelled"
+	ProductCancelResultAlreadyCancelled = "already_cancelled"
+)
+
+// ProductOrderCancelledEvent is evt.order.management.cancelled: the product order the services of
+// which are terminated when Result says it is cancelled.
+type ProductOrderCancelledEvent struct {
+	OrderID string
+	Result  string
+}
+
+// Cancelled reports whether the event says the product order is cancelled (a redelivered cancel
+// included): the only results that terminate services.
+func (e ProductOrderCancelledEvent) Cancelled() bool {
+	return e.Result == ProductCancelResultCancelled || e.Result == ProductCancelResultAlreadyCancelled
+}
+
+// Validate rejects a cancelled event that names no order: no service could be matched to it.
+func (e ProductOrderCancelledEvent) Validate() error {
+	if e.OrderID == "" {
+		return fmt.Errorf("%w: product order cancel without an orderId", ErrInvalidEvent)
+	}
+	return nil
+}
 
 // ServiceOrderEvent is evt.service.order.state.changed (docs/interfaces/service-ordering.json):
 // the service order Service Ordering moved into State, with its customer and items.

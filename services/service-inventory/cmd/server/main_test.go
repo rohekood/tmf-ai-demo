@@ -370,6 +370,38 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to subscribe q.service.inventory to evt.service.order.state.changed")
 	})
+
+	t.Run("create the cancel consumer", func(t *testing.T) {
+		calls := 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			calls++
+			if queue == "q.service.inventory.cancel" {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: &calls, failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service.inventory.cancel")
+	})
+
+	t.Run("subscribe the cancel consumer", func(t *testing.T) {
+		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.inventory.cancel to evt.order.management.cancelled")
+	})
 }
 
 func TestRun_ServesProbes(t *testing.T) {
@@ -480,6 +512,105 @@ func TestRun_CreatesServicesEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+// TestRun_TerminatesTheServicesOfACancelledProductOrder drives the cancel through the real wiring:
+// the services of a completed service order are active; evt.order.management.cancelled for their
+// product order terminates them (and only them), a redelivery and the other results change
+// nothing, and a service order that completes after the cancel is created terminated.
+func TestRun_TerminatesTheServicesOfACancelledProductOrder(t *testing.T) {
+	dbURL := newDatabase(t, "service_cancel_e2e")
+	customer := "cust-" + uuid.NewString()
+	cancelled, other, lateOrder := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.Background()
+	// One service order per product order, published once per call: the id is fixed per order so
+	// the republishing that waits for the queue binding stays idempotent.
+	soIDs := map[string]string{}
+	completeOnce := func(productOrder string) {
+		if soIDs[productOrder] == "" {
+			soIDs[productOrder] = uuid.NewString()
+		}
+		_ = pub.Publish(pubCtx, "ex.domain.service", "evt.service.order.state.changed", map[string]any{
+			"serviceOrder": map[string]any{
+				"id": soIDs[productOrder], "orderId": productOrder, "customerId": customer, "state": "completed",
+				"serviceOrderItem": []map[string]any{{"id": "1", "action": "add", "service": map[string]any{"serviceSpecification": map[string]any{"id": "CFS_HSI"}}}},
+			},
+		})
+	}
+	cancelEvent := func(orderID, result string) {
+		_ = pub.Publish(pubCtx, "ex.domain.order", "evt.order.management.cancelled", map[string]any{
+			"sagaId": uuid.NewString(), "orderId": orderID, "customerId": customer, "result": result,
+		})
+	}
+	states := func() map[string]string {
+		resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/serviceInventory/v4/service?relatedParty.id=" + customer)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		got := map[string]string{}
+		for _, s := range out {
+			item := s["serviceOrderItem"].([]any)[0].(map[string]any)
+			for po, so := range soIDs {
+				if item["serviceOrderId"] == so {
+					got[po] = s["state"].(string)
+				}
+			}
+		}
+		return got
+	}
+
+	require.Eventually(t, func() bool {
+		completeOnce(cancelled)
+		completeOnce(other)
+		return len(states()) == 2
+	}, 30*time.Second, 500*time.Millisecond, "the services were not created")
+	assert.Equal(t, map[string]string{cancelled: "active", other: "active"}, states())
+
+	// Results that cancel nothing, then the real cancel (republished until the queue is bound).
+	cancelEvent(cancelled, "not_found")
+	require.Eventually(t, func() bool {
+		cancelEvent(cancelled, "cancelled")
+		return states()[cancelled] == "terminated"
+	}, 30*time.Second, 500*time.Millisecond, "the cancel did not terminate the service")
+	cancelEvent(cancelled, "cancelled")
+	cancelEvent(cancelled, "already_cancelled")
+	cancelEvent(other, "not_found")
+	time.Sleep(2 * time.Second)
+	assert.Equal(t, map[string]string{cancelled: "terminated", other: "active"}, states(), "only the cancelled order's service is terminated")
+
+	// A cancel that overtakes the completed event: the service is created terminated.
+	cancelEvent(lateOrder, "cancelled")
+	time.Sleep(time.Second)
+	require.Eventually(t, func() bool {
+		completeOnce(lateOrder)
+		return states()[lateOrder] != ""
+	}, 30*time.Second, 500*time.Millisecond)
+	assert.Equal(t, "terminated", states()[lateOrder])
 }
 
 // The production failure: the broker drops the service's connections while it runs. The service

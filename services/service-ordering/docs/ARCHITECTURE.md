@@ -357,7 +357,7 @@ any other failure is returned and the event is retried.
 `gap-025-product-order-cancel`, queued by the TMF622 `POST .../cancelProductOrder` of a completed product
 order (`services/order-management/docs/ARCHITECTURE.md` s.1.5), which is the cancel that reaches an order this
 service has decomposed. Order Management refuses that cancel once the recorded fulfilment of the order is `completed`, so
-the final-order rule above only decides the narrow race between the two.
+the final-order rule above only decides the narrow race between the two. In that race the services of the completed service order exist: Service Inventory consumes the same event on its own queue and terminates them (`services/service-inventory/docs/ARCHITECTURE.md` s.1); their resources are not released (follow-up).
 
 **Finding a cancelled product order whose service order is final.** `CancelForProductOrder` logs it at **Warn** with the
 message `product order cancelled but its service order is final and stays` and the fields `orderId` (the product order's id, the service order's `externalId`), `serviceOrderId` and `state`

@@ -702,7 +702,9 @@ services:
     # TMF638 Service Inventory, first slice: consumes evt.service.order.state.changed (ex.domain.service
     # -> q.service.inventory, dead-letter chain q.service.inventory.dlx/.dlq) and, when a service order
     # completes, stores one active Service per add item (idempotent on service order id and item id;
-    # no other state creates anything). Read API, filtered by customer and state:
+    # no other state creates anything), and consumes evt.order.management.cancelled (ex.domain.order ->
+    # q.service.inventory.cancel, dead-letter chain .dlx/.dlq) to terminate the services of a cancelled
+    # product order. Read API, filtered by customer and state:
     #   GET http://localhost:${SERVICE_INVENTORY_PORT:-8100}/tmf-api/serviceInventory/v4/service?relatedParty.id=<customerId>&state=active
     #   GET http://localhost:${SERVICE_INVENTORY_PORT:-8100}/tmf-api/serviceInventory/v4/service/{id}
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume

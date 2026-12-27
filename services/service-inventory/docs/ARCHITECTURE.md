@@ -4,8 +4,8 @@
 Service Inventory is the TMF638 "what services are running for the customer" component of the
 order-to-cash scope (`docs/ANALYSIS.md` s.2.4, owner answer D to Q1, task
 `gap-025-order-to-cash-scope`). First slice: when a service order completes it stores one active
-service instance per order item and serves them over a read-only TMF638 REST API, filtered by
-customer and state. Hexagonal layout like Product Inventory (`internal/core`, `internal/usecase`,
+service instance per order item, terminates them when their product order is cancelled, and serves
+them over a read-only TMF638 REST API, filtered by customer and state. Hexagonal layout like Product Inventory (`internal/core`, `internal/usecase`,
 `internal/adapter`), PostgreSQL via GORM, golang-migrate migrations. It publishes no events, so
 there is no outbox.
 
@@ -14,6 +14,9 @@ there is no outbox.
 ```
 ex.domain.service  evt.service.order.state.changed {serviceOrder: {id, orderId, sagaId, customerId, state, serviceOrderItem[]}}
                    -> q.service.inventory -> one Service (state active) per "add" item, when state is completed
+ex.domain.order    evt.order.management.cancelled {sagaId, orderId, customerId, result}
+                   -> q.service.inventory.cancel -> the services of product order orderId become terminated
+                   (dead letters: q.service.inventory.cancel.dlx -> q.service.inventory.cancel.dlq)
 ```
 
 * **Only `completed` creates services.** Service Ordering publishes every state change; the
@@ -25,7 +28,7 @@ ex.domain.service  evt.service.order.state.changed {serviceOrder: {id, orderId, 
 * **The event carries what the services need**: the customer (`customerId`, set when the service
   order came from a product order; a service order created over REST may have none: it is still
   accepted, with a WARN carrying the service order id and sagaId, and its services have no owner), the product order id
-  (`orderId`, stored on the service for the later terminate-on-cancel work) and per item its id,
+  (`orderId`, stored on the service: the key of the terminate-on-cancel below) and per item its id,
   action and `service.serviceSpecification.id`. No synchronous call is made to Service Ordering.
 * **Idempotency**: `services (service_order_id, service_order_item_id)` is unique. A redelivered
   `completed` event inserts nothing (`ON CONFLICT DO NOTHING`) and keeps the first delivery's
@@ -35,12 +38,47 @@ ex.domain.service  evt.service.order.state.changed {serviceOrder: {id, orderId, 
   a UUID or one of whose items has no id) is dead-lettered (`rabbitmq.Permanent`) to
   `q.service.inventory.dlq`; a database failure is retried by the consumer, then dead-lettered like
   any failure, keeping the full event for an operator to replay.
+* **What terminates a service (decision, `gap-025-service-inventory-terminate-on-cancel`).** A service
+  order is final once `completed`, so Service Ordering's own cancel never reaches the services. The
+  only event that can end them today is the **product order cancel**,
+  `evt.order.management.cancelled` with result `cancelled` or `already_cancelled` (`not_found` is
+  ignored), matched on the stored `product_order_id` (the service order's `orderId`). Honest
+  reachability: Order Management's `cancelProductOrder` refuses an installed order and one whose
+  recorded fulfilment is `completed` (order-management s.1.5), and the POCV compensation cancel
+  concerns orders that were never decomposed. So a cancel after a *completed* service order exists
+  only as the **race** the order service documents: the recorded fulfilment lags the service
+  order's `completed` event (about a second, the outbox), the cancel is accepted, Service
+  Ordering finds its service order final, logs "product order cancelled but its service order is
+  final and stays" at Warn, and the services exist. Without this consumer those services would
+  stay `active` for a cancelled order; with it they are `terminated`. A later `cancelProductOrder`
+  rule (a return) would use the same event.
+* **Idempotent, audited, race-safe.** One transaction (advisory lock per product order id, the same
+  lock the creation takes) records the order in `cancelled_product_orders` (primary key the order
+  id, audited) and runs `UPDATE services SET state = 'terminated', updated_at = ... WHERE
+  product_order_id = ? AND state <> 'terminated'`: a redelivery moves nothing and writes no audit
+  row; the update is audited like the creation (`X-User-ID`, else `system.service-inventory`).
+  Because the cancel and the `completed` event arrive on different queues, in either order,
+  the creation transaction takes the same lock and, after the insert, terminates the services of any
+  order found in `cancelled_product_orders`: a service created after its order's cancel is born
+  `terminated`, never `active`. The table grows by one row per cancelled order (it also gets the
+  cancels of orders that never had a service, e.g. POCV compensations; it is never pruned: row
+  count equals the cancelled orders, a retention is a follow-up). A service of no product order
+  (REST-created service order) is never matched.
+* **Not covered (follow-ups).** The service order `delete` action (decommission, a return) is
+  not produced by Service Ordering yet (only `add` exists) and so terminates nothing here; when it
+  does, it terminates by service order item the same way. **Resource Inventory is not told**:
+  the cancel of a *completed* service order releases no resources (Service Ordering leaves it
+  as it is, `cmd.resource.order.cancel` is not sent), so in the race the services are
+  `terminated` while their resources stay allocated and (once `gap-025-resource-inventory-lifecycle`
+  lands) `inService`; retiring them needs Service Ordering to release a completed order's
+  resources on the cancel, which is the open race follow-up in
+  `gap-025-product-order-cancel-followups`, not a Service Inventory change.
 * The writes are audited (`audit.logged_actions`) as the saga's user (`X-User-ID`), else
   `system.service-inventory`.
 
-Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbitmq/definitions.json`
+Queues, dead-letter exchanges/queues and bindings are provisioned by `scripts/rabbitmq/definitions.json`
 (pinned by `cmd/server/topology_test.go`, which also pins that Order Management's fulfilment queue
-and this one are the only queues bound to the event). The contract is
+and this one are the only queues bound to the service order event, and the cancel queue's binding). The tmf-gitops topology (on hold) must carry `q.service.inventory.cancel`, its `.dlx`/`.dlq` and the `ex.domain.order` binding before the service is deployed from a chart. The contract is
 `docs/interfaces/service-inventory.json` (pinned by `internal/usecase/contract_test.go` against
 `docs/interfaces/service-ordering.json`).
 
@@ -54,8 +92,8 @@ filters combine; an empty or unknown value is 400, never "everything") and
 another customer is 404 too). Fields: `id`, `href`, `state`, `startDate` (when the service was
 recorded), `serviceSpecification` (`id`), `relatedParty` (the customer), `serviceOrderItem`
 (`serviceOrderId`, `itemId`, `itemAction`), `@type`. There is no POST: services exist only as the
-result of a completed service order. Only `active` is ever produced in this slice; the other states
-are accepted as filter values for the lifecycle that follows.
+result of a completed service order. `active` and `terminated` (the product order was cancelled) are
+produced; the other states are accepted as filter values for the lifecycle that follows.
 
 **Authorisation.** The service does not authenticate: no backend service validates a JWT yet
 (`gap-010-jwt-roles-scopes-authorization`), so it must be reachable only from inside the
@@ -71,6 +109,4 @@ own through the BFF) like its siblings.
   port `SERVICE_INVENTORY_PORT` (default 8100).
 * Not covered here (follow-up tasks): the Helm chart and gitops deployment
   (`gap-025-service-inventory-chart`), authentication (`gap-025-service-inventory-api-auth`),
-  terminating the services of a cancelled service order or product order
-  (`gap-025-service-inventory-terminate-on-cancel`), service lifecycle states beyond `active` and
-  modify/delete actions (with `gap-025-service-activation-followups`), the BFF/UI.
+  service lifecycle states beyond `active` and `terminated`, and modify/delete actions (with `gap-025-service-activation-followups`), the BFF/UI.
