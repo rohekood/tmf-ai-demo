@@ -97,5 +97,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of rework round 1 at head f9812f1f (0 behind origin/main). Both pr-decision requirements met. (1) docker-compose geo-address forwards APP_ENV, GEO_GIS_PROVIDER, GEO_GIS_ALLOW_STANDIN with empty defaults: 'docker compose config' shows APP_ENV production when set and empty otherwise. Isolated compose run (own project revgis793, own image names, down -v, images removed): APP_ENV=production exits 1 every restart with 'refused with APP_ENV=production'; default starts, consumer on q.geo.address.rpc and 'Geographic Address Service Started'. (2) CheckFeasibility logs slog.Warn with the reason only when an unserved reason is not OUT_OF_FOOTPRINT; mutation-proved: dropping the log fails TestCheckFeasibilityLogsTheCollapsedReasonButNotTheAddress (no CAPACITY_EXHAUSTED in output), adding the street to the log fails it (Main St found); the contract's own reason logs nothing. Optional 'prod' alias via isProduction, with a PROD test, accepted. geo-address 100% statements with -race in every package; gofmt, go vet, golangci-lint (geo-address) clean; check-modules-standalone passes; no go.work.sum churn. Non-blocking finding tracked in followups: isProduction is duplicated from the BFF config. No visible surface changed beyond compose env, covered by the compose run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T20:09:17Z",
+    "verdict": "merge",
+    "notes": "Round 2 at 6a1937d2. Both round-1 requirements verified in diff: docker-compose.yml forwards APP_ENV/GEO_GIS_PROVIDER/GEO_GIS_ALLOW_STANDIN; CheckFeasibility logs slog.Warn with the reason only for a collapsed reason. Re-ran geo-address go test -race -count=1 -cover: 100% in all 9 packages. Own mutation (inverted isProduction check in cmd/server/gis.go) failed the tests, reverted. gofmt, go vet, golangci-lint clean; check-modules-standalone passes; board validator clean; merge-tree vs origin/main clean; reviewed_at full RFC3339; no go.work.sum churn."
   }
 }
