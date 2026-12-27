@@ -24,7 +24,7 @@ describe('creditRefusal', () => {
 });
 
 describe('creditReasonText', () => {
-    it.each(['PRIOR_DEFAULTS', 'ARREARS', 'ARREARS_LIMIT_EXCEEDED', 'HIGH_MONTHLY_COMMITMENT'])(
+    it.each(['PRIOR_DEFAULTS', 'ARREARS', 'ARREARS_LIMIT_EXCEEDED', 'HIGH_MONTHLY_COMMITMENT', 'BUREAU_UNAVAILABLE'])(
         'has friendly copy for %s', (code) => {
             const text = creditReasonText(code);
             expect(text).not.toContain(code);

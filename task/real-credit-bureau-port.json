@@ -1,7 +1,7 @@
 {
   "title": "External credit bureau adapter behind HistoryStore with contract",
   "description": "Priority: P2. The credit history store stands in for an outside agency. Evidence: services/credit-check/internal/core/ports/ports.go:19, services/credit-check/cmd/server/main.go:134. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check, docs/interfaces/external",
   "depends_on": [
@@ -10,15 +10,54 @@
   "checklist": [
     {
       "step": "Bureau adapter behind HistoryStore selectable by config; contract in docs/interfaces/external/credit-bureau.md; mock refused when APP_ENV=production",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Credit Check's own history (HistoryStore, table credit_history) stays Credit Check's; the external agency is a new port Bureau.Lookup(customerId, currency) returning defaults, arrears and an explicit currency. Tenure comes only from the own history; where both know defaults or arrears the worse figure counts.",
+      "rationale": "Owner: Credit Check owns the history. Rejected: replacing the table by the bureau (breaks the operator seed script and the customer-event tenure) and taking the bureau's figures over the own ones (a clean bureau would erase a default the platform recorded). The stand-in bureau reads the same table, so behaviour is unchanged."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "A bureau outage, timeout, invalid report or unmatched subject maps to a referral with reason BUREAU_UNAVAILABLE, scored on the own facts; a decline of the own facts stands; only the caller giving up is an error. Default deadline 3s (CREDIT_BUREAU_TIMEOUT).",
+      "rationale": "Rejected: approving (credit risk on missing data), declining or the old internal error/502 (bounces every order for an outage that is not the customer's fault). A referral reuses the TMF622 hold, with the owner's rule (remind after about 4 working hours, reject after about 3 days with 'review expired'); that reminder/expiry is the open task gap-025-credit-referral-review-sla, not built here. BFF, POCV and Order Management already carry referrals; only the UI copy for the new reason was added."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "The bureau is not asked for an invalid request, a currency without limits or an exempt customer (Policy.Scored); the report must be in the asked currency (BureauReport.Currency, validated by the use case).",
+      "rationale": "Limits are per currency and there is no exchange rate; an exempt customer in a currency without limits is still refused; a bureau call is billed and an exempt customer must not depend on bureau availability. Rejected: converting currencies in the platform."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Stand-in fixtures: CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS, _SLOW_IDS and _DELAY, refused with APP_ENV=production even with CREDIT_BUREAU_ALLOW_STANDIN=true; they let a compose smoke drive an outage and a timeout.",
+      "rationale": "Same pattern as the appointment stand-in seed. Rejected: a per-request fault flag (callers would control it) and killing the database (also breaks the own history)."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Dockerfile builds ./cmd/server instead of cmd/server/main.go; credit-check chart 0.3.0 and tmf-platform 0.12.0 with regenerated Chart.lock.",
+      "rationale": "The new bureau.go lives in package main, so the file-only build would not compile; chart env forwarding bumps the chart and the umbrella as in account-payment."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification not done: a compose smoke through the full order flow (BFF, cart, POCV) was not run; the approval was driven through the same cmd.credit.check.assess command on a minimal postgres, rabbitmq and credit-check stack.",
+      "rationale": "The full stack needs many more uniquely named images; the callers' handling of referred is unchanged and covered by their own tests."
     }
   ]
 }

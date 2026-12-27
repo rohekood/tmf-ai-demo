@@ -2,7 +2,7 @@
 
 ## Overview
 Credit Check scores a customer with **deterministic rules** on the customer's **credit history**,
-which it holds itself, and answers a command with `approved`, `declined` or `referred`. It is the Sales "Credit Check" component of the
+which it owns, and on the report of an **external credit bureau** (section 2b), and answers a command with `approved`, `declined` or `referred`. It is the Sales "Credit Check" component of the
 order-to-cash scope (`docs/ANALYSIS.md` s.2.6, `docs/ANALYSIS_BROADBAND.md` s.1.1 and s.5.1; owner
 answer D to Q1 on `gap-025-order-to-cash-scope`). The BFF checkout calls it before it submits an order (section 5).
 
@@ -10,8 +10,9 @@ It **owns the credit history** (section 2a) in its own Postgres database, `tmf_c
 only ever reads it when it scores: no outbox, no writes from the check itself. The one thing the service
 writes is a customer's `customer_since` date, learned from the customer events (section 2a). A decision is a function of the request
 and the stored history, so a redelivered command is simply answered again and replicas need no
-coordination. The history stands in for an outside credit agency (owner decision on
-`gap-025-credit-history-source`, 2026-12-24); customer data (TMF629 customer-management) stays free
+coordination. The history is Credit Check's own (owner decision on
+`gap-025-credit-history-source`, 2026-12-24); the outside credit agency is a separate port, the
+`Bureau`, whose only adapter today is a stand-in (section 2b); customer data (TMF629 customer-management) stays free
 of risk data.
 
 ## 1. Flow
@@ -22,6 +23,8 @@ credit-check --answer on the caller's reply-to queue--> caller
 
 customer-management --evt.customer.created / evt.customer.updated--> customer.events -> q.credit.customer
 credit-check --upsert customer_since (earliest date wins)--> credit_history
+
+credit-check --Bureau.Lookup(customerId, currency), deadline CREDIT_BUREAU_TIMEOUT--> credit bureau (external)
 ```
 
 The exchange, the queues, their dead-letter exchanges/queues and the bindings (the two customer
@@ -58,6 +61,8 @@ One row per customer, `customer_id` the key:
 
 * **No row is a clean record**: no defaults, no arrears, tenure 0 (a new customer scores 550 and is
   approved). A customer needs a row only to carry a bad or a long record.
+* **Own history and bureau are two sources** (section 2b): tenure comes from this store only; where
+  both know defaults or arrears, the worse figure counts.
 * **A store that cannot be read is an error, never a clean record**: the caller gets the `internal`
   envelope (below), the BFF answers 502 and POCV retries the handover (fail closed).
 * **Tenure comes from the store** (`customer_since`, the age of the credit file, as an agency
@@ -93,6 +98,30 @@ One row per customer, `customer_id` the key:
   `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,
   migration `000002_add_audit`).
 
+## 2b. The credit bureau (`ports.Bureau`, `docs/interfaces/external/credit-bureau.md`)
+The outside credit agency is external, behind the port `Bureau.Lookup(ctx, {customerId, currency})`
+returning the defaults and the arrears (in the request's currency, validated) the agency reports.
+The provider contract, the error mapping and the contract test (`internal/core/ports/bureaucontract`)
+are in that document. In short:
+
+* **Asked only for a request that is scored**: an invalid request, a currency without limits and
+  an exempt customer are settled before any lookup (`Policy.Scored`), so an exempt customer is
+  untouched by a bureau outage and an exempt customer in a currency without limits is still refused.
+* **Adapter by config**: `CREDIT_BUREAU_PROVIDER` (unset: `standin`, the only known value; anything
+  else is refused). The stand-in (`internal/adapter/bureau/standin`) answers from the own history
+  table, which is what the service did before. With `APP_ENV=production` (or `prod`) the start is
+  refused unless `CREDIT_BUREAU_ALLOW_STANDIN=true` (a warning is logged); the stand-in's test
+  settings (`CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS`, `_SLOW_IDS`, `_DELAY`) are refused in
+  production even with the override. These checks run before the database and the broker open.
+* **Outage or timeout is a referral, never an approval** (`CREDIT_BUREAU_TIMEOUT`, default 3 s; an
+  adapter error, a timeout or a report that fails validation all count). The facts the platform
+  holds itself are scored; a decline stands, anything else becomes `referred` with the reason
+  `BUREAU_UNAVAILABLE` added. The BFF and POCV already hold a referred order (TMF622 `held`); the
+  owner's review rule (remind after about 4 working hours, reject automatically after about 3 days
+  with "review expired") belongs to that hold and is the open task
+  `gap-025-credit-referral-review-sla`. Only the caller giving up is an error. Why a referral and not
+  a refusal: an outage is not the customer's fault, and a refusal would bounce every order for its length.
+
 ## 3. Answer
 ```json
 {"customerId": "c-1", "decision": "approved", "score": 610,
@@ -102,7 +131,8 @@ An invalid request gets the standard envelope instead of a decision, so the call
 its RPC timeout: `{"error": "...", "code": "invalid_request"}` (`internal` for anything else; the
 raw error is logged, never sent). A currency without configured thresholds gets
 `{"error": "unsupported currency: USD", "code": "unsupported_currency"}`: a policy refusal, not a
-malformed request. `reasons` lists the rules that applied, as stable codes. `ruleSet`
+malformed request. `reasons` lists the rules that applied, as stable codes (`BUREAU_UNAVAILABLE` is not a rule: it marks a
+referral made because the bureau gave no answer). `ruleSet`
 names the rules version so a logged decision can be traced to the rules in force; bump it when a
 weight or threshold changes.
 
@@ -213,7 +243,9 @@ resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check
 
 ## 6. Operations
 * Config: `DB_URL` (required, the credit-history store; chart secret key `CREDIT_CHECK_DB_URL`),
-  `RABBITMQ_URL`, `HTTP_PORT` (probe server, default 8080), `CREDIT_EXEMPT_CUSTOMER_IDS`
+  `RABBITMQ_URL`, `HTTP_PORT` (probe server, default 8080), `APP_ENV`, `CREDIT_BUREAU_PROVIDER`,
+  `CREDIT_BUREAU_ALLOW_STANDIN`, `CREDIT_BUREAU_TIMEOUT` and the stand-in's test settings (section 2b; chart
+  `env.appEnv`, `env.bureauProvider`, `env.bureauAllowStandin`, `env.bureauTimeout`), `CREDIT_EXEMPT_CUSTOMER_IDS`
   (comma-separated), `CREDIT_CURRENCY_LIMITS`, and the shared pool variables `DB_MAX_OPEN_CONNS`
   and friends (`docs/architecture/POSTGRES_STANDARDS.md` s.4; chart `dbPool.*`). Migrations run at
   startup (`internal/infrastructure/postgres/migrations`, copied into the image).
@@ -226,5 +258,5 @@ resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check
   database and the `CREDIT_CHECK_DB_URL` secret key) belong to tmf-gitops
   (`raise-gitops-credit-check-deployment-items`, `raise-gitops-credit-check-history-database`).
 * Known limits of this slice: rules are fixed in code (a rule-set change is a release),
-  persisted decision history and Prometheus metrics are not built (the referral review lives in Order Management and the saga, not here), and the
+  no real bureau adapter exists yet (the stand-in only), persisted decision history and Prometheus metrics are not built (the referral review lives in Order Management and the saga, not here), and the
   history has no write API yet.

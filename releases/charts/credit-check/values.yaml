@@ -56,8 +56,8 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-# DB_URL (the credit-history store: credit_history, written by the platform operator, read by the
-# service) and RABBITMQ_URL come from the secret (CREDIT_CHECK_DB_URL and RABBITMQ_URL of tmf-secrets).
+# DB_URL (Credit Check's own credit-history store: credit_history, written by the platform operator
+# and the customer events) and RABBITMQ_URL come from the secret (CREDIT_CHECK_DB_URL and RABBITMQ_URL of tmf-secrets).
 env:
   secretName: tmf-secrets
   rabbitmq:
@@ -66,6 +66,21 @@ env:
   postgres:
     secretName: ""
     secretKey: CREDIT_CHECK_DB_URL
+  # The credit bureau adapter (docs/interfaces/external/credit-bureau.md section 10). Each is empty
+  # by default and then NOT set in the pod (the service defaults apply: CREDIT_BUREAU_PROVIDER
+  # standin, a 3s deadline, no production refusal). The stand-in's own test settings
+  # (CREDIT_BUREAU_STANDIN_*) have no value here: they are refused in production and belong in
+  # env.extra of a staging deployment only.
+  #   appEnv: APP_ENV. "production" (or "prod") makes the service refuse the stand-in bureau.
+  #   bureauProvider: CREDIT_BUREAU_PROVIDER, the adapter name; only "standin" exists today.
+  #   bureauAllowStandin: CREDIT_BUREAU_ALLOW_STANDIN; "true" lets the stand-in run under
+  #     APP_ENV=production (scoring on the platform's own history only; a warning is logged at every start).
+  #   bureauTimeout: CREDIT_BUREAU_TIMEOUT, a Go duration (for example 3s); a bureau that does not
+  #     answer in time refers the order for review.
+  appEnv: ""
+  bureauProvider: ""
+  bureauAllowStandin: ""
+  bureauTimeout: ""
   extra: []
 
 # Postgres connection pool (DB_MAX_OPEN_CONNS and friends, docs/architecture/POSTGRES_STANDARDS.md

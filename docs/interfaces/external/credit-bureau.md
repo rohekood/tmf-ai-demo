@@ -1,90 +1,187 @@
 # Credit bureau provider contract
 
-Port: `HistoryStore` at `services/credit-check/internal/core/ports/ports.go:19-24`
-(`Find(ctx, customerID) (domain.CreditHistory, error)`). Adapter today:
-`services/credit-check/internal/adapter/repository/postgres_repo.go:13-36` (`NewHistoryStore`), a
-read of the PostgreSQL table `credit_history`, which "stands in for an outside credit agency"
-(`ports.go:19`). Status: the table is a test and staging stand-in; it is not a bureau.
+Port: `Bureau` (`services/credit-check/internal/core/ports/ports.go:30`), the one call
+`Lookup(ctx, q) (domain.BureauReport, error)`. Stand-in: `StandIn`
+(`services/credit-check/internal/adapter/bureau/standin/standin.go:39`). Status: the stand-in is a
+test double, for test and staging only. Production runs a real provider's adapter;
+`CREDIT_BUREAU_PROVIDER` selects the adapter and the service refuses the stand-in when
+`APP_ENV=production` (section 10). No real provider's adapter exists yet: choosing the agency and
+writing its adapter is open work, and this document is what that adapter is built against.
+
+Every citation in this document has the form `` `Symbol` (`path:line`) `` and is checked by a
+script against the code (the report of the task that wrote it names it).
 
 ## 1. Purpose and caller
 
-Credit Check scores a checkout. `Assess` in
-`services/credit-check/internal/usecase/assess.go:29-56` reads the customer's history from the
-store, never from the caller, and feeds the tenure, defaults and arrears into the scoring rules
-(`rules-v1`, `services/credit-check/internal/core/domain/credit.go:15`). The decision is approved,
-referred or declined (`credit.go:20-26`).
+A credit bureau (a credit agency) is the external system that reports a subject's payment record:
+missed-payment defaults and overdue balances. It is built, run and owned outside this repository.
+
+The only caller is Credit Check. `Assess` (`services/credit-check/internal/usecase/assess.go:52`)
+scores a checkout on the facts of rules-v1 (`RuleSet`, `services/credit-check/internal/core/domain/credit.go:15`)
+and decides approved, referred or declined. Those facts come from **two separate sources**, and the
+caller of Credit Check supplies none of them:
+
+| Source | Port | Owner | Facts |
+|---|---|---|---|
+| Credit Check's own credit history | `HistoryStore` (`services/credit-check/internal/core/ports/ports.go:22`) | Credit Check | `CustomerSince` (tenure, learned from the customer events), and the defaults and arrears the platform operator recorded |
+| The outside credit agency | `Bureau` (`services/credit-check/internal/core/ports/ports.go:30`) | the agency | defaults in the last 24 months, arrears, in the currency of the request |
+
+**Credit Check owns the credit history** (`CreditHistory`,
+`services/credit-check/internal/core/domain/credit.go:149`): it is a table of Credit Check's own
+database and stays Credit Check's whatever the bureau is. The bureau is not a replacement for it
+and is never written by the platform. Tenure always comes from the own history (the bureau supplies
+none). Where both know a default count or an arrears amount, **the worse figure counts** (a debt
+known to either source is a debt): a bureau that says clean never improves what the platform
+knows, and the other way round.
+
+The bureau is asked **only for a request that will be scored**. `Scored`
+(`services/credit-check/internal/core/domain/credit.go:246`) refuses an invalid request or a
+currency without limits first, and tells an exempt customer (approved without scoring) from a
+scored one, so a refused or exempt customer costs no bureau call (a call is billed and some
+bureaus record it on the subject's file) and an exempt customer cannot be touched by a bureau
+outage. An exempt customer in a currency with no limits is still refused (the market has no credit
+policy, whoever asks).
+
+Limits are per currency: the three amount thresholds of the rules are configured per ISO 4217 code
+and there is no exchange rate (`NormalizeCurrency`,
+`services/credit-check/internal/core/domain/credit.go:267`; the policy is in
+`services/credit-check/docs/ARCHITECTURE.md` section 4, "Currency policy"). That is why the bureau
+is asked for arrears in the request's currency (section 2.1).
 
 ## 2. Operations
 
-### 2.1 Find (`ports.go:23`)
+### 2.1 Lookup
 
-Request: `customerId` (string, opaque platform id, non-blank; a blank id is refused earlier by the
-use case, `assess.go:38-39`). A real bureau is keyed by the person or company, not by the platform
-id, so the adapter maps `customerId` to the bureau's subject key. That mapping needs the customer's
-identifying data from Customer Management and **legal basis and consent** (section 9); it is part of
-the adapter, not of the port.
+`Lookup` (`services/credit-check/internal/core/ports/ports.go:36`) is called once per scored
+assessment, with the use case's deadline on the context (section 5).
 
-Response (`domain.CreditHistory`, `credit.go:143-151`):
+Request, `BureauQuery` (`services/credit-check/internal/core/domain/bureau.go:18`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| CustomerID | string | the platform's opaque customer id, non-blank (a blank id is refused earlier). A real bureau is keyed by the person or company, so the adapter maps it to the bureau's subject key. That mapping needs the customer's identifying data from Customer Management and **legal basis and consent** (section 9); it is part of the adapter, not of the port |
+| Currency | string | ISO 4217 code, upper case, of the request being assessed (blank requests are EUR): the currency the arrears must be reported in |
+
+Response, `BureauReport` (`services/credit-check/internal/core/domain/bureau.go:29`):
 
 | Field | Type | Unit | Meaning |
 |---|---|---|---|
-| CustomerSince | time (UTC) | instant | when the customer's file starts; tenure counts from it; zero when unknown |
 | DefaultsLast24Months | int | count | missed-payment defaults in the last 24 months, >= 0 |
-| ArrearsAmount | float64 | currency units of the customer's market, same as the request's `currency` | overdue balance today, >= 0 |
+| ArrearsAmount | float64 | currency units of `Currency` | overdue balance today, >= 0 and finite |
+| Currency | string | ISO 4217 | the currency of `ArrearsAmount`; it **must be the asked one**. The platform has no exchange rates, so the adapter converts or refuses, and says what it reports |
 
-A customer the bureau has no record of is **not an error**: return the zero `CreditHistory` (clean
-history) and a nil error (`ports.go:21-22`, `postgres_repo.go:27-29`). `Assess` scores it with
-tenure 0.
+A subject the bureau has no record of is **not an error**: return the report with no defaults, no
+arrears and the asked currency, and a nil error. `Assess` scores it as clean (tenure comes from the
+own history).
 
-Related write port, **not** the bureau: `CustomerSinceStore.RecordCustomerSince`
-(`ports.go:28-34`) records the customer's start date from Customer Management events into the same
-table. A real bureau adapter may leave tenure to that store; the contract of this document covers
-reads only.
+The use case does not trust the adapter's answer: `Validate`
+(`services/credit-check/internal/core/domain/bureau.go:40`) rejects a negative count, a negative or
+non-finite amount and a currency other than the asked one, and the use case treats such a report
+exactly like a failed call (section 4). The error text never carries the reported values.
+
+### 2.2 The history store is not a bureau
+
+`HistoryStore.Find` (`services/credit-check/internal/core/ports/ports.go:25`) reads Credit Check's
+own database table `credit_history` (`CreditHistoryTable`,
+`services/credit-check/internal/adapter/repository/dao.go:6`) through `NewHistoryStore`
+(`services/credit-check/internal/adapter/repository/postgres_repo.go:17`). It is **not** an
+external call and has no provider contract: its failure is an internal error and the caller fails
+closed (section 4). Its customer start date is written from Customer Management's events by
+`RecordCustomerSince` (`services/credit-check/internal/adapter/repository/customer_since.go:21`),
+and the defaults and arrears the platform recorded itself by the operator's seed script
+(`scripts/seed/seed-credit-history.sh`). A bureau adapter never touches it.
 
 ## 3. Idempotency
 
-`Find` is a read: safe to repeat and to call concurrently. The platform makes one call per
-assessment (no caching today). The provider must return the same answer for repeated calls in a
-short interval unless the underlying record changed.
+`Lookup` is a read: safe to repeat and to call concurrently. The platform makes one call per
+assessment (no caching, no retry by the use case). The provider must return the same answer for
+repeated calls in a short interval unless the underlying record changed. Bureau queries are
+typically billed per call and some bureaus record each query against the subject's file, which is a
+reason to call once per assessment.
 
 ## 4. Errors and mapping
 
+There is no typed error from the adapter: any non-nil error means the bureau gave no usable answer.
+`lookupBureau` (`services/credit-check/internal/usecase/assess.go:102`) applies the deadline and
+validates the report; `Assess` maps the outcome.
+
 | Provider outcome | Adapter returns | Platform behaviour |
 |---|---|---|
-| Record found | `CreditHistory`, nil | scored |
-| No record for the subject | zero `CreditHistory`, nil | scored as clean |
-| Unreachable, timeout, 5xx, throttled, malformed answer | non-nil error | `Assess` returns `read credit history: <err>` (`assess.go:41-43`); the caller **fails closed**, the checkout is not approved on a missing history |
-| Subject cannot be matched or no consent | non-nil error | same; never a clean history |
+| Record found | `BureauReport`, nil | scored together with the own history (the worse figure counts) |
+| No record for the subject | zero-count `BureauReport` in the asked currency, nil | scored as clean |
+| Unreachable, timeout, 5xx, throttled | non-nil error | **referral** (below) |
+| Malformed or partial answer, a negative or non-finite value, another currency | non-nil error (or a report `Validate` rejects) | **referral** |
+| Subject cannot be matched, or no consent | non-nil error | **referral**; never a clean report |
+| The caller gave up (the request's context is done) | the context's error | no decision: `Assess` returns the error (`read credit bureau: ...`), the caller sees the `internal` envelope or its own timeout |
 
-There is no typed error. An adapter must never turn a failure into a clean history: that would
-approve customers on missing data. This is the central requirement of the contract.
+**The defined outcome of a bureau outage or timeout is a referral** (owner decision recorded on the
+task `real-credit-bureau-port`). `WithoutBureau`
+(`services/credit-check/internal/core/domain/credit.go:280`) takes the assessment made on the facts
+the platform holds itself and:
+
+* leaves a **decline** as it is (the own facts already refuse the order; the bureau could only add
+  to them);
+* turns anything else into **referred** with the reason `BUREAU_UNAVAILABLE`
+  (`ReasonBureauUnavailable`, `services/credit-check/internal/core/domain/credit.go:44`) added to
+  the reasons the own facts earned.
+
+It is never an approval: an order is not approved on a record that is incomplete. The decision is
+logged (`credit check assessed`) after a warning (`credit bureau gave no usable answer; the
+decision rests on the platform's own history`) that carries the adapter's error, so an operator
+can alert on it.
+
+Why a referral, and what was rejected: a **refusal** (decline, or the old internal error that made
+the checkout 502) would lose or bounce every order for the length of an outage that is the
+platform's or the agency's fault, not the customer's; an **approval** would take credit risk on
+missing data, which is what this contract exists to prevent. A referral uses the mechanism the
+platform already has for "a person must decide": the order is stored in TMF622 state `held`
+(`docs/design/04_order_capture_saga.md` section 7). The owner's rule for a held order applies to it:
+the operator is reminded after about 4 working hours and the order is rejected automatically after
+about 3 days with the reason "review expired". **That reminder and expiry are not built yet**: they
+are the open task `gap-025-credit-referral-review-sla`. Until it lands, a held order waits for an
+operator, and the operator notification is the log record
+`Credit referral: order held, operator review needed`
+(`OperatorReviewLogMessage`, `services/pocv/internal/core/domain/credit.go:59`), whose reasons list
+`BUREAU_UNAVAILABLE`.
+
+What every caller of Credit Check does with the outcome (all three already handle `referred` and
+carry the reasons through, so no caller needed a change except the customer-facing copy):
+
+| Caller | On `referred` with `BUREAU_UNAVAILABLE` |
+|---|---|
+| BFF checkout pre-check (`creditPrecheck`, `services/self-service/bff/internal/transport/http/credit_precheck.go:88`) | 202, `cmd.order.checkout.submit` carries `creditReferral {reasons}` and the saga starts with the order held. It waits at most `creditRPCTimeout` (`services/self-service/bff/internal/transport/http/credit_precheck.go:33`, 10 s) for the answer, so the bureau deadline must stay well under it |
+| POCV quote handover (`creditGate`, `services/pocv/internal/usecase/saga_lifecycle.go:187`) | the saga starts held, as for any referral |
+| Order Management, the held order's note (`"Held for credit review"`, `services/order-management/internal/adapter/handler/rest_handler.go:248`) | the note reads "Held for credit review: BUREAU_UNAVAILABLE" |
+| Self-service UI (`REASON_COPY`, `services/self-service/ui/src/features/ordering/creditRefusal.ts:16`) | the order status page says "we could not reach the credit agency to complete the check" |
 
 ## 5. Timeouts and retries
 
-The call is on the checkout path, which is a synchronous RPC with a 30 s consumer message timeout
-(`services/credit-check/cmd/server/main.go:142`). Adapter deadline: recommended 3 s from
-configuration; no retry inside `Find` beyond one quick retry within the deadline. The calling flow
-retries or shows the customer that the check could not be done; the contract does not retry a
-failed assessment itself.
+The call is on the checkout path, a synchronous RPC: the BFF waits 10 s and the consumer's message
+timeout is 30 s (`WithMessageTimeout`, `services/credit-check/cmd/server/main.go:150`). The
+use case gives the call a deadline: `CREDIT_BUREAU_TIMEOUT`, default 3 s
+(`DefaultBureauTimeout`, `services/credit-check/internal/usecase/assess.go:17`), a positive Go
+duration. The adapter must honour it through the context and must return an error by then. No
+retry inside `Lookup` beyond one quick retry within the deadline; the use case does not retry.
+A call that runs out of time is an outage (a referral, section 4), not a failure of the request.
 
 ## 6. Authentication and authorization
 
-Not implemented today (the table is read with the service's database credentials). A real adapter
-authenticates with the bureau's scheme (usually mutual TLS plus an API key or OAuth 2.0 client
-credentials) from the secret store. The bureau enforces a permissible-purpose declaration; the
-adapter sends it on every call.
+Not implemented by the stand-in. A real adapter authenticates with the bureau's scheme (usually
+mutual TLS plus an API key or OAuth 2.0 client credentials) from the secret store
+(`docs/PRODUCTION_SECRETS.md`). The bureau enforces a permissible-purpose declaration; the adapter
+sends it on every call.
 
 ## 7. Service levels and limits
 
-To be agreed and recorded here. Recommended service levels: availability matching checkout; p95 under 1.5 s; the
-bureau's per-second and per-day quotas known to the adapter, with a throttled answer treated as a
-transient error. Bureau queries are typically billed per call and some bureaus record each query
-against the subject's file, which is a reason to call once per assessment.
+To be agreed and recorded here. Recommended: availability matching checkout; p95 under 1.5 s; the
+bureau's per-second and per-day quotas known to the adapter, with a throttled answer treated as an
+error (a referral). Every outage costs referrals a person must review, so the agreed availability
+is also an operating cost.
 
 ## 8. Versioning
 
-The adapter pins the bureau's API major version and maps its fields to the three of section 2.1. A
-bureau's own score is **not** used: the platform scores on `rules-v1` from raw facts. A change in
+The adapter pins the bureau's API major version and maps its fields to the report of section 2.1.
+A bureau's own score is **not** used: the platform scores on `rules-v1` from raw facts. A change in
 the meaning of a field (for example a different default definition) is a rules change and bumps the
 rule set.
 
@@ -93,40 +190,68 @@ rule set.
 Heavily regulated. The bureau receives identifying data of the subject and returns credit data.
 The adapter must: query only with a lawful basis and permissible purpose recorded for the
 checkout; send the minimum identifying data; not store the bureau's raw answer beyond what the
-decision log needs (the log holds customer id, decision, score, reasons and rule set, not the
-facts, `assess.go:52-54`); and never log identifying data or the raw answer. Retention and subject
+decision log needs (the log holds customer id, cart and order ids, decision, score, reasons and
+rule set, not the facts); and never log identifying data or the raw answer. Retention and subject
 rights follow the platform's data-retention and GDPR tasks.
 
 ## 10. Test double and contract test
 
-The stand-in is the `credit_history` table (`repository/dao.go:5-16`: `customer_id`,
-`customer_since`, `defaults_last_24_months`, `arrears_amount`) read by `postgresRepo.Find`. The
-service only reads it: rows are written by the platform operator, and `customer_since` by
-`RecordCustomerSince` (`repository/customer_since.go:21`). In tests the port is also replaced by
-in-memory doubles. Use only in tests and staging.
+### The stand-in and how it is chosen
 
-A real adapter must pass a contract test, run against the stand-in and, in staging, against the
-bureau's sandbox:
+The stand-in (`StandIn`, `services/credit-check/internal/adapter/bureau/standin/standin.go:39`)
+answers from Credit Check's own history store, which is what the service did before the bureau was
+a port: the defaults and arrears of the `credit_history` row, in the asked currency. A customer
+with no row is a clean report. It makes no external call, so it exercises no deadline, throttling
+or outage by itself; for a smoke run it has two test settings. Use only in tests and staging.
 
-1. A subject with a record returns its `CustomerSince`, defaults and arrears unchanged.
-2. A subject with no record returns the zero `CreditHistory` and a nil error.
-3. An unreachable or slow provider returns a non-nil error within the deadline, never a zero
-   history.
-4. A malformed or partial answer (missing arrears) returns a non-nil error.
-5. Negative defaults or arrears from the provider are rejected as an error, not passed on.
-6. A cancelled context makes `Find` return promptly.
-7. The captured log output contains no identifying data or raw answer.
+`readBureauConfig` (`services/credit-check/cmd/server/bureau.go:47`) reads the environment before
+the database or the broker is opened, so a bad choice stops the start:
 
-## 11. Not implemented by the current mock
+| Variable | Meaning |
+|---|---|
+| `CREDIT_BUREAU_PROVIDER` | the adapter; unset is `standin`, the only one today; any other value is refused as unknown |
+| `CREDIT_BUREAU_ALLOW_STANDIN` | `true` or `false`; with `APP_ENV=production` (or `prod`) the stand-in is **refused unless this is `true`**, and then a warning is logged at every start |
+| `CREDIT_BUREAU_TIMEOUT` | the deadline of each call, default `3s` |
+| `CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS` | comma-separated customer ids the stand-in fails for, as an unreachable bureau would (test setting) |
+| `CREDIT_BUREAU_STANDIN_SLOW_IDS`, `CREDIT_BUREAU_STANDIN_DELAY` | ids whose answer takes the delay (default 1 m, ended by the context), to exercise the deadline (test settings) |
 
-- Any external call: it is a local table, so deadlines, throttling and bureau outages are not
-  exercised. (The store already fails closed on a database error, `postgres_repo.go:24-26`.)
-- Subject matching, consent and permissible purpose: the key is the platform customer id.
-- Currency: `ArrearsAmount` is a plain number "in the currency of their market" (`credit.go:149`);
-  a bureau answers in its own currency, so the contract needs an explicit currency on the
-  response. Until then the adapter must convert or refuse; the platform has no exchange rates
-  (`credit.go:71-73`).
-- Validation of the answer (negative counts, non-finite amounts): the table is trusted.
-- Authentication, quotas, billing, versioning.
-- Refusal to run in production: the table adapter is wired directly in
-  `cmd/server/main.go:134`. The real adapter is `real-credit-bureau-port`.
+The three test settings are **refused with `APP_ENV=production` even when the stand-in is
+allowed**: they would send real customers' orders to review. `docker-compose.yml` and the
+`credit-check` chart (`env.appEnv`, `env.bureauProvider`, `env.bureauAllowStandin`,
+`env.bureauTimeout`) forward the variables; the chart has no value for the test settings.
+
+### The contract test
+
+`bureaucontract` (`services/credit-check/internal/core/ports/bureaucontract/contract.go`) holds the
+reusable test: `Check` (`services/credit-check/internal/core/ports/bureaucontract/contract.go:65`)
+runs the behaviour below against a `Bureau` and returns every violation, given a `Fixture`
+(`services/credit-check/internal/core/ports/bureaucontract/contract.go:22`) of subjects the
+provider is known to answer for in a certain way. The stand-in passes it in
+`standin_test.go`; a real adapter must pass it too, against the stand-in's rules in its own unit
+tests and against the bureau's sandbox in staging. The broken-adapter tests in `contract_test.go`
+prove that each rule is caught.
+
+1. A subject with a record returns it unchanged, and a repeated call gives the same answer.
+2. A subject with no record returns no defaults, no arrears, the asked currency and a nil error.
+3. An unreachable provider returns a non-nil error, never a report.
+4. A provider slower than the context deadline returns a non-nil error within the deadline.
+5. A malformed or partial answer (missing arrears, a negative count) returns a non-nil error.
+6. A cancelled context makes `Lookup` fail with the context's error promptly.
+7. The log output (the default logger) contains none of the subject's identifying data.
+
+The use case's own tests (`internal/usecase/assess_test.go`) pin the mapping of section 4: a failed
+call, a bad report and a timeout are referrals, a decline of the own facts stands, an exempt or
+refused request is not looked up, and the caller giving up is an error.
+
+## 11. Not implemented by the stand-in
+
+* Any external call: a local table, so throttling and real outages are not exercised (the test
+  settings above only imitate an outage and a delay).
+* Subject matching, consent and permissible purpose: the key is the platform customer id.
+* Currency: the table has no currency, so the stand-in reports the asked currency without
+  converting anything (the customer belongs to one market). A real bureau reports in its own
+  currency and its adapter converts or refuses.
+* Validation of a provider's answer beyond the use case's `Validate`: the table is trusted (and its
+  `CHECK` constraints refuse negative values).
+* Authentication, quotas, billing, versioning.
+* The real adapter itself, and the reminder and expiry of a held order (`gap-025-credit-referral-review-sla`).
