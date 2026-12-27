@@ -8,6 +8,10 @@ image:
 
 imagePullSecrets: []
 
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
 # mock-billing is a pure AMQP consumer (no HTTP endpoint). It exits 1 when the broker
 # connection is lost and relies on the kubelet restarting the container
 # (Deployment restartPolicy is always Always; no probe is needed, a dead process is restarted).

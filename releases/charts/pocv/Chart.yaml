@@ -2,5 +2,5 @@ apiVersion: v2
 name: pocv
 description: TMF POCV (Point of Customer Verification) Service
 type: application
-version: 0.2.0
+version: 0.3.0
 appVersion: "latest"
