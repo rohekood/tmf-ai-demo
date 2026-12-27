@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:42:50Z",
@@ -67,5 +67,11 @@
       "decision": "UI: apiClient waits Retry-After (<= 5 s) and retries once on 429, for all methods; otherwise the error reaches the page as before. Minimal change; no new UI components.",
       "rationale": "A 429 is sent before processing so a retry is safe; the shop previously had no 429 handling (react-query retries only GETs)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-bff-rate-limiting",
+    "pr_number": 792,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/792",
+    "pushed_at": "2026-12-27T19:43:09Z"
+  }
 }
