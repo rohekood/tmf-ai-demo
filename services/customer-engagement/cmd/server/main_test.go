@@ -420,8 +420,9 @@ func TestRun_EndToEnd(t *testing.T) {
 		"sagaId": sagaID, "orderId": orderID, "cartId": uuid.NewString(), "customerId": customer,
 		"items": []map[string]any{
 			{"id": "i1", "offeringId": "off-1", "quantity": 2, "unitAmount": 49.99, "currency": "EUR",
-				"itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 49.99, "currency": "EUR"}, {"priceType": "oneTime", "unitPrice": 99}}},
-			{"id": "i2", "offeringId": "off-2", "unitAmount": 10, "currency": "EUR"},
+				"itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 49.99, "taxRate": 0, "currency": "EUR"}, {"priceType": "oneTime", "unitPrice": 99}}},
+			{"id": "i2", "offeringId": "off-2", "unitAmount": 10, "currency": "EUR",
+				"itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 10, "taxRate": 0, "currency": "EUR"}}},
 		},
 	}
 	getJSON := func(path string, out any) http.Header {
@@ -527,7 +528,7 @@ func TestRun_EndToEnd(t *testing.T) {
 	// repeated cancel (already_cancelled) takes nothing more.
 	order2 := uuid.NewString()
 	completed2 := map[string]any{"sagaId": sagaID, "orderId": order2, "customerId": customer,
-		"items": []map[string]any{{"id": "i1", "unitAmount": 10, "currency": "EUR"}}}
+		"items": []map[string]any{{"id": "i1", "unitAmount": 10, "currency": "EUR", "itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 10, "taxRate": 0}}}}}
 	ledger := func() []map[string]any {
 		var out []map[string]any
 		getJSON("/tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id="+customer, &out)
@@ -689,6 +690,29 @@ func TestRun_PointsBasisFollowsTheCustomerType(t *testing.T) {
 	}, 30*time.Second, 500*time.Millisecond, "the orders did not accrue")
 	assert.EqualValues(t, 125, balance(b2c), "B2C: the VAT-inclusive amount")
 	assert.EqualValues(t, 100, balance(b2b), "B2B: the net amount")
+
+	// A B2C item whose VAT rate is unknown (no taxRate, or unitAmount only) is never credited on a
+	// guess of 0%: dead-lettered, nothing earned, the customer is still told. B2B stays net.
+	for name, items := range map[string][]map[string]any{
+		"no taxRate":      {{"id": "i1", "quantity": 1, "itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 100}}}},
+		"unitAmount only": {{"id": "i1", "quantity": 1, "unitAmount": 100, "currency": "EUR"}},
+	} {
+		customer, order := "cust-"+uuid.NewString(), uuid.NewString()
+		require.Eventually(t, func() bool {
+			require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", "evt.order.management.completed", map[string]any{
+				"sagaId": uuid.NewString(), "orderId": order, "customerId": customer, "items": items}))
+			return completedMessages(customer) == 1
+		}, 30*time.Second, 500*time.Millisecond, "the customer was not told the order is completed: %s", name)
+		time.Sleep(time.Second)
+		assert.EqualValues(t, -1, balance(customer), "B2C %s: no points on an unknown VAT rate", name)
+		b2bCustomer, b2bOrder := "org-"+uuid.NewString(), uuid.NewString()
+		require.Eventually(t, func() bool {
+			require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", "evt.order.management.completed", map[string]any{
+				"sagaId": uuid.NewString(), "orderId": b2bOrder, "customerId": b2bCustomer, "items": items}))
+			return balance(b2bCustomer) > 0
+		}, 30*time.Second, 500*time.Millisecond, "B2B %s did not accrue", name)
+		assert.EqualValues(t, 100, balance(b2bCustomer), "B2B %s stays net", name)
+	}
 
 	// Not guessed at: unknown to Customer Management, another party type, none recorded.
 	for _, customer := range []string{"ghost-" + uuid.NewString(), "robot-" + uuid.NewString(), "blank-" + uuid.NewString()} {

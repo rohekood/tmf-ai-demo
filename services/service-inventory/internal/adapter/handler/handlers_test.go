@@ -21,6 +21,7 @@ import (
 
 type fakeUC struct {
 	events  []domain.ServiceOrderEvent
+	cancels []domain.ProductOrderCancelledEvent
 	err     error
 	service domain.Service
 	list    []domain.Service
@@ -33,6 +34,11 @@ type fakeUC struct {
 
 func (f *fakeUC) ServiceOrderStateChanged(_ context.Context, e domain.ServiceOrderEvent) error {
 	f.events = append(f.events, e)
+	return f.err
+}
+
+func (f *fakeUC) ProductOrderCancelled(_ context.Context, e domain.ProductOrderCancelledEvent) error {
+	f.cancels = append(f.cancels, e)
 	return f.err
 }
 
@@ -124,6 +130,37 @@ func TestHandleStateChanged_ErrorClassification(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleServiceOrderStateChanged(context.Background(), []byte(tc.payload))
+
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestHandleProductOrderCancelled_PassesTheOrderAndResult(t *testing.T) {
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleProductOrderCancelled(context.Background(),
+		[]byte(`{"sagaId":"s","orderId":"po1","customerId":"c","result":"cancelled","reason":"changed my mind"}`)))
+
+	assert.Equal(t, []domain.ProductOrderCancelledEvent{{OrderID: "po1", Result: "cancelled"}}, uc.cancels)
+}
+
+func TestHandleProductOrderCancelled_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	cases := []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid event", `{"result":"cancelled"}`, domain.ErrInvalidEvent, true},
+		{"transient failure", `{"orderId":"po","result":"cancelled"}`, boom, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleProductOrderCancelled(context.Background(), []byte(tc.payload))
 
 			require.Error(t, err)
 			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)

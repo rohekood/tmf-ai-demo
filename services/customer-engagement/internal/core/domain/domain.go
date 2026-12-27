@@ -336,10 +336,15 @@ func ValidCustomerID(id string) bool { return id != "" && len(id) <= maxCustomer
 //
 // The recurring unit price is the itemPrice entry of priceType recurring, else unitAmount; an item
 // without either adds nothing, an item without a quantity counts once. With gross, an item's
-// recurring entry that carries a taxRate (a fraction from 0 to 1) counts unit x (1 + taxRate); an
-// item without one counts its net price, as the unitAmount fallback does.
+// recurring entry that carries a taxRate (a fraction from 0 to 1, an explicit 0 included) counts
+// unit x (1 + taxRate). A priced item (a price above 0) whose VAT rate is unknown (the entry has no
+// taxRate, or the item is priced by unitAmount only) is ErrInvalidEvent for a gross customer: the
+// rate comes from the catalog tax category and an unknown one is never guessed as 0%, so nothing
+// is credited on it. With net (B2B) the taxRate is never read.
 func PointsRule(items json.RawMessage, gross bool) (points int64, basis, currency string, err error) {
 	var list []struct {
+		ID         string       `json:"id"`
+		OfferingID string       `json:"offeringId"`
 		Quantity   *json.Number `json:"quantity"`
 		UnitAmount *json.Number `json:"unitAmount"`
 		Currency   string       `json:"currency"`
@@ -377,6 +382,10 @@ func PointsRule(items json.RawMessage, gross bool) (points int64, basis, currenc
 		unit, ok := new(big.Rat).SetString(price.String())
 		if !ok || unit.Sign() < 0 {
 			return 0, "", "", fmt.Errorf("%w: an item has an invalid price", ErrInvalidEvent)
+		}
+		if gross && taxRate == nil && unit.Sign() > 0 {
+			return 0, "", "", fmt.Errorf("%w: item %s (offering %s) has a price but no taxRate: the VAT rate is unknown, so no gross amount can be decided",
+				ErrInvalidEvent, it.ID, it.OfferingID)
 		}
 		if gross && taxRate != nil {
 			rate, ok := new(big.Rat).SetString(taxRate.String())

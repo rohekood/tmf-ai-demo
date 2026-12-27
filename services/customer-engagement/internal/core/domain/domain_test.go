@@ -110,8 +110,8 @@ func TestPointsRule_RefusesWhatCanNeverBeProcessed(t *testing.T) {
 		"negative quantity": `[{"unitAmount": 1, "quantity": -1}]`,
 		"quantity text":     `[{"unitAmount": 1, "quantity": "many"}]`,
 		"price text":        `[{"unitAmount": "cheap"}]`,
-		"out of range":      `[{"unitAmount": 1e30}]`,
-		"over the cap":      `[{"unitAmount": 1000000000001}]`,
+		"out of range":      `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1e30, "taxRate": 0}]}]`,
+		"over the cap":      `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1000000000001, "taxRate": 0}]}]`,
 		"tax rate text":     `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": "x"}]}]`,
 		"negative tax rate": `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": -0.1}]}]`,
 		"tax rate above 1":  `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": 1.1}]}]`,
@@ -125,11 +125,11 @@ func TestPointsRule_RefusesWhatCanNeverBeProcessed(t *testing.T) {
 
 func TestPointsRule_GrossAddsTheItemsTaxRate(t *testing.T) {
 	const items = `[{"quantity": 2, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 49.99, "taxRate": 0.2}]},
-		{"unitAmount": 10, "currency": "EUR"},
-		{"itemPrice": [{"priceType": "recurring", "unitPrice": 5, "taxRate": null}]}]`
+		{"unitAmount": 10, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": 0}]},
+		{"itemPrice": [{"priceType": "recurring", "unitPrice": 5, "taxRate": 0}]}]`
 	points, basis, _, err := domain.PointsRule(json.RawMessage(items), true)
 	require.NoError(t, err)
-	assert.Equal(t, int64(134), points, "2 x 49.99 x 1.2 = 119.976, plus the untaxed 10 and 5")
+	assert.Equal(t, int64(134), points, "2 x 49.99 x 1.2 = 119.976, plus the 10 and 5 at an explicit 0%")
 	assert.Equal(t, "134.98", basis)
 
 	points, basis, _, err = domain.PointsRule(json.RawMessage(items), false)
@@ -212,5 +212,39 @@ func TestParseMicro(t *testing.T) {
 func TestFormatMicro(t *testing.T) {
 	for in, want := range map[int64]string{0: "0.00", 10_000: "0.01", 12_500_000: "12.50", 1_234: "0.001234", 100: "0.000100", 999_999_000_000: "999999.00"} {
 		assert.Equal(t, want, domain.FormatMicro(big.NewInt(in)), in)
+	}
+}
+
+func TestPointsRule_GrossRefusesAPricedItemOfUnknownVAT(t *testing.T) {
+	for name, items := range map[string]string{
+		"no taxRate":        `[{"id": "i1", "offeringId": "o1", "itemPrice": [{"priceType": "recurring", "unitPrice": 10}]}]`,
+		"null taxRate":      `[{"id": "i1", "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": null}]}]`,
+		"unitAmount only":   `[{"id": "i1", "unitAmount": 10}]`,
+		"after a taxed one": `[{"unitAmount": 1, "itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": 0.2}]}, {"id": "i1", "unitAmount": 10}]`,
+		"only a one-time":   `[{"id": "i1", "unitAmount": 10, "itemPrice": [{"priceType": "oneTime", "unitPrice": 5, "taxRate": 0.2}]}]`,
+	} {
+		_, _, _, err := domain.PointsRule(json.RawMessage(items), true)
+		require.ErrorIs(t, err, domain.ErrInvalidEvent, name)
+		assert.Contains(t, err.Error(), "item i1", name)
+		assert.Contains(t, err.Error(), "no taxRate", name)
+	}
+	_, _, _, err := domain.PointsRule(json.RawMessage(`[{"id": "i1", "offeringId": "o1", "unitAmount": 10}]`), true)
+	assert.ErrorContains(t, err, "offering o1")
+
+	// Not a priced item: nothing to add VAT to. An explicit 0 is a known rate. Net never reads it.
+	for name, tc := range map[string]struct {
+		items string
+		gross bool
+		want  int64
+	}{
+		"free item":      {`[{"unitAmount": 0}, {"itemPrice": [{"priceType": "recurring", "unitPrice": 0}]}]`, true, 0},
+		"no price":       {`[{"id": "i1"}]`, true, 0},
+		"explicit zero":  {`[{"unitAmount": 10, "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": 0}]}]`, true, 10},
+		"net unitAmount": {`[{"unitAmount": 10}]`, false, 10},
+		"net no rate":    {`[{"itemPrice": [{"priceType": "recurring", "unitPrice": 10}]}]`, false, 10},
+	} {
+		points, _, _, err := domain.PointsRule(json.RawMessage(tc.items), tc.gross)
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, points, name)
 	}
 }

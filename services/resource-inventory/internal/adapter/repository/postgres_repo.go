@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"tmf/pkg/audituser"
@@ -69,12 +70,48 @@ func (r *postgresRepo) inTransaction(ctx context.Context, fn func(tx *gorm.DB) e
 	})
 }
 
+// lockActivations takes, until the transaction ends, the advisory lock of each distinct external id
+// in sorted order (so two transactions locking overlapping sets cannot deadlock). ActivateResources
+// (marker insert, then resource update) and CreateResources (resource insert, then update where a
+// marker exists) each miss the other's uncommitted insert under READ COMMITTED, leaving resources
+// reserved forever; serialising them per external id makes the later one see the earlier's commit.
+// The two-key form namespaces the lock so it cannot collide with other users of advisory locks.
+func lockActivations(tx *gorm.DB, externalIDs ...string) error {
+	ids := append([]string(nil), externalIDs...)
+	sort.Strings(ids)
+	for i, id := range ids {
+		if i > 0 && ids[i-1] == id {
+			continue
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", activationLockNamespace, id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const activationLockNamespace = "resource-inventory.activation"
+
 // CreateResources: the unique (resource_order_id, resource_order_item_id) makes a redelivery a no-op.
 func (r *postgresRepo) CreateResources(ctx context.Context, resources []domain.Resource) error {
 	if len(resources) == 0 {
 		return nil
 	}
-	err := r.inTransaction(ctx, func(tx *gorm.DB) error { return insertIgnoringDuplicates(tx, toRows(resources)) })
+	externalIDs := make([]string, len(resources))
+	for i, res := range resources {
+		externalIDs[i] = res.ExternalID
+	}
+	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockActivations(tx, externalIDs...); err != nil {
+			return err
+		}
+		if err := insertIgnoringDuplicates(tx, toRows(resources)); err != nil {
+			return err
+		}
+		// An activation that arrived before this completion already put its resources in service.
+		return moveInService(tx.Where("resource_order_id = ? AND EXISTS (SELECT 1 FROM service_activations a WHERE a.external_id = resources.external_id)",
+			resources[0].ResourceOrderID), resources[0].CreatedAt)
+	})
 	if err != nil {
 		return fmt.Errorf("db create resources failed: %w", err)
 	}
@@ -96,6 +133,34 @@ func (r *postgresRepo) ReleaseResources(ctx context.Context, resourceOrderID str
 	})
 	if err != nil {
 		return fmt.Errorf("db release resources failed: %w", err)
+	}
+	return nil
+}
+
+// moveInService puts the reserved and installed resources the scope selects in service; a retired
+// resource is never revived, and one already in service is not touched, so a repeat changes nothing.
+func moveInService(scope *gorm.DB, at time.Time) error {
+	return scope.Model(&ResourceTable{}).Where("state IN ?", []string{domain.StateReserved, domain.StateInstalled}).
+		Updates(map[string]any{"state": domain.StateInService, "updated_at": at}).Error
+}
+
+// ActivateResources marks the activation and puts the resources of its service order item (the
+// resources whose externalId is the activation's) in service, in one transaction. The marker
+// makes the same move happen for resources recorded later by CreateResources.
+func (r *postgresRepo) ActivateResources(ctx context.Context, externalID string, at time.Time) error {
+	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockActivations(tx, externalID); err != nil {
+			return err
+		}
+		err := tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&ActivationTable{ExternalID: externalID, CompletedAt: at, CreatedAt: at}).Error
+		if err != nil {
+			return err
+		}
+		return moveInService(tx.Where("external_id = ?", externalID), at)
+	})
+	if err != nil {
+		return fmt.Errorf("db activate resources failed: %w", err)
 	}
 	return nil
 }

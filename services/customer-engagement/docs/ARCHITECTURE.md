@@ -47,7 +47,8 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
 ## 2. Events consumed (`internal/adapter/handler`, `cmd/server`)
 One queue, `q.customer.engagement`, bound to `ex.domain.order` for the five keys; contract in
 `docs/interfaces/order-management.json`. Delivery is at-least-once (the shared consumer retries a
-transient failure three times, then the broker redelivers; a permanent failure is dead-lettered).
+failure three times and then dead-letters the message to `q.customer.engagement.dlq`, nothing
+redelivers it: an operator replays it; a permanent failure is dead-lettered at once, without retries).
 
 | Event | Payload read | Effect |
 | --- | --- | --- |
@@ -94,8 +95,8 @@ replicas:
   transaction**: a duplicate inserts nothing and credits nothing, and a failure after the insert
   rolls the ledger row back with it.
 * **Send** is store, send, mark: the row is committed `initial`, the channel is called, the row
-  becomes `completed`. A failure in between returns an error, the event is redelivered and the send
-  is repeated: **at-least-once send, exactly-once record**. For the log channel a repeat is one
+  becomes `completed`. A failure in between returns an error, the consumer retries the event (three attempts in
+  all, then it is dead-lettered and an operator replays it) and the send is repeated: **at-least-once send, exactly-once record**. For the log channel a repeat is one
   more log line; a real channel needs the protection listed in `gap-025-customer-engagement-real-channel`.
 * **A channel that refuses the send** is counted (`RecordSendFailure`, one statement, only on an
   `initial` row): below `MaxSendAttempts` (3) the error is returned and the event is retried; the
@@ -107,7 +108,7 @@ replicas:
   `TestRecordSendFailure_CountsAndFailsAtTheCeiling`.
 * For a completed order the notification comes **before** the points: the points need a lookup of
   the customer's type that can fail or refuse (section 4.4), and the customer must still be told
-  the order is completed. Both steps are idempotent per order, so a redelivery repeats neither and
+  the order is completed. Both steps are idempotent per order, so a retry or a replay repeats neither and
   a retried notification never touches the balance.
 * The reversal of an order's points is `UNIQUE (order_id, type)` on the ledger (one reversal per
   order); every change of a customer's points (accrual, reversal, redemption, expiry) first takes
@@ -128,8 +129,12 @@ amount is the sum over the order's items of the recurring unit price times the q
 * **Gross for B2C, net for B2B.** The completed event already carries what gross needs: the
   recurring `itemPrice` entry's `taxRate` (a fraction, nullable; Pricing's answer, which Rating
   reads too), so **no Order Management contract change** was made. For a B2C customer an item
-  counts `unitPrice x (1 + taxRate)`; an item whose entry has no `taxRate` (or that is priced by
-  `unitAmount` only) counts its net price; a `taxRate` outside 0..1 is an invalid event. For a B2B
+  counts `unitPrice x (1 + taxRate)`; a priced item whose VAT rate is unknown (its entry has no
+  `taxRate`, or it is priced by `unitAmount` only) is an **invalid event**: the rate comes from the
+  catalog tax category and an unknown one is never guessed as 0%, so the order earns nothing, the
+  event is dead-lettered (permanent, no retries) with an error log naming the order and the item,
+  and the completion notification is still sent; an explicit `taxRate` of 0 is a known rate and
+  stays valid; a `taxRate` outside 0..1 is an invalid event too. For a B2B
   customer an item counts its net price and the tax rate is not read. Which type a customer is
   comes from Customer Management (section 4.4). The basis is **not configuration** any more: the
   global `LOYALTY_POINTS_BASIS` of the first version is retired, and a deployment that still sets
@@ -210,7 +215,9 @@ notification is sent anyway (it comes first). An operator fixes the customer (or
 Management) and replays the dead letter: the accrual is idempotent per order. Treating unknown as
 B2C or B2B was rejected: either would silently credit the wrong amount to a customer whose
 classification nobody recorded. A failed lookup (no answer, an unreadable or erroneous reply) is
-**not** a verdict on the customer: it is a plain error, so the event is retried and then redelivered.
+**not** a verdict on the customer: it is a plain error: the consumer retries the event three times (about 25 s with the 5 s RPC
+timeouts) and then dead-letters it to `q.customer.engagement.dlq`. Nothing redelivers it; an
+operator replays it once Customer Management answers (`gap-025-customer-engagement-unclassified-replay`).
 
 Rejected sources: the order's `relatedParty` roles (the event does not carry them and Order
 Management does not store a customer type); Party Management's `@type` through the customer's

@@ -94,6 +94,18 @@
       "recorded_by": "task-worker",
       "decision": "Customer Management's query.customer.get reply gains partyType, and the e2e test of this service runs a small Customer Management responder on customer.events instead of mocking the lookup in process.",
       "rationale": "The lookup is the only new cross-service dependency, so its wire contract (exchange, key, request, reply, NOT_FOUND envelope) is exercised against a real broker; Customer Management's own handler test pins the reply field, and its architecture doc states the reply. Rejected: a separate partyType query (a new contract for a field the existing reply can carry additively)."
+    },
+    {
+      "timestamp": "2026-12-27T11:11:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the 2026-12-26T12:57:40Z decision on the points basis ('an item without a taxRate counts net'): for a B2C (gross) customer a priced item (a price above 0) whose VAT rate is unknown (the recurring entry has no taxRate or null, or the item is priced by unitAmount only) is now domain.ErrInvalidEvent: permanent, dead-lettered to q.customer.engagement.dlq without retries, nothing credited, the order-completed notification still sent (it comes first), with an error log naming order, customer and item. An explicit taxRate of 0 stays valid; B2B stays net and never reads taxRate; a free item (price 0) needs no rate.",
+      "rationale": "Owner rule: VAT comes from the catalog tax category and an unknown rate is never invented as 0%; counting such an item net silently credited points on a guess. Rejected: falling back to net (the old behaviour, a hidden 0%), and treating the order as net for the whole customer (changes the basis the owner chose). Rating dead-letters the same case. Replay by an operator is the follow-up gap-025-customer-engagement-unclassified-replay."
+    },
+    {
+      "timestamp": "2026-12-27T11:11:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the 2026-12-26T12:57:40Z decision wording 'a failed Customer Management lookup is retried, then redelivered': the consumer retries the handler 3 times (about 25 s with the 5 s RPC timeouts) and then dead-letters the message to q.customer.engagement.dlq; nothing redelivers it, an operator replays it. Docs and code comments (ARCHITECTURE.md, handler.go, engagement.go) say so now.",
+      "rationale": "The claim was false (reviewer smoke-verified two messages in the DLQ). A lookup failure stays a plain error rather than a verdict on the customer (so it is retried before it dead-letters); the replay path for it is covered by the follow-up task, a circuit breaker and compose depends_on stay follow-ups."
     }
   ],
   "git": {
@@ -135,5 +147,5 @@
     ],
     "notes": "Ran: customer-engagement and customer-management with -race and -coverpkg: 100.0% total; go-format, vet, lint, build, helm-lint, shellcheck pass; check-modules-standalone passes; contract/topology tests of order-decomposition, product-inventory, service-inventory, resource-allocation, order-management pass; reply change is additive (Recommendation decodes by field, Pricing does not read it). Compose smoke in isolated project: B2C order of 100@25% + 2x9.99@9% earns 146 (gross 146.78), same order for B2B earns 119 (net 119.98), one-time fee excluded; customer with no party type and an unknown customer earn nothing, 1 attempt, 2 messages in q.customer.engagement.dlq, order-completed notification still sent; redelivery changes nothing. Customer Management down: no poison loop or requeue storm, message dead-lettered after ~25s (follow-up). LOYALTY_POINTS_BASIS is set nowhere in compose/charts; refusing it at startup is documented and acceptable. Redemption arithmetic: big-integer floor(amount*share/value), validated config, tested edges. | pr-decision override: accept does not hold. Two findings the review filed as non-blocking are blocking: an unknown VAT rate for a B2C customer is silently treated as 0% (contradicts the owner rule), and the retried-then-redelivered claim is false (dead-lettered after 3 attempts). Merge-tree against origin/main 99ecacdb is clean."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

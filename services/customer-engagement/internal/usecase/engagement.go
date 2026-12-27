@@ -52,9 +52,9 @@ func (s *Service) OrderCreated(ctx context.Context, e domain.OrderEvent) error {
 }
 
 // OrderCompleted notifies the customer, then accrues the order's points. Both are idempotent per
-// order, so a redelivery (after a failure of either) repeats neither. The notification comes
-// first so that an order whose points cannot be decided (a customer of unknown type, dead-lettered
-// for an operator) still tells its customer the order is completed.
+// order, so a repeat (a retry, or an operator's replay of a dead letter) repeats neither. The notification comes
+// first so that an order whose points cannot be decided (a customer of unknown type, or an item of unknown VAT
+// rate for a B2C customer, dead-lettered for an operator) still tells its customer the order is completed.
 func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error {
 	e, skip, err := s.triage(ctx, e, "order completed", false)
 	if skip {
@@ -69,7 +69,7 @@ func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error
 // accrue credits the completed order's points on the basis its customer's type decides: gross
 // (VAT included) for a B2C customer, net for a B2B one. A customer whose type cannot be
 // determined earns nothing and the event fails (domain.ErrUnclassifiedCustomer): it is never
-// guessed at.
+// guessed at. Neither is a B2C item's unknown VAT rate: domain.ErrInvalidEvent, nothing credited.
 func (s *Service) accrue(ctx context.Context, e domain.OrderEvent) error {
 	customerType, err := s.customerType(ctx, e.CustomerID)
 	if err != nil {
@@ -77,6 +77,10 @@ func (s *Service) accrue(ctx context.Context, e domain.OrderEvent) error {
 	}
 	points, basis, currency, err := domain.PointsRule(e.Items, customerType == domain.CustomerB2C)
 	if err != nil {
+		if errors.Is(err, domain.ErrInvalidEvent) {
+			slog.ErrorContext(ctx, "loyalty points not credited: the order cannot be priced for points, dead-lettered for an operator",
+				"orderId", e.OrderID, "customerId", e.CustomerID, "customerType", customerType, "error", err)
+		}
 		return err
 	}
 	a := domain.Accrual{
@@ -102,7 +106,8 @@ func (s *Service) accrue(ctx context.Context, e domain.OrderEvent) error {
 
 // customerType looks the customer up in Customer Management and classifies it. An unknown customer
 // or a party type that is neither Individual nor Organization is ErrUnclassifiedCustomer; a failed
-// lookup is returned as it is (the event is retried).
+// lookup is returned as it is (the consumer retries three times, then dead-letters the event to
+// q.customer.engagement.dlq; nothing redelivers it).
 func (s *Service) customerType(ctx context.Context, customerID string) (string, error) {
 	partyType, err := s.customers.PartyType(ctx, customerID)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -277,8 +282,8 @@ func (s *Service) triage(ctx context.Context, e domain.OrderEvent, what string, 
 
 // notify stores the order's message of typ (once: unique per order and type), sends it through the
 // channel and marks it sent. A failed send is counted: below the ceiling the error is returned, so
-// the event is retried and redelivered; at the ceiling the message becomes failed and the event is
-// acknowledged (a redelivery would not help; the message waits for an operator). A message already
+// the consumer retries the event (three attempts in all) and dead-letters it if they all fail; at the ceiling the message becomes failed and the event is
+// acknowledged (retrying would not help; the message waits for an operator). A message already
 // completed or failed is not sent again.
 func (s *Service) notify(ctx context.Context, typ string, e domain.OrderEvent) error {
 	var msg domain.Message

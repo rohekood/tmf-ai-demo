@@ -220,8 +220,11 @@ func (f *fakeCustomers) PartyType(_ context.Context, id string) (string, error) 
 
 var now = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 
+// setup is a service whose customer is an Organization (B2B, net): the items of these tests carry
+// no taxRate, which a B2C customer's order may not.
 func setup() (*Service, *fakeRepo, *fakeChannel) {
-	s, repo, ch, _ := setupCustomers()
+	s, repo, ch, cs := setupCustomers()
+	cs.partyType = "Organization"
 	return s, repo, ch
 }
 
@@ -596,6 +599,7 @@ func TestOrderCompleted_ACustomerOfUnknownTypeEarnsNothingAndIsDeadLettered(t *t
 
 func TestOrderCompleted_AFailedCustomerLookupIsRetried(t *testing.T) {
 	s, repo, ch, cs := setupCustomers()
+	cs.partyType = "Organization"
 	cs.err = errors.New("no answer")
 	e := event(`[{"unitAmount": 10}]`)
 	err := s.OrderCompleted(context.Background(), e)
@@ -796,4 +800,40 @@ func TestLedgerReads(t *testing.T) {
 	assert.Equal(t, "t", one.ID)
 	_, err = s.GetTransaction(ctx, "nope")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestOrderCompleted_AB2CItemOfUnknownVATEarnsNothingAndIsDeadLettered(t *testing.T) {
+	logs := captureLog(t)
+	for name, items := range map[string]string{
+		"recurring entry without taxRate": `[{"id": "i1", "offeringId": "off-1", "quantity": 1, "itemPrice": [{"priceType": "recurring", "unitPrice": 10}]}]`,
+		"null taxRate":                    `[{"id": "i1", "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": null}]}]`,
+		"unitAmount only":                 `[{"id": "i1", "unitAmount": 10}]`,
+		"one of two items":                `[{"id": "i0", "unitAmount": 5, "itemPrice": [{"priceType": "recurring", "unitPrice": 5, "taxRate": 0.2}]}, {"id": "i1", "unitAmount": 10}]`,
+	} {
+		s, repo, ch, _ := setupCustomers()
+		e := event(items)
+		err := s.OrderCompleted(context.Background(), e)
+		assert.ErrorIs(t, err, domain.ErrInvalidEvent, name)
+		assert.Empty(t, repo.accruals, "%s: never credited on a guessed 0%% VAT", name)
+		assert.Empty(t, repo.balances, name)
+		require.Len(t, ch.sent, 1, "%s: the customer is still notified", name)
+		assert.Equal(t, domain.TypeOrderCompleted, ch.sent[0].Type, name)
+		assert.Contains(t, logs.String(), e.OrderID, name)
+	}
+	assert.Contains(t, logs.String(), "loyalty points not credited")
+	assert.Contains(t, logs.String(), "item i1")
+	assert.NotContains(t, logs.String(), "loyalty points accrued")
+}
+
+func TestOrderCompleted_AKnownVATRateIsKeptAndB2BStaysNet(t *testing.T) {
+	zero := `[{"unitAmount": 10, "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": 0}]}]`
+	s, repo, _, _ := setupCustomers()
+	require.NoError(t, s.OrderCompleted(context.Background(), event(zero)))
+	assert.Equal(t, int64(10), repo.balances["cust-1"], "an explicit 0 is a known rate")
+
+	noRate := `[{"unitAmount": 10}, {"itemPrice": [{"priceType": "recurring", "unitPrice": 5}]}]`
+	s, repo, _, cs := setupCustomers()
+	cs.partyType = "Organization"
+	require.NoError(t, s.OrderCompleted(context.Background(), event(noRate)))
+	assert.Equal(t, int64(15), repo.balances["cust-1"], "B2B counts net and never reads taxRate")
 }

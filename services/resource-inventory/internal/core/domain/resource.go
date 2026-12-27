@@ -9,9 +9,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// Resource lifecycle states. An allocated resource is recorded reserved; installed and inService
-// are valid states and filter values whose transitions need an activation event that does not
-// exist yet (gap-025-resource-inventory-followups); retired is where a cancelled resource order
+// Resource lifecycle states. An allocated resource is recorded reserved; evt.service.activation.completed
+// (the network applied the configuration and the post-activation test passed) moves the resources of
+// the activated service in service, passing through installed in the same step (installed stays a
+// valid state and filter value, and a source of the transition, but nothing parks a resource there:
+// no event says "applied" apart from "tested"); retired is where a cancelled resource order
 // leaves its resources (the inventory record of that allocation ends: it says nothing about the
 // pool, where Resource Allocation puts the resource back in stock).
 const (
@@ -80,6 +82,30 @@ type OrderItem struct {
 	ResourceID      string
 	ResourceName    string
 	SpecificationID string
+}
+
+// ServiceActivationStateCompleted is the state of the activation in evt.service.activation.completed.
+const ServiceActivationStateCompleted = "completed"
+
+// ServiceActivationEvent is evt.service.activation.completed (docs/interfaces/service-activation.json):
+// the activation of one resource facing item of a service order. Its ExternalID, <service order
+// id>:<item id>, is also the externalId of the item's resource order, which Resource Inventory keeps
+// on the resources: it names the resources the activation put in service.
+type ServiceActivationEvent struct {
+	ExternalID string
+	State      string
+}
+
+// Validate rejects an event that names no activation or is not a completion: nothing could be
+// matched to a resource, and redelivering it would not change that.
+func (e ServiceActivationEvent) Validate() error {
+	if e.ExternalID == "" {
+		return fmt.Errorf("%w: serviceActivation has no externalId", ErrInvalidEvent)
+	}
+	if e.State != ServiceActivationStateCompleted {
+		return fmt.Errorf("%w: serviceActivation %s is %q, not completed", ErrInvalidEvent, e.ExternalID, e.State)
+	}
+	return nil
 }
 
 // Validate rejects an event whose resource order id is not a UUID: no resource could be keyed to it.

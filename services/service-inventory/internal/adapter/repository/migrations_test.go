@@ -74,6 +74,20 @@ func TestMigrations_RoundTripWithTheAuditTrigger(t *testing.T) {
 	require.NoError(t, db.Exec(insert).Error)
 	assert.Error(t, db.Exec(insert).Error, "(service_order_id, service_order_item_id) is unique")
 
+	hasCancelTable := func() bool {
+		return count(`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'cancelled_product_orders'`) == 1
+	}
+	hasCancelTrigger := func() bool {
+		return count(`SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_cancelled_product_orders'`) == 1
+	}
+	assert.True(t, hasCancelTable(), "000003 remembers cancelled product orders")
+	assert.True(t, hasCancelTrigger(), "and audits them")
+	assert.Error(t, db.Exec(`INSERT INTO cancelled_product_orders (product_order_id) VALUES ('po'), ('po')`).Error, "one row per product order")
+
+	require.NoError(t, m.Steps(-1), "000003 down")
+	assert.False(t, hasCancelTable())
+	assert.False(t, hasCancelTrigger())
+	assert.True(t, hasTrigger())
 	require.NoError(t, m.Steps(-1), "000002 down")
 	assert.False(t, hasTrigger())
 	assert.True(t, hasTable())
@@ -83,4 +97,5 @@ func TestMigrations_RoundTripWithTheAuditTrigger(t *testing.T) {
 	require.NoError(t, m.Up(), "up again")
 	assert.True(t, hasTable())
 	assert.True(t, hasTrigger())
+	assert.True(t, hasCancelTable())
 }

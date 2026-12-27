@@ -11,6 +11,12 @@
       "resourceOrder": "{id: uuid (required), externalId?, orderItem: [{id (required), action: add, resource: {id (required), name (required), resourceSpecification: {id}}}]}"
     }
   },
+  "evt.service.activation.completed": {
+    "description": "Consumed by services/resource-inventory from q.resource.inventory.activation (bound to ex.domain.service with this routing key only, dead-letter chain q.resource.inventory.activation.dlx -> q.resource.inventory.activation.dlq); published by Service Activation through its outbox (docs/interfaces/service-activation.json) once the network applied the configuration and the post-activation test passed. serviceActivation.externalId (<service order id>:<item id>) is the externalId Service Ordering gave the item's resource order, which the resources keep: every reserved or installed resource with that externalId goes to lifecycle state inService in one step (installed is passed through, since the event says applied and tested together). Idempotent: a redelivery changes nothing, a retired resource is never revived, and a completion of the resource order that arrives after its activation records its resources already in service (the activation is remembered in service_activations). evt.service.activation.failed is not bound: a failed activation moves nothing, and the failed service order releases its resources (evt.resource.order.cancelled retires them, in service or not). A body that is not JSON, without serviceActivation.externalId or whose state is not completed is dead-lettered; a database failure is retried.",
+    "payload": {
+      "serviceActivation": "{externalId: string (required, the join key), state: completed (required), id, serviceOrderId, itemId, serviceTest: {result: passed}, ...: the rest is not read}"
+    }
+  },
   "GET /tmf-api/resourceInventoryManagement/v4/resource": {
     "description": "TMF639 Resource collection (read only; there is no POST: resources exist only as the result of a resource order). Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count (every match) and X-Result-Count (this page) headers. Filters, which combine: lifecycleState (reserved, installed, inService, retired; anything else is 400), resourceSpecification.id, name, externalId; a present but empty filter is 400, never 'no filter'. Unauthenticated until gap-025-resource-inventory-api-auth.",
     "response": {

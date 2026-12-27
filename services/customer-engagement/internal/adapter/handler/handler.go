@@ -190,8 +190,10 @@ func (e *Events) HandleOrderReviewed(ctx context.Context, payload []byte) error 
 
 // handle decodes the event and runs its use case. An event that can never be processed (not JSON,
 // an orderId that is no UUID, prices that are not numbers) is dead-lettered (rabbitmq.Permanent)
-// instead of retried; any other failure is returned, so the message is retried and then redelivered
-// (every step is idempotent per order).
+// instead of retried; any other failure (a failed Customer Management lookup, a database error) is
+// returned, so the consumer retries it three times and then dead-letters it to
+// q.customer.engagement.dlq: nothing redelivers it, an operator replays it (every step is
+// idempotent per order, so a replay repeats nothing).
 func handle(ctx context.Context, payload []byte, fn func(context.Context, domain.OrderEvent) error) error {
 	var evt orderEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {

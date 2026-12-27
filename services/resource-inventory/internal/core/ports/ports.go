@@ -17,6 +17,11 @@ type Repository interface {
 	// they exist (a cancellation that arrives before the completion it cancels) and retires every
 	// resource of the order that is not retired yet at the given time. Repeating it changes nothing.
 	ReleaseResources(ctx context.Context, resourceOrderID string, retired []domain.Resource, at time.Time) error
+	// ActivateResources, in one transaction, records that the activation with the externalId
+	// completed and moves every reserved or installed resource with that externalId in service at
+	// the given time; resources recorded later with that externalId are put in service when they
+	// are created. Retired and in-service resources are untouched, so repeating it changes nothing.
+	ActivateResources(ctx context.Context, externalID string, at time.Time) error
 	// GetResource returns the resource with the id, or domain.ErrNotFound.
 	GetResource(ctx context.Context, id string) (domain.Resource, error)
 	// ListResources returns resources newest first, keeping only those matching the filter's
@@ -32,6 +37,10 @@ type ResourceUseCase interface {
 	// ResourceOrderCancelled handles evt.resource.order.cancelled: the order's resources are
 	// retired, idempotently and whether or not the completion was seen first.
 	ResourceOrderCancelled(ctx context.Context, evt domain.ResourceOrderEvent) error
+	// ServiceActivationCompleted handles evt.service.activation.completed: the resources of the
+	// activation's service order item go in service, idempotently and whether or not the resource
+	// order's completion was seen first.
+	ServiceActivationCompleted(ctx context.Context, evt domain.ServiceActivationEvent) error
 	GetResource(ctx context.Context, id string) (domain.Resource, error)
 	// ListResources returns one page of resources and the total matching the filter.
 	ListResources(ctx context.Context, f domain.Filter, offset, limit int) (resources []domain.Resource, total int, err error)

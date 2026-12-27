@@ -344,6 +344,9 @@ func TestEvents_PermanentVersusTransientFailures(t *testing.T) {
 	svc.err = fmt.Errorf("%w: customer c has party type %q", domain.ErrUnclassifiedCustomer, "")
 	assert.True(t, isPermanent(ev.HandleOrderCompleted(ctx, []byte(`{}`))), "a customer of unknown type is dead-lettered for an operator")
 
+	svc.err = fmt.Errorf("%w: item i1 has a price but no taxRate", domain.ErrInvalidEvent)
+	assert.True(t, isPermanent(ev.HandleOrderCompleted(ctx, []byte(`{}`))), "a B2C item of unknown VAT is dead-lettered, not retried")
+
 	svc.err = errors.New("database down")
 	err := ev.HandleOrderCompleted(ctx, []byte(`{}`))
 	require.Error(t, err)

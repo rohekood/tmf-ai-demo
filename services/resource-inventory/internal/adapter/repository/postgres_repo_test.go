@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -322,4 +323,230 @@ func TestListResources_Failures(t *testing.T) {
 		assert.ErrorIs(t, err, errInjected)
 		assert.Contains(t, err.Error(), "db list resources failed")
 	})
+}
+
+// stateOf reads the state of the resource.
+func stateOf(t *testing.T, repo interface {
+	GetResource(context.Context, string) (domain.Resource, error)
+}, r domain.Resource) string {
+	t.Helper()
+	got, err := repo.GetResource(context.Background(), r.ID)
+	require.NoError(t, err)
+	return got.State
+}
+
+// withExternalID builds a resource of the order whose externalId is ext (the join key of the
+// activation event).
+func withExternalID(r domain.Resource, ext string) domain.Resource {
+	r.ExternalID = ext
+	return r
+}
+
+func TestActivateResources_MovesTheActivatedServicesResourcesInService(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ext := "so-" + uuid.NewString() + ":1"
+	orderID, other, spec := uuid.NewString(), uuid.NewString(), "RS_ACT_"+uuid.NewString()
+	reserved := withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)
+	installed := withExternalID(newResource(orderID, "2", spec, "installed", t0), ext)
+	retired := withExternalID(newResource(orderID, "3", spec, "retired", t0), ext)
+	otherItem := withExternalID(newResource(other, "1", spec, "reserved", t0), "so-"+uuid.NewString()+":2")
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{reserved, installed, retired, otherItem}))
+
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0.Add(time.Hour)))
+
+	assert.Equal(t, "inService", stateOf(t, repo, reserved))
+	assert.Equal(t, "inService", stateOf(t, repo, installed))
+	assert.Equal(t, "retired", stateOf(t, repo, retired), "a retired resource is never revived")
+	assert.Equal(t, "reserved", stateOf(t, repo, otherItem), "another service's resource is untouched")
+	got, err := repo.GetResource(context.Background(), retired.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, got.RetiredAt)
+}
+
+func TestActivateResources_IsIdempotent(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ext := "so-" + uuid.NewString() + ":1"
+	r := withExternalID(newResource(uuid.NewString(), "1", "RS_ACT2_"+uuid.NewString(), "reserved", t0), ext)
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{r}))
+
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0.Add(time.Hour)))
+	var firstUpdate time.Time
+	require.NoError(t, db.Raw("SELECT updated_at FROM resources WHERE id = ?", r.ID).Scan(&firstUpdate).Error)
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0.Add(5*time.Hour)))
+
+	assert.Equal(t, "inService", stateOf(t, repo, r))
+	var updated time.Time
+	require.NoError(t, db.Raw("SELECT updated_at FROM resources WHERE id = ?", r.ID).Scan(&updated).Error)
+	assert.True(t, updated.Equal(firstUpdate), "the redelivery changed nothing")
+	var marks int
+	require.NoError(t, db.Raw("SELECT count(*) FROM service_activations WHERE external_id = ?", ext).Scan(&marks).Error)
+	assert.Equal(t, 1, marks, "one marker per activation")
+}
+
+// The activation can be seen before the completion of the resource order (two queues): the late
+// completion must record the resources already in service, and a retirement that came first stays.
+func TestActivateResources_BeforeTheCompletionIsApplied(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ext := "so-" + uuid.NewString() + ":1"
+	orderID, spec := uuid.NewString(), "RS_ACT3_"+uuid.NewString()
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, t0))
+
+	late := withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)
+	otherService := withExternalID(newResource(orderID, "2", spec, "reserved", t0), "so-"+uuid.NewString()+":9")
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{late, otherService}))
+
+	assert.Equal(t, "inService", stateOf(t, repo, late))
+	assert.Equal(t, "reserved", stateOf(t, repo, otherService))
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)}))
+	assert.Equal(t, "inService", stateOf(t, repo, late), "a redelivered completion keeps the state")
+}
+
+func TestActivateResources_ARetirementThatCameFirstIsNotRevived(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ext := "so-" + uuid.NewString() + ":1"
+	orderID, spec := uuid.NewString(), "RS_ACT4_"+uuid.NewString()
+	at := t0.Add(time.Hour)
+	gone := withExternalID(newResource(orderID, "1", spec, "retired", at), ext)
+	require.NoError(t, repo.ReleaseResources(context.Background(), orderID, []domain.Resource{gone}, at))
+
+	require.NoError(t, repo.ActivateResources(context.Background(), ext, at))
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{withExternalID(newResource(orderID, "1", spec, "reserved", t0), ext)}))
+
+	assert.Equal(t, "retired", stateOf(t, repo, gone))
+}
+
+func TestActivateResources_AuditsTheActingUser(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ext := "so-" + uuid.NewString() + ":1"
+	r := withExternalID(newResource(uuid.NewString(), "1", "RS_ACT5_"+uuid.NewString(), "reserved", t0), ext)
+	require.NoError(t, repo.CreateResources(context.Background(), []domain.Resource{r}))
+
+	require.NoError(t, repo.ActivateResources(context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "bob"), ext, t0))
+
+	var users []string
+	require.NoError(t, db.Raw("SELECT user_name FROM audit.logged_actions WHERE table_name = 'resources' AND action = 'U' AND new_data->>'id' = ?", r.ID).Scan(&users).Error)
+	assert.Equal(t, []string{"bob"}, users)
+	var markers []string
+	require.NoError(t, db.Raw("SELECT user_name FROM audit.logged_actions WHERE table_name = 'service_activations' AND new_data->>'external_id' = ?", ext).Scan(&markers).Error)
+	assert.Equal(t, []string{"bob"}, markers)
+}
+
+func TestActivateResources_Failures(t *testing.T) {
+	t.Run("set_config", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "set_config")
+		err := repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0)
+		assert.ErrorIs(t, err, errInjected)
+		assert.Contains(t, err.Error(), "db activate resources failed")
+	})
+	t.Run("marker insert", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "create", "service_activations")
+		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
+	})
+	t.Run("lock", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "pg_advisory_xact_lock")
+		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
+	})
+	t.Run("update", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "resources")
+		assert.ErrorIs(t, repository.NewRepository(db).ActivateResources(context.Background(), "so:1", t0), errInjected)
+	})
+	t.Run("create: lock", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "raw", "pg_advisory_xact_lock")
+		r := withExternalID(newResource(uuid.NewString(), "1", "RS_PORT", "reserved", t0), "so:1")
+		assert.ErrorIs(t, repository.NewRepository(db).CreateResources(context.Background(), []domain.Resource{r}), errInjected)
+	})
+	t.Run("create applies the marker", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "resources")
+		r := withExternalID(newResource(uuid.NewString(), "1", "RS_PORT", "reserved", t0), "so:1")
+		assert.ErrorIs(t, repository.NewRepository(db).CreateResources(context.Background(), []domain.Resource{r}), errInjected)
+	})
+}
+
+// rendezvous makes two transactions meet right after their inserts: each waits, with its insert
+// uncommitted, until the other has also inserted. That is the interleaving of the lost update, where
+// both then update blind to the other's insert. With the per-external-id lock the second transaction
+// cannot reach its insert until the first commits, so the wait ends by timeout instead.
+type rendezvous struct {
+	mu      sync.Mutex
+	arrived int
+	both    chan struct{}
+}
+
+func newRendezvous() *rendezvous { return &rendezvous{both: make(chan struct{})} }
+
+func (r *rendezvous) meet() {
+	r.mu.Lock()
+	r.arrived++
+	if r.arrived == 2 {
+		close(r.both)
+	}
+	r.mu.Unlock()
+	select {
+	case <-r.both:
+	case <-time.After(750 * time.Millisecond):
+	}
+}
+
+// meetAfterInsert makes the first insert into table on db meet the other transaction at r.
+func meetAfterInsert(t *testing.T, db *gorm.DB, table string, r *rendezvous) {
+	t.Helper()
+	var once sync.Once
+	require.NoError(t, db.Callback().Create().After("gorm:create").Register("meet:"+table, func(tx *gorm.DB) {
+		if tx.Statement.Table == table {
+			once.Do(r.meet)
+		}
+	}))
+}
+
+// interleave runs a and b concurrently and requires both to succeed.
+func interleave(t *testing.T, a, b func() error) {
+	t.Helper()
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, fn := range []func() error{a, b} {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = fn() }()
+	}
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+}
+
+// The activation (marker insert, then resource update) and the completion (resource insert, then
+// update where a marker exists) both miss each other's uncommitted insert under READ COMMITTED; the
+// advisory lock must make one wait for the other so the resources end in service.
+func TestActivateAndCreate_InterleavedNeverLeaveResourcesReserved(t *testing.T) {
+	ctx := context.Background()
+	ext := "so-" + uuid.NewString() + ":1"
+	res := withExternalID(newResource(uuid.NewString(), "1", "RS_RACE_"+uuid.NewString(), "reserved", t0), ext)
+	activateDB, createDB := setupDB(t), setupDB(t)
+	r := newRendezvous()
+	meetAfterInsert(t, activateDB, "service_activations", r)
+	meetAfterInsert(t, createDB, "resources", r)
+
+	interleave(t,
+		func() error { return repository.NewRepository(activateDB).ActivateResources(ctx, ext, t0) },
+		func() error { return repository.NewRepository(createDB).CreateResources(ctx, []domain.Resource{res}) })
+
+	assert.Equal(t, "inService", stateOf(t, repository.NewRepository(setupDB(t)), res))
+}
+
+func TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock(t *testing.T) {
+	ctx := context.Background()
+	repo := repository.NewRepository(setupDB(t))
+	orderA, orderB, spec := uuid.NewString(), uuid.NewString(), "RS_LOCK_"+uuid.NewString()
+	a1, a2 := withExternalID(newResource(orderA, "1", spec, "reserved", t0), "so-z:1"), withExternalID(newResource(orderA, "2", spec, "reserved", t0), "so-a:1")
+	a3 := withExternalID(newResource(orderA, "3", spec, "reserved", t0), "so-z:1")
+	b1, b2 := withExternalID(newResource(orderB, "1", spec, "reserved", t0), "so-a:1"), withExternalID(newResource(orderB, "2", spec, "reserved", t0), "so-z:1")
+	interleave(t,
+		func() error { return repo.CreateResources(ctx, []domain.Resource{a1, a2, a3}) },
+		func() error { return repo.CreateResources(ctx, []domain.Resource{b1, b2}) })
 }

@@ -37,6 +37,14 @@ const (
 	inventoryQueue            = "q.resource.inventory"
 )
 
+// The activation results come on the service exchange, so they need a queue of their own
+// (provisioned in scripts/rabbitmq/definitions.json): the consumer of a queue reads one exchange.
+const (
+	evtServiceActivationCompleted = "evt.service.activation.completed"
+	serviceExchange               = "ex.domain.service"
+	activationQueue               = "q.resource.inventory.activation"
+)
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
@@ -118,6 +126,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", inventoryQueue, err)
 		}
+		subscribe := func(c rabbitmq.Consumer, queue, key string, h rabbitmq.ConsumerHandler) error {
+			if err := c.Subscribe(key, h); err != nil {
+				return fmt.Errorf("failed to subscribe %s to %s: %w", queue, key, err)
+			}
+			return nil
+		}
 		for _, sub := range []struct {
 			key string
 			h   rabbitmq.ConsumerHandler
@@ -125,12 +139,22 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			{evtResourceOrderCompleted, events.HandleResourceOrderCompleted},
 			{evtResourceOrderCancelled, events.HandleResourceOrderCancelled},
 		} {
-			if err := c.Subscribe(sub.key, sub.h); err != nil {
+			if err := subscribe(c, inventoryQueue, sub.key, sub.h); err != nil {
 				_ = c.Close()
-				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", inventoryQueue, sub.key, err)
+				return nil, err
 			}
 		}
-		return func() { _ = c.Close() }, nil
+		ac, err := newConsumerFunc(conn, serviceExchange, activationQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", activationQueue, err)
+		}
+		if err := subscribe(ac, activationQueue, evtServiceActivationCompleted, events.HandleServiceActivationCompleted); err != nil {
+			_ = ac.Close()
+			_ = c.Close()
+			return nil, err
+		}
+		return func() { _ = ac.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
