@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T20:24:14Z",
@@ -69,6 +69,9 @@
     }
   ],
   "git": {
-    "branch": "task/real-payment-gateway-contract"
+    "branch": "task/real-payment-gateway-contract",
+    "pr_number": 795,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
+    "pushed_at": "2026-12-27T20:30:00Z"
   }
 }
