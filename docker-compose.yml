@@ -720,15 +720,16 @@ services:
       # The network inventory of record is external (docs/interfaces/external/network-inventory.md);
       # the stand-in (the service's own pool tables) is the only adapter, a test double. With
       # APP_ENV=production it is refused unless RESOURCE_INVENTORY_ALLOW_STANDIN=true. The
-      # migrations seed no pool. The fixture stock (RESOURCE_STANDIN_SEED_POOLS=true, 8 ports, 8 VLAN
-      # ids, 8 ONTs, loaded into an empty stock) is for tests and staging and is REFUSED with
-      # APP_ENV=production, so it is off by default: a production-mode compose neither seeds nor
-      # fails on it. A dev or smoke stack sets it (RESOURCE_STANDIN_SEED_POOLS=true in the shell or
-      # in .env; .env.example has the line); without it every order fails with no free resource.
+      # migrations seed no pool. The fixture stock (RESOURCE_STANDIN_SEED_POOLS, 8 ports, 8 VLAN
+      # ids, 8 ONTs, loaded into an empty stock) is for dev, tests and staging, so it defaults to
+      # true: a plain 'docker compose up' (and scripts/smoke-pocv-saga-payment.sh) can reserve. It is
+      # REFUSED with APP_ENV=production, so a production-mode compose must set
+      # RESOURCE_STANDIN_SEED_POOLS=false (it fails loudly at start otherwise, as the appointment
+      # service's APPOINTMENT_STANDIN_SEED_CREW does).
       - APP_ENV=${APP_ENV:-}
       - RESOURCE_INVENTORY_PROVIDER=${RESOURCE_INVENTORY_PROVIDER:-}
       - RESOURCE_INVENTORY_ALLOW_STANDIN=${RESOURCE_INVENTORY_ALLOW_STANDIN:-}
-      - RESOURCE_STANDIN_SEED_POOLS=${RESOURCE_STANDIN_SEED_POOLS:-false}
+      - RESOURCE_STANDIN_SEED_POOLS=${RESOURCE_STANDIN_SEED_POOLS:-true}
     depends_on:
       postgres:
         condition: service_healthy

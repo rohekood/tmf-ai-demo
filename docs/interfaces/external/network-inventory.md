@@ -334,7 +334,7 @@ before the database or the broker is opened (`services/resource-allocation/cmd/s
 precedes `services/resource-allocation/cmd/server/main.go:127`). A real adapter is one more case in
 `readInventoryConfig` and one more constructor. `docker-compose.yml` forwards `APP_ENV`,
 `RESOURCE_INVENTORY_PROVIDER`, `RESOURCE_INVENTORY_ALLOW_STANDIN` and `RESOURCE_STANDIN_SEED_POOLS` to
-the service (`docker-compose.yml:715`).
+the service (`docker-compose.yml:717`, the service's `environment:` block).
 `RESOURCE_INVENTORY_TIMEOUT` (default 10 seconds) is the per-call deadline of section 5.1, for the
 reads (`Pools`, `Pool`) as much as for `Reserve` and `Release`.
 Resource Allocation has no Helm chart yet (`gap-025-resource-allocation-chart`), so nothing forwards
@@ -358,9 +358,11 @@ the table and no rows. With `RESOURCE_STANDIN_SEED_POOLS=true` the stand-in load
 at start (`Seed` (`services/resource-allocation/internal/adapter/inventory/standin/standin.go:106`),
 `DefaultPools` (`services/resource-allocation/internal/adapter/inventory/standin/standin.go:93`)) when no pool has any resource; a
 database that has stock (the migrations seeded it, or an operator edited it) is left as it is, and
-a restart loads nothing again. The e2e suite sets it; the compose file defaults it to false (it is
-refused in production, so a production-mode compose must neither seed nor fail on it) and a dev or
-smoke stack sets it in the shell or in `.env` (`.env.example` has the line). A database that already ran
+a restart loads nothing again. The e2e suite sets it; the compose file defaults it to true, so the
+default dev and smoke stack can reserve. Because it is refused in production, **a production-mode
+compose (`APP_ENV=production`) must set `RESOURCE_STANDIN_SEED_POOLS=false`** or the service
+refuses to start (loudly, which is the protection, as for the appointment crew seed); compose
+interpolation cannot branch on `APP_ENV`, so the default cannot be both. A database that already ran
 the old migration keeps its rows, because a migration that has run is not run again; only a new
 database starts empty. **Operator action when a real inventory is configured on such a database:**
 the 24 fixture resources (`OLT-01/1/1`..`8`, `100`..`107`, `ONT-0001`..`8`) stay in `pool_items`, and

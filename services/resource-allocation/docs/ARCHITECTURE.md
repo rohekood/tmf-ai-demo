@@ -461,8 +461,9 @@ is the design.
   `pool_items` (the catalog entries stay: they are the platform's). The stand-in loads the fixture
   stock when `RESOURCE_STANDIN_SEED_POOLS=true` and **no pool has any resource** (`StandIn.Seed`), so
   an existing database (rows from the old migration, an operator's edits) is never touched or
-  topped up, and a restart loads nothing twice. `tests/e2e` sets it, and docker compose defaults it to false (refused in production), a dev or
-  smoke stack setting it in the shell or `.env`. **An operator whose database ran the old
+  topped up, and a restart loads nothing twice. `tests/e2e` sets it, and docker compose defaults it to true so the default dev and smoke stack
+  can reserve; a production-mode compose (`APP_ENV=production`) must set it to false, or the
+  service refuses to start (compose cannot branch on `APP_ENV`). **An operator whose database ran the old
   migration 000001 keeps its 24 fixture rows** (a migration that has run is not run again; the seed
   option is not what put them there): when a real inventory is configured, check that no order item
   holds one, then retire or delete them by hand (the contract's section on the stand-in has the

@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:15:30Z",
@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "Pools and Pool reads (warnWhenLow, CheckCapacity, PoolCapacity, ListPools, GetPool) run under RESOURCE_INVENTORY_TIMEOUT through usecase pools/pool helpers.",
       "rationale": "A hung provider must not hold a consumer or request until the outer context ends. Doc line citations shifted by the helpers were refreshed and re-verified by script."
+    },
+    {
+      "timestamp": "2026-12-27T22:59:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the round-1 compose decision: docker-compose defaults RESOURCE_STANDIN_SEED_POOLS to true (as appointment's APPOINTMENT_STANDIN_SEED_CREW does); a production-mode compose must set it to false, otherwise the service refuses to start. The .env.example line added in round 1 is removed; the tests/e2e explicit setting stays.",
+      "rationale": "The harness smoke is a plain 'docker compose up -d --build', nothing creates .env, and scripts/smoke-pocv-saga-payment.sh expects a reservation, so a false default broke the documented stack; the production refusal protects a production compose by failing loudly. Verified in an isolated compose project: no .env, default compose seeds 24 pool rows and a resource order completes with a port; APP_ENV=production with ALLOW_STANDIN and the default seed exits with the refusal. .env.example is redundant with a true default and would be a trap if copied into a production .env (appointment has no such line). tests/e2e runs the binary directly, not through compose, so its explicit setting is still needed. Rejected: keeping false and editing README and the smoke script (the smoke command lives in .claude, a human-merge path)."
     }
   ],
   "git": {

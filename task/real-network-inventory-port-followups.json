@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from real-network-inventory-port review",
-  "description": "Non-blocking findings from the review of PR #798 (https://github.com/rohekood/tmf-ai-demo/pull/798), parent task real-network-inventory-port. Rework round 1 of the parent folded in the read-timeout and compose seed default items.",
+  "description": "Non-blocking findings from the review of PR #798 (https://github.com/rohekood/tmf-ai-demo/pull/798), parent task real-network-inventory-port. Rework round 1 of the parent folded in the read-timeout and compose seed default items; rework round 2 fixed the docker-compose citation.",
   "status": "open",
   "milestone": "M5",
   "area": "services/resource-allocation, docs/interfaces/external",
@@ -14,10 +14,6 @@
     },
     {
       "step": "Run the full order-management -> service-ordering -> resource-allocation saga in an isolated compose project (tests/e2e does not start service-ordering) and record the result in the contract doc or task.",
-      "done": false
-    },
-    {
-      "step": "Fix the citation docker-compose.yml:715 in docs/interfaces/external/network-inventory.md section 10: it points at the ports line; cite the environment block (line 717) or the service start.",
       "done": false
     }
   ]
