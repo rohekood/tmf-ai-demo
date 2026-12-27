@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:42:41Z",
@@ -67,5 +67,11 @@
       "decision": "Verification: geo-address 100% statement coverage under -race (testcontainers); mutations of the selection (provider comparison inverted, production test inverted, allow flag inverted, default provider changed) all fail the tests; compose smoke (own project, unique image names, down -v) with rabbitmq, postgres and geo-address: the AMQP geography query answers served ZONE_A/GPON, unserved OUT_OF_FOOTPRINT, invalid INVALID_ADDRESS, identical to before; the REST checkServiceQualification answers qualified with ZONE_A/GPON, a seeded street ZONE_B/VDSL, and unqualified OUT_OF_FOOTPRINT; APP_ENV=production refuses to start, with the override it starts with the warning. The full qualification service was not started: its GIS client is unchanged and needs catalog and inventory consumers; the geography query it sends was driven directly. The ui-lint and ui-build checks could not run (node_modules absent in the worktree) and are unaffected.",
       "rationale": "Scope of the change is geo-address and docs; qualification is not touched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gis-provider-port",
+    "pr_number": 793,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/793",
+    "pushed_at": "2026-12-27T19:43:13Z"
+  }
 }
