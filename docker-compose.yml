@@ -523,7 +523,8 @@ services:
   appointment:
     # TMF646 Appointment Management and TMF697 Work Order, first slice: search the free time slots,
     # book one (a technician is never booked twice in a slot: 409), and the booking creates the
-    # field work order; PATCHing the work order to inProgress and then completed publishes the completion.
+    # field work order; PATCHing the work order to inProgress and then completed publishes the completion
+    # (neither is possible before the slot starts).
     #   POST http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/appointment/v4/searchTimeSlot
     #   POST http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/appointment/v4/appointment
     #   GET/PATCH http://localhost:${APPOINTMENT_PORT:-8092}/tmf-api/workOrderManagement/v4/workOrder
@@ -545,6 +546,17 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_appointment_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # The field workforce system (WFM) is external (docs/interfaces/external/wfm.md); the stand-in
+      # (the service's own technician tables) is the only adapter, a test double. With
+      # APP_ENV=production it is refused unless APPOINTMENT_WFM_ALLOW_STANDIN=true. The migrations
+      # seed no technician: compose loads the fixture crew into an empty crew table. The clock
+      # offset (a duration such as 240h, refused in production) lets a smoke run reach the start
+      # of a slot, before which a work order can neither start nor complete.
+      - APP_ENV=${APP_ENV:-}
+      - APPOINTMENT_WFM_PROVIDER=${APPOINTMENT_WFM_PROVIDER:-}
+      - APPOINTMENT_WFM_ALLOW_STANDIN=${APPOINTMENT_WFM_ALLOW_STANDIN:-}
+      - APPOINTMENT_STANDIN_SEED_CREW=${APPOINTMENT_STANDIN_SEED_CREW:-true}
+      - APPOINTMENT_STANDIN_CLOCK_OFFSET=${APPOINTMENT_STANDIN_CLOCK_OFFSET:-}
     depends_on:
       postgres:
         condition: service_healthy

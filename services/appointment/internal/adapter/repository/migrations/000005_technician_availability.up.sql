@@ -20,8 +20,10 @@ CREATE TABLE technician_areas (
 );
 CREATE INDEX technician_areas_area_idx ON technician_areas (area);
 
--- The demo crew keeps working Monday to Friday 08:00 to 16:00 UTC (the calendar grid) everywhere,
--- so nothing changes for them until an operator edits their availability.
+-- Backfill, not a seed: a technician that already exists (a database upgraded from migration
+-- 000004, whose technicians had no availability) keeps working Monday to Friday 08:00 to 16:00 UTC
+-- (the calendar grid) everywhere, so nothing changes for them until an operator edits their
+-- availability. On a new database there is no technician yet (see 000001) and these insert nothing.
 INSERT INTO technician_shifts (technician_id, weekday, start_minute, end_minute)
     SELECT t.id, d, 480, 960 FROM technicians t, generate_series(1, 5) AS d;
 INSERT INTO technician_areas (technician_id, area) SELECT id, '*' FROM technicians;

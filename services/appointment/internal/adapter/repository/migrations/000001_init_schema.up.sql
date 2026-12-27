@@ -5,10 +5,10 @@ CREATE TABLE technicians (
     name text NOT NULL
 );
 
--- Seed: the demo crew. A slot is bookable while at least one technician is free in it.
-INSERT INTO technicians (id, name) VALUES
-    ('TECH-001', 'Field technician 1'),
-    ('TECH-002', 'Field technician 2');
+-- The technicians are the roster of the field workforce system (WFM). This table is the stand-in
+-- WFM's roster (docs/interfaces/external/wfm.md): schema only, no seed. Migrations used to insert
+-- TECH-001 and TECH-002 here; databases that ran them keep those rows. A fixture crew is loaded by
+-- the stand-in when APPOINTMENT_STANDIN_SEED_CREW=true, or created through the technician API.
 
 CREATE TABLE appointments (
     id            uuid PRIMARY KEY,

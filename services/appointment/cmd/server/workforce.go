@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"tmf/services/appointment/internal/adapter/workforce/standin"
+	"tmf/services/appointment/internal/core/domain"
+	"tmf/services/appointment/internal/core/ports"
+)
+
+// wfmStandIn is the APPOINTMENT_WFM_PROVIDER value of the stand-in adapter (internal/adapter/workforce/standin).
+const wfmStandIn = "standin"
+
+// workforceConfig is the validated choice of the field workforce adapter and the stand-in's
+// test settings.
+type workforceConfig struct {
+	provider string
+	// seedCrew loads standin.DefaultCrew when the crew is empty.
+	seedCrew bool
+	// clockOffset is added to the clock of the use case (zero: the real one).
+	clockOffset time.Duration
+}
+
+// readWorkforceConfig validates the choice of the field workforce (WFM) adapter, so a bad choice
+// stops the start before anything is opened. APPOINTMENT_WFM_PROVIDER names the adapter; unset it
+// is "standin", the service's own technician tables answering as the WFM (a test double, for tests
+// and staging). It is the only adapter until a real provider's is written
+// (docs/interfaces/external/wfm.md), so any other value is refused. A production deployment must
+// not run the stand-in without anyone noticing: with APP_ENV=production (or "prod", as the
+// self-service BFF also reads it) the start is refused unless APPOINTMENT_WFM_ALLOW_STANDIN=true
+// says it is intended (a pilot on the crew table), and then a warning is logged.
+//
+// Two settings exist for the stand-in's tests only: APPOINTMENT_STANDIN_SEED_CREW=true loads the
+// fixture crew into an empty crew table, and APPOINTMENT_STANDIN_CLOCK_OFFSET (a Go duration such
+// as 72h) moves the service's clock forward, so a smoke run can reach the start of a slot that
+// lies days ahead. The offset is refused in production even when the stand-in is allowed: a
+// shifted clock would book and complete visits at the wrong time.
+func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
+	cfg := workforceConfig{provider: strings.ToLower(strings.TrimSpace(getEnv("APPOINTMENT_WFM_PROVIDER")))}
+	if cfg.provider == "" {
+		cfg.provider = wfmStandIn
+	}
+	if cfg.provider != wfmStandIn {
+		return cfg, fmt.Errorf("APPOINTMENT_WFM_PROVIDER %q is unknown: the only provider is %q", cfg.provider, wfmStandIn)
+	}
+	var err error
+	if cfg.seedCrew, err = envBool(getEnv, "APPOINTMENT_STANDIN_SEED_CREW"); err != nil {
+		return cfg, err
+	}
+	if v := strings.TrimSpace(getEnv("APPOINTMENT_STANDIN_CLOCK_OFFSET")); v != "" {
+		if cfg.clockOffset, err = time.ParseDuration(v); err != nil || cfg.clockOffset < 0 {
+			return cfg, fmt.Errorf("APPOINTMENT_STANDIN_CLOCK_OFFSET must be a non-negative duration such as 72h, got %q", v)
+		}
+	}
+	if !isProduction(getEnv("APP_ENV")) {
+		return cfg, nil
+	}
+	if cfg.clockOffset != 0 {
+		return cfg, errors.New("APPOINTMENT_STANDIN_CLOCK_OFFSET is refused with APP_ENV=production: it is for smoke runs of the stand-in")
+	}
+	allowed, err := envBool(getEnv, "APPOINTMENT_WFM_ALLOW_STANDIN")
+	if err != nil {
+		return cfg, err
+	}
+	if !allowed {
+		return cfg, fmt.Errorf("APPOINTMENT_WFM_PROVIDER %q is the stand-in field workforce system, a test double: refused with APP_ENV=production "+
+			"(configure a real provider, or set APPOINTMENT_WFM_ALLOW_STANDIN=true to run it knowingly)", cfg.provider)
+	}
+	slog.Warn("running the stand-in field workforce system in production: technicians come from the service's own table, not a WFM", "provider", cfg.provider)
+	return cfg, nil
+}
+
+// envBool reads a boolean setting; unset or empty is false.
+func envBool(getEnv func(string) string, name string) (bool, error) {
+	v := getEnv(name)
+	if v == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false, got %q", name, v)
+	}
+	return b, nil
+}
+
+// isProduction mirrors the self-service BFF's reading of APP_ENV (services/self-service/bff/internal/config):
+// "production" and "prod", case-insensitive. Each service is a module of its own and no shared
+// package holds the notion, so it is repeated here rather than a module dependency added.
+func isProduction(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "production", "prod":
+		return true
+	}
+	return false
+}
+
+// seedCrew loads the stand-in's fixture crew when there is no technician at all: a database that
+// already has a crew (the migrations used to seed one, an operator may have edited it) is left as
+// it is.
+func seedCrew(ctx context.Context, uc ports.Scheduling) error {
+	existing, err := uc.ListTechnicians(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to read the crew: %w", err)
+	}
+	if len(existing) > 0 {
+		return nil
+	}
+	for _, t := range standin.DefaultCrew() {
+		if _, err := uc.CreateTechnician(ctx, t); err != nil && !errors.Is(err, domain.ErrAlreadyExists) {
+			return fmt.Errorf("failed to seed technician %s: %w", t.ID, err)
+		}
+	}
+	slog.Info("seeded the stand-in crew", "technicians", len(standin.DefaultCrew()))
+	return nil
+}

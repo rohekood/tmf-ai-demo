@@ -94,6 +94,61 @@ type EventPublisher interface {
 	PublishAppointmentReassigned(ctx context.Context, a, previous domain.Appointment) error
 }
 
+// DispatchRequest is a work order as the field workforce system (WFM) receives it: the job, where
+// and when it is, and who does it. The ids are opaque references; there is no name or street.
+// WorkOrderID is the idempotency key (docs/interfaces/external/wfm.md section 3).
+type DispatchRequest struct {
+	WorkOrderID   string
+	AppointmentID string
+	TechnicianID  string
+	WorkType      string
+	// Start and End are the booked slot, in UTC.
+	Start, End time.Time
+	CustomerID string
+	OrderID    string
+	PlaceID    string
+	// Place is the city and postcode the appointment named (the zero Place when none).
+	Place domain.Place
+	// UpdatedAt orders the versions of one work order: the provider ignores a request older than
+	// the latest it holds for the same WorkOrderID.
+	UpdatedAt time.Time
+}
+
+// Workforce is the field workforce management system (WFM): the external system that owns the
+// technicians, their shifts and coverage areas, and carries out the work orders. The platform
+// asks it who can take a slot (Technicians, Technician, TechnicianForBooking) and hands it the
+// jobs (Dispatch, CancelDispatch). What comes back from the field, a visit started or completed,
+// enters through Scheduling.ChangeWorkOrderState (the inbound status update). The contract is
+// docs/interfaces/external/wfm.md; the stand-in adapter is internal/adapter/workforce/standin and
+// internal/core/ports/workforcecontract is the test every adapter must pass.
+//
+// Every method honours ctx (cancellation and deadline). A definite refusal is the documented
+// error (domain.ErrNotFound, domain.ErrSlotUnavailable, a domain.ValidationError); any error
+// wrapping domain.ErrWorkforceUnavailable means "could not ask or could not complete", nothing
+// was recorded and the caller may retry. Nothing is ever called with a technician or work order
+// the platform did not create or read from the provider.
+type Workforce interface {
+	// Technicians returns every technician the provider offers, by id, with the shifts and
+	// coverage areas in force.
+	Technicians(ctx context.Context) ([]domain.Technician, error)
+	// Technician returns one (domain.ErrNotFound when the provider has none with that id).
+	Technician(ctx context.Context, id string) (*domain.Technician, error)
+	// TechnicianForBooking is Technician for the last check before a booking, reschedule or
+	// reassignment commits. It is called inside the transaction of the change: an adapter whose
+	// roster is local holds the entry stable until that transaction ends; an external one returns
+	// the current answer. The platform's own unique index on technician and slot decides a race
+	// between two bookings either way.
+	TechnicianForBooking(ctx context.Context, id string) (*domain.Technician, error)
+	// Dispatch sends the work order to the provider, or replaces the version it holds (same
+	// WorkOrderID: idempotent). A technician the provider cannot give the slot to is
+	// domain.ErrSlotUnavailable. It is called before the change commits, so a failure rolls the
+	// change back.
+	Dispatch(ctx context.Context, d DispatchRequest) error
+	// CancelDispatch withdraws the work order from the provider. Withdrawing one the provider does
+	// not hold, or has already withdrawn, succeeds (idempotent).
+	CancelDispatch(ctx context.Context, workOrderID string) error
+}
+
 // SearchRequest is a TMF646 searchTimeSlot: the zero times mean "from now" and "to the horizon".
 type SearchRequest struct {
 	From, To time.Time

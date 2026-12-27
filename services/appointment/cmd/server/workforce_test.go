@@ -1,0 +1,216 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/appointment/internal/core/domain"
+	"tmf/services/appointment/internal/core/ports"
+)
+
+func TestReadWorkforceConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env     map[string]string
+		want    workforceConfig
+		wantErr string
+	}{
+		"unset is the stand-in":                    {nil, workforceConfig{provider: "standin"}, ""},
+		"the name is trimmed and case-insensitive": {map[string]string{"APPOINTMENT_WFM_PROVIDER": " StandIn "}, workforceConfig{provider: "standin"}, ""},
+		"another provider is unknown":              {map[string]string{"APPOINTMENT_WFM_PROVIDER": "acme-wfm"}, workforceConfig{}, `"acme-wfm" is unknown`},
+		"seeding the crew":                         {map[string]string{"APPOINTMENT_STANDIN_SEED_CREW": "true"}, workforceConfig{provider: "standin", seedCrew: true}, ""},
+		"a bad seed flag":                          {map[string]string{"APPOINTMENT_STANDIN_SEED_CREW": "yes please"}, workforceConfig{}, "APPOINTMENT_STANDIN_SEED_CREW must be true or false"},
+		"a clock offset":                           {map[string]string{"APPOINTMENT_STANDIN_CLOCK_OFFSET": " 72h "}, workforceConfig{provider: "standin", clockOffset: 72 * time.Hour}, ""},
+		"a bad clock offset":                       {map[string]string{"APPOINTMENT_STANDIN_CLOCK_OFFSET": "soon"}, workforceConfig{}, "must be a non-negative duration"},
+		"a negative clock offset":                  {map[string]string{"APPOINTMENT_STANDIN_CLOCK_OFFSET": "-1h"}, workforceConfig{}, "must be a non-negative duration"},
+		"staging is not production":                {map[string]string{"APP_ENV": "staging"}, workforceConfig{provider: "standin"}, ""},
+		"production refuses the stand-in":          {map[string]string{"APP_ENV": "production"}, workforceConfig{}, "refused with APP_ENV=production"},
+		"prod refuses it too":                      {map[string]string{"APP_ENV": " PROD "}, workforceConfig{}, "refused with APP_ENV=production"},
+		"an explicit false still refuses":          {map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "false"}, workforceConfig{}, "refused with APP_ENV=production"},
+		"a bad allow flag in production":           {map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "maybe"}, workforceConfig{}, "APPOINTMENT_WFM_ALLOW_STANDIN must be true or false"},
+		"the override allows it":                   {map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true"}, workforceConfig{provider: "standin"}, ""},
+		"the allow flag outside production":        {map[string]string{"APPOINTMENT_WFM_ALLOW_STANDIN": "maybe"}, workforceConfig{provider: "standin"}, ""},
+		"a clock offset is refused in production even when allowed": {
+			map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true", "APPOINTMENT_STANDIN_CLOCK_OFFSET": "1h"},
+			workforceConfig{}, "APPOINTMENT_STANDIN_CLOCK_OFFSET is refused with APP_ENV=production"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := readWorkforceConfig(envOf(tc.env))
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestReadWorkforceConfig_RunningTheStandInInProductionIsLoggedAsAWarning(t *testing.T) {
+	var buf bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	defer slog.SetDefault(orig)
+
+	_, err := readWorkforceConfig(envOf(map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true"}))
+	require.NoError(t, err)
+	var line struct{ Level, Msg string }
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &line))
+	assert.Equal(t, "WARN", line.Level)
+	assert.Contains(t, line.Msg, "stand-in field workforce system in production")
+
+	buf.Reset()
+	_, err = readWorkforceConfig(envOf(nil))
+	require.NoError(t, err)
+	assert.Empty(t, buf.String(), "no warning outside production")
+}
+
+// The choice of the adapter is checked before the database or the broker is touched.
+func TestRun_ProductionRefusesTheStandInBeforeOpeningAnything(t *testing.T) {
+	err := run(context.Background(), envOf(map[string]string{
+		"DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable", "RABBITMQ_URL": brokerURL, "APP_ENV": "production"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "refused with APP_ENV=production")
+	assert.NotContains(t, err.Error(), "connect")
+
+	err = run(context.Background(), envOf(map[string]string{
+		"DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable", "RABBITMQ_URL": brokerURL, "APPOINTMENT_WFM_PROVIDER": "acme"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is unknown")
+}
+
+func TestRun_TheOverrideStartsTheStandInInProduction(t *testing.T) {
+	addr, stop, done, _ := startRunWith(t, map[string]string{
+		"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true", "APPOINTMENT_STANDIN_SEED_CREW": "true"})
+	code, body := call(t, http.MethodGet, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician", "")
+	assert.Equal(t, http.StatusOK, code, body)
+	assert.Contains(t, body, "TECH-001")
+	stop()
+	assert.NoError(t, <-done)
+}
+
+// Without the seed flag a new database has no crew, so no slot is offered and no booking is possible.
+func TestRun_SeedsTheFixtureCrewOnlyWhenAskedAndOnlyIntoAnEmptyCrew(t *testing.T) {
+	list := func(addr string) string {
+		code, body := call(t, http.MethodGet, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician", "")
+		require.Equal(t, http.StatusOK, code, body)
+		return body
+	}
+	t.Run("not asked: no technician, nothing to book", func(t *testing.T) {
+		addr, stop, done, _ := startRunWith(t, nil)
+		assert.JSONEq(t, `[]`, list(addr))
+		start := nextTuesday10()
+		code, body := call(t, http.MethodPost, "http://"+addr+appts, slotBody(start, ""))
+		assert.Equal(t, http.StatusBadRequest, code, body)
+		stop()
+		assert.NoError(t, <-done)
+	})
+	t.Run("asked: the two technicians of the fixture", func(t *testing.T) {
+		addr, stop, done, _ := startRunWith(t, map[string]string{"APPOINTMENT_STANDIN_SEED_CREW": "1"})
+		body := list(addr)
+		assert.Contains(t, body, "TECH-001")
+		assert.Contains(t, body, "TECH-002")
+		start := nextTuesday10()
+		code, body := call(t, http.MethodPost, "http://"+addr+appts, slotBody(start, ""))
+		assert.Equal(t, http.StatusCreated, code, body)
+		stop()
+		assert.NoError(t, <-done)
+	})
+}
+
+func TestRun_ACrewThatExistsIsNotSeededOver(t *testing.T) {
+	env := map[string]string{"DB_URL": newDatabase(t), "APPOINTMENT_STANDIN_SEED_CREW": "true"}
+
+	addr, stop, done, _ := startRunWith(t, env)
+	code, body := callAs(t, http.MethodPut, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician/TECH-001",
+		`{"name":"Renamed by the operator","shift":[],"coverageArea":["*"]}`, map[string]string{"Content-Type": "application/json"})
+	require.Equal(t, http.StatusOK, code, body)
+	stop()
+	require.NoError(t, <-done)
+
+	addr, stop, done, _ = startRunWith(t, env)
+	code, body = call(t, http.MethodGet, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Contains(t, body, "Renamed by the operator", "a restart does not reset an edited crew")
+	assert.Contains(t, body, "TECH-002")
+	stop()
+	require.NoError(t, <-done)
+}
+
+// scheduling is a ports.Scheduling whose crew methods are scripted.
+type scheduling struct {
+	ports.Scheduling
+	list      []domain.Technician
+	listErr   error
+	created   []string
+	createErr map[string]error
+}
+
+func (s *scheduling) ListTechnicians(context.Context) ([]domain.Technician, error) {
+	return s.list, s.listErr
+}
+
+func (s *scheduling) CreateTechnician(_ context.Context, t domain.Technician) (*domain.Technician, error) {
+	s.created = append(s.created, t.ID)
+	return &t, s.createErr[t.ID]
+}
+
+func TestSeedCrew(t *testing.T) {
+	ctx := context.Background()
+
+	s := &scheduling{}
+	require.NoError(t, seedCrew(ctx, s))
+	assert.Equal(t, []string{"TECH-001", "TECH-002"}, s.created)
+
+	s = &scheduling{list: []domain.Technician{{ID: "OTHER"}}}
+	require.NoError(t, seedCrew(ctx, s))
+	assert.Empty(t, s.created, "an existing crew is left alone")
+
+	s = &scheduling{createErr: map[string]error{"TECH-001": domain.ErrAlreadyExists}}
+	require.NoError(t, seedCrew(ctx, s), "a technician another replica just created is fine")
+	assert.Len(t, s.created, 2)
+
+	s = &scheduling{listErr: errors.New("db down")}
+	assert.ErrorContains(t, seedCrew(ctx, s), "failed to read the crew")
+
+	s = &scheduling{createErr: map[string]error{"TECH-002": errors.New("db down")}}
+	assert.ErrorContains(t, seedCrew(ctx, s), "failed to seed technician TECH-002")
+}
+
+func TestRun_TheClockOffsetMovesTheSlotsOffered(t *testing.T) {
+	addr, stop, done, _ := startRunWith(t, map[string]string{
+		"APPOINTMENT_STANDIN_SEED_CREW": "true", "APPOINTMENT_STANDIN_CLOCK_OFFSET": "240h"})
+	code, body := call(t, http.MethodPost, "http://"+addr+search, `{"requestedTimeSlot":[{}]}`)
+	require.Equal(t, http.StatusCreated, code, body)
+	var slots struct {
+		AvailableTimeSlot []struct {
+			ValidFor struct{ StartDateTime time.Time }
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &slots))
+	require.NotEmpty(t, slots.AvailableTimeSlot, body)
+	assert.True(t, slots.AvailableTimeSlot[0].ValidFor.StartDateTime.After(time.Now().Add(240*time.Hour)),
+		"the first slot lies after the shifted now: %s", slots.AvailableTimeSlot[0].ValidFor.StartDateTime)
+	stop()
+	assert.NoError(t, <-done)
+}
+
+func TestRun_FailsWhenTheCrewCannotBeSeeded(t *testing.T) {
+	useFakePublisher(t)
+	orig := seedFixtureCrew
+	seedFixtureCrew = func(context.Context, ports.Scheduling) error { return errors.New("seed refused") }
+	defer func() { seedFixtureCrew = orig }()
+
+	err := run(context.Background(), envOf(map[string]string{
+		"DB_URL": newDatabase(t), "RABBITMQ_URL": brokerURL, "APPOINTMENT_STANDIN_SEED_CREW": "true"}))
+	assert.ErrorContains(t, err, "seed refused")
+}
