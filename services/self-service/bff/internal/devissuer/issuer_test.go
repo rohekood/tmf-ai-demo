@@ -161,6 +161,25 @@ func TestMint_Options(t *testing.T) {
 		t.Error("email claim must be absent when no email is given")
 	}
 
+	if _, ok := claims[DefaultCustomerClaimKey]; ok {
+		t.Error("customer claim must be absent when no customer is given")
+	}
+	custTok, _, err := iss.Mint(TokenRequest{Sub: "u", CustomerID: "cust-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var custClaims map[string]any
+	decodePart(t, strings.Split(custTok, ".")[1], &custClaims)
+	if custClaims[DefaultCustomerClaimKey] != "cust-1" {
+		t.Errorf("customer claim = %v", custClaims[DefaultCustomerClaimKey])
+	}
+	iss.cfg.CustomerClaimKey = "custom/customer"
+	custTok, _, _ = iss.Mint(TokenRequest{Sub: "u", CustomerID: "cust-2"})
+	decodePart(t, strings.Split(custTok, ".")[1], &custClaims)
+	if custClaims["custom/customer"] != "cust-2" {
+		t.Errorf("custom customer claim = %v", custClaims)
+	}
+
 	_, ttl, _ = iss.Mint(TokenRequest{Sub: "u", ExpiresIn: -60})
 	if ttl != -time.Minute {
 		t.Errorf("negative expires_in must mint an expired token, ttl = %v", ttl)
@@ -176,6 +195,57 @@ func TestTokenEndpoint_BadRequests(t *testing.T) {
 	}
 	if rr := do(t, h, http.MethodGet, "/token", ""); rr.Code != http.StatusMethodNotAllowed {
 		t.Errorf("GET /token = %d, want 405", rr.Code)
+	}
+}
+
+func TestTokenEndpoint_ClientCredentialsGrant(t *testing.T) {
+	iss := newTest(t)
+	post := func(form string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/token", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		iss.Handler().ServeHTTP(rr, req)
+		return rr
+	}
+
+	rr := post("grant_type=client_credentials&client_id=self-service-bff&scope=order%3Aread%3Aany+order%3Acancel%3Aany&audience=http%3A%2F%2Fother%2Fapi")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("grant = %d %s", rr.Code, rr.Body)
+	}
+	var out struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var claims struct {
+		Sub   string   `json:"sub"`
+		Scope string   `json:"scope"`
+		Aud   []string `json:"aud"`
+		Roles []string `json:"https://tmf.rohekood.com/roles"`
+	}
+	decodePart(t, strings.Split(out.AccessToken, ".")[1], &claims)
+	if claims.Sub != "self-service-bff" || claims.Scope != "order:read:any order:cancel:any" || len(claims.Aud) != 1 || claims.Aud[0] != "http://other/api" || len(claims.Roles) != 0 {
+		t.Errorf("claims = %+v", claims)
+	}
+
+	if rr := post("grant_type=client_credentials&client_id=x"); rr.Code != http.StatusOK {
+		t.Errorf("no scope or audience = %d, want 200", rr.Code)
+	}
+	for name, tc := range map[string]struct{ form, want string }{
+		"other grant":          {"grant_type=password&client_id=x", "unsupported_grant_type"},
+		"no grant":             {"client_id=x", "unsupported_grant_type"},
+		"no client":            {"grant_type=client_credentials", ""},
+		"malformed form":       {"grant_type=%zz", "invalid_request"},
+		"form larger than 64K": {"grant_type=client_credentials&client_id=" + strings.Repeat("a", 1<<17), "invalid_request"},
+	} {
+		rr := post(tc.form)
+		if rr.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, rr.Code)
+		}
+		if tc.want != "" && !strings.Contains(rr.Body.String(), tc.want) {
+			t.Errorf("%s body = %s, want %s", name, rr.Body, tc.want)
+		}
 	}
 }
 

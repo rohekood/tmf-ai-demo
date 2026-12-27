@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from real-order-management-api-auth review",
+  "description": "Non-blocking findings from the review of real-order-management-api-auth (PR #794, https://github.com/rohekood/tmf-ai-demo/pull/794).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [
+    "real-order-management-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/apiauth tests: add an HS256 token signed with the public key (alg confusion) and an RS384 token to the rejection table (only alg none is covered today)",
+      "done": true
+    },
+    {
+      "step": "pkg/apiauth tests: prove the 60 s clock skew (token expired 30 s ago accepted, 2 min ago rejected) and a concurrent-callers test of ClientCredentials.Token under -race that asserts one fetch",
+      "done": false
+    },
+    {
+      "step": "ClientCredentials holds its mutex during the token HTTP call (up to 10 s), so concurrent callers queue behind a slow issuer; consider singleflight or a stale-while-refresh, and log nothing secret on failure (verified none today)",
+      "done": false
+    },
+    {
+      "step": "Document the blast radius of the BFF's order:read:any credential in API_AUTH.md and the BFF docs: any BFF compromise reads every order; recommend a separate M2M application with only that scope, secret rotation, and network policy from the BFF to order-management only",
+      "done": true
+    },
+    {
+      "step": "Dev issuer: client_credentials grants any scope to any client_id with no secret (same as its JSON grant, guarded by the BFF local-mode refusal in Kubernetes/production and the OM plain-http refusal); add a test or doc line that the devissuer image is never in a chart",
+      "done": true
+    },
+    {
+      "step": "compose: BFF AUTH0_AUDIENCE has no default while order-management defaults to http://localhost/api; align the defaults so a default compose run validates the same audience on both",
+      "done": true
+    },
+    {
+      "step": "pkg/apiauth alg-confusion tests only prove rejection; they would not fail if the pinned algorithm list were loosened (go-jwt-middleware accepts a single alg and fails signature checks anyway). Consider a test that parses the validator config or asserts a token signed RS384 with a matching key is rejected",
+      "done": false
+    }
+  ]
+}

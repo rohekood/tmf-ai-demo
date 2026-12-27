@@ -271,6 +271,56 @@ func TestLoad_AppointmentURL(t *testing.T) {
 	}
 }
 
+func TestLoad_OrderManagementCredential(t *testing.T) {
+	t.Setenv("ORDER_MANAGEMENT_CLIENT_ID", "")
+	t.Setenv("ORDER_MANAGEMENT_CLIENT_SECRET", "")
+	if cfg := Load(); cfg.OrderManagementClientID != "" || cfg.OrderManagementClientSecret != "" {
+		t.Errorf("credential must be empty by default: %+v", cfg)
+	}
+	t.Setenv("ORDER_MANAGEMENT_CLIENT_ID", "bff")
+	t.Setenv("ORDER_MANAGEMENT_CLIENT_SECRET", "s")
+	if cfg := Load(); cfg.OrderManagementClientID != "bff" || cfg.OrderManagementClientSecret != "s" {
+		t.Errorf("credential not read: %+v", cfg)
+	}
+}
+
+func TestValidate_OrderManagementNeedsACredential(t *testing.T) {
+	base := func(mode, id, secret string) *Config {
+		return &Config{AuthIssuerMode: mode, AuthIssuerURL: "http://token-issuer:9000/", OrderManagementURL: "http://om:8080",
+			OrderManagementClientID: id, OrderManagementClientSecret: secret}
+	}
+	for name, tc := range map[string]struct {
+		cfg  *Config
+		want string
+	}{
+		"no client id":         {base(IssuerModeAuth0, "", "s"), "ORDER_MANAGEMENT_CLIENT_ID"},
+		"no client id (local)": {base(IssuerModeLocal, "", ""), "ORDER_MANAGEMENT_CLIENT_ID"},
+		"auth0 without secret": {base(IssuerModeAuth0, "bff", ""), ""},
+		"auth0 complete":       {base(IssuerModeAuth0, "bff", "s"), ""},
+		"local without secret": {base(IssuerModeLocal, "bff", ""), ""},
+		"off needs no id":      {&Config{AuthIssuerMode: IssuerModeAuth0}, ""},
+	} {
+		err := tc.cfg.validate(env(nil))
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: err = %v, want it to mention %s", name, err, tc.want)
+		}
+	}
+}
+
+func TestTokenURL(t *testing.T) {
+	if got := (&Config{AuthIssuerMode: IssuerModeAuth0, Auth0Domain: "t.auth0.com"}).TokenURL(); got != "https://t.auth0.com/oauth/token" {
+		t.Errorf("auth0 token URL = %s", got)
+	}
+	for _, issuer := range []string{"http://token-issuer:9000/", "http://token-issuer:9000"} {
+		if got := (&Config{AuthIssuerMode: IssuerModeLocal, AuthIssuerURL: issuer}).TokenURL(); got != "http://token-issuer:9000/token" {
+			t.Errorf("local token URL from %q = %s", issuer, got)
+		}
+	}
+}
+
 func TestLoad_RateLimitDefaultsAndOverrides(t *testing.T) {
 	t.Setenv("RATE_LIMIT_USER_RPS", "")
 	cfg := Load()

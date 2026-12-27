@@ -262,8 +262,61 @@ and one `evt.order.management.installation.completed {sagaId, orderId, customerI
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,
 `href`, `externalId` (the saga id), `state` (`acknowledged`, `held`, `inProgress`, `rejected`, `completed`, `cancelled`), `orderDate`, `cartId`, `relatedParty` (the customer),
 `productOrderItem` (the cart's items), `orderTotalPrice` (the cart's total price list, see below), for a held order a `note` with the referral reasons, and once Service Ordering has reported, `fulfilment` (s.1.4; a failed one also adds a `note`). Orders are never created over REST (only as the result of a
-saga); the one write is the cancel, `POST .../cancelProductOrder` (s.1.5). The API has no authentication and no gateway route yet (published on `127.0.0.1` in the
-compose stack only); the BFF/UI integration is a follow-up.
+saga); the one write is the cancel, `POST .../cancelProductOrder` (s.1.5). Every call needs a bearer token (s.2.2); there is no gateway route yet (published on `127.0.0.1` in the
+compose stack only). The BFF reads an order for the customer's confirmation page with its own service credential (`GET /api/me/orders/{id}`).
+
+### 2.2 Authentication and authorization (`real-order-management-api-auth`)
+The shared mechanism is `pkg/apiauth` (`docs/architecture/API_AUTH.md`): the service validates the same JWT the BFF accepts (RS256,
+signature from the issuer's JWKS, issuer, audience, expiry) and fails closed.
+* **No token, an invalid, expired or wrong-audience token: `401`** (`WWW-Authenticate: Bearer`), on every `/tmf-api/` path (an unknown
+  path included) before the router or the use case is reached. The probes (`/healthz`, `/readyz`, `/health`) stay open.
+* **Scopes** (a `scope` string and/or an Auth0 `permissions` array):
+
+  | Operation | Customer token | Operator / service token |
+  | --- | --- | --- |
+  | `GET .../productOrder/{id}` | `order:read` + customer claim, own orders only | `order:read:any`, any order |
+  | `GET .../productOrder` (list) | `403` | `order:read:any` |
+  | `POST .../cancelProductOrder` | `order:cancel` + customer claim, own orders only | `order:cancel:any`, any order |
+
+* **Customer scoping.** A customer token carries the customer's id in the claim `https://tmf.rohekood.com/customer_id`
+  (`CUSTOMER_ID_CLAIM_KEY` overrides the name); it is compared with the order's customer (`relatedParty` role `customer`). Another
+  customer's order, an order with no customer and an unknown id all answer the same `404 {"code":"notFound"}`, so the API does
+  not reveal which order ids exist, and a cancel of a foreign order is never attempted. Missing scope, or the plain scope without a
+  customer claim, is `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."` (the answer depends on the token only,
+  never on the order). The scope is checked before the body is read; the ownership check precedes the cancel.
+* **Audit identity.** The audit user and the outbox `X-User-ID` are the token's `sub`, no longer the `X-User-ID` request header (a
+  caller could set any value there). `X-Correlation-ID` is still taken from the header.
+* **Configuration (required at start).** `AUTH_ISSUER_URL` (the exact `iss`, trailing slash included; Auth0:
+  `https://<tenant>/`) and `AUTH_AUDIENCE`; the service refuses to start without them. A plain-`http` issuer (the dev-auth local issuer)
+  is refused when `KUBERNETES_SERVICE_HOST` is set or `APP_ENV` is `production`/`prod`. Compose derives both from `AUTH0_DOMAIN` /
+  `AUTH0_AUDIENCE` and, with `--profile dev-auth`, `AUTH_ISSUER_URL=http://token-issuer:9000/`.
+* **Callers.** The BFF is the only caller. It cannot forward the customer's token (Auth0's access token has no customer id: the BFF
+  resolves email -> party -> customer itself), so it uses a service credential, the OAuth2 client-credentials grant
+  (`ORDER_MANAGEMENT_CLIENT_ID` / `_SECRET`, scope `order:read:any`, `pkg/apiauth.ClientCredentials`, cached until shortly before expiry),
+  and keeps doing the customer scoping on `/api/me/orders/{id}` (and the appointment routes' ownership check). The smoke script
+  `scripts/smoke-pocv-saga-payment.sh` takes `ORDER_MANAGEMENT_TOKEN`.
+* **Blast radius of the BFF credential.** `order:read:any` reads every order, so a compromise of the BFF (or of its client secret)
+  exposes every customer's orders, not just the signed-in one: the BFF's customer scoping is the only per-customer barrier. Run the BFF
+  with a dedicated M2M application that holds only this scope (not shared with other clients), rotate its secret on a schedule and on
+  any suspected exposure, and add a network policy so that only the BFF can reach order-management. See `docs/architecture/API_AUTH.md`.
+* **Decisions.** (1) Shared package `pkg/apiauth` rather than per-service copies or the BFF's `internal/auth` (not importable): it reuses
+  the same validator library (`go-jwt-middleware/validator`) and JWKS discovery as the BFF. (2) Scope names `order:read[:any]` and
+  `order:cancel[:any]`, a plain scope for the customer's own and `:any` for the operator, so a customer role can never be granted
+  cross-customer access by a missing check alone. (3) Listing is operator-only: the collection has no customer filter and a customer
+  reads the orders it knows by id. (4) 404, not 403, for a foreign order, so existence is not leaked.
+
+**Known limitations.**
+* The identity provider must emit the customer claim for customer tokens (an Auth0 Login Action reading the provisioned customer; today
+  it only adds the email claim, `docs/plans/08_login_customer_provisioning.md`). Until it does, a customer token reaches no order
+  directly (a `403`); the BFF is unaffected because it uses its service credential.
+  Follow-up: `real-auth0-customer-id-claim`.
+* The scopes are not yet granted by a role model: `gap-010-jwt-roles-scopes-authorization` defines the platform's roles and scopes and
+  should map operators/agents to `order:read:any` / `order:cancel:any`.
+* A customer cannot list its own orders over this API (operator-only); the BFF does not offer order cancel yet (`real-bff-order-cancel`
+  will use `order:cancel:any` with its own ownership check).
+* No Helm chart or gitops values exist yet (`gap-002-order-management-chart`): it must set `AUTH_ISSUER_URL` (https) and `AUTH_AUDIENCE`, and
+  the BFF chart `ORDER_MANAGEMENT_URL`, `ORDER_MANAGEMENT_CLIENT_ID` and the secret `ORDER_MANAGEMENT_CLIENT_SECRET`.
+* The JWKS is cached for five minutes: a rotated signing key is accepted after at most that long.
 
 ### 2.1 One-time fee (`gap-008-onetime-fee-order`)
 An order whose cart has an install fee carries it as its own price next to the recurring one (owner decision
@@ -284,10 +337,10 @@ Not charged yet: the checkout saga's payment step still authorises the recurring
 (`gap-008-onetime-fee-payment` charges the fee).
 
 ## 3. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_OUTBOX_RETENTION` (Go duration, default
+* `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required, s.2.2), `APP_ENV`, `CUSTOMER_ID_CLAIM_KEY`, `RABBITMQ_URL`, `ORDER_MANAGEMENT_OUTBOX_RETENTION` (Go duration, default
   `168h`, must be positive; an invalid value stops the service at start: how long a PUBLISHED outbox
   row is kept, s.1), `HTTP_PORT` (default 8080; the REST API and the probes
   `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_order_management_db` (`scripts/db-init.sql`, fresh volume only).
 * Not covered here: the Helm chart
-  and gitops deployment (follow-up on this board), BFF/UI access to orders.
+  and gitops deployment (follow-up on this board).

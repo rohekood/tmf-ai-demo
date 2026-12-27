@@ -71,7 +71,12 @@ TOKEN=$(mint "auth0|admin-1" admin@example.com "admin" "read:customers write:cus
 curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/customers
 ```
 
-`POST /token` body: `sub` (required), `email`, `roles`, `scopes`, `audience`, `expires_in`
+`POST /token` also accepts the OAuth2 client-credentials form a calling service sends the issuer
+(`Content-Type: application/x-www-form-urlencoded`, `grant_type=client_credentials`, `client_id`, `scope`, `audience`):
+the token's `sub` is the `client_id`, with no roles. The BFF uses it to read Order Management as itself
+(`ORDER_MANAGEMENT_CLIENT_ID`, scope `order:read:any`); any client id is accepted and no secret is needed.
+
+`POST /token` JSON body: `sub` (required), `email`, `customerId` (the customer id claim `https://tmf.rohekood.com/customer_id` that backend services scope a customer token by, `docs/architecture/API_AUTH.md`), `roles`, `scopes`, `audience`, `expires_in`
 (seconds; negative mints an already expired token, useful for rejection tests). Role and scope
 names are free-form; the role model (anonymous, customer, catalog_manager, customer_agent, admin)
 and its scopes are defined by gap-010, which reads the roles claim above.

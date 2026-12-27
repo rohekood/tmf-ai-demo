@@ -66,6 +66,14 @@ type Config struct {
 	// OrderManagementURL is the base URL of Order Management's TMF622 API (ORDER_MANAGEMENT_URL,
 	// default empty: off). The BFF serves a customer their own order from it (the confirmation page).
 	OrderManagementURL string
+	// OrderManagementClientID and OrderManagementClientSecret are the BFF's service credential for
+	// Order Management's API (ORDER_MANAGEMENT_CLIENT_ID / _SECRET): the OAuth2 client-credentials
+	// grant of the issuer, for the scope order:read:any. The id is required whenever
+	// OrderManagementURL is set (Validate); the secret may be empty only for the
+	// unauthenticated local issuer (Auth0 refuses the grant without it, which the BFF reports as a
+	// 502 on the order routes).
+	OrderManagementClientID     string
+	OrderManagementClientSecret string
 	// AppointmentURL is the base URL of Appointment Management's TMF646 API (APPOINTMENT_URL, default
 	// empty: off). The BFF offers a customer the free installation slots and books one for their own
 	// order from it (the order confirmation page); it needs OrderManagementURL for the ownership check.
@@ -91,6 +99,8 @@ func Load() *Config {
 	}
 	cfg.ProductInventoryURL = strings.TrimRight(getEnv("PRODUCT_INVENTORY_URL", ""), "/")
 	cfg.OrderManagementURL = strings.TrimRight(getEnv("ORDER_MANAGEMENT_URL", ""), "/")
+	cfg.OrderManagementClientID = getEnv("ORDER_MANAGEMENT_CLIENT_ID", "")
+	cfg.OrderManagementClientSecret = getEnv("ORDER_MANAGEMENT_CLIENT_SECRET", "")
 	cfg.AppointmentURL = strings.TrimRight(getEnv("APPOINTMENT_URL", ""), "/")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
@@ -129,6 +139,9 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 			return fmt.Errorf("CREDIT_PRECHECK_ENABLED %q is not a boolean (use true or false)", c.creditPrecheckRaw)
 		}
 	}
+	if c.OrderManagementURL != "" && c.OrderManagementClientID == "" {
+		return errors.New("ORDER_MANAGEMENT_CLIENT_ID is required when ORDER_MANAGEMENT_URL is set: Order Management only answers a bearer token")
+	}
 	if c.rateLimitErr != nil {
 		return fmt.Errorf("invalid rate limit configuration: %w", c.rateLimitErr)
 	}
@@ -150,6 +163,15 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 		return fmt.Errorf("AUTH_ISSUER_URL %q must be an absolute http(s) URL when AUTH_ISSUER_MODE=local", c.AuthIssuerURL)
 	}
 	return nil
+}
+
+// TokenURL is the token endpoint of the issuer the BFF uses (Auth0's /oauth/token, or the local
+// issuer's /token): where its service credential is exchanged for an access token.
+func (c *Config) TokenURL() string {
+	if c.AuthIssuerMode == IssuerModeLocal {
+		return strings.TrimSuffix(c.AuthIssuerURL, "/") + "/token"
+	}
+	return "https://" + c.Auth0Domain + "/oauth/token"
 }
 
 func isProduction(env string) bool {

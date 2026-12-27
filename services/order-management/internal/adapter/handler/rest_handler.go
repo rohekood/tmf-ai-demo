@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/core/domain"
 	"tmf/services/order-management/internal/core/ports"
@@ -30,15 +31,36 @@ const (
 	maxLimit     = 500
 )
 
+// The scopes the API checks (docs/architecture/API_AUTH.md). A customer token carries the plain
+// scope and the customer claim and reaches its own orders only; the ...:any scope is the
+// operator's (and the BFF's service credential) and reaches every order.
+const (
+	ScopeRead      = "order:read"
+	ScopeReadAny   = "order:read:any"
+	ScopeCancel    = "order:cancel"
+	ScopeCancelAny = "order:cancel:any"
+)
+
 // RestHandler serves the read side of the TMF622 ProductOrder resource and its cancel
 // (CancelProductOrder). Orders are created by the checkout saga (cmd.order.management.create),
 // never through this API.
-type RestHandler struct{ uc ports.OrderUseCase }
+//
+// Every request needs a valid bearer token (apiauth.Middleware, a 401 otherwise, also for an
+// unknown path) and the scope of the operation (403 otherwise). A customer token reaches its own
+// orders only: another customer's order answers the same 404 as an unknown id, so the API does not
+// reveal which order ids exist.
+type RestHandler struct {
+	uc   ports.OrderUseCase
+	auth apiauth.Authenticator
+}
 
-// NewRestHandler returns a RestHandler over uc.
-func NewRestHandler(uc ports.OrderUseCase) *RestHandler { return &RestHandler{uc: uc} }
+// NewRestHandler returns a RestHandler over uc that accepts the tokens auth accepts.
+func NewRestHandler(uc ports.OrderUseCase, auth apiauth.Authenticator) *RestHandler {
+	return &RestHandler{uc: uc, auth: auth}
+}
 
-// Handler returns the routes: the collection, one order, and a JSON 404 for everything else.
+// Handler returns the routes: the collection, one order, the cancel and a JSON 404 for everything
+// else, all behind the token check.
 func (h *RestHandler) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+BasePath, h.list)
@@ -47,17 +69,17 @@ func (h *RestHandler) Handler() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
-	return identity(mux)
+	return apiauth.Middleware(h.auth)(identity(mux))
 }
 
-// identity carries the caller's X-User-ID and X-Correlation-ID into the request context, where the
-// repository takes them for the audit trigger and the outbox row's headers (the same keys the
-// RabbitMQ consumer sets).
+// identity carries the authenticated caller (the token's subject, never a header the caller sent)
+// and the caller's X-Correlation-ID into the request context, where the repository takes them for
+// the audit trigger and the outbox row's headers (the same keys the RabbitMQ consumer sets).
 func identity(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		if user := r.Header.Get(rabbitmq.HeaderUserID); user != "" {
-			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, user)
+		if p, _ := apiauth.PrincipalFrom(ctx); p.Subject != "" {
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, p.Subject)
 		}
 		if corr := r.Header.Get(rabbitmq.HeaderCorrelationID); corr != "" {
 			ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, corr)
@@ -91,7 +113,32 @@ type orderRef struct {
 	Href string `json:"href"`
 }
 
+// access decides who may use an operation: any is the operator scope, own the customer scope.
+// all is true for an operator; otherwise the caller is a customer and owns reports whether an
+// order is theirs. ok is false when the caller lacks the scope (a 403 was written), also for a
+// customer token that carries no customer, which owns nothing.
+func access(w http.ResponseWriter, r *http.Request, anyScope, ownScope string) (all bool, owns func(domain.ProductOrder) bool, ok bool) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if p.HasScope(anyScope) {
+		return true, nil, true
+	}
+	if !p.HasScope(ownScope) || p.CustomerID == "" {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+ownScope+`"`)
+		writeError(w, http.StatusForbidden, "forbidden", "the token does not allow this: it needs the "+ownScope+" scope and a customer")
+		return false, nil, false
+	}
+	return false, func(o domain.ProductOrder) bool { return o.CustomerID == p.CustomerID }, true
+}
+
+func writeOrderNotFound(w http.ResponseWriter) {
+	writeError(w, http.StatusNotFound, "notFound", "order not found")
+}
+
 func (h *RestHandler) cancel(w http.ResponseWriter, r *http.Request) {
+	all, owns, ok := access(w, r, ScopeCancelAny, ScopeCancel)
+	if !ok {
+		return
+	}
 	var in cancelProductOrderCreate
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "badRequest", "the body must be a CancelProductOrder JSON object")
@@ -100,6 +147,19 @@ func (h *RestHandler) cancel(w http.ResponseWriter, r *http.Request) {
 	if in.ProductOrder == nil || in.ProductOrder.ID == "" {
 		writeError(w, http.StatusBadRequest, "badRequest", "productOrder.id is required")
 		return
+	}
+	if !all {
+		// A customer cancels its own orders only. The lookup is the ownership check: an order that
+		// is another customer's answers like an unknown one and is never cancelled.
+		o, err := h.uc.GetOrder(r.Context(), in.ProductOrder.ID)
+		if err != nil {
+			writeFailure(w, err)
+			return
+		}
+		if !owns(o) {
+			writeOrderNotFound(w)
+			return
+		}
 	}
 	if _, err := h.uc.RequestCancel(r.Context(), domain.CancelRequest{OrderID: in.ProductOrder.ID, Reason: in.CancellationReason}); err != nil {
 		writeFailure(w, err)
@@ -208,15 +268,30 @@ func fromDomain(o domain.ProductOrder) productOrder {
 }
 
 func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
+	all, owns, ok := access(w, r, ScopeReadAny, ScopeRead)
+	if !ok {
+		return
+	}
 	o, err := h.uc.GetOrder(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeFailure(w, err)
 		return
 	}
+	if !all && !owns(o) {
+		writeOrderNotFound(w)
+		return
+	}
 	writeJSON(w, http.StatusOK, fromDomain(o))
 }
 
+// list is the operator's: the collection spans every customer, and a customer reads its own orders
+// one by one (the ids it got from checkout).
 func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
+	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(ScopeReadAny) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+ScopeReadAny+`"`)
+		writeError(w, http.StatusForbidden, "forbidden", "listing orders needs the "+ScopeReadAny+" scope")
+		return
+	}
 	q := r.URL.Query()
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
@@ -259,7 +334,7 @@ func paging(offsetStr, limitStr string) (offset, limit int, ok bool) {
 
 func writeFailure(w http.ResponseWriter, err error) {
 	if errors.Is(err, domain.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "notFound", "order not found")
+		writeOrderNotFound(w)
 		return
 	}
 	if errors.Is(err, domain.ErrNotCancellable) {

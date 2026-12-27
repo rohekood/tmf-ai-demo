@@ -14,6 +14,7 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"tmf/pkg/apiauth"
 	rabbitmqpkg "tmf/pkg/rabbitmq"
 	"tmf/services/self-service/bff/internal/auth"
 	"tmf/services/self-service/bff/internal/config"
@@ -49,6 +50,10 @@ func (c *connConsumer) Close() error {
 }
 
 // eventsMessageTimeout bounds each events handler call.
+// orderManagementScope is the operator scope of Order Management's read API that the BFF's service
+// credential is granted (it reads any order and applies the customer scoping itself).
+const orderManagementScope = "order:read:any"
+
 const eventsMessageTimeout = 30 * time.Second
 
 // eventsConnectionName is the connection_name the broker UI shows for the events
@@ -217,6 +222,12 @@ func run() error {
 	slog.Info("checkout credit pre-check", "enabled", cfg.CreditPrecheckEnabled)
 	handler.EnableProductInventory(cfg.ProductInventoryURL)
 	handler.EnableOrderManagement(cfg.OrderManagementURL)
+	// Order Management answers a bearer token only: the BFF reads as itself (order:read:any) and
+	// does the customer scoping on /api/me/orders; the token is fetched on demand and cached.
+	handler.SetOrderManagementTokenSource(&apiauth.ClientCredentials{
+		TokenURL: cfg.TokenURL(), ClientID: cfg.OrderManagementClientID, ClientSecret: cfg.OrderManagementClientSecret,
+		Audience: cfg.Auth0Audience, Scope: orderManagementScope,
+	})
 	handler.EnableAppointment(cfg.AppointmentURL)
 	handler.RegisterRoutes(mux)
 

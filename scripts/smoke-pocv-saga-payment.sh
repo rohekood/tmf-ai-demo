@@ -41,6 +41,11 @@
 #                         the TMF622 API and asserts it belongs to the saga. When unset that
 #                         extra check is skipped (the saga's COMPLETED event already carries the
 #                         orderId Order Management replied with).
+#   ORDER_MANAGEMENT_TOKEN  bearer token for that read (scope order:read:any), required with
+#                         ORDER_MANAGEMENT_URL: the API answers 401 without one. With the dev-auth
+#                         profile mint it at the local issuer, e.g.
+#                         curl -s -d grant_type=client_credentials -d client_id=smoke \
+#                           -d scope=order:read:any http://localhost:9000/token | jq -r .access_token
 #   SAGA_TIMEOUT_SECS     how long to wait for each saga outcome (default 60)
 #
 # Exit status is 0 when both outcomes were seen, non-zero otherwise. The throwaway queue is
@@ -50,11 +55,13 @@ set -euo pipefail
 mgmt="${MGMT_URL:-http://localhost:15672}"
 auth="${MGMT_AUTH:-guest:guest}"
 om_url="${ORDER_MANAGEMENT_URL:-}"
+om_token="${ORDER_MANAGEMENT_TOKEN:-}"
 wait_secs="${SAGA_TIMEOUT_SECS:-60}"
 queue="smoke.pocv-saga.$$"
 user="auth0|smoke-saga"
 api() { curl -fsS -u "$auth" -H 'content-type: application/json' "$@"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
+[ -z "$om_url" ] || [ -n "$om_token" ] || fail "ORDER_MANAGEMENT_TOKEN is required with ORDER_MANAGEMENT_URL: Order Management answers 401 without a bearer token"
 
 cleanup() { api -X DELETE "$mgmt/api/queues/%2F/$queue" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -145,7 +152,7 @@ reply_order="$(jq -r "$sel | [.[] | select(.routing_key == \"evt.order.managemen
 [ "$order_id" = "$reply_order" ] || fail "authorized: saga orderId $order_id differs from Order Management's $reply_order"
 echo "ok: $auth_saga -> payment authorized, order $order_id created, saga COMPLETED"
 if [ -n "$om_url" ]; then
-  api "$om_url/tmf-api/productOrderingManagement/v4/productOrder/$order_id" | jq -e --arg o "$order_id" '.id == $o' >/dev/null ||
+  curl -fsS -H "Authorization: Bearer $om_token" "$om_url/tmf-api/productOrderingManagement/v4/productOrder/$order_id" | jq -e --arg o "$order_id" '.id == $o' >/dev/null ||
     fail "authorized: Order Management does not serve order $order_id"
   echo "ok: order $order_id is served by Order Management"
 fi
