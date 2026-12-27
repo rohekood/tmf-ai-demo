@@ -113,7 +113,7 @@ are in that document. In short:
   refused unless `CREDIT_BUREAU_ALLOW_STANDIN=true` (a warning is logged); the stand-in's test
   settings (`CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS`, `_SLOW_IDS`, `_DELAY`) are refused in
   production even with the override. These checks run before the database and the broker open.
-* **Outage or timeout is a referral, never an approval** (`CREDIT_BUREAU_TIMEOUT`, default 3 s; an
+* **Outage or timeout is a referral, never an approval** (`CREDIT_BUREAU_TIMEOUT`, default 3 s, at most 8 s so the BFF's 10 s wait still gets the answer; an
   adapter error, a timeout or a report that fails validation all count). The facts the platform
   holds itself are scored; a decline stands, anything else becomes `referred` with the reason
   `BUREAU_UNAVAILABLE` added. The BFF and POCV already hold a referred order (TMF622 `held`); the

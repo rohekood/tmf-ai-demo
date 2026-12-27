@@ -75,7 +75,8 @@ env:
   #   bureauProvider: CREDIT_BUREAU_PROVIDER, the adapter name; only "standin" exists today.
   #   bureauAllowStandin: CREDIT_BUREAU_ALLOW_STANDIN; "true" lets the stand-in run under
   #     APP_ENV=production (scoring on the platform's own history only; a warning is logged at every start).
-  #   bureauTimeout: CREDIT_BUREAU_TIMEOUT, a Go duration (for example 3s); a bureau that does not
+  #   bureauTimeout: CREDIT_BUREAU_TIMEOUT, a Go duration (for example 3s, at most 8s: the
+  #     service refuses a longer one); a bureau that does not
   #     answer in time refers the order for review.
   appEnv: ""
   bureauProvider: ""

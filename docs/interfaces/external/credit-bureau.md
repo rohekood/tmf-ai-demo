@@ -160,7 +160,9 @@ The call is on the checkout path, a synchronous RPC: the BFF waits 10 s and the 
 timeout is 30 s (`WithMessageTimeout`, `services/credit-check/cmd/server/main.go:150`). The
 use case gives the call a deadline: `CREDIT_BUREAU_TIMEOUT`, default 3 s
 (`DefaultBureauTimeout`, `services/credit-check/internal/usecase/assess.go:17`), a positive Go
-duration. The adapter must honour it through the context and must return an error by then. No
+duration of at most 8 s: the BFF waits 10 s, so a longer deadline would let the checkout give up
+before the referral could be returned, and the service refuses to start with such a value
+(`maxBureauTimeout`, `services/credit-check/cmd/server/bureau.go`). The adapter must honour it through the context and must return an error by then. No
 retry inside `Lookup` beyond one quick retry within the deadline; the use case does not retry.
 A call that runs out of time is an outage (a referral, section 4), not a failure of the request.
 
@@ -211,7 +213,7 @@ the database or the broker is opened, so a bad choice stops the start:
 |---|---|
 | `CREDIT_BUREAU_PROVIDER` | the adapter; unset is `standin`, the only one today; any other value is refused as unknown |
 | `CREDIT_BUREAU_ALLOW_STANDIN` | `true` or `false`; with `APP_ENV=production` (or `prod`) the stand-in is **refused unless this is `true`**, and then a warning is logged at every start |
-| `CREDIT_BUREAU_TIMEOUT` | the deadline of each call, default `3s` |
+| `CREDIT_BUREAU_TIMEOUT` | the deadline of each call, default `3s`; at most `8s` (longer is refused at start, see section 5) |
 | `CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS` | comma-separated customer ids the stand-in fails for, as an unreachable bureau would (test setting) |
 | `CREDIT_BUREAU_STANDIN_SLOW_IDS`, `CREDIT_BUREAU_STANDIN_DELAY` | ids whose answer takes the delay (default 1 m, ended by the context), to exercise the deadline (test settings) |
 

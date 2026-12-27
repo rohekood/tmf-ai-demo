@@ -17,6 +17,12 @@ import (
 // (internal/adapter/bureau/standin).
 const bureauStandIn = "standin"
 
+// maxBureauTimeout is the largest CREDIT_BUREAU_TIMEOUT accepted: the self-service BFF's checkout
+// pre-check waits creditRPCTimeout (10 s, services/self-service/bff/internal/transport/http/credit_precheck.go)
+// for Credit Check's answer, so a longer bureau deadline would let the BFF give up before the
+// referral for an unanswered bureau could be returned. 8 s leaves 2 s for the rest of the round trip.
+const maxBureauTimeout = 8 * time.Second
+
 // bureauConfig is the validated choice of the credit bureau adapter and the stand-in's test
 // settings.
 type bureauConfig struct {
@@ -37,7 +43,8 @@ type bureauConfig struct {
 // CREDIT_BUREAU_ALLOW_STANDIN=true says it is intended (a pilot scored on the platform's own
 // history), and then a warning is logged.
 //
-// CREDIT_BUREAU_TIMEOUT (default 3s, a positive Go duration) bounds each call to the bureau; an
+// CREDIT_BUREAU_TIMEOUT (default 3s, a positive Go duration of at most 8s, so the BFF's 10 s wait
+// for the checkout pre-check still gets the referral; longer is refused) bounds each call to the bureau; an
 // outage or a timeout makes the order a referral, never an approval. Two settings exist for the
 // stand-in's tests only, so a smoke run can drive an outage and a timeout:
 // CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS (comma-separated customer ids the "bureau" cannot answer
@@ -56,6 +63,10 @@ func readBureauConfig(getEnv func(string) string) (bureauConfig, error) {
 	if cfg.timeout, err = envconfig.PositiveDuration("CREDIT_BUREAU_TIMEOUT", strings.TrimSpace(getEnv("CREDIT_BUREAU_TIMEOUT")),
 		usecase.DefaultBureauTimeout, "3s"); err != nil {
 		return cfg, err
+	}
+	if cfg.timeout > maxBureauTimeout {
+		return cfg, fmt.Errorf("CREDIT_BUREAU_TIMEOUT %q is too long: at most %s, so the checkout's 10s wait for the credit check "+
+			"still receives the referral of an unanswered bureau", cfg.timeout, maxBureauTimeout)
 	}
 	cfg.standin.UnavailableIDs = splitIDs(getEnv("CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS"))
 	cfg.standin.SlowIDs = splitIDs(getEnv("CREDIT_BUREAU_STANDIN_SLOW_IDS"))
