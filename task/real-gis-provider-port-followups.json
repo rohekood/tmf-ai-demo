@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-gis-provider-port review",
+  "description": "Non-blocking findings from the review of PR #793 (https://github.com/rohekood/tmf-ai-demo/pull/793), task real-gis-provider-port.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address, docker-compose.yml, docs/interfaces/external",
+  "depends_on": [
+    "real-gis-provider-port"
+  ],
+  "checklist": [
+    {
+      "step": "giscontract.Check also enforces the documented limits (zone and technology 1-50 characters, at most 1000 ranges, from <= to for whole=false), with a broken-provider test for each, so a real adapter cannot pass the contract test and still overflow the platform's columns",
+      "done": false
+    },
+    {
+      "step": "When a real GIS adapter is built (task after an agreed provider API), run qualification end to end through the qualification service against it; this review verified the geography query by AMQP and REST only, qualification's client being unchanged",
+      "done": false
+    },
+    {
+      "step": "Share the notion of a production environment between services: geo-address cmd/server/gis.go isProduction is a copy of the self-service BFF config's (production|prod), kept in sync by hand; move it to a shared package (pkg/) or a documented convention so a third reader of APP_ENV cannot drift",
+      "done": false
+    }
+  ]
+}

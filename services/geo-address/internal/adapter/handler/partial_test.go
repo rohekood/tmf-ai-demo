@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/geo-address/internal/adapter/gis"
 	"tmf/services/geo-address/internal/adapter/handler"
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/usecase"
@@ -50,7 +51,7 @@ func partialServer(g rangedGazetteer) (http.Handler, *memRegister, *memRecords) 
 	reg, recs := newMemRegister(), newMemRecords()
 	mux := http.NewServeMux()
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	svc := usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, recs, nil, usecase.WithGazetteer(g, false))
+	svc := usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), g, false), reg, recs, nil)
 	handler.NewHTTP(svc, now).Register(mux)
 	return mux, reg, recs
 }

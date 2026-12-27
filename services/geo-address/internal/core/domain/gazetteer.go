@@ -7,6 +7,16 @@ type Coverage struct {
 	Technology string
 }
 
+// Serviceability is the answer of the GIS for a valid, normalized address: whether the network
+// serves it and, when it does, the zone and access technology offered there; when it does not,
+// the reason. The contract is docs/interfaces/external/gis.md.
+type Serviceability struct {
+	Served     bool
+	Zone       string // set when served
+	Technology string // set when served
+	Reason     string // set when not served: ReasonOutOfFootprint
+}
+
 // maxHouseNumberDigits bounds the digits read from a house number, so the value always fits the
 // 32-bit integer of the gazetteer's ranges.
 const maxHouseNumberDigits = 9
