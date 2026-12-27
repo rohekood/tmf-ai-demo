@@ -90,32 +90,17 @@
     "pushed_at": "2026-12-27T20:49:50Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T20:32:10Z",
+    "reviewed_at": "2026-12-27T20:51:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
     "verdict": "needs_work",
     "comments": [
       {
-        "file": "docs/interfaces/external/payment-gateway.md",
-        "line": 3,
-        "summary": "Fix: stale ports.go citations at :3, :49, :80, :113 (cite Gateway :73, Capture :80, Void :84, idempotency statement :78-:82, or cite by symbol). Introduced by this PR."
-      },
-      {
-        "file": "docs/interfaces/external/payment-gateway.md",
-        "line": 175,
-        "summary": "Fix: 'the customer can try again with a freshly authenticated method' is false, the shop has no SCA/3DS step. State in section 4 (step 1 and 2) and section 11 that such a customer is declined and cannot complete authentication today."
-      },
-      {
-        "file": "docs/interfaces/external/payment-gateway.md",
-        "line": 92,
-        "summary": "Fix: section 2.3 must name board task real-payment-refund-on-cancel and the questions it must answer (refund vs void on a cancelled order, partial refund, how a refund is recorded and published)."
-      },
-      {
-        "file": "releases/charts/account-payment/templates/deployment.yaml",
-        "line": 1,
-        "summary": "Fix: add values (empty default) and a deployment env entry for APP_ENV, GATEWAY_PROVIDER, GATEWAY_ALLOW_MOCK; update values.yaml comment at line 22, payment-gateway.md sections 10/11 and services/account-payment/docs/ARCHITECTURE.md:144; helm lint plus helm template of both settings. gitops values stay on hold."
+        "summary": "Blocking: chart account-payment was bumped to 0.3.0 but the tmf-platform umbrella Chart.lock still pins account-payment 0.2.0, so `helm dependency build` on tmf-platform fails ('lock file out of sync'; verified on a temp copy, and passes once the lock says 0.3.0). Convention (see #782) is to regenerate Chart.lock (helm dependency update) and bump the tmf-platform chart version (0.10.0 -> 0.11.0) when a dependency chart changes, so the umbrella rolls out the new chart. scripts/check-helm-charts.sh passes only because it runs dependency update on a copy.",
+        "file": "releases/charts/tmf-platform/Chart.lock",
+        "line": 3
       }
     ],
-    "notes": "Ran: go test -race ./... in account-payment 100.0% every package; gofmt, vet, golangci-lint, build clean; helm lint all charts; shellcheck; check-modules-standalone, check-dockerfile-go-version, check-helm-charts; pocv mock-billing topology tests; docker build of the changed Dockerfile; no CI workflow builds account-payment. Mutation: removing the key-mismatch check, and returning a plain error instead of one wrapping ErrKeyReused, are each caught by gatewaycontract (TestMockPassesTheGatewayContract fails with the contract message). Smoke in isolated compose project: REST capture done/declined (PaymentMethodDeclined, AmountAboveThreshold), replay 200; saga authorize approved/declined and void reply; APP_ENV=production refuses the mock (exit 1); APP_ENV=production with GATEWAY_ALLOW_MOCK=true starts with a WARN; GATEWAY_PROVIDER=stripe refuses. No conflicts with #792 and #794 (merge-tree clean). Non-blocking findings (chart does not forward APP_ENV/GATEWAY_*, AuthenticationRequired has no constant/UI text/billing.json entry, refund doc does not name real-payment-refund-on-cancel, drifted ports.go line citations, restart loop note) tracked in real-payment-gateway-contract-followups. pr-decision override: the accept's numbers re-ran true (100% coverage, checks, mutation caught), but the stale citations, the false SCA sentence and the missing refund-task reference are defects this PR adds, and the chart gap leaves the cluster path without the production refusal; all four are folded into this PR. Remaining follow-ups (AuthenticationRequired domain constant, billing.json entry, UI text; restart-loop note) stay in real-payment-gateway-contract-followups, whose chart/citation/refund items should be trimmed once done."
+    "notes": "Rework round 1 otherwise verified: all 37 file:line citations in payment-gateway.md checked with own script, all resolve (Gateway :73, Capture :80, Void :84, idempotency :76-79 correct); SCA sections 4/11 state no SCA step and decline; section 2.3 names real-payment-refund-on-cancel with three open questions; helm template defaults render no APP_ENV/GATEWAY_* env, production values render all three; check-helm-charts OK; account-payment go test -race 100% every package; gofmt, vet, golangci-lint clean; check-modules-standalone OK; branch up to date with origin/main. Only the umbrella lock/version remains."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
