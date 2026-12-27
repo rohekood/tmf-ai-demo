@@ -25,6 +25,7 @@ import (
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/resource-allocation/internal/adapter/handler"
+	"tmf/services/resource-allocation/internal/adapter/inventory/standin"
 	"tmf/services/resource-allocation/internal/adapter/publisher"
 	"tmf/services/resource-allocation/internal/adapter/repository"
 	"tmf/services/resource-allocation/internal/adapter/worker"
@@ -92,8 +93,10 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080) and the DB_* pool settings of
-// pkg/dbpool.
+// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080), the DB_* pool settings of
+// pkg/dbpool, and the network inventory adapter: RESOURCE_INVENTORY_PROVIDER (default "standin",
+// the only one) with APP_ENV and RESOURCE_INVENTORY_ALLOW_STANDIN, RESOURCE_INVENTORY_TIMEOUT, and
+// the stand-in's RESOURCE_STANDIN_SEED_POOLS (see readInventoryConfig).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -107,6 +110,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return errors.New("RABBITMQ_URL environment variable is required")
 	}
 	retention, err := envconfig.PositiveDuration("RESOURCE_ALLOCATION_OUTBOX_RETENTION", getEnv("RESOURCE_ALLOCATION_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
+	}
+	inv, err := readInventoryConfig(getEnv)
 	if err != nil {
 		return err
 	}
@@ -138,7 +145,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
+	// The only inventory adapter is the stand-in (readInventoryConfig refuses any other), over the
+	// pool tables of the service's own database; it also offers the pool administration.
+	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)
+	inventory := standin.New(repo)
+	if inv.seedPools {
+		seeded, err := inventory.Seed(ctx, tm)
+		if err != nil {
+			return err
+		}
+		if seeded {
+			slog.Info("seeded the stand-in network inventory", "pools", len(standin.DefaultPools()))
+		}
+	}
+	uc := usecase.New(repo, tm, publisher.NewOutboxPublisher(), inventory,
+		usecase.WithPoolAdmin(inventory), usecase.WithInventoryTimeout(inv.timeout))
 	events := handler.NewEvents(uc)
 	// The checkout answers go out on the same publisher as the outbox relay's events (confirmed
 	// publishes); a failed publish returns the error, so the saga command is redelivered.

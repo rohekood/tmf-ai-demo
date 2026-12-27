@@ -18,7 +18,11 @@ type Service struct {
 	repo ports.Repository
 	tm   ports.TransactionManager
 	pub  ports.EventPublisher
-	now  func() time.Time
+	// inv is the network inventory of record, which holds the pools; admin its pool
+	// administration, nil when the inventory offers none.
+	inv   ports.Inventory
+	admin ports.PoolAdmin
+	now   func() time.Time
 
 	// lowPools remembers per pool whether the capacity alert has fired and the pool has not
 	// recovered since (see warnWhenLow). In memory, so per replica.
@@ -27,6 +31,8 @@ type Service struct {
 
 	// budget bounds all attempts of one CreateOrder allocation (waits included).
 	budget time.Duration
+	// invTimeout bounds each call to the network inventory.
+	invTimeout time.Duration
 }
 
 // Option configures a Service.
@@ -38,9 +44,18 @@ func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = 
 // WithContentionBudget replaces the total time CreateOrder may spend on allocation attempts.
 func WithContentionBudget(d time.Duration) Option { return func(s *Service) { s.budget = d } }
 
-// New returns the service over its repository, transaction manager and event publisher.
-func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, pub: pub, now: time.Now, lowPools: map[string]bool{}, budget: DefaultContentionBudget}
+// WithInventoryTimeout replaces the deadline of each call to the network inventory.
+func WithInventoryTimeout(d time.Duration) Option { return func(s *Service) { s.invTimeout = d } }
+
+// WithPoolAdmin enables the pool administration (the pool API's resource list, add and retire)
+// over the inventory's own administration; without it those use cases answer
+// domain.ErrNotSupported.
+func WithPoolAdmin(a ports.PoolAdmin) Option { return func(s *Service) { s.admin = a } }
+
+// New returns the service over its repository, transaction manager, event publisher and the
+// network inventory.
+func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, inv ports.Inventory, opts ...Option) *Service {
+	s := &Service{repo: repo, tm: tm, pub: pub, inv: inv, now: time.Now, lowPools: map[string]bool{}, budget: DefaultContentionBudget, invTimeout: DefaultInventoryTimeout}
 	for _, o := range opts {
 		o(s)
 	}
@@ -54,6 +69,13 @@ var _ ports.Allocation = (*Service)(nil)
 // consumer, so the use case ends the retrying itself (ErrAllocationContended, rollback done)
 // before the context of the delivery expires.
 const DefaultContentionBudget = 20 * time.Second
+
+// DefaultInventoryTimeout is the deadline of one call to the network inventory (a Reserve or a
+// Release) made inside the order's database transaction, which the call keeps open: the bound
+// stops a slow or hung inventory from holding a database connection and the order's row locks
+// for ever. It is a recommendation (docs/interfaces/external/network-inventory.md section 5); the
+// whole allocation stays within DefaultContentionBudget.
+const DefaultInventoryTimeout = 10 * time.Second
 
 // maxAttempts is how often CreateOrder runs the allocation transaction when it is the victim of a
 // deadlock between waiting allocations (or a wait times out). Each attempt starts from nothing (the
@@ -72,6 +94,15 @@ const maxAttempts = 3
 // wait that deadlocks or times out runs the whole transaction again, up to maxAttempts times, and
 // then returns the error (no failed order: the command is retried). All attempts together stay
 // within the contention budget (20s by default, under the consumer's 30s message timeout).
+//
+// The resources come from the network inventory (ports.Inventory), one Reserve per item inside
+// the transaction, each under its own deadline. An external inventory cannot commit with the
+// order's transaction, so a reservation can outlive the transaction that rolls back. The reserved
+// keys are the items' UIDs, which stay the same for the same external id: a retry after a failed
+// commit or a timeout asks for the same reservations, which the inventory answers with the first
+// ones, and an order that ends as failed releases every item's reservation (recordFailure). What
+// remains is a reservation of a command that is never retried: docs/interfaces/external/network-inventory.md
+// section 4 names that gap.
 func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
 	if err := r.Validate(); err != nil {
 		return domain.Order{}, false, err
@@ -98,9 +129,12 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 				return nil
 			}
 			for i, it := range order.Items {
-				a, err := s.repo.Allocate(ctx, it.UID, it.SpecificationID, now)
+				a, err := s.reserve(ctx, domain.ReserveRequest{Key: it.UID, SpecificationID: it.SpecificationID, Reference: r.ExternalID})
 				if err != nil {
 					failedAt = i
+					return err
+				}
+				if err := s.repo.SaveAllocation(ctx, it.UID, a); err != nil {
 					return err
 				}
 				order.Items[i].Resource = &a
@@ -136,6 +170,20 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 	return order, created, nil
 }
 
+// reserve is one Reserve of the inventory under its deadline.
+func (s *Service) reserve(ctx context.Context, r domain.ReserveRequest) (domain.Allocation, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
+	defer cancel()
+	return s.inv.Reserve(ctx, r)
+}
+
+// release is one Release of the inventory under its deadline.
+func (s *Service) release(ctx context.Context, keys []string) error {
+	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
+	defer cancel()
+	return s.inv.Release(ctx, keys)
+}
+
 // checkSpecifications refuses an order item whose specification is not in the catalog.
 func (s *Service) checkSpecifications(ctx context.Context, r domain.OrderRequest) error {
 	specs, err := s.repo.ListSpecifications(ctx)
@@ -169,6 +217,13 @@ func (s *Service) recordFailure(ctx context.Context, r domain.OrderRequest, fail
 		if !inserted {
 			return nil
 		}
+		// The items before the one that found its pool empty may hold reservations the rolled
+		// back transaction could not take with it (an external inventory): give every item's back.
+		// Only the transaction that stored the failed order does, so it never frees what a
+		// concurrent request for the same external id completed.
+		if err := s.release(ctx, itemUIDs(order)); err != nil {
+			return err
+		}
 		return s.pub.PublishOrderFailed(ctx, order)
 	})
 	if err != nil {
@@ -176,6 +231,14 @@ func (s *Service) recordFailure(ctx context.Context, r domain.OrderRequest, fail
 	}
 	slog.WarnContext(ctx, "resource order failed: pool exhausted", "orderId", order.ID, "externalId", order.ExternalID, "reason", order.Reason)
 	return order, created, nil
+}
+
+func itemUIDs(o domain.Order) []string {
+	uids := make([]string, len(o.Items))
+	for i, it := range o.Items {
+		uids[i] = it.UID
+	}
+	return uids
 }
 
 // CancelOrder releases the resources of a completed order and records the cancelled event. An
@@ -195,7 +258,12 @@ func (s *Service) CancelOrder(ctx context.Context, r domain.CancelRequest) (doma
 			return nil
 		}
 		order.Cancel(r.Reason, s.now())
-		if err := s.repo.Release(ctx, order); err != nil {
+		// Release first: it is idempotent, so when the commit fails after an external inventory
+		// gave the resources back, the retried command releases them again and stores the state.
+		if err := s.release(ctx, itemUIDs(order)); err != nil {
+			return err
+		}
+		if err := s.repo.StoreCancellation(ctx, order); err != nil {
 			return err
 		}
 		return s.pub.PublishOrderCancelled(ctx, order)
@@ -224,26 +292,35 @@ func (s *Service) GetSpecification(ctx context.Context, id string) (domain.Speci
 	return s.repo.GetSpecification(ctx, id)
 }
 
-func (s *Service) ListPools(ctx context.Context) ([]domain.Pool, error) { return s.repo.ListPools(ctx) }
+func (s *Service) ListPools(ctx context.Context) ([]domain.Pool, error) { return s.inv.Pools(ctx) }
 
 func (s *Service) GetPool(ctx context.Context, specificationID string) (domain.Pool, error) {
-	return s.repo.GetPool(ctx, specificationID)
+	return s.inv.Pool(ctx, specificationID)
 }
+
+// errNoAdmin is what the pool administration answers when the inventory offers none.
+var errNoAdmin = fmt.Errorf("%w: the pools are administered in the network inventory of record", domain.ErrNotSupported)
 
 func (s *Service) ListPoolResources(ctx context.Context, specificationID string, f domain.PoolResourceFilter) ([]domain.PoolResource, int64, error) {
 	if err := f.Validate(); err != nil {
 		return nil, 0, err
 	}
+	if s.admin == nil {
+		return nil, 0, errNoAdmin
+	}
 	if _, err := s.repo.GetSpecification(ctx, specificationID); err != nil {
 		return nil, 0, err
 	}
-	return s.repo.ListPoolResources(ctx, specificationID, f)
+	return s.admin.ListPoolResources(ctx, specificationID, f)
 }
 
 // AddPoolResource puts a resource in a pool: a new one, or a retired one of the same value back in
 // service. The specification must be in the catalog; a value that is in the pool already is an
 // ErrConflict.
 func (s *Service) AddPoolResource(ctx context.Context, specificationID, value string) (domain.PoolResource, error) {
+	if s.admin == nil {
+		return domain.PoolResource{}, errNoAdmin
+	}
 	value, err := domain.ValidateResourceValue(value)
 	if err != nil {
 		return domain.PoolResource{}, err
@@ -254,7 +331,7 @@ func (s *Service) AddPoolResource(ctx context.Context, specificationID, value st
 	var res domain.PoolResource
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
 		var err error
-		res, err = s.repo.AddPoolResource(ctx, specificationID, value)
+		res, err = s.admin.AddPoolResource(ctx, specificationID, value)
 		return err
 	})
 	if err != nil {
@@ -269,10 +346,13 @@ func (s *Service) AddPoolResource(ctx context.Context, specificationID, value st
 // order holds it now (that order keeps it until it is cancelled). Retiring a retired resource
 // changes nothing.
 func (s *Service) RetirePoolResource(ctx context.Context, specificationID, id string) (domain.PoolResource, error) {
+	if s.admin == nil {
+		return domain.PoolResource{}, errNoAdmin
+	}
 	var res domain.PoolResource
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		var err error
-		res, err = s.repo.RetirePoolResource(ctx, specificationID, id, s.now().UTC())
+		res, err = s.admin.RetirePoolResource(ctx, specificationID, id, s.now().UTC())
 		return err
 	})
 	if err != nil {
@@ -298,7 +378,7 @@ func (s *Service) warnWhenLow(ctx context.Context, items []domain.OrderItem) {
 			continue
 		}
 		seen[it.SpecificationID] = true
-		pool, err := s.repo.GetPool(ctx, it.SpecificationID)
+		pool, err := s.inv.Pool(ctx, it.SpecificationID)
 		if err != nil {
 			slog.DebugContext(ctx, "pool capacity not checked", "specification", it.SpecificationID, "error", err)
 			continue
@@ -321,7 +401,7 @@ var _ ports.CheckoutCapacity = (*Service)(nil)
 // no lock, so a contended pool is not waited for) and judges them against domain.CheckoutPlan.
 // Nothing is held or stored: the real allocation is requested after checkout, per RFS.
 func (s *Service) CheckCapacity(ctx context.Context) (domain.CapacityVerdict, error) {
-	pools, err := s.repo.ListPools(ctx)
+	pools, err := s.inv.Pools(ctx)
 	if err != nil {
 		return domain.CapacityVerdict{}, err
 	}
@@ -337,7 +417,7 @@ func (s *Service) PoolCapacity(ctx context.Context, resourceType string) (domain
 	if !ok {
 		return domain.Capacity{}, nil
 	}
-	pool, err := s.repo.GetPool(ctx, id)
+	pool, err := s.inv.Pool(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.Capacity{}, nil
 	}

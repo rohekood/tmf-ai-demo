@@ -66,6 +66,49 @@ func TestNewOrder_BuildsACompletedUnallocatedOrder(t *testing.T) {
 	assert.Nil(t, o.Items[0].Resource)
 }
 
+// The item UID is the reservation key in the network inventory: it must be the same on every
+// attempt at the same order, and differ between items and between orders.
+func TestNewOrder_ItemUIDIsStableAcrossAttempts(t *testing.T) {
+	req := domain.OrderRequest{ExternalID: "rfs-1", Items: []domain.ItemRequest{item("a", "RS_PORT"), item("b", "RS_PORT")}}
+	first, again := domain.NewOrder(req, now), domain.NewOrder(req, now.Add(time.Hour))
+
+	assert.Equal(t, first.Items[0].UID, again.Items[0].UID)
+	assert.Equal(t, first.Items[1].UID, again.Items[1].UID)
+	assert.NotEqual(t, first.ID, again.ID, "the order itself is new each attempt")
+	assert.True(t, domain.IsCanonicalUUID(first.Items[0].UID))
+	assert.Equal(t, domain.ItemUID("rfs-1", "a"), first.Items[0].UID)
+
+	other := domain.NewOrder(domain.OrderRequest{ExternalID: "rfs-2", Items: req.Items}, now)
+	assert.NotEqual(t, first.Items[0].UID, other.Items[0].UID, "another order, another key")
+	// The separator keeps ("ab", "c") and ("a", "bc") apart.
+	assert.NotEqual(t, domain.ItemUID("ab", "c"), domain.ItemUID("a", "bc"))
+}
+
+func TestReserveRequest_Validate(t *testing.T) {
+	ok := domain.ReserveRequest{Key: "k", SpecificationID: "RS_PORT", Reference: "rfs-1"}
+	require.NoError(t, ok.Validate())
+	require.NoError(t, domain.ReserveRequest{Key: "k", SpecificationID: "RS_PORT"}.Validate(), "the reference is optional")
+
+	for name, tc := range map[string]struct {
+		mutate func(r *domain.ReserveRequest)
+		want   string
+	}{
+		"no key":             {func(r *domain.ReserveRequest) { r.Key = "" }, "needs a key"},
+		"long key":           {func(r *domain.ReserveRequest) { r.Key = strings.Repeat("k", 129) }, "needs a key"},
+		"no specification":   {func(r *domain.ReserveRequest) { r.SpecificationID = "" }, "specification id"},
+		"long specification": {func(r *domain.ReserveRequest) { r.SpecificationID = strings.Repeat("s", 65) }, "specification id"},
+		"long reference":     {func(r *domain.ReserveRequest) { r.Reference = strings.Repeat("r", 129) }, "reference"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := ok
+			tc.mutate(&r)
+			err := r.Validate()
+			require.ErrorIs(t, err, domain.ErrInvalidRequest)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
 func TestOrder_FailAndCancel(t *testing.T) {
 	req := domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{item("a", "RS_PORT"), item("b", "RS_VLAN")}}
 

@@ -8,7 +8,8 @@ CREATE TABLE resource_specifications (
     description   text NOT NULL DEFAULT ''
 );
 
--- Seed: the resources a fibre access service (RFS_GPON) needs, one pool of each.
+-- Seed: the catalog entries of the resources a fibre access service (RFS_GPON) needs, one pool of each
+-- (the catalog is the platform's; the stock of each pool is the inventory's).
 INSERT INTO resource_specifications (id, name, resource_type, description) VALUES
     ('RS_PORT', 'OLT access port', 'port', 'A free PON port on the optical line terminal'),
     ('RS_VLAN', 'Service VLAN', 'vlan', 'A customer service VLAN id'),
@@ -44,12 +45,11 @@ CREATE TABLE pool_items (
     CONSTRAINT pool_items_allocation_check CHECK ((allocated_item_id IS NULL) = (allocated_at IS NULL))
 );
 
-INSERT INTO pool_items (resource_specification_id, value)
-    SELECT 'RS_PORT', 'OLT-01/1/' || n FROM generate_series(1, 8) AS n;
-INSERT INTO pool_items (resource_specification_id, value)
-    SELECT 'RS_VLAN', (99 + n)::text FROM generate_series(1, 8) AS n;
-INSERT INTO pool_items (resource_specification_id, value)
-    SELECT 'RS_ONT', 'ONT-' || lpad(n::text, 4, '0') FROM generate_series(1, 8) AS n;
+-- The pools are the network inventory's (docs/interfaces/external/network-inventory.md): this table
+-- is the stand-in inventory's stock, schema only, no seed. Migrations used to insert 8 ports
+-- (OLT-01/1/1..8), 8 VLAN ids (100..107) and 8 ONTs (ONT-0001..0008) here; databases that ran them
+-- keep those rows. The fixture stock is loaded by the stand-in when RESOURCE_STANDIN_SEED_POOLS=true
+-- (an empty stock only), or added through the pool API.
 
 CREATE TABLE resource_order_items (
     id                        uuid PRIMARY KEY,

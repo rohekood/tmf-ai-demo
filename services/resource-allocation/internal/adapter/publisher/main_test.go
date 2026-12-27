@@ -17,6 +17,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/services/resource-allocation/internal/adapter/inventory/standin"
 	"tmf/services/resource-allocation/internal/adapter/repository"
 )
 
@@ -76,5 +77,9 @@ func newDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	// The migrations seed no pool: load the fixture stock.
+	seeded, err := standin.New(repository.NewRepo(db)).Seed(context.Background(), repository.NewTransactionManager(db))
+	require.NoError(t, err)
+	require.True(t, seeded)
 	return db
 }

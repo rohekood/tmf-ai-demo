@@ -17,6 +17,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/services/resource-allocation/internal/adapter/inventory/standin"
 	"tmf/services/resource-allocation/internal/adapter/repository"
 )
 
@@ -90,5 +91,17 @@ func newDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	return openDB(t, url)
+	db := openDB(t, url)
+	seedPools(t, db)
+	return db
+}
+
+// seedPools loads the fixture stock (8 ports, 8 VLAN ids, 8 ONTs): the migrations no longer seed
+// the pools.
+func seedPools(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	repo := repository.NewRepo(db)
+	seeded, err := standin.New(repo).Seed(context.Background(), repository.NewTransactionManager(db))
+	require.NoError(t, err)
+	require.True(t, seeded)
 }

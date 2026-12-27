@@ -24,7 +24,7 @@ job of the tasks listed in the index, not something the mocks do today.
 | Payment gateway | `Gateway` in `services/account-payment/internal/core/ports/ports.go` | mock `services/account-payment/internal/adapter/gateway/mock.go` (in-process; refused with `APP_ENV=production` unless `GATEWAY_ALLOW_MOCK=true`) | [payment-gateway.md](payment-gateway.md) |
 | GIS (address and coverage) | `GIS` in `services/geo-address/internal/core/ports/ports.go` | stand-in `services/geo-address/internal/adapter/gis/standin.go` (footprint rules and the `gazetteer_ranges` table; refused with `APP_ENV=production` unless `GEO_GIS_ALLOW_STANDIN=true`) | [gis.md](gis.md) |
 | Field workforce management (WFM) | none yet, in `services/appointment` | internal data | contract pending, task `real-wfm-port` |
-| Network inventory of record | none yet, in `services/resource-allocation` | internal tables | contract pending, task `real-network-inventory-port` |
+| Network inventory of record | `Inventory` in `services/resource-allocation/internal/core/ports/ports.go` | stand-in `services/resource-allocation/internal/adapter/inventory/standin/standin.go` (the service's own `pool_items` table, seeded only on request; refused with `APP_ENV=production` unless `RESOURCE_INVENTORY_ALLOW_STANDIN=true`) | [network-inventory.md](network-inventory.md) |
 
 Other pending work that changes a contract here: `real-credit-bureau-port` (a real bureau adapter
 behind `HistoryStore`) and `gap-025-customer-engagement-real-channel` (a real e-mail or SMS

@@ -173,14 +173,23 @@ func TestAllocate_HandsOutTheOldestFreeResourceAndRefusesWhenEmpty(t *testing.T)
 
 func TestAllocate_Errors(t *testing.T) {
 	t.Run("outside a transaction", func(t *testing.T) {
-		_, err := repository.NewRepo(newDB(t)).Allocate(context.Background(), "x", "RS_PORT", t0)
+		_, err := repository.NewRepo(newDB(t)).Allocate(context.Background(), "7c9e6679-7425-40de-944b-e07fc1f90ae7", "RS_PORT", t0)
 		assert.ErrorIs(t, err, repository.ErrNoTransaction)
 	})
 	t.Run("the pool update", func(t *testing.T) {
 		db := newDB(t)
 		boom := failOn(db, "raw", "UPDATE pool_items")
 		err := run(t, db, func(ctx context.Context) error {
-			_, err := repository.NewRepo(db).Allocate(ctx, "x", "RS_PORT", t0)
+			_, err := repository.NewRepo(db).Allocate(ctx, "7c9e6679-7425-40de-944b-e07fc1f90ae7", "RS_PORT", t0)
+			return err
+		})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("the lookup of what the item holds", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "raw", "WHERE allocated_item_id = ")
+		err := run(t, db, func(ctx context.Context) error {
+			_, err := repository.NewRepo(db).Allocate(ctx, "7c9e6679-7425-40de-944b-e07fc1f90ae7", "RS_PORT", t0)
 			return err
 		})
 		assert.ErrorIs(t, err, boom)
@@ -230,7 +239,7 @@ func TestFindOrder_FailsWhenTheItemsCannotBeRead(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)
 	o := mustAllocate(t, db, repo, order("rfs-1", "RS_PORT"))
-	boom := failOn(db, "raw", "pool_value")
+	boom := failOn(db, "raw", "resource_order_items")
 
 	_, err := repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
 	assert.ErrorIs(t, err, boom)
@@ -238,14 +247,14 @@ func TestFindOrder_FailsWhenTheItemsCannotBeRead(t *testing.T) {
 	assert.ErrorIs(t, err, boom)
 }
 
-func TestRelease_FreesTheResourcesAndKeepsTheHistory(t *testing.T) {
+func TestCancellation_FreesTheResourcesAndKeepsTheHistory(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)
 	keep := mustAllocate(t, db, repo, order("keep", "RS_PORT"))
 	o := mustAllocate(t, db, repo, order("rfs-1", "RS_PORT", "RS_VLAN"))
 	o.Cancel("customer cancelled", t0)
 
-	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.Release(ctx, o) }))
+	mustRelease(t, db, repo, o)
 
 	got, err := repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
 	require.NoError(t, err)
@@ -266,20 +275,97 @@ func TestRelease_FreesTheResourcesAndKeepsTheHistory(t *testing.T) {
 	assert.Equal(t, o.Items[1].Resource, again.Items[1].Resource)
 }
 
-func TestRelease_Errors(t *testing.T) {
+func TestStoreCancellation_Errors(t *testing.T) {
 	t.Run("outside a transaction", func(t *testing.T) {
-		assert.ErrorIs(t, repository.NewRepo(newDB(t)).Release(context.Background(), order("x", "RS_PORT")), repository.ErrNoTransaction)
+		assert.ErrorIs(t, repository.NewRepo(newDB(t)).StoreCancellation(context.Background(), order("x", "RS_PORT")), repository.ErrNoTransaction)
 	})
-	for _, table := range []string{"pool_items", "resource_order_items", "resource_orders"} {
+	for _, table := range []string{"resource_order_items", "resource_orders"} {
 		t.Run(table, func(t *testing.T) {
 			db := newDB(t)
 			repo := repository.NewRepo(db)
 			o := mustAllocate(t, db, repo, order("x", "RS_PORT"))
 			o.Cancel("", t0)
 			boom := failOn(db, "update", table)
-			assert.ErrorIs(t, run(t, db, func(ctx context.Context) error { return repo.Release(ctx, o) }), boom)
+			assert.ErrorIs(t, run(t, db, func(ctx context.Context) error { return repo.StoreCancellation(ctx, o) }), boom)
 		})
 	}
+}
+
+func TestReleaseResources(t *testing.T) {
+	t.Run("frees what the items hold and nothing else, and repeats", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		keep := mustAllocate(t, db, repo, order("keep", "RS_PORT"))
+		o := mustAllocate(t, db, repo, order("rfs-1", "RS_PORT", "RS_VLAN"))
+		uids := []string{o.Items[0].UID, o.Items[1].UID, "7c9e6679-7425-40de-944b-e07fc1f90ae7"}
+
+		for range 2 {
+			require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.ReleaseResources(ctx, uids) }))
+		}
+
+		port, err := repo.GetPool(context.Background(), "RS_PORT")
+		require.NoError(t, err)
+		assert.Equal(t, 1, port.Allocated, "the other order keeps its port")
+		vlan, err := repo.GetPool(context.Background(), "RS_VLAN")
+		require.NoError(t, err)
+		assert.Zero(t, vlan.Allocated)
+		got, err := repo.FindOrder(context.Background(), domain.OrderRef{ID: keep.ID}, false)
+		require.NoError(t, err)
+		assert.Equal(t, keep, got)
+		var linked int64
+		require.NoError(t, db.Table("resource_order_items").Where("pool_item_id IS NOT NULL AND id IN ?", uids).Count(&linked).Error)
+		assert.Zero(t, linked, "the items no longer name the resources they held")
+	})
+	t.Run("no key is no statement", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		boom := failOn(db, "update", "pool_items")
+		require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.ReleaseResources(ctx, nil) }))
+		assert.Error(t, boom)
+	})
+	t.Run("outside a transaction", func(t *testing.T) {
+		assert.ErrorIs(t, repository.NewRepo(newDB(t)).ReleaseResources(context.Background(), []string{"x"}), repository.ErrNoTransaction)
+	})
+	for _, table := range []string{"pool_items", "resource_order_items"} {
+		t.Run("the update of "+table+" fails", func(t *testing.T) {
+			db := newDB(t)
+			repo := repository.NewRepo(db)
+			boom := failOn(db, "update", table)
+			assert.ErrorIs(t, run(t, db, func(ctx context.Context) error { return repo.ReleaseResources(ctx, []string{"7c9e6679-7425-40de-944b-e07fc1f90ae7"}) }), boom)
+		})
+	}
+}
+
+func TestSaveAllocation(t *testing.T) {
+	t.Run("the order shows what the inventory reserved, whatever the stand-in's pool holds", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		o := order("rfs-1", "RS_PORT")
+		require.NoError(t, run(t, db, func(ctx context.Context) error {
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			return repo.SaveAllocation(ctx, o.Items[0].UID, domain.Allocation{ID: "oss-4711", Value: "OLT-77/3/9"})
+		}))
+
+		got, err := repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
+		require.NoError(t, err)
+		assert.Equal(t, &domain.Allocation{ID: "oss-4711", Value: "OLT-77/3/9"}, got.Items[0].Resource)
+		var n int64
+		require.NoError(t, db.Table("pool_items").Where("allocated_item_id IS NOT NULL").Count(&n).Error)
+		assert.Zero(t, n, "no stand-in pool resource is involved")
+	})
+	t.Run("outside a transaction", func(t *testing.T) {
+		assert.ErrorIs(t, repository.NewRepo(newDB(t)).SaveAllocation(context.Background(), "x", domain.Allocation{}), repository.ErrNoTransaction)
+	})
+	t.Run("the update fails", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		boom := failOn(db, "update", "resource_order_items")
+		assert.ErrorIs(t, run(t, db, func(ctx context.Context) error {
+			return repo.SaveAllocation(ctx, "x", domain.Allocation{ID: "a", Value: "b"})
+		}), boom)
+	})
 }
 
 func TestListOrders_FiltersAndPages(t *testing.T) {
@@ -296,7 +382,7 @@ func TestListOrders_FiltersAndPages(t *testing.T) {
 	a := mustAllocate(t, db, repo, order("a", "RS_PORT"))
 	b := mustAllocate(t, db, repo, order("b", "RS_VLAN", "RS_ONT"))
 	b.Cancel("", t0)
-	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.Release(ctx, b) }))
+	mustRelease(t, db, repo, b)
 
 	all, total, err := repo.ListOrders(ctx, domain.OrderFilter{Limit: 10})
 	require.NoError(t, err)
@@ -757,4 +843,36 @@ func TestListPools_DoesNotWaitForAContendedPool(t *testing.T) {
 			assert.Equal(t, 1, p.Available())
 		}
 	}
+}
+
+// Allocate is idempotent on the item: asking again gives the first resource and takes nothing more.
+func TestAllocate_IsIdempotentPerItem(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	o := order("rfs-1", "RS_PORT")
+	var first, again domain.Allocation
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+			return err
+		}
+		var err error
+		if first, err = repo.Allocate(ctx, o.Items[0].UID, "RS_PORT", t0); err != nil {
+			return err
+		}
+		again, err = repo.Allocate(ctx, o.Items[0].UID, "RS_PORT", t0.Add(time.Hour))
+		return err
+	}))
+
+	assert.Equal(t, first, again)
+	pool, err := repo.GetPool(context.Background(), "RS_PORT")
+	require.NoError(t, err)
+	assert.Equal(t, 1, pool.Allocated, "one resource is held, not two")
+
+	// The same key for another specification is a misuse, not a second reservation.
+	err = run(t, db, func(ctx context.Context) error {
+		_, err := repo.Allocate(ctx, o.Items[0].UID, "RS_VLAN", t0)
+		return err
+	})
+	require.ErrorIs(t, err, domain.ErrInvalidRequest)
+	assert.ErrorContains(t, err, "already holds a resource of RS_PORT")
 }

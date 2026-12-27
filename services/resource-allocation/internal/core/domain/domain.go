@@ -25,6 +25,9 @@ var (
 	ErrPoolExhausted  = errors.New("pool exhausted")
 	// ErrConflict is a 409: the resource to add is in the pool already.
 	ErrConflict = errors.New("conflict")
+	// ErrNotSupported is a 501: the network inventory in use does not offer the operation (the
+	// pool administration belongs to the inventory of record when it is not the stand-in).
+	ErrNotSupported = errors.New("not supported")
 
 	ErrAllocationContended = errors.New("allocation contended")
 )
@@ -162,6 +165,36 @@ type Allocation struct {
 	Value string
 }
 
+// ReserveRequest asks the network inventory to hold one resource of a specification for an order
+// item. Key identifies the reservation: asking twice with the same key is one reservation, and
+// Release names the reservation by it. The key is the order item's UID, which NewOrder derives
+// from the order's external id and the item's id, so a redelivered command asks for the same
+// reservations as the attempt it repeats.
+type ReserveRequest struct {
+	Key             string
+	SpecificationID string
+	// Reference is the requester's external id of the order (an RFS or service order item), for
+	// the inventory's own audit trail and for reconciling its reservations with the orders. It may
+	// be empty.
+	Reference string
+}
+
+// Limits of a reservation request.
+const maxReserveKeyLen = 128
+
+// Validate refuses a request the inventory could not serve.
+func (r ReserveRequest) Validate() error {
+	switch {
+	case r.Key == "" || utf8.RuneCountInString(r.Key) > maxReserveKeyLen:
+		return invalid("a reservation needs a key of 1 to %d characters", maxReserveKeyLen)
+	case r.SpecificationID == "" || utf8.RuneCountInString(r.SpecificationID) > maxSpecIDLen:
+		return invalid("a reservation needs a resource specification id of at most %d characters", maxSpecIDLen)
+	case utf8.RuneCountInString(r.Reference) > maxExternalIDLen:
+		return invalid("a reservation reference is at most %d characters", maxExternalIDLen)
+	}
+	return nil
+}
+
 // OrderItem is one resource an order asks for.
 type OrderItem struct {
 	// UID is the service's own id of the row; ID is the requester's id of the item in its order.
@@ -251,12 +284,25 @@ func NewOrder(r OrderRequest, now time.Time) Order {
 		CreatedAt: now.UTC(), UpdatedAt: now.UTC(), CompletedAt: ptr(now.UTC()),
 	}
 	for i, it := range r.Items {
+		id := itemID(it, i)
 		o.Items = append(o.Items, OrderItem{
-			UID: uuid.NewString(), ID: itemID(it, i), Action: ActionAdd,
+			UID: ItemUID(r.ExternalID, id), ID: id, Action: ActionAdd,
 			SpecificationID: it.SpecificationID, State: StateCompleted,
 		})
 	}
 	return o
+}
+
+// itemNamespace is the UUID namespace of ItemUID.
+var itemNamespace = uuid.MustParse("5b1c6a52-8f0e-4c1d-9a55-0e7d2f3b6c10")
+
+// ItemUID is the service's id of an order item, a name-based UUID of the order's external id and
+// the item's id. It is the key of the item's reservation in the network inventory, so it must not
+// change from one attempt to the next: a command redelivered after a lost answer or a failed
+// commit reserves the same keys again, and the inventory (which answers a repeated key with the
+// first reservation) holds nothing twice.
+func ItemUID(externalID, itemID string) string {
+	return uuid.NewSHA1(itemNamespace, []byte(externalID+"\x00"+itemID)).String()
 }
 
 // Fail turns the order into a failed one: the item at index could not be allocated (reason), so

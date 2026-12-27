@@ -148,6 +148,9 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "RESOURCE_STANDIN_SEED_POOLS":
+		// The migrations seed no pool: the tests want the fixture stock the service used to have.
+		return "true"
 	}
 	return ""
 }
