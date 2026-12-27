@@ -15,6 +15,7 @@ import (
 
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
+	"tmf/services/appointment/internal/usecase"
 )
 
 func TestReadWorkforceConfig(t *testing.T) {
@@ -28,6 +29,9 @@ func TestReadWorkforceConfig(t *testing.T) {
 		"another provider is unknown":              {map[string]string{"APPOINTMENT_WFM_PROVIDER": "acme-wfm"}, workforceConfig{}, `"acme-wfm" is unknown`},
 		"seeding the crew":                         {map[string]string{"APPOINTMENT_STANDIN_SEED_CREW": "true"}, workforceConfig{provider: "standin", seedCrew: true}, ""},
 		"a bad seed flag":                          {map[string]string{"APPOINTMENT_STANDIN_SEED_CREW": "yes please"}, workforceConfig{}, "APPOINTMENT_STANDIN_SEED_CREW must be true or false"},
+		"a timeout":                                {map[string]string{"APPOINTMENT_WFM_TIMEOUT": " 750ms "}, workforceConfig{provider: "standin", timeout: 750 * time.Millisecond}, ""},
+		"a bad timeout":                            {map[string]string{"APPOINTMENT_WFM_TIMEOUT": "soon"}, workforceConfig{}, "invalid APPOINTMENT_WFM_TIMEOUT"},
+		"a zero timeout":                           {map[string]string{"APPOINTMENT_WFM_TIMEOUT": "0s"}, workforceConfig{}, "invalid APPOINTMENT_WFM_TIMEOUT"},
 		"a clock offset":                           {map[string]string{"APPOINTMENT_STANDIN_CLOCK_OFFSET": " 72h "}, workforceConfig{provider: "standin", clockOffset: 72 * time.Hour}, ""},
 		"a bad clock offset":                       {map[string]string{"APPOINTMENT_STANDIN_CLOCK_OFFSET": "soon"}, workforceConfig{}, "must be a non-negative duration"},
 		"a negative clock offset":                  {map[string]string{"APPOINTMENT_STANDIN_CLOCK_OFFSET": "-1h"}, workforceConfig{}, "must be a non-negative duration"},
@@ -38,6 +42,12 @@ func TestReadWorkforceConfig(t *testing.T) {
 		"a bad allow flag in production":           {map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "maybe"}, workforceConfig{}, "APPOINTMENT_WFM_ALLOW_STANDIN must be true or false"},
 		"the override allows it":                   {map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true"}, workforceConfig{provider: "standin"}, ""},
 		"the allow flag outside production":        {map[string]string{"APPOINTMENT_WFM_ALLOW_STANDIN": "maybe"}, workforceConfig{provider: "standin"}, ""},
+		"the seed crew is refused in production even when allowed": {
+			map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true", "APPOINTMENT_STANDIN_SEED_CREW": "true"},
+			workforceConfig{}, "APPOINTMENT_STANDIN_SEED_CREW is refused with APP_ENV=production"},
+		"the seed crew is refused with prod too": {
+			map[string]string{"APP_ENV": "prod", "APPOINTMENT_WFM_ALLOW_STANDIN": "true", "APPOINTMENT_STANDIN_SEED_CREW": "true"},
+			workforceConfig{}, "APPOINTMENT_STANDIN_SEED_CREW is refused with APP_ENV=production"},
 		"a clock offset is refused in production even when allowed": {
 			map[string]string{"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true", "APPOINTMENT_STANDIN_CLOCK_OFFSET": "1h"},
 			workforceConfig{}, "APPOINTMENT_STANDIN_CLOCK_OFFSET is refused with APP_ENV=production"},
@@ -50,6 +60,9 @@ func TestReadWorkforceConfig(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+			if tc.want.timeout == 0 {
+				tc.want.timeout = usecase.DefaultWorkforceTimeout
+			}
 			assert.Equal(t, tc.want, got)
 		})
 	}
@@ -88,12 +101,21 @@ func TestRun_ProductionRefusesTheStandInBeforeOpeningAnything(t *testing.T) {
 	assert.Contains(t, err.Error(), "is unknown")
 }
 
+func TestRun_ProductionRefusesTheSeedCrewBeforeOpeningAnything(t *testing.T) {
+	err := run(context.Background(), envOf(map[string]string{
+		"DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable", "RABBITMQ_URL": brokerURL, "APP_ENV": "production",
+		"APPOINTMENT_WFM_ALLOW_STANDIN": "true", "APPOINTMENT_STANDIN_SEED_CREW": "true"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "APPOINTMENT_STANDIN_SEED_CREW is refused")
+	assert.NotContains(t, err.Error(), "connect")
+}
+
 func TestRun_TheOverrideStartsTheStandInInProduction(t *testing.T) {
 	addr, stop, done, _ := startRunWith(t, map[string]string{
-		"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true", "APPOINTMENT_STANDIN_SEED_CREW": "true"})
+		"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true"})
 	code, body := call(t, http.MethodGet, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician", "")
 	assert.Equal(t, http.StatusOK, code, body)
-	assert.Contains(t, body, "TECH-001")
+	assert.NotContains(t, body, "TECH-001", "the fixture crew is never seeded in production")
 	stop()
 	assert.NoError(t, <-done)
 }

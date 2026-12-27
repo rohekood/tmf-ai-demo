@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"tmf/pkg/envconfig"
 	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
+	"tmf/services/appointment/internal/usecase"
 )
 
 // wfmStandIn is the APPOINTMENT_WFM_PROVIDER value of the stand-in adapter (internal/adapter/workforce/standin).
@@ -25,6 +27,8 @@ type workforceConfig struct {
 	seedCrew bool
 	// clockOffset is added to the clock of the use case (zero: the real one).
 	clockOffset time.Duration
+	// timeout bounds each call to the workforce system made inside a transaction.
+	timeout time.Duration
 }
 
 // readWorkforceConfig validates the choice of the field workforce (WFM) adapter, so a bad choice
@@ -40,7 +44,10 @@ type workforceConfig struct {
 // fixture crew into an empty crew table, and APPOINTMENT_STANDIN_CLOCK_OFFSET (a Go duration such
 // as 72h) moves the service's clock forward, so a smoke run can reach the start of a slot that
 // lies days ahead. The offset is refused in production even when the stand-in is allowed: a
-// shifted clock would book and complete visits at the wrong time.
+// shifted clock would book and complete visits at the wrong time. The seed is refused in
+// production for the same reason (fixture technicians must not take real visits).
+// APPOINTMENT_WFM_TIMEOUT (default 5s, a positive Go duration) bounds each call to the workforce
+// system made inside a transaction.
 func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
 	cfg := workforceConfig{provider: strings.ToLower(strings.TrimSpace(getEnv("APPOINTMENT_WFM_PROVIDER")))}
 	if cfg.provider == "" {
@@ -50,6 +57,10 @@ func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
 		return cfg, fmt.Errorf("APPOINTMENT_WFM_PROVIDER %q is unknown: the only provider is %q", cfg.provider, wfmStandIn)
 	}
 	var err error
+	if cfg.timeout, err = envconfig.PositiveDuration("APPOINTMENT_WFM_TIMEOUT", strings.TrimSpace(getEnv("APPOINTMENT_WFM_TIMEOUT")),
+		usecase.DefaultWorkforceTimeout, "5s"); err != nil {
+		return cfg, err
+	}
 	if cfg.seedCrew, err = envBool(getEnv, "APPOINTMENT_STANDIN_SEED_CREW"); err != nil {
 		return cfg, err
 	}
@@ -63,6 +74,9 @@ func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
 	}
 	if cfg.clockOffset != 0 {
 		return cfg, errors.New("APPOINTMENT_STANDIN_CLOCK_OFFSET is refused with APP_ENV=production: it is for smoke runs of the stand-in")
+	}
+	if cfg.seedCrew {
+		return cfg, errors.New("APPOINTMENT_STANDIN_SEED_CREW is refused with APP_ENV=production: it loads the fixture technicians TECH-001 and TECH-002, which are for tests and staging")
 	}
 	allowed, err := envBool(getEnv, "APPOINTMENT_WFM_ALLOW_STANDIN")
 	if err != nil {

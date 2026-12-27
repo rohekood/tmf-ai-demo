@@ -17,14 +17,6 @@
       "done": false
     },
     {
-      "step": "services/appointment/internal/usecase/scheduling.go (Book, moveTo, AssignTechnician, Cancel): Dispatch and CancelDispatch run inside the DB transaction with row locks and only the caller's ctx bounds them (the HTTP server sets no handler timeout; wfm.md section 5 leaves the 2 s/5 s deadline to each adapter). Add a use-case-level context.WithTimeout (5 s) around the wfm calls in a transaction, with a test, so a future adapter that forgets a deadline cannot hold locks unboundedly",
-      "done": false
-    },
-    {
-      "step": "services/appointment/cmd/server/workforce.go: APPOINTMENT_STANDIN_SEED_CREW=true is not refused with APP_ENV=production plus APPOINTMENT_WFM_ALLOW_STANDIN=true, so fixture technicians TECH-001/TECH-002 can be seeded into a production crew; refuse it (like the clock offset) or log a warning. Also document in wfm.md/ARCHITECTURE.md that databases that ran the old migrations 000001/000005 keep TECH-001/TECH-002 and an operator must remove or rename them when a real WFM is configured",
-      "done": false
-    },
-    {
       "step": "services/appointment/internal/usecase/scheduling.go: ErrNotSupported (501 notSupported) for the technician admin API is unreachable from cmd/server because main always passes WithLocalCrew; when the first real WFM adapter is added, wire WithLocalCrew only for the stand-in and add a main-level test of the 501 path",
       "done": false
     }

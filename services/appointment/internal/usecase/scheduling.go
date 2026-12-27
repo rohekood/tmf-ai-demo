@@ -25,9 +25,11 @@ type Scheduling struct {
 	// localCrew is set when the workforce adapter keeps the crew in this service's own database
 	// (the stand-in): only then may the technician admin API write it.
 	localCrew bool
-	cal       domain.Calendar
-	now       func() time.Time
-	newID     func() string
+	// wfmTimeout bounds each Dispatch and CancelDispatch made inside a transaction.
+	wfmTimeout time.Duration
+	cal        domain.Calendar
+	now        func() time.Time
+	newID      func() string
 	// afterLock, when set, runs inside each reschedule attempt's transaction right after the work
 	// order is locked. It is nil in production; tests use it to hold a transaction open.
 	afterLock func(ctx context.Context, appointmentID string)
@@ -43,6 +45,17 @@ type Option func(*Scheduling)
 // UpdateTechnician may write it. Without it they are domain.ErrNotSupported: a real workforce
 // system owns its technicians.
 func WithLocalCrew() Option { return func(s *Scheduling) { s.localCrew = true } }
+
+// DefaultWorkforceTimeout is how long one call to the field workforce system may take inside a
+// transaction (see WithWorkforceTimeout).
+const DefaultWorkforceTimeout = 5 * time.Second
+
+// WithWorkforceTimeout sets the deadline of each Dispatch and CancelDispatch made inside a
+// transaction (DefaultWorkforceTimeout when unset or not positive). The transaction holds row
+// locks while the call runs, so the use case bounds it whatever the adapter does; a call that runs
+// out of time fails the write with domain.ErrWorkforceUnavailable (503) and the transaction
+// rolls back.
+func WithWorkforceTimeout(d time.Duration) Option { return func(s *Scheduling) { s.wfmTimeout = d } }
 
 // WithClock replaces the clock.
 func WithClock(now func() time.Time) Option { return func(s *Scheduling) { s.now = now } }
@@ -94,9 +107,12 @@ var _ ports.Scheduling = (*Scheduling)(nil)
 // New returns the use case over repo, writing through tm, recording events through events and
 // asking the field workforce system wfm who can take a slot and handing it the work orders.
 func New(repo ports.Repository, tm ports.TransactionManager, events ports.EventPublisher, wfm ports.Workforce, opts ...Option) *Scheduling {
-	s := &Scheduling{repo: repo, tm: tm, events: events, wfm: wfm, cal: domain.DefaultCalendar(), now: time.Now, newID: uuid.NewString}
+	s := &Scheduling{repo: repo, tm: tm, events: events, wfm: wfm, cal: domain.DefaultCalendar(), now: time.Now, newID: uuid.NewString, wfmTimeout: DefaultWorkforceTimeout}
 	for _, o := range opts {
 		o(s)
+	}
+	if s.wfmTimeout <= 0 {
+		s.wfmTimeout = DefaultWorkforceTimeout
 	}
 	return s
 }
@@ -189,7 +205,7 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 			if err := s.repo.CreateAppointment(ctx, &a, &w); err != nil {
 				return err
 			}
-			if err := s.wfm.Dispatch(ctx, dispatchOf(a, w)); err != nil {
+			if err := s.dispatch(ctx, dispatchOf(a, w)); err != nil {
 				return err
 			}
 			if err := s.events.PublishAppointmentBooked(ctx, a); err != nil {
@@ -235,7 +251,7 @@ func (s *Scheduling) Cancel(ctx context.Context, id string) (*domain.Appointment
 		if err := s.repo.SetAppointmentStatus(ctx, id, domain.AppointmentCancelled, next.UpdatedAt); err != nil {
 			return err
 		}
-		if err := s.wfm.CancelDispatch(ctx, w.ID); err != nil {
+		if err := s.cancelDispatch(ctx, w.ID); err != nil {
 			return err
 		}
 		a.Status, a.UpdatedAt = domain.AppointmentCancelled, next.UpdatedAt
@@ -332,7 +348,7 @@ func (s *Scheduling) moveTo(ctx context.Context, id, tech string, start, end tim
 		}
 		previous := *a
 		a.TechnicianID, a.Start, a.End, a.UpdatedAt = tech, start, end, now
-		if err := s.wfm.Dispatch(ctx, dispatchOf(*a, next)); err != nil {
+		if err := s.dispatch(ctx, dispatchOf(*a, next)); err != nil {
 			return err
 		}
 		if err := s.events.PublishAppointmentRescheduled(ctx, *a, previous); err != nil {
@@ -400,7 +416,7 @@ func (s *Scheduling) AssignTechnician(ctx context.Context, workOrderID, technici
 		previous := *a
 		a.TechnicianID, a.UpdatedAt = technicianID, now
 		out = &next
-		if err := s.wfm.Dispatch(ctx, dispatchOf(*a, next)); err != nil {
+		if err := s.dispatch(ctx, dispatchOf(*a, next)); err != nil {
 			return err
 		}
 		if err := s.events.PublishWorkOrderAssigned(ctx, next, previous.TechnicianID); err != nil {
@@ -412,6 +428,31 @@ func (s *Scheduling) AssignTechnician(ctx context.Context, workOrderID, technici
 		return nil, err
 	}
 	return out, nil
+}
+
+// dispatch sends the work order to the field workforce system within the deadline.
+func (s *Scheduling) dispatch(ctx context.Context, d ports.DispatchRequest) error {
+	return s.boundedWFM(ctx, func(ctx context.Context) error { return s.wfm.Dispatch(ctx, d) })
+}
+
+// cancelDispatch withdraws the work order from the field workforce system within the deadline.
+func (s *Scheduling) cancelDispatch(ctx context.Context, workOrderID string) error {
+	return s.boundedWFM(ctx, func(ctx context.Context) error { return s.wfm.CancelDispatch(ctx, workOrderID) })
+}
+
+// boundedWFM runs one call to the workforce system with the deadline of wfmTimeout. The transaction
+// holds row locks meanwhile, so a call that is not done in time is cut off and fails as
+// domain.ErrWorkforceUnavailable (503), whatever error the adapter returned for its cancelled
+// context. A deadline of the caller's own context is not rewritten.
+func (s *Scheduling) boundedWFM(ctx context.Context, call func(context.Context) error) error {
+	wctx, cancel := context.WithTimeout(ctx, s.wfmTimeout)
+	defer cancel()
+	err := call(wctx)
+	if err != nil && ctx.Err() == nil && wctx.Err() != nil &&
+		!errors.Is(err, domain.ErrWorkforceUnavailable) && !errors.Is(err, domain.ErrSlotUnavailable) {
+		return fmt.Errorf("%w: no answer within %s: %v", domain.ErrWorkforceUnavailable, s.wfmTimeout, err)
+	}
+	return err
 }
 
 // candidates are the technicians to try for the slot, in id order: those with a shift covering it

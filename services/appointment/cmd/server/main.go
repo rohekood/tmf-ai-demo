@@ -141,7 +141,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if offset != 0 {
 		slog.Warn("the clock of the stand-in is moved forward: for smoke runs only", "offset", offset.String())
 	}
-	opts := []usecase.Option{usecase.WithLocalCrew(), usecase.WithClock(func() time.Time { return clock().Add(offset) })}
+	opts := []usecase.Option{usecase.WithLocalCrew(), usecase.WithWorkforceTimeout(wfm.timeout), usecase.WithClock(func() time.Time { return clock().Add(offset) })}
 	uc := usecase.New(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repo), opts...)
 	if wfm.seedCrew {
 		if err := seedFixtureCrew(ctx, uc); err != nil {

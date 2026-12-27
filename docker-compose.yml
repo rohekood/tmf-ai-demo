@@ -552,11 +552,14 @@ services:
       # seed no technician: compose loads the fixture crew into an empty crew table. The clock
       # offset (a duration such as 240h, refused in production) lets a smoke run reach the start
       # of a slot, before which a work order can neither start nor complete.
+      # The seed is refused in production too. APPOINTMENT_WFM_TIMEOUT (default 5s) bounds each call to the
+      # workforce system made inside a transaction.
       - APP_ENV=${APP_ENV:-}
       - APPOINTMENT_WFM_PROVIDER=${APPOINTMENT_WFM_PROVIDER:-}
       - APPOINTMENT_WFM_ALLOW_STANDIN=${APPOINTMENT_WFM_ALLOW_STANDIN:-}
       - APPOINTMENT_STANDIN_SEED_CREW=${APPOINTMENT_STANDIN_SEED_CREW:-true}
       - APPOINTMENT_STANDIN_CLOCK_OFFSET=${APPOINTMENT_STANDIN_CLOCK_OFFSET:-}
+      - APPOINTMENT_WFM_TIMEOUT=${APPOINTMENT_WFM_TIMEOUT:-}
     depends_on:
       postgres:
         condition: service_healthy

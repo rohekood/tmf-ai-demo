@@ -59,6 +59,18 @@
       "recorded_by": "task-worker",
       "decision": "Technician admin API stays but only with the stand-in (usecase.WithLocalCrew); otherwise 501 notSupported. Inbound status is the existing PATCH workOrder; availability is pulled, not pushed.",
       "rationale": "A real WFM owns its roster. Rejected: removing the admin API (used to set up staging crews) and a push channel for availability (no provider API to design it against)."
+    },
+    {
+      "timestamp": "2026-12-27T21:53:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Each Dispatch and CancelDispatch made in a transaction runs under context.WithTimeout in the use case (boundedWFM), default 5s (usecase.DefaultWorkforceTimeout), configurable with APPOINTMENT_WFM_TIMEOUT (usecase.WithWorkforceTimeout), validated at start with envconfig.PositiveDuration (unset is 5s; zero, negative or unparsable stops the start). A call that ends because of the deadline fails as domain.ErrWorkforceUnavailable (the existing 503 workforceUnavailable path) and the transaction rolls back; a booking does not retry the next technician on a deadline.",
+      "rationale": "A ceiling in the use case means a future adapter that forgets its own deadline cannot hold row locks unboundedly. Configurable because it is one validated env read and operators of a slow provider need it. The error is mapped whatever the adapter returned for its cancelled context, but not when the caller's own context ended (that stays a cancellation) and not when the adapter itself returned ErrSlotUnavailable/ErrWorkforceUnavailable (keeps its meaning). Rejected: relying on each adapter's deadline (the review's finding), a per-operation setting (no need yet), a hard-coded constant (not tunable), and applying the timeout to the read calls outside a transaction (they hold no locks, the caller's context bounds them)."
+    },
+    {
+      "timestamp": "2026-12-27T21:53:01Z",
+      "recorded_by": "task-worker",
+      "decision": "APPOINTMENT_STANDIN_SEED_CREW=true is refused with APP_ENV=production or prod even when APPOINTMENT_WFM_ALLOW_STANDIN=true, the same way as the clock offset (readWorkforceConfig, checked before the database or broker is opened). Databases that ran the old migrations keep TECH-001/TECH-002: documented in wfm.md section 10 and ARCHITECTURE.md with the manual steps; the service does not delete them.",
+      "rationale": "Fixture technicians must not take real visits; refusing is consistent with the offset and unambiguous, a warning would be missed. A production pilot on the stand-in manages its crew with the admin API. Rejected: warn only, and deleting TECH-001/TECH-002 in a migration (appointments and work orders reference them with no cascade, so a delete could fail or orphan history; the doc says to remove shifts and areas and delete the rows only when nothing references them)."
     }
   ],
   "git": {
@@ -85,5 +97,5 @@
     ],
     "notes": "Reviewed at 2a697103 (merge-tree against origin/main 80cf77a6 is clean). Appointment module: go test -race 100% statements in every package; gofmt, go vet, golangci-lint, go build, shellcheck, helm lint, check-modules-standalone all pass. Mutations: (1) standin 'older version ignored' (held.UpdatedAt.After -> false, compiles) is killed by TestDispatch/a_newer_version_replaces,_an_older_one_is_ignored, but survives workforcecontract (no read-back) -> follow-up; (2) removing the slot check for completed only is killed by TestTransition_NotBeforeTheSlotStarts, but no use-case or handler test reaches it -> follow-up; in compose a 409 'cannot be completed before its slot starts' was reproduced with the real clock after starting under a 72h offset. (3) tests/e2e, scripts, BFF, UI and charts do not use technician, workOrder or the appointment admin API (BFF only searches and books), so nothing breaks on 501 or the seed change; e2e not run. Migrations: golang-migrate keeps no checksum and runs by version, so edited 000001/000005 are inert for existing databases (they keep TECH-001/002; the 000005 INSERT...SELECT is a no-op on an empty table; TestMigrate_AnExistingCrewIsKeptAndGivenItsAvailability covers the v4 upgrade). wfm.md: all 46 file:line citations resolve to the cited symbol (own script). Compose smoke (project rev796wfm, unique images and containers, down -v done): crew seeded once, search, book 201, start 409 before slot, start/complete 200 under APPOINTMENT_STANDIN_CLOCK_OFFSET; APP_ENV=production refused, with ALLOW_STANDIN starts, offset in production refused, unknown provider refused; no errors or panics in logs. 5 non-blocking follow-ups in real-wfm-port-followups. | pr-decision override: accept does not hold; follow-ups 3 (timeout around wfm calls inside the transaction) and 4 (refuse APPOINTMENT_STANDIN_SEED_CREW in production) are production gaps and must be fixed in this PR; see comments."
   },
-  "stage": "needs_work"
+  "stage": "implementing"
 }

@@ -168,7 +168,8 @@ such as the order integration binds its own queue when it arrives).
 
 ## 5. Operations
 Configuration (environment): `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080),
-`APPOINTMENT_OUTBOX_RETENTION`, and the `DB_*` pool settings of `pkg/dbpool`. The workforce
+`APPOINTMENT_OUTBOX_RETENTION`, `APPOINTMENT_WFM_TIMEOUT` (default `5s`, a positive Go duration: the
+deadline of each `Dispatch` and `CancelDispatch` made inside a transaction, see section 8), and the `DB_*` pool settings of `pkg/dbpool`. The workforce
 adapter is chosen by `APPOINTMENT_WFM_PROVIDER` (default and only value `standin`); with
 `APP_ENV=production` (or `prod`) the stand-in is **refused at start, before the database or the
 broker is opened**, unless `APPOINTMENT_WFM_ALLOW_STANDIN=true` (a warning is logged then)
@@ -176,7 +177,8 @@ broker is opened**, unless `APPOINTMENT_WFM_ALLOW_STANDIN=true` (a warning is lo
 crew (`TECH-001`, `TECH-002`, Monday to Friday 08:00-16:00 UTC, area `*`) when the crew table is
 empty (compose sets it true; an existing crew is never touched), and
 `APPOINTMENT_STANDIN_CLOCK_OFFSET` (a duration such as `240h`) moves the service's clock forward;
-the offset is refused in production even with the override. Probes on the same
+the offset **and the seed** are refused in production even with the override (fixture technicians
+must not take real visits). Probes on the same
 port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping). Compose: service
 `appointment`, port `${APPOINTMENT_PORT:-8092}`. Logs are JSON; a request logs method, path
 (ids only, never the query string), status, correlation id and user, never a body.
@@ -356,7 +358,13 @@ external field workforce system. The service reaches it through `ports.Workforce
   (`domain.ErrSlotUnavailable`) makes a booking try the next technician. `CancelDispatch` runs in
   the cancel transaction. Rejected: dispatching after the commit (a lost dispatch is a job nobody
   sees, and compensating needs a dispatch state, a sweeper and a retry policy); the cost is that the
-  transaction is open for one provider call, bounded by the contract's timeout.
+  transaction is open for one provider call, and the use case bounds it itself: each
+  `Dispatch` and `CancelDispatch` made in a transaction runs under a deadline (`boundedWFM`,
+  `internal/usecase/scheduling.go:447`; 5 s by default, `APPOINTMENT_WFM_TIMEOUT`, validated at
+  start in `readWorkforceConfig`), so an adapter that forgets its own cannot hold the row locks
+  without limit. A call cut off by the deadline fails the write as `ErrWorkforceUnavailable` (503)
+  and the transaction rolls back; the contract's timeout (wfm.md section 5) is the adapter's
+  shorter budget inside that ceiling.
 * **Inbound.** A status update (visit started, completed) is `PATCH workOrder` (section 2), the
   existing `ChangeWorkOrderState`; availability is pulled with the `Technicians` reads, not pushed.
 * **Stand-in adapter** (`internal/adapter/workforce/standin`): the former local technician logic.
@@ -371,4 +379,8 @@ external field workforce system. The service reaches it through `ports.Workforce
   keep the rows the earlier versions inserted (nothing is deleted: a delete could cancel the crew
   of live appointments, whose rows reference them); the migrations were edited in place, which is
   safe because the migration tool tracks only the version number. A fixture crew is the stand-in's
-  `APPOINTMENT_STANDIN_SEED_CREW`, or the admin API.
+  `APPOINTMENT_STANDIN_SEED_CREW`, or the admin API. **An operator who configures a real WFM on
+  such a database must remove or rename `TECH-001` and `TECH-002`** (reassign their appointments,
+  delete their shift and area rows, then the technician rows unless history still references
+  them; the exact steps are in wfm.md section 10), or visits can still be booked on them; the seed itself is refused in
+  production (`readWorkforceConfig`). See `docs/interfaces/external/wfm.md` section 10.
