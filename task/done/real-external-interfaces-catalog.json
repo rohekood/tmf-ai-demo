@@ -1,0 +1,52 @@
+{
+  "title": "External systems interface catalog and provider contracts (NMS, notification channel, credit bureau)",
+  "description": "Priority: P1. The owner decided (2026-12-26) the system is a real production solution; OSS systems are external and mocks are acceptable only behind a port with a documented contract. Nothing documents what an outside provider must implement. Docs only. Evidence: services/service-activation/internal/core/ports/ports.go:42 (Network), services/customer-engagement/internal/core/ports/ports.go:42 (Channel), services/credit-check/internal/core/ports/ports.go:19 (HistoryStore). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "docs/interfaces/external/README.md exists: index of every external system (NMS, network inventory, GIS, WFM, payment gateway, credit bureau, notification channel) with its port, mock adapter and contract doc, plus a contract template (operations, data, idempotency, errors, timeouts/retries, auth, SLAs)",
+      "done": true
+    },
+    {
+      "step": "Provider contract docs for the NMS (service-activation Network port), the notification channel (customer-engagement Channel port) and the credit bureau (credit-check HistoryStore) written from the current ports",
+      "done": true
+    },
+    {
+      "step": "Each contract names the mock adapter that implements it today and states that mocks are for test/staging only",
+      "done": true
+    },
+    {
+      "step": "harness:validate-task-board passes; links between the docs resolve",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T19:16:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The credit bureau contract treats the existing PostgreSQL credit_history table as the stand-in adapter (there is no mock type), and mirrors the Postgres adapter's fail-closed behaviour as the central rule; payment gateway, GIS, WFM and network inventory are indexed as 'contract pending' with their task ids.",
+      "rationale": "HistoryStore has only the table adapter today. Writing a contract for a 'mock' that does not exist would be invented; documenting the table as the stand-in with an explicit not-implemented list is accurate. Rejected: adding a mock adapter, since the task is docs only."
+    }
+  ],
+  "git": {
+    "branch": "task/real-external-interfaces-catalog",
+    "pr_number": 788,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/788",
+    "pushed_at": "2026-12-27T19:17:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T19:20:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/788",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Independently extracted and checked every file:line citation in the four docs (about 70): all resolve to the described code, including the corrected log.go, customer_since.go:21 and domain.go:239-241 citations. Fixes confirmed: NMS timeouts 10+10+8 s within 30 s, Message table has State/SendTime/Attempts, section 7 labelled Recommended service levels. Docs only, no code, so no tests or coverage. Merges cleanly with origin/main. Follow-up 4 (citation guard) and a minor range tightening are tracked in real-external-interfaces-catalog-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T19:21:16Z",
+    "verdict": "merge",
+    "notes": "Docs-only PR, no code so no tests/coverage. Diff scope confirmed: docs/interfaces/external/*, one README paragraph, one ARCHITECTURE.md line, task files. Spot-checked ~25 file:line citations (ports, mock, activation.go execute/rollback, domain limits, main.go:139/148, commands.go, credit-check HistoryStore/RuleSet, Channel ports.go:69, Message struct): all resolve. Read nms.md end to end: operations, field limits, idempotency, error mapping to ErrRejected, timeouts (10+10+8 within 30 s), auth, versioning, contract test and not-implemented list are enough to build a real adapter. No 'demo' wording in the catalog. Board validator clean (727 files). git merge-tree against origin/main clean. review.reviewed_at is full RFC3339. Open follow-ups (citation guard, range tightening) are tracked in real-external-interfaces-catalog-followups."
+  }
+}
