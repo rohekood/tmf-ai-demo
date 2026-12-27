@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of 366561fd. Stray file gone (diff file list clean). CREDIT_BUREAU_TIMEOUT bound (8s inclusive) enforced in readBureauConfig before the database opens; mutants > to >=, maxBureauTimeout 8s to 9s, and bound doubled are all killed. credit-check -race 100% on every package; UI gate 100%, lint, build; go fmt/vet/golangci-lint/build, shellcheck, helm lint, check-helm-charts, check-modules-standalone, check-dockerfile-go-version clean; merge-tree clean. All credit-bureau.md citations resolve (own script, 38 refs, 0 bad). No new findings; remaining non-blocking items are in real-credit-bureau-port-followups. Not run: compose smoke through BFF and POCV."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T22:50:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check go test -race -count=1 -cover: 100% every package. Own mutants killed: dropping the bureau-outage-to-referral mapping (3 tests fail), and moving the exempt check before the no-limits refusal in Policy.Scored (TestPolicyScored and the refused-request test fail); both reverted. gofmt, vet, golangci-lint clean; check-modules-standalone ok; helm lint ok; tmf-platform dependency build on a temp copy leaves Chart.lock identical; validator clean; merge-tree clean against origin/main (no new main commits); reviewed_at full RFC3339. 5+ citations resolve to the named symbols; docs say the reminder and auto-reject live in gap-025-credit-referral-review-sla (open, exists). Owner decisions hold. Follow-ups (use case already wraps the call in context.WithTimeout; adapter honouring ctx, hang-only detection, citation checker, full-flow smoke) are acceptable as follow-ups."
   }
 }
