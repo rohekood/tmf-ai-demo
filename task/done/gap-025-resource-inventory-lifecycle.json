@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Lock fix verified: mutation (lock statement replaced by a no-op) makes TestActivateAndCreate_InterleavedNeverLeaveResourcesReserved fail (reserved, expected inService); test deterministic (rendezvous times out with the lock, always meets without it), -race -count=5 green. Release reasoning holds for items-bearing cancellations (insert-first + unique (order,item) blocks vs completion, row lock + state re-check vs activation); gap noted in follow-ups (cancellation without items). resource-inventory 100.0% -race; fmt/vet/lint/build, shellcheck, helm lint, check-modules-standalone pass; all 29 definitions-reading topology/guard tests (incl. service-ordering, service-catalog, service-activation, pkg/rabbitmq) pass; tests/e2e pass; merge-tree vs origin/main clean. Isolated compose smoke: passing activation -> inService (3 resources), failing activation (FAILME) -> service order failed, resources retired, redelivered/late activation events are no-ops (retired not revived), 0 ERROR/panic lines in resource-inventory, service-ordering, service-activation, resource-allocation logs (worker's 3 ERROR lines were not reproducible; their saved log has none either)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T08:20:44Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-inventory go test -race -count=1 -cover (100.0% all packages); gofmt, vet, golangci-lint (0 issues), check-modules-standalone, board validator clean; topology tests in service-ordering and service-activation pass; merge-tree vs origin/main 99ecacdb clean. Mutation (moveInService also accepting retired) fails 2 repository tests, reverted. Skimmed lock code and ReleaseResources: empty-item cancel cannot reach it in practice (resource-allocation only cancels completed orders, which require at least one item and carry them on the event), so the follow-up task is an acceptable home for the empty-item race and index-order deadlock (retried by broker)."
   }
 }
