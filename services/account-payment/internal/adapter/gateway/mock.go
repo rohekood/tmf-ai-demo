@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"sync"
 
+	"tmf/pkg/paymenttoken"
 	"tmf/services/account-payment/internal/core/domain"
 	"tmf/services/account-payment/internal/core/ports"
 )
@@ -85,6 +87,9 @@ func (m *Mock) Capture(ctx context.Context, req domain.CaptureRequest) (domain.G
 	}
 	m.seen[k] = seen{hash: req.Hash(), res: res}
 	m.captures++
+	// The method is the provider's token for the customer's card: masked, like every log of it.
+	slog.InfoContext(ctx, "mock gateway capture", "paymentMethod", paymenttoken.Mask(req.PaymentMethodID),
+		"currency", req.Currency, "approved", res.Approved, "declineReason", res.DeclineReason)
 	return res, nil
 }
 

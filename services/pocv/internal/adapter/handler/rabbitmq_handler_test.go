@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -11,14 +13,14 @@ import (
 )
 
 type mockSagaUseCase struct {
-	startSaga               func(ctx context.Context, cartID, sagaID string) error
+	startSaga               func(ctx context.Context, cartID, sagaID, token string) error
 	handleInventoryReserved func(ctx context.Context, sagaID string) error
 	handleInventoryFailed   func(ctx context.Context, sagaID string) error
 	handlePaymentAuthorized func(ctx context.Context, sagaID string) error
 	handlePaymentDeclined   func(ctx context.Context, sagaID, reason string) error
 	handleInventoryReleased func(ctx context.Context, sagaID string) error
 	handleOrderCreated      func(ctx context.Context, sagaID, orderID string) error
-	startReferredSaga       func(ctx context.Context, cartID, sagaID string, ref domain.CreditReferral) error
+	startReferredSaga       func(ctx context.Context, cartID, sagaID, token string, ref domain.CreditReferral) error
 	handleOrderHeld         func(ctx context.Context, sagaID, orderID string) error
 	handleOrderReviewed     func(ctx context.Context, sagaID, orderID, decision, result string) error
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
@@ -35,9 +37,9 @@ func (m *mockSagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.Accep
 	return m.quoteHandover, nil
 }
 
-func (m *mockSagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
+func (m *mockSagaUseCase) StartSaga(ctx context.Context, cartID, sagaID, token string) error {
 	if m.startSaga != nil {
-		return m.startSaga(ctx, cartID, sagaID)
+		return m.startSaga(ctx, cartID, sagaID, token)
 	}
 	return nil
 }
@@ -84,9 +86,9 @@ func (m *mockSagaUseCase) HandleOrderCreated(ctx context.Context, sagaID, orderI
 	return nil
 }
 
-func (m *mockSagaUseCase) StartReferredSaga(ctx context.Context, cartID, sagaID string, ref domain.CreditReferral) error {
+func (m *mockSagaUseCase) StartReferredSaga(ctx context.Context, cartID, sagaID, token string, ref domain.CreditReferral) error {
 	if m.startReferredSaga != nil {
-		return m.startReferredSaga(ctx, cartID, sagaID, ref)
+		return m.startReferredSaga(ctx, cartID, sagaID, token, ref)
 	}
 	return nil
 }
@@ -161,7 +163,7 @@ func TestHandleSubmitOrder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			uc := &mockSagaUseCase{
-				startSaga: func(ctx context.Context, cartID, sagaID string) error {
+				startSaga: func(ctx context.Context, cartID, sagaID, token string) error {
 					return tt.mockErr
 				},
 			}
@@ -442,7 +444,7 @@ func TestSagaHandlersClassifyDatabaseErrors(t *testing.T) {
 			uc := &mockSagaUseCase{
 				handleInventoryReserved: fail,
 				handlePaymentAuthorized: fail,
-				startSaga:               func(context.Context, string, string) error { return sqlStateError(tc.state) },
+				startSaga:               func(context.Context, string, string, string) error { return sqlStateError(tc.state) },
 			}
 			h := NewRabbitMQHandler(uc, &mockPublisher{})
 			ctx := context.Background()
@@ -506,11 +508,11 @@ func TestHandleSubmitOrder_AReferredCheckoutStartsAHeldSaga(t *testing.T) {
 	var gotCart, gotSaga string
 	var gotRef domain.CreditReferral
 	uc := &mockSagaUseCase{
-		startSaga: func(context.Context, string, string) error {
+		startSaga: func(context.Context, string, string, string) error {
 			t.Error("a referred checkout must not start an ordinary saga")
 			return nil
 		},
-		startReferredSaga: func(_ context.Context, cartID, sagaID string, ref domain.CreditReferral) error {
+		startReferredSaga: func(_ context.Context, cartID, sagaID, _ string, ref domain.CreditReferral) error {
 			gotCart, gotSaga, gotRef = cartID, sagaID, ref
 			return nil
 		},
@@ -525,7 +527,7 @@ func TestHandleSubmitOrder_AReferredCheckoutStartsAHeldSaga(t *testing.T) {
 		t.Errorf("started %q %q %+v", gotCart, gotSaga, gotRef)
 	}
 
-	uc.startReferredSaga = func(context.Context, string, string, domain.CreditReferral) error { return errors.New("db") }
+	uc.startReferredSaga = func(context.Context, string, string, string, domain.CreditReferral) error { return errors.New("db") }
 	err := h.HandleSubmitOrder(context.Background(), []byte(payload))
 	if err == nil || rabbitmq.IsPermanent(err) {
 		t.Errorf("a failed start must be retried, got %v", err)
@@ -584,5 +586,62 @@ func TestHandleOrderHeldAndReviewed(t *testing.T) {
 				t.Errorf("got %v", got)
 			}
 		})
+	}
+}
+
+// The checkout command's paymentMethodToken reaches the saga as given; one that is present but not
+// a provider token's shape is dead-lettered at once (no retry can fix it) and is never logged whole.
+func TestHandleSubmitOrder_PaymentMethodToken(t *testing.T) {
+	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
+	type call struct {
+		referred bool
+		token    string
+	}
+	run := func(payload string) (calls []call, logs string, err error) {
+		uc := &mockSagaUseCase{
+			startSaga: func(_ context.Context, _, _, token string) error {
+				calls = append(calls, call{false, token})
+				return nil
+			},
+			startReferredSaga: func(_ context.Context, _, _, token string, _ domain.CreditReferral) error {
+				calls = append(calls, call{true, token})
+				return nil
+			},
+		}
+		var buf bytes.Buffer
+		old := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(old)
+		err = NewRabbitMQHandler(uc, &mockPublisher{}).HandleSubmitOrder(context.Background(), []byte(payload))
+		return calls, buf.String(), err
+	}
+
+	calls, logs, err := run(`{"cartId":"c1","sagaId":"` + sagaID + `","paymentMethodToken":"tok_mock_visa_4242"}`)
+	if err != nil || len(calls) != 1 || calls[0] != (call{false, "tok_mock_visa_4242"}) {
+		t.Fatalf("checkout: %v %+v", err, calls)
+	}
+	if strings.Contains(logs, "tok_mock_visa_4242") || !strings.Contains(logs, "tok_***4242") {
+		t.Errorf("the saga start must log the token masked only: %s", logs)
+	}
+
+	calls, _, err = run(`{"cartId":"c1","sagaId":"` + sagaID + `","paymentMethodToken":"tok_mock_visa_4242","creditReferral":{"reasons":["ARREARS"]}}`)
+	if err != nil || len(calls) != 1 || calls[0] != (call{true, "tok_mock_visa_4242"}) {
+		t.Fatalf("referred checkout: %v %+v", err, calls)
+	}
+
+	// No token: a free cart is a valid checkout; the saga judges at its PAYMENT step.
+	calls, _, err = run(`{"cartId":"c1","sagaId":"` + sagaID + `"}`)
+	if err != nil || len(calls) != 1 || calls[0].token != "" {
+		t.Fatalf("no token: %v %+v", err, calls)
+	}
+
+	for _, bad := range []string{"4111111111111111", "tkn_1", "has space in it", strings.Repeat("a", 101)} {
+		calls, logs, err = run(`{"cartId":"c1","sagaId":"` + sagaID + `","paymentMethodToken":"` + bad + `"}`)
+		if len(calls) != 0 || err == nil || !rabbitmq.IsPermanent(err) {
+			t.Errorf("token %q: want a permanent refusal and no saga, got %v %+v", bad, err, calls)
+		}
+		if strings.Contains(logs, bad) || strings.Contains(err.Error(), bad) {
+			t.Errorf("token %q leaked into the log or error: %s / %v", bad, logs, err)
+		}
 	}
 }

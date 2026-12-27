@@ -66,7 +66,7 @@ func newStub() *checkoutStub {
 func (s *checkoutStub) post(h *OrderHandler, body string) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
-	req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(body))
+	req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(withPaymentMethod(body)))
 	req.Header.Set("Authorization", "Bearer t")
 	req = asCaller(req)
 	w := httptest.NewRecorder()
@@ -74,7 +74,7 @@ func (s *checkoutStub) post(h *OrderHandler, body string) *httptest.ResponseReco
 	return w
 }
 
-const checkoutBody = `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1"}`
+const checkoutBody = `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1","paymentDetails":{"token":"tok_mock_visa_4242"}}`
 
 func decode(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
@@ -204,8 +204,8 @@ func TestCheckoutCreditPrecheck_TheCallerCannotSupplyAReferral(t *testing.T) {
 			if w.Code != http.StatusAccepted {
 				t.Fatalf("status = %d (%s)", w.Code, w.Body)
 			}
-			if len(s.pubPayld) != 3 {
-				t.Errorf("published %v, want only cartId, customerId and sagaId", s.pubPayld)
+			if len(s.pubPayld) != 4 {
+				t.Errorf("published %v, want only cartId, customerId, sagaId and the checked paymentMethodToken", s.pubPayld)
 			}
 			raw, _ := json.Marshal(s.pubPayld)
 			if strings.Contains(strings.ToLower(string(raw)), "referral") || strings.Contains(string(raw), "FORGED") {
@@ -230,8 +230,8 @@ func TestCheckoutCreditPrecheck_AReferralIsCreditChecksNotTheCallers(t *testing.
 	if raw, _ := json.Marshal(s.pubPayld["creditReferral"]); string(raw) != `{"reasons":["ARREARS"]}` {
 		t.Errorf("creditReferral = %s, want Credit Check's reasons", raw)
 	}
-	if len(s.pubPayld) != 4 {
-		t.Errorf("published %v, want cartId, customerId, sagaId and creditReferral", s.pubPayld)
+	if len(s.pubPayld) != 5 {
+		t.Errorf("published %v, want cartId, customerId, sagaId, paymentMethodToken and creditReferral", s.pubPayld)
 	}
 }
 
@@ -463,7 +463,7 @@ func TestHandler_EnableCreditPrecheckReachesTheCheckout(t *testing.T) {
 	post := func(h *Handler) int {
 		mux := http.NewServeMux()
 		h.RegisterRoutes(mux)
-		return serveAsCaller(mux, "POST", "/api/orders/checkout", `{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1"}`).Code
+		return serveAsCaller(mux, "POST", "/api/orders/checkout", checkoutBody).Code
 	}
 	h := NewHandler(c, nil)
 	if code := post(h); code != http.StatusAccepted || asked {

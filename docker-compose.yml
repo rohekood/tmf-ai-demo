@@ -102,6 +102,12 @@ services:
       # Production marker: the BFF refuses AUTH_ISSUER_MODE=local when this is production|prod.
       # Empty is treated like unset. Set APP_ENV=production for any shared/production compose run.
       - APP_ENV=${APP_ENV:-}
+      # The payment capture the checkout page loads (GET /api/payment/config). Empty provider = the
+      # mock capture (test tokens, matching account-payment's mock gateway); with APP_ENV=production
+      # the BFF refuses it unless PAYMENT_CAPTURE_ALLOW_MOCK=true. A real provider needs its public key.
+      - PAYMENT_CAPTURE_PROVIDER=${PAYMENT_CAPTURE_PROVIDER:-}
+      - PAYMENT_CAPTURE_PUBLISHABLE_KEY=${PAYMENT_CAPTURE_PUBLISHABLE_KEY:-}
+      - PAYMENT_CAPTURE_ALLOW_MOCK=${PAYMENT_CAPTURE_ALLOW_MOCK:-}
       # Exact browser origins allowed to open /ws/events and /ws/debug (the UI is served
       # from another origin than the BFF). nginx passes Host ($http_host, with the port), Origin
       # and Sec-WebSocket-Protocol through, so the nginx-served origin is already the BFF's

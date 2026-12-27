@@ -104,7 +104,7 @@ func TestOutbox_RelayedMessagesCarryUserAndNeverAuthorization(t *testing.T) {
 	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-e2e")
 	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), token)
 	uc := usecase.NewSagaUseCase(repository.NewSagaRepository(db), repository.NewTransactionManager(db), stubCart{})
-	if err := uc.StartSaga(ctx, "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000e2"); err != nil {
+	if err := uc.StartSaga(ctx, "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000e2", testPaymentToken); err != nil {
 		t.Fatal(err)
 	}
 
@@ -141,3 +141,5 @@ func TestOutbox_RelayedMessagesCarryUserAndNeverAuthorization(t *testing.T) {
 		}
 	}
 }
+
+const testPaymentToken = "tok_mock_visa_4242"

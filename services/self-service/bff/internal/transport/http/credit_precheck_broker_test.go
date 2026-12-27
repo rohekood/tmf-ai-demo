@@ -127,7 +127,7 @@ func TestCheckoutCreditPrecheck_ThroughARealBroker(t *testing.T) {
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	checkout := func(customer string) (int, map[string]any) {
-		req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"`+cartOf(customer)+`","customerId":"`+customer+`"}`))
+		req := httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"`+cartOf(customer)+`","customerId":"`+customer+`","paymentDetails":{"token":"tok_mock_visa_4242"}}`))
 		req.Header.Set("Authorization", "Bearer t")
 		req = req.WithContext(auth.ContextWithEmail(req.Context(), customer+"@example.test"))
 		w := httptest.NewRecorder()

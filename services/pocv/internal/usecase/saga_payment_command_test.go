@@ -34,7 +34,7 @@ func inventoryStep(payload string, customer *string) *domain.SagaInstance {
 	return &domain.SagaInstance{
 		ID: "6f1c0e1e-8f0e-4a43-b9c4-6a7b8c9d0e1f", CartID: "cart-1", CustomerID: customer,
 		Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory,
-		Payload: []byte(payload), UpdatedAt: time.Now(),
+		Payload: []byte(payload), UpdatedAt: time.Now(), PaymentMethodToken: testPaymentToken,
 	}
 }
 

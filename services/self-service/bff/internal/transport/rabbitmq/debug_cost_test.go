@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -616,4 +617,39 @@ func TestDebugSubscriber_StopSlowClose_DoesNotBlockReconcile(t *testing.T) {
 	close(slow.release)
 	<-stopping
 	waitCloses(t, slow.fakeChannel, 1)
+}
+
+// The debug console shows every command and event as it crosses the broker. A payment method token
+// is sensitive (anybody holding it can ask the provider to charge that method), so the console shows
+// it masked, wherever it sits in the payload; payloads without one are passed on untouched.
+func TestDebugPayloadsMaskThePaymentMethodToken(t *testing.T) {
+	const token = "tok_mock_visa_4242"
+	const masked = "tok_***4242"
+	for name, tc := range map[string]struct {
+		in   string
+		want string
+	}{
+		"command":           {`{"cartId":"c1","paymentMethodToken":"` + token + `"}`, `{"cartId":"c1","paymentMethodToken":"` + masked + `"}`},
+		"nested":            {`{"a":{"b":[{"paymentMethodToken":"` + token + `"}]}}`, `{"a":{"b":[{"paymentMethodToken":"` + masked + `"}]}}`},
+		"not a string":      {`{"paymentMethodToken":42,"n":1.50}`, `{"paymentMethodToken":42,"n":1.50}`},
+		"spaced":            {`{"paymentMethodToken" : "` + token + `"}`, `{"paymentMethodToken" : "` + masked + `"}`},
+		"an escape":         {`{"paymentMethodToken":"a\u00e9b\"c"}`, `{"paymentMethodToken":"***"}`},
+		"empty":             {`{"paymentMethodToken":""}`, `{"paymentMethodToken":""}`},
+		"without the field": {`{"a":"paymentMethodToken"}`, `{"a":"paymentMethodToken"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := string(objectPayload([]byte(tc.in))); got != tc.want {
+				t.Errorf("objectPayload = %s, want %s", got, tc.want)
+			}
+			var in map[string]any
+			_ = json.Unmarshal([]byte(tc.in), &in)
+			if got := string(requestPayload(in)); strings.Contains(got, token) {
+				t.Errorf("requestPayload leaks the token: %s", got)
+			}
+		})
+	}
+	// A body that is not an object is wrapped as text: the token is masked there too.
+	if got := string(objectPayload([]byte(`[{"paymentMethodToken":"` + token + `"}]`))); strings.Contains(got, token) || !strings.Contains(got, masked) {
+		t.Errorf("array body = %s", got)
+	}
 }

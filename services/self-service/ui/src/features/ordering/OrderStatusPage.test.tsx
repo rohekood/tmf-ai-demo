@@ -262,6 +262,23 @@ describe('OrderStatusPage', () => {
         expect(alert).not.toHaveTextContent('Order processing failed');
     });
 
+    it.each([
+        ['PaymentMethodMissing', 'We did not receive a payment method', /Go back to checkout, add a payment method/],
+        ['PaymentMethodInvalid', 'We could not use your payment method', /Go back to checkout, add it again/],
+    ])('tells the customer to add the payment method again for a %s refusal, with nothing charged', (declineReason, title, body) => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_NOT_ATTEMPTED', declineReason }, isLoading: false, error: null });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(title);
+        expect(alert).toHaveTextContent(body);
+        expect(alert).toHaveTextContent(/Nothing was charged/);
+        expect(alert).not.toHaveTextContent(declineReason);
+    });
+
+    it('keeps the cart-total text for a not-attempted saga with an unlisted reason', () => {
+        renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT', failureReason: 'PAYMENT_NOT_ATTEMPTED', declineReason: 'constructor' }, isLoading: false, error: null });
+        expect(screen.getByRole('alert')).toHaveTextContent(/work out what to charge/);
+    });
+
     it('keeps the generic failure for a saga that failed without a review reason', () => {
         renderPage({ data: { status: 'FAILED', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(screen.getByRole('alert')).toHaveTextContent('Order processing failed');

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"tmf/pkg/paymenttoken"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
 	"tmf/services/pocv/internal/core/ports"
@@ -75,19 +76,29 @@ func (h *RabbitMQHandler) HandleSubmitOrder(ctx context.Context, payload []byte)
 		}
 	}
 
+	// A token that is present must be a provider token's shape: anything else (a card number, free
+	// text, a placeholder) is refused here and dead-lettered, never replaced by a fallback and never
+	// logged. An absent one is for the saga to judge: a free cart needs none, any other cannot be paid.
+	if cmd.PaymentMethodToken != "" {
+		if err := paymenttoken.Validate(cmd.PaymentMethodToken); err != nil {
+			slog.Warn("POCV: dead-lettering order command with an invalid payment method token", "cart_id", cmd.CartID, "saga_id", cmd.SagaID, "reason", err.Error(), "payment_method", paymenttoken.Mask(cmd.PaymentMethodToken))
+			return rabbitmq.Permanent(fmt.Errorf("invalid payment method token: %w", err))
+		}
+	}
+
 	// Start Saga. A checkout whose credit pre-check was referred starts with its order held.
 	var err error
 	if cmd.CreditReferral != nil {
-		err = h.useCase.StartReferredSaga(ctx, cmd.CartID, cmd.SagaID, *cmd.CreditReferral)
+		err = h.useCase.StartReferredSaga(ctx, cmd.CartID, cmd.SagaID, cmd.PaymentMethodToken, *cmd.CreditReferral)
 	} else {
-		err = h.useCase.StartSaga(ctx, cmd.CartID, cmd.SagaID)
+		err = h.useCase.StartSaga(ctx, cmd.CartID, cmd.SagaID, cmd.PaymentMethodToken)
 	}
 	if err != nil {
 		slog.Error("POCV: error starting saga", "error", err)
 		return err // Retry
 	}
 
-	slog.Info("POCV: saga started", "cart_id", cmd.CartID, "credit_referral", cmd.CreditReferral != nil)
+	slog.Info("POCV: saga started", "cart_id", cmd.CartID, "credit_referral", cmd.CreditReferral != nil, "payment_method", paymenttoken.Mask(cmd.PaymentMethodToken))
 	return nil
 }
 

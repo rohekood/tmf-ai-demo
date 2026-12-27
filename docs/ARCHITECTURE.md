@@ -25,6 +25,7 @@ This document establishes the mandatory architectural standards for all services
 ### 1.4 Logging
 - **Structured Logging**: Use `log/slog`.
 - **Attributes**: Include TraceID, UserID, and relevant entity IDs in log attributes.
+- **Payment method tokens**: the provider's token of a customer's payment method is sensitive: never log it whole. Log `paymenttoken.Mask(token)` (`pkg/paymenttoken`), which is also what the debug console shows. Validate it with `paymenttoken.Validate` at every boundary that accepts one; it is never replaced by a constant.
 
 ### 1.5 Testing Standards
 - **Mandatory Coverage**: All functionality must be covered by both **Unit Tests** (for domain logic and isolated components) and **Integration Tests** (for use cases, event flows, and database interactions).

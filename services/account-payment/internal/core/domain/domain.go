@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"tmf/pkg/paymenttoken"
 )
 
 // TMF666 BillingAccount.state values the service uses. Every account is created active; the
@@ -215,6 +217,9 @@ func (r CaptureRequest) Validate() error {
 		return invalid("the Idempotency-Key must be 1-%d visible ASCII characters", maxID)
 	case r.PaymentMethodID == "" || len(r.PaymentMethodID) > maxMethodID || !printable(r.PaymentMethodID):
 		return invalid("paymentMethod.id must be 1-%d visible ASCII characters", maxMethodID)
+	case paymenttoken.LooksLikeCardNumber(r.PaymentMethodID):
+		// PCI: the platform never takes a card number, whichever route (REST or saga) brought it.
+		return invalid("paymentMethod.id must be the provider's token for the method, never a card number")
 	case !currencyPattern.MatchString(r.Currency):
 		return invalid("amount.unit must be an ISO 4217 code such as EUR")
 	case r.AmountMinor <= 0 || r.AmountMinor > MaxAmountMinor:

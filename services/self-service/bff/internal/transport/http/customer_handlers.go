@@ -57,6 +57,12 @@ func NewHandler(client RPCClient, hub *Hub) *Handler {
 // EnableCreditPrecheck turns the credit pre-check of the checkout on or off (off by default).
 func (h *Handler) EnableCreditPrecheck(on bool) { h.orderHandler.EnableCreditPrecheck(on) }
 
+// EnablePaymentCapture sets the payment provider capture the checkout page loads: GET
+// /api/payment/config tells the browser the provider and its publishable key.
+func (h *Handler) EnablePaymentCapture(provider, publishableKey string) {
+	h.orderHandler.EnablePaymentCapture(provider, publishableKey)
+}
+
 // EnableProductInventory points /api/me/products at Product Inventory's base URL; empty keeps the
 // routes off.
 func (h *Handler) EnableProductInventory(baseURL string) { h.productHandler.Enable(baseURL) }

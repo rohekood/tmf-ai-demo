@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from real-payment-method-tokenization",
+  "description": "Open items left by task real-payment-method-tokenization (the provider token is carried UI -> BFF -> pocv -> account-payment with a mock hosted capture).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/pocv, services/self-service, services/account-payment, docs/interfaces/external",
+  "depends_on": [
+    "real-payment-method-tokenization"
+  ],
+  "checklist": [
+    {
+      "step": "A real provider's hosted capture: one more entry in services/self-service/ui/src/features/ordering/payment/providers.ts (loads the provider's script with the publishable key from GET /api/payment/config, mounts its fields, calls onCapture with the token) plus the gateway adapter in account-payment, agreed together so provider names match (PAYMENT_CAPTURE_PROVIDER and GATEWAY_PROVIDER).",
+      "done": false
+    },
+    {
+      "step": "SCA / 3-D Secure: the capture authenticates the method for the order (payment-gateway.md s.4 step 1) and the UI handles a challenge; today AuthenticationRequired has no way back.",
+      "done": false
+    },
+    {
+      "step": "The outbox row of cmd.payment.transaction.authorize holds the token until the outbox is pruned. Decide and implement: clear the token from published outbox rows (or prune sooner) and say so in payment-gateway.md s.9.",
+      "done": false
+    },
+    {
+      "step": "A quote handover has no payment method (saga started by evt.quote.accepted): a quote with something to pay now fails at PAYMENT with PaymentMethodMissing. Give the quote flow a capture, or a method on file, or hold the saga until one exists.",
+      "done": false
+    },
+    {
+      "step": "account-payment keeps the token as payments.payment_method_id for every payment (a refund or void needs it). Decide the retention (and whether the provider's customer/method id should replace the one-time token) when the real adapter exists.",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops (on hold): set env.appEnv, env.paymentCaptureProvider and env.paymentCapturePublishableKey of the bff chart together with account-payment's, so a cluster deployment refuses the mock capture.",
+      "done": false
+    }
+  ]
+}

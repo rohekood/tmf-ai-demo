@@ -38,6 +38,23 @@ describe('ordering api functions', () => {
     })
 })
 
+describe('payment capture config', () => {
+    it('getPaymentConfig GETs the BFF config', async () => {
+        vi.mocked(apiClient.get).mockResolvedValue({ data: { provider: 'mock', publishableKey: '', mock: true } })
+        await expect(api.getPaymentConfig()).resolves.toEqual({ provider: 'mock', publishableKey: '', mock: true })
+        expect(apiClient.get).toHaveBeenCalledWith('/api/payment/config')
+    })
+
+    it('usePaymentConfig loads it once and keeps it for the life of the page', async () => {
+        vi.mocked(apiClient.get).mockResolvedValue({ data: { provider: 'stripe', publishableKey: 'pk_live_x', mock: false } })
+        const { wrapper, queryClient } = createQueryWrapper()
+        const q = renderHook(() => api.usePaymentConfig(), { wrapper })
+        await waitFor(() => expect(q.result.current.data).toEqual({ provider: 'stripe', publishableKey: 'pk_live_x', mock: false }))
+        const options = queryClient.getQueryCache().find({ queryKey: ['payment-config'] })!.options as unknown as { staleTime: unknown }
+        expect(options.staleTime).toBe(Infinity)
+    })
+})
+
 describe('ordering hooks', () => {
     it('queries are disabled without an id', () => {
         vi.mocked(apiClient.get).mockClear()

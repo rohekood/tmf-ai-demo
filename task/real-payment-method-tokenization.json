@@ -1,7 +1,7 @@
 {
   "title": "Payment method tokenization end to end (provider token UI to account-payment)",
   "description": "Priority: P1. Checkout sends a constant fake token; a real gateway needs the customer's provider-issued token carried through every hop. Evidence: services/pocv/internal/usecase/saga_lifecycle.go:456-458,503 (mockPaymentMethodToken), services/self-service/ui/src/features/ordering/CheckoutPage.tsx:79,132 (tok_visa_demo and the Demo payment note). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/pocv, services/self-service, services/account-payment",
   "depends_on": [
@@ -10,23 +10,86 @@
   "checklist": [
     {
       "step": "Provider token carried UI -> BFF -> pocv -> account-payment; pocv's constant token and the UI's fixed token and 'Demo payment' note removed",
-      "done": false
+      "done": true
     },
     {
       "step": "Hosted-fields slot behind a UI interface (a mock implementation for test/staging, a provider implementation pluggable); the token never logged or stored beyond what the contract allows",
-      "done": false
+      "done": true
     },
     {
       "step": "Contract docs (payment-gateway.md, BFF/pocv API docs) updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
     },
     {
       "step": "Compose smoke through checkout with screenshots",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga keeps the token in its own column (saga_instances.payment_method_token, migration 000011), not in the cart payload; the column is cleared when the payment command is built, on compensation and by the repository whenever the saga is terminal, and the audit trigger function no longer copies it.",
+      "rationale": "The cart payload is sent to Order Management, returned by query.pocv.saga.get and copied by the audit trigger (row_to_json), so a token there would leak to all three. Rejected: keeping it in the payload (leak), carrying it only in the command with no storage (the PAYMENT step runs after the inventory reply, long after the checkout command, so the saga must hold it), encrypting it in the column (key management for a value that lives for seconds; clearing is simpler and stronger). The outbox row of the payment command still holds it until the outbox is pruned: recorded as a follow-up."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Validation is placed at three hops: the BFF refuses with 422 PAYMENT_METHOD_REQUIRED / PAYMENT_METHOD_INVALID, pocv's handler dead-letters a present but malformed token (Permanent, never retried), and the saga's PAYMENT step compensates a missing or invalid one as PAYMENT_NOT_ATTEMPTED with declineReason PaymentMethodMissing / PaymentMethodInvalid.",
+      "rationale": "The BFF is the customer's only chance to fix it (a 422 with a code the page maps to a fresh capture). The handler cannot trust the BFF alone (any publisher can send the command). A missing token is not a malformed command, it is a saga that started with nothing to pay with (a quote handover, an older BFF), so it ends FAILED with the inventory released rather than stuck or dropped. Rejected: one check only at the saga (the customer would learn minutes later), a constant fallback (the thing this task removes)."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "A quote handover (StartSagaFromQuote) starts the saga with no token, so a quote with something to pay now fails at PAYMENT with PaymentMethodMissing.",
+      "rationale": "The self-service UI has no quote flow and no capture at that point, and a placeholder is forbidden. Rejected: inventing a stored default method for the customer (a payment method on file is a product feature of its own). Recorded in design 04 s.4.2 and as a follow-up."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Env names PAYMENT_CAPTURE_PROVIDER, PAYMENT_CAPTURE_PUBLISHABLE_KEY, PAYMENT_CAPTURE_ALLOW_MOCK on the BFF, with the mock refused when APP_ENV is production or prod. KUBERNETES_SERVICE_HOST is deliberately not a production marker.",
+      "rationale": "Same pattern as account-payment's GATEWAY_PROVIDER / GATEWAY_ALLOW_MOCK. Treating a Kubernetes pod as production would make the existing cluster's BFF (which has no such setting, gitops is on hold) crash-loop on the next image. The chart forwards the settings (empty by default), docker-compose too."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The UI drops the Credit Card / PayPal radio group: the provider's hosted capture owns the choice of method, and the page sends paymentDetails {method: 'card', token}.",
+      "rationale": "A radio that picked a label the platform never used (the token was constant) is exactly what the task removes; a second method would need its own provider flow. Rejected: keeping PayPal as a disabled option (dead UI)."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "A card number is refused as a token everywhere: paymenttoken.Validate rejects a 12-19 digit run (dashes allowed), and account-payment's CaptureRequest.Validate refuses it as invalid.",
+      "rationale": "Defence in depth against raw card data reaching the API by mistake or by a hostile client; the platform must stay out of PCI scope. A real provider token is never purely digits that long. The doc's 'never a card number' becomes enforced."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment tokens are masked in the BFF debug console (/ws/debug) by a regex over the broadcast command and event bodies, and in every log line by paymenttoken.Mask (a quarter of the length at each end, at most 4, so short tokens give nothing away).",
+      "rationale": "The debug console broadcasts raw commands to the operators' browsers, which would show the token. Rejected: dropping the field (the console is for seeing what was sent), logging nothing (the smoke needs to observe the token reaching the port, masked)."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "A free cart (total present and zero, not Pricing) needs no token and none is forwarded, but a present malformed token is refused even then; any cart reply that does not decode cleanly is treated as not free.",
+      "rationale": "The free bypass must not become a way round validation, and a total that fails to decode (json allocates the *float64 as 0 before failing on a string) must fail closed, not read as free."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Order status page: PaymentMethodMissing / PaymentMethodInvalid get their own 'payment was not attempted, nothing was charged, add a payment method' text instead of the decline texts.",
+      "rationale": "No money was asked for, so 'Your payment could not be completed' would be false."
+    },
+    {
+      "timestamp": "2026-12-27T23:13:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The mock capture issues tokens shaped like a provider's (tok_mock_visa_4242_<8 hex> per capture, a fresh nonce each time) plus the fixed pm-declined for the declining test card.",
+      "rationale": "Satisfies the same validation as a real token and makes a decline reproducible against the mock gateway; the nonce shows each capture is a new token. The page says 'Test mode' so it cannot be mistaken for a real capture."
     }
   ]
 }

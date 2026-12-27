@@ -186,7 +186,7 @@ func TestStartSaga(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			uc := NewSagaUseCase(tt.repo, tt.repo, tt.cartClient)
-			err := uc.StartSaga(ctx, cartID, "")
+			err := uc.StartSaga(ctx, cartID, "", testPaymentToken)
 			if (err != nil) != tt.expectError {
 				t.Errorf("StartSaga() error = %v, expectError %v", err, tt.expectError)
 			}
@@ -572,7 +572,7 @@ func TestStartSaga_SagaID(t *testing.T) {
 		cc := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
 			return map[string]any{"items": []any{}}, nil
 		}}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", sagaID); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", sagaID, testPaymentToken); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		return got, evts
@@ -615,7 +615,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return nil
 			},
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		if aliasID != "new-id" || aliasTo != "existing-id" {
@@ -630,7 +630,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 		}
 		uc := NewSagaUseCase(repo, repo, cc)
 		for _, id := range []string{"", "existing-id"} {
-			if err := uc.StartSaga(ctx, "cart-1", id); err != nil {
+			if err := uc.StartSaga(ctx, "cart-1", id, testPaymentToken); err != nil {
 				t.Errorf("StartSaga(%q): %v", id, err)
 			}
 		}
@@ -641,7 +641,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return existing, nil },
 			createAlias: func(context.Context, string, string) error { return errors.New("db") },
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -654,14 +654,14 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return nil
 			},
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "existing-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "existing-id", testPaymentToken); err != nil {
 			t.Errorf("StartSaga: %v", err)
 		}
 	})
 
 	t.Run("lookup of the incoming id fails", func(t *testing.T) {
 		repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) { return nil, errors.New("db") }}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -682,7 +682,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 			},
 			createAlias: func(_ context.Context, _, s string) error { aliasTo = s; return nil },
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		if aliasTo != "existing-id" {
@@ -703,7 +703,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 			create:      func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db down") },
 			createAlias: func(context.Context, string, string) error { t.Error("must not alias"); return nil },
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -714,7 +714,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return domain.ErrActiveSagaExists
 			},
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); !errors.Is(err, domain.ErrActiveSagaExists) {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); !errors.Is(err, domain.ErrActiveSagaExists) {
 			t.Errorf("err = %v, want ErrActiveSagaExists", err)
 		}
 	})
@@ -732,7 +732,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return nil
 			},
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "alias-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "alias-id", testPaymentToken); err != nil {
 			t.Errorf("StartSaga: %v", err)
 		}
 	})
@@ -741,7 +741,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 		repo := &mockSagaRepository{
 			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db down") },
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -751,7 +751,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 		repo := &mockSagaRepository{
 			create: func(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error { created = s; return nil },
 		}
-		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id", testPaymentToken); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		if created == nil || created.ID != "new-id" {
@@ -934,7 +934,7 @@ func TestStartSaga_StampsOriginatingUser(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "saga-1", testPaymentToken); err != nil {
 		t.Fatal(err)
 	}
 	if saga.UserID != "auth0|alice" {
@@ -965,7 +965,7 @@ func TestStartSaga_NoUserNoHeaders(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, repo, cart).StartSaga(context.Background(), "cart-1", ""); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(context.Background(), "cart-1", "", testPaymentToken); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range events {
@@ -984,7 +984,7 @@ func TestReplySteps_StampSagaUser(t *testing.T) {
 		want []string // topics
 		stat string
 	}{
-		"inventory reserved": {&domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{"totalPriceAmount":10}`)},
+		"inventory reserved": {&domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{"totalPriceAmount":10}`), PaymentMethodToken: testPaymentToken},
 			func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(context.Background(), "s") },
 			[]string{rabbitmq.CmdPaymentTransactionAuthorize, rabbitmq.EvtOrderSagaStatusChanged}, "IN_PROGRESS"},
 		"payment authorized": {&domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepPayment, Payload: []byte(`{}`)},
@@ -1241,7 +1241,7 @@ func TestSagaHandlers_RedeliveryIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range replyHandlers(ctx) {
 		t.Run(tc.name, func(t *testing.T) {
-			stored := &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: tc.step, Payload: []byte(`{"totalPriceAmount":10}`)}
+			stored := &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: tc.step, Payload: []byte(`{"totalPriceAmount":10}`), PaymentMethodToken: testPaymentToken}
 			var queued []domain.OutboxEvent
 			repo := &mockSagaRepository{
 				get: func(context.Context, string) (*domain.SagaInstance, error) { c := *stored; return &c, nil },
@@ -1386,7 +1386,7 @@ func TestStartSaga_RowsHoldUserAndCorrelationNeverAuthorization(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "saga-1", testPaymentToken); err != nil {
 		t.Fatal(err)
 	}
 	if len(events) != 2 {
@@ -1423,7 +1423,7 @@ func TestStartSaga_CorrelationOnly(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "", testPaymentToken); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range events {
@@ -1554,6 +1554,10 @@ func TestStartSagaFromQuote(t *testing.T) {
 			return nil
 		}}
 		_, _ = NewSagaUseCase(repo, repo, failCart, WithCreditClient(approve)).StartSagaFromQuote(ctx, quoteFixture())
+		if saga.PaymentMethodToken != "" {
+			t.Fatalf("a quote handover has no payment method, saga carries %q", saga.PaymentMethodToken)
+		}
+		saga.PaymentMethodToken = testPaymentToken // a quote that carried a method (see the next test for one that does not)
 		var evts []domain.OutboxEvent
 		repo.get = func(context.Context, string) (*domain.SagaInstance, error) { return saga, nil }
 		repo.update = func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error { evts = e; return nil }
@@ -1924,3 +1928,7 @@ func TestStartSagaFromQuote_ReportsTheOutcome(t *testing.T) {
 		t.Errorf("duplicate: %+v", got)
 	}
 }
+
+// testPaymentToken is a provider token as the mock hosted capture issues them (valid per
+// paymenttoken.Validate); tests that drive a saga through its PAYMENT step start it with one.
+const testPaymentToken = "tok_mock_visa_4242"

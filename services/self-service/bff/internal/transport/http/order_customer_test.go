@@ -45,7 +45,16 @@ func newCallerRig() *callerRig {
 	return r
 }
 
+// post sends body; a checkout body gets a payment method token unless it names one
+// (withPaymentMethod), so tests about something else need not repeat it. postRaw sends it as given.
 func (r *callerRig) post(path, body string, verified bool) *httptest.ResponseRecorder {
+	if path == checkoutPath {
+		body = withPaymentMethod(body)
+	}
+	return r.postRaw(path, body, verified)
+}
+
+func (r *callerRig) postRaw(path, body string, verified bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", path, strings.NewReader(body))
 	if verified {
 		req = asCaller(req)

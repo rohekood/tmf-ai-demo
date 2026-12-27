@@ -6,11 +6,39 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"tmf/pkg/paymenttoken"
 )
+
+var (
+	paymentTokenKey = []byte(`"paymentMethodToken"`)
+	paymentTokenRE  = regexp.MustCompile(`("paymentMethodToken"\s*:\s*)"((?:[^"\\]|\\.)*)"`)
+)
+
+// maskPaymentTokens masks the value of every "paymentMethodToken" in a JSON text that goes to the
+// debug console, which shows each command and event as it crosses the broker: the token is
+// sensitive (it lets whoever holds it ask the provider to charge that method), so only its masked
+// form is shown (paymenttoken.Mask). A text without the key is returned as it is, at the cost of
+// one byte search. A value with an escape sequence is replaced whole: masking could cut it.
+func maskPaymentTokens(body []byte) []byte {
+	if !bytes.Contains(body, paymentTokenKey) {
+		return body
+	}
+	return paymentTokenRE.ReplaceAllFunc(body, func(m []byte) []byte {
+		g := paymentTokenRE.FindSubmatch(m)
+		shown := "***"
+		if !strings.Contains(string(g[2]), `\`) {
+			shown = paymenttoken.Mask(string(g[2]))
+		}
+		return append(append([]byte{}, g[1]...), []byte(`"`+shown+`"`)...)
+	})
+}
 
 // DebugMessage represents a captured RabbitMQ message for the UI
 type DebugMessage struct {
@@ -45,6 +73,7 @@ func isJSONObject(b []byte) bool {
 // valid JSON object is carried as is (json.RawMessage), anything else (empty,
 // not JSON, or a non-object value) becomes {"raw": "<body as string>"}.
 func objectPayload(body []byte) json.RawMessage {
+	body = maskPaymentTokens(body)
 	if isJSONObject(body) {
 		return body
 	}
@@ -56,6 +85,7 @@ func objectPayload(body []byte) json.RawMessage {
 // is not a JSON object (or cannot be encoded) is wrapped as {"data": <value>}.
 func requestPayload(payload any) json.RawMessage {
 	data, err := json.Marshal(payload)
+	data = maskPaymentTokens(data)
 	if err == nil && isJSONObject(data) {
 		return data
 	}

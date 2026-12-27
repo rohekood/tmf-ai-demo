@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"tmf/pkg/paymenttoken"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
 	"tmf/services/pocv/internal/core/ports"
@@ -55,15 +56,19 @@ func NewSagaUseCase(repo ports.SagaRepository, tm ports.TransactionManager, cart
 	return u
 }
 
-func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
-	return u.start(ctx, cartID, sagaID, u.loadCart(cartID), nil)
+// StartSaga starts the saga of a cart checkout. paymentMethodToken is the provider token of the
+// customer's payment method; the saga keeps it until its PAYMENT step sends it to Account Payment.
+// It is empty only for a free cart: for any other the PAYMENT step refuses a saga without a usable
+// token (it never falls back to a placeholder).
+func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID, paymentMethodToken string) error {
+	return u.start(ctx, cartID, sagaID, paymentMethodToken, u.loadCart(cartID), nil)
 }
 
 // StartReferredSaga starts the saga of a checkout whose credit check was referred (decided by the
 // BFF's pre-check, which passes the referral in cmd.order.checkout.submit). It is StartSaga with the
 // order held: see newSaga.
-func (u *sagaUseCase) StartReferredSaga(ctx context.Context, cartID, sagaID string, referral domain.CreditReferral) error {
-	return u.start(ctx, cartID, sagaID, u.loadCart(cartID), &referral)
+func (u *sagaUseCase) StartReferredSaga(ctx context.Context, cartID, sagaID, paymentMethodToken string, referral domain.CreditReferral) error {
+	return u.start(ctx, cartID, sagaID, paymentMethodToken, u.loadCart(cartID), &referral)
 }
 
 func (u *sagaUseCase) loadCart(cartID string) func(context.Context) (map[string]any, error) {
@@ -124,7 +129,9 @@ func (u *sagaUseCase) StartSagaFromQuote(ctx context.Context, q domain.AcceptedQ
 		return u.rejectQuote(ctx, q, gate.reason, gate.detail)
 	}
 
-	saga, events := u.newSaga(ctx, q.CartID, q.QuoteID, q.CartSnapshot(), gate.referral)
+	// A quote handover has no customer at hand to capture a payment method: its saga has no token,
+	// so its PAYMENT step refuses a quote with something to pay (docs/design/04_order_capture_saga.md s.4.2a).
+	saga, events := u.newSaga(ctx, q.CartID, q.QuoteID, q.CartSnapshot(), gate.referral, "")
 	if err := u.createSaga(ctx, saga, events); err != nil {
 		if errors.Is(err, domain.ErrActiveSagaExists) {
 			if active, lookupErr := u.repo.GetActiveByCartID(ctx, q.CartID); lookupErr == nil && active != nil {
@@ -241,7 +248,7 @@ func (u *sagaUseCase) createSaga(ctx context.Context, saga *domain.SagaInstance,
 // before a person has reviewed the customer, so the first command asks Order Management to store the
 // order held (cmd.order.management.hold: the cart, the sagaId and the referral). The referral is
 // kept in the saga's cart payload, which the saga query returns to the UI.
-func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart map[string]any, referral *domain.CreditReferral) (*domain.SagaInstance, []domain.OutboxEvent) {
+func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart map[string]any, referral *domain.CreditReferral, paymentMethodToken string) (*domain.SagaInstance, []domain.OutboxEvent) {
 	if referral != nil {
 		reasons := referral.Reasons
 		if reasons == nil {
@@ -275,6 +282,8 @@ func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart m
 		Payload:     cartJSON,
 		CreatedAt:   time.Now().UTC(),
 		UpdatedAt:   time.Now().UTC(),
+		// Kept beside the cart, not in it: the cart payload goes to Order Management and to the saga query.
+		PaymentMethodToken: paymentMethodToken,
 	}
 	if referral != nil {
 		saga.CurrentStep = domain.StepOrderHold
@@ -296,7 +305,7 @@ func (u *sagaUseCase) newSaga(ctx context.Context, cartID, sagaID string, cart m
 // start creates the saga of cartID under sagaID (generated when empty) from the cart that load
 // returns (held for review when referral is set), unless sagaID already names a saga or the cart
 // has a running one.
-func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID string, load func(context.Context) (map[string]any, error), referral *domain.CreditReferral) error {
+func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID, paymentMethodToken string, load func(context.Context) (map[string]any, error), referral *domain.CreditReferral) error {
 	if sagaID != "" {
 		// Redelivery of a command whose saga was already created, under its own
 		// id or as an alias (the saga may have become terminal since).
@@ -320,7 +329,7 @@ func (u *sagaUseCase) start(ctx context.Context, cartID, sagaID string, load fun
 	if sagaID == "" {
 		sagaID = uuid.New().String()
 	}
-	saga, events := u.newSaga(ctx, cartID, sagaID, cart, referral)
+	saga, events := u.newSaga(ctx, cartID, sagaID, cart, referral, paymentMethodToken)
 
 	if err := u.createSaga(ctx, saga, events); err != nil {
 		// Only a lost race for the cart's single active slot is folded into the
@@ -453,9 +462,6 @@ func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyK
 const (
 	// defaultCurrency applies when the cart snapshot carries no totalPriceCurrency.
 	defaultCurrency = "EUR"
-	// mockPaymentMethodToken is the only token the demo has: there is no payment-method
-	// capture flow, and the provider (Account Payment's mock gateway, or mock-billing) takes it as is.
-	mockPaymentMethodToken = "tok_visa_mock"
 )
 
 func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string) error {
@@ -498,11 +504,27 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 	// in whole cents: the provider never rounds an amount, and a float sum can carry noise.
 	amount := math.Round(cart["totalPriceAmount"].(float64)*100) / 100
 	cmdPayload := map[string]any{
-		"sagaId":             saga.ID,
-		"amount":             map[string]any{"value": amount, "currency": currency},
-		"paymentMethodToken": mockPaymentMethodToken,
-		"description":        "Checkout of cart " + saga.CartID,
+		"sagaId":      saga.ID,
+		"amount":      map[string]any{"value": amount, "currency": currency},
+		"description": "Checkout of cart " + saga.CartID,
 	}
+	// The customer's payment method, as the provider's hosted capture issued it (payment-gateway.md
+	// s.2.1): sent with every charge and never replaced by a placeholder. A free cart charges
+	// nothing, so it needs and sends none.
+	if amount > 0 {
+		if err := paymenttoken.Validate(saga.PaymentMethodToken); err != nil {
+			slog.ErrorContext(ctx, "Checkout has no usable payment method token; failing the payment step and compensating",
+				"sagaId", saga.ID, "reason", err.Error(), "paymentMethod", paymenttoken.Mask(saga.PaymentMethodToken))
+			reason := domain.DeclinePaymentMethodInvalid
+			if errors.Is(err, paymenttoken.ErrMissing) {
+				reason = domain.DeclinePaymentMethodMissing
+			}
+			return u.compensate(ctx, saga, domain.FailurePaymentNotAttempted, reason)
+		}
+		cmdPayload["paymentMethodToken"] = saga.PaymentMethodToken
+	}
+	// The command carries it from here: the saga needs it no longer.
+	saga.PaymentMethodToken = ""
 	// Account Payment books the payment on the customer's billing account, so the command names the
 	// customer. The saga id is the provider's idempotency key.
 	if customerID := paymentCustomerID(saga, cart); customerID != "" {
@@ -615,6 +637,7 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 // and starts the compensation: the saga becomes COMPENSATING and the reserved inventory is released.
 // HandleInventoryReleased then ends it FAILED. The saga stays at its current step.
 func (u *sagaUseCase) compensate(ctx context.Context, saga *domain.SagaInstance, reason, declineReason string) error {
+	saga.PaymentMethodToken = "" // no payment will be attempted any more
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
 	entry := map[string]any{"at": saga.UpdatedAt, "event": "payment-failed", "reason": reason}

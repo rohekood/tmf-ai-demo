@@ -68,6 +68,22 @@ spec:
               value: {{ .Values.env.eventsQueueMode | quote }}
             - name: CREDIT_PRECHECK_ENABLED
               value: {{ .Values.env.creditPrecheckEnabled | default false | quote }}
+            {{- with .Values.env.appEnv }}
+            - name: APP_ENV
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.paymentCaptureProvider }}
+            - name: PAYMENT_CAPTURE_PROVIDER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.paymentCapturePublishableKey }}
+            - name: PAYMENT_CAPTURE_PUBLISHABLE_KEY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.paymentCaptureAllowMock }}
+            - name: PAYMENT_CAPTURE_ALLOW_MOCK
+              value: {{ . | quote }}
+            {{- end }}
             - name: RATE_LIMIT_ENABLED
               value: {{ .Values.env.rateLimit.enabled | quote }}
             - name: RATE_LIMIT_USER_RPS

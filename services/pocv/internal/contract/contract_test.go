@@ -58,7 +58,7 @@ func TestValidate(t *testing.T) {
 
 func TestLoad_FindsTheRepositoryContracts(t *testing.T) {
 	spec, err := Load("billing.json", "cmd.payment.transaction.authorize", "payload")
-	if err != nil || spec.(map[string]any)["paymentMethodToken"] == nil {
+	if err != nil || spec.(map[string]any)["paymentMethodToken?"] == nil {
 		t.Fatalf("Load: %v %v", spec, err)
 	}
 }

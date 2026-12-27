@@ -74,6 +74,9 @@ The BFF behaves as an API Gateway for the Frontend.
     -   The BFF validates the Access Token (JWT) statelessly on every request.
     -   *Decision*: **Client-Side / Stateless Auth**. No server-side session storage (Redis) is required.
 
+### 4.3 Payment method capture
+The checkout page never handles card data. It loads `GET /api/payment/config` (`{provider, publishableKey, mock}`, from the BFF's `PAYMENT_CAPTURE_PROVIDER`, `PAYMENT_CAPTURE_PUBLISHABLE_KEY` and `PAYMENT_CAPTURE_ALLOW_MOCK`; the BFF refuses to start on the mock under `APP_ENV=production` unless allowed, as account-payment does for its gateway) and renders the provider's hosted capture from the registry `features/ordering/payment/providers.ts` (`captureProviders`; today `mock`, the `MockCapture` that issues `tok_mock_*` test tokens and says "Test mode"). The capture hands the page a provider token; the page sends it as `paymentDetails.token`, and the BFF validates it (422 `PAYMENT_METHOD_REQUIRED` / `PAYMENT_METHOD_INVALID`; a free cart needs none) and forwards it as `paymentMethodToken` in `cmd.order.checkout.submit`, through the saga to the payment gateway port (`docs/interfaces/external/payment-gateway.md` s.9). Tokens are masked in the BFF's logs and its debug console. A real provider is one more entry in `captureProviders`.
+
 ### 4.4 Stateless Architecture & Cluster Deployment
 
 Both the **UI** and **BFF** components are designed to be **stateless** and **horizontally scalable**.

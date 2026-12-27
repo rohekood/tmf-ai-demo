@@ -493,7 +493,7 @@ func TestOrderHandler_Checkout(t *testing.T) {
 			return nil
 		}
 
-		req := asCaller(httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1"}`)))
+		req := asCaller(httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1","paymentDetails":{"token":"tok_mock_visa_4242"}}`)))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 
@@ -552,7 +552,7 @@ func TestOrderHandler_Checkout(t *testing.T) {
 		mockClient.PublishCommandFunc = func(ctx context.Context, exchange, routingKey string, payload any) error {
 			return errors.New("publish error")
 		}
-		req := asCaller(httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1"}`)))
+		req := asCaller(httptest.NewRequest("POST", "/api/orders/checkout", strings.NewReader(`{"cartId":"11111111-1111-4111-8111-111111111111","customerId":"cust1","paymentDetails":{"token":"tok_mock_visa_4242"}}`)))
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusInternalServerError {

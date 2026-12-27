@@ -1,7 +1,7 @@
 # Payment gateway provider contract
 
 Port: `services/account-payment/internal/core/ports/ports.go:73` (`Gateway`). Mock:
-`services/account-payment/internal/adapter/gateway/mock.go:40` (`Mock`).
+`services/account-payment/internal/adapter/gateway/mock.go:42` (`Mock`).
 Status: the mock is a test double, for test and staging only. Production runs a real provider's
 adapter; `GATEWAY_PROVIDER` selects the adapter and the service refuses the mock when
 `APP_ENV=production` (section 10).
@@ -24,7 +24,7 @@ in two situations, both through `ports.Gateway`:
   (`CapturePayment`, `services/account-payment/internal/usecase/usecase.go:132`) and the checkout saga's
   `cmd.payment.transaction.authorize` command (`AuthorizeSagaPayment`,
   `services/account-payment/internal/usecase/saga.go:25`), which captures with the saga id as the idempotency key.
-  The answer is stored as a payment (`domain.NewPayment`, `services/account-payment/internal/core/domain/domain.go:271`)
+  The answer is stored as a payment (`domain.NewPayment`, `services/account-payment/internal/core/domain/domain.go:276`)
   before anything is replied: `done` with the gateway's reference, or `declined` with the reason.
 * **Void** (`voidUnderLock`, `services/account-payment/internal/usecase/saga.go:128`): the saga's
   compensation (`cmd.payment.void`, `VoidSagaPayment`, `services/account-payment/internal/usecase/saga.go:111`) gives back
@@ -32,7 +32,7 @@ in two situations, both through `ports.Gateway`:
   capture returned (`services/account-payment/internal/usecase/saga.go:140`).
 
 The platform asks the gateway only after its own checks: a valid request
-(`CaptureRequest.Validate`, `services/account-payment/internal/core/domain/domain.go:212`), an existing, active billing
+(`CaptureRequest.Validate`, `services/account-payment/internal/core/domain/domain.go:214`), an existing, active billing
 account, and no stored payment for the key. A free cart (amount zero) never reaches the gateway.
 The caller holds a database lock on (account, key) while it asks, so for one key the gateway sees
 one call at a time per platform (`WithPaymentLock`, `services/account-payment/internal/core/ports/ports.go:41`).
@@ -51,22 +51,22 @@ Every call takes a `context.Context`. The adapter must honour its cancellation a
 Captures money for one payment. Idempotent on (account id, idempotency key) (section 3). One call
 per distinct key in normal operation; a repeat only after a failed commit or a retry.
 
-Request (`domain.CaptureRequest`, `services/account-payment/internal/core/domain/domain.go:189`), already validated:
+Request (`domain.CaptureRequest`, `services/account-payment/internal/core/domain/domain.go:191`), already validated:
 
 | Field | Type | Required | Constraint |
 |---|---|---|---|
 | AccountID | string | yes | the billing account's UUID; with the key it identifies the capture |
-| IdempotencyKey | string | yes | 1-255 visible ASCII characters, no blanks (`maxID`, `services/account-payment/internal/core/domain/domain.go:54`); for a saga payment the saga id |
-| PaymentMethodID | string | yes | 1-100 visible ASCII characters (`maxMethodID`, `services/account-payment/internal/core/domain/domain.go:55`); the provider's token for the customer's method, never a card number |
+| IdempotencyKey | string | yes | 1-255 visible ASCII characters, no blanks (`maxID`, `services/account-payment/internal/core/domain/domain.go:56`); for a saga payment the saga id |
+| PaymentMethodID | string | yes | 1-100 visible ASCII characters (`maxMethodID`, `services/account-payment/internal/core/domain/domain.go:57`); the provider's token for the customer's method, never a card number: `Validate` refuses a value that reads as a card number (12 to 19 digits, dashes allowed, `paymenttoken.LooksLikeCardNumber`, `pkg/paymenttoken/paymenttoken.go`) as invalid |
 | Currency | string | yes | ISO 4217 code, three upper-case letters (format checked, not looked up in the list) |
-| AmountMinor | int64 | yes | the amount in the minor unit of the currency (cents), greater than 0 and at most 99,999,999,999 (`MaxAmountMinor`, `services/account-payment/internal/core/domain/domain.go:59`) |
+| AmountMinor | int64 | yes | the amount in the minor unit of the currency (cents), greater than 0 and at most 99,999,999,999 (`MaxAmountMinor`, `services/account-payment/internal/core/domain/domain.go:61`) |
 | Name, Description | string | no | free text for the provider's statement or audit; limits in `Validate` |
 
 The minor unit is cents, a fixed two decimals: the platform does not model currencies with 0 or 3
 decimals. A provider whose currency uses another exponent must be converted by the adapter, or the
 platform extended first (section 11).
 
-Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain/domain.go:240`):
+Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain/domain.go:245`):
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -127,7 +127,7 @@ same pair when the first answer was lost: a failed commit after a capture
   reference, or the same refusal) and captures nothing more. A refusal is also remembered: asking
   again with the key does not try a second time.
 * **Same pair, another request** (another amount, currency, method, name or description; the
-  platform fingerprints them with `CaptureRequest.Hash`, `services/account-payment/internal/core/domain/domain.go:232`): the
+  platform fingerprints them with `CaptureRequest.Hash`, `services/account-payment/internal/core/domain/domain.go:237`): the
   adapter returns an error that wraps `domain.ErrKeyReused` (section 4). It must not capture and
   must not return the first answer.
 * **How long:** the provider must honour a key for at least the longest time a repeat can come.
@@ -172,11 +172,15 @@ wraps it as `payment gateway: ...`.
 
 ### SCA and 3-D Secure (asynchronous)
 
-**Today the shop has no SCA step.** It has no challenge screen and no provider client-side
-component, and `paymentMethodToken` is passed through as given. A customer whose bank demands 3-D
-Secure is declined with `AuthenticationRequired` (once a real adapter exists to say so) and has no
-way to authenticate: the order is not placed and a retry hits the same demand. Step 1 below is the
-target design, not what runs; building it is a gap (section 11).
+**Today the shop has no SCA step.** It has a hosted-capture slot (the checkout page's payment
+step, behind `captureProviders`, which today holds the mock capture only) that hands the page a
+provider token, but no challenge screen: the capture does not authenticate the method for the
+order. The token travels UI -> BFF -> saga -> `Capture` as an opaque, validated value (section 9),
+not as given: a missing or malformed one is refused before the gateway. A customer whose bank
+demands 3-D Secure is declined with `AuthenticationRequired` (once a real adapter exists to say
+so) and has no way to authenticate: the order is not placed and a retry with a method captured
+the same way hits the same demand. Step 1 below is the target design, not what runs; building it
+is a gap (section 11).
 
 Strong customer authentication (PSD2) is an interaction with the customer's bank that cannot happen
 inside a port call. The contract therefore splits it from the capture:
@@ -253,12 +257,32 @@ new decline reason is additive: the platform stores and forwards the code unchan
 ## 9. Personal data
 
 A payment method token, an amount, a currency and the free-text name and description cross the
-boundary. The platform sends **no card number, name, address or contact**; the customer's identity
+boundary. The token is the provider's own opaque id from its hosted capture, issued to the
+customer's browser: it never was card data, but it is sensitive, so no log line carries it whole
+(`paymenttoken.Mask` shows its first and last characters, the mock gateway logs it that way) and
+the BFF's debug console masks it. The platform sends **no card number, name, address or contact**; the customer's identity
 is the provider's own, tied to the token. The description is built by the checkout and must not
 carry a name or e-mail (the adapter should send only an order reference). The provider holds the
-card data and is the PCI DSS scope; the platform stays out of it, and stores only the gateway
-reference and the decline reason. The platform logs no token, amount per customer or reference
-beside a customer id (README, "Conventions").
+card data and is the PCI DSS scope; the platform stays out of it. What the platform keeps of the token: the saga holds it in
+`saga_instances.payment_method_token` only until the payment command is built (it is cleared then,
+on compensation, and by the repository whenever the saga is terminal, and the audit trigger leaves
+the column out); the payment command's outbox row carries it until the outbox is pruned; and
+account-payment stores it as the payment's `payment_method_id`, which a refund or a void needs, with the
+gateway reference and the decline reason. The platform logs no token whole, amount per customer or
+reference beside a customer id (README, "Conventions").
+
+### How the token is captured and carried
+
+The checkout page loads `GET /api/payment/config` (provider and publishable key, from the BFF's
+`PAYMENT_CAPTURE_PROVIDER` and `PAYMENT_CAPTURE_PUBLISHABLE_KEY`) and renders that provider's hosted
+capture (`services/self-service/ui/src/features/ordering/payment/providers.ts`). The card is typed
+into the provider's component, never into the shop's: no card number reaches the page's state, the
+BFF or a service. The page gets a token and sends it as `paymentDetails.token`; the BFF checks it
+(422 `PAYMENT_METHOD_REQUIRED` or `PAYMENT_METHOD_INVALID`) and sends `paymentMethodToken` in the
+checkout command; pocv's handler dead-letters a malformed one, and the saga's PAYMENT step sends
+the token as the payment command's `paymentMethodToken`, or fails the step as not attempted with
+`PaymentMethodMissing` or `PaymentMethodInvalid` (nothing is captured, the inventory is released).
+A free cart needs and sends no token. There is no constant fallback anywhere.
 
 ## 10. Test double and contract test
 
@@ -267,7 +291,12 @@ beside a customer id (README, "Conventions").
 `GATEWAY_PROVIDER` names the adapter. Unset or `mock` it is the in-process mock, the only adapter
 there is; any other value stops the start (`services/account-payment/cmd/server/gateway.go:23`). With
 `APP_ENV=production` (or `prod`) the mock is refused too, unless `GATEWAY_ALLOW_MOCK=true` says it
-is meant (a pilot that moves no real money), and then a warning is logged at every start. The
+is meant (a pilot that moves no real money), and then a warning is logged at every start. The BFF
+has the same refusal for the hosted capture: `PAYMENT_CAPTURE_PROVIDER` unset or `mock` is the mock
+capture (test tokens), refused under `APP_ENV=production` (or `prod`) unless
+`PAYMENT_CAPTURE_ALLOW_MOCK=true`, and a real provider needs `PAYMENT_CAPTURE_PUBLISHABLE_KEY`
+(`services/self-service/bff/internal/config/payment.go`). Name the same provider on both sides: a
+token is only good at the provider that issued it. The
 choice is made before the database or the broker is opened
 (`services/account-payment/cmd/server/main.go:86`). A real adapter is one more case in `newGateway` and one
 more constructor; `docker-compose.yml` forwards `APP_ENV`, `GATEWAY_PROVIDER` and
@@ -278,14 +307,14 @@ not set in the pod). A cluster deployment gets the production refusal by setting
 
 ### The mock
 
-The mock (`services/account-payment/internal/adapter/gateway/mock.go:40`) is deterministic, in-process and
+The mock (`services/account-payment/internal/adapter/gateway/mock.go:42`) is deterministic, in-process and
 has no network. It approves amounts up to 1000.00 (`DeclineAboveMinor`,
-`services/account-payment/internal/adapter/gateway/mock.go:20`) and declines above with `AmountAboveThreshold`; it
-always declines the method `pm-declined` (`DecliningMethod`, `services/account-payment/internal/adapter/gateway/mock.go:23`)
+`services/account-payment/internal/adapter/gateway/mock.go:22`) and declines above with `AmountAboveThreshold`; it
+always declines the method `pm-declined` (`DecliningMethod`, `services/account-payment/internal/adapter/gateway/mock.go:25`)
 with `PaymentMethodDeclined`, so a decline can be provoked with a small amount. The reference is
 `mock-` plus 16 hex characters of a hash of the account and key. It honours the idempotency key in
 memory (a repeat gets the remembered answer, another request is `ErrKeyMismatch`,
-`services/account-payment/internal/adapter/gateway/mock.go:29`), remembers a voided reference, and fails with the
+`services/account-payment/internal/adapter/gateway/mock.go:31`), remembers a voided reference, and fails with the
 context's error once the context is done.
 
 The mock stands in for the provider at the port, so the platform's own tests (the saga, the REST
@@ -329,6 +358,14 @@ applies.
 
 ## 11. Not implemented by the current mock
 
+* **Payment method capture (hosted fields):** the checkout page has the slot and the mock capture
+  (test tokens, `tok_mock_*`, and `pm-declined` for the declining card) and the token is carried and
+  validated end to end, but there is no capture for a real provider (`captureProviders` holds
+  `mock` only), and the mock capture says "Test mode" on the page. Writing a provider's capture
+  is the work that follows an agreed provider. The mock capture's tokens are shaped like a
+  provider's, so the mock gateway and the e2e tests accept them.
+* **A quote handed over to the saga carries no payment method** (the quote flow has no capture): a
+  quote with something to pay now fails at the PAYMENT step with `PaymentMethodMissing`.
 * **No external gateway:** there is no adapter that calls a provider. `GATEWAY_PROVIDER` accepts
   only `mock`. Writing the adapter is the work that follows an agreed provider API.
 * **Refund** (section 2.3): not on the port, the mock or the contract test.

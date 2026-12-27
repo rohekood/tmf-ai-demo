@@ -123,6 +123,7 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
 * **Status**: `done` (captured), `declined`, or `voided` (a captured payment the saga undid, section 5);
   a decline is a stored result (201, `statusReason`), not an HTTP error. `authorizationCode` is the
   gateway's reference.
+* **Payment method (decision, `real-payment-method-tokenization`).** `paymentMethod.id` is the provider's token as the saga received it from the customer's hosted capture, never a card number: `CaptureRequest.Validate` refuses a value that reads as one (`paymenttoken.LooksLikeCardNumber`, 12 to 19 digits, dashes allowed). The mock gateway logs it masked (`paymenttoken.Mask`), never whole.
 * **Mock gateway (decision).** `internal/adapter/gateway`, an in-process adapter behind
   `ports.Gateway`: deterministic, stateless, no network. It captures up to 1000.00 and declines above
   (the limit `mock-billing` uses) and always declines payment method `pm-declined`, so a decline can be

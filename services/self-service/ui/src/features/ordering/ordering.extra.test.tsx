@@ -11,7 +11,7 @@ import * as api from './api'
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('./api', () => ({
-    useCart: vi.fn(), useRemoveCartItem: vi.fn(), useCheckout: vi.fn(), useSagaStatus: vi.fn(),
+    useCart: vi.fn(), useRemoveCartItem: vi.fn(), useCheckout: vi.fn(), useSagaStatus: vi.fn(), usePaymentConfig: vi.fn(),
 }))
 const prov = vi.hoisted(() => ({ customerId: 'cust-1' as string | undefined }))
 vi.mock('../provisioning/useProvisioning', () => ({ useProvisioning: () => prov }))
@@ -63,7 +63,10 @@ describe('CheckoutPage', () => {
         localStorage.setItem('cartId', 'cart-1')
         vi.mocked(api.useCheckout).mockReturnValue({ mutate, isPending } as never)
         vi.mocked(api.useCart).mockReturnValue({ data: cart, isLoading } as never)
+        vi.mocked(api.usePaymentConfig).mockReturnValue({ data: { provider: 'mock', publishableKey: '', mock: true }, isLoading: false, isError: false, refetch: vi.fn() } as never)
     }
+    // The customer gives a test card to the (mock) hosted capture: the page then holds its token.
+    const giveCard = () => fireEvent.click(screen.getByRole('button', { name: 'Use this card' }))
 
     it('shows only a loader while the cart loads', () => {
         setup(vi.fn(), false, true)
@@ -78,21 +81,22 @@ describe('CheckoutPage', () => {
         prov.customerId = undefined
         setup(mutate)
         wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
+        giveCard()
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
         expect(screen.getByRole('alert')).toHaveTextContent('not ready')
         expect(alertSpy).not.toHaveBeenCalled()
         expect(mutate).not.toHaveBeenCalled()
     })
 
-    it('submits the chosen payment method, then navigates to the saga status', () => {
+    it('submits the captured payment method token, then navigates to the saga status', () => {
         const mutate = vi.fn()
         setup(mutate)
         wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
-        fireEvent.click(screen.getByRole('radio', { name: /PayPal/ }))
-        fireEvent.click(screen.getByRole('radio', { name: /Credit Card/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /Mastercard/ }))
+        giveCard()
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
         expect(mutate).toHaveBeenCalledWith(
-            { cartId: 'cart-1', customerId: 'cust-1', paymentDetails: { method: 'credit_card', token: 'tok_visa_demo' } },
+            { cartId: 'cart-1', customerId: 'cust-1', paymentDetails: { method: 'card', token: expect.stringMatching(/^tok_mock_mc_5555_[0-9a-f]{8}$/) } },
             expect.any(Object),
         )
         mutate.mock.calls[0][1].onSuccess({ sagaId: 'sg-1' })
@@ -104,6 +108,7 @@ describe('CheckoutPage', () => {
         const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
         setup(mutate)
         wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
+        giveCard()
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
         act(() => mutate.mock.calls[0][1].onError(new Error('declined')))
         expect(screen.getByRole('alert')).toHaveTextContent('Could not complete checkout. Please try again.')
@@ -115,6 +120,7 @@ describe('CheckoutPage', () => {
         const mutate = vi.fn()
         setup(mutate)
         wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
+        giveCard()
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
         act(() => mutate.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' }))
         expect(screen.getByRole('alert')).toHaveTextContent('You are not allowed to complete checkout.')
@@ -124,6 +130,7 @@ describe('CheckoutPage', () => {
         const mutate = vi.fn()
         setup(mutate)
         wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
+        giveCard()
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
         act(() => mutate.mock.calls[0][1].onError({ response: { status: 402, data: { error: 'Card declined by issuer' } } }))
         expect(screen.getByRole('alert')).toHaveTextContent('Card declined by issuer')

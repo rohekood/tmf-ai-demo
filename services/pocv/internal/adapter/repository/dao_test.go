@@ -171,3 +171,32 @@ func TestToDAOOutbox(t *testing.T) {
 		t.Errorf("event 1 mismatch")
 	}
 }
+
+func TestPaymentMethodTokenMapping(t *testing.T) {
+	tok := "tok_mock_visa_4242"
+	if got := toDomainSaga(&SagaTable{PaymentMethodToken: &tok}).PaymentMethodToken; got != tok {
+		t.Errorf("token read from the row = %q", got)
+	}
+	if got := toDomainSaga(&SagaTable{}).PaymentMethodToken; got != "" {
+		t.Errorf("a NULL token reads as %q, want empty", got)
+	}
+	for _, tt := range []struct {
+		name   string
+		status domain.SagaStatus
+		token  string
+		want   bool // stored
+	}{
+		{"running keeps it", domain.SagaStatusInProgress, tok, true},
+		{"held keeps it", domain.SagaStatusHeld, tok, true},
+		{"compensating keeps it", domain.SagaStatusCompensating, tok, true},
+		{"none stays NULL", domain.SagaStatusInProgress, "", false},
+		{"completed drops it", domain.SagaStatusCompleted, tok, false},
+		{"failed drops it", domain.SagaStatusFailed, tok, false},
+		{"timed out drops it", domain.SagaStatusTimedOut, tok, false},
+	} {
+		got := toDAOSaga(&domain.SagaInstance{Status: tt.status, PaymentMethodToken: tt.token}).PaymentMethodToken
+		if (got != nil) != tt.want || (got != nil && *got != tt.token) {
+			t.Errorf("%s: stored %v, want stored=%v", tt.name, got, tt.want)
+		}
+	}
+}

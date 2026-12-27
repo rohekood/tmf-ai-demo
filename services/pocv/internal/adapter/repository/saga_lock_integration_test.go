@@ -90,7 +90,7 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 			for iter := 0; iter < iterations; iter++ {
 				id := uuid.New().String()
 				now := time.Now()
-				if err := db.Create(&SagaTable{ID: id, CartID: uuid.New().String(), CurrentStep: tc.step, Status: tc.status, Payload: []byte(`{"totalPriceAmount":10}`), CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+				if err := db.Create(&SagaTable{ID: id, CartID: uuid.New().String(), CurrentStep: tc.step, Status: tc.status, Payload: []byte(`{"totalPriceAmount":10}`), PaymentMethodToken: func() *string { v := testPaymentToken; return &v }(), CreatedAt: now, UpdatedAt: now}).Error; err != nil {
 					t.Fatal(err)
 				}
 
@@ -192,14 +192,14 @@ func TestStartSaga_RedeliveredAliasAfterTerminal(t *testing.T) {
 	}
 
 	aliasID := uuid.New().String()
-	if err := uc.StartSaga(ctx, cart, aliasID); err != nil {
+	if err := uc.StartSaga(ctx, cart, aliasID, testPaymentToken); err != nil {
 		t.Fatalf("first alias delivery: %v", err)
 	}
 	if err := db.Model(&SagaTable{}).Where("id = ?", running.ID).Update("status", "COMPLETED").Error; err != nil {
 		t.Fatal(err)
 	}
 
-	if err := uc.StartSaga(ctx, cart, aliasID); err != nil {
+	if err := uc.StartSaga(ctx, cart, aliasID, testPaymentToken); err != nil {
 		t.Fatalf("redelivery: %v", err)
 	}
 	var n int64

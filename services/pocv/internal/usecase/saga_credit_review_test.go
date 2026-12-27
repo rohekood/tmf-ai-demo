@@ -63,7 +63,7 @@ func TestStartReferredSaga_StartsAtOrderHoldAndAsksOrderManagementToHoldTheOrder
 		return map[string]any{"id": "cart-1", "items": []any{map[string]any{"offeringId": "o1"}}}, nil
 	}}
 
-	if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(ctx, "cart-1", "saga-1", referral("ARREARS")); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(ctx, "cart-1", "saga-1", testPaymentToken, referral("ARREARS")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,7 +103,7 @@ func TestStartReferredSaga_NoReasonsIsAnEmptyList(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(context.Background(), "cart-1", "saga-1", domain.CreditReferral{}); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(context.Background(), "cart-1", "saga-1", testPaymentToken, domain.CreditReferral{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(events[0].Payload), `"reasons":[]`) {
@@ -123,7 +123,7 @@ func TestStartReferredSaga_IsIdempotentLikeAnyCheckout(t *testing.T) {
 				return nil
 			},
 		}
-		if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(context.Background(), "cart-1", "saga-1", referral()); err != nil {
+		if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(context.Background(), "cart-1", "saga-1", testPaymentToken, referral()); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -135,7 +135,7 @@ func TestStartReferredSaga_IsIdempotentLikeAnyCheckout(t *testing.T) {
 			},
 			createAlias: func(_ context.Context, a, s string) error { alias = [2]string{a, s}; return nil },
 		}
-		if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(context.Background(), "cart-1", "saga-2", referral()); err != nil {
+		if err := NewSagaUseCase(repo, repo, cart).StartReferredSaga(context.Background(), "cart-1", "saga-2", testPaymentToken, referral()); err != nil {
 			t.Fatal(err)
 		}
 		if alias != [2]string{"saga-2", "held-saga"} {
@@ -145,7 +145,7 @@ func TestStartReferredSaga_IsIdempotentLikeAnyCheckout(t *testing.T) {
 	t.Run("a cart that cannot be read is retried", func(t *testing.T) {
 		repo := &mockSagaRepository{}
 		failing := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return nil, errors.New("cart down") }}
-		if err := NewSagaUseCase(repo, repo, failing).StartReferredSaga(context.Background(), "cart-1", "saga-1", referral()); err == nil {
+		if err := NewSagaUseCase(repo, repo, failing).StartReferredSaga(context.Background(), "cart-1", "saga-1", testPaymentToken, referral()); err == nil {
 			t.Error("error swallowed")
 		}
 	})
