@@ -34,6 +34,18 @@ and the same claim and scope conventions instead of writing their own.
 | Own records only | a plain scope needs the customer claim and compares it with the record's customer; another customer's record is a `404` identical to an unknown id (no existence leak); a missing scope is `403` with `error="insufficient_scope"` |
 | Audit user | the token's `sub`, never a request header |
 
+## Operational notes
+
+* **Blast radius of the BFF's `order:read:any` credential.** The BFF calls Order Management with a client-credentials token that can
+  read any order, so any BFF compromise reads every order. Use a dedicated M2M application whose only scope is `order:read:any`,
+  rotate its secret regularly and after any suspected leak, and restrict traffic to order-management with a network policy so only
+  the BFF can reach it.
+* **The dev issuer is never deployed.** The `devissuer` image (`services/self-service/bff/Dockerfile.devissuer`, compose
+  `token-issuer`) grants any scope to any `client_id` through a secretless `client_credentials` grant. It is for local dev-auth runs
+  only and must never appear in a Helm chart; services refuse a plain-`http` issuer in Kubernetes or with `APP_ENV=production`.
+* Compose gives the BFF and Order Management the same `AUTH0_AUDIENCE` default (`http://localhost/api`), so a default run validates
+  one audience on both.
+
 ## Known limitations
 
 * The identity provider does not emit the customer claim yet (`real-auth0-customer-id-claim`); the role model that grants scopes is

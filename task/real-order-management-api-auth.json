@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:43:05Z",
@@ -48,7 +48,7 @@
     "branch": "task/real-order-management-api-auth",
     "pr_number": 794,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/794",
-    "pushed_at": "2026-12-27T19:43:26Z"
+    "pushed_at": "2026-12-27T20:24:00Z"
   },
   "review": {
     "reviewed_at": "2026-12-27T20:07:04Z",

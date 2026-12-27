@@ -295,6 +295,10 @@ signature from the issuer's JWKS, issuer, audience, expiry) and fails closed.
   (`ORDER_MANAGEMENT_CLIENT_ID` / `_SECRET`, scope `order:read:any`, `pkg/apiauth.ClientCredentials`, cached until shortly before expiry),
   and keeps doing the customer scoping on `/api/me/orders/{id}` (and the appointment routes' ownership check). The smoke script
   `scripts/smoke-pocv-saga-payment.sh` takes `ORDER_MANAGEMENT_TOKEN`.
+* **Blast radius of the BFF credential.** `order:read:any` reads every order, so a compromise of the BFF (or of its client secret)
+  exposes every customer's orders, not just the signed-in one: the BFF's customer scoping is the only per-customer barrier. Run the BFF
+  with a dedicated M2M application that holds only this scope (not shared with other clients), rotate its secret on a schedule and on
+  any suspected exposure, and add a network policy so that only the BFF can reach order-management. See `docs/architecture/API_AUTH.md`.
 * **Decisions.** (1) Shared package `pkg/apiauth` rather than per-service copies or the BFF's `internal/auth` (not importable): it reuses
   the same validator library (`go-jwt-middleware/validator`) and JWKS discovery as the BFF. (2) Scope names `order:read[:any]` and
   `order:cancel[:any]`, a plain scope for the customer's own and `:any` for the operator, so a customer role can never be granted

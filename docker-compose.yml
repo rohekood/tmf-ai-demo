@@ -93,7 +93,7 @@ services:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - RABBITMQ_AUTO_DECLARE=true
       - AUTH0_DOMAIN=${AUTH0_DOMAIN}
-      - AUTH0_AUDIENCE=${AUTH0_AUDIENCE}
+      - AUTH0_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
       - EMAIL_CLAIM_KEY=https://tmf.rohekood.com/email
       # Dev/test only: AUTH_ISSUER_MODE=local AUTH_ISSUER_URL=http://token-issuer:9000/ (with
       # --profile dev-auth) makes the BFF trust the local token issuer below. Unset = Auth0.

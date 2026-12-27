@@ -2,7 +2,16 @@ package apiauth_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -125,12 +134,41 @@ func TestAuthenticate(t *testing.T) {
 		"bad signature":   {Sub: "u1", BadSignature: true},
 		"no subject":      {},
 		"unsigned header": {Sub: "u1", Alg: "none"},
+		"RS384 header":    {Sub: "u1", Alg: "RS384"},
 	} {
 		t.Run("rejects "+name, func(t *testing.T) {
 			_, err := a.Authenticate(ctx, iss.Token(c))
 			assert.Error(t, err)
 		})
 	}
+	t.Run("rejects HS256 signed with the public key", func(t *testing.T) {
+		// Algorithm confusion: the attacker treats the published RSA key as an HMAC secret.
+		resp, err := http.Get(iss.URL + ".well-known/jwks.json")
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var jwks struct {
+			Keys []struct{ N, E string } `json:"keys"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&jwks))
+		require.Len(t, jwks.Keys, 1)
+		n, err := base64.RawURLEncoding.DecodeString(jwks.Keys[0].N)
+		require.NoError(t, err)
+		e, err := base64.RawURLEncoding.DecodeString(jwks.Keys[0].E)
+		require.NoError(t, err)
+		pub := &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
+		der, err := x509.MarshalPKIXPublicKey(pub)
+		require.NoError(t, err)
+		pemKey := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+		enc := base64.RawURLEncoding.EncodeToString
+		header := enc([]byte(`{"alg":"HS256","typ":"JWT","kid":"test"}`))
+		payload := enc([]byte(fmt.Sprintf(`{"iss":%q,"sub":"u1","aud":[%q],"exp":%d}`, iss.URL, apiauthtest.Audience, time.Now().Add(time.Hour).Unix())))
+		for name, secret := range map[string][]byte{"PEM key": pemKey, "DER key": der, "modulus": n} {
+			mac := hmac.New(sha256.New, secret)
+			mac.Write([]byte(header + "." + payload))
+			_, err := a.Authenticate(ctx, header+"."+payload+"."+enc(mac.Sum(nil)))
+			assert.Error(t, err, name)
+		}
+	})
 	t.Run("rejects garbage", func(t *testing.T) {
 		_, err := a.Authenticate(ctx, "not-a-jwt")
 		assert.Error(t, err)
