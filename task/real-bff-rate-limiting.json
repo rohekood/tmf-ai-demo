@@ -65,6 +65,12 @@
       "recorded_by": "task-worker",
       "decision": "UI: apiClient waits Retry-After (<= 5 s) and retries once on 429, for all methods; otherwise the error reaches the page as before. Minimal change; no new UI components.",
       "rationale": "A 429 is sent before processing so a retry is safe; the shop previously had no 429 handling (react-query retries only GETs)."
+    },
+    {
+      "timestamp": "2026-12-27T20:25:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: UI retries a 429 for GET/HEAD always, and for POST/PUT/PATCH/DELETE only when the body code is RATE_LIMITED; docs state the in-cluster X-Forwarded-For spoofing exposure and that no ingress limiter is configured.",
+      "rationale": "Rejected keeping retry-all-methods: a 429 relayed by a proxy or upstream may already have been acted on, and only the BFF limiter sends RATE_LIMITED before processing. Rejected adding an ingress limiter here: it stays a follow-up."
     }
   ],
   "git": {
@@ -108,5 +114,5 @@
     ],
     "notes": "BFF 100% coverage under -race, UI 100% gate, all configured checks, check-modules-standalone, helm lint, board validation pass. Own mutations killed (skip user limiter in API; drop WSConnect on /ws/events). Smoke in isolated compose project: 14 calls -> 10x404 then 429 with Retry-After and JSON body, other user unaffected, 401s uncounted, healthz and OPTIONS exempt, shop index and readyz 200 via nginx, /ws/events upgrade through nginx works, connect burst then rejects. In-cluster XFF spoofing of the anonymous bucket confirmed (follow-up 1). Branch is behind main by #788 but merges cleanly (merge-tree), compose/ARCHITECTURE edits do not conflict. Follow-ups in real-bff-rate-limiting-followups. | pr-decision override: independently re-ran BFF go test -race -cover (100% all packages) and it holds. But the docs name an ingress per-address limiter as the answer to unlimited 401s while none is configured anywhere (false assurance introduced by this PR), the docs do not state the in-cluster X-Forwarded-For spoofing weakness of the private-range default, and the UI retries any method on any 429 (small guard introduced by this PR, better fixed now than as a follow-up). Requirements are in the added comments."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

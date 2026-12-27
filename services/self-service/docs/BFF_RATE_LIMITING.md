@@ -87,6 +87,13 @@ Behind nginx that would put all anonymous callers in one `ip` bucket, so the cha
 default to the private ranges; narrow it to the pod and ingress CIDRs where you know them. A range
 an outsider can connect from must never be listed: that hands them the header.
 
+**In-cluster spoofing.** The private-range default means any pod that can reach the BFF (or nginx)
+is a trusted proxy, so it can write `X-Forwarded-For` and pick any client address. That pod can
+evade the anonymous per-IP bucket and the websocket-connect bucket by rotating the address. Per-user
+limits are unaffected: they are keyed by the authenticated subject, not the address. To narrow
+this, set `RATE_LIMIT_TRUSTED_PROXIES` to the ingress and pod CIDRs actually in use, and enable
+`networkPolicy` in the chart so only the ingress can reach the BFF.
+
 IPv6 clients are keyed by their `/64`, since one subscriber holds the whole prefix and could
 otherwise open 2^64 buckets.
 
@@ -106,8 +113,9 @@ The state is in memory and per replica; there is no shared store. Decision and e
   dependency, and a replica that restarts only forgets its buckets (a caller gets a fresh burst).
   Revisit it if exact cluster-wide limits are ever a requirement (an API product with quotas, for
   example); the `Store.Allow(key)` method is the seam to replace.
-- The ingress controller can add a coarse per-address limit in front of everything
-  (`nginx.ingress.kubernetes.io/limit-rps`); it is complementary and independent of these.
+- The ingress controller could add a coarse per-address limit in front of everything
+  (`nginx.ingress.kubernetes.io/limit-rps`); it would be complementary and independent of these.
+  No ingress limiter is configured today in any chart or compose file; adding one is a follow-up.
 
 ## Memory
 
@@ -132,8 +140,9 @@ see Known limitations.
   the replica count, and a restart resets the replica's buckets.
 - **Failed authentication is not limited.** `401` responses for a missing or invalid token are
   produced before the limiter and cost one signature check each; an attacker can send them as fast
-  as the network and the ingress allow. Rely on the ingress controller's per-address limit for that,
-  or move the per-address check before the auth middleware if it becomes a problem.
+  as the network allows. No ingress per-address limiter is configured today in any chart or compose
+  file, so nothing limits them yet. Adding one (or moving the per-address check before the auth
+  middleware) is a follow-up.
 - **No Prometheus metrics for rejections.** The log line is the only signal; a BFF `/metrics`
   endpoint (and a rejection counter, `RateLimiter.Rejected` already keeps one per scope) is a gap
   to close with the rest of the BFF's observability.

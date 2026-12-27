@@ -164,10 +164,19 @@ type RetriableConfig = InternalAxiosRequestConfig & { _authRetried?: boolean; _r
 
 // ---- 429 handling -----------------------------------------------------------
 // The BFF (and any proxy in front of it) answers 429 with Retry-After when a caller exceeds its
-// rate limit. A 429 is sent before the request is processed, so repeating it is safe for every
-// method. Wait the advertised time and retry once, as long as the wait is short enough to feel like
-// a slow response; a longer wait, or a second 429, reaches the caller as the usual request error.
+// rate limit. GET and HEAD are safe to repeat whoever sent the 429. For POST, PUT, PATCH and DELETE
+// retry only when the body code is RATE_LIMITED, which only the BFF limiter sends, before the
+// request is processed; a 429 from anything else (a proxy or an upstream) may have been forwarded
+// and acted on, and repeating it could do the work twice. Wait the advertised time and retry once,
+// as long as the wait is short enough to feel like a slow response; a longer wait, or a second 429,
+// reaches the caller as the usual request error.
 export const MAX_RATE_LIMIT_WAIT_MS = 5_000;
+
+const isRetrySafe = (method: string | undefined, data: unknown): boolean => {
+    const m = (method ?? 'get').toUpperCase();
+    if (m === 'GET' || m === 'HEAD') return true;
+    return typeof data === 'object' && data !== null && (data as { code?: unknown }).code === 'RATE_LIMITED';
+};
 
 const retryAfterMs = (headers: unknown): number | null => {
     const raw = (headers as Record<string, unknown> | undefined)?.['retry-after'];
@@ -202,7 +211,7 @@ apiClient.interceptors.response.use(
         const config: RetriableConfig | undefined = error.config;
         if (error.response?.status === 429 && config && !config._rateLimitRetried) {
             const waitMs = retryAfterMs(error.response.headers);
-            if (waitMs !== null && waitMs <= MAX_RATE_LIMIT_WAIT_MS) {
+            if (waitMs !== null && waitMs <= MAX_RATE_LIMIT_WAIT_MS && isRetrySafe(config.method, error.response.data)) {
                 config._rateLimitRetried = true;
                 await new Promise((resolve) => setTimeout(resolve, waitMs));
                 return apiClient.request(config);

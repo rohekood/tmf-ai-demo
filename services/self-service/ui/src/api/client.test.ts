@@ -108,7 +108,7 @@ describe('apiClient interceptors', () => {
     })
 
     describe('429 handling', () => {
-        const rateLimited = (retryAfter: unknown, then: 'ok' | 'again' = 'ok') => {
+        const rateLimited = (retryAfter: unknown, then: 'ok' | 'again' = 'ok', data?: unknown) => {
             let calls = 0
             apiClient.defaults.adapter = async (config) => {
                 calls++
@@ -116,7 +116,7 @@ describe('apiClient interceptors', () => {
                     return { data: 'ok', status: 200, statusText: 'OK', headers: {}, config }
                 }
                 const headers = retryAfter === undefined ? {} : { 'retry-after': retryAfter }
-                throw Object.assign(new Error('slow down'), { response: { status: 429, headers }, config })
+                throw Object.assign(new Error('slow down'), { response: { status: 429, headers, data }, config })
             }
             return () => calls
         }
@@ -134,12 +134,59 @@ describe('apiClient interceptors', () => {
             expect(calls()).toBe(2)
         })
 
-        it('accepts a numeric Retry-After and retries a POST too (a 429 is sent before processing)', async () => {
+        it('accepts a numeric Retry-After', async () => {
             const calls = rateLimited(0)
-            const res = apiClient.post('/x', {})
+            const res = apiClient.get('/x')
             await vi.advanceTimersByTimeAsync(0)
             expect((await res).data).toBe('ok')
             expect(calls()).toBe(2)
+        })
+
+        it('treats a request config without a method as a GET', async () => {
+            const calls = rateLimited(0)
+            const handler = apiClient.interceptors.response as unknown as {
+                handlers: Array<{ rejected: (e: unknown) => Promise<unknown> }>
+            }
+            apiClient.defaults.adapter = async (config) => {
+                calls()
+                return { data: 'ok', status: 200, statusText: 'OK', headers: {}, config }
+            }
+            const res = handler.handlers[0].rejected({
+                response: { status: 429, headers: { 'retry-after': 0 } },
+                config: { url: '/x', headers: {} },
+            })
+            await vi.advanceTimersByTimeAsync(0)
+            expect(((await res) as { data: string }).data).toBe('ok')
+        })
+
+        it('retries a HEAD', async () => {
+            const calls = rateLimited(0)
+            const res = apiClient.head('/x')
+            await vi.advanceTimersByTimeAsync(0)
+            expect((await res).data).toBe('ok')
+            expect(calls()).toBe(2)
+        })
+
+        it.each(['post', 'put', 'patch', 'delete'] as const)(
+            'retries a %s when the body code is RATE_LIMITED (the BFF limiter rejects before processing)',
+            async (method) => {
+                const calls = rateLimited(0, 'ok', { code: 'RATE_LIMITED' })
+                const res = apiClient.request({ method, url: '/x' })
+                await vi.advanceTimersByTimeAsync(0)
+                expect((await res).data).toBe('ok')
+                expect(calls()).toBe(2)
+            }
+        )
+
+        it.each([
+            ['no body', undefined],
+            ['a different code', { code: 'UPSTREAM_BUSY' }],
+            ['a non-object body', 'slow down'],
+            ['a null body', null],
+        ])('does not retry a POST whose 429 has %s (it may come from a proxy that already forwarded it)', async (_n, body) => {
+            const calls = rateLimited(0, 'ok', body)
+            await expect(apiClient.post('/x', {})).rejects.toThrow('slow down')
+            expect(calls()).toBe(1)
         })
 
         it('retries only once: a second 429 is the caller\'s error', async () => {
