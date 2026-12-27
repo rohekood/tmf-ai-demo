@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/geo-address/internal/adapter/gis"
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/usecase"
 )
@@ -59,7 +60,7 @@ func (m *memRegister) Find(_ context.Context, id string) (domain.Address, error)
 }
 
 func svc(reg *memRegister, legacy *domain.IDCodec) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, &stubRecords{}, legacy)
+	return usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), nil, false), reg, &stubRecords{}, legacy)
 }
 
 var ctx = context.Background()
@@ -184,7 +185,7 @@ func (g *fakeGazetteer) Lookup(_ context.Context, a domain.Address) (domain.Cove
 }
 
 func gazetteerSvc(g *fakeGazetteer, strict bool) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), &stubRecords{}, nil, usecase.WithGazetteer(g, strict))
+	return usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), g, strict), newRegister(), &stubRecords{}, nil)
 }
 
 func TestCheckFeasibilityTakesZoneAndTechnologyFromTheGazetteer(t *testing.T) {
@@ -226,7 +227,7 @@ func TestCheckFeasibilityAsksTheGazetteerOnlyAboutServedValidAddresses(t *testin
 func TestCheckFeasibilityReportsAGazetteerFailure(t *testing.T) {
 	g := &fakeGazetteer{err: errors.New("db down")}
 	_, f, err := gazetteerSvc(g, false).CheckFeasibility(ctx, domain.Address{Street: "S", City: "Berlin"})
-	assert.ErrorContains(t, err, "look up gazetteer: db down")
+	assert.ErrorContains(t, err, "look up GIS: db down")
 	assert.False(t, f.Feasible)
 }
 
@@ -239,7 +240,7 @@ func rangedGazetteer() *fakeGazetteer {
 
 func TestValidateIsPartialWithoutAHouseNumberTheGazetteerNeeds(t *testing.T) {
 	reg := newRegister()
-	s := usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, &stubRecords{}, nil, usecase.WithGazetteer(rangedGazetteer(), false))
+	s := usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), rangedGazetteer(), false), reg, &stubRecords{}, nil)
 	v, err := s.Validate(ctx, domain.Address{Street: " Main St", City: "Berlin", Zip: "10115"}, false)
 	require.NoError(t, err)
 	assert.Equal(t, domain.ResultPartial, v.Result())
@@ -258,7 +259,7 @@ func TestValidateIsPartialWithoutAHouseNumberTheGazetteerNeeds(t *testing.T) {
 
 func TestValidateIsNotPartialWhenNothingIsMissing(t *testing.T) {
 	g := rangedGazetteer()
-	s := usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), &stubRecords{}, nil, usecase.WithGazetteer(g, false))
+	s := usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), g, false), newRegister(), &stubRecords{}, nil)
 	for name, a := range map[string]domain.Address{
 		"numbered":           {Street: "Main St", Number: "7", City: "Berlin"},
 		"whole street entry": {Street: "Whole", City: "Berlin"},
@@ -289,7 +290,7 @@ func TestValidateIsNotPartialWhenNothingIsMissing(t *testing.T) {
 
 func TestValidateReportsAGazetteerFailureWithoutTheAddress(t *testing.T) {
 	g := &fakeGazetteer{rangesErr: errors.New("db down")}
-	s := usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), &stubRecords{}, nil, usecase.WithGazetteer(g, false))
+	s := usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), g, false), newRegister(), &stubRecords{}, nil)
 	_, err := s.Validate(ctx, domain.Address{Street: "Secretstrasse", City: "Hiddenstadt"}, true)
-	assert.EqualError(t, err, "look up gazetteer: db down")
+	assert.EqualError(t, err, "look up GIS: db down")
 }

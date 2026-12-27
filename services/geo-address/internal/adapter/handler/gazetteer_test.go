@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/geo-address/internal/adapter/gis"
 	"tmf/services/geo-address/internal/adapter/handler"
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/usecase"
@@ -36,7 +37,7 @@ func (g streetGazetteer) Ranges(context.Context, domain.Address) ([]domain.Range
 }
 
 func gazetteerService(g streetGazetteer, strict bool) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newMemRegister(), newMemRecords(), nil, usecase.WithGazetteer(g, strict))
+	return usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), g, strict), newMemRegister(), newMemRecords(), nil)
 }
 
 func TestRPCAnswersWithTheGazetteerCoverageInTheSameShape(t *testing.T) {
@@ -64,7 +65,7 @@ func TestRPCRetriesWhenTheGazetteerFails(t *testing.T) {
 	pub := &fakePublisher{}
 	rpc := handler.NewRPC(gazetteerService(streetGazetteer{err: errors.New("db down")}, false), pub, slog.Default())
 	err := rpc.HandleGeographyCheck(replyCtx(), []byte(`{"address":{"street":"Main St","city":"Berlin"}}`))
-	assert.ErrorContains(t, err, "check feasibility: look up gazetteer: db down")
+	assert.ErrorContains(t, err, "check feasibility: look up GIS: db down")
 	assert.Empty(t, pub.calls)
 }
 

@@ -50,6 +50,23 @@ type Register interface {
 	Find(ctx context.Context, id string) (domain.Address, error)
 }
 
+// GIS is the geographic information system that knows the network's footprint: the external
+// system (docs/interfaces/external/gis.md) the service asks whether an address is served. The
+// use cases only see this port; the adapter is chosen by configuration (cmd/server): the
+// stand-in (adapter/gis) for tests and staging, a real provider's adapter in production. Both
+// take an address that is already valid and normalized.
+type GIS interface {
+	// Coverage says whether the network serves the address and, if so, in which zone and with
+	// which technology; if not, why (domain.ReasonOutOfFootprint, the only reason defined). An address the GIS does not
+	// serve is a normal answer, not an error. An error means the GIS could not be asked or
+	// answered something that is not an answer; it says nothing of the address.
+	Coverage(ctx context.Context, a domain.Address) (domain.Serviceability, error)
+	// StreetRanges returns the house-number ranges the GIS holds for the address's city and
+	// street (none for an unknown street), in no particular order. They let the service tell
+	// that an address without a number is incomplete and propose the candidates.
+	StreetRanges(ctx context.Context, a domain.Address) ([]domain.Range, error)
+}
+
 // Gazetteer is the street-level coverage of the network: the zone and technology offered at an
 // address, which the rule-based footprint does not know.
 type Gazetteer interface {

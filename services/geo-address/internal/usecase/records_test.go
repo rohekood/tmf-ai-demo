@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/geo-address/internal/adapter/gis"
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/usecase"
 )
@@ -43,7 +44,7 @@ func (s *stubRecords) ListChecks(_ context.Context, f domain.CheckFilter) ([]dom
 }
 
 func recordsSvc(r *stubRecords) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), r, nil)
+	return usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), nil, false), newRegister(), r, nil)
 }
 
 func TestStoredRecordsPassThrough(t *testing.T) {
@@ -87,8 +88,7 @@ func TestStoredRecordsFailures(t *testing.T) {
 }
 
 func specSvc(g *fakeGazetteer) *usecase.Address {
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), newRegister(), &stubRecords{}, nil,
-		usecase.WithGazetteer(g, false),
+	return usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), g, false), newRegister(), &stubRecords{}, nil,
 		usecase.WithSpecTechnologies(domain.SpecTechnologies{"CFS_HSI": {"GPON", "FTTH"}, "CFS_DSL": {"VDSL"}}))
 }
 

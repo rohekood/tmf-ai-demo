@@ -30,3 +30,9 @@ func TestAssess(t *testing.T) {
 func TestEmptyFootprintServesEveryCity(t *testing.T) {
 	assert.True(t, domain.NewFootprint(nil).Assess(domain.Address{Street: "S", City: "Nowhere"}).Feasible)
 }
+
+func TestServesLooksOnlyAtTheCity(t *testing.T) {
+	fp := domain.NewFootprint([]string{"Nowhere"})
+	assert.False(t, fp.Serves(domain.Address{City: "nowhere"}))
+	assert.True(t, fp.Serves(domain.Address{City: "Berlin"}))
+}

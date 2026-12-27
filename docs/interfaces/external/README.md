@@ -22,7 +22,7 @@ job of the tasks listed in the index, not something the mocks do today.
 | Notification channel (e-mail, SMS) | `Channel` in `services/customer-engagement/internal/core/ports/ports.go` | mock `services/customer-engagement/internal/adapter/channel/log.go` (logs a redacted line) | [notification-channel.md](notification-channel.md) |
 | Credit bureau | `HistoryStore` in `services/credit-check/internal/core/ports/ports.go` | PostgreSQL table `credit_history`, `services/credit-check/internal/adapter/repository/postgres_repo.go` (stands in for a bureau) | [credit-bureau.md](credit-bureau.md) |
 | Payment gateway | in `services/account-payment` | see the task | contract pending, task `real-payment-gateway-contract` |
-| GIS (address and coverage) | none yet, in `services/geo-address` | internal data | contract pending, task `real-gis-provider-port` |
+| GIS (address and coverage) | `GIS` in `services/geo-address/internal/core/ports/ports.go` | stand-in `services/geo-address/internal/adapter/gis/standin.go` (footprint rules and the `gazetteer_ranges` table; refused with `APP_ENV=production` unless `GEO_GIS_ALLOW_STANDIN=true`) | [gis.md](gis.md) |
 | Field workforce management (WFM) | none yet, in `services/appointment` | internal data | contract pending, task `real-wfm-port` |
 | Network inventory of record | none yet, in `services/resource-allocation` | internal tables | contract pending, task `real-network-inventory-port` |
 
