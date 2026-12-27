@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:15:30Z",
@@ -62,6 +62,24 @@
       "recorded_by": "task-worker",
       "decision": "No Helm chart exists for resource-allocation, so no chart or umbrella version bump; the contract doc records that the future chart must forward the five settings.",
       "rationale": "Nothing to bump; the pattern's chart step does not apply."
+    },
+    {
+      "timestamp": "2026-12-27T22:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "RESOURCE_STANDIN_SEED_POOLS=true is refused when APP_ENV is production or prod, even with RESOURCE_INVENTORY_ALLOW_STANDIN=true, in readInventoryConfig (before the database and broker open). Databases that ran the old migration 000001 keep the 24 fixture rows; the contract and the service ARCHITECTURE document the manual operator steps for when a real inventory is configured.",
+      "rationale": "Precedent #796 (appointment crew seed). Rejected: a delete migration (could free stock held by live orders) and a startup cleanup (destructive, outside the port)."
+    },
+    {
+      "timestamp": "2026-12-27T22:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "docker-compose defaults RESOURCE_STANDIN_SEED_POOLS to false; .env.example sets it true for dev, tests/e2e sets it explicitly.",
+      "rationale": "Compose interpolation cannot branch on APP_ENV (verified: only :-, :+ forms; substitution is invalid), so a default that is true in dev and false in production is not expressible. A true default made a production-mode compose fail at start. Consequence: a plain 'docker compose up' without .env or the variable starts with empty pools until RESOURCE_STANDIN_SEED_POOLS=true is set; documented in the compose comment and the contract. Rejected: a committed docker-compose.override.yml (the repo gitignores it) and changing the smoke command (.claude is a human-merge path)."
+    },
+    {
+      "timestamp": "2026-12-27T22:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Pools and Pool reads (warnWhenLow, CheckCapacity, PoolCapacity, ListPools, GetPool) run under RESOURCE_INVENTORY_TIMEOUT through usecase pools/pool helpers.",
+      "rationale": "A hung provider must not hold a consumer or request until the outer context ends. Doc line citations shifted by the helpers were refreshed and re-verified by script."
     }
   ],
   "git": {

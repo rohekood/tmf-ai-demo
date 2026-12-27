@@ -51,6 +51,8 @@ type fakeInv struct {
 	// reserveBudget and releaseBudget are the time left to the deadline of the last call (zero
 	// when the context had none).
 	reserveBudget, releaseBudget time.Duration
+	// poolsBudget and poolBudget are the same for the reads Pools and Pool.
+	poolsBudget, poolBudget time.Duration
 	// pool, when set, is what Pool reads.
 	pool *domain.Pool
 	// The pool administration: what the calls got and what they answer.
@@ -63,8 +65,12 @@ type fakeInv struct {
 
 func newFakeInv(free ...string) *fakeInv { return &fakeInv{free: free} }
 
-func (f *fakeInv) Pools(context.Context) ([]domain.Pool, error) { return nil, errBoom }
-func (f *fakeInv) Pool(_ context.Context, id string) (domain.Pool, error) {
+func (f *fakeInv) Pools(ctx context.Context) ([]domain.Pool, error) {
+	f.poolsBudget = budgetOf(ctx)
+	return nil, errBoom
+}
+func (f *fakeInv) Pool(ctx context.Context, id string) (domain.Pool, error) {
+	f.poolBudget = budgetOf(ctx)
 	if f.pool != nil {
 		p := *f.pool
 		p.SpecificationID = id
@@ -866,4 +872,55 @@ func TestPoolAdministration_IsNotSupportedWithoutAnInventoryThatOffersIt(t *test
 
 	_, _, err = svc.ListPoolResources(ctx, "RS_PORT", domain.PoolResourceFilter{State: "x"})
 	assert.ErrorIs(t, err, domain.ErrInvalidRequest, "a bad filter is still the caller's error")
+}
+
+// Every read of the inventory runs under the same deadline as a Reserve: ListPools, GetPool, the
+// checkout capacity check, the capacity query and the low-pool warning after a commit.
+func TestEveryInventoryReadRunsUnderTheDeadline(t *testing.T) {
+	ctx := context.Background()
+	for name, call := range map[string]func(*usecase.Service, *rig){
+		"ListPools":     func(s *usecase.Service, _ *rig) { _, _ = s.ListPools(ctx) },
+		"CheckCapacity": func(s *usecase.Service, _ *rig) { _, _ = s.CheckCapacity(ctx) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig("P1")
+			svc := usecase.New(r.repo, r.tm, r.pub, r.inv, usecase.WithInventoryTimeout(2*time.Second))
+			call(svc, &r)
+			assert.InDelta(t, 2, r.inv.poolsBudget.Seconds(), 0.5)
+		})
+	}
+	for name, call := range map[string]func(*usecase.Service, *rig){
+		"GetPool":      func(s *usecase.Service, _ *rig) { _, _ = s.GetPool(ctx, "RS_PORT") },
+		"PoolCapacity": func(s *usecase.Service, _ *rig) { _, _ = s.PoolCapacity(ctx, "OLT_PORT") },
+		"warnWhenLow": func(s *usecase.Service, r *rig) {
+			r.inv.free = []string{"P2"}
+			_, _, _ = s.CreateOrder(ctx, request("rfs-w", "RS_PORT"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig("P1")
+			svc := usecase.New(r.repo, r.tm, r.pub, r.inv, usecase.WithInventoryTimeout(2*time.Second))
+			call(svc, &r)
+			assert.InDelta(t, 2, r.inv.poolBudget.Seconds(), 0.5)
+		})
+	}
+}
+
+// pausedReads blocks the reads until their context ends.
+type pausedReads struct{ *fakeInv }
+
+func (p *pausedReads) Pools(ctx context.Context) ([]domain.Pool, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestAHungInventoryReadEndsAtTheDeadline(t *testing.T) {
+	r := newRig()
+	svc := usecase.New(r.repo, r.tm, r.pub, &pausedReads{r.inv}, usecase.WithInventoryTimeout(20*time.Millisecond))
+
+	start := time.Now()
+	_, err := svc.CheckCapacity(context.Background())
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Less(t, time.Since(start), 5*time.Second)
 }

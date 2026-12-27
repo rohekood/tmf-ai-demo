@@ -177,6 +177,21 @@ func (s *Service) reserve(ctx context.Context, r domain.ReserveRequest) (domain.
 	return s.inv.Reserve(ctx, r)
 }
 
+// pools is one read of every pool under the same deadline as the writes: a hung provider holds a
+// consumer or an HTTP request no longer than a Reserve would.
+func (s *Service) pools(ctx context.Context) ([]domain.Pool, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
+	defer cancel()
+	return s.inv.Pools(ctx)
+}
+
+// pool is one read of the pool of a specification, under the deadline.
+func (s *Service) pool(ctx context.Context, specificationID string) (domain.Pool, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
+	defer cancel()
+	return s.inv.Pool(ctx, specificationID)
+}
+
 // release is one Release of the inventory under its deadline.
 func (s *Service) release(ctx context.Context, keys []string) error {
 	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
@@ -292,10 +307,10 @@ func (s *Service) GetSpecification(ctx context.Context, id string) (domain.Speci
 	return s.repo.GetSpecification(ctx, id)
 }
 
-func (s *Service) ListPools(ctx context.Context) ([]domain.Pool, error) { return s.inv.Pools(ctx) }
+func (s *Service) ListPools(ctx context.Context) ([]domain.Pool, error) { return s.pools(ctx) }
 
 func (s *Service) GetPool(ctx context.Context, specificationID string) (domain.Pool, error) {
-	return s.inv.Pool(ctx, specificationID)
+	return s.pool(ctx, specificationID)
 }
 
 // errNoAdmin is what the pool administration answers when the inventory offers none.
@@ -378,7 +393,7 @@ func (s *Service) warnWhenLow(ctx context.Context, items []domain.OrderItem) {
 			continue
 		}
 		seen[it.SpecificationID] = true
-		pool, err := s.inv.Pool(ctx, it.SpecificationID)
+		pool, err := s.pool(ctx, it.SpecificationID)
 		if err != nil {
 			slog.DebugContext(ctx, "pool capacity not checked", "specification", it.SpecificationID, "error", err)
 			continue
@@ -401,7 +416,7 @@ var _ ports.CheckoutCapacity = (*Service)(nil)
 // no lock, so a contended pool is not waited for) and judges them against domain.CheckoutPlan.
 // Nothing is held or stored: the real allocation is requested after checkout, per RFS.
 func (s *Service) CheckCapacity(ctx context.Context) (domain.CapacityVerdict, error) {
-	pools, err := s.inv.Pools(ctx)
+	pools, err := s.pools(ctx)
 	if err != nil {
 		return domain.CapacityVerdict{}, err
 	}
@@ -417,7 +432,7 @@ func (s *Service) PoolCapacity(ctx context.Context, resourceType string) (domain
 	if !ok {
 		return domain.Capacity{}, nil
 	}
-	pool, err := s.inv.Pool(ctx, id)
+	pool, err := s.pool(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.Capacity{}, nil
 	}

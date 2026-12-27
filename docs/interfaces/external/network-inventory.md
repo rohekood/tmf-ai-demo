@@ -32,17 +32,17 @@ inventory in four situations, all through `ports.Inventory`:
   the answer is stored on the order item and published as `evt.resource.order.completed` or
   `.failed`.
 * **Release**, when a completed order is cancelled
-  (`CancelOrder` (`services/resource-allocation/internal/usecase/allocation.go:247`)) and when an order ends as failed, for the
+  (`CancelOrder` (`services/resource-allocation/internal/usecase/allocation.go:262`)) and when an order ends as failed, for the
   items that were reserved before the empty pool was found
-  (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:207`)).
+  (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:222`)).
 * **Pools** (all pools), for the checkout saga's capacity check (`cmd.inventory.resource.reserve`,
-  `CheckCapacity` (`services/resource-allocation/internal/usecase/allocation.go:403`)) and the pool list of the REST API
-  (`ListPools` (`services/resource-allocation/internal/usecase/allocation.go:295`)).
+  `CheckCapacity` (`services/resource-allocation/internal/usecase/allocation.go:418`)) and the pool list of the REST API
+  (`ListPools` (`services/resource-allocation/internal/usecase/allocation.go:310`)).
 * **Pool** (one pool), for qualification's capacity query
-  (`query.inventory.resource.capacity`, `PoolCapacity` (`services/resource-allocation/internal/usecase/allocation.go:415`)), the
-  pool read of the REST API (`GetPool` (`services/resource-allocation/internal/usecase/allocation.go:297`)) and the low-capacity
+  (`query.inventory.resource.capacity`, `PoolCapacity` (`services/resource-allocation/internal/usecase/allocation.go:430`)), the
+  pool read of the REST API (`GetPool` (`services/resource-allocation/internal/usecase/allocation.go:312`)) and the low-capacity
   warning logged after an allocation, a cancellation or a pool change
-  (`warnWhenLow` (`services/resource-allocation/internal/usecase/allocation.go:374`)).
+  (`warnWhenLow` (`services/resource-allocation/internal/usecase/allocation.go:389`)).
 
 The platform does its own checks first: a valid request
 (`Validate` (`services/resource-allocation/internal/core/domain/domain.go:242`)), a resource
@@ -137,7 +137,7 @@ Adding a resource to a pool and retiring one (the REST routes under `/resourcePo
 is the stand-in's own administration of its tables, offered through the optional interface
 `PoolAdmin` (`services/resource-allocation/internal/core/ports/ports.go:67`). With an external inventory of record the stock is
 administered in the OSS, so an adapter does not implement it and those three routes answer
-`501 notSupported` (`errNoAdmin` (`services/resource-allocation/internal/usecase/allocation.go:302`)); the read routes still work.
+`501 notSupported` (`errNoAdmin` (`services/resource-allocation/internal/usecase/allocation.go:317`)); the read routes still work.
 
 ### 2.5 What is not on the port
 
@@ -179,7 +179,7 @@ answer". The use case decides what to do from that alone.
 | Provider outcome | Port result | Class |
 |---|---|---|
 | a free resource reserved | `Allocation{ID, Value}` | answer |
-| the pool exists and has no free resource | an error wrapping `domain.ErrPoolExhausted` (`ErrPoolExhausted` (`services/resource-allocation/internal/core/domain/domain.go:25`)) | definite: the order is stored as `failed` with the reason `no free resource of <spec> in the pool`, `evt.resource.order.failed` is published, the reservations made for its other items are released (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:207`)), and it is never retried: a new external id is the requester's retry |
+| the pool exists and has no free resource | an error wrapping `domain.ErrPoolExhausted` (`ErrPoolExhausted` (`services/resource-allocation/internal/core/domain/domain.go:25`)) | definite: the order is stored as `failed` with the reason `no free resource of <spec> in the pool`, `evt.resource.order.failed` is published, the reservations made for its other items are released (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:222`)), and it is never retried: a new external id is the requester's retry |
 | a resource looks free but is busy (a lock held by a concurrent reservation, a deadlock, a lock timeout) | an error wrapping `domain.ErrAllocationContended` (`ErrAllocationContended` (`services/resource-allocation/internal/core/domain/domain.go:32`)) | transient and no verdict on the pool: the whole transaction is run again up to 3 times inside the 20 s budget, then the command is retried by the broker consumer and REST answers 503 `contended`; never stored as a failed order |
 | the request is invalid (empty key or specification, a key that already holds another specification) | an error wrapping `domain.ErrInvalidRequest` | definite for a command: it is dead-lettered (`rabbitmq.Permanent`), REST answers 400. The platform validates before the call, so this is a contract violation to fix |
 | the provider has no pool for a specification the catalog has (an unmapped class) | an error that names the status and the provider's error code | transient for the platform: retried until an operator fixes the mapping. **Not** `ErrPoolExhausted`: that would fail customers' orders for a configuration error |
@@ -216,8 +216,9 @@ waits for the provider. Two ways to avoid that were considered and rejected for 
   and the events (`completed` means the resources are held) would change. A larger redesign, to do
   when a real provider's latency makes the held transaction a problem.
 
-So the call is bounded instead. **Per-call deadline (enforced):** the use case gives each `Reserve`
-and each `Release` a context with a deadline of 10 seconds
+So the call is bounded instead. **Per-call deadline (enforced):** the use case gives each `Reserve`,
+each `Release`, each `Pools` and each `Pool` (the checkout capacity check, the capacity query, the
+pool REST reads and the low-capacity warning after a commit) a context with a deadline of 10 seconds
 (`DefaultInventoryTimeout` (`services/resource-allocation/internal/usecase/allocation.go:78`), setting `RESOURCE_INVENTORY_TIMEOUT`
 with a Go duration), and the adapter must stop at it and return the context's error. **Per
 order:** all attempts of one `CreateOrder` stay within the 20 second allocation budget
@@ -250,7 +251,7 @@ two, and what happens at each:
 |---|---|---|
 | `Reserve` of item k fails with a transient error | items 1 to k-1 are reserved at the provider; the transaction rolls back; no order stored | the command is retried with the same keys and finds those reservations again; if every retry fails the command is dead-lettered and **they stay held** |
 | every item reserved, the commit fails (database down, deadlock victim, context expired), or the process dies | all items reserved at the provider, no order stored | the same: a retry or an operator's replay from the dead-letter queue reserves the same keys and stores the order; otherwise they stay held |
-| the pool of item k is exhausted | items 1 to k-1 reserved | the failed order's transaction releases every item's key (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:207`)); if that `Release` fails, nothing is stored and the command is retried, which repeats the exhausted answer and the release |
+| the pool of item k is exhausted | items 1 to k-1 reserved | the failed order's transaction releases every item's key (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:222`)); if that `Release` fails, nothing is stored and the command is retried, which repeats the exhausted answer and the release |
 | `Release` at cancellation succeeds at the provider, the commit fails | resources free at the provider, order still `completed` locally | the cancellation command is retried: `Release` is idempotent and the cancellation is then stored; if it is dead-lettered the order shows resources it no longer holds until the command is replayed |
 | a concurrent request for the same external id | one inserts the order, the other finds it and reserves nothing | the unique key on the external id; only the transaction that stored a failed order releases, so a request never frees what another completed |
 
@@ -324,15 +325,18 @@ customer id (README, "Conventions").
 
 `RESOURCE_INVENTORY_PROVIDER` names the adapter. Unset or `standin` it is the stand-in, the only
 adapter there is; any other value stops the start
-(`readInventoryConfig` (`services/resource-allocation/cmd/server/inventory.go:40`)). With `APP_ENV=production` (or `prod`) the
+(`readInventoryConfig` (`services/resource-allocation/cmd/server/inventory.go:45`)). With `APP_ENV=production` (or `prod`) the
 stand-in is refused too, unless `RESOURCE_INVENTORY_ALLOW_STANDIN=true` says it is meant (a pilot on a
-stock the operator keeps by hand), and then a warning is logged at every start. The choice is made
+stock the operator keeps by hand), and then a warning is logged at every start.
+`RESOURCE_STANDIN_SEED_POOLS=true` is refused with `APP_ENV=production` even then (fixture ports,
+VLAN ids and ONTs must not become an operator's stock). The choice is made
 before the database or the broker is opened (`services/resource-allocation/cmd/server/main.go:116`, which
 precedes `services/resource-allocation/cmd/server/main.go:127`). A real adapter is one more case in
 `readInventoryConfig` and one more constructor. `docker-compose.yml` forwards `APP_ENV`,
 `RESOURCE_INVENTORY_PROVIDER`, `RESOURCE_INVENTORY_ALLOW_STANDIN` and `RESOURCE_STANDIN_SEED_POOLS` to
-the service (`docker-compose.yml:712`).
-`RESOURCE_INVENTORY_TIMEOUT` (default 10 seconds) is the per-call deadline of section 5.1.
+the service (`docker-compose.yml:715`).
+`RESOURCE_INVENTORY_TIMEOUT` (default 10 seconds) is the per-call deadline of section 5.1, for the
+reads (`Pools`, `Pool`) as much as for `Reserve` and `Release`.
 Resource Allocation has no Helm chart yet (`gap-025-resource-allocation-chart`), so nothing forwards
 the settings in a cluster; that task must forward all five, and the tmf-gitops values that set
 `APP_ENV=production` are on hold.
@@ -354,9 +358,18 @@ the table and no rows. With `RESOURCE_STANDIN_SEED_POOLS=true` the stand-in load
 at start (`Seed` (`services/resource-allocation/internal/adapter/inventory/standin/standin.go:106`),
 `DefaultPools` (`services/resource-allocation/internal/adapter/inventory/standin/standin.go:93`)) when no pool has any resource; a
 database that has stock (the migrations seeded it, or an operator edited it) is left as it is, and
-a restart loads nothing again. Docker compose and the e2e suite set it. A database that already ran
+a restart loads nothing again. The e2e suite sets it; the compose file defaults it to false (it is
+refused in production, so a production-mode compose must neither seed nor fail on it) and a dev or
+smoke stack sets it in the shell or in `.env` (`.env.example` has the line). A database that already ran
 the old migration keeps its rows, because a migration that has run is not run again; only a new
-database starts empty.
+database starts empty. **Operator action when a real inventory is configured on such a database:**
+the 24 fixture resources (`OLT-01/1/1`..`8`, `100`..`107`, `ONT-0001`..`8`) stay in `pool_items`, and
+nothing in the service removes them (a delete migration could free stock that holds a live order).
+They are never read once the stand-in is not the adapter, but they sit in the table and in the
+orders that hold them (`resource_ref`, `resource_value`). Before the cut-over, check that no order
+holds one (`SELECT ... FROM resource_order_items WHERE pool_item_id IS NOT NULL`), then retire or
+delete the fixture rows by hand, and take the stand-in's `pool_items` out of the reconciliation
+with the real inventory. A production database never needs the seed option: it is refused.
 
 ### Contract test
 

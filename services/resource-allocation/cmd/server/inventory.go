@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -36,7 +37,11 @@ type inventoryConfig struct {
 //
 // RESOURCE_STANDIN_SEED_POOLS=true loads the fixture stock (8 ports, 8 VLAN ids, 8 ONTs) into an
 // empty stock, for tests and staging; the migrations seed none. RESOURCE_INVENTORY_TIMEOUT is the
-// deadline of each call to the inventory (a Go duration, default 10s).
+// deadline of each call to the inventory (a Go duration, default 10s). The seed is refused with
+// APP_ENV=production even when RESOURCE_INVENTORY_ALLOW_STANDIN=true: fixture ports and ONTs must
+// not become an operator's stock (the same rule as the appointment service's crew seed). A
+// database that ran the former migration 000001 already holds those rows; see section 12 of the
+// service's ARCHITECTURE.md for what an operator does.
 func readInventoryConfig(getEnv func(string) string) (inventoryConfig, error) {
 	cfg := inventoryConfig{provider: strings.ToLower(strings.TrimSpace(getEnv("RESOURCE_INVENTORY_PROVIDER")))}
 	if cfg.provider == "" {
@@ -54,6 +59,9 @@ func readInventoryConfig(getEnv func(string) string) (inventoryConfig, error) {
 	}
 	if !isProduction(getEnv("APP_ENV")) {
 		return cfg, nil
+	}
+	if cfg.seedPools {
+		return cfg, errors.New("RESOURCE_STANDIN_SEED_POOLS is refused with APP_ENV=production: it loads the fixture ports, VLAN ids and ONTs, which are for tests and staging")
 	}
 	allowed, err := envBool(getEnv, "RESOURCE_INVENTORY_ALLOW_STANDIN")
 	if err != nil {

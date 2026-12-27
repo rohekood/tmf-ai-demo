@@ -43,9 +43,12 @@ func TestReadInventoryConfig_Refusals(t *testing.T) {
 		"a timeout of zero":             {map[string]string{"RESOURCE_INVENTORY_TIMEOUT": "0s"}, "RESOURCE_INVENTORY_TIMEOUT"},
 		"the stand-in in production": {map[string]string{"APP_ENV": "production"},
 			"the stand-in network inventory, a test double: refused with APP_ENV=production"},
-		"the stand-in in prod, any case": {map[string]string{"APP_ENV": " Prod "}, "refused with APP_ENV=production"},
+		"the stand-in in prod, any case":     {map[string]string{"APP_ENV": " Prod "}, "refused with APP_ENV=production"},
 		"production with the override unset": {map[string]string{"APP_ENV": "production", "RESOURCE_INVENTORY_ALLOW_STANDIN": ""}, "RESOURCE_INVENTORY_ALLOW_STANDIN=true"},
 		"production with the override false": {map[string]string{"APP_ENV": "production", "RESOURCE_INVENTORY_ALLOW_STANDIN": "false"}, "refused"},
+		"the seed in production":             {map[string]string{"APP_ENV": "production", "RESOURCE_STANDIN_SEED_POOLS": "true"}, "RESOURCE_STANDIN_SEED_POOLS is refused with APP_ENV=production"},
+		"the seed in prod, even when the stand-in is allowed": {map[string]string{"APP_ENV": "prod", "RESOURCE_INVENTORY_ALLOW_STANDIN": "true", "RESOURCE_STANDIN_SEED_POOLS": "true"},
+			"RESOURCE_STANDIN_SEED_POOLS is refused with APP_ENV=production"},
 		"production with a bad override": {map[string]string{"APP_ENV": "production", "RESOURCE_INVENTORY_ALLOW_STANDIN": "maybe"},
 			`RESOURCE_INVENTORY_ALLOW_STANDIN must be true or false, got "maybe"`},
 	} {
@@ -97,6 +100,27 @@ func TestRun_RefusesTheStandInInProductionBeforeOpeningAnything(t *testing.T) {
 
 	err = run(context.Background(), envWith(map[string]string{"RESOURCE_INVENTORY_PROVIDER": "netcracker"}))
 	assert.ErrorContains(t, err, "is unknown")
+	assert.False(t, touched)
+}
+
+// The fixture seed is refused in production even when the stand-in is allowed, before anything connects.
+func TestRun_RefusesTheSeedInProductionBeforeOpeningAnything(t *testing.T) {
+	origDial, origPub, origMigrate := dialRabbit, newPublisher, migrate
+	defer func() { dialRabbit, newPublisher, migrate = origDial, origPub, origMigrate }()
+	touched := false
+	dialRabbit = func(string) (*amqp.Connection, error) { touched = true; return nil, errors.New("must not be dialled") }
+	newPublisher = func(string) (prabbit.Publisher, error) { touched = true; return nil, errors.New("must not be dialled") }
+	migrate = func(string) error { touched = true; return errors.New("must not migrate") }
+
+	err := run(context.Background(), envWith(map[string]string{
+		"APP_ENV":                          "production",
+		"RESOURCE_INVENTORY_ALLOW_STANDIN": "true",
+		"RESOURCE_STANDIN_SEED_POOLS":      "true",
+		"DB_URL":                           "postgres://nobody:nothing@unreachable.invalid:5432/none?sslmode=disable&connect_timeout=1",
+	}))
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "RESOURCE_STANDIN_SEED_POOLS is refused with APP_ENV=production")
 	assert.False(t, touched)
 }
 

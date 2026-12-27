@@ -331,7 +331,9 @@ func TestReleaseResources(t *testing.T) {
 			db := newDB(t)
 			repo := repository.NewRepo(db)
 			boom := failOn(db, "update", table)
-			assert.ErrorIs(t, run(t, db, func(ctx context.Context) error { return repo.ReleaseResources(ctx, []string{"7c9e6679-7425-40de-944b-e07fc1f90ae7"}) }), boom)
+			assert.ErrorIs(t, run(t, db, func(ctx context.Context) error {
+				return repo.ReleaseResources(ctx, []string{"7c9e6679-7425-40de-944b-e07fc1f90ae7"})
+			}), boom)
 		})
 	}
 }

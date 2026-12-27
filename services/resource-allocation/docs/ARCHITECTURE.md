@@ -420,7 +420,9 @@ is the design.
   `Pool` are `ListPools`/`GetPool`. It is chosen by `RESOURCE_INVENTORY_PROVIDER` (default and only
   value `standin`, `cmd/server/inventory.go`), **refused with `APP_ENV=production` or `prod` unless
   `RESOURCE_INVENTORY_ALLOW_STANDIN=true`** (then a warning is logged at every start), and the choice
-  is made before the database or the broker is opened. Rejected: choosing by build tag (the image
+  is made before the database or the broker is opened. **`RESOURCE_STANDIN_SEED_POOLS=true` is
+  refused with `APP_ENV=production` or `prod` even with `RESOURCE_INVENTORY_ALLOW_STANDIN=true`**
+  (same check, same place; the appointment service's crew seed has the same rule). Rejected: choosing by build tag (the image
   would differ from the one tested) and a default of "no provider" (a bare `go run` and the e2e suite
   would not start).
 * **Contract test** (`internal/core/ports/inventorycontract`): the rules of the contract as a check
@@ -439,7 +441,7 @@ is the design.
   stand-in's own link to its pool row (`ReleaseResources` clears it: the order's history is the two
   columns, and the unique index over live items must not name a resource that is free again).
 * **The external call inside the database transaction (decision).** `Reserve` and `Release` are
-  called inside the order's transaction, each under a deadline (`usecase.DefaultInventoryTimeout`,
+  called inside the order's transaction, each under a deadline, as are the reads (`Pools`, `Pool`: the capacity check, the capacity query, the pool routes and the low-pool warning) (`usecase.DefaultInventoryTimeout`,
   10s, `RESOURCE_INVENTORY_TIMEOUT`) that stays inside the 20s allocation budget and the consumer's
   30s message timeout, so a hung provider cannot hold a connection and the order's locks for ever
   (it ends as `ErrAllocationContended` or a context error, and the command is retried). Rejected:
@@ -459,7 +461,12 @@ is the design.
   `pool_items` (the catalog entries stay: they are the platform's). The stand-in loads the fixture
   stock when `RESOURCE_STANDIN_SEED_POOLS=true` and **no pool has any resource** (`StandIn.Seed`), so
   an existing database (rows from the old migration, an operator's edits) is never touched or
-  topped up, and a restart loads nothing twice. Docker compose and `tests/e2e` set it; a bare start
+  topped up, and a restart loads nothing twice. `tests/e2e` sets it, and docker compose defaults it to false (refused in production), a dev or
+  smoke stack setting it in the shell or `.env`. **An operator whose database ran the old
+  migration 000001 keeps its 24 fixture rows** (a migration that has run is not run again; the seed
+  option is not what put them there): when a real inventory is configured, check that no order item
+  holds one, then retire or delete them by hand (the contract's section on the stand-in has the
+  steps). A bare start
   has empty pools, in which every order fails with `no free resource` and the checkout capacity
   check refuses. Rejected: keeping the seed in a migration marked "demo" (it runs in production
   too) and seeding when a pool is *low* (it would hide the alert).
