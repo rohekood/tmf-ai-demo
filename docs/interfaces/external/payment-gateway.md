@@ -189,7 +189,8 @@ inside a port call. The contract therefore splits it from the capture:
    within its timeout. If the provider answers that authentication is still required (a
    `requires_action` state), the adapter must **not** wait for it: it returns
    `Approved: false` with `DeclineReason: AuthenticationRequired`. The saga takes its decline path,
-   the order is not placed, and the customer can try again with a freshly authenticated method.
+   the order is not placed. Retrying after authentication needs the shop's SCA step (step 1),
+   which is not built: it is the target design in section 11.
 3. **A provider that completes a capture later** (a pending status, a webhook) is not supported by
    the port: there is no pending result and no inbound endpoint. The adapter must resolve to a
    definite answer inside the timeout, or return an error. Section 11 records the gap.

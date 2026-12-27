@@ -34,7 +34,7 @@
     },
     {
       "step": "Rework (pr-decision): payment-gateway.md states the shop has no SCA/3DS step and a customer whose bank demands authentication is declined; the 'try again with a freshly authenticated method' sentence is removed. [pr-decision: reopen, payment-gateway.md:192 still contains 'try again with a freshly authenticated method']",
-      "done": false
+      "done": true
     },
     {
       "step": "Rework (pr-decision): section 2.3 names real-payment-refund-on-cancel and its open questions.",
