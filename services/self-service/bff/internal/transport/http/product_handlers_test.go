@@ -249,3 +249,57 @@ func TestHandler_EnableProductInventoryRegistersTheRoutes(t *testing.T) {
 		t.Errorf("status = %d, want 200", rr.Code)
 	}
 }
+
+func TestProducts_ReadAsTheBFFWithItsServiceToken(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	h := NewProductHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	h.Enable(srv.URL)
+	h.SetTokenSource(stubTokens{token: "svc-token"})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	for _, path := range []string{"/api/me/products", "/api/me/products/p1"} {
+		if rr := callProducts(mux, path, "u@example.com"); rr.Code != 200 {
+			t.Fatalf("%s: status = %d", path, rr.Code)
+		}
+	}
+	if len(auth) != 2 || auth[0] != "Bearer svc-token" || auth[1] != "Bearer svc-token" {
+		t.Errorf("upstream Authorization = %v, want the service token (never the caller's)", auth)
+	}
+}
+
+func TestProducts_ATokenFailureIsAGeneric502AndNothingIsSent(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	defer srv.Close()
+	h := NewProductHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	h.Enable(srv.URL)
+	h.SetTokenSource(stubTokens{err: errors.New("idp down: client secret rejected")})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	rr := callProducts(mux, "/api/me/products", "u@example.com")
+	if rr.Code != http.StatusBadGateway || strings.Contains(rr.Body.String(), "secret") || calls != 0 {
+		t.Errorf("got %d %q with %d upstream calls", rr.Code, rr.Body.String(), calls)
+	}
+}
+
+func TestHandler_SetProductInventoryTokenSourceReachesTheProductHandler(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
+	h.EnableProductInventory(srv.URL)
+	h.SetProductInventoryTokenSource(stubTokens{token: "t"})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	if rr := callProducts(mux, "/api/me/products", "u@example.com"); rr.Code != 200 || got != "Bearer t" {
+		t.Errorf("status = %d, Authorization = %q", rr.Code, got)
+	}
+}

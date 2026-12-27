@@ -61,6 +61,10 @@ func (h *Handler) EnableCreditPrecheck(on bool) { h.orderHandler.EnableCreditPre
 // routes off.
 func (h *Handler) EnableProductInventory(baseURL string) { h.productHandler.Enable(baseURL) }
 
+// SetProductInventoryTokenSource sets the service credential the BFF presents to Product Inventory
+// (used by /api/me/products[/{id}]).
+func (h *Handler) SetProductInventoryTokenSource(ts TokenSource) { h.productHandler.SetTokenSource(ts) }
+
 // EnableOrderManagement points /api/me/orders/{id} at Order Management's base URL; empty keeps the
 // route off.
 func (h *Handler) EnableOrderManagement(baseURL string) { h.meOrderHandler.Enable(baseURL) }

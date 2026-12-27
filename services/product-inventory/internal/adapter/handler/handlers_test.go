@@ -14,9 +14,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-inventory/internal/adapter/handler"
 	"tmf/services/product-inventory/internal/core/domain"
+	"tmf/services/product-inventory/internal/core/ports"
 )
 
 type fakeUC struct {
@@ -127,10 +129,49 @@ func TestHandleOrderCompleted_ErrorClassification(t *testing.T) {
 	}
 }
 
+// The tokens the REST tests present: an operator, and two customers with the customer scope.
+// fakeAuth stands in for the JWT validation (pkg/apiauth, tested there and end to end in
+// cmd/server) so these tests are about what each scope allows.
+const (
+	tokOperator = "operator"
+	tokCustomer = "customer-1"
+	tokOther    = "customer-2"
+)
+
+type fakeAuth map[string]apiauth.Principal
+
+func (f fakeAuth) Authenticate(_ context.Context, token string) (apiauth.Principal, error) {
+	if p, ok := f[token]; ok {
+		return p, nil
+	}
+	return apiauth.Principal{}, errors.New("unknown token")
+}
+
+var testAuth = fakeAuth{
+	tokOperator: {Subject: "op-1", Scopes: []string{handler.ScopeReadAny}},
+	tokCustomer: {Subject: "auth0|u1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead}},
+	tokOther:    {Subject: "auth0|u2", CustomerID: "cust-2", Scopes: []string{handler.ScopeRead}},
+}
+
+func rest(uc ports.ProductUseCase) http.Handler {
+	return handler.NewRestHandler(uc, testAuth).Handler()
+}
+
+// get reads path as the operator.
 func get(t *testing.T, h http.Handler, path string) (*http.Response, string) {
 	t.Helper()
+	return getAs(t, h, path, tokOperator)
+}
+
+// getAs reads path with token ("" sends no Authorization header).
+func getAs(t *testing.T, h http.Handler, path, token string) (*http.Response, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	h.ServeHTTP(rec, req)
 	body, err := io.ReadAll(rec.Result().Body)
 	require.NoError(t, err)
 	return rec.Result(), string(body)
@@ -143,7 +184,7 @@ func TestRest_GetProductIsTMF637(t *testing.T) {
 		Status: domain.StatusCreated, CreatedAt: created,
 	}}
 
-	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/p1")
+	resp, body := get(t, rest(uc), handler.BasePath+"/p1")
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -156,14 +197,14 @@ func TestRest_GetProductIsTMF637(t *testing.T) {
 func TestRest_GetProductWithoutCustomerOrOffering(t *testing.T) {
 	uc := &fakeUC{product: domain.Product{ID: "p1", Status: "created"}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/p1")
+	_, body := get(t, rest(uc), handler.BasePath+"/p1")
 
 	assert.NotContains(t, body, "relatedParty")
 	assert.NotContains(t, body, "productOffering")
 }
 
 func TestRest_GetProductFailures(t *testing.T) {
-	h := func(err error) http.Handler { return handler.NewRestHandler(&fakeUC{err: err}).Handler() }
+	h := func(err error) http.Handler { return rest(&fakeUC{err: err}) }
 
 	resp, body := get(t, h(domain.ErrNotFound), handler.BasePath+"/p1")
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
@@ -176,7 +217,7 @@ func TestRest_GetProductFailures(t *testing.T) {
 
 func TestRest_ListProductsPagesFiltersAndCounts(t *testing.T) {
 	uc := &fakeUC{products: []domain.Product{{ID: "a"}, {ID: "b"}}, total: 7}
-	h := handler.NewRestHandler(uc).Handler()
+	h := rest(uc)
 
 	resp, body := get(t, h, handler.BasePath)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -195,7 +236,7 @@ func TestRest_ListProductsPagesFiltersAndCounts(t *testing.T) {
 
 func TestRest_GetProductScopedToACustomer(t *testing.T) {
 	uc := &fakeUC{product: domain.Product{ID: "p1", CustomerID: "u1", Status: "created"}}
-	h := handler.NewRestHandler(uc).Handler()
+	h := rest(uc)
 
 	resp, body := get(t, h, handler.BasePath+"/p1?relatedParty.id=u1")
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -214,20 +255,20 @@ func TestRest_GetProductScopedToACustomer(t *testing.T) {
 }
 
 func TestRest_GetProductScopeKeepsAnUnderlyingError(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{err: errors.New("db")}).Handler()
+	h := rest(&fakeUC{err: errors.New("db")})
 	resp, _ := get(t, h, handler.BasePath+"/p1?relatedParty.id=u1")
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 }
 
 func TestRest_ListProductsRefusesAnEmptyCustomerFilter(t *testing.T) {
 	uc := &fakeUC{products: []domain.Product{{ID: "a", CustomerID: "other"}}}
-	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"?relatedParty.id=")
+	resp, body := get(t, rest(uc), handler.BasePath+"?relatedParty.id=")
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.NotContains(t, body, `"id":"a"`)
 }
 
 func TestRest_ListProductsRejectsBadPaging(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{}).Handler()
+	h := rest(&fakeUC{})
 	for _, q := range []string{"offset=-1", "offset=x", "limit=0", "limit=501", "limit=x"} {
 		resp, _ := get(t, h, handler.BasePath+"?"+q)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, q)
@@ -235,12 +276,12 @@ func TestRest_ListProductsRejectsBadPaging(t *testing.T) {
 }
 
 func TestRest_ListProductsFailure(t *testing.T) {
-	resp, _ := get(t, handler.NewRestHandler(&fakeUC{listErr: errors.New("x")}).Handler(), handler.BasePath)
+	resp, _ := get(t, rest(&fakeUC{listErr: errors.New("x")}), handler.BasePath)
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 }
 
 func TestRest_UnknownPathIsAJSON404(t *testing.T) {
-	resp, body := get(t, handler.NewRestHandler(&fakeUC{}).Handler(), "/nope")
+	resp, body := get(t, rest(&fakeUC{}), "/nope")
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	assert.JSONEq(t, `{"code":"notFound","reason":"no such resource"}`, body)
 }
@@ -252,8 +293,8 @@ func (w *failingWriter) WriteHeader(int)           {}
 func (w *failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
 
 func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{}).Handler()
-	assert.NotPanics(t, func() {
-		h.ServeHTTP(&failingWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.BasePath, nil))
-	})
+	h := rest(&fakeUC{})
+	req := httptest.NewRequest(http.MethodGet, handler.BasePath, nil)
+	req.Header.Set("Authorization", "Bearer "+tokOperator)
+	assert.NotPanics(t, func() { h.ServeHTTP(&failingWriter{header: http.Header{}}, req) })
 }

@@ -54,6 +54,11 @@ func (c *connConsumer) Close() error {
 // credential is granted (it reads any order and applies the customer scoping itself).
 const orderManagementScope = "order:read:any"
 
+// productInventoryScope is the operator scope of Product Inventory's read API that the BFF's
+// service credential is granted (it reads any customer's products and applies the customer
+// scoping itself).
+const productInventoryScope = "product:read:any"
+
 const eventsMessageTimeout = 30 * time.Second
 
 // eventsConnectionName is the connection_name the broker UI shows for the events
@@ -221,6 +226,12 @@ func run() error {
 	handler.EnableCreditPrecheck(cfg.CreditPrecheckEnabled)
 	slog.Info("checkout credit pre-check", "enabled", cfg.CreditPrecheckEnabled)
 	handler.EnableProductInventory(cfg.ProductInventoryURL)
+	// Product Inventory answers a bearer token only: the BFF reads as itself (product:read:any) and
+	// scopes every read to the caller's customer (relatedParty.id from the verified JWT).
+	handler.SetProductInventoryTokenSource(&apiauth.ClientCredentials{
+		TokenURL: cfg.TokenURL(), ClientID: cfg.ProductInventoryClientID, ClientSecret: cfg.ProductInventoryClientSecret,
+		Audience: cfg.Auth0Audience, Scope: productInventoryScope,
+	})
 	handler.EnableOrderManagement(cfg.OrderManagementURL)
 	// Order Management answers a bearer token only: the BFF reads as itself (order:read:any) and
 	// does the customer scoping on /api/me/orders; the token is fetched on demand and cached.
