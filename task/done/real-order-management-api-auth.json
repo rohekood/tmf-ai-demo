@@ -55,5 +55,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1 (head 334db4ad, origin/main merged). Full tests/e2e suite passes (94s); e2e go.mod/go.sum changes are only the three indirect deps pulled by apiauthtest (go-jwt-middleware, go-jose, x/sync). 100% coverage under -race for pkg, order-management and BFF; gofmt, vet, golangci-lint (all modules), check-modules-standalone, rabbitmq import guard, order-management and BFF topology tests, board validator pass (shellcheck binary absent in this container; no shell scripts besides a small smoke-script edit). Isolated compose smoke (own project, images, volumes, torn down): 401 without/with bad/expired/wrong-audience token and with X-User-ID only, 200 owner and operator, 404 foreign order identical to unknown id, 403 missing scope, cancel own 201, foreign 404. Alg-confusion tests assert rejection; pinning mutation (RS256->HS256) fails the positive tests, loosening cannot be mutated through the library (tracked as follow-up)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T20:58:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran: pkg/apiauth(+test) 100%, order-management all packages 100%, BFF all packages 100% under -race (one stress-test flake in untouched bff rabbitmq pkg under parallel load, passed alone); gofmt, vet, golangci-lint all modules, check-modules-standalone, e2e go vet, board validator clean; merge-tree vs origin/main (431d31f6) clean. Mutation of the ownership check (o.CustomerID==p.CustomerID -> true) failed the handler tests, reverted. Skimmed diff incl. scope/ownership logic and 404-for-foreign-order."
   }
 }
