@@ -58,6 +58,22 @@ spec:
             - name: CREDIT_CURRENCY_LIMITS
               value: {{ toJson . | quote }}
             {{- end }}
+            {{- with .Values.env.appEnv }}
+            - name: APP_ENV
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.bureauProvider }}
+            - name: CREDIT_BUREAU_PROVIDER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.bureauAllowStandin }}
+            - name: CREDIT_BUREAU_ALLOW_STANDIN
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.bureauTimeout }}
+            - name: CREDIT_BUREAU_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

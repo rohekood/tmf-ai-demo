@@ -81,7 +81,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	// 1. Config. DB_URL is the credit-history store (required). CREDIT_EXEMPT_CUSTOMER_IDS is a comma-separated list of customers approved
+	// 1. Config. DB_URL is Credit Check's own credit-history store (required). CREDIT_EXEMPT_CUSTOMER_IDS is a comma-separated list of customers approved
 	// without scoring. CREDIT_CURRENCY_LIMITS is a JSON object of amount thresholds per currency
 	// (domain.ParseCurrencyLimits); EUR has defaults, any currency not listed is refused.
 	rabbitURL := getEnv("RABBITMQ_URL")
@@ -103,8 +103,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("invalid CREDIT_CURRENCY_LIMITS: %w", err)
 	}
 	policy := domain.NewPolicy(strings.Split(getEnv("CREDIT_EXEMPT_CUSTOMER_IDS"), ","), limits)
+	// The credit bureau adapter is chosen with the rest of the config (CREDIT_BUREAU_PROVIDER, the
+	// stand-in refused in production: bureau.go), so a bad choice stops the start before the
+	// database or the broker is opened.
+	bureauCfg, err := readBureauConfig(getEnv)
+	if err != nil {
+		return err
+	}
 
-	// 2. Database: the credit-history store the facts are read from.
+	// 2. Database: Credit Check's own credit-history store.
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -131,7 +138,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	// 4. Layers
-	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, repository.NewHistoryStore(db), logger, time.Now), pub, logger)
+	history := repository.NewHistoryStore(db)
+	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, history, bureauCfg.newBureau(history), bureauCfg.timeout, logger, time.Now), pub, logger)
 
 	events := handler.NewCustomerEventHandler(usecase.NewRecordCustomerSince(repository.NewCustomerSinceStore(db)), logger)
 

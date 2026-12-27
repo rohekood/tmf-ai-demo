@@ -38,6 +38,10 @@ const (
 	ReasonArrearsLimit   Reason = "ARREARS_LIMIT_EXCEEDED"
 	ReasonHighCommitment Reason = "HIGH_MONTHLY_COMMITMENT"
 	ReasonExempt         Reason = "EXEMPT_CUSTOMER"
+	// ReasonBureauUnavailable: the credit bureau gave no usable answer (outage, timeout, an
+	// answer that failed validation), so the customer could not be fully assessed and a person
+	// must review the order. It never appears on an approval.
+	ReasonBureauUnavailable Reason = "BUREAU_UNAVAILABLE"
 )
 
 // Scoring weights and thresholds of rules-v1.
@@ -137,9 +141,11 @@ type Request struct {
 	CartID, OrderID string
 }
 
-// CreditHistory is what the credit-history store holds about one customer: the record of an
-// outside credit agency, which the platform stands in for. A customer with no record has a clean
-// one: the zero CreditHistory (no defaults, no arrears, a tenure of 0).
+// CreditHistory is what Credit Check's own credit-history store holds about one customer: the
+// customer's start date (learned from the customer events) and the defaults and arrears the
+// platform itself recorded. It is Credit Check's own data; the outside agency's report is a
+// BureauReport. A customer with no record has a clean history: the zero CreditHistory (no
+// defaults, no arrears, a tenure of 0).
 type CreditHistory struct {
 	// CustomerSince is when the customer's file starts (their tenure counts from it); zero when
 	// unknown.
@@ -165,7 +171,7 @@ func (h CreditHistory) TenureMonths(now time.Time) int {
 }
 
 // Application is the set of facts the rules score: the request joined with the customer's
-// credit history. The use case assembles it; callers never send the history facts.
+// credit history and the bureau's report. The use case assembles it; callers never send the history facts.
 type Application struct {
 	CustomerID string
 	// MonthlyAmount is the recurring amount the order commits the customer to, in Currency.
@@ -233,18 +239,61 @@ func (a Application) validate() error {
 	return nil
 }
 
+// Scored reports whether the application is to be scored on credit facts, so the caller knows
+// whether to look any up. It fails like Assess does for an invalid application or a currency
+// without limits (nothing is looked up for a request that will be refused), and is false for an
+// exempt customer, who is approved without scoring.
+func (p Policy) Scored(a Application) (bool, error) {
+	if err := a.validate(); err != nil {
+		return false, err
+	}
+	if _, err := p.limitsFor(a.Currency); err != nil {
+		return false, err
+	}
+	_, exempt := p.exempt[a.CustomerID]
+	return !exempt, nil
+}
+
+func (p Policy) limitsFor(currency string) (Limits, error) {
+	currency = NormalizeCurrency(currency)
+	limits, ok := p.limits[currency]
+	if !ok {
+		return Limits{}, fmt.Errorf("%w: %s", ErrUnsupportedCurrency, currency)
+	}
+	return limits, nil
+}
+
+// NormalizeCurrency upper-cases and trims a currency code; blank is DefaultCurrency.
+func NormalizeCurrency(code string) string {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		return DefaultCurrency
+	}
+	return code
+}
+
+// WithoutBureau turns the assessment made on the facts the platform holds itself into the answer
+// for a customer whose bureau report could not be had. A decline stands (the facts at hand already
+// refuse the order; the bureau could only add to them), anything else becomes a referral with
+// ReasonBureauUnavailable added: the order is held for a person, never approved on a record that
+// is incomplete. An exempt customer needs no bureau, so the caller never gets here for one.
+func (a Assessment) WithoutBureau() Assessment {
+	if a.Decision == Declined {
+		return a
+	}
+	a.Decision = Referred
+	a.Reasons = append(append([]Reason{}, a.Reasons...), ReasonBureauUnavailable)
+	return a
+}
+
 // Assess scores the application. The same application always gets the same assessment.
 func (p Policy) Assess(a Application) (Assessment, error) {
 	if err := a.validate(); err != nil {
 		return Assessment{}, err
 	}
-	currency := strings.ToUpper(strings.TrimSpace(a.Currency))
-	if currency == "" {
-		currency = DefaultCurrency
-	}
-	limits, ok := p.limits[currency]
-	if !ok {
-		return Assessment{}, fmt.Errorf("%w: %s", ErrUnsupportedCurrency, currency)
+	limits, err := p.limitsFor(a.Currency)
+	if err != nil {
+		return Assessment{}, err
 	}
 	out := Assessment{CustomerID: a.CustomerID, Reasons: []Reason{}, RuleSet: RuleSet}
 	if _, exempt := p.exempt[a.CustomerID]; exempt {

@@ -1080,9 +1080,9 @@ services:
         condition: service_started
 
   credit-check:
-    # Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc). It looks the customer's
-    # credit history up in its own database (credit_history, stands in for an outside credit
-    # agency); callers send the customer id, never the facts. Write history for the demo with
+    # Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc). It looks the customer up
+    # in its own credit history (credit_history, its own database) and asks the credit bureau
+    # (the stand-in reads the same table); callers send the customer id, never the facts. Write history for the demo with
     # scripts/seed/seed-credit-history.sh. The database comes from scripts/db-init.sql, which only
     # runs on a fresh postgres volume (docker compose down -v, or CREATE DATABASE tmf_credit_check_db
     # by hand on an existing one).
@@ -1099,6 +1099,18 @@ services:
       # Amount thresholds per currency besides EUR (JSON, see services/credit-check/docs/ARCHITECTURE.md
       # s.4); empty = EUR only, any other currency is refused.
       - CREDIT_CURRENCY_LIMITS=${CREDIT_CURRENCY_LIMITS:-}
+      # The credit bureau is external (docs/interfaces/external/credit-bureau.md); the stand-in is
+      # the only adapter, a test double. With APP_ENV=production it is refused unless
+      # CREDIT_BUREAU_ALLOW_STANDIN=true, and its fixtures (the *_STANDIN_* ids and delay, which
+      # drive a bureau outage and timeout for a smoke run) are refused in production always.
+      # Empty: the service's defaults.
+      - APP_ENV=${APP_ENV:-}
+      - CREDIT_BUREAU_PROVIDER=${CREDIT_BUREAU_PROVIDER:-}
+      - CREDIT_BUREAU_ALLOW_STANDIN=${CREDIT_BUREAU_ALLOW_STANDIN:-}
+      - CREDIT_BUREAU_TIMEOUT=${CREDIT_BUREAU_TIMEOUT:-}
+      - CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS=${CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS:-}
+      - CREDIT_BUREAU_STANDIN_SLOW_IDS=${CREDIT_BUREAU_STANDIN_SLOW_IDS:-}
+      - CREDIT_BUREAU_STANDIN_DELAY=${CREDIT_BUREAU_STANDIN_DELAY:-}
     depends_on:
       postgres:
         condition: service_healthy

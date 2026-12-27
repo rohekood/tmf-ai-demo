@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes one customer's credit history into Credit Check's store (the credit_history table of
-# tmf_credit_check_db), which stands in for an outside credit agency. This is the platform
-# operator's tool: Credit Check only reads the store, and there is no public write path (no
+# tmf_credit_check_db), Credit Check's own history (the stand-in credit bureau reads the same
+# table). This is the platform operator's tool: Credit Check only reads the store, and there is no public write path (no
 # HTTP or RabbitMQ API writes it; see services/credit-check/docs/ARCHITECTURE.md s.5).
 #
 # Usage: seed-credit-history.sh <customerId> [--defaults N] [--arrears AMOUNT] [--since DATE]
