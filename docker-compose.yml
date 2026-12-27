@@ -117,6 +117,12 @@ services:
       # /api/me/orders/{id} reads the caller's TMF622 order from Order Management (the order
       # confirmation page; the BFF default is off, set ORDER_MANAGEMENT_URL= empty to turn it off here).
       - ORDER_MANAGEMENT_URL=${ORDER_MANAGEMENT_URL-http://order-management:8080}
+      # Order Management answers a bearer token only. The BFF reads as itself: its service credential
+      # (OAuth2 client credentials at the issuer, scope order:read:any) is exchanged for a token, and
+      # the BFF does the customer scoping. Auth0: the id and secret of a machine-to-machine application
+      # allowed that scope on the API; the dev-auth local issuer accepts any id and needs no secret.
+      - ORDER_MANAGEMENT_CLIENT_ID=${ORDER_MANAGEMENT_CLIENT_ID:-self-service-bff}
+      - ORDER_MANAGEMENT_CLIENT_SECRET=${ORDER_MANAGEMENT_CLIENT_SECRET:-}
       # /api/me/orders/{id}/appointment[/slots] offers the free installation slots and books one for the
       # caller's own order (the order confirmation page) through Appointment Management; it also needs
       # ORDER_MANAGEMENT_URL for the ownership check. The BFF default is off, set APPOINTMENT_URL= empty
@@ -847,7 +853,9 @@ services:
     # A referred credit check holds the order instead: cmd.order.management.hold stores it in state held
     # (evt.order.management.held) and an operator's cmd.order.management.review, published with
     # scripts/review-held-order.sh, approves (inProgress) or rejects it (docs/design/04_order_capture_saga.md s.7).
-    # Read API: GET http://localhost:${ORDER_MANAGEMENT_PORT:-8084}/tmf-api/productOrderingManagement/v4/productOrder
+    # Read and cancel API: GET http://localhost:${ORDER_MANAGEMENT_PORT:-8084}/tmf-api/productOrderingManagement/v4/productOrder
+    # needs a bearer token of the issuer below (scopes order:read[:any], order:cancel[:any]); with
+    # --profile dev-auth mint one at http://localhost:9000/token (services/order-management/docs/ARCHITECTURE.md s.2.2).
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_order_management_db by hand on an existing one).
     build:
@@ -860,6 +868,12 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_order_management_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
+      # expiry) and the service does not start without these two. Same tenant as the BFF; for dev-auth
+      # runs AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
+      - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
+      - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
+      - APP_ENV=${APP_ENV:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,0 +1,42 @@
+# Backend API authentication (`pkg/apiauth`)
+
+How a backend service authenticates and authorizes its REST API. First adopter: Order Management
+(`services/order-management/docs/ARCHITECTURE.md` s.2.2). The other services' API-auth tasks
+(`gap-025-*-api-auth`, `real-product-inventory-api-auth`, `gap-010-backend-scope-enforcement`) adopt the same package
+and the same claim and scope conventions instead of writing their own.
+
+## Mechanism
+
+* **Token.** The access token the BFF validates: RS256 JWT from the platform's issuer (Auth0 in production; the dev-auth
+  token issuer, `services/self-service/docs/LOCAL_TOKEN_ISSUER.md`, in local runs and tests only).
+* **`apiauth.FromEnv(getEnv)`** builds the validator from `AUTH_ISSUER_URL` (the exact `iss`, trailing slash included) and
+  `AUTH_AUDIENCE`, and returns an error when either is missing, so a service whose main calls it does not start unauthenticated.
+  A plain-`http` issuer is refused when `KUBERNETES_SERVICE_HOST` is set or `APP_ENV` is `production`/`prod`.
+  `CUSTOMER_ID_CLAIM_KEY` overrides the customer claim name.
+* **`apiauth.Middleware(authenticator)`** answers `401` (`WWW-Authenticate: Bearer`, same body for every reason) for a
+  missing or invalid token and otherwise puts an `apiauth.Principal{Subject, Scopes, CustomerID}` on the request context
+  (`apiauth.PrincipalFrom`). Mount it in front of the router so unknown paths are covered too, and leave the probes outside it.
+* The service decides what a scope allows. A handler that finds no principal sees an empty one, which has no scope: it fails closed.
+* **Calling service:** `apiauth.ClientCredentials` is the OAuth2 client-credentials token source (cached, refreshed 30 s before
+  expiry). The BFF uses it for Order Management. The local issuer accepts the same form request (`grant_type=client_credentials`,
+  `client_id`, `scope`, `audience`) and signs a token whose `sub` is the client id.
+* **Tests:** `pkg/apiauth/apiauthtest` is an in-process issuer (discovery, JWKS, token endpoint) that mints tokens with any subject,
+  scopes, permissions, customer, audience, expiry and a bad signature. Test-only: `pkg/rabbitmq/import_guard_test.go` fails the build of
+  any non-test file that imports it.
+
+## Conventions
+
+| Item | Convention |
+| --- | --- |
+| Scope names | `<resource>:<verb>` for the customer's own records (`order:read`, `order:cancel`), `<resource>:<verb>:any` for an operator or service across customers |
+| Customer claim | `https://tmf.rohekood.com/customer_id`, the customer-management customer id (the relatedParty id of the customer's orders and products), next to the email claim `https://tmf.rohekood.com/email` |
+| Scopes in the token | the `scope` string and the Auth0 `permissions` array are merged |
+| Own records only | a plain scope needs the customer claim and compares it with the record's customer; another customer's record is a `404` identical to an unknown id (no existence leak); a missing scope is `403` with `error="insufficient_scope"` |
+| Audit user | the token's `sub`, never a request header |
+
+## Known limitations
+
+* The identity provider does not emit the customer claim yet (`real-auth0-customer-id-claim`); the role model that grants scopes is
+  `gap-010-jwt-roles-scopes-authorization`.
+* The JWKS is cached for five minutes; there is no token revocation list (tokens are short-lived).
+* Only Order Management has adopted it so far.

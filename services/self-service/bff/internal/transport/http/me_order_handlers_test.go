@@ -164,3 +164,62 @@ func TestHandler_EnableOrderManagementRegistersTheRoute(t *testing.T) {
 		t.Errorf("status = %d, want 200", rr.Code)
 	}
 }
+
+type stubTokens struct {
+	token string
+	err   error
+}
+
+func (s stubTokens) Token(context.Context) (string, error) { return s.token, s.err }
+
+func TestMeOrders_ReadsAsTheBFFWithItsServiceToken(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(ownedOrder))
+	}))
+	defer srv.Close()
+	h := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	h.Enable(srv.URL)
+	h.SetTokenSource(stubTokens{token: "svc-token"})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	if rr := callProducts(mux, "/api/me/orders/"+orderID, "u@example.com"); rr.Code != 200 {
+		t.Fatalf("status = %d", rr.Code)
+	}
+	if len(auth) != 1 || auth[0] != "Bearer svc-token" {
+		t.Errorf("upstream Authorization = %v, want the service token (never the caller's)", auth)
+	}
+}
+
+func TestMeOrders_ATokenFailureIsAGeneric502AndNothingIsSent(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	defer srv.Close()
+	h := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	h.Enable(srv.URL)
+	h.SetTokenSource(stubTokens{err: errors.New("idp down: client secret rejected")})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	rr := callProducts(mux, "/api/me/orders/"+orderID, "u@example.com")
+	if rr.Code != http.StatusBadGateway || strings.Contains(rr.Body.String(), "secret") || calls != 0 {
+		t.Errorf("got %d %q with %d upstream calls", rr.Code, rr.Body.String(), calls)
+	}
+}
+
+func TestHandler_SetOrderManagementTokenSourceReachesTheOrderHandler(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(ownedOrder))
+	}))
+	defer srv.Close()
+	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
+	h.EnableOrderManagement(srv.URL)
+	h.SetOrderManagementTokenSource(stubTokens{token: "t"})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	if rr := callProducts(mux, "/api/me/orders/"+orderID, "u@example.com"); rr.Code != 200 || got != "Bearer t" {
+		t.Errorf("status = %d, Authorization = %q", rr.Code, got)
+	}
+}

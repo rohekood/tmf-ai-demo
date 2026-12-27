@@ -11,7 +11,7 @@ import (
 )
 
 // testOnlyImports are packages that exist for tests and must never be linked into a binary.
-var testOnlyImports = []string{"tmf/pkg/rabbitmq/rabbittest", "tmf/pkg/rabbitmq/topologytest", "tmf/pkg/porttest"}
+var testOnlyImports = []string{"tmf/pkg/rabbitmq/rabbittest", "tmf/pkg/rabbitmq/topologytest", "tmf/pkg/porttest", "tmf/pkg/apiauth/apiauthtest"}
 
 // forbiddenImports returns "file: import" for every non-test .go file under root that imports a
 // test-only package, plus the paths of all non-test .go files it parsed.

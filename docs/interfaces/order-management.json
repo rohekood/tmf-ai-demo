@@ -128,5 +128,40 @@
       "appointmentId": "string, absent when the work order event carried none",
       "date": "RFC 3339: the work order's completion date"
     }
+  },
+  "rest": {
+    "description": "REST API of services/order-management (TMF622 v4), authenticated since real-order-management-api-auth: every request needs a bearer JWT of the configured issuer and audience (AUTH_ISSUER_URL, AUTH_AUDIENCE; RS256, JWKS, expiry), else 401 with WWW-Authenticate: Bearer, also for an unknown path; the probes /healthz, /readyz and /health are open. Orders are never created over REST (only by cmd.order.management.create and .hold). Authorization is by scope, see security. Details: services/order-management/docs/ARCHITECTURE.md s.2.2, mechanism docs/architecture/API_AUTH.md.",
+    "routes": {
+      "GET /tmf-api/productOrderingManagement/v4/productOrder": "?offset=&limit=<=500; X-Result-Count; needs order:read:any (403 otherwise: a customer lists nothing)",
+      "GET /tmf-api/productOrderingManagement/v4/productOrder/{id}": "one order; order:read:any reads any order, order:read plus the customer claim only the token's own (another customer's order, an order without a customer and an unknown or non-UUID id are the same 404 {code:notFound}); 403 without the scope or, for the plain scope, without the customer claim",
+      "POST /tmf-api/productOrderingManagement/v4/cancelProductOrder": "{productOrder:{id}, cancellationReason?, requestedCancellationDate?}; 201 CancelProductOrder done; order:cancel:any cancels any order, order:cancel plus the customer claim only the token's own (foreign or unknown: 404, nothing cancelled); the scope is checked before the body (403, then 400 bad body); 409 when the order cannot be cancelled"
+    },
+    "security": {
+      "scheme": "HTTP bearer, JWT (RS256)",
+      "validated": [
+        "signature (issuer JWKS via OIDC discovery, cached 5 min)",
+        "iss equal to AUTH_ISSUER_URL",
+        "aud contains AUTH_AUDIENCE",
+        "exp (1 min clock skew)",
+        "sub present"
+      ],
+      "scopes": {
+        "order:read": "read own orders (needs the customer claim)",
+        "order:read:any": "read and list any order (operator, the BFF's service credential)",
+        "order:cancel": "cancel own orders (needs the customer claim)",
+        "order:cancel:any": "cancel any order (operator)"
+      },
+      "claims": {
+        "scope / permissions": "granted scopes: the space-separated scope string and the Auth0 permissions array are merged",
+        "https://tmf.rohekood.com/customer_id": "the customer the token was issued for (relatedParty id of its orders); name configurable with CUSTOMER_ID_CLAIM_KEY",
+        "sub": "becomes the audit user and the outbox X-User-ID (the X-User-ID request header is ignored)"
+      },
+      "responses": {
+        "401": "no, invalid, expired or wrong-audience token",
+        "403": "scope missing (WWW-Authenticate error=insufficient_scope), or a plain scope without the customer claim",
+        "404": "unknown order, or another customer's order"
+      },
+      "serviceCallers": "the BFF uses the OAuth2 client-credentials grant (ORDER_MANAGEMENT_CLIENT_ID/_SECRET) for order:read:any and does the customer scoping itself"
+    }
   }
 }
