@@ -91,5 +91,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 re-review (docs-only rework 63a48397). BFF_RATE_LIMITING.md:45-52 now matches isRetrySafe in ui/src/api/client.ts (GET/HEAD always retried; POST/PUT/PATCH/DELETE only on body code RATE_LIMITED; <=5 s wait; once). Every other claim in the doc re-checked against code: defaults and scopes, config variables and validation, X-Forwarded-For walk from the right, /64 keying, LRU+idle-TTL eviction with maxKeys 50000, log throttling (first then every 100th), no ingress limiter configured anywhere (grep clean). BFF_RUNBOOK.md and other docs have no conflicting claim. Full verification fresh: BFF go test -race -count=1 -cover 100% in every package (TESTCONTAINERS_HOST_OVERRIDE set); UI coverage gate 100%; yarn lint and build pass; gofmt, go vet, golangci-lint 0 issues in all modules; check-modules-standalone ok; helm lint ok; merge-tree against origin/main clean. Open follow-ups remain in real-bff-rate-limiting-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T20:57:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran fresh: BFF go test -race -count=1 all packages 100%; UI vitest coverage 100% (1941 tests), eslint clean; gofmt, go vet, golangci-lint clean; helm lint bff ok; check-modules-standalone ok; board validator clean; merge-tree vs origin/main clean; reviewed_at is full RFC3339. Own mutation (Retry-After minimum 1 -> 2) failed TestRateLimiter_APIPerUser and RetryAfterRounds test, reverted. Spot-checked BFF_RATE_LIMITING.md against code (429 body/code, 1008 close, defaults, max keys, /64, client retry rule). Diff scope is limited to rate limiting."
   }
 }
