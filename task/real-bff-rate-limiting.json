@@ -16,7 +16,7 @@
     },
     {
       "step": "Documented in the BFF docs",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
@@ -71,6 +71,12 @@
       "recorded_by": "task-worker",
       "decision": "Rework 1: UI retries a 429 for GET/HEAD always, and for POST/PUT/PATCH/DELETE only when the body code is RATE_LIMITED; docs state the in-cluster X-Forwarded-For spoofing exposure and that no ingress limiter is configured.",
       "rationale": "Rejected keeping retry-all-methods: a 429 relayed by a proxy or upstream may already have been acted on, and only the BFF limiter sends RATE_LIMITED before processing. Rejected adding an ingress limiter here: it stays a follow-up."
+    },
+    {
+      "timestamp": "2026-12-27T20:41:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the first UI decision (retry a 429 for all methods, 'safe because sent before processing'): the shop retries GET/HEAD always and POST/PUT/PATCH/DELETE only when the body code is RATE_LIMITED. BFF_RATE_LIMITING.md now says so (rework 2); no code change.",
+      "rationale": "A 429 relayed by a proxy or upstream may already have been acted on; only the BFF limiter sends RATE_LIMITED before processing. Rejected editing the old decision text: decisions are append-only. Grep of services/self-service docs, code comments and docs/ found no other wording on the retry."
     }
   ],
   "git": {
@@ -92,5 +98,5 @@
     ],
     "notes": "Re-review of rework 99d2c756. All three pr-decision requirements met: (1) BFF_RATE_LIMITING.md states in-cluster X-Forwarded-For spoofing of the private-range default and gives the narrowing step (RATE_LIMIT_TRUSTED_PROXIES to ingress/pod CIDRs plus networkPolicy, which exists in the self-service chart values); (2) docs say no ingress limiter is configured today, and no doc or chart/compose file claims one covers 401s (grep clean, no limit-rps/limit_req anywhere); (3) UI client retries POST/PUT/PATCH/DELETE on 429 only when body code is RATE_LIMITED; GET/HEAD still retry. Mutations of the guard (drop GET/HEAD branch, always true, remove guard, drop HEAD, loosen code check) each failed at least one test. UI coverage gate 100%, 1941 tests, lint and build pass. BFF go test -race 100% all packages. gofmt, vet, golangci-lint, check-modules-standalone, helm lint pass; merge-tree against origin/main clean, 0 behind. Follow-up 3 marked done in real-bff-rate-limiting-followups; remaining follow-ups: narrow default proxies + networkPolicy default, ingress/pre-auth limiter, 429 browser smoke, rejection metrics. OVERRIDE by pr-decision: accept withdrawn solely for the stale doc claim at BFF_RATE_LIMITING.md:46; everything else spot-checked looked consistent. Fix is one doc sentence; then re-run UI/BFF gates only if code changes (none expected)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

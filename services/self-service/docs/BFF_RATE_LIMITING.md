@@ -43,9 +43,13 @@ a token again. A rejected request does not consume a future token, so waiting `R
 works. The websocket connect handshake gets the same response (no upgrade).
 
 The shop (`ui/src/api/client.ts`) honours it: on a 429 whose `Retry-After` is at most 5 s it waits
-that long and repeats the request once (safe for every method, because a 429 is sent before the
-request is processed); a longer wait or a second 429 reaches the page as the usual request error,
-which the pages already show.
+that long and repeats the request once; a longer wait or a second 429 reaches the page as the usual
+request error, which the pages already show. Which methods are repeated depends on who sent the 429:
+GET and HEAD are always repeated, because repeating a read is harmless. POST, PUT, PATCH and DELETE
+are repeated only when the response body has `code: "RATE_LIMITED"`, which only the BFF limiter sends,
+before the request is processed. A 429 without that code may have been relayed by a proxy or an
+upstream that already acted on the request, so the shop does not repeat it (it could do the work
+twice) and the page shows the error.
 
 ## Configuration
 
