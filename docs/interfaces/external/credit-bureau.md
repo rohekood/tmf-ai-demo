@@ -206,7 +206,7 @@ a port: the defaults and arrears of the `credit_history` row, in the asked curre
 with no row is a clean report. It makes no external call, so it exercises no deadline, throttling
 or outage by itself; for a smoke run it has two test settings. Use only in tests and staging.
 
-`readBureauConfig` (`services/credit-check/cmd/server/bureau.go:47`) reads the environment before
+`readBureauConfig` (`services/credit-check/cmd/server/bureau.go:54`) reads the environment before
 the database or the broker is opened, so a bad choice stops the start:
 
 | Variable | Meaning |

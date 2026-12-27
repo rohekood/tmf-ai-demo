@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:22:21Z",
@@ -58,6 +58,12 @@
       "recorded_by": "task-worker",
       "decision": "Verification not done: a compose smoke through the full order flow (BFF, cart, POCV) was not run; the approval was driven through the same cmd.credit.check.assess command on a minimal postgres, rabbitmq and credit-check stack.",
       "rationale": "The full stack needs many more uniquely named images; the callers' handling of referred is unchanged and covered by their own tests."
+    },
+    {
+      "timestamp": "2026-12-27T22:40:05Z",
+      "recorded_by": "task-worker",
+      "decision": "CREDIT_BUREAU_TIMEOUT is refused at start above 8s (maxBureauTimeout, inclusive: 8s accepted, 8001ms refused), in every environment.",
+      "rationale": "The BFF waits creditRPCTimeout = 10s for the pre-check, so a longer bureau deadline would let checkout give up before the referral returns; 8s leaves 2s for the RabbitMQ round trip and scoring. Rejected: a warning only (a production misconfiguration would pass silently), a bound derived at runtime from the BFF (separate modules, no shared config), and 9s (too little headroom)."
     }
   ],
   "git": {
