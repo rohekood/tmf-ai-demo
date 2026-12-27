@@ -37,11 +37,30 @@ func mustAllocate(t *testing.T, db *gorm.DB, repo *repository.Repo, o domain.Ord
 			if err != nil {
 				return err
 			}
+			if err := repo.SaveAllocation(ctx, it.UID, a); err != nil {
+				return err
+			}
 			o.Items[i].Resource = &a
 		}
 		return nil
 	}))
 	return o
+}
+
+// mustRelease cancels the stored order and frees its resources, in one transaction, as the use
+// case does through the inventory.
+func mustRelease(t *testing.T, db *gorm.DB, repo *repository.Repo, o domain.Order) {
+	t.Helper()
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		uids := make([]string, len(o.Items))
+		for i, it := range o.Items {
+			uids[i] = it.UID
+		}
+		if err := repo.ReleaseResources(ctx, uids); err != nil {
+			return err
+		}
+		return repo.StoreCancellation(ctx, o)
+	}))
 }
 
 // failOn makes every statement of the kind on the table fail with the returned error. A raw

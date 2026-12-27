@@ -1,0 +1,86 @@
+{
+  "title": "External credit bureau adapter behind HistoryStore with contract",
+  "description": "Priority: P2. The credit history store stands in for an outside agency. Evidence: services/credit-check/internal/core/ports/ports.go:19, services/credit-check/cmd/server/main.go:134. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/credit-check, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "Bureau adapter behind HistoryStore selectable by config; contract in docs/interfaces/external/credit-bureau.md; mock refused when APP_ENV=production",
+      "done": true
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Credit Check's own history (HistoryStore, table credit_history) stays Credit Check's; the external agency is a new port Bureau.Lookup(customerId, currency) returning defaults, arrears and an explicit currency. Tenure comes only from the own history; where both know defaults or arrears the worse figure counts.",
+      "rationale": "Owner: Credit Check owns the history. Rejected: replacing the table by the bureau (breaks the operator seed script and the customer-event tenure) and taking the bureau's figures over the own ones (a clean bureau would erase a default the platform recorded). The stand-in bureau reads the same table, so behaviour is unchanged."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "A bureau outage, timeout, invalid report or unmatched subject maps to a referral with reason BUREAU_UNAVAILABLE, scored on the own facts; a decline of the own facts stands; only the caller giving up is an error. Default deadline 3s (CREDIT_BUREAU_TIMEOUT).",
+      "rationale": "Rejected: approving (credit risk on missing data), declining or the old internal error/502 (bounces every order for an outage that is not the customer's fault). A referral reuses the TMF622 hold, with the owner's rule (remind after about 4 working hours, reject after about 3 days with 'review expired'); that reminder/expiry is the open task gap-025-credit-referral-review-sla, not built here. BFF, POCV and Order Management already carry referrals; only the UI copy for the new reason was added."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "The bureau is not asked for an invalid request, a currency without limits or an exempt customer (Policy.Scored); the report must be in the asked currency (BureauReport.Currency, validated by the use case).",
+      "rationale": "Limits are per currency and there is no exchange rate; an exempt customer in a currency without limits is still refused; a bureau call is billed and an exempt customer must not depend on bureau availability. Rejected: converting currencies in the platform."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Stand-in fixtures: CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS, _SLOW_IDS and _DELAY, refused with APP_ENV=production even with CREDIT_BUREAU_ALLOW_STANDIN=true; they let a compose smoke drive an outage and a timeout.",
+      "rationale": "Same pattern as the appointment stand-in seed. Rejected: a per-request fault flag (callers would control it) and killing the database (also breaks the own history)."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Dockerfile builds ./cmd/server instead of cmd/server/main.go; credit-check chart 0.3.0 and tmf-platform 0.12.0 with regenerated Chart.lock.",
+      "rationale": "The new bureau.go lives in package main, so the file-only build would not compile; chart env forwarding bumps the chart and the umbrella as in account-payment."
+    },
+    {
+      "timestamp": "2026-12-27T22:22:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification not done: a compose smoke through the full order flow (BFF, cart, POCV) was not run; the approval was driven through the same cmd.credit.check.assess command on a minimal postgres, rabbitmq and credit-check stack.",
+      "rationale": "The full stack needs many more uniquely named images; the callers' handling of referred is unchanged and covered by their own tests."
+    },
+    {
+      "timestamp": "2026-12-27T22:40:05Z",
+      "recorded_by": "task-worker",
+      "decision": "CREDIT_BUREAU_TIMEOUT is refused at start above 8s (maxBureauTimeout, inclusive: 8s accepted, 8001ms refused), in every environment.",
+      "rationale": "The BFF waits creditRPCTimeout = 10s for the pre-check, so a longer bureau deadline would let checkout give up before the referral returns; 8s leaves 2s for the RabbitMQ round trip and scoring. Rejected: a warning only (a production misconfiguration would pass silently), a bound derived at runtime from the BFF (separate modules, no shared config), and 9s (too little headroom)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-credit-bureau-port",
+    "pr_number": 799,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/799",
+    "pushed_at": "2026-12-27T22:23:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T22:48:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/799",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of 366561fd. Stray file gone (diff file list clean). CREDIT_BUREAU_TIMEOUT bound (8s inclusive) enforced in readBureauConfig before the database opens; mutants > to >=, maxBureauTimeout 8s to 9s, and bound doubled are all killed. credit-check -race 100% on every package; UI gate 100%, lint, build; go fmt/vet/golangci-lint/build, shellcheck, helm lint, check-helm-charts, check-modules-standalone, check-dockerfile-go-version clean; merge-tree clean. All credit-bureau.md citations resolve (own script, 38 refs, 0 bad). No new findings; remaining non-blocking items are in real-credit-bureau-port-followups. Not run: compose smoke through BFF and POCV."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T22:50:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check go test -race -count=1 -cover: 100% every package. Own mutants killed: dropping the bureau-outage-to-referral mapping (3 tests fail), and moving the exempt check before the no-limits refusal in Policy.Scored (TestPolicyScored and the refused-request test fail); both reverted. gofmt, vet, golangci-lint clean; check-modules-standalone ok; helm lint ok; tmf-platform dependency build on a temp copy leaves Chart.lock identical; validator clean; merge-tree clean against origin/main (no new main commits); reviewed_at full RFC3339. 5+ citations resolve to the named symbols; docs say the reminder and auto-reject live in gap-025-credit-referral-review-sla (open, exists). Owner decisions hold. Follow-ups (use case already wraps the call in context.WithTimeout; adapter honouring ctx, hang-only detection, citation checker, full-flow smoke) are acceptable as follow-ups."
+  }
+}

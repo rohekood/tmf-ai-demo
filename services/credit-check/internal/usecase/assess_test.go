@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"testing"
 	"time"
 
@@ -30,8 +31,38 @@ func (f *fakeStore) Find(_ context.Context, customerID string) (domain.CreditHis
 	return f.byCustomer[customerID], f.err
 }
 
+// fakeBureau is the credit bureau: a customer it has no report for gets a clean one in the asked
+// currency. err (when set) fails every lookup, and fn (when set) answers instead.
+type fakeBureau struct {
+	reports map[string]domain.BureauReport
+	err     error
+	fn      func(ctx context.Context, q domain.BureauQuery) (domain.BureauReport, error)
+	queries []domain.BureauQuery
+	// deadline is the deadline of the last call's context.
+	deadline time.Time
+}
+
+func (f *fakeBureau) Lookup(ctx context.Context, q domain.BureauQuery) (domain.BureauReport, error) {
+	f.queries = append(f.queries, q)
+	f.deadline, _ = ctx.Deadline()
+	if f.fn != nil {
+		return f.fn(ctx, q)
+	}
+	if f.err != nil {
+		return domain.BureauReport{}, f.err
+	}
+	if r, ok := f.reports[q.CustomerID]; ok {
+		return r, nil
+	}
+	return domain.BureauReport{Currency: q.Currency}, nil
+}
+
 func newUseCase(store *fakeStore, logger *slog.Logger) *usecase.AssessCredit {
-	return usecase.NewAssessCredit(domain.NewPolicy(nil, nil), store, logger, func() time.Time { return now })
+	return newUseCaseWith(store, &fakeBureau{}, logger)
+}
+
+func newUseCaseWith(store *fakeStore, bureau *fakeBureau, logger *slog.Logger) *usecase.AssessCredit {
+	return usecase.NewAssessCredit(domain.NewPolicy(nil, nil), store, bureau, time.Second, logger, func() time.Time { return now })
 }
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -114,5 +145,214 @@ func TestAssessLogsTheCorrelationIDs(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{`"customerId":"c-9"`, `"cartId":"cart-7"`, `"orderId":"order-5"`} {
 		assert.Contains(t, out, want)
+	}
+}
+
+// An exempt customer is approved without scoring: no history is read and the bureau is not
+// asked (a call costs money and the customer needs no report), so a bureau outage cannot touch it.
+func TestAssessDoesNotLookAnExemptCustomerUp(t *testing.T) {
+	store, bureau := &fakeStore{}, &fakeBureau{err: errors.New("down")}
+	uc := usecase.NewAssessCredit(domain.NewPolicy([]string{"vip"}, nil), store, bureau, time.Second, discard(), func() time.Time { return now })
+
+	got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "vip"})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.Approved, got.Decision)
+	assert.Equal(t, []domain.Reason{domain.ReasonExempt}, got.Reasons)
+	assert.Empty(t, store.lookups)
+	assert.Empty(t, bureau.queries)
+}
+
+// A request that is refused is not looked up either; an exempt customer in a currency with no
+// limits is still refused (the market has no credit policy, whoever asks).
+func TestAssessDoesNotAskTheBureauForARefusedRequest(t *testing.T) {
+	store, bureau := &fakeStore{}, &fakeBureau{}
+	uc := usecase.NewAssessCredit(domain.NewPolicy([]string{"vip"}, nil), store, bureau, time.Second, discard(), func() time.Time { return now })
+
+	_, err := uc.Assess(context.Background(), domain.Request{})
+	require.ErrorIs(t, err, domain.ErrInvalidApplication)
+	_, err = uc.Assess(context.Background(), domain.Request{CustomerID: "c-1", Currency: "USD"})
+	require.ErrorIs(t, err, domain.ErrUnsupportedCurrency)
+	_, err = uc.Assess(context.Background(), domain.Request{CustomerID: "vip", Currency: "USD"})
+	require.ErrorIs(t, err, domain.ErrUnsupportedCurrency)
+
+	assert.Empty(t, store.lookups)
+	assert.Empty(t, bureau.queries)
+}
+
+// The bureau is asked once per assessment, for the customer and the request's currency
+// (upper case, blank is EUR), under a deadline.
+func TestAssessAsksTheBureauOnceInTheRequestsCurrency(t *testing.T) {
+	limits := map[string]domain.Limits{"GBP": {ArrearsLargeFrom: 85, ArrearsHardLimit: 430, HighCommitmentFrom: 215}}
+	bureau := &fakeBureau{}
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, limits), &fakeStore{}, bureau, 2*time.Second, discard(), func() time.Time { return now })
+
+	_, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1", Currency: " gbp "})
+	require.NoError(t, err)
+	_, err = uc.Assess(context.Background(), domain.Request{CustomerID: "c-2"})
+	require.NoError(t, err)
+
+	assert.Equal(t, []domain.BureauQuery{{CustomerID: "c-1", Currency: "GBP"}, {CustomerID: "c-2", Currency: "EUR"}}, bureau.queries)
+	assert.WithinDuration(t, time.Now().Add(2*time.Second), bureau.deadline, time.Second)
+}
+
+func TestAssessGivesTheBureauTheDefaultDeadlineWhenNoneIsConfigured(t *testing.T) {
+	bureau := &fakeBureau{}
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), &fakeStore{}, bureau, 0, discard(), func() time.Time { return now })
+	_, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1"})
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now().Add(usecase.DefaultBureauTimeout), bureau.deadline, time.Second)
+}
+
+// Where the own history and the bureau both know a default or an arrears, the worse counts, so a
+// bureau that says clean never improves what the platform knows, nor the other way round.
+func TestAssessScoresTheWorseOfTheHistoryAndTheBureau(t *testing.T) {
+	store := &fakeStore{byCustomer: map[string]domain.CreditHistory{
+		"own-defaults": {DefaultsLast24Months: 2},
+		"own-arrears":  {ArrearsAmount: 600},
+		"both":         {DefaultsLast24Months: 1, ArrearsAmount: 50},
+	}}
+	bureau := &fakeBureau{reports: map[string]domain.BureauReport{
+		"own-defaults":    {Currency: "EUR"},
+		"own-arrears":     {Currency: "EUR"},
+		"bureau-defaults": {DefaultsLast24Months: 2, Currency: "EUR"},
+		"bureau-arrears":  {ArrearsAmount: 520, Currency: "EUR"},
+		"both":            {DefaultsLast24Months: 3, ArrearsAmount: 20, Currency: "EUR"},
+	}}
+	uc := newUseCaseWith(store, bureau, discard())
+
+	for id, want := range map[string]struct {
+		decision domain.Decision
+		reasons  []domain.Reason
+	}{
+		"own-defaults":    {domain.Declined, []domain.Reason{domain.ReasonPriorDefaults}},
+		"own-arrears":     {domain.Declined, []domain.Reason{domain.ReasonArrears, domain.ReasonArrearsLimit}},
+		"bureau-defaults": {domain.Declined, []domain.Reason{domain.ReasonPriorDefaults}},
+		"bureau-arrears":  {domain.Declined, []domain.Reason{domain.ReasonArrears, domain.ReasonArrearsLimit}},
+		"both":            {domain.Declined, []domain.Reason{domain.ReasonPriorDefaults, domain.ReasonArrears}},
+	} {
+		got, err := uc.Assess(context.Background(), domain.Request{CustomerID: id})
+		require.NoError(t, err, id)
+		assert.Equal(t, want.decision, got.Decision, id)
+		assert.Equal(t, want.reasons, got.Reasons, id)
+	}
+	// The worse of the two is one default (own) against 3 (bureau): the bureau's 3 count, not 4.
+	got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "both"})
+	require.NoError(t, err)
+	assert.Equal(t, 550-3*120-60, got.Score)
+}
+
+// A bureau that cannot answer is never an approval and never an internal error: the order is
+// referred with BUREAU_UNAVAILABLE, on the facts the platform holds itself.
+func TestAssessReferralWhenTheBureauFails(t *testing.T) {
+	boom := errors.New("connection refused")
+	store := &fakeStore{byCustomer: map[string]domain.CreditHistory{
+		"long": {CustomerSince: now.AddDate(-3, 0, 0)},
+		"bad":  {DefaultsLast24Months: 2},
+	}}
+	for name, tc := range map[string]struct {
+		id      string
+		want    domain.Decision
+		reasons []domain.Reason
+		score   int
+	}{
+		"a clean new customer":              {"new", domain.Referred, []domain.Reason{domain.ReasonBureauUnavailable}, 550},
+		"a long customer who would pass":    {"long", domain.Referred, []domain.Reason{domain.ReasonTenure24, domain.ReasonBureauUnavailable}, 610},
+		"a decline of the own facts stands": {"bad", domain.Declined, []domain.Reason{domain.ReasonPriorDefaults}, 310},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			uc := newUseCaseWith(store, &fakeBureau{err: boom}, slog.New(slog.NewJSONHandler(&buf, nil)))
+
+			got, err := uc.Assess(context.Background(), domain.Request{CustomerID: tc.id, CartID: "cart-1", OrderID: "o-1"})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.Decision)
+			assert.Equal(t, tc.reasons, got.Reasons)
+			assert.Equal(t, tc.score, got.Score)
+			assert.Contains(t, buf.String(), "credit bureau gave no usable answer")
+			assert.Contains(t, buf.String(), "connection refused")
+			assert.Contains(t, buf.String(), `"decision":"`+string(tc.want)+`"`)
+		})
+	}
+}
+
+// A report that fails validation is the same as no answer: it never moves a score.
+func TestAssessReferralWhenTheBureauAnswersAnInvalidReport(t *testing.T) {
+	for name, report := range map[string]domain.BureauReport{
+		"negative defaults": {DefaultsLast24Months: -1, Currency: "EUR"},
+		"negative arrears":  {ArrearsAmount: -5, Currency: "EUR"},
+		"not a number":      {ArrearsAmount: math.NaN(), Currency: "EUR"},
+		"another currency":  {Currency: "GBP"},
+		"no currency":       {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			uc := newUseCaseWith(&fakeStore{}, &fakeBureau{reports: map[string]domain.BureauReport{"c-1": report}}, discard())
+
+			got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1"})
+
+			require.NoError(t, err)
+			assert.Equal(t, domain.Referred, got.Decision)
+			assert.Equal(t, []domain.Reason{domain.ReasonBureauUnavailable}, got.Reasons)
+		})
+	}
+}
+
+// A bureau that does not answer within its deadline is an outage: the referral comes back after the
+// deadline, not after the caller's own timeout.
+func TestAssessReferralWhenTheBureauIsSlow(t *testing.T) {
+	bureau := &fakeBureau{fn: func(ctx context.Context, _ domain.BureauQuery) (domain.BureauReport, error) {
+		<-ctx.Done()
+		return domain.BureauReport{}, ctx.Err()
+	}}
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), &fakeStore{}, bureau, 20*time.Millisecond, discard(), func() time.Time { return now })
+
+	start := time.Now()
+	got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1"})
+
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), 2*time.Second)
+	assert.Equal(t, domain.Referred, got.Decision)
+	assert.Equal(t, []domain.Reason{domain.ReasonBureauUnavailable}, got.Reasons)
+}
+
+// The caller giving up is not a bureau outage: there is no one to answer, so no decision is made
+// or logged.
+func TestAssessFailsWhenTheCallerGivesUpDuringTheBureauCall(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	bureau := &fakeBureau{fn: func(ctx context.Context, _ domain.BureauQuery) (domain.BureauReport, error) {
+		cancel()
+		return domain.BureauReport{}, ctx.Err()
+	}}
+	var buf bytes.Buffer
+
+	_, err := newUseCaseWith(&fakeStore{}, bureau, slog.New(slog.NewJSONHandler(&buf, nil))).Assess(ctx, domain.Request{CustomerID: "c-1"})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, buf.String())
+}
+
+// The platform's own history is read first: when it cannot be, the bureau is not asked and the
+// caller fails closed, as before.
+func TestAssessDoesNotAskTheBureauWhenTheHistoryCannotBeRead(t *testing.T) {
+	bureau := &fakeBureau{}
+	_, err := newUseCaseWith(&fakeStore{err: errors.New("db down")}, bureau, discard()).Assess(context.Background(), domain.Request{CustomerID: "c-1"})
+	require.Error(t, err)
+	assert.Empty(t, bureau.queries)
+}
+
+// A corrupt history (a negative count or amount that the table's CHECK should have refused) is no
+// decision, and the bureau's clean report does not paper over it.
+func TestAssessFailsOnACorruptHistory(t *testing.T) {
+	for name, h := range map[string]domain.CreditHistory{
+		"defaults": {DefaultsLast24Months: -1},
+		"arrears":  {ArrearsAmount: -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{byCustomer: map[string]domain.CreditHistory{"c-1": h}}
+			_, err := newUseCase(store, discard()).Assess(context.Background(), domain.Request{CustomerID: "c-1"})
+			require.ErrorContains(t, err, "the stored record is corrupt")
+			assert.NotErrorIs(t, err, domain.ErrInvalidApplication)
+		})
 	}
 }

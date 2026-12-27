@@ -16,7 +16,9 @@ One service hosts three ODA components, because they are three views of the same
   retire resources) and does not claim conformance.
 
 This is the **first slice**: allocate a port, a VLAN id or an ONT from a pool for an RFS, release it
-on cancel, with a three-entry catalog. Hexagonal layout like the other Postgres services
+on cancel, with a three-entry catalog. The pools are the **network inventory of record's**, an
+external OSS system in production: the service reaches them through the port `ports.Inventory`
+(section 12), and its own pool tables are the stand-in for tests and staging. Hexagonal layout like the other Postgres services
 (`internal/core`, `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate
 migrations, the transactional outbox for publishing, a RabbitMQ consumer for the commands.
 
@@ -61,9 +63,12 @@ same use cases are reachable over REST (`POST /resourceOrder`) for operators and
 ## 2. Model (`internal/core/domain`)
 * **Specification** (TMF634 `ResourceSpecification`): seeded `RS_PORT` (OLT access port, type
   `port`), `RS_VLAN` (service VLAN id, `vlan`), `RS_ONT` (optical network terminal, `ont`).
-* **Pool**: the resources of one specification (`pool_items`), each free or held by an order item.
-  Seeded with 8 ports (`OLT-01/1/1`..`8`), 8 VLAN ids (`100`..`107`) and 8 ONTs (`ONT-0001`..`8`);
-  the administration (section 9) adds and retires resources. The oldest free resource is handed out
+* **Pool**: the resources of one specification, which the network inventory holds (section 12). The
+  stand-in keeps them in `pool_items`, each free or held by an order item. The migrations seed none:
+  the fixture stock is 8 ports (`OLT-01/1/1`..`8`), 8 VLAN ids (`100`..`107`) and 8 ONTs
+  (`ONT-0001`..`8`), loaded when `RESOURCE_STANDIN_SEED_POOLS=true` and the stock is empty (databases
+  that ran the old migration keep their rows); the administration (section 9) adds and retires
+  resources, on the stand-in. The oldest free resource is handed out
   first (`seq`), so a released resource is the next out. A **retired** resource (`retired_at`) is
   out of service and never handed out.
 * **Order** (`resource_orders`) with **items** (`resource_order_items`): states `completed` (every
@@ -77,8 +82,10 @@ same use cases are reachable over REST (`POST /resourceOrder`) for operators and
 
 ## 3. Allocation and the no-double-allocation guarantee
 `CreateOrder` runs in one transaction: insert the order and items (unless the external id exists),
-allocate one resource per item, record the completed event. The allocation is one statement
-(`repository.allocateSQL`):
+reserve one resource per item in the network inventory and keep the answer on the item
+(`Repository.SaveAllocation`), record the completed event (section 12 for what that means with an
+external inventory). This section is how the **stand-in** inventory reserves. Its reservation is one
+statement (`repository.allocateSQL`):
 
 ```sql
 UPDATE pool_items SET allocated_item_id = @item, allocated_at = @now
@@ -171,6 +178,9 @@ RETURNING id, value
   and proves each constraint above by trying to violate it.
 
 ## 4. Release (cancel)
+The cancellation gives the order's keys back to the inventory (`Inventory.Release`, idempotent) and
+then stores the cancelled state of the order and its items (`Repository.StoreCancellation`); the
+stand-in frees the pool rows in the same transaction.
 `cmd.resource.order.cancel` / `POST /cancelResourceOrder` name the order by `resourceOrder.id` (a
 canonical UUID) or by the `resourceOrder.externalId` extension. The order row is locked
 (`FOR UPDATE`), so two cancellations take turns; a `completed` order is cancelled, its resources
@@ -207,6 +217,8 @@ role) belong in it, which this task could not edit (it is another task's file) a
 | `POST .../pool/{id}/resource` | administration: add `{name}`: 201, 409 already in service, 404 unknown pool, 400 invalid name |
 | `POST .../pool/{id}/resource/{resourceId}/retire` | administration: retire: 200, idempotent, 404 unknown (a `resourceId` that is not a canonical UUID is a 404 before any lookup) |
 
+The three administration routes are the stand-in's: with a network inventory that does not offer the pool administration they answer `501 notSupported` (section 12).
+
 Probes on the same port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
 consumer). Request bodies are capped at 1 MiB, unknown fields ignored. `X-User-ID` is the acting
 user the audit trigger records (the system user for a command).
@@ -215,11 +227,14 @@ user the audit trigger records (the system user for a command).
 * Pool administration writes (add, retire) run in the same transaction manager as the orders, so the
   audit trigger records the acting user (`X-User-ID`) of each retirement in `audit.logged_actions`
   (`pool_items`, action `U`, `new_data.retired_at`); nothing in the pool is ever deleted.
-* Tables: `resource_specifications`, `pool_items`, `resource_orders`, `resource_order_items`,
-  `outbox_events`; the first four have the audit trigger (`audit.logged_actions`, so who allocated
+* Tables: `resource_specifications`, `pool_items` (the stand-in's stock), `resource_orders`,
+  `resource_order_items` (with `resource_ref` and `resource_value`, the resource the inventory
+  reserved, migration 000005), `outbox_events`; the first four have the audit trigger (`audit.logged_actions`, so who allocated
   which resource is recorded), the outbox does not. Migrations are embedded and applied at startup.
 * Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
-  `pkg/dbpool`, `RESOURCE_ALLOCATION_OUTBOX_RETENTION`.
+  `pkg/dbpool`, `RESOURCE_ALLOCATION_OUTBOX_RETENTION`, and the network inventory adapter
+  (section 12): `RESOURCE_INVENTORY_PROVIDER`, `APP_ENV` with `RESOURCE_INVENTORY_ALLOW_STANDIN`,
+  `RESOURCE_INVENTORY_TIMEOUT`, `RESOURCE_STANDIN_SEED_POOLS`.
 * Compose: port 8095 (`RESOURCE_ALLOCATION_PORT`), database `tmf_resource_allocation_db` from
   `scripts/db-init.sql`. Chart and gitops mirror of the topology: `gap-025-resource-allocation-chart`.
 * Contention: a request may wait up to `lock_timeout` (10s per wait, 20s per `CreateOrder` call across its attempts; the consumer re-attempts the call, so up to 83.5s per delivery, section 3) for a
@@ -292,7 +307,7 @@ empty pools and failed at allocation (a paid order without service). This servic
 
 * **What it does.** A second consumer, `q.resource.checkout` (bound to `ex.domain.order` for the two
   commands, dead-letter chain `q.resource.checkout.dlx`/`.dlq`, scripts/rabbitmq/definitions.json),
-  runs `Service.CheckCapacity`: one `ListPools` read, judged by `domain.CheckCapacity` against
+  runs `Service.CheckCapacity`: one `Inventory.Pools` read, judged by `domain.CheckCapacity` against
   `domain.CheckoutPlan` (`RS_PORT`, `RS_VLAN`, `RS_ONT`, the resource plan of an access service that
   Service Ordering mirrors: one free resource of each). Every pool stocked: `evt.inventory.resource.reserved
   {orderId: sagaId}`. A pool with no free resource (or no pool): `evt.inventory.resource.failed
@@ -386,3 +401,84 @@ real data is the allocation pool (stock), not `services/resource-inventory` (ass
   `handler/capacity_test.go`, `cmd/server` `TestRun_CapacityQueryIsAnsweredFromThePools` (real broker,
   the qualification RPC client: 8 free, 5 free after an order of 3 ports, 0 free when drained, 0 for an
   unknown type) and `TestDefinitionsBindTheCapacityQuery`.
+
+## 12. Network inventory port (decision, `real-network-inventory-port`)
+The pools used to be this service's own tables, seeded by a migration. In production the network
+inventory of record is an **external OSS system**; this service is its client. The owner's rule
+(2026-12-26): external systems sit behind a port with a documented provider contract, mocks only
+for tests and staging. The contract is `docs/interfaces/external/network-inventory.md`; this section
+is the design.
+
+* **The port** (`internal/core/ports`): `Inventory` with `Pools`, `Pool` (reads, never waiting for
+  a reservation in progress), `Reserve` (idempotent on a key: one resource of a specification) and
+  `Release` (idempotent: the resources of keys). The optional `PoolAdmin` is the stand-in's add and
+  retire; without it those use cases answer `domain.ErrNotSupported` and the routes 501. The use
+  case (`usecase.Service`) takes the inventory in `New`; the repository keeps only the catalog and
+  the orders.
+* **The stand-in** (`internal/adapter/inventory/standin`) is the former pool logic: `Reserve` is
+  `Repo.Allocate` (made idempotent on the item), `Release` is `Repo.ReleaseResources`, `Pools` and
+  `Pool` are `ListPools`/`GetPool`. It is chosen by `RESOURCE_INVENTORY_PROVIDER` (default and only
+  value `standin`, `cmd/server/inventory.go`), **refused with `APP_ENV=production` or `prod` unless
+  `RESOURCE_INVENTORY_ALLOW_STANDIN=true`** (then a warning is logged at every start), and the choice
+  is made before the database or the broker is opened. **`RESOURCE_STANDIN_SEED_POOLS=true` is
+  refused with `APP_ENV=production` or `prod` even with `RESOURCE_INVENTORY_ALLOW_STANDIN=true`**
+  (same check, same place; the appointment service's crew seed has the same rule). Rejected: choosing by build tag (the image
+  would differ from the one tested) and a default of "no provider" (a bare `go run` and the e2e suite
+  would not start).
+* **Contract test** (`internal/core/ports/inventorycontract`): the rules of the contract as a check
+  any adapter can run; the stand-in passes it against PostgreSQL, and an in-memory reference plus
+  one broken adapter per rule prove that each rule is caught.
+* **The reservation key is the item's UID, derived from the order's external id and the item's id**
+  (`domain.ItemUID`, a name-based UUID). It used to be random per attempt. With an external
+  inventory a reservation can outlive the transaction that rolls back (below); a stable key lets
+  the retry of the command ask for the same reservation, which the inventory answers with the first
+  one, and lets the provider reconcile by it. Rejected: a random key per attempt (a retry could not
+  find, nor release, what the failed attempt reserved).
+* **The order keeps what the inventory answered.** `resource_order_items.resource_ref` and
+  `resource_value` (migration 000005, backfilled from `pool_items` for existing rows) hold the
+  resource of each item, so reading an order, its events and its history never ask the inventory,
+  and an external inventory's resources need no row in `pool_items`. `pool_item_id` stays as the
+  stand-in's own link to its pool row (`ReleaseResources` clears it: the order's history is the two
+  columns, and the unique index over live items must not name a resource that is free again).
+* **The external call inside the database transaction (decision).** `Reserve` and `Release` are
+  called inside the order's transaction, each under a deadline, as are the reads (`Pools`, `Pool`: the capacity check, the capacity query, the pool routes and the low-pool warning) (`usecase.DefaultInventoryTimeout`,
+  10s, `RESOURCE_INVENTORY_TIMEOUT`) that stays inside the 20s allocation budget and the consumer's
+  30s message timeout, so a hung provider cannot hold a connection and the order's locks for ever
+  (it ends as `ErrAllocationContended` or a context error, and the command is retried). Rejected:
+  reserving before the transaction (nothing would name the reservation if the commit failed, and the
+  stand-in's pool row points at the order item) and a pending order completed by a worker (a new order
+  state and a change of what `completed` means; to do when a real provider's latency needs it).
+* **Partial failure (the gap, in full in the contract's section 5.3).** The stand-in commits with
+  the order, so it has none. With an external inventory: a reservation made in a transaction that
+  then rolls back stays held; the retry (same keys) finds it, so it is only orphaned when the
+  command is dead-lettered and not replayed. An order that ends `failed` releases every item's key
+  inside the transaction that stores the failed order (only the transaction that inserted it, so a
+  concurrent completed order's reservations are never freed). A cancellation releases before it
+  stores, so a failed commit is repaired by the command's retry. What is missing is a way to list the
+  provider's reservations and reconcile them with `resource_orders`; `Reference` (the external id)
+  is sent for it. Not built.
+* **The pools are not seeded by a migration any more.** Migration 000001 no longer inserts the 24
+  `pool_items` (the catalog entries stay: they are the platform's). The stand-in loads the fixture
+  stock when `RESOURCE_STANDIN_SEED_POOLS=true` and **no pool has any resource** (`StandIn.Seed`), so
+  an existing database (rows from the old migration, an operator's edits) is never touched or
+  topped up, and a restart loads nothing twice. `tests/e2e` sets it, and docker compose defaults it to true so the default dev and smoke stack
+  can reserve; a production-mode compose (`APP_ENV=production`) must set it to false, or the
+  service refuses to start (compose cannot branch on `APP_ENV`). **An operator whose database ran the old
+  migration 000001 keeps its 24 fixture rows** (a migration that has run is not run again; the seed
+  option is not what put them there): when a real inventory is configured, check that no order item
+  holds one, then retire or delete them by hand (the contract's section on the stand-in has the
+  steps). A bare start
+  has empty pools, in which every order fails with `no free resource` and the checkout capacity
+  check refuses. Rejected: keeping the seed in a migration marked "demo" (it runs in production
+  too) and seeding when a pool is *low* (it would hide the alert).
+* **Callers.** Nothing outside the service changed: Service Ordering (`cmd.resource.order.create` and
+  `.cancel`, `evt.resource.order.*`), the checkout saga (`cmd.inventory.resource.reserve`), qualification's
+  capacity query, Resource Inventory (the events) and the REST pool API keep their contracts; the
+  events still carry `resource.id` and `resource.name`, now read from the item's own columns. The
+  pool administration routes answer 501 when the inventory offers none.
+* Tests: `usecase` (the key, the saved answer, deadlines, the failed order's release, a concurrent
+  winner's reservations kept, a hung inventory, no admin), `standin` (the contract against
+  PostgreSQL, the seed), `inventorycontract` (every rule against a broken adapter), `repository`
+  (idempotent `Allocate`, `ReleaseResources`, `SaveAllocation`, migration 000005 on a database that
+  ran the old seed), `cmd/server` (the adapter choice, the production refusal before anything opens,
+  the seed only on request and once).

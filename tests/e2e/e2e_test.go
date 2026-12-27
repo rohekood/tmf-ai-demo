@@ -110,9 +110,11 @@ func (s *E2ESuite) SetupSuite() {
 	s.startService("party-management", "party", "party management service is running")
 	s.startService("product-catalog-management", "catalog", "Product Catalog Management Service Started")
 	// Resource Allocation answers the checkout saga's capacity hold (cmd.inventory.resource.reserve
-	// and .release) and qualification's capacity query from its seeded pools.
+	// and .release) and qualification's capacity query from the stand-in network inventory's pools:
+	// the migrations seed none, so the fixture stock (8 ports, 8 VLANs, 8 ONTs) is loaded on start.
 	s.resourcePort = s.freePort()
-	s.startService("resource-allocation", "resourcealloc", "Resource Allocation Service Started", "HTTP_PORT="+s.resourcePort)
+	s.startService("resource-allocation", "resourcealloc", "Resource Allocation Service Started", "HTTP_PORT="+s.resourcePort,
+		"RESOURCE_STANDIN_SEED_POOLS=true")
 	s.startService("mock-gis", "", "Mock GIS Started")
 	s.startService("mock-billing", "", "Mock Billing Started")
 	s.startService("qualification", "qualification", "Qualification Service Ready")

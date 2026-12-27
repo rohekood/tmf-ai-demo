@@ -8,14 +8,63 @@ import (
 	"tmf/services/resource-allocation/internal/core/domain"
 )
 
-// Repository stores the catalog, the pools and the orders. Every write takes the context's
-// transaction (TransactionManager.Run), so the audit trigger records who changed what.
+// Repository stores the catalog and the orders. Every write takes the context's transaction
+// (TransactionManager.Run), so the audit trigger records who changed what. The pools are not here:
+// they are the network inventory's (Inventory).
 type Repository interface {
 	ListSpecifications(ctx context.Context) ([]domain.Specification, error)
 	GetSpecification(ctx context.Context, id string) (domain.Specification, error)
-	ListPools(ctx context.Context) ([]domain.Pool, error)
-	GetPool(ctx context.Context, specificationID string) (domain.Pool, error)
 
+	// CreateOrder stores the order and its items unless the external id already has an order, and
+	// returns the stored one (the existing order, with its allocations, when it was not inserted)
+	// with whether it was inserted.
+	CreateOrder(ctx context.Context, o domain.Order) (stored domain.Order, inserted bool, err error)
+	// SaveAllocation records on the stored order item (by its UID) the resource the network
+	// inventory reserved for it, so the order shows it without asking the inventory again.
+	SaveAllocation(ctx context.Context, itemUID string, a domain.Allocation) error
+	// FindOrder returns the order by id or external id; forUpdate locks its row until the
+	// transaction ends, so concurrent cancellations of it take turns.
+	FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error)
+	// StoreCancellation stores the cancelled state of o (domain.Order.Cancel) and of its items.
+	// The resources come back through Inventory.Release.
+	StoreCancellation(ctx context.Context, o domain.Order) error
+	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
+}
+
+// Inventory is the network inventory of record: the system that knows the pools of allocatable
+// network resources (access ports, VLAN ids, ONTs), how many are free, and that hands one out and
+// takes it back. In production it is an external OSS system; the stand-in
+// (internal/adapter/inventory/standin) is the service's own tables, for tests and staging. The
+// contract every adapter keeps is docs/interfaces/external/network-inventory.md, and
+// inventorycontract.Check is its test.
+//
+// The use case calls Reserve and Release inside the order's database transaction, each under a
+// deadline (usecase.DefaultInventoryTimeout); an adapter must honour the context's cancellation
+// and deadline.
+type Inventory interface {
+	// Pools reads the pool of every specification the inventory has one for. It is one read that
+	// never waits for a reservation in progress (the checkout capacity check relies on it).
+	Pools(ctx context.Context) ([]domain.Pool, error)
+	// Pool reads the pool of a specification, domain.ErrNotFound when the inventory has none.
+	Pool(ctx context.Context, specificationID string) (domain.Pool, error)
+
+	// Reserve takes one free resource of the specification out of its pool for the key.
+	// Idempotent on the key: a repeat returns the first reservation and takes nothing more.
+	// domain.ErrPoolExhausted when no resource is free (definite: the order fails),
+	// domain.ErrAllocationContended when a free-looking resource stayed busy (transient: the
+	// order is retried), domain.ErrInvalidRequest for a request that fails Validate. Any other
+	// error means the inventory could not be asked or did not answer: nothing is known about the
+	// reservation, and the order is retried.
+	Reserve(ctx context.Context, r domain.ReserveRequest) (domain.Allocation, error)
+	// Release gives the reservations of the keys back to their pools. Idempotent: a key that
+	// holds nothing (never reserved, or released already) is not an error.
+	Release(ctx context.Context, keys []string) error
+}
+
+// PoolAdmin is the pool administration of an inventory that lets this service edit its pools: the
+// stand-in does, an external inventory of record does not (its pools are changed in the OSS), and
+// then the use cases answer domain.ErrNotSupported.
+type PoolAdmin interface {
 	// ListPoolResources returns the resources of the specification's pool (retired ones included),
 	// oldest first, with the total number the filter selects.
 	ListPoolResources(ctx context.Context, specificationID string, f domain.PoolResourceFilter) ([]domain.PoolResource, int64, error)
@@ -27,23 +76,6 @@ type Repository interface {
 	// when an order holds it at the moment (it stays held until that order releases it). Retiring a
 	// retired resource changes nothing. domain.ErrNotFound when the pool has no such resource.
 	RetirePoolResource(ctx context.Context, specificationID, id string, now time.Time) (domain.PoolResource, error)
-
-	// CreateOrder stores the order and its items unless the external id already has an order, and
-	// returns the stored one (the existing order, with its allocations, when it was not inserted)
-	// with whether it was inserted.
-	CreateOrder(ctx context.Context, o domain.Order) (stored domain.Order, inserted bool, err error)
-	// Allocate takes the first free resource of the specification out of its pool for the order
-	// item, atomically: two concurrent calls never get the same resource. It returns
-	// domain.ErrPoolExhausted only when none is free and none is held by a transaction that may still
-	// roll back (a free resource locked by a concurrent transaction is waited for), and
-	// domain.ErrAllocationContended when that wait deadlocks or times out.
-	Allocate(ctx context.Context, itemUID, specificationID string, now time.Time) (domain.Allocation, error)
-	// FindOrder returns the order by id or external id; forUpdate locks its row until the
-	// transaction ends, so concurrent cancellations of it take turns.
-	FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error)
-	// Release stores the cancelled state of o (domain.Order.Cancel) and frees its resources.
-	Release(ctx context.Context, o domain.Order) error
-	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
 }
 
 // TransactionManager runs fn in one database transaction.

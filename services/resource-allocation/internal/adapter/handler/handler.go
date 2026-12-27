@@ -242,6 +242,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	case errors.Is(err, domain.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, domain.ErrNotSupported):
+		writeError(w, http.StatusNotImplemented, "notSupported", err.Error())
 	case errors.Is(err, domain.ErrAllocationContended):
 		// Not a failure of the request: concurrent allocations kept the pool busy for the whole
 		// budget. The same request can be sent again (it is idempotent per externalId).

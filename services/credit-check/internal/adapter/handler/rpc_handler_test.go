@@ -51,8 +51,19 @@ func (f fakeStore) Find(_ context.Context, customerID string) (domain.CreditHist
 
 var testNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
+// fakeBureau is the credit bureau: a clean report in the asked currency, or err when set.
+type fakeBureau struct{ err error }
+
+func (f fakeBureau) Lookup(_ context.Context, q domain.BureauQuery) (domain.BureauReport, error) {
+	return domain.BureauReport{Currency: q.Currency}, f.err
+}
+
 func handlerOver(store fakeStore, pub *fakePublisher, exempt ...string) *handler.CreditHandler {
-	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), store, slog.New(slog.DiscardHandler), func() time.Time { return testNow })
+	return handlerWithBureau(store, fakeBureau{}, pub, exempt...)
+}
+
+func handlerWithBureau(store fakeStore, bureau fakeBureau, pub *fakePublisher, exempt ...string) *handler.CreditHandler {
+	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), store, bureau, time.Second, slog.New(slog.DiscardHandler), func() time.Time { return testNow })
 	return handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 }
 
@@ -245,7 +256,7 @@ func TestBindReportsASubscribeFailure(t *testing.T) {
 // The correlation ids of the command reach the decision log line, whoever asked.
 func TestHandleCreditCheckLogsTheCommandsCorrelationIDs(t *testing.T) {
 	var buf bytes.Buffer
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), fakeStore{}, slog.New(slog.NewJSONHandler(&buf, nil)), func() time.Time { return testNow })
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), fakeStore{}, fakeBureau{}, time.Second, slog.New(slog.NewJSONHandler(&buf, nil)), func() time.Time { return testNow })
 	pub := &fakePublisher{}
 	h := handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 
@@ -255,4 +266,18 @@ func TestHandleCreditCheckLogsTheCommandsCorrelationIDs(t *testing.T) {
 	assert.Contains(t, buf.String(), `"cartId":"cart-7"`)
 	assert.Contains(t, buf.String(), `"orderId":"order-5"`)
 	assert.Equal(t, "approved", reply(t, pub)["decision"])
+}
+
+// A bureau outage is an answer, not an internal error: a referral the order is held on, with the
+// reason code the callers carry on (BFF and POCV). It is never an approval.
+func TestHandleCreditCheckAnswersAReferralWhenTheBureauIsDown(t *testing.T) {
+	pub := &fakePublisher{}
+	h := handlerWithBureau(fakeStore{}, fakeBureau{err: errors.New("bureau unreachable")}, pub)
+
+	require.NoError(t, h.HandleCreditCheck(rpcCtx(), []byte(`{"customerId":"c-1","monthlyAmount":49.9,"currency":"EUR"}`)))
+
+	got := reply(t, pub)
+	assert.Equal(t, "referred", got["decision"])
+	assert.Equal(t, []any{"BUREAU_UNAVAILABLE"}, got["reasons"])
+	assert.Nil(t, got["error"])
 }
