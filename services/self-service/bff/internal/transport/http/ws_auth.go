@@ -129,6 +129,17 @@ func closeAtExpiry(conn *websocket.Conn, claims any) (stop func() bool) {
 	return t.Stop
 }
 
+// EventsOption configures NewEventsHandler.
+type EventsOption func(*eventsOptions)
+
+type eventsOptions struct{ limiter *RateLimiter }
+
+// WithRateLimiter limits the handler's connects per user and the data frames
+// each connection may send. A nil limiter limits nothing.
+func WithRateLimiter(rl *RateLimiter) EventsOption {
+	return func(o *eventsOptions) { o.limiter = rl }
+}
+
 // ClientRegistry receives authenticated /ws/events connections.
 type ClientRegistry interface {
 	Register(clientID string, conn *websocket.Conn)
@@ -142,7 +153,11 @@ type ClientRegistry interface {
 // (query parameter) is ignored. The handler then runs the connection's read
 // loop (close frames, pings and pongs), unregisters it when the peer goes away
 // and closes it when the token expires.
-func NewEventsHandler(v auth.TokenValidator, up *websocket.Upgrader, reg ClientRegistry) http.Handler {
+func NewEventsHandler(v auth.TokenValidator, up *websocket.Upgrader, reg ClientRegistry, opts ...EventsOption) http.Handler {
+	var o eventsOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	pingPeriod := eventsPingPeriod
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !up.CheckOrigin(r) {
@@ -158,12 +173,15 @@ func NewEventsHandler(v auth.TokenValidator, up *websocket.Upgrader, reg ClientR
 			http.Error(w, "Unauthorized: "+err.Error(), http.StatusUnauthorized)
 			return
 		}
+		id := auth.SubjectFromClaims(claims)
+		if !o.limiter.allowUserConnect(w, r, id) {
+			return
+		}
 		conn, err := up.Upgrade(w, r, nil)
 		if err != nil {
 			slog.Error("WebSocket upgrade error", "error", err)
 			return
 		}
-		id := auth.SubjectFromClaims(claims)
 		reg.Register(id, conn)
 		stopExpiry := closeAtExpiry(conn, claims)
 		defer func() {
@@ -171,7 +189,7 @@ func NewEventsHandler(v auth.TokenValidator, up *websocket.Upgrader, reg ClientR
 			reg.Unregister(id, conn)
 			_ = conn.Close()
 		}()
-		serveEventsConn(conn, pingPeriod)
+		serveEventsConn(conn, pingPeriod, o.limiter)
 	})
 }
 
@@ -179,7 +197,7 @@ func NewEventsHandler(v auth.TokenValidator, up *websocket.Upgrader, reg ClientR
 // closes it, errors, goes silent past the read timeout, or the conn is closed.
 // gorilla answers pings and echoes close frames while reading; the server also
 // pings so a dead peer is detected.
-func serveEventsConn(conn *websocket.Conn, pingPeriod time.Duration) {
+func serveEventsConn(conn *websocket.Conn, pingPeriod time.Duration, rl *RateLimiter) {
 	extend := func() { _ = conn.SetReadDeadline(time.Now().Add(eventsReadTimeout)) }
 	conn.SetReadLimit(512)
 	extend()
@@ -205,8 +223,11 @@ func serveEventsConn(conn *websocket.Conn, pingPeriod time.Duration) {
 		}
 	}()
 
+	// Pings, pongs and close frames are handled inside ReadMessage; only data
+	// frames, which this endpoint has no use for, count against the limit.
+	msgLimit := rl.messageLimiter()
 	for {
-		if _, _, err := conn.ReadMessage(); err != nil {
+		if _, _, err := conn.ReadMessage(); err != nil || rl.closeIfOverMessageLimit(conn, msgLimit) {
 			return
 		}
 	}

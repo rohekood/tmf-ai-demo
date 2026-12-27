@@ -122,6 +122,22 @@ services:
       # ORDER_MANAGEMENT_URL for the ownership check. The BFF default is off, set APPOINTMENT_URL= empty
       # to turn it off here.
       - APPOINTMENT_URL=${APPOINTMENT_URL-http://appointment:8080}
+      # Rate limits (per user on /api, per client address for anonymous /api calls and websocket
+      # connects, per connection for websocket frames); see
+      # services/self-service/docs/BFF_RATE_LIMITING.md. Empty = the BFF's production default.
+      # The UI's nginx is the BFF's only peer here, so its private network is the trusted proxy
+      # whose X-Forwarded-For names the real client.
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-}
+      - RATE_LIMIT_USER_RPS=${RATE_LIMIT_USER_RPS:-}
+      - RATE_LIMIT_USER_BURST=${RATE_LIMIT_USER_BURST:-}
+      - RATE_LIMIT_IP_RPS=${RATE_LIMIT_IP_RPS:-}
+      - RATE_LIMIT_IP_BURST=${RATE_LIMIT_IP_BURST:-}
+      - RATE_LIMIT_WS_CONNECT_RPS=${RATE_LIMIT_WS_CONNECT_RPS:-}
+      - RATE_LIMIT_WS_CONNECT_BURST=${RATE_LIMIT_WS_CONNECT_BURST:-}
+      - RATE_LIMIT_WS_MESSAGE_RPS=${RATE_LIMIT_WS_MESSAGE_RPS:-}
+      - RATE_LIMIT_WS_MESSAGE_BURST=${RATE_LIMIT_WS_MESSAGE_BURST:-}
+      - RATE_LIMIT_MAX_KEYS=${RATE_LIMIT_MAX_KEYS:-}
+      - RATE_LIMIT_TRUSTED_PROXIES=${RATE_LIMIT_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     depends_on:
       rabbitmq:
         condition: service_healthy

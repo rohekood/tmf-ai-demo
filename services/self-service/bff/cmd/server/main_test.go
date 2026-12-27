@@ -381,3 +381,110 @@ func TestRun_ServesHealthProbes(t *testing.T) {
 		t.Fatalf("run() = %v", err)
 	}
 }
+
+// serveRun starts run() with the stubbed dependencies and returns the server
+// handler plus a stop func that interrupts and waits for it.
+func serveRun(t *testing.T) (http.Handler, func()) {
+	t.Helper()
+	stubDeps(t)
+	var handler http.Handler
+	listening := make(chan bool)
+	listenAndServeFunc = func(srv *http.Server) error {
+		handler = srv.Handler
+		listening <- true
+		return http.ErrServerClosed
+	}
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	<-listening
+	return handler, func() {
+		interruptSelf(t)
+		if err := <-done; err != nil {
+			t.Errorf("run() = %v", err)
+		}
+	}
+}
+
+func get(h http.Handler, path, remote string, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.RemoteAddr = remote
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	return rr
+}
+
+func TestRun_RateLimitsAPIPerUserAndExemptsProbes(t *testing.T) {
+	t.Setenv("RATE_LIMIT_USER_RPS", "0.001")
+	t.Setenv("RATE_LIMIT_USER_BURST", "2")
+	t.Setenv("RATE_LIMIT_IP_RPS", "0.001")
+	t.Setenv("RATE_LIMIT_IP_BURST", "1")
+	handler, stop := serveRun(t)
+	defer stop()
+
+	alice := map[string]string{"Authorization": "Bearer alice"}
+	for i := 0; i < 2; i++ {
+		if rr := get(handler, "/api/customers", "203.0.113.1:1", alice); rr.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d within the burst was limited", i)
+		}
+	}
+	rr := get(handler, "/api/customers", "203.0.113.1:1", alice)
+	if rr.Code != http.StatusTooManyRequests || rr.Header().Get("Retry-After") == "" {
+		t.Fatalf("over the burst: %d retry-after=%q, want 429 with Retry-After", rr.Code, rr.Header().Get("Retry-After"))
+	}
+	if rr := get(handler, "/api/customers", "203.0.113.1:1", map[string]string{"Authorization": "Bearer bob"}); rr.Code == http.StatusTooManyRequests {
+		t.Error("bob limited by alice's traffic")
+	}
+	// A request with an invalid token is rejected by auth (401), not counted as a user.
+	if rr := get(handler, "/api/customers", "203.0.113.1:1", map[string]string{"Authorization": "Bearer bad"}); rr.Code != http.StatusUnauthorized {
+		t.Errorf("invalid token: %d, want 401", rr.Code)
+	}
+	// Anonymous public route: per client address.
+	get(handler, "/api/qualification/session/abc", "198.51.100.5:1", nil)
+	if rr := get(handler, "/api/qualification/session/abc", "198.51.100.5:1", nil); rr.Code != http.StatusTooManyRequests {
+		t.Errorf("anonymous second request: %d, want 429", rr.Code)
+	}
+	// Probes stay answerable while the same address is limited on /api.
+	for i := 0; i < 5; i++ {
+		if rr := get(handler, "/healthz", "198.51.100.5:1", nil); rr.Code != http.StatusOK {
+			t.Fatalf("/healthz limited: %d", rr.Code)
+		}
+	}
+}
+
+func TestRun_RateLimitsWebSocketConnects(t *testing.T) {
+	t.Setenv("RATE_LIMIT_WS_CONNECT_RPS", "0.001")
+	t.Setenv("RATE_LIMIT_WS_CONNECT_BURST", "1")
+	handler, stop := serveRun(t)
+	defer stop()
+	for _, path := range []string{"/ws/events", "/ws/debug"} {
+		get(handler, path, "203.0.113.7:1", nil) // 401: no token, but it spent the token
+		rr := get(handler, path, "203.0.113.7:1", nil)
+		if rr.Code != http.StatusTooManyRequests || rr.Header().Get("Retry-After") == "" {
+			t.Errorf("%s second connect: %d, want 429 with Retry-After", path, rr.Code)
+		}
+	}
+}
+
+func TestRun_RateLimitDisabled(t *testing.T) {
+	t.Setenv("RATE_LIMIT_ENABLED", "false")
+	t.Setenv("RATE_LIMIT_IP_BURST", "1")
+	handler, stop := serveRun(t)
+	defer stop()
+	for i := 0; i < 50; i++ {
+		if rr := get(handler, "/api/qualification/session/abc", "198.51.100.5:1", nil); rr.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d limited although RATE_LIMIT_ENABLED=false", i)
+		}
+	}
+}
+
+func TestRun_RejectsInvalidRateLimitConfig(t *testing.T) {
+	stubDeps(t)
+	t.Setenv("RATE_LIMIT_USER_RPS", "-3")
+	err := run()
+	if err == nil || !strings.Contains(err.Error(), "RATE_LIMIT_USER_RPS") {
+		t.Fatalf("run() = %v, want a startup error naming RATE_LIMIT_USER_RPS", err)
+	}
+}

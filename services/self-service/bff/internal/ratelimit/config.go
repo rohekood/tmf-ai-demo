@@ -1,0 +1,116 @@
+package ratelimit
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"net/netip"
+	"strconv"
+	"strings"
+)
+
+// Config is the BFF's rate limiting configuration.
+type Config struct {
+	// Enabled turns every limit off when false (RATE_LIMIT_ENABLED).
+	Enabled bool
+	// User limits an authenticated caller's /api requests, keyed by the token's sub.
+	User Limit
+	// IP limits /api requests without a valid identity (the public qualification
+	// routes), keyed by client address.
+	IP Limit
+	// WSConnect limits websocket connects, per client address and per user.
+	WSConnect Limit
+	// WSMessage limits the data frames a connected websocket client sends, per connection.
+	WSMessage Limit
+	// MaxKeys bounds the buckets each store keeps.
+	MaxKeys int
+	// TrustedProxies are the peers whose X-Forwarded-For is believed.
+	TrustedProxies []netip.Prefix
+}
+
+// Defaults are the production defaults: generous for a person using the shop
+// (the UI makes a handful of calls per page), tight for a script.
+func Defaults() Config {
+	return Config{
+		Enabled:   true,
+		User:      Limit{Rate: 20, Burst: 60},
+		IP:        Limit{Rate: 5, Burst: 20},
+		WSConnect: Limit{Rate: 0.5, Burst: 10},
+		WSMessage: Limit{Rate: 10, Burst: 20},
+		MaxKeys:   50000,
+	}
+}
+
+// ParseEnv reads the RATE_LIMIT_* variables over Defaults and validates them,
+// returning every problem found.
+func ParseEnv(lookup func(string) (string, bool)) (Config, error) {
+	cfg := Defaults()
+	var errs []error
+	get := func(name string) (string, bool) {
+		v, ok := lookup(name)
+		v = strings.TrimSpace(v)
+		return v, ok && v != "" // empty (e.g. compose passing ${X:-}) means the default
+	}
+	if v, ok := get("RATE_LIMIT_ENABLED"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("RATE_LIMIT_ENABLED %q is not a boolean (use true or false)", v))
+		}
+		cfg.Enabled = b
+	}
+	limits := []struct {
+		name string
+		l    *Limit
+	}{{"USER", &cfg.User}, {"IP", &cfg.IP}, {"WS_CONNECT", &cfg.WSConnect}, {"WS_MESSAGE", &cfg.WSMessage}}
+	for _, lim := range limits {
+		if v, ok := get("RATE_LIMIT_" + lim.name + "_RPS"); ok {
+			r, err := strconv.ParseFloat(v, 64)
+			if err != nil || r <= 0 || math.IsInf(r, 0) || math.IsNaN(r) {
+				errs = append(errs, fmt.Errorf("RATE_LIMIT_%s_RPS %q must be a positive number", lim.name, v))
+			} else {
+				lim.l.Rate = r
+			}
+		}
+		if v, ok := get("RATE_LIMIT_" + lim.name + "_BURST"); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				errs = append(errs, fmt.Errorf("RATE_LIMIT_%s_BURST %q must be an integer >= 1", lim.name, v))
+			} else {
+				lim.l.Burst = n
+			}
+		}
+	}
+	if v, ok := get("RATE_LIMIT_MAX_KEYS"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("RATE_LIMIT_MAX_KEYS %q must be an integer >= 1", v))
+		} else {
+			cfg.MaxKeys = n
+		}
+	}
+	if v, ok := get("RATE_LIMIT_TRUSTED_PROXIES"); ok {
+		for _, item := range strings.Split(v, ",") {
+			if item = strings.TrimSpace(item); item == "" {
+				continue
+			}
+			p, err := parsePrefix(item)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("RATE_LIMIT_TRUSTED_PROXIES entry %q is not an IP address or CIDR", item))
+				continue
+			}
+			cfg.TrustedProxies = append(cfg.TrustedProxies, p)
+		}
+	}
+	return cfg, errors.Join(errs...)
+}
+
+func parsePrefix(s string) (netip.Prefix, error) {
+	if strings.Contains(s, "/") {
+		return netip.ParsePrefix(s)
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(a, a.BitLen()), nil
+}
