@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:43:05Z",
@@ -43,5 +43,11 @@
       "decision": "The BFF (only caller) reads orders with its own client-credentials token (scope order:read:any, ORDER_MANAGEMENT_CLIENT_ID/_SECRET) and keeps doing the email->party->customer scoping; local dev issuer gained the client_credentials form grant and a customerId claim. Auth config (AUTH_ISSUER_URL, AUTH_AUDIENCE) is required at startup; plain-http issuer refused in Kubernetes or APP_ENV=production. BFF edits kept minimal (token source, config, devissuer).",
       "rationale": "Forwarding the caller's token was rejected: Auth0 access tokens carry no customer id today, so every customer would get 403. Auth0 refusing a missing secret is left to runtime (502) instead of a startup error so the default compose still boots. Follow-up real-auth0-customer-id-claim added for the identity provider claim."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-order-management-api-auth",
+    "pr_number": 794,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/794",
+    "pushed_at": "2026-12-27T19:43:26Z"
+  }
 }
