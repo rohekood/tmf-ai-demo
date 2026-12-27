@@ -68,6 +68,28 @@ spec:
               value: {{ .Values.env.eventsQueueMode | quote }}
             - name: CREDIT_PRECHECK_ENABLED
               value: {{ .Values.env.creditPrecheckEnabled | default false | quote }}
+            - name: RATE_LIMIT_ENABLED
+              value: {{ .Values.env.rateLimit.enabled | quote }}
+            - name: RATE_LIMIT_USER_RPS
+              value: {{ .Values.env.rateLimit.user.rps | quote }}
+            - name: RATE_LIMIT_USER_BURST
+              value: {{ .Values.env.rateLimit.user.burst | quote }}
+            - name: RATE_LIMIT_IP_RPS
+              value: {{ .Values.env.rateLimit.ip.rps | quote }}
+            - name: RATE_LIMIT_IP_BURST
+              value: {{ .Values.env.rateLimit.ip.burst | quote }}
+            - name: RATE_LIMIT_WS_CONNECT_RPS
+              value: {{ .Values.env.rateLimit.wsConnect.rps | quote }}
+            - name: RATE_LIMIT_WS_CONNECT_BURST
+              value: {{ .Values.env.rateLimit.wsConnect.burst | quote }}
+            - name: RATE_LIMIT_WS_MESSAGE_RPS
+              value: {{ .Values.env.rateLimit.wsMessage.rps | quote }}
+            - name: RATE_LIMIT_WS_MESSAGE_BURST
+              value: {{ .Values.env.rateLimit.wsMessage.burst | quote }}
+            - name: RATE_LIMIT_MAX_KEYS
+              value: {{ .Values.env.rateLimit.maxKeys | quote }}
+            - name: RATE_LIMIT_TRUSTED_PROXIES
+              value: {{ join "," .Values.env.rateLimit.trustedProxies | quote }}
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}
