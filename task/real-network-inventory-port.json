@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:15:30Z",
@@ -63,5 +63,11 @@
       "decision": "No Helm chart exists for resource-allocation, so no chart or umbrella version bump; the contract doc records that the future chart must forward the five settings.",
       "rationale": "Nothing to bump; the pattern's chart step does not apply."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-network-inventory-port",
+    "pr_number": 798,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/798",
+    "pushed_at": "2026-12-27T22:15:59Z"
+  }
 }
