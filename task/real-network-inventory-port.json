@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:15:30Z",
@@ -89,26 +89,16 @@
     "pushed_at": "2026-12-27T22:15:59Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T22:25:05Z",
+    "reviewed_at": "2026-12-27T22:52:37Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/798",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "RESOURCE_STANDIN_SEED_POOLS is not refused in production. With APP_ENV=production plus RESOURCE_INVENTORY_ALLOW_STANDIN=true plus RESOURCE_STANDIN_SEED_POOLS=true, readInventoryConfig returns seedPools=true and no error (verified by a throwaway test), so main.go seeds 8 fake ports, VLANs and ONTs into an empty production stock. docker-compose.yml also defaults RESOURCE_STANDIN_SEED_POOLS to true while forwarding APP_ENV. Precedent #796: seed fixtures must be refused in production even with ALLOW_STANDIN. Refuse the combination in readInventoryConfig (error naming both settings), add a test, and drop the compose default-true path for production.",
-        "file": "services/resource-allocation/cmd/server/inventory.go",
-        "line": 49
-      },
-      {
-        "summary": "The blocking go-format check fails: gofmt -l lists two changed test files (the map literal alignment at inventory_test.go:46 and the long ReleaseResources assert line at allocation_repo_test.go:334). The PR claims run-checks passes. Run gofmt -w on both.",
-        "file": "services/resource-allocation/cmd/server/inventory_test.go",
-        "line": 46
-      },
-      {
-        "summary": "Second file failing gofmt (see the go-format finding).",
-        "file": "services/resource-allocation/internal/adapter/repository/allocation_repo_test.go",
-        "line": 334
+        "summary": "The compose default RESOURCE_STANDIN_SEED_POOLS=false breaks the documented default stack. The harness smoke command is a plain 'docker compose up -d --build'; nothing creates .env from .env.example (no script, README or doc says to copy it; README does not mention the variable); scripts/smoke-pocv-saga-payment.sh (line 26) starts resource-allocation with plain compose and expects evt.inventory.resource.reserved, which now fails with empty pools (checkout capacity check refuses, orders fail with no free resource). The appointment service (#796) defaults APPOINTMENT_STANDIN_SEED_CREW to true (docker-compose.yml:579) and relies on the production refusal for protection. Set the compose default to true (production-mode compose then fails loudly at start, which is the intended protection, as for appointment) and update the compose comment, the contract doc section 10 and the ARCHITECTURE text to say a production-mode compose must set RESOURCE_STANDIN_SEED_POOLS=false. Alternatively keep false and update README and scripts/smoke-pocv-saga-payment.sh to set it, but .claude smoke cannot be changed by the worker, so true is the practical choice.",
+        "file": "docker-compose.yml",
+        "line": 731
       }
     ],
-    "notes": "Verified OK: 100% statements under -race in every resource-allocation package; mutation of the Release deadline at recordFailure (allocation.go:224) and of the Reserve deadline (allocation.go:132) are both killed; every Reserve/Release goes through s.reserve/s.release (the only s.inv.Reserve/Release call sites, lines 177 and 184); migration 000005 backfill and down are sound (pool_item_id nulled on release keeps history through resource_ref; CHECK holds for backfill; down drops constraint and columns), editing 000001 in place is safe since golang-migrate tracks only the version and Seed skips a stocked DB; publisher production code and event payloads unchanged (only tests touched); no service-ordering or pocv code changed; golangci-lint, vet, build, shellcheck, helm-lint pass; check-modules-standalone, pkg topologytest, pocv saga drift, service-ordering and resource-inventory topology tests, tests/e2e pass; 48 doc citations verified by script with 0 mismatches; merge-tree against origin/main is clean. Not run: the full order-management -> service-ordering -> resource-allocation compose saga (tests/e2e does not start service-ordering); with the payloads and publisher untouched, this is tracked as a follow-up for the re-review or a later smoke. Non-blocking findings are in real-network-inventory-port-followups."
+    "notes": "Round 2: both round-1 blockers are fixed. Verified: seed refusal in production even with ALLOW_STANDIN (mutant 'if false && cfg.seedPools' killed by cmd/server tests); gofmt clean; vet, golangci-lint, shellcheck, check-modules-standalone pass; resource-allocation -race 100.0% statements in all packages; tests/e2e passes; pool reads under RESOURCE_INVENTORY_TIMEOUT (mutant removing the deadline in pool() killed by TestEveryInventoryReadRunsUnderTheDeadline); citations in the contract doc and ARCHITECTURE resolve to existing lines/symbols; merge-tree against origin/main is clean; diff has no stray files. Sole blocker is the compose default. Non-blocking: docker-compose.yml:715 cited as the service's environment forwarding but points at the ports line (service block starts at 709, environment at 717)."
   }
 }

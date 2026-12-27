@@ -15,6 +15,10 @@
     {
       "step": "Run the full order-management -> service-ordering -> resource-allocation saga in an isolated compose project (tests/e2e does not start service-ordering) and record the result in the contract doc or task.",
       "done": false
+    },
+    {
+      "step": "Fix the citation docker-compose.yml:715 in docs/interfaces/external/network-inventory.md section 10: it points at the ports line; cite the environment block (line 717) or the service start.",
+      "done": false
     }
   ]
 }
