@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:22:21Z",
@@ -65,5 +65,18 @@
     "pr_number": 799,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/799",
     "pushed_at": "2026-12-27T22:23:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T22:35:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/799",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stray file committed by accident (content 'M3 outage-'); remove it",
+        "file": "services/credit-check/approve",
+        "line": 1
+      }
+    ],
+    "notes": "Everything else verified: credit-check 100% under -race; UI gate 100%, lint, build; golangci-lint/vet/build on credit-check, pocv, order-management, bff; own mutations caught (outage mapping, worse-of-both, caller cancel; deadline removal only by hang); image builds from ./cmd/server and production refusals hold from the built image; Chart.lock reproduces with helm dependency build; helm lint, check-helm-charts, check-modules-standalone, shellcheck, merge-tree clean; all 32 doc citations match; callers pass reasons through. Not run: compose smoke through BFF and POCV. Non-blocking items are in real-credit-bureau-port-followups."
   }
 }
