@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
@@ -124,6 +125,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// The REST API accepts only the tokens of the configured issuer and audience: without them the
+	// service does not start, so it can never serve its API unauthenticated.
+	authn, err := apiauth.FromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -227,11 +235,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = sup.Close() }()
 
-	// One HTTP server: the TMF622 read API under /tmf-api/, the probes everywhere else
+	// One HTTP server: the TMF622 API (read and cancel, bearer token required) under /tmf-api/, the probes everywhere else
 	// (/healthz is liveness, /readyz and /health report the database and the supervisor's current
 	// broker connection).
 	root := http.NewServeMux()
-	root.Handle("/tmf-api/", handler.NewRestHandler(uc).Handler())
+	root.Handle("/tmf-api/", handler.NewRestHandler(uc, authn).Handler())
 	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	probes, err := listenProbes(":"+port, root)
 	if err != nil {

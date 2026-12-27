@@ -7,7 +7,7 @@ COPY pkg ./pkg
 COPY services/account-payment ./services/account-payment
 WORKDIR /workspace/services/account-payment
 RUN go mod download
-RUN CGO_ENABLED=0 GOOS=linux go build -o /workspace/server ./cmd/server/main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -o /workspace/server ./cmd/server
 
 # Run Stage
 FROM gcr.io/distroless/static-debian12

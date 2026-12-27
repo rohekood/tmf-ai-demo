@@ -1,0 +1,44 @@
+{
+  "title": "Follow-ups from real-payment-gateway-contract review",
+  "description": "Non-blocking findings from the review of PR #795 (https://github.com/rohekood/tmf-ai-demo/pull/795), task real-payment-gateway-contract.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts/account-payment, services/account-payment, services/self-service/ui, docs/interfaces/external",
+  "depends_on": [
+    "real-payment-gateway-contract"
+  ],
+  "checklist": [
+    {
+      "step": "Helm chart releases/charts/account-payment (in this repo, not gitops): add values and a deployment.yaml template entry for APP_ENV, GATEWAY_PROVIDER and GATEWAY_ALLOW_MOCK (default empty, as docker-compose does) so a cluster deployment can get the production refusal without hand-writing env.extra; update the chart's values comment ('the payment gateway is an in-process mock') and section 10/11 of docs/interfaces/external/payment-gateway.md; helm lint plus a template test of both settings. The tmf-gitops values that set APP_ENV stay on hold.",
+      "done": true
+    },
+    {
+      "step": "OPEN PARTS ONLY (the section 4 and 11 'no SCA step today' statement is done): AuthenticationRequired has no home outside the contract doc: add domain.DeclineAuthenticationRequired next to the other decline reasons (domain/saga.go), list it in docs/interfaces/billing.json (reasons of account-payment), and give it customer text in services/self-service/ui OrderStatusPage DECLINE_TEXT (today it falls to the generic 'Check your payment details' text).",
+      "done": false
+    },
+    {
+      "step": "payment-gateway.md section 2.3 says nothing asks for a refund; the board task real-payment-refund-on-cancel is that use case (refund of a captured payment when an order is cancelled). Name it there, and extend the proposed Refund shape with the questions that task must answer: refund versus void on a cancelled order (section 2.2 lets the provider decide), partial refund, how a refund is recorded and published.",
+      "done": true
+    },
+    {
+      "step": "payment-gateway.md line citations to ports.go drifted by 3-4 lines after the interface comment was lengthened: Gateway is at ports.go:74 (doc says 71), Capture at about :81 (doc 78), Void at about :85 (doc 82), and the 'ports.go:71 states it' idempotency statement is at :78-:82. Re-cite (or cite by symbol name) and add a check that fails on a stale file:line citation if one exists for other docs/interfaces files.",
+      "done": true
+    },
+    {
+      "step": "docker-compose account-payment has restart: unless-stopped, so APP_ENV=production without GATEWAY_ALLOW_MOCK crash-loops visibly instead of staying down; acceptable, but note it in the contract's section 10 so an operator who sees the restart loop finds the cause.",
+      "done": false
+    },
+    {
+      "step": "payment-gateway.md:176 says the shop passes paymentMethodToken 'through as given'. In fact the checkout saga sends the fixed constant tok_visa_mock (services/pocv/internal/usecase/saga_lifecycle.go:458, :503) and the shop UI collects no payment details (CheckoutPage.tsx 'Demo payment' note), so no customer method exists to pass. Reword section 4 'SCA and 3-D Secure' and section 2.1 to say the token is a fixed placeholder until a payment-method capture flow exists, and name that flow as a gap in section 11.",
+      "done": false
+    },
+    {
+      "step": "payment-gateway.md:209 says a failed REST capture answers 500. A gateway error wrapping context.DeadlineExceeded or Canceled answers 503 'unavailable' (rest_handler.go: the DeadlineExceeded/Canceled case); every other gateway error answers 500. Say so, so adapters wrap their timeouts with the context error.",
+      "done": false
+    },
+    {
+      "step": "Task real-payment-gateway-contract decision 2 still says 'The Helm chart does not forward the variables'; the chart now does (rework round 1). Superseded; the contract doc section 10 and ARCHITECTURE.md are correct. Check no other doc repeats the stale statement.",
+      "done": false
+    }
+  ]
+}

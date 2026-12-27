@@ -65,6 +65,10 @@ func (h *Handler) EnableProductInventory(baseURL string) { h.productHandler.Enab
 // route off.
 func (h *Handler) EnableOrderManagement(baseURL string) { h.meOrderHandler.Enable(baseURL) }
 
+// SetOrderManagementTokenSource sets the service credential the BFF presents to Order Management
+// (used by /api/me/orders/{id} and by the appointment routes' ownership check).
+func (h *Handler) SetOrderManagementTokenSource(ts TokenSource) { h.meOrderHandler.SetTokenSource(ts) }
+
 // EnableAppointment points /api/me/orders/{id}/appointment at Appointment Management's base URL;
 // empty keeps the routes off (they also need Order Management, see EnableOrderManagement).
 func (h *Handler) EnableAppointment(baseURL string) { h.appointment.Enable(baseURL) }

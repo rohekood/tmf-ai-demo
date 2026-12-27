@@ -16,9 +16,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/adapter/handler"
 	"tmf/services/order-management/internal/core/domain"
+	"tmf/services/order-management/internal/core/ports"
 )
 
 type fakeUC struct {
@@ -196,10 +198,51 @@ func TestHandleSagaStatusChanged_ErrorClassification(t *testing.T) {
 	}
 }
 
+// The tokens the REST tests present, and who they identify: an operator, and two customers with
+// the customer scopes. fakeAuth stands in for the JWT validation (pkg/apiauth, tested there and
+// end to end in cmd/server) so these tests are about what each scope allows.
+const (
+	tokOperator = "operator"
+	tokCustomer = "customer-1"
+	tokOther    = "customer-2"
+)
+
+type fakeAuth map[string]apiauth.Principal
+
+func (f fakeAuth) Authenticate(_ context.Context, token string) (apiauth.Principal, error) {
+	if p, ok := f[token]; ok {
+		return p, nil
+	}
+	return apiauth.Principal{}, errors.New("unknown token")
+}
+
+var testAuth = fakeAuth{
+	tokOperator: {Subject: "op-1", Scopes: []string{handler.ScopeReadAny, handler.ScopeCancelAny}},
+	tokCustomer: {Subject: "auth0|u1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead, handler.ScopeCancel}},
+	tokOther:    {Subject: "auth0|u2", CustomerID: "cust-2", Scopes: []string{handler.ScopeRead, handler.ScopeCancel}},
+}
+
+func rest(uc ports.OrderUseCase) http.Handler { return handler.NewRestHandler(uc, testAuth).Handler() }
+
+func bearer(token string) map[string]string {
+	return map[string]string{"Authorization": "Bearer " + token}
+}
+
+// get reads path as the operator.
 func get(t *testing.T, h http.Handler, path string) (*http.Response, string) {
 	t.Helper()
+	return getAs(t, h, path, tokOperator)
+}
+
+// getAs reads path with token ("" sends no Authorization header).
+func getAs(t *testing.T, h http.Handler, path, token string) (*http.Response, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	h.ServeHTTP(rec, req)
 	body, err := io.ReadAll(rec.Result().Body)
 	require.NoError(t, err)
 	return rec.Result(), string(body)
@@ -212,7 +255,7 @@ func TestRest_GetOrderIsTMF622(t *testing.T) {
 		Cart: []byte(`{"items":[{"offeringId":"x","quantity":2}]}`),
 	}}
 
-	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	resp, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -224,14 +267,14 @@ func TestRest_GetOrderIsTMF622(t *testing.T) {
 func TestRest_GetOrderWithoutCustomerOrItems(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", SagaID: "s1", State: "acknowledged", Cart: []byte(`{}`)}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	assert.NotContains(t, body, "relatedParty")
 	assert.NotContains(t, body, "productOrderItem")
 }
 
 func TestRest_GetOrderFailures(t *testing.T) {
-	h := func(err error) http.Handler { return handler.NewRestHandler(&fakeUC{err: err}).Handler() }
+	h := func(err error) http.Handler { return rest(&fakeUC{err: err}) }
 
 	resp, body := get(t, h(domain.ErrNotFound), handler.BasePath+"/o1")
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
@@ -244,7 +287,7 @@ func TestRest_GetOrderFailures(t *testing.T) {
 
 func TestRest_ListOrdersPagesAndCounts(t *testing.T) {
 	uc := &fakeUC{orders: []domain.ProductOrder{{ID: "a", Cart: []byte(`{}`)}, {ID: "b", Cart: []byte(`{}`)}}}
-	h := handler.NewRestHandler(uc).Handler()
+	h := rest(uc)
 
 	resp, body := get(t, h, handler.BasePath)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -259,7 +302,7 @@ func TestRest_ListOrdersPagesAndCounts(t *testing.T) {
 }
 
 func TestRest_ListOrdersRejectsBadPaging(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{}).Handler()
+	h := rest(&fakeUC{})
 	for _, q := range []string{"offset=-1", "offset=x", "limit=0", "limit=501", "limit=x"} {
 		resp, _ := get(t, h, handler.BasePath+"?"+q)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, q)
@@ -267,12 +310,12 @@ func TestRest_ListOrdersRejectsBadPaging(t *testing.T) {
 }
 
 func TestRest_ListOrdersFailure(t *testing.T) {
-	resp, _ := get(t, handler.NewRestHandler(&fakeUC{listErr: errors.New("x")}).Handler(), handler.BasePath)
+	resp, _ := get(t, rest(&fakeUC{listErr: errors.New("x")}), handler.BasePath)
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 }
 
 func TestRest_UnknownPathIsAJSON404(t *testing.T) {
-	resp, body := get(t, handler.NewRestHandler(&fakeUC{}).Handler(), "/nope")
+	resp, body := get(t, rest(&fakeUC{}), "/nope")
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	assert.JSONEq(t, `{"code":"notFound","reason":"no such resource"}`, body)
 }
@@ -284,9 +327,11 @@ func (w *failingWriter) WriteHeader(int)           {}
 func (w *failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
 
 func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{orders: nil}).Handler()
+	h := rest(&fakeUC{orders: nil})
 	assert.NotPanics(t, func() {
-		h.ServeHTTP(&failingWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.BasePath, nil))
+		req := httptest.NewRequest(http.MethodGet, handler.BasePath, nil)
+		req.Header.Set("Authorization", "Bearer "+tokOperator)
+		h.ServeHTTP(&failingWriter{header: http.Header{}}, req)
 	})
 }
 
@@ -362,20 +407,20 @@ func TestRest_AHeldOrderCarriesTheReferralReasonsAsATMF622Note(t *testing.T) {
 		ID: "o1", SagaID: "s1", State: domain.StateHeld,
 		Cart: []byte(`{"creditReferral":{"reasons":["ARREARS","PRIOR_DEFAULTS"]}}`),
 	}}
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 	assert.Contains(t, body, `"state":"held"`)
 	assert.Contains(t, body, `"note":[{"author":"credit-check","text":"Held for credit review: ARREARS, PRIOR_DEFAULTS"}]`)
 }
 
 func TestRest_AHeldOrderWithoutReasonsStillSaysWhyItIsHeld(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateHeld, Cart: []byte(`{}`)}}
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 	assert.Contains(t, body, `"text":"Held for credit review"`)
 }
 
 func TestRest_OnlyAHeldOrderHasANote(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateInProgress, Cart: []byte(`{"creditReferral":{"reasons":["ARREARS"]}}`)}}
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 	assert.NotContains(t, body, "note")
 }
 
@@ -390,7 +435,7 @@ const feeCart = `{"items":[{"offeringId":"x","quantity":2,"unitAmount":50,"price
 func TestRest_AnOrderWithAFeeCarriesTheOneTimePriceNextToTheRecurringOne(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", SagaID: "s1", State: domain.StateAcknowledged, Cart: []byte(feeCart)}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	var got struct {
 		Total []map[string]any `json:"orderTotalPrice"`
@@ -417,7 +462,7 @@ func TestRest_AnOrderWithoutAFeeCarriesTheRecurringOrderTotalPrice(t *testing.T)
 		"cartTotalPrice":[{"priceType":"recurring","amount":120,"currency":"EUR"}]}`
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(cart)}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	var got struct {
 		Total []map[string]any `json:"orderTotalPrice"`
@@ -444,7 +489,7 @@ func TestRest_EveryOrderItemCarriesItemPriceRecurringFirstAndOneTimeOnlyWithAFee
 		{"offeringId":"legacy","quantity":1}]}`
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(cart)}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	var got struct {
 		Items []struct {
@@ -480,7 +525,7 @@ func rawItem(t *testing.T, body string, i int) string {
 func TestRest_AnOrderStoredWithoutACartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"items":[{"offeringId":"x","quantity":1}]}`)}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	assert.NotContains(t, body, "orderTotalPrice")
 }
@@ -488,7 +533,7 @@ func TestRest_AnOrderStoredWithoutACartTotalPriceOmitsOrderTotalPrice(t *testing
 func TestRest_AnEmptyCartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, Cart: []byte(`{"cartTotalPrice":[]}`)}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	assert.NotContains(t, body, "orderTotalPrice")
 }
@@ -496,7 +541,7 @@ func TestRest_AnEmptyCartTotalPriceOmitsOrderTotalPrice(t *testing.T) {
 func TestRest_AHeldOrderWithAFeeAlsoCarriesIt(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateHeld, Cart: []byte(feeCart)}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	assert.Contains(t, body, `"orderTotalPrice"`)
 	assert.Contains(t, body, `"note"`)
@@ -565,7 +610,7 @@ func TestRest_AnOrderShowsItsFulfilmentBesideItsOwnState(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateCompleted, CreatedAt: t0(),
 		Fulfilment: &domain.Fulfilment{ServiceOrderID: "so1", State: domain.FulfilmentInProgress, At: at}}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	var got map[string]any
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
@@ -579,7 +624,7 @@ func TestRest_AFailedFulfilmentIsFalloutWithANote(t *testing.T) {
 		uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateCompleted, CreatedAt: t0(),
 			Fulfilment: &domain.Fulfilment{ServiceOrderID: "so1", State: domain.FulfilmentFailed, Reason: reason, At: t0()}}}
 
-		_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+		_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 		var got struct {
 			Fulfilment struct {
@@ -596,7 +641,7 @@ func TestRest_AFailedFulfilmentIsFalloutWithANote(t *testing.T) {
 }
 
 func TestRest_AnOrderWithoutFulfilmentHasNone(t *testing.T) {
-	_, body := get(t, handler.NewRestHandler(&fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, CreatedAt: t0()}}).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(&fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateAcknowledged, CreatedAt: t0()}}), handler.BasePath+"/o1")
 
 	assert.NotContains(t, body, "fulfilment")
 }
@@ -606,6 +651,9 @@ func t0() time.Time { return time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC) }
 func post(t *testing.T, h http.Handler, path, body string, headers map[string]string) (*http.Response, string) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	if _, ok := headers["Authorization"]; !ok {
+		req.Header.Set("Authorization", "Bearer "+tokOperator)
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -618,11 +666,11 @@ func post(t *testing.T, h http.Handler, path, body string, headers map[string]st
 
 func TestRest_CancelProductOrderIsTMF622AndCarriesTheCallersIdentity(t *testing.T) {
 	uc := &fakeUC{}
-	h := handler.NewRestHandler(uc).Handler()
+	h := rest(uc)
 
 	resp, body := post(t, h, handler.CancelPath,
 		`{"productOrder":{"id":"o1"},"cancellationReason":"moved","requestedCancellationDate":"2026-12-25T10:00:00Z"}`,
-		map[string]string{rabbitmq.HeaderUserID: "auth0|u1", rabbitmq.HeaderCorrelationID: "corr-1"})
+		map[string]string{rabbitmq.HeaderUserID: "spoofed", rabbitmq.HeaderCorrelationID: "corr-1"})
 
 	assert.Equal(t, http.StatusCreated, resp.StatusCode)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -636,18 +684,17 @@ func TestRest_CancelProductOrderIsTMF622AndCarriesTheCallersIdentity(t *testing.
 		"productOrder": map[string]any{"id": "o1", "href": handler.BasePath + "/o1"}, "@type": "CancelProductOrder",
 	}, out)
 	assert.Equal(t, []domain.CancelRequest{{OrderID: "o1", Reason: "moved"}}, uc.requests)
-	assert.Equal(t, "auth0|u1", uc.requested[0].Value(rabbitmq.ContextKeyUserID))
+	assert.Equal(t, "op-1", uc.requested[0].Value(rabbitmq.ContextKeyUserID), "the audit user is the token's subject, not the X-User-ID header")
 	assert.Equal(t, "corr-1", uc.requested[0].Value(rabbitmq.ContextKeyCorrelationID))
 }
 
-func TestRest_CancelProductOrderWithoutIdentityOrOptionalFields(t *testing.T) {
+func TestRest_CancelProductOrderWithoutOptionalFields(t *testing.T) {
 	uc := &fakeUC{}
-	resp, body := post(t, handler.NewRestHandler(uc).Handler(), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
+	resp, body := post(t, rest(uc), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
 
 	assert.Equal(t, http.StatusCreated, resp.StatusCode)
 	assert.NotContains(t, body, "cancellationReason")
 	assert.NotContains(t, body, "requestedCancellationDate")
-	assert.Nil(t, uc.requested[0].Value(rabbitmq.ContextKeyUserID))
 	assert.Nil(t, uc.requested[0].Value(rabbitmq.ContextKeyCorrelationID))
 }
 
@@ -658,7 +705,7 @@ func TestRest_CancelProductOrderRejectsABadRequestWithoutCancelling(t *testing.T
 	} {
 		t.Run(name, func(t *testing.T) {
 			uc := &fakeUC{}
-			resp, out := post(t, handler.NewRestHandler(uc).Handler(), handler.CancelPath, body, nil)
+			resp, out := post(t, rest(uc), handler.CancelPath, body, nil)
 
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			assert.Contains(t, out, `"code":"badRequest"`)
@@ -677,11 +724,11 @@ func TestRest_CancelProductOrderMapsTheOutcomes(t *testing.T) {
 		{fmt.Errorf("%w: it is held", domain.ErrNotCancellable), http.StatusConflict, "conflict"},
 		{errors.New("boom"), http.StatusInternalServerError, "internalError"},
 	} {
-		resp, out := post(t, handler.NewRestHandler(&fakeUC{err: tc.err}).Handler(), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
+		resp, out := post(t, rest(&fakeUC{err: tc.err}), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
 		assert.Equal(t, tc.status, resp.StatusCode)
 		assert.Contains(t, out, `"code":"`+tc.code+`"`)
 	}
-	_, out := post(t, handler.NewRestHandler(&fakeUC{err: fmt.Errorf("%w: it is held", domain.ErrNotCancellable)}).Handler(), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
+	_, out := post(t, rest(&fakeUC{err: fmt.Errorf("%w: it is held", domain.ErrNotCancellable)}), handler.CancelPath, `{"productOrder":{"id":"o1"}}`, nil)
 	assert.Contains(t, out, "it is held", "the reason tells why the cancel does not apply")
 }
 
@@ -729,7 +776,7 @@ func TestRest_AnOrderShowsItsInstallation(t *testing.T) {
 	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateCompleted, CreatedAt: t0(),
 		Installation: &domain.Installation{WorkOrderID: "wo1", CompletedAt: at}}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
 
 	var got map[string]any
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
@@ -737,6 +784,6 @@ func TestRest_AnOrderShowsItsInstallation(t *testing.T) {
 	assert.Equal(t, map[string]any{"workOrderId": "wo1", "completedAt": "2026-12-03T10:00:00Z"}, got["installation"])
 
 	uc.order.Installation = nil
-	_, body = get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/o1")
+	_, body = get(t, rest(uc), handler.BasePath+"/o1")
 	assert.NotContains(t, body, "installation")
 }

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
@@ -36,6 +37,8 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts (AUTH_ISSUER_URL).
+	testIssuer *apiauthtest.Issuer
 )
 
 func TestMain(m *testing.M) {
@@ -99,6 +102,10 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
+
 	defaultHealthPort = testProbePort
 	listenProbes = kernelAssignedPort(listenProbes)
 	return m.Run()
@@ -140,6 +147,29 @@ func probeStatus(port, path string) int {
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode
+}
+
+// operatorToken is a token of the operator scopes (read and cancel any order), the way the BFF's
+// service credential reads orders.
+func operatorToken() string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: "test-operator", Scopes: []string{"order:read:any", "order:cancel:any"}})
+}
+
+// restGet reads url from the TMF622 API as the operator.
+func restGet(url string) (*http.Response, error) {
+	return restCall(http.MethodGet, url, "", operatorToken())
+}
+
+// restCall calls the API with token ("" sends none) and a JSON body.
+func restCall(method, url, body, token string) (*http.Response, error) {
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return http.DefaultClient.Do(req)
 }
 
 func waitProbe(t *testing.T, port, path string, want int) {
@@ -193,11 +223,30 @@ func TestMainExecution(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return testRabbitURL
 		}
-		return ""
+		return authEnv(k)
 	})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
+	}
+}
+
+func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
+	for name, drop := range map[string]string{"issuer": "AUTH_ISSUER_URL", "audience": "AUTH_AUDIENCE"} {
+		t.Run(name, func(t *testing.T) {
+			err := run(context.Background(), func(k string) string {
+				switch k {
+				case "DB_URL":
+					return "postgres://unreachable.invalid/db"
+				case drop:
+					return ""
+				}
+				return authEnv(k)
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), drop)
+			assert.NotContains(t, err.Error(), "database", "refused before any connection")
+		})
 	}
 }
 
@@ -213,7 +262,7 @@ func TestRun_BadDBURL(t *testing.T) {
 		if k == "DB_URL" {
 			return "postgres://invalid:invalid@localhost:5432/invalid?sslmode=disable"
 		}
-		return ""
+		return authEnv(k)
 	})
 	if err == nil {
 		t.Fatalf("expected error, got nil")
@@ -228,7 +277,7 @@ func TestRun_BadRabbitURL(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return "amqp://invalid:invalid@localhost:5672/"
 		}
-		return ""
+		return authEnv(k)
 	})
 	if err == nil {
 		t.Fatalf("expected error, got nil")
@@ -238,6 +287,8 @@ func TestRun_BadRabbitURL(t *testing.T) {
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("DB_URL", testDBURL)
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
+	_ = os.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	_ = os.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -256,6 +307,17 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	}
+	return authEnv(k)
+}
+
+// authEnv is the auth configuration every run needs: the test issuer and its audience.
+func authEnv(k string) string {
+	switch k {
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -509,7 +571,7 @@ func TestRun_CreatesAnOrderEndToEnd(t *testing.T) {
 		}
 	}
 
-	resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+	resp, err := restGet("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -524,6 +586,41 @@ func TestRun_CreatesAnOrderEndToEnd(t *testing.T) {
 	assert.Equal(t, sagaID, order.ExternalID)
 	assert.Equal(t, "acknowledged", order.State)
 	assert.Equal(t, cartID, order.CartID)
+
+	// The API is authenticated end to end with real tokens of the configured issuer: no token,
+	// a forged one, an expired one and one for another audience are 401; a customer reads and
+	// cancels only its own order (cust-7); another customer's order looks unknown (404); the
+	// operator scope reaches every order. The order is acknowledged, so the owner's cancel is
+	// refused (409) only after the ownership check passed.
+	orderURL := "http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID
+	cancelURL := "http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/cancelProductOrder"
+	cancelBody := `{"productOrder":{"id":"` + orderID + `"}}`
+	customer := func(id string) string {
+		return testIssuer.Token(apiauthtest.Claims{Sub: "auth0|" + id, Customer: id, Scopes: []string{"order:read", "order:cancel"}})
+	}
+	status := func(method, url, body, token string) int {
+		r, err := restCall(method, url, body, token)
+		require.NoError(t, err)
+		_ = r.Body.Close()
+		return r.StatusCode
+	}
+	for name, token := range map[string]string{
+		"none":           "",
+		"forged":         testIssuer.Token(apiauthtest.Claims{Sub: "u", Scopes: []string{"order:read:any"}, BadSignature: true}),
+		"expired":        testIssuer.Token(apiauthtest.Claims{Sub: "u", Scopes: []string{"order:read:any"}, TTL: -time.Hour}),
+		"other audience": testIssuer.Token(apiauthtest.Claims{Sub: "u", Scopes: []string{"order:read:any"}, Audience: "http://other/api"}),
+	} {
+		assert.Equal(t, http.StatusUnauthorized, status(http.MethodGet, orderURL, "", token), "read with %s token", name)
+		assert.Equal(t, http.StatusUnauthorized, status(http.MethodPost, cancelURL, cancelBody, token), "cancel with %s token", name)
+	}
+	assert.Equal(t, http.StatusOK, status(http.MethodGet, orderURL, "", customer("cust-7")))
+	assert.Equal(t, http.StatusNotFound, status(http.MethodGet, orderURL, "", customer("cust-8")))
+	assert.Equal(t, http.StatusForbidden, status(http.MethodGet, orderURL, "", testIssuer.Token(apiauthtest.Claims{Sub: "u", Customer: "cust-7"})))
+	assert.Equal(t, http.StatusForbidden, status(http.MethodGet, orderURL[:len(orderURL)-len(orderID)-1], "", customer("cust-7")), "a customer cannot list")
+	assert.Equal(t, http.StatusNotFound, status(http.MethodPost, cancelURL, cancelBody, customer("cust-8")))
+	assert.Equal(t, http.StatusConflict, status(http.MethodPost, cancelURL, cancelBody, customer("cust-7")), "the owner's cancel gets past the ownership check")
+	assert.Equal(t, http.StatusConflict, status(http.MethodPost, cancelURL, cancelBody, operatorToken()))
+	assert.Equal(t, http.StatusOK, probeStatus(port, "/healthz"), "the probes stay open")
 
 	// Every further reply, including those of the republished commands, names the same order.
 	deadline := time.After(2 * time.Second)
@@ -618,7 +715,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 			case "HTTP_PORT":
 				return testProbePort
 			}
-			return ""
+			return authEnv(k)
 		})
 	}()
 	port := probePort()
@@ -770,7 +867,7 @@ func TestRun_CancelsAnOrderEndToEnd(t *testing.T) {
 		}
 	}
 
-	resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+	resp, err := restGet("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	var order struct {
@@ -888,7 +985,7 @@ wait:
 	}
 	assert.Equal(t, 1, completed, "one completed event however often the status is delivered")
 
-	resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+	resp, err := restGet("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	var order struct {
@@ -1074,7 +1171,7 @@ func TestRun_HoldsAndReviewsAnOrderEndToEnd(t *testing.T) {
 	}
 
 	getOrder := func() (state string, body string) {
-		resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+		resp, err := restGet("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		raw, err := io.ReadAll(resp.Body)
@@ -1243,7 +1340,7 @@ func TestRun_RecordsTheServiceOrderStateAsTheOrdersFulfilment(t *testing.T) {
 		} `json:"fulfilment"`
 	}
 	require.Eventually(t, func() bool {
-		resp, err := http.Get(url)
+		resp, err := restGet(url)
 		if err != nil {
 			return false
 		}
@@ -1396,7 +1493,7 @@ func TestRun_RecordsACompletedWorkOrderAsTheOrdersInstallation(t *testing.T) {
 		} `json:"installation"`
 	}
 	require.Eventually(t, func() bool {
-		resp, err := http.Get(url)
+		resp, err := restGet(url)
 		if err != nil {
 			return false
 		}

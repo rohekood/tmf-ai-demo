@@ -24,18 +24,26 @@ const (
 	maxOrderBody = 8 << 20
 )
 
+// TokenSource supplies the access token the BFF presents to a backend API as itself (a service
+// credential, the OAuth2 client-credentials grant), not the caller's token.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
 // MeOrderHandler serves the caller's own TMF622 productOrder (GET /api/me/orders/{id}).
 //
-// Order Management has no authentication of its own: it trusts the cluster network. This handler
-// is the enforcement point: the order is relayed only when its customer relatedParty is the
-// caller's customer, resolved from the verified email claim of the JWT. Another customer's order,
-// an unowned order, an unknown id and a caller with no customer all answer the same 404, so the
-// route does not reveal which order ids exist. Order Management must stay reachable only from
-// inside the cluster / compose network.
+// Order Management authenticates its callers (a bearer token, scope-checked): the BFF reads as
+// itself, with its own service credential (SetTokenSource) holding order:read:any, because the
+// caller's token carries no customer id for Order Management to scope by. So this handler stays the
+// customer-scoping point: the order is relayed only when its customer relatedParty is the caller's
+// customer, resolved from the verified email claim of the JWT. Another customer's order, an unowned
+// order, an unknown id and a caller with no customer all answer the same 404, so the route does not
+// reveal which order ids exist.
 type MeOrderHandler struct {
 	me      *MeHandler
 	baseURL string
 	client  *http.Client
+	tokens  TokenSource
 }
 
 // NewMeOrderHandler returns a MeOrderHandler that is off until Enable is called.
@@ -45,6 +53,10 @@ func NewMeOrderHandler(rpc RPCClient) *MeOrderHandler {
 
 // Enable sets Order Management's base URL; empty leaves the route off.
 func (h *MeOrderHandler) Enable(baseURL string) { h.baseURL = baseURL }
+
+// SetTokenSource sets the service credential presented to Order Management; without one the
+// requests carry no token and Order Management refuses them.
+func (h *MeOrderHandler) SetTokenSource(ts TokenSource) { h.tokens = ts }
 
 // RegisterRoutes registers the route when an Order Management URL is configured. It is not in the
 // public allowlist, so the auth middleware requires a valid JWT.
@@ -99,6 +111,13 @@ func (h *MeOrderHandler) fetch(ctx context.Context, id string) ([]byte, int, err
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.baseURL+productOrderPath+"/"+url.PathEscape(id), nil)
 	if err != nil {
 		return nil, 0, err
+	}
+	if h.tokens != nil {
+		token, err := h.tokens.Token(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {

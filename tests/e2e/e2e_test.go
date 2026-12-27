@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/rabbitmq"
 
 	"github.com/google/uuid"
@@ -42,6 +43,10 @@ type E2ESuite struct {
 	processes    map[string]*exec.Cmd
 	// resourcePort is the HTTP port of resource-allocation, whose pools a test may drain.
 	resourcePort string
+	// issuer is the token issuer Order Management trusts (AUTH_ISSUER_URL); the saga path needs no
+	// token, but the service refuses to start without it.
+	issuer     *apiauthtest.Issuer
+	stopIssuer func()
 }
 
 func TestE2ESuite(t *testing.T) {
@@ -56,6 +61,7 @@ func (s *E2ESuite) SetupSuite() {
 	s.binDir = s.T().TempDir()
 	s.sourceDirs = make(map[string]string)
 	s.processes = make(map[string]*exec.Cmd)
+	s.issuer, s.stopIssuer = apiauthtest.Start()
 
 	// 1. Start RabbitMQ
 	var err error
@@ -121,6 +127,9 @@ func (s *E2ESuite) SetupSuite() {
 }
 
 func (s *E2ESuite) TearDownSuite() {
+	if s.stopIssuer != nil {
+		s.stopIssuer()
+	}
 	for name, cmd := range s.processes {
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
@@ -197,6 +206,9 @@ func (s *E2ESuite) startService(name, dbName, waitForLog string, extraEnv ...str
 	// Every service answers its probes on its own port: they all run on this host, and their
 	// defaults (8080, 8081) would collide.
 	cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%s", s.freePort()))
+	if name == "order-management" {
+		cmd.Env = append(cmd.Env, "AUTH_ISSUER_URL="+s.issuer.URL, "AUTH_AUDIENCE="+apiauthtest.Audience)
+	}
 	cmd.Env = append(cmd.Env, extraEnv...)
 
 	if dbName != "" {

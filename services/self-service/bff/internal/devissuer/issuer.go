@@ -29,6 +29,9 @@ const (
 	// DefaultRolesClaimKey is the namespaced custom claim carrying the user's
 	// roles, next to the email claim (see internal/auth EmailClaimKey).
 	DefaultRolesClaimKey = "https://tmf.rohekood.com/roles"
+	// DefaultCustomerClaimKey is the claim carrying the customer id a token was issued for, as
+	// backend services read it (pkg/apiauth.DefaultCustomerClaimKey).
+	DefaultCustomerClaimKey = "https://tmf.rohekood.com/customer_id"
 	// DefaultEmailClaimKey matches the BFF's default EMAIL_CLAIM_KEY.
 	DefaultEmailClaimKey = "https://tmf.rohekood.com/email"
 
@@ -44,6 +47,8 @@ type Config struct {
 	Audience      string // default "aud"; must equal the BFF's AUTH0_AUDIENCE
 	RolesClaimKey string // defaults to DefaultRolesClaimKey
 	EmailClaimKey string // defaults to DefaultEmailClaimKey
+	// CustomerClaimKey defaults to DefaultCustomerClaimKey.
+	CustomerClaimKey string
 	// AllowedOrigins are the exact browser origins (e.g. http://localhost:5173) that
 	// may call the issuer cross-origin (the SPA dev login). Empty = no CORS headers.
 	AllowedOrigins []string
@@ -78,6 +83,9 @@ func newIssuer(cfg Config, signer crypto.Signer, pub *rsa.PublicKey) (*Issuer, e
 	if cfg.RolesClaimKey == "" {
 		cfg.RolesClaimKey = DefaultRolesClaimKey
 	}
+	if cfg.CustomerClaimKey == "" {
+		cfg.CustomerClaimKey = DefaultCustomerClaimKey
+	}
 	if cfg.EmailClaimKey == "" {
 		cfg.EmailClaimKey = DefaultEmailClaimKey
 	}
@@ -92,7 +100,8 @@ func newIssuer(cfg Config, signer crypto.Signer, pub *rsa.PublicKey) (*Issuer, e
 }
 
 // Handler serves GET /healthz, GET /.well-known/openid-configuration,
-// GET /.well-known/jwks.json and POST /token.
+// GET /.well-known/jwks.json and POST /token (a JSON TokenRequest, or an OAuth2
+// client_credentials form).
 func (i *Issuer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -160,17 +169,27 @@ func (i *Issuer) jwks(w http.ResponseWriter, _ *http.Request) {
 
 // TokenRequest is the POST /token body. Only Sub is required.
 type TokenRequest struct {
-	Sub       string   `json:"sub"`
-	Email     string   `json:"email,omitempty"`
-	Roles     []string `json:"roles,omitempty"`
-	Scopes    []string `json:"scopes,omitempty"`
-	Audience  string   `json:"audience,omitempty"`   // defaults to the configured audience
-	ExpiresIn int      `json:"expires_in,omitempty"` // seconds; default 3600, max 86400; negative mints an expired token
+	Sub   string `json:"sub"`
+	Email string `json:"email,omitempty"`
+	// CustomerID is the customer the token is issued for (a customer token scoped to its own records).
+	CustomerID string   `json:"customerId,omitempty"`
+	Roles      []string `json:"roles,omitempty"`
+	Scopes     []string `json:"scopes,omitempty"`
+	Audience   string   `json:"audience,omitempty"`   // defaults to the configured audience
+	ExpiresIn  int      `json:"expires_in,omitempty"` // seconds; default 3600, max 86400; negative mints an expired token
 }
 
 func (i *Issuer) token(w http.ResponseWriter, r *http.Request) {
 	var req TokenRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		// The OAuth2 client-credentials grant a calling service uses (the same request it sends
+		// Auth0): the client_id becomes the subject, with no roles, and scope the granted scopes.
+		var errBody map[string]string
+		if req, errBody = clientCredentialsRequest(w, r); errBody != nil {
+			writeJSON(w, http.StatusBadRequest, errBody)
+			return
+		}
+	} else if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
 		return
 	}
@@ -189,6 +208,23 @@ func (i *Issuer) token(w http.ResponseWriter, r *http.Request) {
 		"token_type":   "Bearer",
 		"expires_in":   int(ttl.Seconds()),
 	})
+}
+
+// clientCredentialsRequest reads an OAuth2 client_credentials form into a TokenRequest, or returns
+// the error body to answer with.
+func clientCredentialsRequest(w http.ResponseWriter, r *http.Request) (TokenRequest, map[string]string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := r.ParseForm(); err != nil {
+		return TokenRequest{}, map[string]string{"error": "invalid_request"}
+	}
+	if r.PostForm.Get("grant_type") != "client_credentials" {
+		return TokenRequest{}, map[string]string{"error": "unsupported_grant_type"}
+	}
+	return TokenRequest{
+		Sub:      r.PostForm.Get("client_id"),
+		Scopes:   strings.Fields(r.PostForm.Get("scope")),
+		Audience: r.PostForm.Get("audience"),
+	}, nil
 }
 
 // Mint signs an access token for req and returns it with its lifetime.
@@ -215,6 +251,9 @@ func (i *Issuer) Mint(req TokenRequest) (string, time.Duration, error) {
 	}
 	if req.Email != "" {
 		claims[i.cfg.EmailClaimKey] = req.Email
+	}
+	if req.CustomerID != "" {
+		claims[i.cfg.CustomerClaimKey] = req.CustomerID
 	}
 
 	// json.Marshal cannot fail here: only strings, string slices and integers.

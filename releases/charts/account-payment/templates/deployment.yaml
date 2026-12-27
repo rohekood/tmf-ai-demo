@@ -52,6 +52,18 @@ spec:
               value: {{ .Values.service.port | quote }}
             - name: SAGA_PAYMENT_CONSUMER
               value: {{ .Values.sagaPayment.enabled | quote }}
+            {{- with .Values.env.appEnv }}
+            - name: APP_ENV
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.gatewayProvider }}
+            - name: GATEWAY_PROVIDER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.gatewayAllowMock }}
+            - name: GATEWAY_ALLOW_MOCK
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -1,0 +1,64 @@
+{
+  "title": "Order management API authentication, scopes and customer-scoped access",
+  "description": "Priority: P1. productOrder read and cancelProductOrder have no JWT/scope/ownership checks; any caller can read or cancel any order. Evidence: services/order-management (HTTP handlers for productOrder read and cancelProductOrder). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "JWT validation and scopes on productOrder read and cancelProductOrder, following the pattern of the other *-api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "A customer token can only read or cancel its own orders; operator scope can access any; others get 403/404 without leaking existence",
+      "done": true
+    },
+    {
+      "step": "OpenAPI/docs updated",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T19:43:05Z",
+      "recorded_by": "task-worker",
+      "decision": "No shared JWT middleware existed (every merged *-api-auth precedent enforced in the BFF and left the service unauthenticated; gap-010-backend-scope-enforcement is still open), so a new shared package pkg/apiauth was built on the BFF's own validator library (go-jwt-middleware validator + JWKS discovery): FromEnv, Middleware (401), Principal (sub, scopes, customer id), ClientCredentials token source, and apiauthtest (in-process issuer). Documented in docs/architecture/API_AUTH.md for the other api-auth tasks to adopt.",
+      "rationale": "Rejected copying the BFF's internal/auth (not importable across modules) and per-service copies (drift). Rejected leaving enforcement in the BFF only: the owner wants the service itself to fail closed and gap-010 already says backends re-validate the JWT."
+    },
+    {
+      "timestamp": "2026-12-27T19:43:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Scopes order:read, order:cancel (own records, need the customer claim https://tmf.rohekood.com/customer_id) and order:read:any, order:cancel:any (operator). Foreign order and unknown id are the same 404; missing scope is 403 with insufficient_scope; list is operator-only; the audit user is the token sub, not the X-User-ID header.",
+      "rationale": "Plain vs :any scopes mean a customer role cannot reach other customers by a missing check alone. 404 rather than 403 for a foreign order avoids leaking existence. Customer list would need a new repository query; rejected for now since the customer knows its order ids. Trusting X-User-ID would let any caller forge the audit trail."
+    },
+    {
+      "timestamp": "2026-12-27T19:43:05Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF (only caller) reads orders with its own client-credentials token (scope order:read:any, ORDER_MANAGEMENT_CLIENT_ID/_SECRET) and keeps doing the email->party->customer scoping; local dev issuer gained the client_credentials form grant and a customerId claim. Auth config (AUTH_ISSUER_URL, AUTH_AUDIENCE) is required at startup; plain-http issuer refused in Kubernetes or APP_ENV=production. BFF edits kept minimal (token source, config, devissuer).",
+      "rationale": "Forwarding the caller's token was rejected: Auth0 access tokens carry no customer id today, so every customer would get 403. Auth0 refusing a missing secret is left to runtime (502) instead of a startup error so the default compose still boots. Follow-up real-auth0-customer-id-claim added for the identity provider claim."
+    }
+  ],
+  "git": {
+    "branch": "task/real-order-management-api-auth",
+    "pr_number": 794,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/794",
+    "pushed_at": "2026-12-27T20:24:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T20:45:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/794",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1 (head 334db4ad, origin/main merged). Full tests/e2e suite passes (94s); e2e go.mod/go.sum changes are only the three indirect deps pulled by apiauthtest (go-jwt-middleware, go-jose, x/sync). 100% coverage under -race for pkg, order-management and BFF; gofmt, vet, golangci-lint (all modules), check-modules-standalone, rabbitmq import guard, order-management and BFF topology tests, board validator pass (shellcheck binary absent in this container; no shell scripts besides a small smoke-script edit). Isolated compose smoke (own project, images, volumes, torn down): 401 without/with bad/expired/wrong-audience token and with X-User-ID only, 200 owner and operator, 404 foreign order identical to unknown id, 403 missing scope, cancel own 201, foreign 404. Alg-confusion tests assert rejection; pinning mutation (RS256->HS256) fails the positive tests, loosening cannot be mutated through the library (tracked as follow-up)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T20:58:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran: pkg/apiauth(+test) 100%, order-management all packages 100%, BFF all packages 100% under -race (one stress-test flake in untouched bff rabbitmq pkg under parallel load, passed alone); gofmt, vet, golangci-lint all modules, check-modules-standalone, e2e go vet, board validator clean; merge-tree vs origin/main (431d31f6) clean. Mutation of the ownership check (o.CustomerID==p.CustomerID -> true) failed the handler tests, reverted. Skimmed diff incl. scope/ownership logic and 404-for-foreign-order."
+  }
+}
