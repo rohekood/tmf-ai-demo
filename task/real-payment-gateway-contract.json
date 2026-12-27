@@ -87,7 +87,7 @@
     "branch": "task/real-payment-gateway-contract",
     "pr_number": 795,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
-    "pushed_at": "2026-12-27T20:49:50Z"
+    "pushed_at": "2026-12-27T21:27:34Z"
   },
   "review": {
     "reviewed_at": "2026-12-27T20:54:10Z",
@@ -102,7 +102,7 @@
     ],
     "notes": "Re-review after rework round 2 (a509e0ff). On a temp copy, `helm dependency build releases/charts/tmf-platform` succeeds with the committed lock, no update, and leaves the lock byte-identical. `helm template` renders account-payment at the umbrella; with account-payment.enabled and env.appEnv/gatewayProvider/gatewayAllowMock set it renders APP_ENV, GATEWAY_PROVIDER, GATEWAY_ALLOW_MOCK. Default render has no such env (empty values). Chart.lock diff vs main is only account-payment 0.2.0->0.3.0, digest and generated timestamp; Chart.yaml is only the 0.10.0->0.11.0 bump. helm lint 0 failed; check-helm-charts OK; account-payment go test -race 100% in every package. Rest verified in round 1 (citations, SCA, refund questions, lint, modules). Branch 0 behind origin/main, merges cleanly. Followups tracked in real-payment-gateway-contract-followups. | pr-decision override (final independent check): everything else re-verified (100% coverage, mutation killed, fmt/vet/lint, modules, helm lock identical and template, citations ports.go:41/76-79, domain.go:189, saga.go:128, main.go:170, mock.go:29, validator, merge-tree clean, reviewed_at RFC3339), but the sentence the reviewer ticked as removed is still at payment-gateway.md:192."
   },
-  "stage": "needs_work",
+  "stage": "in_review",
   "questions": [
     {
       "timestamp": "2026-12-27T20:58:37Z",
