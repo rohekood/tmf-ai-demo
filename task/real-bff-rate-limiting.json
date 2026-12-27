@@ -1,7 +1,7 @@
 {
   "title": "BFF rate limiting per user and per IP",
   "description": "Priority: P1. The BFF API and websockets have no limits. Evidence: services/self-service (BFF). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [],
@@ -76,7 +76,7 @@
   "review": {
     "reviewed_at": "2026-12-27T20:07:22Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/792",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Production default for RATE_LIMIT_TRUSTED_PROXIES (chart, compose, nginx real_ip) trusts every private range, so any pod that can reach the BFF or the self-service nginx directly can set X-Forwarded-For and pick its own bucket (review smoke: 10 parallel anonymous calls straight to the BFF, each with a different XFF, were all admitted; without XFF 5 of 10 got 429). Authenticated per-user limits are unaffected, but the anonymous qualification and websocket-connect per-IP limits can be evaded in-cluster. Narrow the default to the pod network and ingress controller CIDRs where known, and turn networkPolicy.enabled on by default for the bff and self-service charts (the policy already restricts BFF ingress to the self-service pods and the ingress namespace); document the dependency in BFF_RATE_LIMITING.md"
@@ -92,8 +92,21 @@
       },
       {
         "summary": "No metrics for rejections (documented gap): add a BFF /metrics endpoint exposing RateLimiter.Rejected per scope and alert on sustained rejects"
+      },
+      {
+        "summary": "pr-decision override: Docs (BFF_RATE_LIMITING.md, and BFF_RUNBOOK.md if it repeats the claim): state plainly that the default RATE_LIMIT_TRUSTED_PROXIES trusts all private ranges, so any pod that can reach the BFF or self-service nginx directly can set X-Forwarded-For and choose its anonymous per-IP bucket (per-user limits unaffected), and give the narrowing step (set it to the ingress controller and pod CIDRs, and enable networkPolicy). Cite follow-up 1."
+      },
+      {
+        "summary": "pr-decision override: Docs: remove the false assurance at BFF_RATE_LIMITING.md lines ~109-110 and ~135 that an ingress limiter covers failed authentication. State plainly that NO ingress limiter (no limit-rps annotation) is configured in any chart or compose file today, so 401s are currently unlimited; the limiter itself stays a follow-up (follow-up 2)."
+      },
+      {
+        "summary": "pr-decision override: UI services/self-service/ui/src/api/client.ts (~line 203): retry a 429 for non-idempotent methods (POST, PUT, PATCH, DELETE) only when the response body code is RATE_LIMITED; GET/HEAD may keep retrying. Update the comment at lines ~165-169 that claims a 429 is always safe to repeat. Add failing-first tests in client.test.ts (non-idempotent with RATE_LIMITED retried, non-idempotent with other or missing code not retried, GET unaffected) and keep the UI coverage gate at 100%."
+      },
+      {
+        "summary": "pr-decision override: Follow-ups 4 (browser smoke of the 429 experience) and 5 (rejection metrics) stay in real-bff-rate-limiting-followups. Re-run BFF and UI coverage gates and harness:run-checks after the change."
       }
     ],
-    "notes": "BFF 100% coverage under -race, UI 100% gate, all configured checks, check-modules-standalone, helm lint, board validation pass. Own mutations killed (skip user limiter in API; drop WSConnect on /ws/events). Smoke in isolated compose project: 14 calls -> 10x404 then 429 with Retry-After and JSON body, other user unaffected, 401s uncounted, healthz and OPTIONS exempt, shop index and readyz 200 via nginx, /ws/events upgrade through nginx works, connect burst then rejects. In-cluster XFF spoofing of the anonymous bucket confirmed (follow-up 1). Branch is behind main by #788 but merges cleanly (merge-tree), compose/ARCHITECTURE edits do not conflict. Follow-ups in real-bff-rate-limiting-followups."
-  }
+    "notes": "BFF 100% coverage under -race, UI 100% gate, all configured checks, check-modules-standalone, helm lint, board validation pass. Own mutations killed (skip user limiter in API; drop WSConnect on /ws/events). Smoke in isolated compose project: 14 calls -> 10x404 then 429 with Retry-After and JSON body, other user unaffected, 401s uncounted, healthz and OPTIONS exempt, shop index and readyz 200 via nginx, /ws/events upgrade through nginx works, connect burst then rejects. In-cluster XFF spoofing of the anonymous bucket confirmed (follow-up 1). Branch is behind main by #788 but merges cleanly (merge-tree), compose/ARCHITECTURE edits do not conflict. Follow-ups in real-bff-rate-limiting-followups. | pr-decision override: independently re-ran BFF go test -race -cover (100% all packages) and it holds. But the docs name an ingress per-address limiter as the answer to unlimited 401s while none is configured anywhere (false assurance introduced by this PR), the docs do not state the in-cluster X-Forwarded-For spoofing weakness of the private-range default, and the UI retries any method on any 429 (small guard introduced by this PR, better fixed now than as a follow-up). Requirements are in the added comments."
+  },
+  "stage": "needs_work"
 }
