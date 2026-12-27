@@ -23,7 +23,7 @@ func TestValidationError(t *testing.T) {
 
 func TestTransition(t *testing.T) {
 	later := t0.Add(time.Hour)
-	ack := domain.WorkOrder{State: domain.WorkAcknowledged}
+	ack := domain.WorkOrder{State: domain.WorkAcknowledged, ScheduledStart: t0, ScheduledEnd: t0.Add(2 * time.Hour)}
 
 	prog, changed, err := ack.Transition(domain.WorkInProgress, later)
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestTransition(t *testing.T) {
 
 	done, changed, err := prog.Transition(domain.WorkCompleted, later)
 	require.NoError(t, err)
-	assert.True(t, changed, "inProgress may complete, at any time: there is no not-before-slot-start rule")
+	assert.True(t, changed, "inProgress may complete once the slot has started")
 	require.NotNil(t, done.CompletedAt)
 	assert.Equal(t, later, *done.CompletedAt)
 
@@ -63,6 +63,40 @@ func TestTransition(t *testing.T) {
 	assert.Contains(t, err.Error(), "cancelled work order")
 	_, _, err = ack.Transition(domain.WorkAcknowledged, later)
 	assert.True(t, domain.IsValidation(err))
+}
+
+// A visit cannot start or end before the slot it was booked for starts; from the first instant of
+// the slot it can, and a repeat of a finished step stays a no-op whatever the clock says.
+func TestTransition_NotBeforeTheSlotStarts(t *testing.T) {
+	slotStart := t0.Add(24 * time.Hour)
+	ack := domain.WorkOrder{State: domain.WorkAcknowledged, ScheduledStart: slotStart, ScheduledEnd: slotStart.Add(2 * time.Hour)}
+	early := slotStart.Add(-time.Nanosecond)
+
+	_, changed, err := ack.Transition(domain.WorkInProgress, early)
+	require.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.Contains(t, err.Error(), "cannot be inProgress before its slot starts at 2026-12-29T09:00:00Z")
+	assert.False(t, changed)
+
+	started := ack
+	started.State = domain.WorkInProgress
+	_, changed, err = started.Transition(domain.WorkCompleted, early)
+	require.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.Contains(t, err.Error(), "cannot be completed before its slot starts")
+	assert.False(t, changed)
+
+	prog, changed, err := ack.Transition(domain.WorkInProgress, slotStart)
+	require.NoError(t, err, "the first instant of the slot is allowed")
+	assert.True(t, changed)
+	done, changed, err := prog.Transition(domain.WorkCompleted, slotStart)
+	require.NoError(t, err)
+	assert.True(t, changed)
+
+	_, changed, err = done.Transition(domain.WorkCompleted, early)
+	require.NoError(t, err, "a repeat is a no-op, not an early completion")
+	assert.False(t, changed)
+	_, changed, err = ack.Transition(domain.WorkAcknowledged, early)
+	assert.True(t, domain.IsValidation(err))
+	assert.False(t, changed)
 }
 
 func TestCalendar_Slots(t *testing.T) {

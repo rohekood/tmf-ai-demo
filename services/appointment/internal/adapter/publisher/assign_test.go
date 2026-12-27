@@ -12,6 +12,7 @@ import (
 
 	"tmf/services/appointment/internal/adapter/publisher"
 	"tmf/services/appointment/internal/adapter/repository"
+	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
 	"tmf/services/appointment/internal/usecase"
@@ -24,8 +25,8 @@ const boundedWait = 20 * time.Second
 // another is a second use case over the database of f, with its own options, so that a race can
 // hold one side open through a hook while the other runs plain.
 func (f flow) another(opts ...usecase.Option) *usecase.Scheduling {
-	opts = append([]usecase.Option{usecase.WithClock(func() time.Time { return now })}, opts...)
-	return usecase.New(repository.NewRepo(f.db), repository.NewTransactionManager(f.db), publisher.NewOutboxPublisher(), opts...)
+	opts = append([]usecase.Option{usecase.WithClock(func() time.Time { return now }), usecase.WithLocalCrew()}, opts...)
+	return usecase.New(repository.NewRepo(f.db), repository.NewTransactionManager(f.db), publisher.NewOutboxPublisher(), standin.New(repository.NewRepo(f.db)), opts...)
 }
 
 // within runs fn and returns its error, failing the test (instead of hanging) when it does not
@@ -406,6 +407,7 @@ func TestAssignVersusCompletion_SerialiseOnTheWorkOrderLock(t *testing.T) {
 	ctx := userCtx()
 	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
 	require.NoError(t, err)
+	slotStarted(t)
 	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 
@@ -438,6 +440,7 @@ func TestAssignVersusStart_SerialiseOnTheWorkOrderLock(t *testing.T) {
 	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
 	require.NoError(t, err)
 
+	slotStarted(t)
 	assignErr, startErr := raceBlocked(t, f, g,
 		func() error { _, err := f.uc.AssignTechnician(ctx, w.ID, "TECH-002"); return err },
 		func() error { _, err := f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress); return err },

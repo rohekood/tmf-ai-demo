@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -445,6 +446,24 @@ func TestPatchAppointment_Refusals(t *testing.T) {
 		assertError(t, serve(t, failing, http.MethodPatch, apptPath+"/"+id, `{"status":"cancelled"}`, ct...), tc.status, tc.code)
 		assertError(t, serve(t, failing, http.MethodPatch, apptPath+"/"+id,
 			`{"validFor":{"startDateTime":"2026-12-30T10:00:00Z","endDateTime":"2026-12-30T12:00:00Z"}}`, ct...), tc.status, tc.code)
+	}
+}
+
+// The workforce system is external: its being down is a 503 the caller may retry, and editing a
+// crew it owns is a 501; neither leaks the cause.
+func TestWorkforceFailuresAreAnsweredAsUnavailableOrNotSupported(t *testing.T) {
+	id := "22222222-2222-4222-8222-222222222222"
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{fmt.Errorf("dispatch: %w: dial tcp 10.0.0.1: refused", domain.ErrWorkforceUnavailable), 503, "workforceUnavailable"},
+		{domain.ErrNotSupported, 501, "notSupported"},
+	} {
+		rec := serve(t, &fakeService{err: tc.err}, http.MethodPatch, woPath+"/"+id, `{"state":"inProgress"}`, "Content-Type", "application/merge-patch+json")
+		assertError(t, rec, tc.status, tc.code)
+		assert.NotContains(t, rec.Body.String(), "10.0.0.1")
 	}
 }
 

@@ -57,6 +57,13 @@ var (
 	ErrAlreadyExists = errors.New("already exists")
 	// ErrInvalidTransition is a work order state change the lifecycle does not allow.
 	ErrInvalidTransition = errors.New("the change is not allowed in the current state")
+	// ErrWorkforceUnavailable is a call to the field workforce system (WFM) that could not be
+	// completed: it was not reachable, timed out, or answered with something transient. Nothing
+	// was recorded; the caller may try again (HTTP 503).
+	ErrWorkforceUnavailable = errors.New("the field workforce system is unavailable")
+	// ErrNotSupported is an operation the configured workforce adapter does not offer, such as
+	// editing the crew when a real WFM owns it.
+	ErrNotSupported = errors.New("not supported by the configured workforce system")
 )
 
 // ValidationError reports input that breaks a rule of the model; Message names the field.
@@ -117,9 +124,10 @@ type BookedSlot struct {
 // Transition returns the work order moved to target at now, and whether anything changed. A
 // repeated move to the current state is a no-op (so completing twice publishes one event); moving
 // back, or to a state the API does not set, is refused. A work order must be started (inProgress)
-// before it can be completed: a job nobody started is not done. There is deliberately no
-// "not before the slot starts" rule: the demo has no technician app and its slots lie in the
-// future, so such a rule would make completion impossible to drive (see docs/ARCHITECTURE.md).
+// before it can be completed: a job nobody started is not done. Neither can happen before the
+// slot starts: a visit cannot begin or end before the time it was booked for, so now must not be
+// before ScheduledStart (the field workforce system reports real visits, which are never early;
+// docs/interfaces/external/wfm.md section 2.5).
 func (w WorkOrder) Transition(target string, now time.Time) (WorkOrder, bool, error) {
 	if target != WorkInProgress && target != WorkCompleted {
 		return w, false, Invalid("state must be %s or %s", WorkInProgress, WorkCompleted)
@@ -133,6 +141,10 @@ func (w WorkOrder) Transition(target string, now time.Time) (WorkOrder, bool, er
 	if target == WorkCompleted && w.State != WorkInProgress {
 		return w, false, fmt.Errorf("%w: a work order in state %s must be %s before it is %s",
 			ErrInvalidTransition, w.State, WorkInProgress, WorkCompleted)
+	}
+	if now.Before(w.ScheduledStart) {
+		return w, false, fmt.Errorf("%w: a work order cannot be %s before its slot starts at %s",
+			ErrInvalidTransition, target, w.ScheduledStart.UTC().Format(time.RFC3339))
 	}
 	w.State = target
 	w.UpdatedAt = now

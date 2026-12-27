@@ -18,23 +18,37 @@ import (
 	"tmf/services/appointment/internal/core/ports"
 )
 
-func TestMigrate_SeedsTheTechniciansAndIsIdempotent(t *testing.T) {
+func TestMigrate_SeedsNoTechnicianAndIsIdempotent(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Migrate(url), "a second run has nothing to apply")
 
 	techs, err := repository.NewRepo(openDB(t, url)).ListTechnicians(context.Background())
 	require.NoError(t, err)
-	crew := func(id, name string) domain.Technician {
-		return domain.Technician{ID: id, Name: name, Shifts: domain.WorkWeek(8, 16), Areas: []string{domain.AnyArea}}
-	}
-	assert.Equal(t, []domain.Technician{crew("TECH-001", "Field technician 1"), crew("TECH-002", "Field technician 2")}, techs,
-		"the seeded crew works Monday to Friday 08-16 UTC everywhere")
+	assert.Empty(t, techs, "the technicians belong to the workforce system: migrations are schema only")
 
 	assert.ErrorContains(t, repository.Migrate("postgres://nobody@127.0.0.1:1/none?sslmode=disable"), "failed to initialize migrations")
 	restore := repository.SetNewSource(func() (source.Driver, error) { return nil, errors.New("no files") })
 	defer restore()
 	assert.ErrorContains(t, repository.Migrate(url), "failed to read the embedded migrations")
+}
+
+// A database that ran the migrations of the time has the crew they seeded: it is kept, and a
+// database upgraded from before the availability migration gets its shifts and areas, as before.
+func TestMigrate_AnExistingCrewIsKeptAndGivenItsAvailability(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -1))
+	db := openDB(t, url)
+	require.NoError(t, db.Exec(`INSERT INTO technicians (id, name) VALUES ('TECH-001', 'Field technician 1'), ('TECH-002', 'Field technician 2')`).Error)
+
+	require.NoError(t, repository.Migrate(url))
+	techs, err := repository.NewRepo(db).ListTechnicians(context.Background())
+	require.NoError(t, err)
+	crew := func(id, name string) domain.Technician {
+		return domain.Technician{ID: id, Name: name, Shifts: domain.WorkWeek(8, 16), Areas: []string{domain.AnyArea}}
+	}
+	assert.Equal(t, []domain.Technician{crew("TECH-001", "Field technician 1"), crew("TECH-002", "Field technician 2")}, techs)
 }
 
 func TestMigrate_ReportsAConflictingSchema(t *testing.T) {

@@ -374,6 +374,11 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	case errors.Is(err, domain.ErrSlotUnavailable), errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, domain.ErrWorkforceUnavailable):
+		slog.Error("the field workforce system is unavailable", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "workforceUnavailable", "the field workforce system is unavailable, try again later")
+	case errors.Is(err, domain.ErrNotSupported):
+		writeError(w, http.StatusNotImplemented, "notSupported", "the configured workforce system owns this: it cannot be changed here")
 	default:
 		slog.Error("appointment request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")

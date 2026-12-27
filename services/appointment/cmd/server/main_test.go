@@ -147,6 +147,26 @@ func envOf(vars map[string]string) func(string) string {
 // bound, a cancel func and the channel run's result arrives on.
 func startRun(t *testing.T) (addr string, stopRun func(), done chan error, fake *fakePublisher) {
 	t.Helper()
+	return startRunWith(t, map[string]string{"APPOINTMENT_STANDIN_SEED_CREW": "true"})
+}
+
+// shift is how far the clock of the use case is ahead of the real one, in nanoseconds.
+var shift atomic.Int64
+
+// jumpTo moves the clock of the use case to at, for the rest of the test: a work order can only
+// start once its slot has, and the slots lie days ahead.
+func jumpTo(t *testing.T, at time.Time) {
+	t.Helper()
+	orig := clock
+	clock = func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
+	shift.Store(int64(time.Until(at)))
+	t.Cleanup(func() { clock = orig; shift.Store(0) })
+}
+
+// startRunWith is startRun with more environment than the database and the broker (a DB_URL of
+// its own too, to run on a database a run before it left).
+func startRunWith(t *testing.T, extra map[string]string) (addr string, stopRun func(), done chan error, fake *fakePublisher) {
+	t.Helper()
 	fake = useFakePublisher(t)
 	bound := porttest.NewBound()
 	orig := listen
@@ -162,8 +182,14 @@ func startRun(t *testing.T) (addr string, stopRun func(), done chan error, fake 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done = make(chan error, 1)
-	url := newDatabase(t)
-	go func() { done <- run(ctx, envOf(map[string]string{"DB_URL": url, "RABBITMQ_URL": brokerURL})) }()
+	env := map[string]string{"DB_URL": extra["DB_URL"], "RABBITMQ_URL": brokerURL}
+	if env["DB_URL"] == "" {
+		env["DB_URL"] = newDatabase(t)
+	}
+	for k, v := range extra {
+		env[k] = v
+	}
+	go func() { done <- run(ctx, envOf(env)) }()
 	return "127.0.0.1:" + bound.Wait(t, "http server"), cancel, done, fake
 }
 
@@ -250,7 +276,8 @@ func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
 	base := "http://" + addr
 	hdr := map[string]string{"X-User-ID": "alice", "X-Correlation-ID": "corr-42"}
 
-	code, body := callAs(t, http.MethodPost, base+appts, slotBody(nextTuesday10(), `,"relatedEntity":[{"id":"ord-1","role":"productOrder"}]`), hdr)
+	slotStart := nextTuesday10()
+	code, body := callAs(t, http.MethodPost, base+appts, slotBody(slotStart, `,"relatedEntity":[{"id":"ord-1","role":"productOrder"}]`), hdr)
 	require.Equal(t, http.StatusCreated, code, body)
 	var created struct {
 		ID            string
@@ -268,6 +295,10 @@ func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
 	patchHdr := map[string]string{"Content-Type": "application/merge-patch+json"}
 	code, body = callAs(t, http.MethodPatch, base+orders+"/"+workOrderID, `{"state":"completed"}`, patchHdr)
 	require.Equal(t, http.StatusConflict, code, "an unstarted work order cannot complete: %s", body)
+	code, body = callAs(t, http.MethodPatch, base+orders+"/"+workOrderID, `{"state":"inProgress"}`, patchHdr)
+	require.Equal(t, http.StatusConflict, code, "a visit cannot start before its slot: %s", body)
+	assert.Contains(t, body, "before its slot starts")
+	jumpTo(t, slotStart)
 	code, body = callAs(t, http.MethodPatch, base+orders+"/"+workOrderID, `{"state":"inProgress"}`, patchHdr)
 	require.Equal(t, http.StatusOK, code, body)
 

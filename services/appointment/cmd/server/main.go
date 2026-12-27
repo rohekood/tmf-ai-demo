@@ -27,6 +27,7 @@ import (
 	"tmf/services/appointment/internal/adapter/publisher"
 	"tmf/services/appointment/internal/adapter/repository"
 	"tmf/services/appointment/internal/adapter/worker"
+	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/usecase"
 )
 
@@ -42,10 +43,15 @@ const (
 // run's failure paths can be reached without breaking a live database, the port can be
 // kernel-assigned and no broker is needed.
 var (
-	exit         = os.Exit
-	migrate      = repository.Migrate
-	listen       = httpserver.Listen
-	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+	// clock is the time source of the use case (moved by APPOINTMENT_STANDIN_CLOCK_OFFSET); a seam
+	// so a test can reach the start of a slot booked days ahead.
+	clock = time.Now
+	// seedFixtureCrew loads the stand-in's fixture crew; a seam so its failure can be reached.
+	seedFixtureCrew = seedCrew
+	exit            = os.Exit
+	migrate         = repository.Migrate
+	listen          = httpserver.Listen
+	newPublisher    = func(url string) (rabbitmq.Publisher, error) {
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 )
@@ -77,8 +83,10 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080) and the DB_* pool settings of
-// pkg/dbpool.
+// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080), the DB_* pool settings of
+// pkg/dbpool, and the field workforce adapter: APPOINTMENT_WFM_PROVIDER (default "standin", the
+// only one) with APP_ENV and APPOINTMENT_WFM_ALLOW_STANDIN, plus the stand-in's
+// APPOINTMENT_STANDIN_SEED_CREW and APPOINTMENT_STANDIN_CLOCK_OFFSET (see readWorkforceConfig).
 func run(ctx context.Context, getEnv func(string) string) error {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
@@ -91,6 +99,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return errors.New("RABBITMQ_URL environment variable is required")
 	}
 	retention, err := envconfig.PositiveDuration("APPOINTMENT_OUTBOX_RETENTION", getEnv("APPOINTMENT_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
+	}
+	wfm, err := readWorkforceConfig(getEnv)
 	if err != nil {
 		return err
 	}
@@ -122,7 +134,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
+	// The only workforce adapter is the stand-in (readWorkforceConfig refuses any other), over the
+	// technician tables of the service's own database.
+	repo := repository.NewRepo(db)
+	offset := wfm.clockOffset
+	if offset != 0 {
+		slog.Warn("the clock of the stand-in is moved forward: for smoke runs only", "offset", offset.String())
+	}
+	opts := []usecase.Option{usecase.WithLocalCrew(), usecase.WithWorkforceTimeout(wfm.timeout), usecase.WithClock(func() time.Time { return clock().Add(offset) })}
+	uc := usecase.New(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repo), opts...)
+	if wfm.seedCrew {
+		if err := seedFixtureCrew(ctx, uc); err != nil {
+			return err
+		}
+	}
 
 	mux := http.NewServeMux()
 	handler.New(uc).Register(mux)

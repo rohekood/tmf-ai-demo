@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/services/appointment/internal/adapter/repository"
+	"tmf/services/appointment/internal/adapter/workforce/standin"
 )
 
 // adminURL is the test Postgres, set by TestMain; every test gets a database of its own on it.
@@ -76,5 +77,27 @@ func newDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	seedCrew(t, db)
 	return db
+}
+
+// seedCrew creates the fixture crew (TECH-001 and TECH-002, working Monday to Friday 08:00 to
+// 16:00 UTC everywhere): the migrations no longer seed technicians.
+func seedCrew(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	repo := repository.NewRepo(db)
+	for _, tech := range standin.DefaultCrew() {
+		require.NoError(t, repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			return repo.CreateTechnician(ctx, &tech)
+		}))
+	}
+}
+
+// slotStarted moves the clock of the use cases (they read now) to the start of the slot booked at
+// tue, for the rest of the test: a visit cannot start or end before its slot starts.
+func slotStarted(t *testing.T) {
+	t.Helper()
+	before := now
+	now = tue
+	t.Cleanup(func() { now = before })
 }
