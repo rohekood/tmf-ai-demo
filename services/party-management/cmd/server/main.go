@@ -15,6 +15,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/config"
 	infraPostgres "tmf/services/party-management/internal/infrastructure/postgres"
@@ -40,6 +41,11 @@ var (
 	// listenHTTP binds the health and metrics server; tests wrap it to learn the port the kernel
 	// assigned, instead of probing for a free port and racing other processes for it.
 	listenHTTP = net.Listen
+	// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test
+	// can observe it. outboxPruneInterval is how often it looks, a variable so a test can
+	// shorten it.
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
 )
 
 // outboxStopTimeout bounds how long shutdown waits for the outbox worker goroutine.
@@ -266,14 +272,20 @@ func run(
 	// after run and would cut the goroutine off), but the wait is bounded: a publish
 	// stalled on a dead broker must not hang the exit. Deferred after connMgr.Close so
 	// the wait happens while the connection is still open.
-	outboxDone := make(chan struct{})
+	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(signalCtx)
 	}()
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(signalCtx, outbox.NewPruner(outboxRepo, cfg.OutboxRetention, outboxPruneInterval))
+	}()
 	defer func() {
 		stop()
 		waitDone(outboxDone, outboxStopTimeout, "outbox worker", logger)
+		// The pruner's only blocking call is a statement bound to signalCtx, so it ends at once.
+		<-prunerDone
 	}()
 
 	// A listener that stops after a broker connection loss is restarted on the reconnected

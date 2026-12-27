@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"tmf/pkg/health"
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
@@ -180,6 +181,22 @@ func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+}
+
+func TestRun_RejectsAnInvalidOutboxRetentionBeforeConnecting(t *testing.T) {
+	for _, bad := range []string{"soon", "0s", "-1h"} {
+		err := run(context.Background(), func(k string) string {
+			switch k {
+			case "DB_URL":
+				return "postgres://unreachable.invalid/db"
+			case "SHOPPING_CART_OUTBOX_RETENTION":
+				return bad
+			}
+			return ""
+		})
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "SHOPPING_CART_OUTBOX_RETENTION", bad)
+	}
 }
 
 func TestRun_FailsWhenTheHealthPortIsTaken(t *testing.T) {
@@ -847,6 +864,95 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 	default:
 		t.Fatal("run returned before the outbox worker stopped")
 	}
+}
+
+// TestRun_WaitsForTheOutboxPruner: run starts the pruner of published outbox rows and does not
+// return before it has stopped (same choreography as TestRun_WaitsForTheOutboxWorker).
+func TestRun_WaitsForTheOutboxPruner(t *testing.T) {
+	started := make(chan struct{})
+	ctxEnded := make(chan struct{})
+	release := make(chan struct{})
+	stopped := make(chan struct{})
+	old := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(ctxEnded)
+		<-release
+		close(stopped)
+	}
+	defer func() { runOutboxPruner = old }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox pruner was not started")
+	}
+	cancel()
+	<-ctxEnded
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("run returned (%v) while the outbox pruner was still running", err)
+	case <-time.After(3 * time.Second):
+	}
+	close(release)
+	require.NoError(t, <-done)
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the outbox pruner stopped")
+	}
+}
+
+// TestRun_PrunesPublishedOutboxRows runs the service with a short retention: a published row
+// older than it is deleted and a fresh published row is not (PENDING survival is the worker
+// test's: the live relay would publish, then prune, a PENDING row here).
+func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
+	url := newDatabase(t, "prune")
+	oldInterval := outboxPruneInterval
+	outboxPruneInterval = 100 * time.Millisecond
+	defer func() { outboxPruneInterval = oldInterval }()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return url
+		case "SHOPPING_CART_OUTBOX_RETENTION":
+			return "1h"
+		}
+		return testEnv(k)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+
+	db, err := gorm.Open(gormPostgres.Open(url), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() { sqlDB, _ := db.DB(); _ = sqlDB.Close() })
+	insert := func(id, status, age string) {
+		// The service migrates as it starts, so the insert is retried until the table exists.
+		require.Eventually(t, func() bool {
+			return db.Exec("INSERT INTO outbox_events (id, topic, payload, status, created_at) VALUES (?, 'x', '{}', ?, NOW() - ?::interval)", id, status, age).Error == nil
+		}, 30*time.Second, 100*time.Millisecond)
+	}
+	const oldID, freshID = "00000000-0000-0000-0000-0000000000b1", "00000000-0000-0000-0000-0000000000b2"
+	insert(freshID, "PUBLISHED", "0 seconds")
+	insert(oldID, "PUBLISHED", "30 days")
+	count := func(id string) (n int64) {
+		require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE id = ?", id).Scan(&n).Error)
+		return n
+	}
+
+	require.Eventually(t, func() bool { return count(oldID) == 0 }, 30*time.Second, 100*time.Millisecond, "the old published row was not pruned")
+	assert.EqualValues(t, 1, count(freshID))
 }
 
 // TestRun_PriceUpdateCommandIsConsumedAndStaleVersionsAreDropped drives the Pricing hand-back

@@ -1,22 +1,61 @@
 {
   "title": "Wire the outbox Pruner with retention in the remaining services",
   "description": "Priority: P2. Published outbox rows grow unbounded in: customer-management, party-management, pocv, product-catalog-management, qualification, service-catalog, shopping-cart. Evidence: pkg/outbox/pruner.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/*",
   "depends_on": [],
   "checklist": [
     {
       "step": "Pruner wired with configurable retention in each listed service",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests per service; docs list the retention env var",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Each service reads <SERVICE>_OUTBOX_RETENTION through pkg/envconfig.PositiveDuration (default 168h, hourly pass, startup refusal naming the variable), exactly as quote/resource-allocation do: CUSTOMER_MANAGEMENT_, PARTY_MANAGEMENT_, POCV_, PRODUCT_CATALOG_MANAGEMENT_, QUALIFICATION_, SERVICE_CATALOG_, SHOPPING_CART_OUTBOX_RETENTION.",
+      "rationale": "Mirrors the existing eight users of pkg/outbox.Pruner so operators see one convention. Rejected a shared unprefixed name (two services in one environment would not be tunable apart) and a values-driven chart key (the quote chart already forwards it through env.extra)."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "PruneOutbox lives where each service keeps its outbox writes: on OutboxRepository (customer-management, party-management, which relay through the repository) and on OutboxWorker (the other five, which relay through the worker), deleting status=PUBLISHED AND created_at < cutoff only.",
+      "rationale": "Follows quote/order-management (repository) and resource-allocation (worker). PENDING, FAILED, DEAD, SKIPPED_STALE and IN_FLIGHT rows are never touched. Rejected a new shared SQL helper in pkg/outbox: the table models differ per service (gorm model, database/sql in qualification) and pkg/outbox deliberately only holds the loop."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv is wired in internal/app (Config.OutboxRetention, runOutboxPruner seam) plus the env read in cmd/server, not in cmd/server alone; a zero or negative OutboxRetention means the 168h default, never delete-at-once.",
+      "rationale": "pocv's cmd/server only builds app.Config; the outbox worker is created and started in app.Run, so the pruner has to start there too. saga_lifecycle (touched by real-payment-method-tokenization) is untouched. The zero-means-default rule protects every zero app.Config used by callers and tests from wiping the table; cmd/server still rejects a non-positive env value."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Write-guarded services keep their guard: customer-management and party-management delete inside db.Transaction on the closure handle (as Relay does), pocv deletes through RunAs as the pocv system user with WriteTx, qualification through execAsSystem.",
+      "rationale": "Each of those services has a source scan (write_guard_test) that fails on a delete issued on the bare connection; weakening the scan was rejected. outbox_events has no audit trigger in any of the seven, so no audit attribution is lost."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "run waits for the pruner goroutine on shutdown but without a timeout in customer-management, party-management, product-catalog-management and qualification.",
+      "rationale": "The pruner's only blocking call is a statement bound to the run context, so it ends at once; a timeout would add a branch no test can reach. The outbox worker keeps its existing bounded wait where it had one. In product-catalog-management the worker is still started with a bare `go` (not waited, unchanged); only the new pruner is waited."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Charts: each of the seven charts now sets its <SERVICE>_OUTBOX_RETENTION=168h in env.extra (as the quote chart does) and gets a minor version bump (0.3.0 to 0.4.0, service-catalog 0.2.0 to 0.3.0); tmf-platform goes 0.12.0 to 0.13.0 with Chart.lock regenerated by helm dependency update on a temp copy.",
+      "rationale": "extra is the existing forwarding mechanism; a new chart value would need template changes in seven charts for no gain. docker-compose is not touched (the service default applies); the in-flight network-inventory task owns that file. If the other in-flight task also bumps tmf-platform, the later merge has to renumber and regenerate Chart.lock."
     }
   ]
 }

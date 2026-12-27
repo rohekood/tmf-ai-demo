@@ -64,7 +64,11 @@ env:
     secretName: ""
     secretKey: SERVICE_CATALOG_DB_URL
   # Extra container env (list of EnvVar).
-  extra: []
+  # SERVICE_CATALOG_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
+  # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
+  extra:
+    - name: SERVICE_CATALOG_OUTBOX_RETENTION
+      value: "168h"
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
 # maxOpenConns connections from this service, so keep the product below max_connections. The

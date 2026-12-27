@@ -67,6 +67,11 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		return err
 	}
 
+	if cfg.OutboxRetention, err = envconfig.PositiveDuration("POCV_OUTBOX_RETENTION", getenv("POCV_OUTBOX_RETENTION"), cfg.OutboxRetention, "168h"); err != nil {
+		logger.Error("POCV Service failed", "error", err)
+		return err
+	}
+
 	if cfg.CompensationMaxAttempts, err = intEnv(getenv, "SAGA_COMPENSATION_MAX_ATTEMPTS", cfg.CompensationMaxAttempts); err != nil {
 		logger.Error("POCV Service failed", "error", err)
 		return err

@@ -226,3 +226,30 @@ func TestRun_RejectsInvalidSagaTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestRun_OutboxRetentionFromEnvironment(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, _ := testLogger()
+
+	if err := run(context.Background(), env(nil), logger); err != nil || got.OutboxRetention != 168*time.Hour {
+		t.Fatalf("default = %v, %v; want 168h", got.OutboxRetention, err)
+	}
+	if err := run(context.Background(), env(map[string]string{"POCV_OUTBOX_RETENTION": "36h"}), logger); err != nil || got.OutboxRetention != 36*time.Hour {
+		t.Fatalf("env = %v, %v; want 36h", got.OutboxRetention, err)
+	}
+}
+
+func TestRun_RejectsInvalidOutboxRetention(t *testing.T) {
+	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
+	for _, v := range []string{"soon", "0s", "-1h", "7"} {
+		logger, buf := testLogger()
+		err := run(context.Background(), env(map[string]string{"POCV_OUTBOX_RETENTION": v}), logger)
+		if err == nil || !strings.Contains(err.Error(), "POCV_OUTBOX_RETENTION") {
+			t.Fatalf("%q: got %v, want an error naming POCV_OUTBOX_RETENTION", v, err)
+		}
+		if !strings.Contains(buf.String(), "want a positive duration") {
+			t.Fatalf("%q: missing log: %s", v, buf.String())
+		}
+	}
+}

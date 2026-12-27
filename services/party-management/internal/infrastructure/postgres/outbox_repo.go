@@ -77,3 +77,19 @@ func (r *OutboxRepository) Relay(ctx context.Context, limit int, publish func(co
 		return nil
 	})
 }
+
+// PruneOutbox deletes the PUBLISHED outbox rows created before the cutoff and returns how many it
+// removed; PENDING and FAILED rows are never deleted. It makes the repository the store of
+// pkg/outbox's Pruner. Like Relay it owns its transaction: outbox_events has no audit trigger.
+func (r *OutboxRepository) PruneOutbox(ctx context.Context, before time.Time) (int64, error) {
+	var removed int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("status = ? AND created_at < ?", domain.StatusPublished, before).Delete(&outboxEventModel{})
+		removed = res.RowsAffected
+		return res.Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
