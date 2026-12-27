@@ -685,7 +685,7 @@ services:
   resource-allocation:
     # TMF652 Resource Ordering, TMF634 Resource Catalog and the pools of TMF685 (Resource Pool
     # Management), first slice: a resource order allocates a port, a VLAN id or an ONT from a
-    # seeded pool (8 of each, resources can be added and retired) for an RFS, once per externalId
+    # pool (8 of each, seeded for compose, resources can be added and retired) for an RFS, once per externalId
     # and all or nothing, and cancelling it releases them. Commands: cmd.resource.order.create
     # and cmd.resource.order.cancel (ex.domain.resource -> q.resource.allocation); the answers
     # evt.resource.order.completed, .failed and .cancelled go out through the transactional outbox
@@ -717,6 +717,19 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_resource_allocation_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # The network inventory of record is external (docs/interfaces/external/network-inventory.md);
+      # the stand-in (the service's own pool tables) is the only adapter, a test double. With
+      # APP_ENV=production it is refused unless RESOURCE_INVENTORY_ALLOW_STANDIN=true. The
+      # migrations seed no pool. The fixture stock (RESOURCE_STANDIN_SEED_POOLS, 8 ports, 8 VLAN
+      # ids, 8 ONTs, loaded into an empty stock) is for dev, tests and staging, so it defaults to
+      # true: a plain 'docker compose up' (and scripts/smoke-pocv-saga-payment.sh) can reserve. It is
+      # REFUSED with APP_ENV=production, so a production-mode compose must set
+      # RESOURCE_STANDIN_SEED_POOLS=false (it fails loudly at start otherwise, as the appointment
+      # service's APPOINTMENT_STANDIN_SEED_CREW does).
+      - APP_ENV=${APP_ENV:-}
+      - RESOURCE_INVENTORY_PROVIDER=${RESOURCE_INVENTORY_PROVIDER:-}
+      - RESOURCE_INVENTORY_ALLOW_STANDIN=${RESOURCE_INVENTORY_ALLOW_STANDIN:-}
+      - RESOURCE_STANDIN_SEED_POOLS=${RESOURCE_STANDIN_SEED_POOLS:-true}
     depends_on:
       postgres:
         condition: service_healthy

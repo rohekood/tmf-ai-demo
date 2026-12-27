@@ -147,7 +147,14 @@ var contentionTimeout = 10 * time.Second
 
 type allocated struct{ ID, Value string }
 
-// Allocate takes a free resource of the pool for the order item. ErrPoolExhausted means the pool
+// heldSQL reads the resource an order item holds already.
+const heldSQL = `SELECT id, value, resource_specification_id AS specification_id FROM pool_items WHERE allocated_item_id = ?`
+
+type held struct{ ID, Value, SpecificationID string }
+
+// Allocate takes a free resource of the pool for the order item. It is idempotent: an item that
+// holds a resource of the specification already gets that one back and nothing more is taken (an
+// item that holds one of another specification is a domain.ErrInvalidRequest). ErrPoolExhausted means the pool
 // has no resource that is free or might still become so; a resource that is free but locked by a
 // concurrent transaction is waited for, so a contender that rolls back never turns a request into
 // a false exhaustion. The wait can deadlock with another allocation that waits the other way
@@ -156,6 +163,16 @@ func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, no
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return domain.Allocation{}, err
+	}
+	var mine []held
+	if err := tx.Raw(heldSQL, itemUID).Scan(&mine).Error; err != nil {
+		return domain.Allocation{}, err
+	}
+	if len(mine) > 0 {
+		if mine[0].SpecificationID != specificationID {
+			return domain.Allocation{}, fmt.Errorf("%w: the key already holds a resource of %s, not %s", domain.ErrInvalidRequest, mine[0].SpecificationID, specificationID)
+		}
+		return domain.Allocation{ID: mine[0].ID, Value: mine[0].Value}, nil
 	}
 	args := map[string]any{"item": itemUID, "now": now, "spec": specificationID}
 	for round := 0; round < maxRounds; round++ {
@@ -254,9 +271,9 @@ func (r *Repo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate boo
 	return orders[0], nil
 }
 
-// itemsQuery reads the items of orders with the pool resource each holds (or held).
-const itemsQuery = `SELECT i.*, p.value AS pool_value FROM resource_order_items i
-LEFT JOIN pool_items p ON p.id = i.pool_item_id WHERE i.resource_order_id IN ? ORDER BY i.position`
+// itemsQuery reads the items of orders; each carries the resource the network inventory reserved
+// for it (resource_ref and resource_value, kept once it is cancelled).
+const itemsQuery = `SELECT * FROM resource_order_items WHERE resource_order_id IN ? ORDER BY position`
 
 // withItems reads the items of the orders in one query and assembles the domain orders.
 func (r *Repo) withItems(ctx context.Context, rows []OrderModel) ([]domain.Order, error) {
@@ -264,7 +281,7 @@ func (r *Repo) withItems(ctx context.Context, rows []OrderModel) ([]domain.Order
 	for i, m := range rows {
 		ids[i] = m.ID
 	}
-	var items []itemRow
+	var items []OrderItemModel
 	if err := GetTx(ctx, r.db).Raw(itemsQuery, ids).Scan(&items).Error; err != nil {
 		return nil, err
 	}
@@ -279,18 +296,21 @@ func (r *Repo) withItems(ctx context.Context, rows []OrderModel) ([]domain.Order
 	return out, nil
 }
 
-// Release stores the cancelled order and frees the pool resources of its items.
-func (r *Repo) Release(ctx context.Context, o domain.Order) error {
+// SaveAllocation records the resource the inventory reserved on the order item.
+func (r *Repo) SaveAllocation(ctx context.Context, itemUID string, a domain.Allocation) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return err
 	}
-	uids := make([]string, len(o.Items))
-	for i, it := range o.Items {
-		uids[i] = it.UID
-	}
-	if err := tx.Model(&PoolItemModel{}).Where("allocated_item_id IN ?", uids).
-		Updates(map[string]any{"allocated_item_id": nil, "allocated_at": nil}).Error; err != nil {
+	return tx.Model(&OrderItemModel{}).Where("id = ?", itemUID).
+		Updates(map[string]any{"resource_ref": a.ID, "resource_value": a.Value}).Error
+}
+
+// StoreCancellation stores the cancelled order and its items. The pool resources are freed by
+// ReleaseResources (the stand-in inventory's Release).
+func (r *Repo) StoreCancellation(ctx context.Context, o domain.Order) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
 		return err
 	}
 	if err := tx.Model(&OrderItemModel{}).Where("resource_order_id = ?", o.ID).Update("state", domain.StateCancelled).Error; err != nil {
@@ -299,6 +319,25 @@ func (r *Repo) Release(ctx context.Context, o domain.Order) error {
 	return tx.Model(&OrderModel{}).Where("id = ?", o.ID).Updates(map[string]any{
 		"state": o.State, "cancellation_reason": o.CancellationReason, "updated_at": o.UpdatedAt, "cancelled_at": o.CancelledAt,
 	}).Error
+}
+
+// ReleaseResources frees the pool resources the order items (by UID) hold and unlinks the items
+// from them (the order item keeps the resource it held as history in resource_ref and
+// resource_value, and the live-item unique index must not still name a resource that is free
+// again); an item that holds none changes nothing.
+func (r *Repo) ReleaseResources(ctx context.Context, itemUIDs []string) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	if len(itemUIDs) == 0 {
+		return nil
+	}
+	if err := tx.Model(&PoolItemModel{}).Where("allocated_item_id IN ?", itemUIDs).
+		Updates(map[string]any{"allocated_item_id": nil, "allocated_at": nil}).Error; err != nil {
+		return err
+	}
+	return tx.Model(&OrderItemModel{}).Where("id IN ?", itemUIDs).Update("pool_item_id", nil).Error
 }
 
 func (r *Repo) ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {

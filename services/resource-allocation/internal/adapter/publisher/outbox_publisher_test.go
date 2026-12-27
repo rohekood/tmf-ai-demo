@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/resource-allocation/internal/adapter/inventory/standin"
 	"tmf/services/resource-allocation/internal/adapter/publisher"
 	"tmf/services/resource-allocation/internal/adapter/repository"
 	"tmf/services/resource-allocation/internal/core/domain"
@@ -29,8 +30,9 @@ type flow struct {
 func newFlow(t *testing.T) flow {
 	t.Helper()
 	db := newDB(t)
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
-		usecase.WithClock(func() time.Time { return now }))
+	repo := repository.NewRepo(db)
+	uc := usecase.New(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repo),
+		usecase.WithPoolAdmin(standin.New(repo)), usecase.WithClock(func() time.Time { return now }))
 	return flow{db: db, uc: uc}
 }
 

@@ -1,0 +1,108 @@
+{
+  "title": "Network inventory of record port and contract in resource-allocation",
+  "description": "Priority: P1. Resource pools are seeded in a migration and owned by this service; the network inventory of record is an external OSS system. Evidence: services/resource-allocation/internal/adapter/repository/migrations/000001_init_schema.up.sql (seeded pools), services/resource-allocation/internal/core/ports. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/resource-allocation, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "Port and docs/interfaces/external/network-inventory.md: reserve, release, capacity or pool sync; mock adapter implements it",
+      "done": true
+    },
+    {
+      "step": "Pools removed from migration 000001 (seed script for test/staging only)",
+      "done": true
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Stand-in pool seed moved out of migration 000001 into StandIn.Seed (RESOURCE_STANDIN_SEED_POOLS=true, loads only when no pool has any resource). Existing databases keep their rows: the edited migration is not re-run, and the seed skips any database with stock. Compose and tests/e2e set the option.",
+      "rationale": "Same approach as #796. Rejected: keeping the seed in a 'demo' migration (runs in production) and a delete-and-reseed migration (would destroy an operator's stock and break held allocations)."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The reservation key is the order item UID, now a name-based UUID of (external id, item id) instead of random per attempt.",
+      "rationale": "An external inventory cannot commit with the DB transaction; a stable key lets the retried command re-ask for the same reservation and lets a provider reconcile. Rejected: random key per attempt (orphans cannot be found or released)."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Order items store the reserved resource (resource_ref, resource_value; migration 000005, backfilled from pool_items) instead of joining pool_items on read.",
+      "rationale": "An external inventory's resources have no pool_items row. Rejected: keeping the join (order reads would depend on the stand-in's tables)."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Reserve and Release are called inside the order transaction, each under a 10s deadline (RESOURCE_INVENTORY_TIMEOUT) within the existing 20s budget. A failed order releases all item keys inside the transaction that stored it; cancel releases before storing. The partial-failure gap (orphaned reservation when a command is dead-lettered and never replayed; no list-reservations call) is documented in the contract section 5.3.",
+      "rationale": "Reserving before the transaction or via a pending state were rejected: the first leaves nothing naming the reservation on a failed commit, the second changes order states and the meaning of completed. Compensating release after rollback was rejected: it can free a concurrent request's committed reservations."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Pool administration is an optional port PoolAdmin; without it the use cases answer ErrNotSupported and the routes 501. The catalog entries stay seeded in migration 000001.",
+      "rationale": "The stock of an external inventory is administered in the OSS; the specification ids are the platform's own catalog."
+    },
+    {
+      "timestamp": "2026-12-27T22:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No Helm chart exists for resource-allocation, so no chart or umbrella version bump; the contract doc records that the future chart must forward the five settings.",
+      "rationale": "Nothing to bump; the pattern's chart step does not apply."
+    },
+    {
+      "timestamp": "2026-12-27T22:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "RESOURCE_STANDIN_SEED_POOLS=true is refused when APP_ENV is production or prod, even with RESOURCE_INVENTORY_ALLOW_STANDIN=true, in readInventoryConfig (before the database and broker open). Databases that ran the old migration 000001 keep the 24 fixture rows; the contract and the service ARCHITECTURE document the manual operator steps for when a real inventory is configured.",
+      "rationale": "Precedent #796 (appointment crew seed). Rejected: a delete migration (could free stock held by live orders) and a startup cleanup (destructive, outside the port)."
+    },
+    {
+      "timestamp": "2026-12-27T22:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "docker-compose defaults RESOURCE_STANDIN_SEED_POOLS to false; .env.example sets it true for dev, tests/e2e sets it explicitly.",
+      "rationale": "Compose interpolation cannot branch on APP_ENV (verified: only :-, :+ forms; substitution is invalid), so a default that is true in dev and false in production is not expressible. A true default made a production-mode compose fail at start. Consequence: a plain 'docker compose up' without .env or the variable starts with empty pools until RESOURCE_STANDIN_SEED_POOLS=true is set; documented in the compose comment and the contract. Rejected: a committed docker-compose.override.yml (the repo gitignores it) and changing the smoke command (.claude is a human-merge path)."
+    },
+    {
+      "timestamp": "2026-12-27T22:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Pools and Pool reads (warnWhenLow, CheckCapacity, PoolCapacity, ListPools, GetPool) run under RESOURCE_INVENTORY_TIMEOUT through usecase pools/pool helpers.",
+      "rationale": "A hung provider must not hold a consumer or request until the outer context ends. Doc line citations shifted by the helpers were refreshed and re-verified by script."
+    },
+    {
+      "timestamp": "2026-12-27T22:59:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the round-1 compose decision: docker-compose defaults RESOURCE_STANDIN_SEED_POOLS to true (as appointment's APPOINTMENT_STANDIN_SEED_CREW does); a production-mode compose must set it to false, otherwise the service refuses to start. The .env.example line added in round 1 is removed; the tests/e2e explicit setting stays.",
+      "rationale": "The harness smoke is a plain 'docker compose up -d --build', nothing creates .env, and scripts/smoke-pocv-saga-payment.sh expects a reservation, so a false default broke the documented stack; the production refusal protects a production compose by failing loudly. Verified in an isolated compose project: no .env, default compose seeds 24 pool rows and a resource order completes with a port; APP_ENV=production with ALLOW_STANDIN and the default seed exits with the refusal. .env.example is redundant with a true default and would be a trap if copied into a production .env (appointment has no such line). tests/e2e runs the binary directly, not through compose, so its explicit setting is still needed. Rejected: keeping false and editing README and the smoke script (the smoke command lives in .claude, a human-merge path)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-network-inventory-port",
+    "pr_number": 798,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/798",
+    "pushed_at": "2026-12-27T22:15:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T23:10:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/798",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 accepted, no blocking findings. Verified at head 6cffa40b: resource-allocation go test -race -count=1 100.0% in every package (merge from main intact); gofmt, go vet, golangci-lint (all modules), go build, shellcheck, helm lint, check-modules-standalone and tests/e2e pass; merge-tree against origin/main clean. Own citation script: every file:line in the contract doc, ARCHITECTURE, README and ANALYSIS resolves to the named symbol (docker-compose.yml:717 is the environment: line). Isolated compose project (unique name, renamed containers, unique rev798-* images, no published ports, no .env): the default stack seeds 24 pool rows; a patched copy of scripts/smoke-pocv-saga-payment.sh (offerings created through the catalog RPC) completed the authorized saga (pocv -> resource-allocation reserve -> payment -> Order Management, COMPLETED) and the declined saga (reservation released, FAILED); Service Ordering POST of an RFS_GPON order produced a completed resource order allocating RS_PORT, RS_VLAN and RS_ONT (1 each). APP_ENV=production with ALLOW_STANDIN=true and the default seed exits with the refusal. Stack torn down with down -v, images removed. Non-blocking: scripts/smoke-pocv-saga-payment.sh is stale on main independent of this PR (the cart now needs the offering in the Product Configurator catalog since #779, and Order Management needs a token since #794), so it times out waiting for the cart to be priced; tracked as a follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T23:15:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation go test -race -count=1 -cover (100% all packages), gofmt, vet, golangci-lint, check-modules-standalone, tests/e2e (pass). Mutation: reservation key it.UID+\"x\" killed by TestCreateOrder_AFailedOrderGivesBackTheReservationsOfEveryItem, reverted. Spot-checked citations in network-inventory.md (allocation.go:174, ports.go:58, inventory.go:45, main.go:116/127, domain.go:100/162/173/186) - all match. Production refusal of RESOURCE_STANDIN_SEED_POOLS tested. merge-tree against origin/main clean; board validator clean; reviewed_at RFC3339. Follow-ups (named deadline error, stale smoke script) filed in task/real-network-inventory-port-followups.json."
+  }
+}

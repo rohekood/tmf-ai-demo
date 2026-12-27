@@ -384,7 +384,8 @@ func TestPoolAdministration_RefusalsOfAnAdd(t *testing.T) {
 		"invalid name":    {domain.ErrInvalidRequest, http.StatusBadRequest, "invalidBody"},
 		"unknown pool":    {domain.ErrNotFound, http.StatusNotFound, "notFound"},
 		"already in pool": {fmt.Errorf("%w: x is in the pool", domain.ErrConflict), http.StatusConflict, "conflict"},
-		"internal":        {errBoom, http.StatusInternalServerError, "internalError"},
+		"the inventory of record administers its pools": {fmt.Errorf("%w: the pools are administered elsewhere", domain.ErrNotSupported), http.StatusNotImplemented, "notSupported"},
+		"internal": {errBoom, http.StatusInternalServerError, "internalError"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := call(serve(&fakeSvc{err: tc.err}), http.MethodPost, path, `{"name":"x"}`)
