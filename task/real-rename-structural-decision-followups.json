@@ -1,0 +1,30 @@
+{
+  "title": "Follow-ups from real-rename-structural-decision review",
+  "description": "Non-blocking findings from the review of PR #785 (https://github.com/rohekood/tmf-ai-demo/pull/785), parent task real-rename-structural-decision.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "repo",
+  "depends_on": [
+    "real-rename-structural-decision"
+  ],
+  "checklist": [
+    {
+      "step": "Release version continuity: no self-service-v* tag exists (latest is demo-ui-v0.24.0), so semantic-release with tagFormat self-service-v${version} will start from 1.0.0 on the first main run. Before the first run on main, create the tag self-service-v0.24.0 on the commit carrying demo-ui-v0.24.0 (or decide to accept 1.0.0 and record it); the gitops follow-up real-rename-gitops-self-service must wait for that first tag",
+      "done": false
+    },
+    {
+      "step": ".github/workflows/self-service-ci.yml still has `name: Demo UI CI/CD` (human-merge path): rename to `Self-service CI/CD`",
+      "done": false
+    },
+    {
+      "step": "A stale DEMO_UI_PORT is silently ignored (documented in README.md only; on a root-capable host the shop then binds port 80 instead of the intended port). Optionally add a guard that fails or warns clearly, e.g. in the compose wrapper/smoke docs or a scripts/ check, or drop the README note after one release",
+      "done": false
+    },
+    {
+      "step": "No workflow has a pull_request trigger (self-service-ci.yml runs on push to main and feature/feat/fix branches only, task/** branches never match), so CI did not run on PR #785: confirm this is covered by the existing board item on a Go CI workflow and extend it to self-service-ci.yml",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

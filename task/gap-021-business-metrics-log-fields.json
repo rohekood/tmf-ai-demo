@@ -3,7 +3,7 @@
   "description": "Minor. docs/ANALYSIS_BROADBAND.md s.6.1-6.2 name pocv_checkout_latency_seconds, qualification_success_count, decomposition_error_count and require orderId/customerId/cartId in every log line; no such metric exists (grep -rn pocv_checkout_latency finds none). No latency/error metrics for the order path; correlation by logs only. decomposition_error_count belongs to a component that does not exist (Q1/GAP-025): record that and skip it unless in scope. Source: docs/analysis/GAP_ANALYSIS.md GAP-021 (part 2). Severity/size/dependencies as in the gap index there.",
   "status": "open",
   "milestone": "M3",
-  "area": "services/pocv, services/qualification, services/demo-ui/bff",
+  "area": "services/pocv, services/qualification, services/self-service/bff",
   "skill": "service-architecture-review",
   "depends_on": [
     "gap-021-otel-tracing-metrics-all-services"

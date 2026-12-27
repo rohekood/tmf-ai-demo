@@ -320,5 +320,5 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
 * **Not done (follow-up `gap-025-appointment-order-integration-followups`):** releasing the booking when the product order is cancelled
   (`evt.order.management.cancelled` is not consumed here, so a cancelled order keeps its technician slot until an operator cancels the
   appointment), a unique live appointment per order in the database, customer reschedule/cancel, and activation gating the service order.
-* BFF: `/api/me/orders/{id}/appointment[/slots]` (`services/demo-ui/docs`): ownership is checked against the order read from Order
+* BFF: `/api/me/orders/{id}/appointment[/slots]` (`services/self-service/docs`): ownership is checked against the order read from Order
   Management; the city and postcode the customer types go to this service only and are never logged.

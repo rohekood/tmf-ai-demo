@@ -13,7 +13,7 @@ type SubmitOrderCommand struct {
 	// only add a hold, never remove one. Trust boundary: POCV cannot tell the BFF's referral from a
 	// client's (encoding/json matches keys case-insensitively and the command carries no signature),
 	// so the BFF builds the checkout command from an allow-list of fields and sets this only from
-	// Credit Check's answer (services/demo-ui/bff order_handlers.go Checkout). Anything else that
+	// Credit Check's answer (services/self-service/bff order_handlers.go Checkout). Anything else that
 	// can publish cmd.order.checkout.submit is trusted as the BFF is: broker access is the credential.
 	CreditReferral *CreditReferral `json:"creditReferral,omitempty"`
 }

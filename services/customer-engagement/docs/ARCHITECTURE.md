@@ -270,7 +270,7 @@ bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exis
 ## 9. Known limitations
 * No chart (`gap-025-customer-engagement-chart`); the API is unauthenticated
   (`gap-025-customer-engagement-api-auth`).
-* BFF and demo-ui view: `gap-025-customer-engagement-bff-ui`.
+* BFF and self-service view: `gap-025-customer-engagement-bff-ui`.
 * A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
   the operator re-send of a `failed` or `initial` message: `gap-025-customer-engagement-resend`.
 * Redemption has no caller yet: the checkout flow is `real-loyalty-checkout-redemption` (on the

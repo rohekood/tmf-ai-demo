@@ -3,7 +3,7 @@
   "description": "Non-blocking gaps left by gap-025-appointment-order-integration: a cancelled product order keeps its booked technician slot; one live appointment per order is checked only in the BFF; customers cannot reschedule or cancel; the completed installation does not yet advance or gate the service order.",
   "status": "open",
   "milestone": "M6",
-  "area": "services/appointment, services/order-management, services/demo-ui",
+  "area": "services/appointment, services/order-management, services/self-service",
   "depends_on": [
     "gap-025-appointment-order-integration"
   ],

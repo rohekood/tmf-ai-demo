@@ -3,7 +3,7 @@
   "description": "Non-blocking findings from the review of gap-025-credit-currency-policy (PR #691).",
   "status": "open",
   "milestone": "M4",
-  "area": "services/credit-check, services/demo-ui/bff",
+  "area": "services/credit-check, services/self-service/bff",
   "depends_on": [
     "gap-025-credit-currency-policy"
   ],

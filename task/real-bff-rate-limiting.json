@@ -1,9 +1,9 @@
 {
   "title": "BFF rate limiting per user and per IP",
-  "description": "Priority: P1. The BFF API and websockets have no limits. Evidence: services/demo-ui (BFF). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "description": "Priority: P1. The BFF API and websockets have no limits. Evidence: services/self-service (BFF). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
   "status": "open",
   "milestone": "M5",
-  "area": "services/demo-ui",
+  "area": "services/self-service",
   "depends_on": [],
   "checklist": [
     {

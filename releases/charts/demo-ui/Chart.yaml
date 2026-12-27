@@ -1,6 +1,0 @@
-apiVersion: v2
-name: demo-ui
-description: TMF Demo UI Frontend (Nginx/Vite SPA)
-type: application
-version: 0.4.0
-appVersion: "latest-ui"

@@ -1,9 +1,9 @@
 {
   "title": "Enforce roles/scopes in the BFF and SPA (GAP-010, BFF/UI part)",
-  "description": "Major, M. Split from the original L task (backend part: gap-010-backend-scope-enforcement). The BFF has no role/scope check (CS s.5.7) and the SPA shows /debug to every authenticated user (Sidebar.tsx:123-131): any authenticated user can run all CRUD, delete parties and read the debug stream (PII). Owner answer to Q3 (2026-12-21, see questions): five roles (anonymous, customer, catalog_manager, customer_agent, admin) with fine-grained scopes from an Auth0 custom claim. This task implements the claim parsing and the route-to-scope matrix in the BFF (403 on missing scope, including DELETE /api/parties/{id}/purge and /ws/debug for admin only), hides /debug and admin actions in the SPA, and documents the role model in services/demo-ui/docs (not docs/ARCHITECTURE.md). Tests use tokens for every role from dev-local-token-issuer. The backends' own re-validation is gap-010-backend-scope-enforcement, which follows this task and reuses the scope names defined here. services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 (claims more than the code does) is corrected by the backend task. Source: docs/analysis/GAP_ANALYSIS.md GAP-010 (CS-F6).",
+  "description": "Major, M. Split from the original L task (backend part: gap-010-backend-scope-enforcement). The BFF has no role/scope check (CS s.5.7) and the SPA shows /debug to every authenticated user (Sidebar.tsx:123-131): any authenticated user can run all CRUD, delete parties and read the debug stream (PII). Owner answer to Q3 (2026-12-21, see questions): five roles (anonymous, customer, catalog_manager, customer_agent, admin) with fine-grained scopes from an Auth0 custom claim. This task implements the claim parsing and the route-to-scope matrix in the BFF (403 on missing scope, including DELETE /api/parties/{id}/purge and /ws/debug for admin only), hides /debug and admin actions in the SPA, and documents the role model in services/self-service/docs (not docs/ARCHITECTURE.md). Tests use tokens for every role from dev-local-token-issuer. The backends' own re-validation is gap-010-backend-scope-enforcement, which follows this task and reuses the scope names defined here. services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 (claims more than the code does) is corrected by the backend task. Source: docs/analysis/GAP_ANALYSIS.md GAP-010 (CS-F6).",
   "status": "open",
   "milestone": "M2",
-  "area": "services/demo-ui/bff, services/demo-ui/ui, services/demo-ui/docs, pkg",
+  "area": "services/self-service/bff, services/self-service/ui, services/self-service/docs, pkg",
   "skill": "service-architecture-review",
   "depends_on": [
     "gap-045-testcontainers-cleanup",
@@ -18,7 +18,7 @@
       "done": true
     },
     {
-      "step": "Role model (roles, scopes, route-to-scope matrix, claim name) documented in services/demo-ui/docs, not in docs/ARCHITECTURE.md; the scope names are the contract for gap-010-backend-scope-enforcement",
+      "step": "Role model (roles, scopes, route-to-scope matrix, claim name) documented in services/self-service/docs, not in docs/ARCHITECTURE.md; the scope names are the contract for gap-010-backend-scope-enforcement",
       "done": false
     },
     {
@@ -67,7 +67,7 @@
       "timestamp": "2026-12-20T23:43:52Z",
       "recorded_by": "task-worker",
       "decision": "Review round 1: added depends_on gap-021-otel-tracing-metrics-all-services, ui-component-lazy-route.",
-      "rationale": "pkg/ is a sharedArea touched by both gap-010 and gap-021-otel-tracing-metrics-all-services; the pkg chain is coverage-100-pkg > gap-006-rabbitmq-dlq-retry-lib > gap-043 > gap-045 > gap-021-otel > gap-010 (021 is first because it is needed earlier by the health/metrics line; 010 is L and blocked on owner Q3 anyway). gap-010 also edits services/demo-ui/ui/src/components/layout/Sidebar.tsx (shared components/); the ui-component-* tasks form a single chain (storybook-repair > app-shell > ... > lazy-route) and app-shell rewrites the Sidebar, so it is ordered after the last task of the chain, ui-component-lazy-route, which is safer than only app-shell because later tasks in the chain also edit components/. Rejected: ordering after app-shell only (would still run in parallel with other components/ tasks)."
+      "rationale": "pkg/ is a sharedArea touched by both gap-010 and gap-021-otel-tracing-metrics-all-services; the pkg chain is coverage-100-pkg > gap-006-rabbitmq-dlq-retry-lib > gap-043 > gap-045 > gap-021-otel > gap-010 (021 is first because it is needed earlier by the health/metrics line; 010 is L and blocked on owner Q3 anyway). gap-010 also edits services/self-service/ui/src/components/layout/Sidebar.tsx (shared components/); the ui-component-* tasks form a single chain (storybook-repair > app-shell > ... > lazy-route) and app-shell rewrites the Sidebar, so it is ordered after the last task of the chain, ui-component-lazy-route, which is safer than only app-shell because later tasks in the chain also edit components/. Rejected: ordering after app-shell only (would still run in parallel with other components/ tasks)."
     },
     {
       "timestamp": "2026-12-20T23:47:37Z",
@@ -97,7 +97,7 @@
       "timestamp": "2026-12-21T09:57:18Z",
       "recorded_by": "task-worker",
       "decision": "Split GAP-010 into this BFF/UI task (keeps the id, so gap-029 and the owner answer stay attached) and gap-010-backend-scope-enforcement (new). The backend task depends on this one.",
-      "rationale": "The description said to split once Q3 is answered. The BFF/UI part defines the scope names and the claim, the backends re-check the same scopes, so the order is BFF/UI first. dev-local-token-issuer stays a dependency of both (tests need a token per role). The role-model doc stays in the service docs (decision of review round 3): this task writes services/demo-ui/docs, the backend task the customer-management/party-management docs; no sharedArea doc is touched, so no depends_on gap-027. Rejected: new ids for both halves (would orphan the Q3 answer and gap-029's dependency); a single L task (too large for one PR)."
+      "rationale": "The description said to split once Q3 is answered. The BFF/UI part defines the scope names and the claim, the backends re-check the same scopes, so the order is BFF/UI first. dev-local-token-issuer stays a dependency of both (tests need a token per role). The role-model doc stays in the service docs (decision of review round 3): this task writes services/self-service/docs, the backend task the customer-management/party-management docs; no sharedArea doc is touched, so no depends_on gap-027. Rejected: new ids for both halves (would orphan the Q3 answer and gap-029's dependency); a single L task (too large for one PR)."
     }
   ]
 }

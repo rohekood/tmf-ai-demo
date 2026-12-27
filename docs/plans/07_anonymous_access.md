@@ -32,29 +32,29 @@ rather than a full identity/entitlement system.
 
 ## Current State (as built)
 
-### Frontend (`services/demo-ui/ui`)
+### Frontend (`services/self-service/ui`)
 
-- [`components/layout/Layout.tsx`](../../services/demo-ui/ui/src/components/layout/Layout.tsx)
+- [`components/layout/Layout.tsx`](../../services/self-service/ui/src/components/layout/Layout.tsx)
   gates the **entire** app: if `!isAuthenticated` it renders `<LoginPage />` (since removed in ui-015) and
   nothing else is reachable. This is the primary blocker for requirement 1.
-- [`components/layout/Sidebar.tsx`](../../services/demo-ui/ui/src/components/layout/Sidebar.tsx)
+- [`components/layout/Sidebar.tsx`](../../services/self-service/ui/src/components/layout/Sidebar.tsx)
   always renders all nav sections (Management, Product Catalog, Ordering,
   Developer) and already has a `LoginButton`/`LogoutButton` in the footer.
-- [`components/auth/AuthTokenSync.tsx`](../../services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx)
+- [`components/auth/AuthTokenSync.tsx`](../../services/self-service/ui/src/components/auth/AuthTokenSync.tsx)
   sets the bearer token only when authenticated; anonymous requests carry no token.
-- [`features/ordering/QualifyPage.tsx`](../../services/demo-ui/ui/src/features/ordering/QualifyPage.tsx)
+- [`features/ordering/QualifyPage.tsx`](../../services/self-service/ui/src/features/ordering/QualifyPage.tsx)
   is the Check Availability page. `handleSelectOffering` adds to cart and navigates
   to `/order/cart` with no auth gate.
 - Auth wiring is already in place: `AuthProvider`, `useAuth()` context exposing
   `isAuthenticated`, `loginWithRedirect`, etc.
 
-### Backend (`services/demo-ui/bff`)
+### Backend (`services/self-service/bff`)
 
-- [`cmd/server/main.go`](../../services/demo-ui/bff/cmd/server/main.go) wraps the mux
+- [`cmd/server/main.go`](../../services/self-service/bff/cmd/server/main.go) wraps the mux
   so that **any** path starting with `/api` requires a valid JWT
   (`auth.EnsureValidToken`). There is no per-route exemption.
 - Qualification endpoints registered in
-  [`internal/transport/http/order_handlers.go`](../../services/demo-ui/bff/internal/transport/http/order_handlers.go):
+  [`internal/transport/http/order_handlers.go`](../../services/self-service/bff/internal/transport/http/order_handlers.go):
   - `POST /api/qualification/check`
   - `GET  /api/qualification/session/{sessionId}`
 - Cart / checkout endpoints (must stay protected): `POST /api/cart/items`,
@@ -102,7 +102,7 @@ requirements above).
 
 ### Group A — Backend authorization boundary (BFF) — **highest priority**
 
-- [x] **A1.** In [`cmd/server/main.go`](../../services/demo-ui/bff/cmd/server/main.go),
+- [x] **A1.** In [`cmd/server/main.go`](../../services/self-service/bff/cmd/server/main.go),
   replace the "all `/api` requires auth" wrapper with an **allowlist** of public
   routes. Public set (exact): `POST /api/qualification/check`,
   `GET /api/qualification/session/{sessionId}`. Everything else under `/api`
@@ -147,14 +147,14 @@ requirements above).
 
 ### Group C — Frontend routing & access control
 
-- [x] **C1.** In [`router.tsx`](../../services/demo-ui/ui/src/router.tsx), introduce a
+- [x] **C1.** In [`router.tsx`](../../services/self-service/ui/src/router.tsx), introduce a
   `<RequireAuth>` wrapper (or route loader) around protected route groups
   (parties, customers, catalog, cart, checkout, order status/confirmation, debug).
   Leave `/order/qualify` public. — **Done** (pathless `RequireAuth` layout route;
   `order/qualify` lifted out as public).
 - [x] **C2.** Change the index redirect: anonymous → `/order/qualify`; authenticated
   → existing default (`/parties`). — **Done** (`IndexRedirect`).
-- [x] **C3.** In [`Layout.tsx`](../../services/demo-ui/ui/src/components/layout/Layout.tsx),
+- [x] **C3.** In [`Layout.tsx`](../../services/self-service/ui/src/components/layout/Layout.tsx),
   remove the global `!isAuthenticated → <LoginPage />` block (`LoginPage` removed in ui-015). Keep the `isLoading`
   spinner. The Layout now always renders the shell; route guards handle protection.
   — **Done** (`LoginPage` import removed; only `isLoading` spinner remains).
@@ -166,7 +166,7 @@ requirements above).
 
 ### Group D — Frontend ordering UX
 
-- [x] **D1.** In [`QualifyPage.tsx`](../../services/demo-ui/ui/src/features/ordering/QualifyPage.tsx)
+- [x] **D1.** In [`QualifyPage.tsx`](../../services/self-service/ui/src/features/ordering/QualifyPage.tsx)
   `handleSelectOffering`: if `!isAuthenticated`, call `loginWithRedirect` instead of
   adding to cart. Preserve intent (address + selected offering) so the user can
   resume after login — via `appState`/`returnTo` or `sessionStorage`. — **Done**
@@ -179,13 +179,13 @@ requirements above).
   anonymous-priced offering. The user confirms add-to-cart against the customer
   price. Auto-adding the stored offering was intentionally not implemented.
 - [x] **D3.** Surface generic vs customer pricing in
-  [`OfferingCard.tsx`](../../services/demo-ui/ui/src/features/ordering/OfferingCard.tsx)
+  [`OfferingCard.tsx`](../../services/self-service/ui/src/features/ordering/OfferingCard.tsx)
   if B3 is implemented (e.g. "from {price}" / "Sign in for your price"). — **Done**
   (`priceType === 'generic'` shows "Standard price — sign in for your pricing").
 
 ### Group E — Frontend menu/navigation
 
-- [x] **E1.** In [`Sidebar.tsx`](../../services/demo-ui/ui/src/components/layout/Sidebar.tsx),
+- [x] **E1.** In [`Sidebar.tsx`](../../services/self-service/ui/src/components/layout/Sidebar.tsx),
   hide (or visibly lock) the protected nav sections — Management, Product Catalog,
   Developer, and the Shopping Cart item — when anonymous. Keep the **Ordering →
   Check Availability** item visible. — **Done** (sections gated behind
@@ -201,7 +201,7 @@ requirements above).
   `go test ./...` green for both services; `go vet` clean. `golangci-lint` could
   **not** run — pre-existing env mismatch (binary built with go1.25, project
   targets go1.26.2), unrelated to these changes.
-- [x] **F2.** Frontend: `yarn test` and `yarn lint` from `services/demo-ui/ui`.
+- [x] **F2.** Frontend: `yarn test` and `yarn lint` from `services/self-service/ui`.
   — **Done.** `yarn test` → 302 passed; `yarn lint` → no errors in any changed file
   (22 pre-existing errors remain in the Party pages, untouched here).
 - [ ] **F3.** Manual/Playwright walk-through: anonymous can qualify and see priced

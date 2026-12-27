@@ -3,7 +3,7 @@
   "description": "Non-blocking findings from the review of PR #745 (https://github.com/rohekood/tmf-ai-demo/pull/745), parent task gap-025-saga-payment-decline-reason.",
   "status": "open",
   "milestone": "M4",
-  "area": "services/pocv, services/demo-ui",
+  "area": "services/pocv, services/self-service",
   "depends_on": ["gap-025-saga-payment-decline-reason"],
   "checklist": [
     {"step": "Add a non-ASCII case (e.g. a unicode letter word, a code with an accent or emoji) to TestNormalizeDeclineReason in services/pocv/internal/core/domain/saga_test.go; the ASCII-only pattern already rejects them, the test only pins it", "done": false},

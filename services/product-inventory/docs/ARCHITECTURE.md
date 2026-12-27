@@ -80,5 +80,5 @@ a deployment without Product Inventory, e.g. the Helm chart before
   `PRODUCT_INVENTORY_PORT` (default 8085).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-product-inventory-chart`),
   activation and the later TMF637 lifecycle states (they arrive with service activation and the
-  service inventory), the demo-ui page (`gap-025-product-inventory-customer-products-ui`), JWT
+  service inventory), the self-service page (`gap-025-product-inventory-customer-products-ui`), JWT
   validation in the service itself (gap-010).

@@ -2,7 +2,7 @@
 {{- $hostname := .Values.emissary.hostname | default "" -}}
 {{- $releaseName := .Release.Name -}}
 {{- $namespace := .Release.Namespace -}}
-{{- $uiService := printf "%s-demo-ui.%s.svc.cluster.local:80" $releaseName $namespace -}}
+{{- $uiService := printf "%s-self-service.%s.svc.cluster.local:80" $releaseName $namespace -}}
 {{- $apiService := printf "%s-bff.%s.svc.cluster.local:8080" $releaseName $namespace -}}
 {{- $ambassadorId := .Values.emissary.ambassadorId | default "" -}}
 {{- $tlsSecretName := .Values.emissary.host.tlsSecretName | default "" -}}
@@ -52,7 +52,7 @@ spec:
 apiVersion: getambassador.io/v3alpha1
 kind: Mapping
 metadata:
-  name: {{ printf "%s-demo-ui" $releaseName }}
+  name: {{ printf "%s-self-service" $releaseName }}
   labels:
     app.kubernetes.io/name: tmf-platform
     app.kubernetes.io/instance: {{ $releaseName }}

@@ -26,11 +26,11 @@ dependencies:
     repository: file://../customer-management
     alias: customer-management
     condition: customer-management.enabled
-  - name: demo-ui
+  - name: self-service
     version: ">=0.0.0-0"
-    repository: file://../demo-ui
-    alias: demo-ui
-    condition: demo-ui.enabled
+    repository: file://../self-service
+    alias: self-service
+    condition: self-service.enabled
   - name: mock-billing
     version: ">=0.0.0-0"
     repository: file://../mock-billing

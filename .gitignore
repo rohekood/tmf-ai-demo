@@ -15,7 +15,7 @@ node_modules/
 **/cmd/mock-*/mock-*
 # ... and what `go build ./cmd/server` writes into the module root
 services/*/server
-services/demo-ui/bff/server
+services/self-service/bff/server
 **/postgres.test
 **/.yarn/cache/
 **/main

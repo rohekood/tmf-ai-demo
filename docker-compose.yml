@@ -57,9 +57,9 @@ services:
       timeout: 5s
       retries: 5
 
-  demo-ui:
+  self-service:
     build:
-      context: ./services/demo-ui/ui
+      context: ./services/self-service/ui
       dockerfile: Dockerfile
       args:
         VITE_AUTH0_DOMAIN: ${VITE_AUTH0_DOMAIN}
@@ -73,18 +73,18 @@ services:
       API_URL: ""
       # Upstream host for the nginx /api proxy (see nginx.conf ${BFF_HOST}).
       BFF_HOST: bff
-    container_name: tmf-demo-ui
+    container_name: tmf-self-service
     restart: unless-stopped
     ports:
       # Host port is configurable: rootless Podman cannot bind privileged ports (< 1024).
-      - "${DEMO_UI_PORT:-80}:80"
+      - "${SELF_SERVICE_PORT:-80}:80"
     depends_on:
       - bff
 
   bff:
     build:
       context: .
-      dockerfile: services/demo-ui/bff/Dockerfile
+      dockerfile: services/self-service/bff/Dockerfile
     container_name: tmf-bff
     restart: unless-stopped
     ports:
@@ -131,12 +131,12 @@ services:
 
   # DEV/TEST ONLY (profile dev-auth): local OIDC issuer that mints tokens with any
   # role/scope, so smoke runs and e2e tests need no Auth0 credentials. It signs tokens
-  # for anyone who can reach it: never deploy it. See services/demo-ui/docs/LOCAL_TOKEN_ISSUER.md.
+  # for anyone who can reach it: never deploy it. See services/self-service/docs/LOCAL_TOKEN_ISSUER.md.
   token-issuer:
     profiles: ["dev-auth"]
     build:
       context: .
-      dockerfile: services/demo-ui/bff/Dockerfile.devissuer
+      dockerfile: services/self-service/bff/Dockerfile.devissuer
     container_name: tmf-token-issuer
     restart: unless-stopped
     ports:
@@ -149,12 +149,12 @@ services:
       - ISSUER_CORS_ORIGINS=${DEV_UI_ORIGIN:-http://localhost:8088}
 
   # DEV/TEST ONLY (profile dev-auth): the demo UI built with the local-issuer login (role
-  # picker, build-time flag, see ui/src/auth/devAuth.ts). The regular demo-ui image never
+  # picker, build-time flag, see ui/src/auth/devAuth.ts). The regular self-service image never
   # contains it. Published on 127.0.0.1 only; browse http://localhost:8088.
-  demo-ui-dev:
+  self-service-dev:
     profiles: ["dev-auth"]
     build:
-      context: ./services/demo-ui/ui
+      context: ./services/self-service/ui
       dockerfile: Dockerfile
       args:
         DEV_LOCAL_AUTH: "true"
@@ -162,7 +162,7 @@ services:
     environment:
       API_URL: ""
       BFF_HOST: bff
-    container_name: tmf-demo-ui-dev
+    container_name: tmf-self-service-dev
     restart: unless-stopped
     ports:
       - "127.0.0.1:${DEV_UI_PORT:-8088}:80"

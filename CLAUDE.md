@@ -2,7 +2,7 @@
 
 TMForum telecom microservices monorepo: Go services (Clean Architecture, PostgreSQL, RabbitMQ,
 event-driven sagas) in a `go.work` workspace, a React + Vite demo UI with a Go BFF
-(`services/demo-ui/`), Helm charts in `releases/charts/` (deployed by the sibling `tmf-gitops`
+(`services/self-service/`), Helm charts in `releases/charts/` (deployed by the sibling `tmf-gitops`
 repository through Flux).
 
 ## Project rules (shared with GitHub Copilot)
@@ -17,7 +17,7 @@ The rules in short: read the relevant docs (`docs/ARCHITECTURE.md`, `docs/ANALYS
 service's own `docs/`) before changing code; every functionality ships with tests (UI and
 backend); a bug fix starts with a test that fails; after implementing, run the review checklist.
 
-**Coverage: 100% of ALL code** (every Go module and the demo-ui), gated by
+**Coverage: 100% of ALL code** (every Go module and the self-service), gated by
 `scripts/coverage-gate.sh` (`go`, `ui` or `all`). This replaces the older 90%/80% figures.
 
 ## Workspace layout and worktrees
@@ -33,7 +33,7 @@ the repository and never anywhere else. `worktreeDir` in `.claude/harness.json` 
 - Checks every change must pass, coverage and the smoke run: `.claude/harness.json` (run them with
   the `harness:run-checks` skill). Go commands run per module: `go list -m -f '{{.Dir}}'`.
 - golangci-lint is on `PATH` (`$(go env GOPATH)/bin/golangci-lint`), v2.16.0.
-- demo-ui uses Yarn 4 through corepack (`services/demo-ui/ui`, `yarn install --immutable`).
+- self-service uses Yarn 4 through corepack (`services/self-service/ui`, `yarn install --immutable`).
 - Go integration tests use testcontainers through `DOCKER_HOST` (the host's rootless Podman
   socket in the devcontainer). Without a container runtime they fail: report it, don't skip them.
 - UI smoke runs: `docker compose up -d --build`, then the `playwright` skill against

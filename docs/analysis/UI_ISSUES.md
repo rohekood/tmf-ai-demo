@@ -1,9 +1,9 @@
-# demo-ui issue register (UI-NNN)
+# self-service issue register (UI-NNN)
 
 Task: `task/analysis-ui-issues.json`. Baseline: `origin/main` at 0d89394 (after PR #275). Inputs:
 [UI_ANALYSIS.md](UI_ANALYSIS.md) (code/architecture, F-numbers), [UX_ANALYSIS.md](UX_ANALYSIS.md)
 (browser walkthrough, H/M/L-numbers) and a fresh code read. Paths are relative to
-`services/demo-ui/ui/src/` unless they start with another repository path.
+`services/self-service/ui/src/` unless they start with another repository path.
 
 ## How this was verified, and its limits
 
@@ -43,7 +43,7 @@ existing tasks. Dependency graph rationale is in each task's `depends_on`.
 (`const cartId = 'default-cart'`), used for `useCart` (`:13`) and the checkout payload (`:28`); the Cart page,
 badge and Qualify page use the stored id (`features/ordering/storage.ts:6`, `CartPage.tsx:14`,
 `CartBadge.tsx:6`, `QualifyPage.tsx:80`). BFF `GetCart` passes the id unchanged
-(`services/demo-ui/bff/internal/transport/http/order_handlers.go:248`), no alias exists. Observed (UX H1):
+(`services/self-service/bff/internal/transport/http/order_handlers.go:248`), no alias exists. Observed (UX H1):
 `GET /api/cart/cart-1` then `GET /api/cart/default-cart`. Effect: empty summary and disabled Place Order
 (`:94`) or the wrong cart ordered. Fix: read the stored id, empty state without one. Task:
 `ui-001-checkout-uses-stored-cart` (M2).
@@ -101,7 +101,7 @@ close button is unnamed. UI_ANALYSIS F7/F9, UX H2/L2. Severity Major because blo
 confirmation of destructive actions. Task: **existing `ui-component-confirm-dialog`** (extended with the modal's
 submit error and close-button name).
 
-**UI-025 No lint/test/coverage gate in CI.** Evidence: `.github/workflows/demo-ui-ci.yml` only builds, pushes images
+**UI-025 No lint/test/coverage gate in CI.** Evidence: `.github/workflows/self-service-ci.yml` only builds, pushes images
 and releases (UI_ANALYSIS F10; other workflows not read in full). Task: **existing `ci-quality-gates`**
 (`.github/workflows/` is a human-merge path).
 
@@ -132,7 +132,7 @@ status code 500` (`components/state/variants.ts`, since replaced). UX M1, M8. Ta
 entry is probably an intentional demo stub (UX says so). Task: `ui-012-checkout-review-details` (M3).
 
 **UI-013 "API online" is hard-coded.** Evidence: `components/layout/Sidebar.tsx:173-180`; BFF has no health
-endpoint (no `health` in `services/demo-ui/bff`). UI_ANALYSIS F8, UX L1, requested by
+endpoint (no `health` in `services/self-service/bff`). UI_ANALYSIS F8, UX L1, requested by
 `ui-component-app-shell-followups`. Task: `ui-013-api-health-indicator` (M3; depends on
 `gap-020-health-endpoints-probes`).
 
@@ -171,8 +171,8 @@ depends on `gap-010-jwt-roles-scopes-authorization`. Task: `ui-017-copy-and-numb
 `ui-019-css-tokens-and-inline-styles` (M3; `#64748b` is UI-006).
 
 **UI-020 `/ws` not proxied by the UI nginx; duplicated API base settings and a `/api/api/` hack.** Evidence:
-`services/demo-ui/ui/nginx.conf:4-16`, `api/client.ts:23-25`, `config/runtime.ts:27-28`,
-`releases/charts/demo-ui/templates/deployment.yaml:35-37`, `docker-compose.yml:60,65`,
+`services/self-service/ui/nginx.conf:4-16`, `api/client.ts:23-25`, `config/runtime.ts:27-28`,
+`releases/charts/self-service/templates/deployment.yaml:35-37`, `docker-compose.yml:60,65`,
 `features/debug/useDebugWebSocket.ts:23-28`. UI_ANALYSIS F1 (low; Kubernetes ingress bypasses it), F12. Task:
 `ui-020-runtime-config-and-ws-proxy` (M3).
 
@@ -184,7 +184,7 @@ depends on `gap-010-jwt-roles-scopes-authorization`. Task: `ui-017-copy-and-numb
 (UX L3). Task: **existing `ui-component-detail-section`** (checklist item added).
 
 **UI-024 Architecture doc disagrees with the code (Radix, Virtual, `useReducer`, BFF-login).** Evidence: UI_ANALYSIS
-F9 table. Task: **existing `gap-027-documentation-drift`** (resolved there: `services/demo-ui/docs/ARCHITECTURE.md` now matches the code); the unused packages themselves are UI-016 (resolved by ui-016, PR #574).
+F9 table. Task: **existing `gap-027-documentation-drift`** (resolved there: `services/self-service/docs/ARCHITECTURE.md` now matches the code); the unused packages themselves are UI-016 (resolved by ui-016, PR #574).
 
 **UI-026 No browser smoke/E2E harness in the repo; non-null assertions.** Evidence: UI_ANALYSIS F9 (Playwright
 row) and F15 (`cartId!` in `CartPage.tsx:22`, `id!` in query hooks, 11 `id!`/`Id!` uses in non-test src). Task:
@@ -206,7 +206,7 @@ README, `package-lock.json` next to `yarn.lock` (`packageManager: yarn@4.0.2`). 
 no import in src (grep). UI_ANALYSIS F9. Task: `ui-016-remove-unused-dependencies` (M3; waits for
 `ui-component-confirm-dialog`, which may adopt Radix Dialog). *(Resolved by ui-016, PR #574: `@radix-ui/react-dropdown-menu`, `@radix-ui/react-slot` and `@tanstack/react-virtual` removed from `package.json`; `@radix-ui/react-dialog` stays and is used by `Modal`.)*
 
-**UI-028 Test style drifts from `services/demo-ui/docs/ARCHITECTURE.md` section 7** (`getByTestId`, `querySelector`,
+**UI-028 Test style drifts from `services/self-service/docs/ARCHITECTURE.md` section 7** (`getByTestId`, `querySelector`,
 `fireEvent`; UI_ANALYSIS G). Not tasked: the 100% gate passes and the style is fixed opportunistically when a test is
 touched by the tasks above (reviewers should hold new tests to the doc).
 

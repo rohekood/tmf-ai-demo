@@ -154,7 +154,7 @@ connection pool is bounded from the `DB_*` variables (`pkg/dbpool`).
   what an outside system would call.
 * **Not exposed through the BFF or the demo UI.** No page or checkout step needs the service catalog
   yet; it exists for order decomposition, a backend consumer. The UI would only gain an admin page
-  for a few seeded rows, and `services/demo-ui` is under other tasks. Exposing it is a decision for
+  for a few seeded rows, and `services/self-service` is under other tasks. Exposing it is a decision for
   the task that needs it (a later admin or operator view).
 * **PostgreSQL columns for the scalar fields and relationships, `jsonb` for characteristics.** A
   characteristic is never queried on its own and has no identity; a table would add a join per read.

@@ -3,7 +3,7 @@
   "description": "Split from gap-023-vat-rate-overrides. (1) Region: Pricing's rate table supports category@REGION but no cart or customer event carries a region (CartSession.Region is always empty); decide the source (customer address/country in Customer Management, or the market of the catalog) and wire it through. (2) Per-line rates: Pricing now answers itemPrices[].taxRate and an effective totalPrice.taxRate for mixed carts, but the cart, order and quote store and show only one taxRate; carry the per-line rate where a line's tax is displayed or invoiced. (3) tmf-gitops is on hold: when it is released, set PRICING_TAX_RATES in the pricing chart values of tmf-gitops (the chart default is 'reduced=0.10,zero=0'; the real per-environment table must be set by the owner) and note that an unset table means every offering takes PRICING_VAT_RATE. (4) The demo UI offering form and the catalog seed do not offer a tax category; add it to the offering editor and to the seeded offerings if a demo needs it.",
   "status": "open",
   "milestone": "M3",
-  "area": "services/pricing, services/shopping-cart, services/quote, services/demo-ui, releases, docs",
+  "area": "services/pricing, services/shopping-cart, services/quote, services/self-service, releases, docs",
   "depends_on": [
     "gap-023-vat-rate-overrides"
   ],

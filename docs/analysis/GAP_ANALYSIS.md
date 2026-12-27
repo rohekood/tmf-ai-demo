@@ -27,7 +27,7 @@ areas: cited, not edited.
   decision first (one PR can not finish it; split before tasking). Estimates are the analyst's, for planning only.
 - **Service review:** the `service-architecture-review` skill (concern areas A-F) was applied to each
   of the 7 Go services/BFF; its result is the matrix in section 2 and the gaps in section 3.
-  The demo-ui SPA was reviewed under `ui-architecture-review` in `UI_ANALYSIS.md` and is only referenced here.
+  The self-service SPA was reviewed under `ui-architecture-review` in `UI_ANALYSIS.md` and is only referenced here.
 - **Not done:** nothing was run on a live compose stack or cluster; no runtime reproduction of CS-F1, F2, F4, F5.
   The e2e suite was not re-run for this report (CURRENT_STATE s.9.2/9.4 ran it twice).
 
@@ -132,7 +132,7 @@ Compliant and worth stating (verified): no service calls another over HTTP (`gre
 | GAP-041 | tests/e2e | Coverage not measured; Test3 fails on main | major | M | | `coverage-100-e2e`, `go-format-lint-baseline-followups` |
 | GAP-042 | CI | No lint/test/coverage gate in CI | major | M | | `ci-quality-gates` |
 | GAP-043 | tests | No cross-service contract tests | major | M | | none |
-| GAP-044 | demo-ui | Storybook build broken (PR #114) | major | S | | `ui-component-storybook-repair` |
+| GAP-044 | self-service | Storybook build broken (PR #114) | major | S | | `ui-component-storybook-repair` |
 | GAP-045 | dev env | Testcontainers reaper disabled, possible leaks | minor | S | | none |
 
 Plus covered-only rows (in-flight, not new, section 5): GAP-046 smoke environment (compose build, db-init
@@ -149,7 +149,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-001 Saga id mismatch between BFF and POCV (CS-F1)
 - **Expected:** `docs/design/04_order_capture_saga.md` s.3-4: the saga is identified by `sagaId` on every command/event; the SPA status page polls the saga it started (`docs/plans/FINAL_IMPLEMENTATION_PLAN.md` 4.1).
-- **Actual:** the BFF generates `sagaId` and adds it to the command (`services/demo-ui/bff/internal/transport/http/order_handlers.go:317-320`); `SubmitOrderCommand` has only `cartId`, `customerId`, `items` (`services/pocv/internal/core/domain/models.go:39-43`); POCV creates its own UUID (`services/pocv/internal/usecase/saga_lifecycle.go:45`). `GetSagaStatus` queries `{"id": sagaId}` (`order_handlers.go:357`) but the POCV handler decodes `sagaId` (`services/pocv/internal/adapter/handler/rpc_handler.go:30-33`).
+- **Actual:** the BFF generates `sagaId` and adds it to the command (`services/self-service/bff/internal/transport/http/order_handlers.go:317-320`); `SubmitOrderCommand` has only `cartId`, `customerId`, `items` (`services/pocv/internal/core/domain/models.go:39-43`); POCV creates its own UUID (`services/pocv/internal/usecase/saga_lifecycle.go:45`). `GetSagaStatus` queries `{"id": sagaId}` (`order_handlers.go:357`) but the POCV handler decodes `sagaId` (`services/pocv/internal/adapter/handler/rpc_handler.go:30-33`).
 - **Impact:** `GET /api/orders/saga/{sagaId}` can never resolve the saga that was started, so the checkout status page is dead even if the saga ran.
 - **Severity:** blocker. **Size:** S. **Depends:** none. **Status:** verified (code read; not run).
 - **Recommendation:** choose one id owner (BFF-generated or POCV-generated plus a cart-id lookup), fix the request key (`id` vs `sagaId`), and add a test that crosses BFF and POCV (GAP-043).
@@ -203,7 +203,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-009 `query.customer.get` has no binding in tmf-gitops (CS-F5)
 - **Expected:** `docs/ARCHITECTURE.md` s.3.2 (queries via RPC over RabbitMQ), topology defined per service in gitops.
-- **Actual:** the BFF sends `query.customer.get` to `tmf.customer` (`services/demo-ui/bff/internal/transport/http/customer_handlers.go:20,131`). `tmf-gitops/clusters/dev/release/rabbitmq/customer-management/bindings.yaml` binds `cmd.customer.{onboard,update,patch,delete,interaction.log}` and `query.customer.search` from `tmf.customer`; `query.customer.get` is bound only from `customer.events` to `customer_rpc_queue` (`:164`). **Mitigation found today:** customer-management itself binds `query.customer.get` on `tmf.customer` at startup (`services/customer-management/internal/transport/rabbitmq/listener.go:66-82`), and the production user script grants `write=".*"` (`scripts/rabbitmq-setup-prod.sh:43-49`), which RabbitMQ requires for a queue bind, so the binding probably gets created at runtime. **Caveat:** the same script sets `configure=""` (`scripts/rabbitmq-setup-prod.sh:43-49`) while the listener also declares its queue at startup (`listener.go:66-82`). The listener uses `QueueDeclarePassive` (`listener.go:67`, error "failed to declare queue"), which needs the queue to pre-exist and, as far as I know, no configure permission; the `QueueBind` that follows needs write on the queue and read on the exchange, which `.*` grants. I did not confirm this against a broker, so whether the self-binding works under `configure=""` is **unverified**.
+- **Actual:** the BFF sends `query.customer.get` to `tmf.customer` (`services/self-service/bff/internal/transport/http/customer_handlers.go:20,131`). `tmf-gitops/clusters/dev/release/rabbitmq/customer-management/bindings.yaml` binds `cmd.customer.{onboard,update,patch,delete,interaction.log}` and `query.customer.search` from `tmf.customer`; `query.customer.get` is bound only from `customer.events` to `customer_rpc_queue` (`:164`). **Mitigation found today:** customer-management itself binds `query.customer.get` on `tmf.customer` at startup (`services/customer-management/internal/transport/rabbitmq/listener.go:66-82`), and the production user script grants `write=".*"` (`scripts/rabbitmq-setup-prod.sh:43-49`), which RabbitMQ requires for a queue bind, so the binding probably gets created at runtime. **Caveat:** the same script sets `configure=""` (`scripts/rabbitmq-setup-prod.sh:43-49`) while the listener also declares its queue at startup (`listener.go:66-82`). The listener uses `QueueDeclarePassive` (`listener.go:67`, error "failed to declare queue"), which needs the queue to pre-exist and, as far as I know, no configure permission; the `QueueBind` that follows needs write on the queue and read on the exchange, which `.*` grants. I did not confirm this against a broker, so whether the self-binding works under `configure=""` is **unverified**.
 - **Impact:** if that runtime bind is refused or the queue is recreated from gitops only, customer fetch and provisioning lookups fail. Declared topology and runtime topology disagree either way.
 - **Severity:** major (kept major because the runtime bind is unverified under `configure=""`; downgrade to minor only if it is confirmed against the live cluster). **Size:** S (one Binding in the gitops repo). **Depends:** none. **Status:** **unverified** at runtime (no cluster access).
 
@@ -236,13 +236,13 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-011 `/ws/events` is unauthenticated and both WebSocket upgraders accept any origin (CS-F6)
 - **Expected:** `docs/ARCHITECTURE.md` s.3.2 (BFF to frontend over HTTP/WebSockets); `docs/design/01` s.3.2 (`ws://api/events`). No doc defines WebSocket auth.
-- **Actual:** `CheckOrigin` returns true in both upgraders (`services/demo-ui/bff/cmd/server/main.go:25-27`; `internal/transport/http/websocket.go:20-22`); `/ws/events` (`main.go:93`) upgrades without auth, takes the client id from the `id` query parameter (`:101-106`) and carries `// TODO: Extract proper CorrelationID or UserID from Token` (`:101`).
+- **Actual:** `CheckOrigin` returns true in both upgraders (`services/self-service/bff/cmd/server/main.go:25-27`; `internal/transport/http/websocket.go:20-22`); `/ws/events` (`main.go:93`) upgrades without auth, takes the client id from the `id` query parameter (`:101-106`) and carries `// TODO: Extract proper CorrelationID or UserID from Token` (`:101`).
 - **Impact:** cross-site WebSocket hijacking and any client can subscribe to catalog events by choosing an id; today the payload is catalog data (low sensitivity); `/ws/debug` does validate a JWT (`websocket.go:128-140`).
 - **Severity:** major. **Size:** S. **Depends:** none. **Status:** verified (reviewers and CS s.8).
 
 #### GAP-029 Anonymous qualification session readable by id without ownership check
 - **Expected:** `docs/plans/07_anonymous_access.md` (anonymous route allowlist); no doc requires ownership.
-- **Actual:** `GET /api/qualification/session/{id}` is public (`services/demo-ui/bff/internal/auth/middleware.go:88-101`); no check ties the session to a caller (CS s.6.5, static).
+- **Actual:** `GET /api/qualification/session/{id}` is public (`services/self-service/bff/internal/auth/middleware.go:88-101`); no check ties the session to a caller (CS s.6.5, static).
 - **Impact:** low (UUID guess), exposes address and offer data of the session if the id leaks.
 - **Severity:** minor. **Size:** S. **Depends:** GAP-010. **Status:** carried, static.
 
@@ -282,7 +282,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-020 No health endpoints or probes for five services
 - **Expected:** `docs/ARCHITECTURE.md` s.1.3 (resilience) does not mandate probes; `docs/KUBERNETES.md` (96 lines) does not mention probes. **No doc requires it**; the gap is the analyst's recommendation, and customer/party already set the pattern.
-- **Actual:** `/health` only in customer-management and party-management (`cmd/server/main.go`, `internal/transport/http/health.go`); charts with probes: customer, party, demo-ui only (`releases/charts/*/templates/deployment.yaml`); the BFF, catalog, qualification, cart and pocv have no health handler (grep for `health` finds none outside tests).
+- **Actual:** `/health` only in customer-management and party-management (`cmd/server/main.go`, `internal/transport/http/health.go`); charts with probes: customer, party, self-service only (`releases/charts/*/templates/deployment.yaml`); the BFF, catalog, qualification, cart and pocv have no health handler (grep for `health` finds none outside tests).
 - **Impact:** Kubernetes cannot detect a hung consumer or a lost RabbitMQ connection; rollouts proceed on process start only.
 - **Severity:** major (operability). **Size:** M. **Depends:** none. **Status:** verified.
 
@@ -300,7 +300,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-030 Charts lack resources, HPA, PDB and NetworkPolicy
 - **Expected:** none stated in `docs/KUBERNETES.md`; analyst recommendation.
-- **Actual:** `resources: {}` in service charts (`releases/charts/{bff,customer-management,demo-ui,party-management,pocv}/values.yaml`); no HPA/NetworkPolicy/PDB templates (CS s.7.3).
+- **Actual:** `resources: {}` in service charts (`releases/charts/{bff,customer-management,self-service,party-management,pocv}/values.yaml`); no HPA/NetworkPolicy/PDB templates (CS s.7.3).
 - **Impact:** no requests/limits (scheduler and quota behaviour), no isolation of RabbitMQ/Postgres traffic.
 - **Severity:** minor. **Size:** M. **Depends:** none. **Status:** verified for the listed values files, carried for the templates. `releases/charts/tmf-platform/` is a shared area.
 
@@ -371,7 +371,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 | GAP-039 | qualification | 86.7% | not itemised | minor | M | `coverage-100-qualification` |
 | GAP-040 | cart | 89.6% | not itemised | minor | S | `coverage-100-shopping-cart` |
 
-- **Impact:** the Go gate fails on every module; the ratchet in `.claude/harness.json` lets PRs proceed meanwhile. The UI is at 100% on all four metrics and enforced in `services/demo-ui/ui/vitest.config.ts` (no UI gap).
+- **Impact:** the Go gate fails on every module; the ratchet in `.claude/harness.json` lets PRs proceed meanwhile. The UI is at 100% on all four metrics and enforced in `services/self-service/ui/vitest.config.ts` (no UI gap).
 - **Depends:** GAP-033 first (every service imports `pkg`; a covered shared library simplifies service mocks). Tests for dead code (GAP-031) are wasted effort; remove first.
 - **Status:** carried (two reviewers) plus `pkg` re-run today. The note in the task context that integration-tagged tests are excluded is not true of this tree (Section 1); the holes are untested code, not excluded tests.
 
@@ -383,7 +383,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-042 CI has no lint, test or coverage gate (CS-F9, UI-F10)
 - **Expected:** `docs/ARCHITECTURE.md` s.1.5 ("No code shall be merged without passing tests"); `.claude/harness.json` checks and coverage run.
-- **Actual:** `.github/workflows/_service-ci-template.yml`, seven service workflows and `demo-ui-ci.yml` only build images and run semantic-release; no `go test`, `golangci-lint`, `yarn lint`, `vitest` or `helm lint`; triggers are pushes to `main`/`feature/**` etc., not pull requests (CS s.7.5, re-read via grep of workflow names today: 8 workflow files).
+- **Actual:** `.github/workflows/_service-ci-template.yml`, seven service workflows and `self-service-ci.yml` only build images and run semantic-release; no `go test`, `golangci-lint`, `yarn lint`, `vitest` or `helm lint`; triggers are pushes to `main`/`feature/**` etc., not pull requests (CS s.7.5, re-read via grep of workflow names today: 8 workflow files).
 - **Impact:** gates run only on developers' machines; a red `main` (GAP-041) is unnoticed.
 - **Severity:** major. **Size:** M. **Depends:** GAP-033..GAP-040 for the coverage gate to be green (the existing task proposes enabling it only after the coverage-100 tasks close). **Status:** verified. `.github/workflows/` is a human-merge path.
 - **Task:** `task/ci-quality-gates.json` (covers it fully; not duplicated).
@@ -396,10 +396,10 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 - **Recommendation:** shared payload structs in `pkg` or JSON-schema fixtures exercised by both sides.
 
 #### GAP-044 Storybook build is broken (UI-F2)
-- **Expected:** `services/demo-ui/docs/ARCHITECTURE.md` (Storybook as the component workbench); `.claude/skills/ui-architecture-review` concern G.
+- **Expected:** `services/self-service/docs/ARCHITECTURE.md` (Storybook as the component workbench); `.claude/skills/ui-architecture-review` concern G.
 - **Actual:** `yarn build-storybook` fails (`SyntaxError ... 'storybook/internal/mocking-utils' does not provide an export named 'babelParser'`) since Dependabot PR #114 (commit `bffbcd9`) moved `storybook` and `@storybook/addon-vitest` to 11.x while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y`, `@storybook/addon-docs` stayed on 10.x (UI_ANALYSIS F2, verified by the UI analyst and its reviewer). I did not rebuild it for this report.
 - **Impact:** the tool meant for reusable components (the 12 `ui-component-*` tasks from PR #212 build components there; `ui-component-storybook-repair` owns the fix) is unusable; no CI step catches it (GAP-042).
-- **Severity:** major. **Size:** S. **Depends:** none (touches `services/demo-ui/ui/package.json`, a shared area). **Status:** carried.
+- **Severity:** major. **Size:** S. **Depends:** none (touches `services/self-service/ui/package.json`, a shared area). **Status:** carried.
 
 #### GAP-045 Testcontainers reaper disabled; Go tests may leak containers
 - **Expected:** none in docs; hygiene.
@@ -415,7 +415,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 | GAP-046 Smoke environment: compose build under Podman, `scripts/db-init.sql` bind mount, RabbitMQ topology not provisioned at compose up and startup races, `RABBITMQ_AUTO_DECLARE` read only by party-management (CS-F3) | `docker-compose.yml`, services | `task/go-format-lint-baseline-followups.json` (items 2-4). CS-F3 fact: `grep AUTO_DECLARE` finds only `party-management/internal/config/config.go:23` (re-verified). Severity if unowned: major. | - |
 | customer-management domain imports `pkg/rabbitmq` | `internal/domain/customer.go:11` | same task, item 1 (see GAP-018 for the rest of the domain-purity gap) |
 | e2e Test3 investigation | `tests/e2e/e2e_test.go:409` | same task, item 5 (GAP-041) |
-| GAP-047 UI findings UI-F3..UI-F16 (duplicated layout shell, unused documented stack, hand-rolled polling, auth-token race, no error boundary/404, native dialogs, hard-coded "API online", `/ws` not proxied by nginx, two lockfiles, orphan files, large components) and component extraction | `services/demo-ui/ui` | `task/analysis-ui-issues.json` (will create tasks), `task/analysis-reusable-components.json`, and the 12 `ui-component-*` tasks on `main` (`ui-component-app-shell`, `-button`, `-confirm-dialog`, `-deletion-polling`, `-detail-section`, `-form-field`, `-lazy-route`, `-list-scaffold`, `-page-header`, `-state-cards`, `-status-badge`, `-storybook-repair`; listed from `task/` on `9d0dba4`). UI test coverage is already 100%. Severity per UI_ANALYSIS: UI-F3 High, UI-F4..F10 Medium, UI-F1, F11-F16 Low. | - |
+| GAP-047 UI findings UI-F3..UI-F16 (duplicated layout shell, unused documented stack, hand-rolled polling, auth-token race, no error boundary/404, native dialogs, hard-coded "API online", `/ws` not proxied by nginx, two lockfiles, orphan files, large components) and component extraction | `services/self-service/ui` | `task/analysis-ui-issues.json` (will create tasks), `task/analysis-reusable-components.json`, and the 12 `ui-component-*` tasks on `main` (`ui-component-app-shell`, `-button`, `-confirm-dialog`, `-deletion-polling`, `-detail-section`, `-form-field`, `-lazy-route`, `-list-scaffold`, `-page-header`, `-state-cards`, `-status-badge`, `-storybook-repair`; listed from `task/` on `9d0dba4`). UI test coverage is already 100%. Severity per UI_ANALYSIS: UI-F3 High, UI-F4..F10 Medium, UI-F1, F11-F16 Low. | - |
 | Coverage-100 per module | see GAP-033..GAP-040 | `task/coverage-100-*.json` |
 | CI gates | GAP-042 | `task/ci-quality-gates.json` |
 | Follow-ups of analyses | stale line refs in CURRENT_STATE/UI_ANALYSIS | `task/analysis-current-state-followups.json`, `task/analysis-ui-followups.json`, `task/coverage-100-demo-ui-followups.json` |
@@ -457,7 +457,7 @@ Suggested order (analyst's recommendation, derived from the Depends columns):
 4. GAP-004 as the cause of the e2e Test3 timeout; GAP-041 not re-run today.
 5. GAP-045 leaks.
 6. GAP-012, GAP-013 for the customer-management/party/cart/pocv workers and GAP-010/029 details are carried from CURRENT_STATE and not re-read.
-7. Per-service `docs/*.md` claims were only checked for the items cited (pocv timeouts/compensation/retry, customer-management JWT, cart/qualification structure); the remaining claims in `services/*/docs/` and `services/demo-ui/docs/ANALYSIS_ORDERING.md` (1187 lines) were not compared with code.
+7. Per-service `docs/*.md` claims were only checked for the items cited (pocv timeouts/compensation/retry, customer-management JWT, cart/qualification structure); the remaining claims in `services/*/docs/` and `services/self-service/docs/ANALYSIS_ORDERING.md` (1187 lines) were not compared with code.
 8. No dead-code tool was run (GAP-031).
 
 ## 9. Appendix: commands used

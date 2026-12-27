@@ -2,9 +2,9 @@
 
 Task: `task/analysis-reusable-components.json`. Started from `main` at 9e20aba; the analysis commit (9d0dba4, #212) is the baseline for every count below. Builds on
 `docs/analysis/UI_ANALYSIS.md` (section 6 candidates, findings F2, F3, F4, F7). Read-only
-review of `services/demo-ui/ui/src`; no code was changed. Paths starting with `src/` mean
-`services/demo-ui/ui/src/`. Counts come from `grep` over non-test, non-story files in
-`src/` run from `services/demo-ui/ui` for this report (`NT="--exclude=*.test.* --exclude=*.stories.*"`;
+review of `services/self-service/ui/src`; no code was changed. Paths starting with `src/` mean
+`services/self-service/ui/src/`. Counts come from `grep` over non-test, non-story files in
+`src/` run from `services/self-service/ui` for this report (`NT="--exclude=*.test.* --exclude=*.stories.*"`;
 lines: `grep -rn $NT -e <pattern> src [--include=*.tsx]`; files: the same with `grep -rln`); "files" means
 distinct files. Each count says whether it covers all file types (`.tsx` plus `.css`) or `.tsx` only;
 where the two differ both are given. Everything under "Recommendation" is a recommendation of this
@@ -21,9 +21,9 @@ ui-component tasks extracted several of the duplicated patterns, so the same gre
   therefore depends on Storybook being repaired first. No board task for that existed when this
   report was written (grep of `task/` for "storybook" found only the analysis tasks), so one is
   proposed as the first task of the chain (`ui-component-storybook-repair`). It touches
-  `services/demo-ui/ui/package.json`, a sharedArea. If `analysis-ui-issues` creates an equivalent
+  `services/self-service/ui/package.json`, a sharedArea. If `analysis-ui-issues` creates an equivalent
   task, keep one and close the other as a duplicate.
-- **`services/demo-ui/ui/src/components/` is a sharedArea** (`.claude/harness.json`
+- **`services/self-service/ui/src/components/` is a sharedArea** (`.claude/harness.json`
   `sharedAreas`). Tasks that create or change files there must not run in parallel, so all the
   proposed tasks are chained with `depends_on` in the order of section 4 (each depends on the
   previous one). `package.json` is also a sharedArea (Storybook repair).

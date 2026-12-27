@@ -26,7 +26,7 @@ func repoFile(t *testing.T, parts ...string) []byte {
 // docs/interfaces/order-management.json and services/pocv/docs/ARCHITECTURE.md document for
 // evt.order.management.created are exactly the keys the service publishes, the sagaId is the
 // command's and the orderId a UUID (POCV drops a reply otherwise), and the orderId has the shape
-// of the one services/demo-ui/docs/contracts/saga-status-completed.json carries for a COMPLETED saga.
+// of the one services/self-service/docs/contracts/saga-status-completed.json carries for a COMPLETED saga.
 func TestReplyMatchesTheDocumentedContract(t *testing.T) {
 	var iface map[string]struct {
 		Payload map[string]string `json:"payload"`
@@ -61,7 +61,7 @@ func TestReplyMatchesTheDocumentedContract(t *testing.T) {
 		OrderID string `json:"orderId"`
 		Status  string `json:"status"`
 	}
-	require.NoError(t, json.Unmarshal(repoFile(t, "services", "demo-ui", "docs", "contracts", "saga-status-completed.json"), &completed))
+	require.NoError(t, json.Unmarshal(repoFile(t, "services", "self-service", "docs", "contracts", "saga-status-completed.json"), &completed))
 	assert.Equal(t, "COMPLETED", completed.Status)
 	_, err := uuid.Parse(completed.OrderID)
 	require.NoError(t, err, "the contract's orderId is a UUID")

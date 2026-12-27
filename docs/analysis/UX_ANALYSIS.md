@@ -1,6 +1,6 @@
-# demo-ui UX analysis (real browser walkthrough)
+# self-service UX analysis (real browser walkthrough)
 
-Date: 2026-12-21. Scope: `services/demo-ui/ui` served by `docker compose` (demo-ui nginx + BFF + services),
+Date: 2026-12-21. Scope: `services/self-service/ui` served by `docker compose` (self-service nginx + BFF + services),
 driven with headless Chromium (Playwright), desktop viewport 1280x800 and mobile viewport 390x844 (touch).
 Accessibility tooling: axe-core (automated) plus a manual Tab pass. Screenshots are under
 [`ux-screenshots/`](ux-screenshots/); only the ones cited below are committed.
@@ -37,11 +37,11 @@ Impact scale: **High** blocks or misleads a core task, **Medium** causes frictio
 **H1. Checkout reads a different cart than the Cart page (likely empty checkout).**
 `CartPage` and `CartBadge` use the stored cart id (`features/ordering/storage.ts`, key `cartId`), but
 `CheckoutPage` hard-codes `const cartId = 'default-cart'`
-(`services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx:11`) and submits the same id to checkout (`CheckoutPage.tsx:28`). Observed: Cart page requested `GET /api/cart/cart-1`, then Checkout requested
+(`services/self-service/ui/src/features/ordering/CheckoutPage.tsx:11`) and submits the same id to checkout (`CheckoutPage.tsx:28`). Observed: Cart page requested `GET /api/cart/cart-1`, then Checkout requested
 `GET /api/cart/default-cart` (both desktop and mobile run). The fixture returned the same body for both
 so the page rendered ([checkout-mobile.png](ux-screenshots/checkout-mobile.png)); against a real BFF
 the customer would see an empty summary with a disabled Place Order button (`CheckoutPage.tsx:94`) or order
-the wrong cart. Verified from code: there is no `default-cart` alias. The BFF `GetCart` (`services/demo-ui/bff/internal/transport/http/order_handlers.go:248`) passes the id through unchanged, and no Go service handles `default-cart` specially.
+the wrong cart. Verified from code: there is no `default-cart` alias. The BFF `GetCart` (`services/self-service/bff/internal/transport/http/order_handlers.go:248`) passes the id through unchanged, and no Go service handles `default-cart` specially.
 
 **H2. Checkout gives no payment entry and uses native dialogs for errors.**
 Only two radio buttons (Credit Card / PayPal) and a fixed token `tok_visa_demo`

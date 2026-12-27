@@ -28,7 +28,7 @@ Define the topology as code (e.g., using a simple Go setup tool or Terraform).
     - `q.pocv.command` binds `cmd.order.*`
 - [ ] **Define DLQs**: One DLQ per main queue.
 
-## 3. BFF Service (`services/demo-ui/bff`)
+## 3. BFF Service (`services/self-service/bff`)
 The Gateway for the Frontend. ALREADY EXISTS.
 
 - [/] **Update `go.mod`**: Use `tmf/pkg`.

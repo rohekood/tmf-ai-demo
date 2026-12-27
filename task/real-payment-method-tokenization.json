@@ -1,9 +1,9 @@
 {
   "title": "Payment method tokenization end to end (provider token UI to account-payment)",
-  "description": "Priority: P1. Checkout sends a constant fake token; a real gateway needs the customer's provider-issued token carried through every hop. Evidence: services/pocv/internal/usecase/saga_lifecycle.go:456-458,503 (mockPaymentMethodToken), services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx:79,132 (tok_visa_demo and the Demo payment note). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "description": "Priority: P1. Checkout sends a constant fake token; a real gateway needs the customer's provider-issued token carried through every hop. Evidence: services/pocv/internal/usecase/saga_lifecycle.go:456-458,503 (mockPaymentMethodToken), services/self-service/ui/src/features/ordering/CheckoutPage.tsx:79,132 (tok_visa_demo and the Demo payment note). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
   "status": "open",
   "milestone": "M5",
-  "area": "services/pocv, services/demo-ui, services/account-payment",
+  "area": "services/pocv, services/self-service, services/account-payment",
   "depends_on": [
     "real-payment-gateway-contract"
   ],

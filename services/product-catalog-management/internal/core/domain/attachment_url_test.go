@@ -26,7 +26,7 @@ func (c urlCase) value() string {
 	return c.Prefix + strings.Repeat(c.Pad, c.TotalLength-len([]rune(c.Prefix)))
 }
 
-// The table is shared with party-management and the demo-ui (safeHref).
+// The table is shared with party-management and the self-service (safeHref).
 func TestValidateAttachmentURL_SharedCases(t *testing.T) {
 	raw, err := os.ReadFile("../../../../../testdata/attachment-url/cases.json")
 	require.NoError(t, err)

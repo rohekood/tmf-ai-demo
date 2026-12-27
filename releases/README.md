@@ -10,7 +10,7 @@ releases/
 │   ├── tmf-platform/                # Umbrella chart for one-release app deployment
 │   ├── bff/                         # Backend-for-Frontend (port 8080)
 │   ├── customer-management/         # Customer Management service (port 8081)
-│   ├── demo-ui/                     # Frontend SPA served by nginx (port 80)
+│   ├── self-service/                     # Frontend SPA served by nginx (port 80)
 │   ├── mock-billing/                # Demo stand-in Billing provider (no HTTP, off by default in umbrella)
 │   ├── mock-gis/                    # Demo stand-in GIS provider (no HTTP, off by default in umbrella)
 │   ├── party-management/            # Party Management service (port 8080)
@@ -38,7 +38,7 @@ There is no `releases/flux/` in this repository: the Flux CD manifests (namespac
 The Flux manifests are in the `tmf-gitops` repository, not here; follow its README to bootstrap Flux and
 apply them. This repository contributes only the charts. On the Flux path, secrets are **per service**
 (`party-management-secrets`, `customer-management-secrets`, `product-catalog-management-secrets`,
-`qualification-secrets`, `shopping-cart-secrets`, `pocv-secrets`, `bff-secrets`, `demo-ui-secrets`), each with
+`qualification-secrets`, `shopping-cart-secrets`, `pocv-secrets`, `bff-secrets`, `self-service-secrets`), each with
 its own `RABBITMQ_URL` and that service's own keys. Run `scripts/rabbitmq-setup-prod.sh` first to provision
 the per-service broker users, then create the Secrets as described under "Runtime secrets" in the
 `tmf-gitops` README. Do not create the single `tmf-secrets` Secret for Flux; it applies only to the direct
@@ -82,7 +82,7 @@ Disable any component at install/upgrade time:
 ```bash
 helm upgrade --install tmf-platform releases/charts/tmf-platform \
   --namespace tmf \
-  --set demo-ui.enabled=false
+  --set self-service.enabled=false
 ```
 
 ## Secret Keys Reference

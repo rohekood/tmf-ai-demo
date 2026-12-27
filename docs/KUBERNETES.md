@@ -99,7 +99,7 @@ spec:
 
 ## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
 
-Every chart under `releases/charts/` (`account-payment`, `bff`, `credit-check`, `customer-management`, `demo-ui`,
+Every chart under `releases/charts/` (`account-payment`, `bff`, `credit-check`, `customer-management`, `self-service`,
 `party-management`, `pocv`, `pricing`, `product-catalog-management`, `qualification`,
 `quote`, `service-catalog`, `shopping-cart`, and the `mock-*` stand-ins) sets these in `values.yaml`; the
 umbrella `tmf-platform` passes them through under each alias key.
@@ -109,23 +109,23 @@ umbrella `tmf-platform` passes them through under each alias key.
 | Chart | cpu request | memory request | memory limit |
 |-------|-------------|----------------|--------------|
 | account-payment, bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog, quote | 25m | 64Mi | 256Mi |
-| demo-ui (nginx) | 10m | 32Mi | 128Mi |
+| self-service (nginx) | 10m | 32Mi | 128Mi |
 | mock-* | 10m | 32Mi | 128Mi (unchanged) |
 
 There is no CPU limit on purpose (a limit only throttles a briefly busy Go service). Override under
-`resources:`. The bff and demo-ui values were measured (next section); the other Go services'
+`resources:`. The bff and self-service values were measured (next section); the other Go services'
 values are conservative starting points (their e2e peak RSS was 8-29 MiB): check them against
 `kubectl top` once a real workload runs.
 
 #### Measured bff and nginx memory (task `measure-bff-nginx-memory`)
 
-Method: the compose stack (`rabbitmq`, `credit-check`, `bff`, `demo-ui`, and the dev `token-issuer`
+Method: the compose stack (`rabbitmq`, `credit-check`, `bff`, `self-service`, and the dev `token-issuer`
 for tokens the BFF accepts) in a rootless Podman devcontainer, with the containers capped at the
-chart limits (`mem_limit`/`memswap_limit` 256m for bff, 128m for demo-ui), the demo-ui image built
+chart limits (`mem_limit`/`memswap_limit` 256m for bff, 128m for self-service), the self-service image built
 from the repository Dockerfile (nginx pinned to 2 workers, see below). A small Go load generator ran
 as a container on the compose network and:
 
-- opened N WebSocket clients to `/ws/events` **through nginx** (`demo-ui`), staged up (100, 1000,
+- opened N WebSocket clients to `/ws/events` **through nginx** (`self-service`), staged up (100, 1000,
   2000, 3000 in one run; 1000, 2000, 3000, 4000 in a second run on a fresh stack), each stage held
   40 s, with 500 distinct users (so about N/500 sockets per user) and a token minted by the dev
   issuer per user (`access_token.<jwt>` subprotocol);
@@ -136,7 +136,7 @@ as a container on the compose network and:
   route, `/readyz`, and authenticated `/api/offerings` and `/api/catalogs` (no catalog services were
   running, so those API calls ended in the BFF's RPC error path).
 
-`docker stats --no-stream` was sampled every 2 s for `bff` and `demo-ui`; peaks per stage (MiB, the
+`docker stats --no-stream` was sampled every 2 s for `bff` and `self-service`; peaks per stage (MiB, the
 memory-limit usage `docker stats` reports, page cache included), run A / run B:
 
 | WebSocket clients | bff peak (256Mi limit) | nginx peak (128Mi limit) |
@@ -148,7 +148,7 @@ memory-limit usage `docker stats` reports, page cache included), run A / run B:
 | 3000 | 198 / 203 | 101 / 101 |
 | 4000 | n/a / 252 | n/a / 128 |
 
-No run restarted or OOM-killed anything (`OOMKilled=false`, `RestartCount=0` for bff and demo-ui after
+No run restarted or OOM-killed anything (`OOMKilled=false`, `RestartCount=0` for bff and self-service after
 every run); at 4000 sockets nginx peaked right at its 128Mi limit (the figure includes reclaimable
 page cache) and bff at 252 of 256 MiB, so 4000 sockets per replica is the ceiling. An earlier set of
 runs with the stock image (`worker_processes auto`, 24 workers on the 24-CPU test node) had a 20 MiB
@@ -157,7 +157,7 @@ Killed process ... (nginx)`); that is what the worker pinning removes.
 
 **nginx is pinned in the image.** The stock `nginx.conf` has `worker_processes auto`, which counts
 the node's CPUs (the chart sets no CPU limit), so the base memory would grow with node size. The
-demo-ui Dockerfile now sets `worker_processes 2` (plenty for static files plus a proxy), and
+self-service Dockerfile now sets `worker_processes 2` (plenty for static files plus a proxy), and
 `worker_connections 8192` plus `worker_rlimit_nofile 20000` (each proxied WebSocket takes two
 connections, so the default 2 x 1024 would cap a replica at about 1000 sockets), with checked `sed`s
 that fail the image build if the base image's `nginx.conf` changes shape.
@@ -168,7 +168,7 @@ base that no longer depends on the node. Chosen design point: 1000 concurrent br
 replica (far above a demo's tens of users).
 
 - bff 256Mi: about 3x headroom at 1000 sockets, 1.7x at 2000. Kept.
-- demo-ui nginx 128Mi: 2.7-3.0x headroom at 1000 sockets and 1.5-1.8x at 2000 with the pinned workers,
+- self-service nginx 128Mi: 2.7-3.0x headroom at 1000 sockets and 1.5-1.8x at 2000 with the pinned workers,
   so the first measurement's raise to 256Mi is not needed. **Kept at 128Mi.** The memory request
   (32Mi) is unchanged: idle use is about 10 MiB.
 - Past about 2000 sockets per replica, run more replicas (`autoscaling`) or raise the bff limit.
@@ -255,7 +255,7 @@ replica (far above a demo's tens of users).
       permissions are not declared there, so verify them first. `RABBITMQ_PASSIVE_DECLARE=true`
       covers only the exchanges (declared passively; they must exist): the server-named queue is
       always declared actively. Without the rights the bff exits at startup (ACCESS_REFUSED) and the
-      pod crash-loops (see `services/demo-ui/docs/BFF_RUNBOOK.md`).
+      pod crash-loops (see `services/self-service/docs/BFF_RUNBOOK.md`).
     - The provisioned durable queue `q.bff.events` then has no consumer but keeps its bindings,
       so it would grow without bound (no max-length or TTL). In the SAME change that switches the
       mode, remove that Queue and its Bindings from the broker topology (tmf-gitops
@@ -271,7 +271,7 @@ replica (far above a demo's tens of users).
       reconnect and refetch. This is acceptable for a push stream of UI refresh hints.
     - A handler error drops that event for that replica (auto-ack, no retries, no
       dead-letter queue).
-  - demo-ui is nginx serving static files (no database, no queues), so it is stateless and safe to
+  - self-service is nginx serving static files (no database, no queues), so it is stateless and safe to
     scale.
   - Each replica of a database-backed service opens up to `dbPool.maxOpenConns` Postgres
     connections, so keep `maxReplicas x maxOpenConns`, summed over all services, below Postgres
@@ -287,8 +287,8 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 
 | Chart | Ingress allowed | Egress allowed (besides DNS to kube-system) |
 |-------|-----------------|---------------------------------------------|
-| bff | demo-ui pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS) |
-| demo-ui | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
+| bff | self-service pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS) |
+| self-service | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
 | pocv, pricing, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
 | credit-check | none (answers commands over the broker) | Postgres 5432 (the credit-history store, read only), RabbitMQ 5672/5671 |
@@ -299,7 +299,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | mock-* | none | RabbitMQ 5672/5671 |
 
 So only the services that use the broker or database get an egress rule to them; everything else
-(for example demo-ui) cannot reach RabbitMQ or Postgres at all. In the GitOps deployment
+(for example self-service) cannot reach RabbitMQ or Postgres at all. In the GitOps deployment
 (`tmf-gitops`, `clusters/dev`) RabbitMQ, Postgres and Redis run outside the cluster, so the default
 `to: []` means "any destination on that port": pin them with `networkPolicy.egress.<backend>.to`
 (for example an `ipBlock` for the broker host) and adjust `ports` if the URLs in the secrets use

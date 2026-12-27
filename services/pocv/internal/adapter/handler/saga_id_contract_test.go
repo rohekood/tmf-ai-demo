@@ -208,7 +208,7 @@ func TestQueryUnknownSaga_RepliesNotFound(t *testing.T) {
 // completed saga. The BFF forwards the POCV reply unchanged and the UI types
 // (features/ordering/types.ts) are checked against the same file, so a change
 // to the response must change it here, in the BFF test and in the UI test.
-const completedSagaFixture = "../../../../demo-ui/docs/contracts/saga-status-completed.json"
+const completedSagaFixture = "../../../../self-service/docs/contracts/saga-status-completed.json"
 
 // TestSagaStatusContract_CompletedSagaReturnsOrderID drives a saga to COMPLETED
 // through the real handlers (checkout command, payment reply, Order Management

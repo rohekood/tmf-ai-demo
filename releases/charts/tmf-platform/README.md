@@ -7,7 +7,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - bff
 - credit-check (disabled by default)
 - customer-management
-- demo-ui
+- self-service
 - mock-billing (disabled by default)
 - mock-gis (disabled by default)
 - party-management
@@ -36,7 +36,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `bff`
 - `credit-check`
 - `customer-management`
-- `demo-ui`
+- `self-service`
 - `mock-billing`
 - `mock-gis`
 - `party-management`
@@ -72,7 +72,7 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 This renders:
 
 - `Mapping` for `/api/` -> `tmf-platform-bff:8080`
-- `Mapping` for `/` -> `tmf-platform-demo-ui:80`
+- `Mapping` for `/` -> `tmf-platform-self-service:80`
 
 Optional:
 

@@ -22,11 +22,11 @@ Produce an evidence-based lint validation report that:
 
 Inspect these before running conclusions:
 
-1. `services/demo-ui/ui/package.json`
-2. `services/demo-ui/ui/eslint.config.js`
-3. `services/demo-ui/ui/tsconfig.json`
-4. `services/demo-ui/ui/tsconfig.app.json`
-5. `services/demo-ui/ui/tsconfig.node.json`
+1. `services/self-service/ui/package.json`
+2. `services/self-service/ui/eslint.config.js`
+3. `services/self-service/ui/tsconfig.json`
+4. `services/self-service/ui/tsconfig.app.json`
+5. `services/self-service/ui/tsconfig.node.json`
 
 If the user asks for full-workspace validation, also detect any additional TS/TSX projects with their own lint configuration.
 
@@ -51,7 +51,7 @@ For each target TypeScript/React project:
 - Locate TypeScript config files (`tsconfig*.json`)
 - Confirm framework stack (React and TypeScript versions)
 
-Use the project-defined lint command as the source of truth (for this repo, `yarn lint` in `services/demo-ui/ui`).
+Use the project-defined lint command as the source of truth (for this repo, `yarn lint` in `services/self-service/ui`).
 
 ### 3. Run Validation Using Project Tooling
 
@@ -60,7 +60,7 @@ Execute linting from the correct package directory so local config and ignores a
 Recommended command pattern:
 
 ```bash
-cd services/demo-ui/ui && yarn lint
+cd services/self-service/ui && yarn lint
 ```
 
 If the user asks for file-scoped validation, run ESLint against the requested paths while preserving project config.
@@ -117,6 +117,6 @@ Validation is complete only if all are true:
 ## Example Prompts
 
 - `Validate all TypeScript and React linting in this workspace.`
-- `Run strict lint validation for demo-ui and fail on warnings.`
-- `Check only services/demo-ui/ui/src/features/cart for TS/React lint issues.`
+- `Run strict lint validation for self-service and fail on warnings.`
+- `Check only services/self-service/ui/src/features/cart for TS/React lint issues.`
 - `Lint the UI project and suggest minimal safe fixes.`

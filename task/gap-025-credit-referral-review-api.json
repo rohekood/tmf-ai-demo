@@ -3,7 +3,7 @@
   "description": "gap-025-credit-referral-review lets an operator approve or reject the held order of a referred checkout only through scripts/review-held-order.sh, which publishes cmd.order.management.review through the RabbitMQ management API: there is no HTTP write path because the backends do not validate the caller's JWT yet (gap-010), so an endpoint could not tell an operator from a customer. Once backends enforce roles and scopes, expose the decision (and the list of held orders) behind an operator/admin scope, and give the operator a back-office screen, so a review needs no broker credentials. Never a customer-facing path: customers must not be able to approve their own order.",
   "status": "open",
   "milestone": "M4",
-  "area": "services/order-management, services/demo-ui",
+  "area": "services/order-management, services/self-service",
   "depends_on": [
     "gap-025-credit-referral-review",
     "gap-010-backend-scope-enforcement"

@@ -3,7 +3,7 @@
   "description": "geo-address answers query.gis.geography.check with inFootprint=false plus a reason (INVALID_ADDRESS or OUT_OF_FOOTPRINT), but services/qualification (rpc.GISClient returns a bool) drops it: both show as the constraint 'Address outside service area' (verified through the BFF with a missing street). Let the GIS client return the reason, and map INVALID_ADDRESS to its own constraint and message in the qualification result and the demo-ui QualifyPage, with mock-gis (no reason) still mapping to outside service area. Touches qualification ports/usecase/domain/session, the HTTP API shape and demo-ui.",
   "status": "open",
   "milestone": "M5",
-  "area": "services/qualification, services/demo-ui",
+  "area": "services/qualification, services/self-service",
   "depends_on": [
     "gap-025-geo-address-followups"
   ],

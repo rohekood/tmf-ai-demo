@@ -1,5 +1,5 @@
 {
-  "description": "Shared attachment-url edge cases. Read by services/party-management (internal/domain), services/product-catalog-management (internal/core/domain) and services/demo-ui/ui (src/lib/claims.test.ts). An entry has either `input` or prefix+pad+totalLength (the input is prefix padded with the pad character up to totalLength Unicode characters). `valid` is the expected result of ValidateAttachmentURL / safeHref. Keep the three implementations aligned: change a case here and all three suites must agree.",
+  "description": "Shared attachment-url edge cases. Read by services/party-management (internal/domain), services/product-catalog-management (internal/core/domain) and services/self-service/ui (src/lib/claims.test.ts). An entry has either `input` or prefix+pad+totalLength (the input is prefix padded with the pad character up to totalLength Unicode characters). `valid` is the expected result of ValidateAttachmentURL / safeHref. Keep the three implementations aligned: change a case here and all three suites must agree.",
   "maxLength": 2048,
   "cases": [
     {

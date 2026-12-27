@@ -1,0 +1,30 @@
+{
+  "title": "Rename demo-ui to self-service in the tmf-gitops repository (on hold)",
+  "description": "Follow-up of real-rename-structural-decision. tmf-ai-demo renamed services/demo-ui to services/self-service, the demo-ui chart to self-service, the image ghcr.io/rohekood/demo-ui to ghcr.io/rohekood/self-service and the release tag format demo-ui-v<semver>-bff / -ui to self-service-v<semver>. tmf-gitops still deploys the old names. tmf-gitops work is on hold by the owner (since 2026-12-24): do not start this until the hold is lifted. Needs a PR on the tmf-gitops board, not a change here.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "real-rename-structural-decision"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops task: rename the tmf-platform values key demo-ui to self-service (umbrella dependency alias and condition self-service.enabled, in clusters/dev/release/apps/tmf-platform.yaml) and any release names/service names tmf-platform-demo-ui -> tmf-platform-self-service (Emissary Mapping upstream)",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops task: image repositories ghcr.io/rohekood/demo-ui -> ghcr.io/rohekood/self-service (bff and ui values) and the Flux ImagePolicy tag filters (^demo-ui-v(.*)-bff$ and the ui equivalent) -> ^self-service-v(.*)-bff$; confirm the first self-service-v tag exists before switching",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops task: bff networkPolicy value allowDemoUi -> allowSelfService and secret/object names demo-ui-secrets -> self-service-secrets if present",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

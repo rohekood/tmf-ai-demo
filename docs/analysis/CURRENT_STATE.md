@@ -33,7 +33,7 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 > - #258: the cart's catalog price sync now reads the catalog's `{"productOffering": ...}` payload (F4 and 5.5 no longer hold); contract fixture `testdata/contracts/catalog/offering.created.json`.
 > - #263: every Go module builds standalone again (`scripts/check-modules-standalone.sh`, bff `go mod tidy`).
 > - Dependabot bumps (#217 to #243): Dockerfile builders were `golang:1.27.4` then (now `golang:1.26.7`, see GAP-032), plus library bumps.
-> - #244, #246, #248, #250, #252: shared demo-ui components extracted (app shell moved from `src/design-system/components/layout` to `src/components/layout`, `StatusBadge`, `LoadingState`/`ErrorState`, `PageHeader`, `SearchBar`/`DataTable`); 5.8 and 9.3 are re-measured.
+> - #244, #246, #248, #250, #252: shared self-service components extracted (app shell moved from `src/design-system/components/layout` to `src/components/layout`, `StatusBadge`, `LoadingState`/`ErrorState`, `PageHeader`, `SearchBar`/`DataTable`); 5.8 and 9.3 are re-measured.
 > - #212, #214, #216, #253 to #256, #259 to #262, #264 to #266, #268, #269, #271: analysis, gap and decision docs, harness settings and board tasks (no application code).
 > - Not changed by this pass: the per-service `docs/*.md` and `docs/design/*.md` claims (section 11, item 8).
 
@@ -44,7 +44,7 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 3. Shared library `pkg/rabbitmq`
 4. Messaging topology (exchanges, queues, routing keys)
 5. Per-service sections (customer-management, party-management, product-catalog-management,
-   qualification, shopping-cart, pocv, demo-ui BFF, demo-ui UI)
+   qualification, shopping-cart, pocv, self-service BFF, self-service UI)
 6. End-to-end flows mapped to code
 7. Deployment path (docker-compose, Dockerfiles, Helm, tmf-gitops, CI)
 8. Observability, auth and security posture
@@ -61,9 +61,9 @@ What works end to end, by static reading and by the existing test suites:
 
 - Anonymous "Check Availability": BFF publishes `cmd.qual.eligibility.check`, qualification
   runs a GIS + inventory + catalog scatter-gather, persists a session and the BFF polls it
-  (`services/demo-ui/bff/internal/transport/http/order_handlers.go:68`, `services/qualification/internal/usecase/check_eligibility.go:49`).
+  (`services/self-service/bff/internal/transport/http/order_handlers.go:68`, `services/qualification/internal/usecase/check_eligibility.go:49`).
 - Login and customer provisioning: `GET /api/me/customer` and `POST /api/me/provision` find or
-  create a Party then a Customer, keyed by email (`services/demo-ui/bff/internal/transport/http/me_handlers.go:82`, `:122`).
+  create a Party then a Customer, keyed by email (`services/self-service/bff/internal/transport/http/me_handlers.go:82`, `:122`).
 - Party, Customer and Catalog CRUD through the BFF over RabbitMQ RPC (section 5).
 - Cart add/remove with price taken from a qualification session (`services/shopping-cart/internal/usecase/manage_items.go:95`).
 
@@ -97,8 +97,8 @@ Derived from `go.work` (9 modules), `services/`, `releases/charts/`, `.github/wo
 | Qualification | `services/qualification` | `tmf/services/qualification` | `cmd/server`, `cmd/mock-gis`, `cmd/mock-inventory` | `tmf_qualification_db` + Redis/Valkey | one Dockerfile (`CMD_PATH` arg), chart (server only) |
 | Shopping Cart | `services/shopping-cart` | `tmf/services/shopping-cart` | `cmd/server/main.go` | `tmf_cart_db` | Dockerfile, chart |
 | POCV (saga) | `services/pocv` | `tmf/services/pocv` | `cmd/server`, `cmd/mock-billing` | `tmf_pocv_db` | Dockerfile (server only), chart |
-| Demo UI BFF | `services/demo-ui/bff` | `tmf/services/demo-ui/bff` | `cmd/server/main.go` | none | Dockerfile, chart `bff` |
-| Demo UI SPA | `services/demo-ui/ui` | (Node, Yarn 4) | Vite app | none | Dockerfile (nginx), chart `demo-ui` |
+| Demo UI BFF | `services/self-service/bff` | `tmf/services/self-service/bff` | `cmd/server/main.go` | none | Dockerfile, chart `bff` |
+| Demo UI SPA | `services/self-service/ui` | (Node, Yarn 4) | Vite app | none | Dockerfile (nginx), chart `self-service` |
 | E2E tests | `tests/e2e` | `tmf/tests/e2e` | `e2e_test.go` | testcontainers | none |
 
 Evidence: `go.work:1-12`, `docker-compose.yml`, `services/*/Dockerfile`, `releases/charts/*/Chart.yaml`.
@@ -106,7 +106,7 @@ Evidence: `go.work:1-12`, `docker-compose.yml`, `services/*/Dockerfile`, `releas
 Notes:
 
 - The 8 "services" in the task description are customer-management, party-management,
-  product-catalog-management, qualification, shopping-cart, pocv, bff and demo-ui (SPA). Three
+  product-catalog-management, qualification, shopping-cart, pocv, bff and self-service (SPA). Three
   mock providers (`mock-gis`, `mock-inventory`, `mock-billing`) are additional binaries.
 - No Inventory, GIS, Billing, Order-Management or Pricing service exists; they are mocked or absent
   (see 6.4 and `docs/design/01_architecture_eda.md`, `docs/interfaces/{gis,inventory,billing}.json`).
@@ -211,12 +211,12 @@ in this pass **[unverified]**.
 
 `tmf-gitops/clusters/dev/release/rabbitmq/<service>/{exchanges,queues,bindings}.yaml` define the topology
 via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASSIVE_DECLARE=true`
-(`tmf-gitops/clusters/dev/release/apps/tmf-platform.yaml`, 7 occurrences: bff, customer-management, party-management, pocv, catalog, qualification, cart; not the demo-ui SPA). Re-read at `tmf-gitops@d28d0ff`. Cross-check of binding keys against code:
+(`tmf-gitops/clusters/dev/release/apps/tmf-platform.yaml`, 7 occurrences: bff, customer-management, party-management, pocv, catalog, qualification, cart; not the self-service SPA). Re-read at `tmf-gitops@d28d0ff`. Cross-check of binding keys against code:
 
 - Matches: qualification (`cmd.qual.eligibility.check`, `query.qual.session.get`), cart (`cmd.cart.item.add/remove`,
   `evt.catalog.offering.#`, `query.cart.session.get`, `query.cart.get`), pocv (`#`, `query.pocv.saga.get`),
   catalog, party, BFF (`evt.#` on `catalog_events`).
-- **F5 gap:** BFF sends `query.customer.get` to `tmf.customer` (`services/demo-ui/bff/internal/transport/http/customer_handlers.go:16,20,131`).
+- **F5 gap:** BFF sends `query.customer.get` to `tmf.customer` (`services/self-service/bff/internal/transport/http/customer_handlers.go:16,20,131`).
   `tmf-gitops/clusters/dev/release/rabbitmq/customer-management/bindings.yaml` binds only
   `cmd.customer.{onboard,update,patch,delete,interaction.log}` and `query.customer.search` from `tmf.customer`
   to `customer.commands`; `query.customer.get` is bound only from `customer.events` to `customer_rpc_queue` (`bindings.yaml:153-164`, re-read at `d28d0ff`: unchanged).
@@ -357,7 +357,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 - **Config:** `DATABASE_URL`, `RABBITMQ_URL` (`cmd/server/main.go`); exchange/queue names hard-coded in `DefaultConfig` (`app.go:30-36`).
 - **Tests:** use case 635 lines, handlers, outbox, repo integration tests; coverage 83.4% at `e10b43c` (lowest of the services; 81.0% in the first baseline run).
 
-### 5.7 demo-ui BFF
+### 5.7 self-service BFF
 
 - **Purpose:** HTTP/JSON facade for the SPA; translates to RabbitMQ RPC/commands (`internal/transport/rabbitmq/client.go`), validates Auth0 JWTs, serves WebSockets.
 - **HTTP routes** (Go 1.22 mux patterns, `internal/transport/http/*_handlers.go`):
@@ -378,10 +378,10 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 - **Config:** `RABBITMQ_URL`, `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `EMAIL_CLAIM_KEY`, `PORT` (`internal/config/config.go`).
 - **Tests:** about 20 test files; coverage 87.9% at `e10b43c` (87.6% first run); `me_handlers.go` Provision 67%, `main` 66%, `auth/middleware.go` `Validate` 0%.
 
-### 5.8 demo-ui SPA (`services/demo-ui/ui`)
+### 5.8 self-service SPA (`services/self-service/ui`)
 
 - **Stack:** React 19, Vite 8, TypeScript 6, react-router 7, TanStack Query/Table/Virtual, Auth0 React, Radix UI, axios, Storybook 11 (the build was broken at the first baseline by mixed 10.x/11.x packages from Dependabot PR #114, `UI_ANALYSIS.md` F2; repaired by #215), Vitest 4
-  (`services/demo-ui/ui/package.json`). Yarn 4.0.2 (`packageManager`); only `yarn.lock` is checked in (`package-lock.json` was removed in ui-015).
+  (`services/self-service/ui/package.json`). Yarn 4.0.2 (`packageManager`); only `yarn.lock` is checked in (`package-lock.json` was removed in ui-015).
 - **Routes** (`src/router.tsx`): public `/order/qualify` only; `RequireAuth` then `ProvisioningGate` for `/parties*`, `/customers*`, `/catalog/{catalogs,categories,specifications,offerings}*`, `/order/{cart,checkout,status/:sagaId,confirmation/:orderId}`, `/debug`;
   `/complete-profile` is authenticated but outside the provisioning gate. All pages are lazy loaded.
 - **Features:** `src/features/{auth,catalog,customers,debug,ordering,parties,provisioning}`, a `design-system`, 114 test files (`find src -name '*.test.*'`) and 12 stories (`find src -name '*.stories.*'`).
@@ -444,27 +444,27 @@ Gaps found by reading code:
 
 ### 7.1 docker-compose (`docker-compose.yml`, 245 lines)
 
-Services: rabbitmq (custom `tmf-rabbitmq:local` image with `scripts/rabbitmq/definitions.json` baked in), postgres (custom `tmf-postgres:local` image with `scripts/db-init.sql`, host port 5433), valkey 8, the 7 apps, `mock-gis`, `mock-inventory`, demo-ui (port 80), bff (8080),
+Services: rabbitmq (custom `tmf-rabbitmq:local` image with `scripts/rabbitmq/definitions.json` baked in), postgres (custom `tmf-postgres:local` image with `scripts/db-init.sql`, host port 5433), valkey 8, the 7 apps, `mock-gis`, `mock-inventory`, self-service (port 80), bff (8080),
 customer-management (8081), party-management (8082 -> 8080). `scripts/db-init.sql` creates `tmf_customer_db`, `tmf_catalog_db`, `tmf_cart_db`, `tmf_pocv_db`, `tmf_qualification_db`; `tmf_party_db` comes from `POSTGRES_DB`.
-Gaps: no mock-billing (F2); `RABBITMQ_AUTO_DECLARE` ignored by every service but party-management (F3); demo-ui build args require `VITE_*` variables from the environment, while its runtime `API_URL` is `""` and `BFF_HOST` is `bff` so nginx proxies `/api/` and `/ws/` to the BFF (`docker-compose.yml:65-67`); the `bff` service reads `${AUTH0_DOMAIN}` while the demo-ui reads `${VITE_AUTH0_DOMAIN}` (two variable sets, `docker-compose.yml:57-65,87-88`).
+Gaps: no mock-billing (F2); `RABBITMQ_AUTO_DECLARE` ignored by every service but party-management (F3); self-service build args require `VITE_*` variables from the environment, while its runtime `API_URL` is `""` and `BFF_HOST` is `bff` so nginx proxies `/api/` and `/ws/` to the BFF (`docker-compose.yml:65-67`); the `bff` service reads `${AUTH0_DOMAIN}` while the self-service reads `${VITE_AUTH0_DOMAIN}` (two variable sets, `docker-compose.yml:57-65,87-88`).
 Known environment issues on the remote Podman host (BuildKit, init-script bind mount, topology) are tracked by a parallel task and are not re-measured here.
 
 ### 7.2 Dockerfiles
 
-Multi-stage Go builds into `gcr.io/distroless/static-debian12`, non-root (`services/*/Dockerfile`); UI is node:26-slim -> nginx:stable (`services/demo-ui/ui/Dockerfile:2,19`).
+Multi-stage Go builds into `gcr.io/distroless/static-debian12`, non-root (`services/*/Dockerfile`); UI is node:26-slim -> nginx:stable (`services/self-service/ui/Dockerfile:2,19`).
 Go builder tag `golang:1.26.7` has the same major.minor as the workspace `go 1.26.2` (patch >= it, enforced by `scripts/check-dockerfile-go-version.sh`).
 
 ### 7.3 Helm (`releases/charts/`)
 
 9 charts: 8 service charts plus umbrella `tmf-platform` 0.3.3 with `file://` dependencies (`tmf-platform/Chart.yaml`). All 9 pass `helm lint` (re-run at `e10b43c`: 9 x "1 chart(s) linted, 0 chart(s) failed").
-Charts read secrets (`RABBITMQ_URL`, DB URLs) from Kubernetes Secrets and accept `env.extra`. Only customer-management, party-management and demo-ui have probes (`grep -c Probe`; re-checked at `e10b43c`); bff, pocv, catalog, qualification, cart have none.
+Charts read secrets (`RABBITMQ_URL`, DB URLs) from Kubernetes Secrets and accept `env.extra`. Only customer-management, party-management and self-service have probes (`grep -c Probe`; re-checked at `e10b43c`); bff, pocv, catalog, qualification, cart have none.
 Optional Emissary `Host`/`Mapping` (disabled by default). No `HorizontalPodAutoscaler`, `NetworkPolicy` or `PodDisruptionBudget` templates.
 `releases/README.md` lists `releases/flux/` which does not exist in the tree (F10); Flux manifests live in tmf-gitops.
 
 ### 7.4 tmf-gitops (read only, `origin/main` `d28d0ff`; manifests identical to `061bcf9`)
 
 - `clusters/dev/kustomization.yaml` lists image repositories/policies for the 8 images, `release/release.yaml` (GitRepository `tmf-ai-demo`, branch `main`, ssh), infra (ingress-nginx, MetalLB pool, RabbitMQ operator), apps (HelmRelease `tmf-platform`, ingress, TLS) and `release/rabbitmq/`.
-- The HelmRelease deploys the umbrella chart from this repo's `main` (`tmf-platform.yaml`, `chart: ./releases/charts/tmf-platform`) with image tags managed by Flux image automation (`# {"$imagepolicy": ...}` markers), at the time of reading e.g. bff `demo-ui-v0.24.0-bff`, pocv `pocv-v0.5.3` (the tags move with image automation).
+- The HelmRelease deploys the umbrella chart from this repo's `main` (`tmf-platform.yaml`, `chart: ./releases/charts/tmf-platform`) with image tags managed by Flux image automation (`# {"$imagepolicy": ...}` markers), at the time of reading e.g. bff `self-service-v0.24.0-bff`, pocv `pocv-v0.5.3` (the tags move with image automation).
   Because the chart is taken from this repo's `main`, a chart change on `main` is deployed without a gitops commit.
 - Ingress routes `/api` and `/ws` to the BFF and `/` to the SPA for hosts `tmf.home.arpa` and `tmf.rohekood.com` (`tmf-platform-ingress.yaml`).
 - Qualification's Redis address is a fixed LAN IP `192.168.10.254:6379`; the devcontainer has no cluster access so nothing was applied or rendered with `flux build` **[unverified: manifests not built]**.
@@ -473,7 +473,7 @@ Optional Emissary `Host`/`Mapping` (disabled by default). No `HorizontalPodAutos
 
 ### 7.5 CI (`.github/workflows/`)
 
-`_service-ci-template.yml` plus 7 per-service workflows and a bespoke `demo-ui-ci.yml` (129 lines). Triggers: push to `main`, `feature/**`, `feat/**`, `fix/**` filtered by `services/<svc>/**` and `pkg/**` (`customer-management-ci.yml`), plus `workflow_dispatch`. Jobs: QEMU, Buildx, GHCR login, semantic-release-monorepo version computation, multi-arch image build/push (`linux/amd64,linux/arm64`). `grep` finds no `go test`, `golangci-lint`, `yarn lint`, `vitest` or `helm lint` in any workflow: **CI has no quality gate**; pull requests are not a trigger. `.github/dependabot.yml` covers actions and the gomod directories. `tests/e2e` and `pkg` have no workflow of their own (`pkg/**` changes rebuild every service image). Workflow edits need a token with the `workflow` scope and are a human-merge path per `.claude/harness.json`.
+`_service-ci-template.yml` plus 7 per-service workflows and a bespoke `self-service-ci.yml` (129 lines). Triggers: push to `main`, `feature/**`, `feat/**`, `fix/**` filtered by `services/<svc>/**` and `pkg/**` (`customer-management-ci.yml`), plus `workflow_dispatch`. Jobs: QEMU, Buildx, GHCR login, semantic-release-monorepo version computation, multi-arch image build/push (`linux/amd64,linux/arm64`). `grep` finds no `go test`, `golangci-lint`, `yarn lint`, `vitest` or `helm lint` in any workflow: **CI has no quality gate**; pull requests are not a trigger. `.github/dependabot.yml` covers actions and the gomod directories. `tests/e2e` and `pkg` have no workflow of their own (`pkg/**` changes rebuild every service image). Workflow edits need a token with the `workflow` scope and are a human-merge path per `.claude/harness.json`.
 
 ---
 
@@ -511,7 +511,7 @@ rows will be higher once those merge.**
 |---|---|---|
 | `pkg` | 100.0% | gate `[ok]`; #247 (was 45.1%) |
 | `services/customer-management` | 87.8% | gate `[fail]` also because **`TestUseCase_PartyEvent_DeletionInitiated_NoCustomer` fails** in the full package run (`integration_test.go:724`: `failed to publish finalize command: Exception (504) Reason: "channel/connection is not open"`, 2 of 2 runs); it passes when run alone (`-run`), so it is test-order dependent (a shared connection closed by an earlier test). `runMigrations` 42.9% |
-| `services/demo-ui/bff` | 87.9% | `main` 66.1%, `me_handlers.go` Provision 67.4%, `auth/middleware.go` `Validate` 0% |
+| `services/self-service/bff` | 87.9% | `main` 66.1%, `me_handlers.go` Provision 67.4%, `auth/middleware.go` `Validate` 0% |
 | `services/party-management` | 86.6% | `listener.go` `Start` 54.1%, `declareExchanges` 28.6% |
 | `services/pocv` | 83.4% | lowest service; `cmd/server` and `cmd/mock-billing` `main` 0% |
 | `services/product-catalog-management` | 90.5% | |
@@ -526,7 +526,7 @@ Every module except `pkg` is below the 100% bar, so the Go gate still fails on m
 
 ### 9.3 UI
 
-`yarn vitest --run --coverage` in `services/demo-ui/ui` (Node 26, 2026-12-21, `e10b43c`): 114 test files / 667 tests passed; statements 100% (1888/1888), branches 100% (1433/1433), functions 100% (752/752), lines 100% (1725/1725) (first baseline: 109 files / 629 tests, 1904 / 1537 / 769 / 1749 after the shared-component extraction removed duplicated code). `vitest.config.ts` has a `coverage` section (provider v8, `include: src/**/*.{ts,tsx}`, excluding tests, stories, `src/test/**` and `.d.ts`) with 100 thresholds for all four metrics, so the UI gate passes. Only the Go gate fails.
+`yarn vitest --run --coverage` in `services/self-service/ui` (Node 26, 2026-12-21, `e10b43c`): 114 test files / 667 tests passed; statements 100% (1888/1888), branches 100% (1433/1433), functions 100% (752/752), lines 100% (1725/1725) (first baseline: 109 files / 629 tests, 1904 / 1537 / 769 / 1749 after the shared-component extraction removed duplicated code). `vitest.config.ts` has a `coverage` section (provider v8, `include: src/**/*.{ts,tsx}`, excluding tests, stories, `src/test/**` and `.d.ts`) with 100 thresholds for all four metrics, so the UI gate passes. Only the Go gate fails.
 
 ### 9.4 E2E
 
@@ -540,7 +540,7 @@ Every module except `pkg` is below the 100% bar, so the Go gate still fails on m
 
 | Location | Note |
 |---|---|
-| `services/demo-ui/bff/cmd/server/main.go:101` | TODO: derive correlation/user id from token for `/ws/events` |
+| `services/self-service/bff/cmd/server/main.go:101` | TODO: derive correlation/user id from token for `/ws/events` |
 | `services/qualification/internal/usecase/pricing.go:67` | TODO: tax calculation (`TaxIncluded` always false, also `:38`) |
 | `services/shopping-cart/internal/adapter/handler/rabbitmq_handler.go:58` | `HandleUpdatePrice` deprecated, unsubscribed |
 | `services/shopping-cart/internal/adapter/rpc/qualification_client.go:112` | `Deprecated:` helper |
@@ -551,7 +551,7 @@ Dead or unreachable code found by reading (no tool-based dead-code scan was run 
 - shopping-cart (`AddItemUseCase`, `CartRepository.AddItem` and `evt.cart.updated` since deleted; `HandleUpdatePrice`/`UpdatePriceUseCase` remain): `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
 - pocv: (the unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain types were removed); SQL migrations never run; `HandleOrderCreated` unreachable in production.
 - `antigravity_context.md` (an AI-tool context dump at the repo root) was a committed artefact (now deleted and git-ignored). (`tests/e2e/test_output.log` was one too; removed by #430.)
-- `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has only `yarn.lock` (`package-lock.json` was removed in ui-015); `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
+- `services/self-service/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has only `yarn.lock` (`package-lock.json` was removed in ui-015); `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
 
 Doc drift:
 
@@ -596,5 +596,5 @@ grep -rnE "TODO|FIXME|XXX|HACK|Deprecated" ...
 for c in releases/charts/*/; do helm lint "$c"; done
 TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal TESTCONTAINERS_RYUK_DISABLED=false TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/user/1000/podman/podman.sock scripts/coverage-gate.sh go
 git -C ../tmf-gitops fetch && git -C ../tmf-gitops diff 061bcf9 origin/main   # empty: gitops unchanged
-cd services/demo-ui/ui && corepack yarn install --immutable && corepack yarn vitest --run --coverage
+cd services/self-service/ui && corepack yarn install --immutable && corepack yarn vitest --run --coverage
 ```

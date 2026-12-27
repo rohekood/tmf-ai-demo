@@ -9,4 +9,4 @@ documents are in folders
 ./docs
 ./services/customer-management/docs
 ./services/party-management/docs
-./demo-ui/docs
+./self-service/docs
