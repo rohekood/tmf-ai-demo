@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from real-wfm-port review",
+  "description": "Non-blocking findings from the review of real-wfm-port (PR https://github.com/rohekood/tmf-ai-demo/pull/796).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment, docs/interfaces/external",
+  "depends_on": [
+    "real-wfm-port"
+  ],
+  "checklist": [
+    {
+      "step": "services/appointment/internal/usecase: the 'complete before the slot starts' 409 is tested only in domain.Transition (domain_test.go TestTransition_NotBeforeTheSlotStarts); add a use-case or handler test with a work order already inProgress and the clock before its slot (reachable after a clock regression, or for orders started before the rule existed), and say in docs/ARCHITECTURE.md and wfm.md section 2.6 that an inProgress order with a future slot cannot complete until the slot starts after the upgrade",
+      "done": false
+    },
+    {
+      "step": "services/appointment/internal/core/ports/workforcecontract/contract.go:90: 'an older version is ignored' is only checked as 'no error'; the port has no read-back, so the mutation `held.UpdatedAt.After(d.UpdatedAt)` -> `false` in standin.go survives the contract test and is killed only by standin_test.go. Add an observable (e.g. an optional Held/Dispatched probe in Fixture) or state in wfm.md section 10 that this rule cannot be contract-tested",
+      "done": false
+    },
+    {
+      "step": "services/appointment/internal/usecase/scheduling.go (Book, moveTo, AssignTechnician, Cancel): Dispatch and CancelDispatch run inside the DB transaction with row locks and only the caller's ctx bounds them (the HTTP server sets no handler timeout; wfm.md section 5 leaves the 2 s/5 s deadline to each adapter). Add a use-case-level context.WithTimeout (5 s) around the wfm calls in a transaction, with a test, so a future adapter that forgets a deadline cannot hold locks unboundedly",
+      "done": false
+    },
+    {
+      "step": "services/appointment/cmd/server/workforce.go: APPOINTMENT_STANDIN_SEED_CREW=true is not refused with APP_ENV=production plus APPOINTMENT_WFM_ALLOW_STANDIN=true, so fixture technicians TECH-001/TECH-002 can be seeded into a production crew; refuse it (like the clock offset) or log a warning. Also document in wfm.md/ARCHITECTURE.md that databases that ran the old migrations 000001/000005 keep TECH-001/TECH-002 and an operator must remove or rename them when a real WFM is configured",
+      "done": false
+    },
+    {
+      "step": "services/appointment/internal/usecase/scheduling.go: ErrNotSupported (501 notSupported) for the technician admin API is unreachable from cmd/server because main always passes WithLocalCrew; when the first real WFM adapter is added, wire WithLocalCrew only for the stand-in and add a main-level test of the 501 path",
+      "done": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Field workforce (WFM) port and contract in appointment",
   "description": "Priority: P1. Technicians, crews and slots are seeded in migrations and a work order can complete before its slot starts; a real field workforce system owns that data. Evidence: services/appointment/internal/adapter/repository/migrations/000001_init_schema.up.sql and 000005_technician_availability.up.sql (seeded demo crew), services/appointment/internal/core/domain/domain.go:119-121 (no 'not before the slot starts' rule). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment, docs/interfaces/external",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T21:33:56Z",
@@ -67,5 +66,12 @@
     "pr_number": 796,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/796",
     "pushed_at": "2026-12-27T21:34:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T21:42:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/796",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed at 2a697103 (merge-tree against origin/main 80cf77a6 is clean). Appointment module: go test -race 100% statements in every package; gofmt, go vet, golangci-lint, go build, shellcheck, helm lint, check-modules-standalone all pass. Mutations: (1) standin 'older version ignored' (held.UpdatedAt.After -> false, compiles) is killed by TestDispatch/a_newer_version_replaces,_an_older_one_is_ignored, but survives workforcecontract (no read-back) -> follow-up; (2) removing the slot check for completed only is killed by TestTransition_NotBeforeTheSlotStarts, but no use-case or handler test reaches it -> follow-up; in compose a 409 'cannot be completed before its slot starts' was reproduced with the real clock after starting under a 72h offset. (3) tests/e2e, scripts, BFF, UI and charts do not use technician, workOrder or the appointment admin API (BFF only searches and books), so nothing breaks on 501 or the seed change; e2e not run. Migrations: golang-migrate keeps no checksum and runs by version, so edited 000001/000005 are inert for existing databases (they keep TECH-001/002; the 000005 INSERT...SELECT is a no-op on an empty table; TestMigrate_AnExistingCrewIsKeptAndGivenItsAvailability covers the v4 upgrade). wfm.md: all 46 file:line citations resolve to the cited symbol (own script). Compose smoke (project rev796wfm, unique images and containers, down -v done): crew seeded once, search, book 201, start 409 before slot, start/complete 200 under APPOINTMENT_STANDIN_CLOCK_OFFSET; APP_ENV=production refused, with ALLOW_STANDIN starts, offset in production refused, unknown provider refused; no errors or panics in logs. 5 non-blocking follow-ups in real-wfm-port-followups."
   }
 }
