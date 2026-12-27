@@ -301,6 +301,11 @@ audited (`audit_trigger`; the acting user is set per transaction by `Transaction
 system user `system.customer-engagement` when the event carries none; writes take `WriteTx`, so a
 write outside a transaction is refused, pinned by a source scan and a runtime test).
 
+Rollback of migration 000006 (bill messages) is lossy: its down file deletes every bill
+notification row (`bill_id IS NOT NULL`), because they have no `order_id` and cannot satisfy the
+restored `NOT NULL`. The send history of bill messages is lost, and a bill whose event is replayed
+afterwards is notified again. Take a backup before rolling back past 000006.
+
 ## 7. PII and logging
 The service holds the opaque customer id and the order id (or bill id), nothing else about a person.
 The mock channel logs `{channel, messageId, type, customerId, orderId or billId}`: not the subject,

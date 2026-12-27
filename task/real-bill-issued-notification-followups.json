@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Migration 000006 down deletes every bill notification row (DELETE ... WHERE bill_id IS NOT NULL) without saying so outside the SQL: state the data loss in the customer-engagement ARCHITECTURE.md migrations/rollback notes and in a comment at the top of the down file",
-      "done": false
-    },
-    {
       "step": "gap-025-customer-engagement-chart: add the bill queue topology to its gitops items (ex.domain.billing, q.customer.engagement.bills, .dlx, .dlq and the bindings, as in scripts/rabbitmq/definitions.json) so scripts/check-rabbitmq-gitops-sync.sh stays clean once the folder exists",
       "done": false
     },
