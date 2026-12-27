@@ -1,6 +1,6 @@
 # Payment gateway provider contract
 
-Port: `services/account-payment/internal/core/ports/ports.go:71` (`Gateway`). Mock:
+Port: `services/account-payment/internal/core/ports/ports.go:73` (`Gateway`). Mock:
 `services/account-payment/internal/adapter/gateway/mock.go:40` (`Mock`).
 Status: the mock is a test double, for test and staging only. Production runs a real provider's
 adapter; `GATEWAY_PROVIDER` selects the adapter and the service refuses the mock when
@@ -46,7 +46,7 @@ Payment to the external system behind it.
 Every call takes a `context.Context`. The adapter must honour its cancellation and deadline
 (README, "Conventions").
 
-### 2.1 Capture (`services/account-payment/internal/core/ports/ports.go:78`)
+### 2.1 Capture (`Gateway.Capture`, `services/account-payment/internal/core/ports/ports.go:80`)
 
 Captures money for one payment. Idempotent on (account id, idempotency key) (section 3). One call
 per distinct key in normal operation; a repeat only after a failed commit or a retry.
@@ -77,7 +77,7 @@ Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain
 A refusal is a **result**, not an error: `Approved: false` with a reason and a nil error. An error
 means the gateway could not be asked or did not answer, and **nothing was captured**.
 
-### 2.2 Void (`services/account-payment/internal/core/ports/ports.go:82`)
+### 2.2 Void (`Gateway.Void`, `services/account-payment/internal/core/ports/ports.go:84`)
 
 Gives back the money of an approved capture, named by its `Reference`. Called by the saga's
 compensation only, and only for a payment that is `done`. Idempotent: voiding a reference twice
@@ -92,7 +92,8 @@ payment as `voided` either way.
 ### 2.3 Refund: not on the port
 
 The port has **no refund**, on purpose, and this contract records it as a gap. Nothing in the
-platform asks for one today: the saga's compensation is a void (`cmd.payment.void`), there is no
+platform asks for one today. The use case is the board task `real-payment-refund-on-cancel` (refund
+of a captured payment when an order is cancelled); the method is added with that task. The saga's compensation is a void (`cmd.payment.void`), there is no
 TMF676 refund endpoint, and no credit-note flow reaches Account Payment. A port method with no
 caller would be code no use case reaches, so the method is added with the use case that needs it
 (a customer-service refund or a post-settlement cancellation), together with the mock and a case in
@@ -104,13 +105,23 @@ So that a provider can plan, this is the shape a refund will have (a proposal, n
 may be partial (the sum of refunds must not exceed the capture, the provider refuses beyond it with
 a definite decline), and uses the same error classes as section 4.
 
+Open questions that `real-payment-refund-on-cancel` must answer before the shape is final:
+
+* **Refund versus void on cancel:** section 2.2 lets the provider decide whether a void of a settled
+  capture is a refund. Does a cancelled order call `Void` or `Refund`, and who decides (the platform
+  by the payment's state, or the provider)?
+* **Partial refunds:** whether they are needed (a part of an order cancelled), and how the sum of
+  refunds is tracked against the capture.
+* **How a refund is recorded and published:** the payment's state and history (a refund row or a new
+  status), and the event or response that tells the order and the customer.
+
 ## 3. Idempotency
 
 The key is the pair (`AccountID`, `IdempotencyKey`). The adapter passes it to the provider as the
 provider's idempotency key (for example a header), derived the same way on every call, so the
 provider can recognise a repeat across replicas and restarts. The platform repeats a call with the
 same pair when the first answer was lost: a failed commit after a capture
-(`services/account-payment/internal/core/ports/ports.go:71` states it), or a redelivered saga command.
+(the `Gateway` comment, `services/account-payment/internal/core/ports/ports.go:76-79`, states it), or a redelivered saga command.
 
 * **Same pair, same request:** the provider returns the first answer (approved with the same
   reference, or the same refusal) and captures nothing more. A refusal is also remembered: asking
@@ -161,10 +172,16 @@ wraps it as `payment gateway: ...`.
 
 ### SCA and 3-D Secure (asynchronous)
 
+**Today the shop has no SCA step.** It has no challenge screen and no provider client-side
+component, and `paymentMethodToken` is passed through as given. A customer whose bank demands 3-D
+Secure is declined with `AuthenticationRequired` (once a real adapter exists to say so) and has no
+way to authenticate: the order is not placed and a retry hits the same demand. Step 1 below is the
+target design, not what runs; building it is a gap (section 11).
+
 Strong customer authentication (PSD2) is an interaction with the customer's bank that cannot happen
 inside a port call. The contract therefore splits it from the capture:
 
-1. **Before the capture, in the shop.** The customer's method is authenticated where the customer
+1. **Before the capture, in the shop (target; not built).** The customer's method is authenticated where the customer
    is: the provider's client-side component runs the challenge and gives the platform a
    `PaymentMethodID` (the saga command's `paymentMethodToken`) that is already authenticated for
    the order, or exempt. The platform never sees the challenge or the card.
@@ -253,7 +270,10 @@ is meant (a pilot that moves no real money), and then a warning is logged at eve
 choice is made before the database or the broker is opened
 (`services/account-payment/cmd/server/main.go:86`). A real adapter is one more case in `newGateway` and one
 more constructor; `docker-compose.yml` forwards `APP_ENV`, `GATEWAY_PROVIDER` and
-`GATEWAY_ALLOW_MOCK` to the service. The Helm chart does not forward them yet (section 11).
+`GATEWAY_ALLOW_MOCK` to the service, and so does the Helm chart (`releases/charts/account-payment`:
+values `env.appEnv`, `env.gatewayProvider`, `env.gatewayAllowMock`, each empty by default and then
+not set in the pod). A cluster deployment gets the production refusal by setting `env.appEnv` to
+`production`; the tmf-gitops values that do so are on hold.
 
 ### The mock
 
@@ -311,7 +331,8 @@ applies.
 * **No external gateway:** there is no adapter that calls a provider. `GATEWAY_PROVIDER` accepts
   only `mock`. Writing the adapter is the work that follows an agreed provider API.
 * **Refund** (section 2.3): not on the port, the mock or the contract test.
-* **SCA/3DS (section 4):** the mock never answers `AuthenticationRequired`, and there is no
+* **SCA/3DS (section 4):** the shop has no SCA step: a customer whose bank demands 3DS is declined
+  and cannot authenticate. The mock never answers `AuthenticationRequired`, and there is no
   pending result or webhook endpoint for a provider that completes a capture later.
 * **Timeouts, retries, circuit breaker (section 5):** none. The mock does not wait, fail or hang.
 * **A capture that timed out and was never stored** is not voided by the platform (section 5);
@@ -328,7 +349,6 @@ applies.
 * **The mock ships in the service image:** it is compiled into the production binary and only the
   start-up refusal (section 10) keeps it out of production. Limiting mock images to test and
   staging is `gap-028-mock-images-ci`.
-* **The Helm chart and gitops do not forward `APP_ENV`, `GATEWAY_PROVIDER` or
-  `GATEWAY_ALLOW_MOCK`:** `releases/charts/account-payment` does not set them, so a cluster
-  deployment runs the mock with no refusal until the chart carries `APP_ENV` (tmf-gitops is on
-  hold).
+* **tmf-gitops does not set `env.appEnv`, `env.gatewayProvider` or `env.gatewayAllowMock` yet:**
+  the chart forwards them, but the gitops values leave them empty, so a cluster deployment runs the
+  mock with no refusal until gitops sets `env.appEnv` (tmf-gitops is on hold).

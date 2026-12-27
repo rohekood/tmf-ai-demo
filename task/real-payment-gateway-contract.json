@@ -87,7 +87,7 @@
     "branch": "task/real-payment-gateway-contract",
     "pr_number": 795,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
-    "pushed_at": "2026-12-27T20:30:00Z"
+    "pushed_at": "2026-12-27T20:49:50Z"
   },
   "review": {
     "reviewed_at": "2026-12-27T20:32:10Z",
@@ -117,5 +117,5 @@
     ],
     "notes": "Ran: go test -race ./... in account-payment 100.0% every package; gofmt, vet, golangci-lint, build clean; helm lint all charts; shellcheck; check-modules-standalone, check-dockerfile-go-version, check-helm-charts; pocv mock-billing topology tests; docker build of the changed Dockerfile; no CI workflow builds account-payment. Mutation: removing the key-mismatch check, and returning a plain error instead of one wrapping ErrKeyReused, are each caught by gatewaycontract (TestMockPassesTheGatewayContract fails with the contract message). Smoke in isolated compose project: REST capture done/declined (PaymentMethodDeclined, AmountAboveThreshold), replay 200; saga authorize approved/declined and void reply; APP_ENV=production refuses the mock (exit 1); APP_ENV=production with GATEWAY_ALLOW_MOCK=true starts with a WARN; GATEWAY_PROVIDER=stripe refuses. No conflicts with #792 and #794 (merge-tree clean). Non-blocking findings (chart does not forward APP_ENV/GATEWAY_*, AuthenticationRequired has no constant/UI text/billing.json entry, refund doc does not name real-payment-refund-on-cancel, drifted ports.go line citations, restart loop note) tracked in real-payment-gateway-contract-followups. pr-decision override: the accept's numbers re-ran true (100% coverage, checks, mutation caught), but the stale citations, the false SCA sentence and the missing refund-task reference are defects this PR adds, and the chart gap leaves the cluster path without the production refusal; all four are folded into this PR. Remaining follow-ups (AuthenticationRequired domain constant, billing.json entry, UI text; restart-loop note) stay in real-payment-gateway-contract-followups, whose chart/citation/refund items should be trimmed once done."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

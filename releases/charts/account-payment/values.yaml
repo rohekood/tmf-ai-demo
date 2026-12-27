@@ -19,7 +19,8 @@ automountServiceAccountToken: false
 # evt.customer.created from RabbitMQ (queue q.account.payment bound to customer.events, with its
 # q.account.payment.dlx/.dlq dead-letter chain, provisioned by the broker topology: see
 # scripts/rabbitmq/definitions.json) and publishes nothing; it calls no other service (the payment
-# gateway is an in-process mock) and needs the database and the broker.
+# gateway is an in-process mock unless env.gatewayProvider names a real adapter, and env.appEnv=production
+# refuses the mock) and needs the database and the broker.
 service:
   enabled: true
   type: ClusterIP
@@ -80,6 +81,16 @@ env:
   postgres:
     secretName: ""
     secretKey: ACCOUNT_PAYMENT_DB_URL
+  # The payment gateway adapter (docs/interfaces/external/payment-gateway.md section 10). Each is
+  # empty by default and then NOT set in the pod (the service defaults apply: GATEWAY_PROVIDER mock,
+  # no production refusal).
+  #   appEnv: APP_ENV. "production" (or "prod") makes the service refuse the mock gateway.
+  #   gatewayProvider: GATEWAY_PROVIDER, the adapter name; only "mock" exists today.
+  #   gatewayAllowMock: GATEWAY_ALLOW_MOCK; "true" lets the mock run under APP_ENV=production
+  #     (a pilot that moves no real money; a warning is logged at every start).
+  appEnv: ""
+  gatewayProvider: ""
+  gatewayAllowMock: ""
   # Extra container env (list of EnvVar). Nothing is needed by default.
   extra: []
 

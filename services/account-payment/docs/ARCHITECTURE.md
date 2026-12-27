@@ -141,7 +141,8 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   adapter exists; anything else stops the start). With `APP_ENV=production` (or `prod`) the mock is
   refused unless `GATEWAY_ALLOW_MOCK=true` (then a warning is logged); the check runs before the
   database and the broker are opened (`cmd/server/gateway.go`, as geo-address does for its GIS).
-  `docker-compose.yml` forwards the three variables; the Helm chart does not yet. **Refund** is not
+  `docker-compose.yml` and the Helm chart (`env.appEnv`, `env.gatewayProvider`, `env.gatewayAllowMock`, empty by
+  default and then unset) forward the three variables; the tmf-gitops values do not set them yet. **Refund** is not
   on the port (decision): nothing calls it, the saga compensates with a void; the contract records
   the gap and the shape a refund will have, and it is added with the use case that needs it.
   Rejected: a refund method with no caller (unreachable code, and a mock and contract case to keep
