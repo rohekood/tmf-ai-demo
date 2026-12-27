@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:16:45Z",
@@ -37,5 +37,18 @@
     "pr_number": 788,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/788",
     "pushed_at": "2026-12-27T19:17:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T19:18:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/788",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Citations of services/customer-engagement/internal/adapter/channel/log.go are wrong: the file has 27 lines, the doc cites :86, :91, :94-98 and :83-85. Real lines: Log type 12-15, interface assertion :20, Send :23-27 (log call :24-25), no-PII comment :12-14. Fix the header, section 9 and section 10.",
+        "file": "docs/interfaces/external/notification-channel.md",
+        "line": 4
+      }
+    ],
+    "notes": "NMS and credit-bureau citations, types, units, errors and links verified correct. Docs only: no code, so no tests/coverage run. Merges cleanly with origin/main. No demo wording. Non-blocking findings go to real-external-interfaces-catalog-followups after rework."
   }
 }
