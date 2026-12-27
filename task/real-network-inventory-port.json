@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:15:30Z",
@@ -69,5 +69,28 @@
     "pr_number": 798,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/798",
     "pushed_at": "2026-12-27T22:15:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T22:25:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/798",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "RESOURCE_STANDIN_SEED_POOLS is not refused in production. With APP_ENV=production plus RESOURCE_INVENTORY_ALLOW_STANDIN=true plus RESOURCE_STANDIN_SEED_POOLS=true, readInventoryConfig returns seedPools=true and no error (verified by a throwaway test), so main.go seeds 8 fake ports, VLANs and ONTs into an empty production stock. docker-compose.yml also defaults RESOURCE_STANDIN_SEED_POOLS to true while forwarding APP_ENV. Precedent #796: seed fixtures must be refused in production even with ALLOW_STANDIN. Refuse the combination in readInventoryConfig (error naming both settings), add a test, and drop the compose default-true path for production.",
+        "file": "services/resource-allocation/cmd/server/inventory.go",
+        "line": 49
+      },
+      {
+        "summary": "The blocking go-format check fails: gofmt -l lists two changed test files (the map literal alignment at inventory_test.go:46 and the long ReleaseResources assert line at allocation_repo_test.go:334). The PR claims run-checks passes. Run gofmt -w on both.",
+        "file": "services/resource-allocation/cmd/server/inventory_test.go",
+        "line": 46
+      },
+      {
+        "summary": "Second file failing gofmt (see the go-format finding).",
+        "file": "services/resource-allocation/internal/adapter/repository/allocation_repo_test.go",
+        "line": 334
+      }
+    ],
+    "notes": "Verified OK: 100% statements under -race in every resource-allocation package; mutation of the Release deadline at recordFailure (allocation.go:224) and of the Reserve deadline (allocation.go:132) are both killed; every Reserve/Release goes through s.reserve/s.release (the only s.inv.Reserve/Release call sites, lines 177 and 184); migration 000005 backfill and down are sound (pool_item_id nulled on release keeps history through resource_ref; CHECK holds for backfill; down drops constraint and columns), editing 000001 in place is safe since golang-migrate tracks only the version and Seed skips a stocked DB; publisher production code and event payloads unchanged (only tests touched); no service-ordering or pocv code changed; golangci-lint, vet, build, shellcheck, helm-lint pass; check-modules-standalone, pkg topologytest, pocv saga drift, service-ordering and resource-inventory topology tests, tests/e2e pass; 48 doc citations verified by script with 0 mismatches; merge-tree against origin/main is clean. Not run: the full order-management -> service-ordering -> resource-allocation compose saga (tests/e2e does not start service-ordering); with the payloads and publisher untouched, this is tracked as a follow-up for the re-review or a later smoke. Non-blocking findings are in real-network-inventory-port-followups."
   }
 }

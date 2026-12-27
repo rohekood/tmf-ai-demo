@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-network-inventory-port review",
+  "description": "Non-blocking findings from the review of PR #798 (https://github.com/rohekood/tmf-ai-demo/pull/798), parent task real-network-inventory-port.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/resource-allocation, docs/interfaces/external",
+  "depends_on": [
+    "real-network-inventory-port"
+  ],
+  "checklist": [
+    {
+      "step": "Put the inventory read calls under RESOURCE_INVENTORY_TIMEOUT too: Pools and Pool in warnWhenLow (runs after commit inside the command's 30s message budget), CheckCapacity, PoolCapacity, ListPools and GetPool are called without the per-call deadline (usecase/allocation.go:295,381,404,420); a hung provider holds a consumer or HTTP request until the outer context ends.",
+      "done": false
+    },
+    {
+      "step": "Distinguish a per-call inventory deadline from a caller cancel: today both surface as the context error (and a deadline logs no inventory-specific cause); wrap a deadline as a named transient error (e.g. ErrInventoryUnavailable) so logs, REST (503/504) and the contract doc section 4 can tell them apart, with tests.",
+      "done": false
+    },
+    {
+      "step": "Run the full order-management -> service-ordering -> resource-allocation saga in an isolated compose project (tests/e2e does not start service-ordering) and record the result in the contract doc or task.",
+      "done": false
+    },
+    {
+      "step": "docker-compose.yml defaults RESOURCE_STANDIN_SEED_POOLS to true for every APP_ENV; once production refuses the seed, make the compose default depend on a non-production APP_ENV or document the override in the compose comment.",
+      "done": false
+    }
+  ]
+}
