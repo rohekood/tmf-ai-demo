@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:43:05Z",
@@ -49,5 +49,18 @@
     "pr_number": 794,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/794",
     "pushed_at": "2026-12-27T19:43:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T20:07:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/794",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "tests/e2e starts the real order-management binary without AUTH_ISSUER_URL/AUTH_AUDIENCE, which the service now requires: Test1 and Test8 fail with 'AUTH_ISSUER_URL environment variable is required' / timeout waiting for order-management. Pass the auth settings (e.g. an apiauthtest issuer) via extraEnv.",
+        "file": "tests/e2e/e2e_test.go",
+        "line": 390
+      }
+    ],
+    "notes": "Everything else passed: 100% coverage under -race, checks, mutation proofs of ownership, isolated compose smoke (401/403/404/200, cancel, BFF, browser). Non-blocking findings in real-order-management-api-auth-followups."
   }
 }
