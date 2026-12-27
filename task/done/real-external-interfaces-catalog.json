@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Independently extracted and checked every file:line citation in the four docs (about 70): all resolve to the described code, including the corrected log.go, customer_since.go:21 and domain.go:239-241 citations. Fixes confirmed: NMS timeouts 10+10+8 s within 30 s, Message table has State/SendTime/Attempts, section 7 labelled Recommended service levels. Docs only, no code, so no tests or coverage. Merges cleanly with origin/main. Follow-up 4 (citation guard) and a minor range tightening are tracked in real-external-interfaces-catalog-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T19:21:16Z",
+    "verdict": "merge",
+    "notes": "Docs-only PR, no code so no tests/coverage. Diff scope confirmed: docs/interfaces/external/*, one README paragraph, one ARCHITECTURE.md line, task files. Spot-checked ~25 file:line citations (ports, mock, activation.go execute/rollback, domain limits, main.go:139/148, commands.go, credit-check HistoryStore/RuleSet, Channel ports.go:69, Message struct): all resolve. Read nms.md end to end: operations, field limits, idempotency, error mapping to ErrRejected, timeouts (10+10+8 within 30 s), auth, versioning, contract test and not-implemented list are enough to build a real adapter. No 'demo' wording in the catalog. Board validator clean (727 files). git merge-tree against origin/main clean. review.reviewed_at is full RFC3339. Open follow-ups (citation guard, range tightening) are tracked in real-external-interfaces-catalog-followups."
   }
 }
