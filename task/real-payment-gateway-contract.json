@@ -102,5 +102,5 @@
     ],
     "notes": "Rework round 1 otherwise verified: all 37 file:line citations in payment-gateway.md checked with own script, all resolve (Gateway :73, Capture :80, Void :84, idempotency :76-79 correct); SCA sections 4/11 state no SCA step and decline; section 2.3 names real-payment-refund-on-cancel with three open questions; helm template defaults render no APP_ENV/GATEWAY_* env, production values render all three; check-helm-charts OK; account-payment go test -race 100% every package; gofmt, vet, golangci-lint clean; check-modules-standalone OK; branch up to date with origin/main. Only the umbrella lock/version remains."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
