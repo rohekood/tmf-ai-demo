@@ -7,6 +7,10 @@ image:
 
 imagePullSecrets: []
 
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
 # The TMF648 REST API (/tmf-api/quoteManagement/v4/quote) and the probes share one port,
 # service.port, which the container serves as HTTP_PORT. The API has NO authentication yet
 # (gap-025-quote-api-authentication): keep the Service ClusterIP, expose it through no ingress or
