@@ -1,7 +1,7 @@
 {
   "title": "Payment gateway contract, shared contract test, adapter by config, mock refused in production",
   "description": "Priority: P1. Account-payment is wired to the in-process mock gateway; a production system needs a documented gateway contract and the mock must not run in production. Evidence: services/account-payment/cmd/server/main.go:121, services/account-payment/internal/adapter/gateway/mock.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment, docs/interfaces/external",
   "depends_on": [
@@ -90,17 +90,10 @@
     "pushed_at": "2026-12-27T20:49:50Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T20:51:42Z",
+    "reviewed_at": "2026-12-27T20:54:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: chart account-payment was bumped to 0.3.0 but the tmf-platform umbrella Chart.lock still pins account-payment 0.2.0, so `helm dependency build` on tmf-platform fails ('lock file out of sync'; verified on a temp copy, and passes once the lock says 0.3.0). Convention (see #782) is to regenerate Chart.lock (helm dependency update) and bump the tmf-platform chart version (0.10.0 -> 0.11.0) when a dependency chart changes, so the umbrella rolls out the new chart. scripts/check-helm-charts.sh passes only because it runs dependency update on a copy.",
-        "file": "releases/charts/tmf-platform/Chart.lock",
-        "line": 3
-      }
-    ],
-    "notes": "Rework round 1 otherwise verified: all 37 file:line citations in payment-gateway.md checked with own script, all resolve (Gateway :73, Capture :80, Void :84, idempotency :76-79 correct); SCA sections 4/11 state no SCA step and decline; section 2.3 names real-payment-refund-on-cancel with three open questions; helm template defaults render no APP_ENV/GATEWAY_* env, production values render all three; check-helm-charts OK; account-payment go test -race 100% every package; gofmt, vet, golangci-lint clean; check-modules-standalone OK; branch up to date with origin/main. Only the umbrella lock/version remains."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 2 (a509e0ff). On a temp copy, `helm dependency build releases/charts/tmf-platform` succeeds with the committed lock, no update, and leaves the lock byte-identical. `helm template` renders account-payment at the umbrella; with account-payment.enabled and env.appEnv/gatewayProvider/gatewayAllowMock set it renders APP_ENV, GATEWAY_PROVIDER, GATEWAY_ALLOW_MOCK. Default render has no such env (empty values). Chart.lock diff vs main is only account-payment 0.2.0->0.3.0, digest and generated timestamp; Chart.yaml is only the 0.10.0->0.11.0 bump. helm lint 0 failed; check-helm-charts OK; account-payment go test -race 100% in every package. Rest verified in round 1 (citations, SCA, refund questions, lint, modules). Branch 0 behind origin/main, merges cleanly. Followups tracked in real-payment-gateway-contract-followups."
+  }
 }
