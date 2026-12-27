@@ -83,10 +83,11 @@ customer's activation for good.
 
 ## 5. Timeouts and retries
 
-- The adapter sets a per-call deadline from configuration. Recommended: `Apply` 20 s, `Test` 20 s,
-  `Rollback` 20 s. The whole command must finish inside the consumer's message timeout of 30 s
-  (`services/service-activation/cmd/server/main.go:148`), so the three calls together must not
-  exceed it unless that timeout is raised.
+- The adapter sets a per-call deadline from configuration. Recommended: `Apply` 10 s, `Test` 10 s,
+  `Rollback` 8 s (28 s in all). The whole command must finish inside the consumer's message
+  timeout of 30 s (`services/service-activation/cmd/server/main.go:148`), so the three calls
+  together must not exceed it unless that timeout is raised. These are recommendations, not current
+  behaviour.
 - Retries are made by the platform, not by the adapter: a non-`ErrRejected` error fails the
   command and the shared consumer redelivers it (a permanent failure, an invalid command, is
   dead-lettered at once, `handler/commands.go:35-48`). An adapter may retry inside a call only
@@ -103,8 +104,8 @@ identity per environment, authorised only for activation of the services in scop
 
 ## 7. Service levels and limits
 
-To be agreed with the provider and recorded here. Minimum expectations the platform design
-assumes: availability sufficient for order completion (a provider outage delays activations, it
+To be agreed with the provider and recorded here. Recommended minimum service levels the
+platform design assumes: availability sufficient for order completion (a provider outage delays activations, it
 does not lose them, because commands are retried); `Apply` p95 under 10 s; at least 10 concurrent
 requests; payload limits as in section 2.1; a throttled call is answered so the adapter can tell
 it from a refusal (for example HTTP 429 with Retry-After) and treat it as transient.

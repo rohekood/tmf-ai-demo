@@ -1,8 +1,8 @@
 # Notification channel provider contract
 
 Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:69-71`
-(`Send(ctx, domain.Message) error`). Mock: `services/customer-engagement/internal/adapter/channel/log.go:86`
-(`Log`, asserted at `log.go:91`). Status: the mock is for test and staging only.
+(`Send(ctx, domain.Message) error`). Mock: `services/customer-engagement/internal/adapter/channel/log.go:12-15`
+(`Log`, asserted at `log.go:20`). Status: the mock is for test and staging only.
 
 ## 1. Purpose and caller
 
@@ -30,6 +30,9 @@ Request (`domain.Message`, `services/customer-engagement/internal/core/domain/do
 | CustomerID | string | opaque customer id, at most 128 characters; **the only receiver the message holds** |
 | OrderID | string (UUID) | the order |
 | CreatedAt | time (UTC) | when the message was created |
+| State | string | platform-internal lifecycle state (`completed`, `failed`); not for the provider |
+| SendTime | time pointer | platform-internal: set when the send is accepted; not for the provider |
+| Attempts | int | platform-internal: number of failed sends; not for the provider |
 
 Response: success is a nil error, meaning the provider has **accepted** the message for delivery.
 No delivery id is returned or stored today. Final delivery status (delivered, bounced) is not
@@ -37,7 +40,7 @@ reported back (see section 11).
 
 ### 2.2 Receiver resolution
 
-The message holds no e-mail address or phone number: `domain.go:238-241` says a real channel
+The message holds no e-mail address or phone number: `domain.go:239-241` says a real channel
 "resolves the contact from Customer Management at send time". The adapter therefore needs the
 customer's contact from Customer Management (the `Customers` port at `ports.go:60` resolves only the
 party type today) and the customer's channel preference and consent. A customer with no usable
@@ -49,7 +52,7 @@ The key is `Message.ID`. The platform sends a message at most once per success, 
 `Send` again for the same message after a crash between the send and the state update
 (`engagement.go:299-304`) or after a retry of the event. The adapter must pass `Message.ID` to the
 provider as its idempotency key (or de-duplicate itself), so the customer is not notified twice.
-The provider must honour the key for at least 24 hours.
+The provider must honour the key for at least 24 hours (recommended).
 
 ## 4. Errors and mapping
 
@@ -82,7 +85,7 @@ provider.
 
 ## 7. Service levels and limits
 
-To be agreed and recorded here. Assumed: acceptance p95 under 2 s; throughput of the order rate
+To be agreed and recorded here. Recommended service levels: acceptance p95 under 2 s; throughput of the order rate
 with headroom (burst of at least 50 messages per second); the provider's rate limit is answered
 with a retryable status; message size limits of the channel (SMS 160 characters per segment, the
 adapter truncates or segments; e-mail 100 KB) are the adapter's concern. Delivery is best effort
@@ -99,12 +102,12 @@ The provider receives the customer's contact and the message text: personal data
 the platform's behalf. A data-processing agreement is required, the provider must not keep content
 longer than its delivery log retention (agreed in the agreement), and must not use the data for
 anything else. The platform itself stores and logs only the opaque customer id
-(`log.go:83-85`).
+(`log.go:12-14`).
 
 ## 10. Test double and contract test
 
 The mock `Log` writes `notification sent` with channel, message id, type, customer id and order id
-to the log and returns nil (`log.go:94-98`). It logs neither subject nor content. Use only in tests
+to the log and returns nil (`log.go:23-27`, log call at `:24-25`). It logs neither subject nor content. Use only in tests
 and staging.
 
 A real adapter must pass a contract test, run against the mock and, in staging, against the

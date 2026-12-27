@@ -76,7 +76,7 @@ adapter sends it on every call.
 
 ## 7. Service levels and limits
 
-To be agreed and recorded here. Assumed: availability matching checkout; p95 under 1.5 s; the
+To be agreed and recorded here. Recommended service levels: availability matching checkout; p95 under 1.5 s; the
 bureau's per-second and per-day quotas known to the adapter, with a throttled answer treated as a
 transient error. Bureau queries are typically billed per call and some bureaus record each query
 against the subject's file, which is a reason to call once per assessment.
@@ -102,7 +102,7 @@ rights follow the platform's data-retention and GDPR tasks.
 The stand-in is the `credit_history` table (`repository/dao.go:5-16`: `customer_id`,
 `customer_since`, `defaults_last_24_months`, `arrears_amount`) read by `postgresRepo.Find`. The
 service only reads it: rows are written by the platform operator, and `customer_since` by
-`RecordCustomerSince` (`postgres_repo.go:15-16`). In tests the port is also replaced by
+`RecordCustomerSince` (`repository/customer_since.go:21`). In tests the port is also replaced by
 in-memory doubles. Use only in tests and staging.
 
 A real adapter must pass a contract test, run against the stand-in and, in staging, against the
