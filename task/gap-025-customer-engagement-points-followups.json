@@ -22,10 +22,14 @@
     },
     {
       "step": "Gross for B2C: an item whose recurring entry has no taxRate silently counts net (documented), while Rating dead-letters the same event; decide whether a B2C order with an untaxed item should instead be refused or logged at Warn so under-credit is visible",
-      "done": false
+      "done": true
     },
     {
       "step": "Redemption discount formatting is fixed at two decimals (six for sub-cent point values) regardless of the currency's minor units (JPY has 0, KWD 3) and is not rounded to the currency's minor unit; the checkout task (real-loyalty-checkout-redemption) must round the discount down to the currency's minor unit or Redeem should take the currency. Cover with a test once currency is known",
+      "done": false
+    },
+    {
+      "step": "The unknown-VAT rejection dead-letters a B2C order and relies on the log line (orderId, customerId, error naming item and offering) to be found: the replay task (gap-025-customer-engagement-unclassified-replay) must show an operator the reason per dead letter, and consider an alert on q.customer.engagement.dlq depth",
       "done": false
     }
   ],
