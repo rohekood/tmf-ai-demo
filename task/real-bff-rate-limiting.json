@@ -1,7 +1,7 @@
 {
   "title": "BFF rate limiting per user and per IP",
   "description": "Priority: P1. The BFF API and websockets have no limits. Evidence: services/self-service (BFF). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [],
@@ -16,7 +16,7 @@
     },
     {
       "step": "Documented in the BFF docs",
-      "done": true
+      "done": false
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
@@ -82,8 +82,11 @@
   "review": {
     "reviewed_at": "2026-12-27T20:36:32Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/792",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Re-review of rework 99d2c756. All three pr-decision requirements met: (1) BFF_RATE_LIMITING.md states in-cluster X-Forwarded-For spoofing of the private-range default and gives the narrowing step (RATE_LIMIT_TRUSTED_PROXIES to ingress/pod CIDRs plus networkPolicy, which exists in the self-service chart values); (2) docs say no ingress limiter is configured today, and no doc or chart/compose file claims one covers 401s (grep clean, no limit-rps/limit_req anywhere); (3) UI client retries POST/PUT/PATCH/DELETE on 429 only when body code is RATE_LIMITED; GET/HEAD still retry. Mutations of the guard (drop GET/HEAD branch, always true, remove guard, drop HEAD, loosen code check) each failed at least one test. UI coverage gate 100%, 1941 tests, lint and build pass. BFF go test -race 100% all packages. gofmt, vet, golangci-lint, check-modules-standalone, helm lint pass; merge-tree against origin/main clean, 0 behind. Follow-up 3 marked done in real-bff-rate-limiting-followups; remaining follow-ups: narrow default proxies + networkPolicy default, ingress/pre-auth limiter, 429 browser smoke, rejection metrics."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "pr-decision round 2: services/self-service/docs/BFF_RATE_LIMITING.md:46 still says the shop retries a 429 for every method ('safe for every method, because a 429 is sent before the request is processed'). The rework guard in ui/src/api/client.ts (isRetrySafe) retries POST/PUT/PATCH/DELETE only when the body code is RATE_LIMITED; GET/HEAD always. Rewrite that sentence to match the code (and the rationale: a 429 from a proxy/upstream may have been acted on). Docs are a checklist item and a false claim in them blocks."
+    ],
+    "notes": "Re-review of rework 99d2c756. All three pr-decision requirements met: (1) BFF_RATE_LIMITING.md states in-cluster X-Forwarded-For spoofing of the private-range default and gives the narrowing step (RATE_LIMIT_TRUSTED_PROXIES to ingress/pod CIDRs plus networkPolicy, which exists in the self-service chart values); (2) docs say no ingress limiter is configured today, and no doc or chart/compose file claims one covers 401s (grep clean, no limit-rps/limit_req anywhere); (3) UI client retries POST/PUT/PATCH/DELETE on 429 only when body code is RATE_LIMITED; GET/HEAD still retry. Mutations of the guard (drop GET/HEAD branch, always true, remove guard, drop HEAD, loosen code check) each failed at least one test. UI coverage gate 100%, 1941 tests, lint and build pass. BFF go test -race 100% all packages. gofmt, vet, golangci-lint, check-modules-standalone, helm lint pass; merge-tree against origin/main clean, 0 behind. Follow-up 3 marked done in real-bff-rate-limiting-followups; remaining follow-ups: narrow default proxies + networkPolicy default, ingress/pre-auth limiter, 429 browser smoke, rejection metrics. OVERRIDE by pr-decision: accept withdrawn solely for the stale doc claim at BFF_RATE_LIMITING.md:46; everything else spot-checked looked consistent. Fix is one doc sentence; then re-run UI/BFF gates only if code changes (none expected)."
+  },
+  "stage": "needs_work"
 }
