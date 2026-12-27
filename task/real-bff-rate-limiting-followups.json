@@ -18,7 +18,7 @@
     },
     {
       "step": "UI apiClient retries any 429 for every method on the claim that a 429 is always emitted before processing. True today (the limiter runs before every /api handler and before ws upgrade), but nothing pins it and a 429 relayed from a downstream service or proxy after side effects would be retried too. Retry non-idempotent methods only when the response body code is RATE_LIMITED (or add a test that fails if a 429 is produced after a handler ran)",
-      "done": false
+      "done": true
     },
     {
       "step": "No browser/screenshot smoke of the shop under a 429 was done in review (HTTP-level and websocket smoke only); add a Playwright check of the retry wait and the error shown after a second 429",
