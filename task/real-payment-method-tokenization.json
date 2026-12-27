@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T23:13:25Z",
@@ -91,5 +91,11 @@
       "decision": "The mock capture issues tokens shaped like a provider's (tok_mock_visa_4242_<8 hex> per capture, a fresh nonce each time) plus the fixed pm-declined for the declining test card.",
       "rationale": "Satisfies the same validation as a real token and makes a decline reproducible against the mock gateway; the nonce shows each capture is a new token. The page says 'Test mode' so it cannot be mistaken for a real capture."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-payment-method-tokenization",
+    "pr_number": 800,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/800",
+    "pushed_at": "2026-12-27T23:30:59Z"
+  }
 }
