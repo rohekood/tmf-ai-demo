@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T21:45:25Z",
@@ -51,5 +51,11 @@
       "decision": "Did not fix the pkg/apiauth gaps in real-order-management-api-auth-followups (clock-skew and concurrency tests, token-source mutex, alg pin test); API_AUTH.md Known limitations points to that task. Mutation on the ownership check: the first mutant set found one survivor that was an equivalent mutant (customerID != \"\" is implied because a customer principal always has an owner); the redundant condition was removed, the remaining mutants (owns always true, inverted, no ownership check, filter check disabled, scope without customer) are all killed.",
       "rationale": "Scope: the follow-ups task covers the package; dead code should not stay just to be mutated."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth",
+    "pr_number": 797,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/797",
+    "pushed_at": "2026-12-27T21:46:15Z"
+  }
 }
