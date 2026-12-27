@@ -1,7 +1,7 @@
 {
   "title": "Product inventory API authentication and customer-scoped read",
   "description": "Priority: P1. GET product is open; a product record is personal data of the customer. Evidence: services/product-inventory (GET product handler). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/product-inventory",
   "depends_on": [],
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T21:45:25Z",
@@ -57,5 +56,12 @@
     "pr_number": 797,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/797",
     "pushed_at": "2026-12-27T21:46:15Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T22:07:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/797",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted, no blocking findings. 100% statements under -race for product-inventory, recommendation and the BFF (one unidentified failure of the BFF transport/http package in a first loaded run, passed on 3 reruns: tracked as a follow-up). Own compiling mutants on ownership (owns always true, inverted, no all-branch), scope (customer-claim check dropped, any/plain swapped), list filter (disabled, inverted, forced owner) and get scoping (inverted): all killed. run-checks (gofmt, vet, golangci-lint, build, shellcheck, helm lint), check-modules-standalone, pkg/rabbitmq import guard and topology tests, pkg/apiauth and the whole tests/e2e suite pass; merge-tree against origin/main is clean. Compose smoke (dev-auth, unique project): no/garbage/forged/expired token 401 (also unknown path), probes open, owner 200 own and 404 for foreign, no-customer, unknown and non-uuid ids, owner list is own only, other customer's relatedParty.id 403, empty filter 400, wrong scope and missing customer claim 403, operator reads any (200), BFF /api/me/products 200 (own only), own product 200, foreign 404, no token 401; recommendation starts with its credential. No chart change is correct: no product-inventory or recommendation chart exists and the BFF chart does not pass PRODUCT_INVENTORY_URL; no chart version bumped. No other HTTP caller exists (grep of services, scripts, tests/e2e, compose; AMQP consumers need no auth). Follow-ups in real-product-inventory-api-auth-followups."
   }
 }
