@@ -162,6 +162,14 @@ func run() error {
 	hub := httpTransport.NewHub()
 	hub.SetTokenValidator(authValidator)
 	hub.SetAllowedOrigins(cfg.WSAllowedOrigins)
+	// Rate limits (nil when RATE_LIMIT_ENABLED=false): per user and per client
+	// address on /api, per address and per user on websocket connects, per
+	// connection on websocket data frames.
+	limiter := httpTransport.NewRateLimiter(cfg.RateLimit)
+	hub.SetRateLimiter(limiter)
+	slog.Info("rate limiting", "enabled", cfg.RateLimit.Enabled, "user", cfg.RateLimit.User, "ip", cfg.RateLimit.IP,
+		"ws_connect", cfg.RateLimit.WSConnect, "ws_message", cfg.RateLimit.WSMessage,
+		"max_keys", cfg.RateLimit.MaxKeys, "trusted_proxies", len(cfg.RateLimit.TrustedProxies))
 	// 4a. Debug consumer: runs only while a /ws/debug client is connected. The hub
 	// calls Reconcile when its first client arrives or its last one leaves. The
 	// hook is set before Run starts; the seam is read here so a goroutine does not
@@ -194,11 +202,10 @@ func run() error {
 	rpcClient.SetBroadcaster(hub)
 
 	// 7. Register WebSocket routes
-	mux.HandleFunc("/ws/debug", func(w http.ResponseWriter, req *http.Request) {
-		hub.ServeWs(w, req)
-	})
+	mux.Handle("/ws/debug", limiter.WSConnect(http.HandlerFunc(hub.ServeWs)))
 	// Per-user event streaming: origin-checked, JWT-authenticated, client id = token sub.
-	mux.Handle("/ws/events", httpTransport.NewEventsHandler(authValidator, httpTransport.NewWSUpgrader(cfg.WSAllowedOrigins), eventHub))
+	mux.Handle("/ws/events", limiter.WSConnect(httpTransport.NewEventsHandler(authValidator,
+		httpTransport.NewWSUpgrader(cfg.WSAllowedOrigins), eventHub, httpTransport.WithRateLimiter(limiter))))
 
 	// 7b. Liveness and readiness probes (unauthenticated, outside /api). Readiness
 	// follows the RPC connection, which the RPC client re-dials by itself.
@@ -221,6 +228,10 @@ func run() error {
 	authMiddleware := auth.EnsureValidToken(authValidator, cfg.Auth0Domain, cfg.Auth0Audience)
 	optionalAuth := auth.OptionalToken(authValidator)
 
+	// /api requests are rate limited after authentication, so the limiter sees the
+	// caller's identity: per user for a valid token, per client address otherwise.
+	apiMux := limiter.API(mux)
+
 	// Wrap mux with Auth middleware selectively
 	var authenticatedHandler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -228,9 +239,9 @@ func run() error {
 			// Non-API routes (e.g. WebSocket upgrades) are not auth-gated here.
 			mux.ServeHTTP(w, r)
 		case auth.IsPublicRoute(r.Method, r.URL.Path):
-			optionalAuth(mux).ServeHTTP(w, r)
+			optionalAuth(apiMux).ServeHTTP(w, r)
 		default:
-			authMiddleware(mux).ServeHTTP(w, r)
+			authMiddleware(apiMux).ServeHTTP(w, r)
 		}
 	})
 

@@ -50,6 +50,30 @@ env:
   # nginx /ws/ location passes Host and Origin through, so the UI's own origin needs no entry
   # when it is served from the BFF's host (same ingress host).
   wsAllowedOrigins: []
+  # Request rate limits (RATE_LIMIT_*; services/self-service/docs/BFF_RATE_LIMITING.md). State is
+  # per replica and in memory, so the cluster-wide ceiling is these values x the replica count.
+  # Authenticated /api calls are limited per user (token sub); anonymous /api calls (qualification)
+  # and websocket connects per client address; websocket data frames per connection. A rejected
+  # request gets 429 with Retry-After. /healthz and /readyz are never limited.
+  rateLimit:
+    enabled: true
+    user: { rps: 20, burst: 60 }
+    ip: { rps: 5, burst: 20 }
+    wsConnect: { rps: 0.5, burst: 10 }
+    wsMessage: { rps: 10, burst: 20 }
+    # Most buckets kept per store; the least recently used is evicted beyond it (a few hundred bytes each).
+    maxKeys: 50000
+    # Peers whose X-Forwarded-For is believed (IPs or CIDRs). The BFF's peer is the self-service
+    # nginx pod, which appends the address it saw (the ingress controller's, or the client's), so
+    # list the pod network and the ingress controller's range: the client is the first address
+    # from the right that is NOT listed. If the peer is not listed, every anonymous caller shares
+    # the nginx pod's address and so one limit. The default is the private ranges (RFC 1918 and
+    # IPv6 ULA); narrow it to your pod/ingress CIDRs. Never list a range an outsider can connect from.
+    trustedProxies:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - fc00::/7
   # Auth0 values are non-secret; set them here or override in HelmRelease
   auth0Domain: ""
   auth0Audience: ""

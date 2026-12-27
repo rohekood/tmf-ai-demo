@@ -113,3 +113,11 @@ not exposed.
 Against such an image the sidebar shows "API offline" permanently even though `/api` works. This is
 independent of `bff.probes.enabled`: upgrade the BFF image to a release containing the endpoints
 rather than treating the indicator as a fault.
+
+## Rate limiting
+
+Callers over their limit get `429` with `Retry-After`; the BFF logs `request rate limited` (scope,
+key, rejected_total, throttled to the first and every 100th per scope). If real users are being
+limited, check `RATE_LIMIT_TRUSTED_PROXIES` first (without the proxy listed, every anonymous caller
+shares the proxy's address), then raise the scope's `RATE_LIMIT_*` values. `RATE_LIMIT_ENABLED=false`
+turns the limits off without a rebuild. Details: [BFF_RATE_LIMITING.md](BFF_RATE_LIMITING.md).

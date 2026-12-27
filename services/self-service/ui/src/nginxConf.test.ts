@@ -30,3 +30,21 @@ describe('nginx.conf /readyz route', () => {
         expect(block('/')).toContain('try_files $uri $uri/ /index.html;')
     })
 })
+
+// The BFF rate-limits anonymous callers per client address. nginx must hand it a clean
+// X-Forwarded-For: the real client, resolved only through our own proxies, never the header the
+// client sent appended to.
+describe('nginx.conf client address', () => {
+    it('resolves the client through X-Forwarded-For from private ranges only', () => {
+        expect(conf).toContain('real_ip_header X-Forwarded-For;')
+        expect(conf).toContain('real_ip_recursive on;')
+        const trusted = [...conf.matchAll(/^\s*set_real_ip_from (\S+);/gm)].map((m) => m[1])
+        expect(trusted).toEqual(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'])
+    })
+
+    it.each(['/api/', '/ws/'])('overwrites X-Forwarded-For with the resolved client on %s', (location) => {
+        const b = block(location)
+        expect(b).toContain('proxy_set_header X-Forwarded-For $remote_addr;')
+        expect(b).not.toContain('$proxy_add_x_forwarded_for')
+    })
+})
