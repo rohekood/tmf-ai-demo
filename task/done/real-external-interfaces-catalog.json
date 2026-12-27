@@ -1,7 +1,7 @@
 {
   "title": "External systems interface catalog and provider contracts (NMS, notification channel, credit bureau)",
   "description": "Priority: P1. The owner decided (2026-12-26) the system is a real production solution; OSS systems are external and mocks are acceptable only behind a port with a documented contract. Nothing documents what an outside provider must implement. Docs only. Evidence: services/service-activation/internal/core/ports/ports.go:42 (Network), services/customer-engagement/internal/core/ports/ports.go:42 (Channel), services/credit-check/internal/core/ports/ports.go:19 (HistoryStore). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs/interfaces/external",
   "depends_on": [],
@@ -23,7 +23,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:16:45Z",
@@ -39,16 +38,10 @@
     "pushed_at": "2026-12-27T19:17:08Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T19:18:25Z",
+    "reviewed_at": "2026-12-27T19:20:37Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/788",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Citations of services/customer-engagement/internal/adapter/channel/log.go are wrong: the file has 27 lines, the doc cites :86, :91, :94-98 and :83-85. Real lines: Log type 12-15, interface assertion :20, Send :23-27 (log call :24-25), no-PII comment :12-14. Fix the header, section 9 and section 10.",
-        "file": "docs/interfaces/external/notification-channel.md",
-        "line": 4
-      }
-    ],
-    "notes": "NMS and credit-bureau citations, types, units, errors and links verified correct. Docs only: no code, so no tests/coverage run. Merges cleanly with origin/main. No demo wording. Non-blocking findings go to real-external-interfaces-catalog-followups after rework."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Independently extracted and checked every file:line citation in the four docs (about 70): all resolve to the described code, including the corrected log.go, customer_since.go:21 and domain.go:239-241 citations. Fixes confirmed: NMS timeouts 10+10+8 s within 30 s, Message table has State/SendTime/Attempts, section 7 labelled Recommended service levels. Docs only, no code, so no tests or coverage. Merges cleanly with origin/main. Follow-up 4 (citation guard) and a minor range tightening are tracked in real-external-interfaces-catalog-followups."
   }
 }
