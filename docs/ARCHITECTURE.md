@@ -57,6 +57,7 @@ internal/
     - `usecase` depends on `core/domain` and `core/ports`.
     - `core` depends on **NOTHING**.
 - **Isolation**: Domain logic must never import `gorm`, `amqp`, or `gin`.
+- **External systems**: NMS, notification channel, credit bureau and the other OSS systems are reached through a port and are external to this repository; mocks are for test and staging only. What a provider must implement is in `docs/interfaces/external/README.md` (index and contract template).
 
 ### 2.3 Repo-scanning guard tests in `pkg` need the full checkout
 Four tests in the `pkg` module walk the services' sources through relative paths (`../..` or `../../..`), so they need the whole monorepo checkout (`go.work` at the repository root) and fail when `pkg` is tested on its own (for example from a copy of `pkg` alone):
