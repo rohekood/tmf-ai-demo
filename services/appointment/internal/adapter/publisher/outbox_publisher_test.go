@@ -16,6 +16,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/appointment/internal/adapter/publisher"
 	"tmf/services/appointment/internal/adapter/repository"
+	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
 	"tmf/services/appointment/internal/usecase"
@@ -34,8 +35,8 @@ type flow struct {
 func newFlow(t *testing.T) flow {
 	t.Helper()
 	db := newDB(t)
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
-		usecase.WithClock(func() time.Time { return now }))
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repository.NewRepo(db)),
+		usecase.WithClock(func() time.Time { return now }), usecase.WithLocalCrew())
 	return flow{db: db, uc: uc}
 }
 
@@ -75,6 +76,10 @@ func TestBookAndComplete_EachWritesItsOutboxRowsWithTheUserAndCorrelation(t *tes
 	require.ErrorIs(t, err, domain.ErrInvalidTransition, "an unstarted work order cannot complete")
 	require.Len(t, f.outbox(t), 2, "a refused completion records no event")
 
+	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
+	require.ErrorIs(t, err, domain.ErrInvalidTransition, "a visit cannot start before its slot")
+	require.Len(t, f.outbox(t), 2)
+	slotStarted(t)
 	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 	require.Len(t, f.outbox(t), 2, "starting the job records no event")
@@ -226,6 +231,7 @@ func TestConcurrentCompletions_RecordOneEvent(t *testing.T) {
 	f := newFlow(t)
 	_, w, err := f.uc.Book(userCtx(), ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
 	require.NoError(t, err)
+	slotStarted(t)
 	_, err = f.uc.ChangeWorkOrderState(userCtx(), w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 
@@ -317,6 +323,7 @@ func TestRefusedCancelAndReschedule_RecordNothing(t *testing.T) {
 	ctx := userCtx()
 	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
 	require.NoError(t, err)
+	slotStarted(t)
 	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 
@@ -381,6 +388,7 @@ func TestConcurrentCancelAndCompletion_ExactlyOneWins(t *testing.T) {
 	ctx := userCtx()
 	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour)})
 	require.NoError(t, err)
+	slotStarted(t)
 	_, err = f.uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 
@@ -479,8 +487,8 @@ func newGatedFlow(t *testing.T) (flow, *lockGate) {
 	t.Helper()
 	g := newLockGate()
 	db := newDB(t)
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
-		usecase.WithClock(func() time.Time { return now }), usecase.WithAfterLockHook(g.hook))
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repository.NewRepo(db)),
+		usecase.WithClock(func() time.Time { return now }), usecase.WithLocalCrew(), usecase.WithAfterLockHook(g.hook))
 	return flow{db: db, uc: uc}, g
 }
 

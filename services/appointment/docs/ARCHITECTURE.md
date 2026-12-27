@@ -15,16 +15,18 @@ creates, complete it (which publishes the completion event), and cancel or resch
 appointment. The demo BFF now offers and books slots for a customer's own order (section 7); the booking events have no consumer.
 
 Northbound interface: REST (TMF Open APIs, like `service-catalog`), unauthenticated until the
-follow-up `gap-025-appointment-api-auth`. Southbound: events through the transactional outbox.
+follow-up `gap-025-appointment-api-auth`. Southbound: events through the transactional outbox, and
+the **field workforce management system (WFM)**, an external system reached through the
+`ports.Workforce` port (section 8; contract `docs/interfaces/external/wfm.md`).
 
 ## 1. Model (`internal/core/domain`)
 * **Calendar** (`Calendar`): the rule that generates the bookable slots. Slots are computed, never
   stored: every weekday (Monday to Friday), four two-hour windows from 08:00 UTC, for 14 days from
   now (`DefaultCalendar`). A slot in the past, off the grid, on a weekend or beyond the horizon is
   not bookable.
-* **Technician**: `id`, `name`, weekly **shifts** and **coverage areas**. Seeded by migration `000001`
-  (`TECH-001`, `TECH-002`), which `000005` gives Monday to Friday 08:00-16:00 UTC shifts and the
-  coverage area `*` (everywhere), so nothing changes until an operator edits them. A slot is free
+* **Technician**: `id`, `name`, weekly **shifts** and **coverage areas**. The roster belongs to the
+  workforce system (section 8); the stand-in keeps it in this service's tables and the migrations
+  seed none (schema only). A slot is free
   for a technician when it lies inside one of their shifts, they cover the requested place (a request naming none is covered only by `*`) and
   they hold no live appointment in it (section 6, "Technician availability"). The calendar stays
   the outer limit: shifts narrow the grid, they cannot add slots to it.
@@ -37,7 +39,8 @@ follow-up `gap-025-appointment-api-auth`. Southbound: events through the transac
   `installation`, `state` `acknowledged`; moves to `inProgress`, then `completed`
   (`WorkOrder.Transition`), or `cancelled` (only by cancelling the appointment, `WorkOrder.Cancel`).
   **Completing needs `inProgress` first**: `acknowledged` to `completed` is
-  refused (409). Repeating the current state is a no-op (so completing twice publishes one event);
+  refused (409). **Neither starting nor completing is possible before the slot starts**
+  (`now < ScheduledStart`: 409, in `WorkOrder.Transition`; the first instant of the slot is allowed). Repeating the current state is a no-op (so completing twice publishes one event);
   leaving `completed` is refused (409); any other target state is a 400.
 
 ## 2. REST API (`internal/adapter/handler`)
@@ -58,11 +61,14 @@ Ids in the path (`/appointment/{id}`, `/workOrder/{id}`) must be in the **canoni
 UUID (32 hex digits, `{...}`, `urn:uuid:...`, upper case) and any non-UUID answers 404, and the
 list filter `appointment.id` answers 400, without reaching the database.
 
-**How a demo operator completes a work order** (there is no technician app): read the work order
-id from the appointment's `relatedEntity` of role `workOrder` (or `GET /workOrder?appointment.id=`),
-then send two PATCHes with `Content-Type: application/merge-patch+json`:
-`{"state":"inProgress"}` and `{"state":"completed"}`. Both work at any time, including before the
-slot starts, so a freshly booked demo appointment can be driven to completion at once.
+**How a status reaches the service.** The field workforce system (or, with the stand-in, an
+operator) reports a visit by sending two PATCHes with `Content-Type: application/merge-patch+json`
+to the work order whose id is the appointment's `relatedEntity` of role `workOrder` (or
+`GET /workOrder?appointment.id=`): `{"state":"inProgress"}` and `{"state":"completed"}`. This is
+the inbound status update of the WFM contract. Each is a **409 before the slot starts**: a visit
+cannot begin or end before the time it was booked for. A smoke or test run reaches the slot start
+with the stand-in's clock offset (`APPOINTMENT_STANDIN_CLOCK_OFFSET`, section 5), never by an
+exception in the rule.
 
 `shift` entries are weekly recurring windows: `dayOfWeek` `monday` to `sunday` (any case), `startTime` and
 `endTime` as `HH:MM` in UTC (`24:00` allowed as an end); overlapping or touching windows of a day are
@@ -162,7 +168,17 @@ such as the order integration binds its own queue when it arrives).
 
 ## 5. Operations
 Configuration (environment): `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080),
-`APPOINTMENT_OUTBOX_RETENTION`, and the `DB_*` pool settings of `pkg/dbpool`. Probes on the same
+`APPOINTMENT_OUTBOX_RETENTION`, `APPOINTMENT_WFM_TIMEOUT` (default `5s`, a positive Go duration: the
+deadline of each `Dispatch` and `CancelDispatch` made inside a transaction, see section 8), and the `DB_*` pool settings of `pkg/dbpool`. The workforce
+adapter is chosen by `APPOINTMENT_WFM_PROVIDER` (default and only value `standin`); with
+`APP_ENV=production` (or `prod`) the stand-in is **refused at start, before the database or the
+broker is opened**, unless `APPOINTMENT_WFM_ALLOW_STANDIN=true` (a warning is logged then)
+(`cmd/server/workforce.go`). Stand-in only: `APPOINTMENT_STANDIN_SEED_CREW=true` loads the fixture
+crew (`TECH-001`, `TECH-002`, Monday to Friday 08:00-16:00 UTC, area `*`) when the crew table is
+empty (compose sets it true; an existing crew is never touched), and
+`APPOINTMENT_STANDIN_CLOCK_OFFSET` (a duration such as `240h`) moves the service's clock forward;
+the offset **and the seed** are refused in production even with the override (fixture technicians
+must not take real visits). Probes on the same
 port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping). Compose: service
 `appointment`, port `${APPOINTMENT_PORT:-8092}`. Logs are JSON; a request logs method, path
 (ids only, never the query string), status, correlation id and user, never a body.
@@ -176,12 +192,15 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
 * **Completion trigger: a REST call** (`PATCH` of the work order state), not an event from a field
   system, which does not exist yet. The event it publishes is the contract a real field system or
   the fulfilment step will use.
-* **Completion rule (`gap-025-appointment-and-workforce-followups`).** A work order completes only
-  from `inProgress`. Rejected: completing straight from `acknowledged` (a job nobody started
-  would be "done", and the two states would mean nothing), and a not-before-slot-start rule (slots
-  lie up to 14 days ahead and the demo has no technician app, so completion could not be driven;
-  the demo operator would have to wait or edit the clock). The cost is one extra PATCH. Behaviour
-  change: `PATCH {"state":"completed"}` on an `acknowledged` work order, which used to be 200, is now 409.
+* **Completion rule (`gap-025-appointment-and-workforce-followups`, `real-wfm-port`).** A work order
+  completes only from `inProgress`, and neither step happens before the slot starts. Rejected:
+  completing straight from `acknowledged` (a job nobody started would be "done", and the two
+  states would mean nothing). The not-before-slot-start rule was first left out (slots lie up to 14
+  days ahead and there was no technician app, so completion could not be driven); it is restored
+  now that the WFM reports real visits, which are never early. Tests and smoke runs reach the slot
+  start by moving the clock (`usecase.WithClock`; `APPOINTMENT_STANDIN_CLOCK_OFFSET` in compose),
+  not by weakening the rule. Behaviour change: `PATCH {"state":"inProgress"|"completed"}` before
+  the slot starts, which used to be 200, is now 409.
 * **Path ids must be canonical UUIDs.** `uuid.Parse` also accepts 32-hex, braced and `urn:uuid:`
   forms and upper case; the handler now requires `uuid.String() == id`, so those answer 404 (400 for
   the `appointment.id` filter). Consistent with the BFF (`me_order_handlers.go`, which forwards only
@@ -274,8 +293,10 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
     (`UpdateTechnician`, `FOR UPDATE`) so concurrent replacements serialise instead of colliding on
     the keys of the rows they delete and insert (`TestTechnicians_ConcurrentReplacementsSerialiseOnTheTechnicianRow`).
     No events: nothing consumes availability changes. **Unauthenticated**, see section 2.
-  * *Migration `000005`* seeds the two demo technicians with Monday to Friday 08:00-16:00 and `*`;
-    its down migration drops the shift and area tables and the place columns (lossy).
+  * *Migration `000005`* creates the shift and area tables and backfills Monday to Friday
+    08:00-16:00 and `*` for any technician that already exists (a database upgraded from `000004`);
+    on a new database there is none and it inserts nothing. Its down migration drops the shift and
+    area tables and the place columns (lossy).
 * **Work order assign and reassign (`gap-025-appointment-workorder-assign`).**
   * *API: a PATCH of the work order's `relatedParty` of role `technician` (TMF697), not a custom
     operation.* The technician is already shown there, so the TMF representation is also the way to
@@ -322,3 +343,44 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   appointment), a unique live appointment per order in the database, customer reschedule/cancel, and activation gating the service order.
 * BFF: `/api/me/orders/{id}/appointment[/slots]` (`services/self-service/docs`): ownership is checked against the order read from Order
   Management; the city and postcode the customer types go to this service only and are never logged.
+
+## 8. Field workforce system (WFM) port (`real-wfm-port`)
+The technicians, their shifts and areas, and the carrying out of the work orders belong to an
+external field workforce system. The service reaches it through `ports.Workforce`
+(`internal/core/ports/ports.go`), a Go interface the use case depends on; the adapter is chosen in
+`cmd/server/workforce.go`. The contract an adapter author builds against is
+`docs/interfaces/external/wfm.md`.
+* **Outbound.** `Technicians`, `Technician` and `TechnicianForBooking` read who can take a slot
+  (search, booking, reschedule and reassignment all go through them); `Dispatch` hands the work
+  order over and `CancelDispatch` withdraws it. `Dispatch` runs **inside the transaction** of the
+  booking, reschedule or reassignment, after the rows are written and before the events: a
+  failure rolls the whole change back (503 `workforceUnavailable`), a refused slot
+  (`domain.ErrSlotUnavailable`) makes a booking try the next technician. `CancelDispatch` runs in
+  the cancel transaction. Rejected: dispatching after the commit (a lost dispatch is a job nobody
+  sees, and compensating needs a dispatch state, a sweeper and a retry policy); the cost is that the
+  transaction is open for one provider call, and the use case bounds it itself: each
+  `Dispatch` and `CancelDispatch` made in a transaction runs under a deadline (`boundedWFM`,
+  `internal/usecase/scheduling.go:447`; 5 s by default, `APPOINTMENT_WFM_TIMEOUT`, validated at
+  start in `readWorkforceConfig`), so an adapter that forgets its own cannot hold the row locks
+  without limit. A call cut off by the deadline fails the write as `ErrWorkforceUnavailable` (503)
+  and the transaction rolls back; the contract's timeout (wfm.md section 5) is the adapter's
+  shorter budget inside that ceiling.
+* **Inbound.** A status update (visit started, completed) is `PATCH workOrder` (section 2), the
+  existing `ChangeWorkOrderState`; availability is pulled with the `Technicians` reads, not pushed.
+* **Stand-in adapter** (`internal/adapter/workforce/standin`): the former local technician logic.
+  The roster is the service's own tables (`ports.Repository` technician methods; the booking read
+  keeps the `FOR SHARE` row lock), `Dispatch` accepts a technician who exists and can take the
+  slot and place and remembers the job in memory. The technician admin API (`/technician`, section
+  2) writes that roster and exists only with the stand-in (`usecase.WithLocalCrew`); with a real
+  adapter it answers 501, because the provider owns the data.
+* **Contract test** `internal/core/ports/workforcecontract`: the stand-in passes it in
+  `standin_test.go`, and `contract_test.go` proves it fails every adapter that breaks a rule.
+* **Seeded crew.** Migrations `000001` and `000005` no longer seed technicians. Existing databases
+  keep the rows the earlier versions inserted (nothing is deleted: a delete could cancel the crew
+  of live appointments, whose rows reference them); the migrations were edited in place, which is
+  safe because the migration tool tracks only the version number. A fixture crew is the stand-in's
+  `APPOINTMENT_STANDIN_SEED_CREW`, or the admin API. **An operator who configures a real WFM on
+  such a database must remove or rename `TECH-001` and `TECH-002`** (reassign their appointments,
+  delete their shift and area rows, then the technician rows unless history still references
+  them; the exact steps are in wfm.md section 10), or visits can still be booked on them; the seed itself is refused in
+  production (`readWorkforceConfig`). See `docs/interfaces/external/wfm.md` section 10.

@@ -255,7 +255,7 @@ func TestBook_RechecksTheLockedTechnician(t *testing.T) {
 
 	t.Run("the next candidate takes it", func(t *testing.T) {
 		repo, ev := newRepo(), &fakeEvents{fail: map[string]error{}}
-		uc := usecase.New(repo, &fakeTM{}, ev, usecase.WithClock(func() time.Time { return now }),
+		uc := usecase.New(repo, &fakeTM{}, ev, repo.wfm, usecase.WithClock(func() time.Time { return now }),
 			usecase.WithBeforeTechnicianLockHook(retire(repo, "TECH-001")))
 		a, _, err := uc.Book(ctx, req)
 		require.NoError(t, err)
@@ -265,7 +265,7 @@ func TestBook_RechecksTheLockedTechnician(t *testing.T) {
 	})
 	t.Run("a requested technician is a conflict", func(t *testing.T) {
 		repo, ev := newRepo(), &fakeEvents{fail: map[string]error{}}
-		uc := usecase.New(repo, &fakeTM{}, ev, usecase.WithClock(func() time.Time { return now }),
+		uc := usecase.New(repo, &fakeTM{}, ev, repo.wfm, usecase.WithClock(func() time.Time { return now }),
 			usecase.WithBeforeTechnicianLockHook(retire(repo, "TECH-001")))
 		r := req
 		r.TechnicianID = "TECH-001"
@@ -288,7 +288,7 @@ func TestReschedule_RechecksTheLockedTechnician(t *testing.T) {
 	wed8 := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
 	repo, ev := newRepo(), &fakeEvents{fail: map[string]error{}}
 	edit := false
-	uc := usecase.New(repo, &fakeTM{}, ev, usecase.WithClock(func() time.Time { return now }),
+	uc := usecase.New(repo, &fakeTM{}, ev, repo.wfm, usecase.WithClock(func() time.Time { return now }),
 		usecase.WithBeforeTechnicianLockHook(func(context.Context, string) {
 			if edit {
 				for i := range repo.techs {

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
 	"tmf/services/appointment/internal/usecase"
@@ -39,6 +40,36 @@ type fakeRepo struct {
 	filterSeen any
 	saved      []domain.Technician
 	locks      []string
+	wfm        *fakeWFM
+}
+
+// fakeWFM is the stand-in workforce system over the fake crew, which can fail on demand and
+// records the order of the calls it gets.
+type fakeWFM struct {
+	*standin.StandIn
+	fail  map[string]error
+	calls []string
+	// failTech fails the dispatches to one technician.
+	failTech map[string]error
+}
+
+func (f *fakeWFM) Dispatch(ctx context.Context, d ports.DispatchRequest) error {
+	f.calls = append(f.calls, "dispatch:"+d.WorkOrderID)
+	if err := f.fail["Dispatch"]; err != nil {
+		return err
+	}
+	if err := f.failTech[d.TechnicianID]; err != nil {
+		return err
+	}
+	return f.StandIn.Dispatch(ctx, d)
+}
+
+func (f *fakeWFM) CancelDispatch(ctx context.Context, id string) error {
+	f.calls = append(f.calls, "cancel:"+id)
+	if err := f.fail["CancelDispatch"]; err != nil {
+		return err
+	}
+	return f.StandIn.CancelDispatch(ctx, id)
 }
 
 // crew is a technician working Monday to Friday 08:00-16:00 UTC everywhere, like the seeded ones.
@@ -47,10 +78,12 @@ func crew(id string) domain.Technician {
 }
 
 func newRepo() *fakeRepo {
-	return &fakeRepo{
+	r := &fakeRepo{
 		techs: []domain.Technician{crew("TECH-002"), crew("TECH-001")},
 		works: map[string]domain.WorkOrder{}, apps: map[string]domain.Appointment{}, statuses: map[string]string{}, fail: map[string]error{},
 	}
+	r.wfm = &fakeWFM{StandIn: standin.New(r), fail: map[string]error{}, failTech: map[string]error{}}
+	return r
 }
 
 func (r *fakeRepo) ListTechnicians(context.Context) ([]domain.Technician, error) {
@@ -251,10 +284,10 @@ func (e *fakeEvents) PublishAppointmentReassigned(_ context.Context, a, previous
 func setup() (*usecase.Scheduling, *fakeRepo, *fakeEvents, *fakeTM) {
 	repo, ev, tm := newRepo(), &fakeEvents{fail: map[string]error{}}, &fakeTM{}
 	n := 0
-	uc := usecase.New(repo, tm, ev,
+	uc := usecase.New(repo, tm, ev, repo.wfm,
 		usecase.WithClock(func() time.Time { return now }),
 		usecase.WithIDGenerator(func() string { n++; return fmt.Sprintf("id-%d", n) }),
-		usecase.WithCalendar(domain.DefaultCalendar()))
+		usecase.WithCalendar(domain.DefaultCalendar()), usecase.WithLocalCrew())
 	return uc, repo, ev, tm
 }
 
@@ -443,6 +476,16 @@ func TestChangeWorkOrderState(t *testing.T) {
 	assert.Empty(t, ev.log)
 	assert.Empty(t, repo.statuses)
 
+	_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "a visit cannot start before its slot")
+	assert.Contains(t, err.Error(), "before its slot starts")
+	assert.Equal(t, domain.WorkAcknowledged, repo.works[w.ID].State)
+
+	clockAt(t, tue10.Add(-time.Nanosecond))
+	_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
+	assert.ErrorIs(t, err, domain.ErrInvalidTransition, "not even a nanosecond early")
+	slotStarted(t)
+
 	prog, err := uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	require.NoError(t, err)
 	assert.Equal(t, domain.WorkInProgress, prog.State)
@@ -465,9 +508,23 @@ func TestChangeWorkOrderState(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
 }
 
-// start moves the work order to inProgress, the state completion requires.
+// slotStarted moves the clock of the use cases (they read now) to the start of the slot booked
+// at tue10, for the rest of the test: a visit cannot start or end before its slot starts.
+func slotStarted(t *testing.T) { t.Helper(); clockAt(t, tue10) }
+
+// clockAt sets the clock of the use cases for the rest of the test.
+func clockAt(t *testing.T, at time.Time) {
+	t.Helper()
+	before := now
+	now = at
+	t.Cleanup(func() { now = before })
+}
+
+// start moves the work order to inProgress, the state completion requires, once its slot has
+// started.
 func start(t *testing.T, uc *usecase.Scheduling, id string) {
 	t.Helper()
+	slotStarted(t)
 	_, err := uc.ChangeWorkOrderState(context.Background(), id, domain.WorkInProgress)
 	require.NoError(t, err)
 }
@@ -498,6 +555,7 @@ func TestChangeWorkOrderState_Failures(t *testing.T) {
 	assert.ErrorIs(t, err, errBoom)
 
 	uc, repo, _, _, w := booked(t)
+	slotStarted(t)
 	repo.fail["UpdateWorkOrder"] = errBoom
 	_, err = uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkInProgress)
 	assert.ErrorIs(t, err, errBoom)
@@ -710,7 +768,7 @@ func TestReschedule_AnInProgressJobOpensOneTransactionNotOnePerTechnician(t *tes
 func TestReschedule_TheAfterLockHookRunsInEachAttemptWhenSet(t *testing.T) {
 	var hooked []string
 	repo, ev, tm := newRepo(), &fakeEvents{fail: map[string]error{}}, &fakeTM{}
-	uc := usecase.New(repo, tm, ev, usecase.WithClock(func() time.Time { return now }),
+	uc := usecase.New(repo, tm, ev, repo.wfm, usecase.WithClock(func() time.Time { return now }),
 		usecase.WithAfterLockHook(func(_ context.Context, id string) { hooked = append(hooked, id) }))
 	a, _, err := uc.Book(context.Background(), ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), OrderID: "o"})
 	require.NoError(t, err)
@@ -891,7 +949,7 @@ func TestAssignTechnician_Failures(t *testing.T) {
 func TestAssignTechnician_TheHooksRunInTheTransaction(t *testing.T) {
 	var after, before []string
 	repo, ev, tm := newRepo(), &fakeEvents{fail: map[string]error{}}, &fakeTM{}
-	uc := usecase.New(repo, tm, ev, usecase.WithClock(func() time.Time { return now }),
+	uc := usecase.New(repo, tm, ev, repo.wfm, usecase.WithClock(func() time.Time { return now }),
 		usecase.WithAfterLockHook(func(_ context.Context, id string) { after = append(after, id) }),
 		usecase.WithBeforeTechnicianLockHook(func(_ context.Context, id string) { before = append(before, id) }))
 	a, w, err := uc.Book(context.Background(), ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), TechnicianID: "TECH-001"})

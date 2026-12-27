@@ -12,6 +12,7 @@ import (
 
 	"tmf/services/appointment/internal/adapter/publisher"
 	"tmf/services/appointment/internal/adapter/repository"
+	"tmf/services/appointment/internal/adapter/workforce/standin"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
 	"tmf/services/appointment/internal/usecase"
@@ -128,8 +129,8 @@ func TestConcurrentBookings_InAnAreaOneTechnicianCoversAdmitExactlyOne(t *testin
 func newFlowWith(t *testing.T, opts ...usecase.Option) flow {
 	t.Helper()
 	db := newDB(t)
-	opts = append([]usecase.Option{usecase.WithClock(func() time.Time { return now })}, opts...)
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), opts...)
+	opts = append([]usecase.Option{usecase.WithClock(func() time.Time { return now }), usecase.WithLocalCrew()}, opts...)
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repository.NewRepo(db)), opts...)
 	return flow{db: db, uc: uc}
 }
 
