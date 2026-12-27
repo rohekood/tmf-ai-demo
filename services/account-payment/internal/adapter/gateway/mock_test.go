@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tmf/services/account-payment/internal/core/domain"
+	"tmf/services/account-payment/internal/core/ports/gatewaycontract"
 )
 
 func req(minor int64, method string) domain.CaptureRequest {
@@ -101,4 +102,22 @@ func TestMockVoidIsIdempotent(t *testing.T) {
 	assert.Equal(t, 1, g.Voids(), "a reference is given back once however often it is voided")
 	require.NoError(t, g.Void(context.Background(), "mock-other"))
 	assert.Equal(t, 2, g.Voids())
+}
+
+func TestMockPassesTheGatewayContract(t *testing.T) {
+	gatewaycontract.Run(t, NewMock(), gatewaycontract.Fixture{
+		Approve: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-ok", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 100},
+		Decline: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-no", PaymentMethodID: DecliningMethod, Currency: "EUR", AmountMinor: 100},
+	})
+}
+
+func TestMockHonoursACancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	g := NewMock()
+	_, err := g.Capture(ctx, req(100, "pm-1"))
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 0, g.Captures(), "nothing is captured for a cancelled call")
+	assert.ErrorIs(t, g.Void(ctx, "mock-x"), context.Canceled)
+	assert.Equal(t, 0, g.Voids())
 }
