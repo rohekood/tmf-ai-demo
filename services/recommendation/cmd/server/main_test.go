@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -85,8 +86,19 @@ func useClient(t *testing.T, c rpcClient, err error) {
 	t.Cleanup(func() { newRPCClient = orig })
 }
 
+// defaultEnv is the service credential every run needs; a test overrides or empties a key.
+var defaultEnv = map[string]string{
+	"AUTH_TOKEN_URL": "http://issuer.invalid/token", "AUTH_AUDIENCE": "http://localhost/api",
+	"PRODUCT_INVENTORY_CLIENT_ID": "recommendation",
+}
+
 func env(extra map[string]string) func(string) string {
-	return func(k string) string { return extra[k] }
+	return func(k string) string {
+		if v, ok := extra[k]; ok {
+			return v
+		}
+		return defaultEnv[k]
+	}
 }
 
 func status(t *testing.T, url string) int {
@@ -97,8 +109,31 @@ func status(t *testing.T, url string) int {
 	return resp.StatusCode
 }
 
+// issuer is a token endpoint that grants the client-credentials request it expects, and records it.
+func issuer(t *testing.T, form *url.Values) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		*form = r.PostForm
+		_, _ = w.Write([]byte(`{"access_token":"svc-token","expires_in":3600}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/token"
+}
+
+func TestRun_RefusesToStartWithoutTheServiceCredential(t *testing.T) {
+	for _, k := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "PRODUCT_INVENTORY_CLIENT_ID"} {
+		err := run(context.Background(), env(map[string]string{k: ""}))
+		require.Error(t, err, k)
+		assert.Contains(t, err.Error(), k)
+	}
+}
+
 func TestRun_ServesRecommendationsEndToEnd(t *testing.T) {
+	var form url.Values
+	tokenURL := issuer(t, &form)
 	inv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer svc-token", r.Header.Get("Authorization"), "Product Inventory is read with the service token")
 		assert.Equal(t, "c-1", r.URL.Query().Get("relatedParty.id"))
 		_, _ = w.Write([]byte(`[{"status":"created","productOffering":{"id":"fiber-500"}}]`))
 	}))
@@ -116,7 +151,9 @@ func TestRun_ServesRecommendationsEndToEnd(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, env(map[string]string{"PRODUCT_INVENTORY_URL": inv.URL})) }()
+	go func() {
+		done <- run(ctx, env(map[string]string{"PRODUCT_INVENTORY_URL": inv.URL, "AUTH_TOKEN_URL": tokenURL}))
+	}()
 	base := "http://127.0.0.1:" + port()
 
 	resp, err := http.Post(base+"/tmf-api/recommendationManagement/v4/queryProductRecommendation", "application/json",
@@ -135,6 +172,10 @@ func TestRun_ServesRecommendationsEndToEnd(t *testing.T) {
 	assert.Equal(t, "fiber-1000", out.Items[0].Offering.ID)
 	assert.Equal(t, "UPSELL_NEXT_TIER", out.Items[0].Code)
 	assert.Equal(t, "router", out.Items[1].Offering.ID)
+	assert.Equal(t, "client_credentials", form.Get("grant_type"))
+	assert.Equal(t, "recommendation", form.Get("client_id"))
+	assert.Equal(t, "product:read:any", form.Get("scope"))
+	assert.Equal(t, "http://localhost/api", form.Get("audience"))
 
 	// The probes: liveness is up; readiness is down here because the fake has no broker connection.
 	assert.Equal(t, http.StatusOK, status(t, base+"/healthz"))
@@ -197,6 +238,9 @@ func TestNewID(t *testing.T) {
 
 func TestMain_Signal(t *testing.T) {
 	useClient(t, &fakeClient{}, nil)
+	for k, v := range defaultEnv {
+		t.Setenv(k, v)
+	}
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		if p, err := os.FindProcess(os.Getpid()); err == nil {
@@ -247,6 +291,8 @@ func TestRun_CachesTheCatalogRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			inv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[]`)) }))
 			defer inv.Close()
+			var form url.Values
+			tokenURL := issuer(t, &form)
 			client := &fakeClient{replies: map[string]string{
 				"query.customer.get":          `{"id":"c-1","tier":"Standard","status":"Active"}`,
 				"query.catalog.category.list": `[{"id":"k1","name":"Fiber"}]`,
@@ -257,7 +303,7 @@ func TestRun_CachesTheCatalogRead(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() {
-				done <- run(ctx, env(map[string]string{"PRODUCT_INVENTORY_URL": inv.URL, "CATALOG_CACHE_TTL": tc.ttl}))
+				done <- run(ctx, env(map[string]string{"PRODUCT_INVENTORY_URL": inv.URL, "AUTH_TOKEN_URL": tokenURL, "CATALOG_CACHE_TTL": tc.ttl}))
 			}()
 			base := "http://127.0.0.1:" + port()
 			for range 2 {

@@ -1,22 +1,55 @@
 {
   "title": "Product inventory API authentication and customer-scoped read",
   "description": "Priority: P1. GET product is open; a product record is personal data of the customer. Evidence: services/product-inventory (GET product handler). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/product-inventory",
   "depends_on": [],
   "checklist": [
     {
-      "step": "JWT validation on GET product; customer token limited to its own products; operator scope reads all",
-      "done": false
+      "step": "JWT validation on GET product; customer token limited to its own products; operator scope reads all (verified: handler/authz tests, an end-to-end run with real tokens in cmd/server, and a compose smoke: no token 401, forged 401, foreign product 404, owner 200, operator reads any, BFF /api/me/products 200)",
+      "done": true
     },
     {
-      "step": "OpenAPI/docs updated",
-      "done": false
+      "step": "OpenAPI/docs updated (docs/interfaces/product-inventory.json rest.security, service ARCHITECTURE s.2 and Known limitations, API_AUTH.md, recommendation ARCHITECTURE s.5, ANALYSIS.md)",
+      "done": true
     },
     {
-      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes (product-inventory, BFF and recommendation modules at 100% under -race; mutation on the ownership check killed; run-checks, modules-standalone, import guard, topology/contract tests and the whole tests/e2e suite pass)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T21:45:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Reused pkg/apiauth exactly as order-management did: apiauth.FromEnv in main (AUTH_ISSUER_URL, AUTH_AUDIENCE required, service refuses to start without them), apiauth.Middleware in front of the /tmf-api router, Principal scopes. Scopes product:read (own, needs the customer claim) and product:read:any (operator and service credentials); foreign product, product without customer and unknown id are the same 404; missing scope or plain scope without customer claim is 403 insufficient_scope, checked before the query is validated; probes stay open.",
+      "rationale": "Same conventions as docs/architecture/API_AUTH.md; no new mechanism invented."
+    },
+    {
+      "timestamp": "2026-12-27T21:45:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The list endpoint is allowed for a customer (unlike order-management, where list is operator-only): a customer token lists its own products, the relatedParty.id filter is implied and may be omitted, and naming another customer's id is 403 (not an empty page, not 404). The operator keeps the optional filter.",
+      "rationale": "The product list per customer is the whole use of this API (the shop's 'my products'), and the repository already filters by customer, so no new query is needed. Rejected operator-only list (the customer would have to know product ids, which only the list reveals). 403 rather than a silent override or 404 because a list has no 'foreign record' to hide and the request is plainly one the token cannot make; the answer does not depend on whether that customer has products, so nothing leaks."
+    },
+    {
+      "timestamp": "2026-12-27T21:45:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Callers: the BFF reads with its own client-credentials token for product:read:any (PRODUCT_INVENTORY_CLIENT_ID/_SECRET, required whenever PRODUCT_INVENTORY_URL is set, compose default self-service-bff) and keeps the email->customer scoping and relatedParty.id forwarding. The only other caller, Recommendation, got the same token source (AUTH_TOKEN_URL, AUTH_AUDIENCE, PRODUCT_INVENTORY_CLIENT_ID/_SECRET, all but the secret required at startup, compose default client id recommendation); its own API stays open (gap-025-recommendation-api-auth). No script, e2e test or smoke script calls product-inventory (grep of scripts, tests, services).",
+      "rationale": "The caller's token carries no customer id yet (real-auth0-customer-id-claim), so forwarding it would make every customer read 403; this is the pattern the order-management task set. Separate client ids per calling service let one credential be revoked alone; documented in API_AUTH.md Operational notes next to the order:read:any blast radius. Rejected making Recommendation's credential optional: an unconfigured service would start and fail every request at runtime."
+    },
+    {
+      "timestamp": "2026-12-27T21:45:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept docker-compose and BFF edits minimal: product-inventory gets the same three auth variables as order-management, the BFF two credential variables, recommendation four. No change to the Helm charts: releases/charts/product-inventory does not exist yet (gap-025-product-inventory-chart) and gitops is on hold; that chart task must carry AUTH_ISSUER_URL/AUTH_AUDIENCE and the two service credentials (and a network policy).",
+      "rationale": "Other workers edit docker-compose.yml and the BFF concurrently; the chart task owns its own checklist (never edit another task's checklist)."
+    },
+    {
+      "timestamp": "2026-12-27T21:45:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not fix the pkg/apiauth gaps in real-order-management-api-auth-followups (clock-skew and concurrency tests, token-source mutex, alg pin test); API_AUTH.md Known limitations points to that task. Mutation on the ownership check: the first mutant set found one survivor that was an equivalent mutant (customerID != \"\" is implied because a customer principal always has an owner); the redundant condition was removed, the remaining mutants (owns always true, inverted, no ownership check, filter check disabled, scope without customer) are all killed.",
+      "rationale": "Scope: the follow-ups task covers the package; dead code should not stay just to be mutated."
     }
   ]
 }

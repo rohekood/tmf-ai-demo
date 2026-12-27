@@ -20,7 +20,7 @@ ranking is a later split (`gap-025-recommendation-ai-ranking`).
 | Customer tier and status | Customer Management | RPC `query.customer.get` on `customer.events` (`{"customerId"}` -> `{id, tier, segment, status}`); a `NOT_FOUND` reply is an unknown customer |
 | Offerings: lifecycle, sellable flag, validity, prices, category ids | Product Catalog | RPC `query.catalog.offering.list` on `catalog_events` |
 | Category names | Product Catalog | RPC `query.catalog.category.list` on `catalog_events` |
-| Offerings the customer holds | Product Inventory | `GET /tmf-api/productInventory/v4/product?relatedParty.id=<customer>` (all pages; a `terminated` or `cancelled` product does not count) |
+| Offerings the customer holds | Product Inventory | `GET /tmf-api/productInventory/v4/product?relatedParty.id=<customer>` with the service's bearer token (all pages; a `terminated` or `cancelled` product does not count) |
 
 The catalog read (offerings and categories together) is cached for `CATALOG_CACHE_TTL` (s.7); the
 customer and the holdings are read on every request. The RPC client uses the broker's direct reply-to, so no reply queue is declared. Each query has a
@@ -106,6 +106,9 @@ Hexagonal: `internal/core/domain` (the rules, pure), `internal/core/ports`, `int
 |----------|---------|---------|
 | `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672/` | broker for the catalog and customer queries |
 | `PRODUCT_INVENTORY_URL` | `http://localhost:8085` | Product Inventory base URL (compose sets `http://product-inventory:8080`) |
+| `AUTH_TOKEN_URL` | required | the issuer's token endpoint (Auth0 `https://<domain>/oauth/token`; dev-auth `http://token-issuer:9000/token`) |
+| `AUTH_AUDIENCE` | required | the API audience of the token asked for |
+| `PRODUCT_INVENTORY_CLIENT_ID` / `_CLIENT_SECRET` | id required, secret empty only for the dev-auth issuer | the service credential: Product Inventory's read API answers a bearer token only, so the service reads holdings as itself with an OAuth2 client-credentials token for `product:read:any` (`docs/architecture/API_AUTH.md`); it does not start without the first three |
 | `CATALOG_CACHE_TTL` | `30s` | how long one catalog read is reused (Go duration; `0` disables the cache) |
 | `HTTP_PORT` | `8080` | API and probes (`/healthz`, `/readyz`, `/health`); readiness is the broker connection |
 

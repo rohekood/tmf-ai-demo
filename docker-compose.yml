@@ -114,6 +114,11 @@ services:
       # /api/me/products reads the caller's products from Product Inventory (the BFF default is
       # off; set PRODUCT_INVENTORY_URL= empty to turn it off here).
       - PRODUCT_INVENTORY_URL=${PRODUCT_INVENTORY_URL-http://product-inventory:8080}
+      # Product Inventory answers a bearer token only: the BFF reads as itself (OAuth2 client credentials,
+      # scope product:read:any) and scopes every read to the caller's customer. Auth0: a machine-to-machine
+      # application allowed that scope; the dev-auth local issuer accepts any id and needs no secret.
+      - PRODUCT_INVENTORY_CLIENT_ID=${PRODUCT_INVENTORY_CLIENT_ID:-self-service-bff}
+      - PRODUCT_INVENTORY_CLIENT_SECRET=${PRODUCT_INVENTORY_CLIENT_SECRET:-}
       # /api/me/orders/{id} reads the caller's TMF622 order from Order Management (the order
       # confirmation page; the BFF default is off, set ORDER_MANAGEMENT_URL= empty to turn it off here).
       - ORDER_MANAGEMENT_URL=${ORDER_MANAGEMENT_URL-http://order-management:8080}
@@ -371,6 +376,14 @@ services:
     environment:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - PRODUCT_INVENTORY_URL=http://product-inventory:8080
+      # Product Inventory answers a bearer token only: the service reads as itself (OAuth2 client
+      # credentials, scope product:read:any) and does not start without a credential. Dev-auth runs:
+      # AUTH_TOKEN_URL=http://token-issuer:9000/token (any client id, no secret); Auth0: the token
+      # endpoint of the tenant and the id and secret of a machine-to-machine application.
+      - AUTH_TOKEN_URL=${AUTH_TOKEN_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/oauth/token}
+      - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
+      - PRODUCT_INVENTORY_CLIENT_ID=${RECOMMENDATION_CLIENT_ID:-recommendation}
+      - PRODUCT_INVENTORY_CLIENT_SECRET=${RECOMMENDATION_CLIENT_SECRET:-}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -904,8 +917,10 @@ services:
   product-inventory:
     # TMF637 Product Inventory: consumes evt.order.management.completed (ex.domain.order ->
     # q.product.inventory), which carries the customer and the items, and stores one product per
-    # order item (no call to order-management). Read API (per customer with ?relatedParty.id=):
-    # GET http://localhost:${PRODUCT_INVENTORY_PORT:-8085}/tmf-api/productInventory/v4/product
+    # order item (no call to order-management). Read API:
+    # GET http://localhost:${PRODUCT_INVENTORY_PORT:-8085}/tmf-api/productInventory/v4/product[?relatedParty.id=]
+    # needs a bearer token of the issuer below (scopes product:read[:any]); with --profile dev-auth mint
+    # one at http://localhost:9000/token (services/product-inventory/docs/ARCHITECTURE.md s.2).
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_product_inventory_db by hand on an existing one).
     build:
@@ -918,6 +933,12 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_product_inventory_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
+      # expiry) and the service does not start without these two. Same tenant as the BFF; for dev-auth
+      # runs AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
+      - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
+      - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
+      - APP_ENV=${APP_ENV:-}
     depends_on:
       postgres:
         condition: service_healthy

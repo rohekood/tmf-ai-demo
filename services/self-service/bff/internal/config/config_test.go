@@ -346,3 +346,31 @@ func TestValidate_RateLimit(t *testing.T) {
 		t.Fatalf("validate = %v, want an error naming RATE_LIMIT_IP_BURST", err)
 	}
 }
+
+func TestLoad_ProductInventoryCredential(t *testing.T) {
+	t.Setenv("PRODUCT_INVENTORY_CLIENT_ID", "")
+	t.Setenv("PRODUCT_INVENTORY_CLIENT_SECRET", "")
+	if cfg := Load(); cfg.ProductInventoryClientID != "" || cfg.ProductInventoryClientSecret != "" {
+		t.Errorf("credential must be empty by default: %+v", cfg)
+	}
+	t.Setenv("PRODUCT_INVENTORY_CLIENT_ID", "bff")
+	t.Setenv("PRODUCT_INVENTORY_CLIENT_SECRET", "s")
+	if cfg := Load(); cfg.ProductInventoryClientID != "bff" || cfg.ProductInventoryClientSecret != "s" {
+		t.Errorf("credential not read: %+v", cfg)
+	}
+}
+
+func TestValidate_ProductInventoryNeedsACredential(t *testing.T) {
+	base := func(id string) *Config {
+		return &Config{AuthIssuerMode: IssuerModeAuth0, ProductInventoryURL: "http://pi:8080", ProductInventoryClientID: id}
+	}
+	if err := base("").validate(env(nil)); err == nil || !strings.Contains(err.Error(), "PRODUCT_INVENTORY_CLIENT_ID") {
+		t.Errorf("no client id: err = %v, want it to mention PRODUCT_INVENTORY_CLIENT_ID", err)
+	}
+	if err := base("bff").validate(env(nil)); err != nil {
+		t.Errorf("with client id: unexpected error %v", err)
+	}
+	if err := (&Config{AuthIssuerMode: IssuerModeAuth0}).validate(env(nil)); err != nil {
+		t.Errorf("off needs no id: %v", err)
+	}
+}

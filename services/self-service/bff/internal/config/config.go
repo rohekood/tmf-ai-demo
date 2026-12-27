@@ -63,6 +63,14 @@ type Config struct {
 	// their own products from it. Compose sets it; where Product Inventory is not deployed the
 	// routes stay unregistered (404) instead of answering 502.
 	ProductInventoryURL string
+	// ProductInventoryClientID and ProductInventoryClientSecret are the BFF's service credential for
+	// Product Inventory's API (PRODUCT_INVENTORY_CLIENT_ID / _SECRET): the OAuth2 client-credentials
+	// grant of the issuer, for the scope product:read:any. The id is required whenever
+	// ProductInventoryURL is set (Validate); the secret may be empty only for the
+	// unauthenticated local issuer (Auth0 refuses the grant without it, which the BFF reports as a
+	// 502 on the product routes).
+	ProductInventoryClientID     string
+	ProductInventoryClientSecret string
 	// OrderManagementURL is the base URL of Order Management's TMF622 API (ORDER_MANAGEMENT_URL,
 	// default empty: off). The BFF serves a customer their own order from it (the confirmation page).
 	OrderManagementURL string
@@ -98,6 +106,8 @@ func Load() *Config {
 		EventsQueueMode: getEnv("EVENTS_QUEUE_MODE", ""),
 	}
 	cfg.ProductInventoryURL = strings.TrimRight(getEnv("PRODUCT_INVENTORY_URL", ""), "/")
+	cfg.ProductInventoryClientID = getEnv("PRODUCT_INVENTORY_CLIENT_ID", "")
+	cfg.ProductInventoryClientSecret = getEnv("PRODUCT_INVENTORY_CLIENT_SECRET", "")
 	cfg.OrderManagementURL = strings.TrimRight(getEnv("ORDER_MANAGEMENT_URL", ""), "/")
 	cfg.OrderManagementClientID = getEnv("ORDER_MANAGEMENT_CLIENT_ID", "")
 	cfg.OrderManagementClientSecret = getEnv("ORDER_MANAGEMENT_CLIENT_SECRET", "")
@@ -138,6 +148,9 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 		if _, err := strconv.ParseBool(c.creditPrecheckRaw); err != nil {
 			return fmt.Errorf("CREDIT_PRECHECK_ENABLED %q is not a boolean (use true or false)", c.creditPrecheckRaw)
 		}
+	}
+	if c.ProductInventoryURL != "" && c.ProductInventoryClientID == "" {
+		return errors.New("PRODUCT_INVENTORY_CLIENT_ID is required when PRODUCT_INVENTORY_URL is set: Product Inventory only answers a bearer token")
 	}
 	if c.OrderManagementURL != "" && c.OrderManagementClientID == "" {
 		return errors.New("ORDER_MANAGEMENT_CLIENT_ID is required when ORDER_MANAGEMENT_URL is set: Order Management only answers a bearer token")

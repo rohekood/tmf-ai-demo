@@ -9,7 +9,7 @@
     }
   },
   "GET /tmf-api/productInventory/v4/product": {
-    "description": "TMF637 Product collection (read only; there is no POST). Newest first; offset (>= 0), limit (1-500, default 100), X-Result-Count header. relatedParty.id=<customerId> lists one customer's products.",
+    "description": "TMF637 Product collection (read only; there is no POST). Needs a bearer token: product:read:any lists every product or, with relatedParty.id=<customerId>, one customer's; product:read plus the customer claim lists the token's own products (relatedParty.id may be omitted; naming another customer is 403); 401 without a valid token. Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count and X-Result-Count headers.",
     "response": {
       "id": "uuid",
       "href": "string",
@@ -23,6 +23,33 @@
     }
   },
   "GET /tmf-api/productInventory/v4/product/{id}": {
-    "description": "One product; an unknown or non-UUID id is 404 {code, reason}."
+    "description": "One product. product:read:any reads any; product:read plus the customer claim only the token's own. An unknown or non-UUID id, another customer's product and a product without a customer are the same 404 {code, reason}; 403 without the scope or, for the plain scope, without the customer claim; 401 without a valid token."
+  },
+  "rest": {
+    "description": "REST API of services/product-inventory (TMF637 v4, read only), authenticated since real-product-inventory-api-auth: every request needs a bearer JWT of the configured issuer and audience (AUTH_ISSUER_URL, AUTH_AUDIENCE; RS256, JWKS, expiry), else 401 with WWW-Authenticate: Bearer, also for an unknown path; the probes /healthz, /readyz and /health are open. Authorization is by scope, see security. Details: services/product-inventory/docs/ARCHITECTURE.md s.2, mechanism docs/architecture/API_AUTH.md.",
+    "security": {
+      "scheme": "HTTP bearer, JWT (RS256)",
+      "validated": [
+        "signature (issuer JWKS via OIDC discovery, cached 5 min)",
+        "iss equal to AUTH_ISSUER_URL",
+        "aud contains AUTH_AUDIENCE",
+        "exp (1 min clock skew)",
+        "sub present"
+      ],
+      "scopes": {
+        "product:read": "read and list own products (needs the customer claim)",
+        "product:read:any": "read and list any customer's products (operator, the BFF's and Recommendation's service credentials)"
+      },
+      "claims": {
+        "scope / permissions": "granted scopes: the space-separated scope string and the Auth0 permissions array are merged",
+        "https://tmf.rohekood.com/customer_id": "the customer the token was issued for (relatedParty id of its products); name configurable with CUSTOMER_ID_CLAIM_KEY"
+      },
+      "responses": {
+        "401": "no, invalid, expired or wrong-audience token",
+        "403": "scope missing (WWW-Authenticate error=insufficient_scope), a plain scope without the customer claim, or a customer listing another customer's products (relatedParty.id other than its own)",
+        "404": "unknown product, or another customer's product"
+      },
+      "serviceCallers": "the BFF (PRODUCT_INVENTORY_CLIENT_ID/_SECRET) and Recommendation use the OAuth2 client-credentials grant for product:read:any; the BFF does the customer scoping itself"
+    }
   }
 }
