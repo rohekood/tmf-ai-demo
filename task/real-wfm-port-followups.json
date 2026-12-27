@@ -19,6 +19,10 @@
     {
       "step": "services/appointment/internal/usecase/scheduling.go: ErrNotSupported (501 notSupported) for the technician admin API is unreachable from cmd/server because main always passes WithLocalCrew; when the first real WFM adapter is added, wire WithLocalCrew only for the stand-in and add a main-level test of the 501 path",
       "done": false
+    },
+    {
+      "step": "services/appointment/internal/usecase/workforce_test.go: blockingWFM waits on the call's context only, so a call site that loses the boundedWFM deadline (mutant: scheduling.go Reschedule `s.dispatch(...)` -> `s.wfm.Dispatch(...)`, compiles) is killed only by the go test timeout (the reschedule subtest hung until -timeout 60s, 10 minutes by default). Give the blocking fake a safety deadline (e.g. return a distinct error after 2s of waiting with no deadline on ctx) or run each call in a goroutine with a select, so a regression fails fast with a clear message",
+      "done": false
     }
   ]
 }
