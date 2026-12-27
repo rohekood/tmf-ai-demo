@@ -1,18 +1,18 @@
 {
   "title": "Decide whether to rename tmf-ai-demo structurally (owner decision)",
   "description": "Priority: P3. Repo name, services/demo-ui, charts, DEMO_UI_PORT and module paths still say demo. This task is blocked until the owner answers. Evidence: repo name tmf-ai-demo, services/demo-ui, releases/charts, DEMO_UI_PORT. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "repo",
   "depends_on": [],
   "checklist": [
     {
       "step": "Owner answer recorded as a decision",
-      "done": false
+      "done": true
     },
     {
-      "step": "If renaming: split into follow-up tasks per area",
-      "done": false
+      "step": "If renaming: split into follow-up tasks per area (done as one mechanical PR in this task; gitops part tracked in real-rename-gitops-self-service)",
+      "done": true
     }
   ],
   "questions": [
@@ -20,7 +20,36 @@
       "timestamp": "2026-12-26T00:00:00Z",
       "raised_by": "task-worker",
       "question": "Should the structural names that still say demo (repository tmf-ai-demo, services/demo-ui, chart names, DEMO_UI_PORT, Go module paths) be renamed, and to what?",
-      "context": "User-facing wording is handled by real-product-naming-ui-docs; a structural rename touches every import path, chart, pipeline and the GitOps repo, so it needs the owner's call first."
+      "context": "User-facing wording is handled by real-product-naming-ui-docs; a structural rename touches every import path, chart, pipeline and the GitOps repo, so it needs the owner's call first.",
+      "answer": "Owner (2026-12-27): Keep the repository name tmf-ai-demo (Go module paths unchanged). Rename everything else that says demo structurally to self-service: services/demo-ui -> services/self-service, the demo-ui chart -> self-service, DEMO_UI_PORT -> SELF_SERVICE_PORT, and other demo-ui/demo_ui identifiers. Run it alone, after in-flight PRs merged.",
+      "answered_at": "2026-12-27T11:43:50Z"
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T11:43:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Executed the rename in this task as one PR instead of per-area follow-ups: services/demo-ui -> services/self-service (git mv), releases/charts/demo-ui -> releases/charts/self-service, .github/workflows/demo-ui-ci.yml -> self-service-ci.yml, DEMO_UI_PORT -> SELF_SERVICE_PORT, helm helper/alias/condition names, compose service/container names (self-service, self-service-dev, tmf-self-service), image ghcr.io/rohekood/demo-ui -> ghcr.io/rohekood/self-service, release tag format demo-ui-v<semver> -> self-service-v<semver>, bff chart value allowDemoUi -> allowSelfService, BFF module path tmf/services/demo-ui/bff -> tmf/services/self-service/bff, and every doc/script/config path.",
+      "rationale": "Owner answer: rename everything structural except the repo name, run alone after in-flight PRs merged. The change is purely mechanical, and splitting by area would leave the tree half-renamed and broken between PRs. Rejected: keeping the old chart/image names as aliases (the owner asked for a rename, and aliases would leave 'demo' structure behind)."
+    },
+    {
+      "timestamp": "2026-12-27T11:43:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The module path in the repo is tmf/services/<name> (not github.com/rohekood/...), so only the BFF segment changed; the repo name and github paths are untouched. The old DEMO_UI_PORT is not read any more and compose does not fail on it: it is documented in README.md (a stale value is ignored, the port falls back to 80).",
+      "rationale": "Compose cannot fail on an unrelated variable without a wrapper script, and the default is harmless (rootless hosts fail loudly at port 80 with a clear bind error). Rejected: reading DEMO_UI_PORT as a fallback (keeps the old name alive; production stance is one name)."
+    },
+    {
+      "timestamp": "2026-12-27T11:43:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The bff chart keeps its name; only its embedded demo-ui naming changed (image repository, allowDemoUi value, networkpolicy selector, description). Open task files were edited only where a token was purely a path (services/demo-ui, releases/charts/demo-ui, workflows/demo-ui-ci, DEMO_UI_PORT); prose like 'the demo-ui BFF' and task ids (coverage-100-demo-ui-*, demo-ui-dependency-security-updates*) in open tasks, docs/analysis historical text and task/done/ were left, since task ids are file names and done tasks are frozen. Customer-facing wording (TMF Demo title, 'demo UI' prose) is left to real-product-naming-ui-docs.",
+      "rationale": "Changing ids would break depends_on links and the board validator; wording is a separate task by the owner's scope."
+    },
+    {
+      "timestamp": "2026-12-27T11:43:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Regenerated releases/charts/tmf-platform/Chart.lock with helm dependency update (digest changed because the dependency name changed); removed the untracked charts/ directory it produced. pkg/rabbitmq/topologytest/seams_test.go and go.work keep their sorted order with self-service moved.",
+      "rationale": "The lock file digest must match Chart.yaml or helm dependency build complains."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -16,7 +16,7 @@ credit-check:
   enabled: false
 customer-management:
   enabled: true
-demo-ui:
+self-service:
   enabled: true
 # Demo/dev stand-in providers: off by default so production never ships them.
 # Enable in dev/demo environments only (--set mock-gis.enabled=true, ...).

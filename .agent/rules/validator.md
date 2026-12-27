@@ -8,6 +8,6 @@ when changes are  in go service:
 * run golangci-lint
 * run go vet
 
-When changes are in demo-ui/ui
+When changes are in self-service/ui
 * run yarn test
 * run lint

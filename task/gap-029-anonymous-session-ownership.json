@@ -1,9 +1,9 @@
 {
   "title": "Add an ownership check to the anonymous qualification session read",
-  "description": "Minor. GET /api/qualification/session/{id} is public (services/demo-ui/bff/internal/auth/middleware.go:88-101) per docs/plans/07_anonymous_access.md and nothing ties the session to a caller (CS s.6.5, static), so a leaked id exposes address and offer data. No doc requires ownership; depends on the role/ownership model from GAP-010 (Q3). Source: docs/analysis/GAP_ANALYSIS.md GAP-029. Severity/size/dependencies as in the gap index there.",
+  "description": "Minor. GET /api/qualification/session/{id} is public (services/self-service/bff/internal/auth/middleware.go:88-101) per docs/plans/07_anonymous_access.md and nothing ties the session to a caller (CS s.6.5, static), so a leaked id exposes address and offer data. No doc requires ownership; depends on the role/ownership model from GAP-010 (Q3). Source: docs/analysis/GAP_ANALYSIS.md GAP-029. Severity/size/dependencies as in the gap index there.",
   "status": "open",
   "milestone": "M3",
-  "area": "services/demo-ui/bff, services/qualification",
+  "area": "services/self-service/bff, services/qualification",
   "skill": "service-architecture-review",
   "depends_on": [
     "gap-010-jwt-roles-scopes-authorization"

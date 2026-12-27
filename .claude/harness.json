@@ -19,8 +19,8 @@
     "docker-compose.yml",
     "scripts/db-init.sql",
     "releases/charts/tmf-platform/",
-    "services/demo-ui/ui/src/components/",
-    "services/demo-ui/ui/package.json",
+    "services/self-service/ui/src/components/",
+    "services/self-service/ui/package.json",
     "docs/ARCHITECTURE.md",
     "docs/ANALYSIS.md"
   ],
@@ -40,7 +40,7 @@
       "services/*/docs/"
     ]
   },
-  "setup": "tmf-solution devcontainer (/workspaces/tmf-solution, holds tmf-ai-demo and tmf-gitops): Go 1.26.3 workspace (go.work, 9 modules), golangci-lint 2.16.0, Node 26 + Yarn 4 via corepack (services/demo-ui/ui), helm 4, kubectl, flux; DOCKER_HOST is the host's rootless Podman socket (testcontainers, docker compose); Playwright Chromium for the playwright skill. Task worktrees live OUTSIDE the repo, in /workspaces/tmf-solution/.worktrees/tmf-ai-demo/<task-id>.",
+  "setup": "tmf-solution devcontainer (/workspaces/tmf-solution, holds tmf-ai-demo and tmf-gitops): Go 1.26.3 workspace (go.work, 9 modules), golangci-lint 2.16.0, Node 26 + Yarn 4 via corepack (services/self-service/ui), helm 4, kubectl, flux; DOCKER_HOST is the host's rootless Podman socket (testcontainers, docker compose); Playwright Chromium for the playwright skill. Task worktrees live OUTSIDE the repo, in /workspaces/tmf-solution/.worktrees/tmf-ai-demo/<task-id>.",
   "checks": [
     {
       "name": "go-format",
@@ -64,12 +64,12 @@
     },
     {
       "name": "ui-lint",
-      "run": "cd services/demo-ui/ui && yarn lint",
+      "run": "cd services/self-service/ui && yarn lint",
       "blocking": true
     },
     {
       "name": "ui-build",
-      "run": "cd services/demo-ui/ui && yarn build",
+      "run": "cd services/self-service/ui && yarn build",
       "blocking": true
     },
     {
@@ -86,12 +86,12 @@
   "coverage": {
     "run": "scripts/coverage-gate.sh",
     "threshold": 100,
-    "scope": "ALL code: every Go workspace module (go list -m) and services/demo-ui/ui, 100% statements, enforced by scripts/coverage-gate.sh (go | ui | all). Go integration tests need DOCKER_HOST (Podman socket). Ratchet while the coverage-100-* tasks are open: a PR must bring every file it touches to 100% and must not lower any module's total; once all coverage-100-* tasks are closed the full gate applies to every PR."
+    "scope": "ALL code: every Go workspace module (go list -m) and services/self-service/ui, 100% statements, enforced by scripts/coverage-gate.sh (go | ui | all). Go integration tests need DOCKER_HOST (Podman socket). Ratchet while the coverage-100-* tasks are open: a PR must bring every file it touches to 100% and must not lower any module's total; once all coverage-100-* tasks are closed the full gate applies to every PR."
   },
   "smoke": {
     "run": "docker compose up -d --build, then drive http://localhost with the playwright skill (.claude/skills/playwright) and save screenshots; docker compose down afterwards",
     "artifacts": "/workspaces/tmf-solution/.worktrees/tmf-ai-demo/<task-id>/.smoke/ (screenshots, docker compose logs) \u2014 not committed",
-    "when": "the change touches services/demo-ui (ui or bff), any HTTP/RabbitMQ contract, or a user-visible flow (qualification, cart, order capture, login/provisioning)",
+    "when": "the change touches services/self-service (ui or bff), any HTTP/RabbitMQ contract, or a user-visible flow (qualification, cart, order capture, login/provisioning)",
     "inspect": "screenshots of every page the change affects, the browser console (no errors), and docker compose logs for the touched services (no errors/panics)"
   }
 }

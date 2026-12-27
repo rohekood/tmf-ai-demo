@@ -1,9 +1,9 @@
 {
   "title": "Agreement API: authentication and customer-scoped access",
-  "description": "The TMF651 API of services/agreement is unauthenticated (compose publishes 127.0.0.1:8087): any caller lists any customer's agreements via engagedParty.id and can sign or decline any agreement with the PATCH. No backend service validates a JWT yet (backend half of the scope work is gap-010-backend-scope-enforcement; Auth0 validation lives in services/demo-ui/bff/internal/auth, an internal package). Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their agreements, a customer must be able to read and answer only their own agreements. Follow the platform-wide approach of gap-010 rather than a service-local mechanism.",
+  "description": "The TMF651 API of services/agreement is unauthenticated (compose publishes 127.0.0.1:8087): any caller lists any customer's agreements via engagedParty.id and can sign or decline any agreement with the PATCH. No backend service validates a JWT yet (backend half of the scope work is gap-010-backend-scope-enforcement; Auth0 validation lives in services/self-service/bff/internal/auth, an internal package). Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their agreements, a customer must be able to read and answer only their own agreements. Follow the platform-wide approach of gap-010 rather than a service-local mechanism.",
   "status": "open",
   "milestone": "M5",
-  "area": "services/agreement, services/demo-ui/bff",
+  "area": "services/agreement, services/self-service/bff",
   "depends_on": [
     "gap-025-agreement-management",
     "gap-010-backend-scope-enforcement"

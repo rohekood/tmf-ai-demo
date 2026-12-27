@@ -3,7 +3,7 @@
   "description": "Non-blocking findings from the review of PR #615 (https://github.com/rohekood/tmf-ai-demo/pull/615) for task ui-011-ordering-feedback-states-followups-followups-followups-followups-followups-followups.",
   "status": "open",
   "milestone": "M3",
-  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/smoke/",
+  "area": "services/self-service/ui/src/components/state/, services/self-service/ui/src/components/list/DataTable.tsx, services/self-service/ui/smoke/",
   "depends_on": [
     "ui-011-ordering-feedback-states-followups-followups-followups-followups-followups-followups"
   ],

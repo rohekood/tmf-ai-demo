@@ -3,7 +3,7 @@
   "description": "Split out of gap-025-credit-referral-review-followups because another task's checklist must not be edited from here. gap-025-quote-ui-decision names the saga refusal reason CREDIT_REFERRED (its item 'Show a quote whose handover was refused'), which no longer exists: a referred accepted quote now starts a HELD saga under the quote id (order held at ORDER_HOLD, history credit-review-held, no FAILED saga). The remaining refusal reasons are CREDIT_DECLINED, CREDIT_CURRENCY_UNSUPPORTED, CART_ALREADY_ORDERED and CART_SAGA_MISMATCH. The question 'can a referred customer retry' is answered: no retry is needed, the held saga waits for an operator; the customer follows it by the quote id (the saga id) on the order status page; a rejection ends it FAILED with failureReason CREDIT_REVIEW_REJECTED (a conflict CREDIT_REVIEW_CONFLICT), both returned by GET /api/orders/saga/{id} and rendered by the order status page.",
   "status": "open",
   "milestone": "M4",
-  "area": "services/demo-ui",
+  "area": "services/self-service",
   "depends_on": [
     "gap-025-quote-ui-decision",
     "gap-025-credit-referral-review-followups"

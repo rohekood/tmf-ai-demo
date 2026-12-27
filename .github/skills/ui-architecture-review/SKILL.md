@@ -25,23 +25,23 @@ Default to a review mindset: findings first, ordered by severity.
 
 Review these first unless the user narrows the scope:
 
-1. `services/demo-ui/docs/ARCHITECTURE.md`
-2. `services/demo-ui/docs/ANALYSIS.md`
-3. `services/demo-ui/ui/package.json`
-4. `services/demo-ui/ui/src/router.tsx`
-5. `services/demo-ui/ui/src/main.tsx`
-6. `services/demo-ui/ui/src/api/`
-7. `services/demo-ui/ui/src/features/`
-8. `services/demo-ui/ui/src/components/`
-9. `services/demo-ui/ui/src/design-system/`
-10. `services/demo-ui/ui/src/test/`
-11. `services/demo-ui/ui/.storybook/`
-12. `services/demo-ui/ui/README.md`
+1. `services/self-service/docs/ARCHITECTURE.md`
+2. `services/self-service/docs/ANALYSIS.md`
+3. `services/self-service/ui/package.json`
+4. `services/self-service/ui/src/router.tsx`
+5. `services/self-service/ui/src/main.tsx`
+6. `services/self-service/ui/src/api/`
+7. `services/self-service/ui/src/features/`
+8. `services/self-service/ui/src/components/`
+9. `services/self-service/ui/src/design-system/`
+10. `services/self-service/ui/src/test/`
+11. `services/self-service/ui/.storybook/`
+12. `services/self-service/ui/README.md`
 
 If the review extends into the BFF boundary, also consult:
 
 - `docs/ARCHITECTURE.md`
-- `services/demo-ui/bff/`
+- `services/self-service/bff/`
 
 ## Procedure
 
@@ -177,7 +177,7 @@ Each finding should include:
 
 - If the user asks for a strict review, report only evidence-backed findings.
 - If the user asks for a checklist, summarize concern areas instead of writing a narrative review.
-- If the user asks for docs-versus-code, compare `services/demo-ui/docs/ARCHITECTURE.md` directly to the current React app structure.
+- If the user asks for docs-versus-code, compare `services/self-service/docs/ARCHITECTURE.md` directly to the current React app structure.
 - If the user asks about UI architecture broadly, include the BFF boundary but do not drift into a full backend review.
 - If the user asks about component architecture, emphasize design-system boundaries, reuse, accessibility, and Storybook coverage.
 - If the user asks about data flow, emphasize TanStack Query usage, API modules, auth token handling, and page-level loading or mutation patterns.
@@ -196,6 +196,6 @@ The review is complete only if it:
 
 - `Review the demo UI architecture against the repo's standards.`
 - `Compare the documented UI architecture with the current React implementation.`
-- `Do a strict architecture review of the demo-ui frontend.`
+- `Do a strict architecture review of the self-service frontend.`
 - `Check whether the UI respects the BFF boundary and frontend state-management rules.`
 - `Review the design-system and feature-module architecture in the UI.`

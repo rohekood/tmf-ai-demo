@@ -12,13 +12,13 @@ spec:
   policyTypes:
     - Ingress
     - Egress
-  {{- if or .Values.networkPolicy.ingress.allowDemoUi .Values.networkPolicy.ingress.from }}
+  {{- if or .Values.networkPolicy.ingress.allowSelfService .Values.networkPolicy.ingress.from }}
   ingress:
     - from:
-        {{- if .Values.networkPolicy.ingress.allowDemoUi }}
+        {{- if .Values.networkPolicy.ingress.allowSelfService }}
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: demo-ui
+              app.kubernetes.io/name: self-service
               app.kubernetes.io/instance: {{ .Release.Name }}
         {{- end }}
         {{- with .Values.networkPolicy.ingress.from }}

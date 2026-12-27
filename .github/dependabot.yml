@@ -12,7 +12,7 @@ updates:
       interval: weekly
 
   - package-ecosystem: gomod
-    directory: /services/demo-ui/bff
+    directory: /services/self-service/bff
     schedule:
       interval: weekly
 
@@ -51,9 +51,9 @@ updates:
     schedule:
       interval: weekly
 
-  # npm (demo-ui frontend)
+  # npm (self-service frontend)
   - package-ecosystem: npm
-    directory: /services/demo-ui/ui
+    directory: /services/self-service/ui
     schedule:
       interval: weekly
     groups:
@@ -81,7 +81,7 @@ updates:
           - version-update:semver-major
 
   - package-ecosystem: docker
-    directory: /services/demo-ui/bff
+    directory: /services/self-service/bff
     schedule:
       interval: weekly
     ignore:
@@ -95,7 +95,7 @@ updates:
           - version-update:semver-major
 
   - package-ecosystem: docker
-    directory: /services/demo-ui/ui
+    directory: /services/self-service/ui
     schedule:
       interval: weekly
 

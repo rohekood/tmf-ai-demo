@@ -17,7 +17,7 @@
       "done": false
     },
     {
-      "step": "Run `yarn lint` (eslint with jsx-a11y) over services/demo-ui/ui/src/features/ordering/CartAddFailureNotifier.tsx, addFailure.ts, features/events/useEventsWebSocket.ts and main.tsx in an environment with all node_modules (the review sandbox lacked eslint-plugin-jsx-a11y); CI ui-lint covers it",
+      "step": "Run `yarn lint` (eslint with jsx-a11y) over services/self-service/ui/src/features/ordering/CartAddFailureNotifier.tsx, addFailure.ts, features/events/useEventsWebSocket.ts and main.tsx in an environment with all node_modules (the review sandbox lacked eslint-plugin-jsx-a11y); CI ui-lint covers it",
       "done": false
     },
     {

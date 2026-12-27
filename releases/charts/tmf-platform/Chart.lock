@@ -11,8 +11,8 @@ dependencies:
 - name: customer-management
   repository: file://../customer-management
   version: 0.2.0
-- name: demo-ui
-  repository: file://../demo-ui
+- name: self-service
+  repository: file://../self-service
   version: 0.3.0
 - name: mock-billing
   repository: file://../mock-billing
@@ -44,5 +44,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.2.0
-digest: sha256:39ece092043923e4daf23b5ac56a922ef41d9b1b5b7656645c3957072cbccb4e
-generated: "2026-12-25T19:33:38.032081361Z"
+digest: sha256:6d2dbb4956caeb587420ac415eb0027df146436e9c4504f9e0187d84728a44d8
+generated: "2026-12-27T11:35:28.322858344Z"

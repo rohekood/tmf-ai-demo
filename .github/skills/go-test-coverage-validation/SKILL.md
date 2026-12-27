@@ -34,7 +34,7 @@ Relevant Go modules in this repository currently include:
 
 - `pkg`
 - `services/customer-management`
-- `services/demo-ui/bff`
+- `services/self-service/bff`
 - `services/party-management`
 - `services/pocv`
 - `services/product-catalog-management`

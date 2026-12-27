@@ -60,11 +60,11 @@ the allowlist boundary introduced there.
 
 - The BFF auth middleware injects only the JWT **`sub`** (user id) into context;
   `getHeaders` forwards it as the `user` header
-  ([customer_handlers.go](../../services/demo-ui/bff/internal/transport/http/customer_handlers.go)).
+  ([customer_handlers.go](../../services/self-service/bff/internal/transport/http/customer_handlers.go)).
 - **Email is not currently available server-side.** Auth0 access tokens do not
   include `email` by default. The frontend *does* have it via
   `useAuth().user.email` (from the ID token,
-  [context.ts](../../services/demo-ui/ui/src/auth/context.ts)).
+  [context.ts](../../services/self-service/ui/src/auth/context.ts)).
 
 ## Gap Analysis → Design Decisions
 
@@ -152,7 +152,7 @@ On form submit:
   };
   ```
 - [x] **A2.** In the BFF auth middleware
-  ([middleware.go](../../services/demo-ui/bff/internal/auth/middleware.go)), extract
+  ([middleware.go](../../services/self-service/bff/internal/auth/middleware.go)), extract
   the email claim from validated claims and inject it into context. — **Done**
   (`CustomClaims` + `withIdentity` inject email in both `EnsureValidToken` and
   `OptionalToken`; `EmailFromContext` reads it). **Deviation:** email is kept
@@ -207,7 +207,7 @@ On form submit:
   `returnTo`; success calls `setQueryData(meCustomerQueryKey, result)` so the gate
   passes even without the email claim configured).
 - [x] **D4.** Wire `customerId` into checkout (was hardcoded `'demo-customer-id'`).
-  — **Done** ([CheckoutPage.tsx](../../services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx)
+  — **Done** ([CheckoutPage.tsx](../../services/self-service/ui/src/features/ordering/CheckoutPage.tsx)
   now reads `useProvisioning().customerId`).
 - [x] **D5.** Tests + `yarn test` / `yarn lint`. — **Done** (CheckoutPage and
   CompleteProfilePage tests; 304 frontend tests pass; no lint errors in changed files).
@@ -229,9 +229,9 @@ On form submit:
   - **Bug:** the profile form displayed the email read-only but did not send it,
     so provisioning failed when the Auth0 email claim (A1) is absent. Fixed —
     `CompleteProfilePage` now sends `email: user.email` as the body fallback.
-  - **Env:** `docker compose up` reused stale images; rebuilt bff/party/demo-ui
-    with `--build`. The demo-ui nginx template needs `BFF_HOST`, which compose did
-    not set — added `BFF_HOST: bff` to the `demo-ui` service in `docker-compose.yml`.
+  - **Env:** `docker compose up` reused stale images; rebuilt bff/party/self-service
+    with `--build`. The self-service nginx template needs `BFF_HOST`, which compose did
+    not set — added `BFF_HOST: bff` to the `self-service` service in `docker-compose.yml`.
   - **Confirmed behaviour:** with the A1 email claim not configured in the tenant,
     `GET /api/me/customer` returns 400 and the gate falls back to the form (as
     designed); provisioning still completes via the body-email fallback and the

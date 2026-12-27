@@ -139,7 +139,7 @@ func TestSagaInstance_MarshalJSON_UnmarshalsBackWithoutTheDerivedField(t *testin
 // exactly this body (failureReason included) for the saga it describes.
 func TestSagaInstance_MarshalJSON_MatchesTheFailedSagaContractFixtures(t *testing.T) {
 	for _, name := range []string{"saga-status-failed-rejected.json", "saga-status-failed-payment-declined.json"} {
-		t.Run(name, func(t *testing.T) { checkFailedSagaFixture(t, "../../../../demo-ui/docs/contracts/"+name) })
+		t.Run(name, func(t *testing.T) { checkFailedSagaFixture(t, "../../../../self-service/docs/contracts/"+name) })
 	}
 }
 

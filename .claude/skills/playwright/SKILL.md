@@ -1,11 +1,11 @@
 ---
 name: playwright
-description: Drive the TMF demo-ui in a real browser with Playwright MCP tools — navigate, log in via Auth0, click through flows, and verify UI behavior. Use when asked to manually test the UI, reproduce a UI bug, take screenshots, or confirm a frontend change works end-to-end.
+description: Drive the TMF self-service in a real browser with Playwright MCP tools — navigate, log in via Auth0, click through flows, and verify UI behavior. Use when asked to manually test the UI, reproduce a UI bug, take screenshots, or confirm a frontend change works end-to-end.
 ---
 
-# Playwright — driving the TMF demo-ui
+# Playwright — driving the TMF self-service
 
-Use the `mcp__playwright__browser_*` MCP tools to open and drive the demo-ui in a real browser.
+Use the `mcp__playwright__browser_*` MCP tools to open and drive the self-service in a real browser.
 
 ## When to use
 
@@ -18,8 +18,8 @@ Use the `mcp__playwright__browser_*` MCP tools to open and drive the demo-ui in 
 
 | How it's running | URL |
 |---|---|
-| `docker-compose up` (demo-ui container) | http://localhost |
-| `yarn dev` from `services/demo-ui/ui` | http://localhost:5173 |
+| `docker-compose up` (self-service container) | http://localhost |
+| `yarn dev` from `services/self-service/ui` | http://localhost:5173 |
 
 Auth0 browser login requires a **secure origin** — only `localhost`/HTTPS works. Do not use a LAN IP or `127.0.0.1`-vs-`localhost` mismatch, or the Log In button will be disabled.
 

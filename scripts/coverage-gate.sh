@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Coverage gate used by the harness (.claude/harness.json "coverage"): every Go workspace module
-# and the demo-ui must have 100% statement coverage. Exits non-zero and lists every module below
+# and the self-service must have 100% statement coverage. Exits non-zero and lists every module below
 # the bar. Usage: scripts/coverage-gate.sh [go|ui|all] (default all). Run from anywhere.
 #
 # Go integration tests use testcontainers: they need a container runtime (DOCKER_HOST, the Podman
@@ -68,15 +68,15 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
 fi
 
 if [ "$SCOPE" = ui ] || [ "$SCOPE" = all ]; then
-  cd "$ROOT/services/demo-ui/ui" || exit 1
+  cd "$ROOT/services/self-service/ui" || exit 1
   # Per-run reportsDirectory: concurrent runs in one worktree must not share coverage/.tmp.
   # Nothing reads coverage/ (CI and scripts only use the exit code); $OUT is removed on exit.
   if yarn vitest --run --coverage --coverage.thresholds.100 --coverage.reportsDirectory="$OUT/ui-coverage" >"$OUT/ui.log" 2>&1; then
-    echo "[ok]   services/demo-ui/ui: 100%"
+    echo "[ok]   services/self-service/ui: 100%"
   else
-    echo "[fail] services/demo-ui/ui: tests failed or coverage < ${THRESHOLD}%"
+    echo "[fail] services/self-service/ui: tests failed or coverage < ${THRESHOLD}%"
     grep -E 'Test Files|Tests |ERROR: Coverage|All files' "$OUT/ui.log" | head -20
-    failed+=("services/demo-ui/ui")
+    failed+=("services/self-service/ui")
   fi
 fi
 

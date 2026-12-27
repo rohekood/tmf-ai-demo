@@ -1,9 +1,9 @@
 {
   "title": "Account and payment API: authentication and customer-scoped access",
-  "description": "The TMF666 and TMF676 APIs of services/account-payment are unauthenticated (compose publishes 127.0.0.1:8089; they must stay cluster-internal): any caller can create a billing account for any customer, capture a payment against any account and list any account's payments. No backend service validates a JWT yet (the backend half of the scope work is gap-010-backend-scope-enforcement; Auth0 validation lives in services/demo-ui/bff/internal/auth, an internal package). Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their account or payments, a customer must be able to read and act on only their own account. Follow the platform-wide approach of gap-010 rather than a service-local mechanism.",
+  "description": "The TMF666 and TMF676 APIs of services/account-payment are unauthenticated (compose publishes 127.0.0.1:8089; they must stay cluster-internal): any caller can create a billing account for any customer, capture a payment against any account and list any account's payments. No backend service validates a JWT yet (the backend half of the scope work is gap-010-backend-scope-enforcement; Auth0 validation lives in services/self-service/bff/internal/auth, an internal package). Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their account or payments, a customer must be able to read and act on only their own account. Follow the platform-wide approach of gap-010 rather than a service-local mechanism.",
   "status": "open",
   "milestone": "M5",
-  "area": "services/account-payment, services/demo-ui/bff",
+  "area": "services/account-payment, services/self-service/bff",
   "depends_on": [
     "gap-025-account-and-payment-management",
     "gap-010-backend-scope-enforcement"

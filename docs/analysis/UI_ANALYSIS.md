@@ -1,10 +1,10 @@
-# UI analysis: demo-ui (React SPA) and its BFF boundary
+# UI analysis: self-service (React SPA) and its BFF boundary
 
 Task: `task/analysis-ui.json`. Baseline: `main` at 45a2b9e (after PR #209). Method: read-only
-review of `services/demo-ui/ui` and `services/demo-ui/bff`, following the expectations of the
+review of `services/self-service/ui` and `services/self-service/bff`, following the expectations of the
 `ui-architecture-review` skill (`.claude/skills/ui-architecture-review/SKILL.md`, concern areas A-G).
 Nothing in the code was changed. All paths below are relative to the repository root unless
-they start with `src/` (= `services/demo-ui/ui/src/`).
+they start with `src/` (= `services/self-service/ui/src/`).
 
 Conventions: **Verified** = observed in code or a command run for this report. **Documented
 intent** = what a doc says. **Unverified** = not checked or not checkable here. Severity is a
@@ -14,7 +14,7 @@ judgement of impact on maintainability, reuse and operability, not a security ra
 
 | Item | Evidence |
 |---|---|
-| UI architecture doc (the standard) | `services/demo-ui/docs/ARCHITECTURE.md` (sections 2, 3.1, 4.1, 4.2, 7) |
+| UI architecture doc (the standard) | `services/self-service/docs/ARCHITECTURE.md` (sections 2, 3.1, 4.1, 4.2, 7) |
 | Repo-level architecture | `docs/ARCHITECTURE.md` (read, not edited) |
 | Lint | `yarn lint` clean; `yarn lint:classes`: "No banned utility classes found." |
 | Build | `yarn build` OK, 1915 modules transformed (output in section 9) |
@@ -28,9 +28,9 @@ judgement of impact on maintainability, reuse and operability, not a security ra
 ### High
 
 **F2. Storybook cannot be built: mixed Storybook major versions (regression from Dependabot PR #114).**
-- **Root cause (verified):** commit `bffbcd9` (2026-12-20, Dependabot PR #114, "bump storybook from 10.6.2 to 11.0.7") changed only `services/demo-ui/ui/package.json` and `yarn.lock` (`git show --stat bffbcd9`). It moved `storybook` (and `@storybook/addon-vitest`) to 11.x while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y` and `@storybook/addon-docs` stayed on 10.x. The reviewer built Storybook successfully on `bffbcd9^` and it fails after, so this is a recent regression, not a long-standing state. (I reproduced the failure on current main; I did not re-build `bffbcd9^` myself.)
+- **Root cause (verified):** commit `bffbcd9` (2026-12-20, Dependabot PR #114, "bump storybook from 10.6.2 to 11.0.7") changed only `services/self-service/ui/package.json` and `yarn.lock` (`git show --stat bffbcd9`). It moved `storybook` (and `@storybook/addon-vitest`) to 11.x while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y` and `@storybook/addon-docs` stayed on 10.x. The reviewer built Storybook successfully on `bffbcd9^` and it fails after, so this is a recent regression, not a long-standing state. (I reproduced the failure on current main; I did not re-build `bffbcd9^` myself.)
 - `yarn build-storybook` fails with `SyntaxError: The requested module 'storybook/internal/mocking-utils' does not provide an export named 'babelParser'` (run for this report).
-- Installed versions (from `node_modules/*/package.json`): `storybook` 11.0.7 and `@storybook/addon-vitest` 11.0.7, but `@storybook/react-vite` and `@storybook/builder-vite` 10.4.1, `@storybook/addon-a11y` and `@storybook/addon-docs` 10.3.6. The ranges in `services/demo-ui/ui/package.json` mix `^10` and `^11` (e.g. `storybook ^11.0.7`, `@storybook/react-vite ^10.4.1`).
+- Installed versions (from `node_modules/*/package.json`): `storybook` 11.0.7 and `@storybook/addon-vitest` 11.0.7, but `@storybook/react-vite` and `@storybook/builder-vite` 10.4.1, `@storybook/addon-a11y` and `@storybook/addon-docs` 10.3.6. The ranges in `services/self-service/ui/package.json` mix `^10` and `^11` (e.g. `storybook ^11.0.7`, `@storybook/react-vite ^10.4.1`).
 - Storybook is therefore a dead tool today, yet it is documented as the place to exercise reusable components (skill concern E/G). `package.json` is a sharedArea; fixing it needs its own task.
 - Independently: `vitest.config.ts` excludes `*.stories.*` and configures no Storybook test project, although `.storybook/main.ts` lists `@storybook/addon-vitest`; story-based tests are not run (verified by config reading).
 
@@ -57,31 +57,31 @@ No `errorElement`, `ErrorBoundary` or `path: '*'` exists under `src/` (grep, tes
 `src/components/layout/Sidebar.tsx:171-180` always renders a green dot, `role="status"`, `title="API connection online"` and "API online" with no health check behind it (no hook or query is referenced there). It can show "online" while the BFF is down. Visible in `01-parties-list.png`.
 
 **F9. Documented stack items that are not used.**
-| Documented (`services/demo-ui/docs/ARCHITECTURE.md` s.2/4.1) | Code reality (grep over `src/`) |
+| Documented (`services/self-service/docs/ARCHITECTURE.md` s.2/4.1) | Code reality (grep over `src/`) |
 |---|---|
-| Radix UI primitives | *(Resolved by ui-016, PR #574.)* At analysis time `@radix-ui/react-dialog`, `-dropdown-menu`, `-slot` were in `package.json` but no file imported `@radix-ui` (modals were hand-made: `LogInteractionModal.tsx` used `div.modal-overlay` with no `role="dialog"`/focus handling). `-dropdown-menu` and `-slot` are now removed; `@radix-ui/react-dialog` stays and is used by `Modal` (`src/components/dialogs/Modal.tsx`). `services/demo-ui/docs/ARCHITECTURE.md` now names only Radix Dialog |
+| Radix UI primitives | *(Resolved by ui-016, PR #574.)* At analysis time `@radix-ui/react-dialog`, `-dropdown-menu`, `-slot` were in `package.json` but no file imported `@radix-ui` (modals were hand-made: `LogInteractionModal.tsx` used `div.modal-overlay` with no `role="dialog"`/focus handling). `-dropdown-menu` and `-slot` are now removed; `@radix-ui/react-dialog` stays and is used by `Modal` (`src/components/dialogs/Modal.tsx`). `services/self-service/docs/ARCHITECTURE.md` now names only Radix Dialog |
 | TanStack Virtual | *(Resolved by ui-016, PR #574.)* `@tanstack/react-virtual` was in `package.json` with no import; it is removed, and the architecture doc no longer lists it |
 | Context + `useReducer` for global UI state (theme, sidebar, toasts) | Only two contexts: `AuthContext` (`src/auth/context.ts:57`) and `NotificationContext` (`Toast.tsx:15`); **no `useReducer`**; sidebar collapse is `useState` in `Layout.tsx`; no theme switching |
 | Playwright E2E | `playwright` and `@vitest/browser-playwright` are devDependencies; no E2E suite exists (open follow-up: `task/coverage-100-demo-ui-followups.json`, repo-level Playwright smoke harness) |
 | BFF handles OAuth2/OIDC, "UI redirects to BFF for login" (s.3.1) | The SPA uses Auth0 directly (`@auth0/auth0-react`, `src/auth/client.tsx:60-75`); the BFF only validates JWTs (s.4.2 of the same doc says this, so the doc contradicts itself) |
 | Go 1.24+ (BFF) | Out of scope here (root toolchain is 1.26.3 per `.claude/harness.json` setup) |
 | "TanStack Table + Virtual" grid | Table used in the four list pages (`CatalogListPage.tsx:94`, `OfferingListPage.tsx:101`, `SpecificationListPage.tsx:108`, `CustomerListPage.tsx`) via the `src/hooks/useReactTable.ts` wrapper; `PartyListPage` and `CategoryListPage` use plain tables (not checked in detail) |
-Impact: unused dependencies add install/audit surface; the architecture doc misleads new contributors. `package.json` is a sharedArea; the doc is `services/demo-ui/docs/ARCHITECTURE.md` (not a sharedArea, but not edited here).
+Impact: unused dependencies add install/audit surface; the architecture doc misleads new contributors. `package.json` is a sharedArea; the doc is `services/self-service/docs/ARCHITECTURE.md` (not a sharedArea, but not edited here).
 
-**F10. CI for demo-ui does not run lint, tests, or storybook.**
-`.github/workflows/demo-ui-ci.yml` (inspected by grep for `yarn|lint|test|storybook|playwright`) only builds and pushes Docker images and runs semantic-release. The Dockerfile runs `yarn install --immutable` and `yarn build` (`services/demo-ui/ui/Dockerfile`), which includes `tsc -b` (`package.json` `build` script) but not eslint or vitest. The 100% coverage and lint gates exist locally (`scripts/coverage-gate.sh`, harness checks) but are not evidenced in this workflow. Other workflows were not read in full (unverified whether a different workflow gates the UI).
+**F10. CI for self-service does not run lint, tests, or storybook.**
+`.github/workflows/self-service-ci.yml` (inspected by grep for `yarn|lint|test|storybook|playwright`) only builds and pushes Docker images and runs semantic-release. The Dockerfile runs `yarn install --immutable` and `yarn build` (`services/self-service/ui/Dockerfile`), which includes `tsc -b` (`package.json` `build` script) but not eslint or vitest. The 100% coverage and lint gates exist locally (`scripts/coverage-gate.sh`, harness checks) but are not evidenced in this workflow. Other workflows were not read in full (unverified whether a different workflow gates the UI).
 
 ### Low
 
 **F1. (Re-graded from High to Low; resolved for the docker-compose/standalone path by ui-020.) The UI's nginx had no `/ws` location or `Upgrade` headers; it now proxies `/ws/` with them. In Kubernetes the ingress bypasses the UI nginx anyway.**
-- The UI builds `ws(s)://<host>/ws/debug` from `apiUrl || window.location.origin` (`getWebSocketUrl` in `src/features/debug/useDebugWebSocket.ts`; since ui-020 `apiBaseUrl` is gone and nginx proxies `/ws/`) and sends the JWT as a subprotocol (`:74`; the BFF reads it, `services/demo-ui/bff/internal/transport/http/websocket.go:128-131`).
-- **Kubernetes route (verified, read in the tmf-gitops repo):** `clusters/dev/release/apps/tmf-platform-ingress.yaml` (Ingress `tmf-platform`, class `nginx`) routes, for both hosts `tmf.home.arpa` and `tmf.rohekood.com`, path `/api` (Prefix) and path `/ws` (Prefix) to service `tmf-platform-bff:8080`, and `/` (Prefix) to `tmf-platform-demo-ui:80`. So `/ws/debug` reaches the BFF and ingress-nginx handles WebSocket upgrades natively. The UI container's nginx `/api/` proxy is bypassed in this deployment. (Earlier draft of this report wrongly said the route was unverified and graded this High; that was an error because tmf-gitops had not been inspected.) Not verified: a live WebSocket handshake through the ingress.
-- **Current state (verified, after ui-020):** `services/demo-ui/ui/nginx.conf` proxies `/api/` and `/ws/` to `${BFF_HOST}:8080` and serves everything else as the SPA (`try_files ... /index.html`). The `/ws/` location uses HTTP/1.1 with `Upgrade`/`Connection` headers, passes `Host` as `$http_host` (keeps the port), passes `Origin` and `Sec-WebSocket-Protocol` through unchanged (the BFF's origin check and `tmf.v1` subprotocol selection need all three) and sets a 1 h read/send timeout. So in `docker-compose.yml` (service `demo-ui`, port 80:80, `BFF_HOST: bff`) `API_URL` is `""` (same origin) and the browser reaches the BFF for both `/api/` and `/ws/debug` through the UI's nginx; no BFF origin needs to be set in `API_URL`. `docker-entrypoint.d/40-generate-config.sh` writes `API_URL` (with the Auth0 settings) into `config.js`, and `runtime.ts` treats empty as the page's own origin and strips a trailing slash or `/api`. Not verified: a live WebSocket handshake through this nginx (compose was not run). *(Pre-ui-020 snapshot, superseded: nginx proxied only `/api/` with no `/ws/` location, and `/ws/debug` worked in compose only if `VITE_API_URL`/`API_URL` pointed at the BFF origin. `.env.example` files still show `VITE_API_URL=http://localhost:8080` for the Vite dev server and build-time fallback; `services/demo-ui/ui/Dockerfile` does not consume `VITE_API_URL`, so only the runtime `API_URL` reaches the container.)*
-- Doc intent: `services/demo-ui/docs/ARCHITECTURE.md` section 3 shows the browser calling the BFF directly over HTTPS and says nothing about WebSockets (a doc gap, not a deployment defect).
+- The UI builds `ws(s)://<host>/ws/debug` from `apiUrl || window.location.origin` (`getWebSocketUrl` in `src/features/debug/useDebugWebSocket.ts`; since ui-020 `apiBaseUrl` is gone and nginx proxies `/ws/`) and sends the JWT as a subprotocol (`:74`; the BFF reads it, `services/self-service/bff/internal/transport/http/websocket.go:128-131`).
+- **Kubernetes route (verified, read in the tmf-gitops repo):** `clusters/dev/release/apps/tmf-platform-ingress.yaml` (Ingress `tmf-platform`, class `nginx`) routes, for both hosts `tmf.home.arpa` and `tmf.rohekood.com`, path `/api` (Prefix) and path `/ws` (Prefix) to service `tmf-platform-bff:8080`, and `/` (Prefix) to `tmf-platform-self-service:80`. So `/ws/debug` reaches the BFF and ingress-nginx handles WebSocket upgrades natively. The UI container's nginx `/api/` proxy is bypassed in this deployment. (Earlier draft of this report wrongly said the route was unverified and graded this High; that was an error because tmf-gitops had not been inspected.) Not verified: a live WebSocket handshake through the ingress.
+- **Current state (verified, after ui-020):** `services/self-service/ui/nginx.conf` proxies `/api/` and `/ws/` to `${BFF_HOST}:8080` and serves everything else as the SPA (`try_files ... /index.html`). The `/ws/` location uses HTTP/1.1 with `Upgrade`/`Connection` headers, passes `Host` as `$http_host` (keeps the port), passes `Origin` and `Sec-WebSocket-Protocol` through unchanged (the BFF's origin check and `tmf.v1` subprotocol selection need all three) and sets a 1 h read/send timeout. So in `docker-compose.yml` (service `self-service`, port 80:80, `BFF_HOST: bff`) `API_URL` is `""` (same origin) and the browser reaches the BFF for both `/api/` and `/ws/debug` through the UI's nginx; no BFF origin needs to be set in `API_URL`. `docker-entrypoint.d/40-generate-config.sh` writes `API_URL` (with the Auth0 settings) into `config.js`, and `runtime.ts` treats empty as the page's own origin and strips a trailing slash or `/api`. Not verified: a live WebSocket handshake through this nginx (compose was not run). *(Pre-ui-020 snapshot, superseded: nginx proxied only `/api/` with no `/ws/` location, and `/ws/debug` worked in compose only if `VITE_API_URL`/`API_URL` pointed at the BFF origin. `.env.example` files still show `VITE_API_URL=http://localhost:8080` for the Vite dev server and build-time fallback; `services/self-service/ui/Dockerfile` does not consume `VITE_API_URL`, so only the runtime `API_URL` reaches the container.)*
+- Doc intent: `services/self-service/docs/ARCHITECTURE.md` section 3 shows the browser calling the BFF directly over HTTPS and says nothing about WebSockets (a doc gap, not a deployment defect).
 
-**F11. Two lockfiles.** `services/demo-ui/ui/yarn.lock` (used by the Dockerfile, Yarn 4) and `package-lock.json` coexist (`ls`). Risk of drift; `packageManager` says `yarn@4.0.2`. *(Resolved by ui-015: `package-lock.json` removed.)*
+**F11. Two lockfiles.** `services/self-service/ui/yarn.lock` (used by the Dockerfile, Yarn 4) and `package-lock.json` coexist (`ls`). Risk of drift; `packageManager` says `yarn@4.0.2`. *(Resolved by ui-015: `package-lock.json` removed.)*
 
-**F12. `/api/api/` URL rewriting hack** in the request interceptor (`src/api/client.ts:23-25`, test `client.test.ts:26`) papers over a base-URL/path double-prefix when `API_URL` already ends in `/api`; also two near-duplicate runtime settings, `API_URL` and `API_BASE_URL` (`src/config/runtime.ts`, chart `releases/charts/demo-ui/templates/deployment.yaml:35-37`), used for different things (`apiUrl` -> axios base; `apiBaseUrl || apiUrl` -> WebSocket). *(Resolved by ui-020: the rewrite hack and `API_BASE_URL`/`apiBaseUrl` were removed; `API_URL` is the only setting and `runtime.ts` strips a trailing `/api`. The text above is a pre-ui-020 snapshot.)*
+**F12. `/api/api/` URL rewriting hack** in the request interceptor (`src/api/client.ts:23-25`, test `client.test.ts:26`) papers over a base-URL/path double-prefix when `API_URL` already ends in `/api`; also two near-duplicate runtime settings, `API_URL` and `API_BASE_URL` (`src/config/runtime.ts`, chart `releases/charts/self-service/templates/deployment.yaml:35-37`), used for different things (`apiUrl` -> axios base; `apiBaseUrl || apiUrl` -> WebSocket). *(Resolved by ui-020: the rewrite hack and `API_BASE_URL`/`apiBaseUrl` were removed; `API_URL` is the only setting and `runtime.ts` strips a trailing `/api`. The text above is a pre-ui-020 snapshot.)*
 
 **F13. Orphan and leftover files.** `src/features/auth/LoginPage.tsx` (+ `.css`, test) is not referenced by the router or any other file (grep for `LoginPage`); `src/assets/react.svg`, `public/vite.svg` and `index.html` (`<title>ui</title>`, favicon `/vite.svg`) are scaffold leftovers. The README is the unmodified Vite template (`README.md`), so the skill's expected `README.md` source offers no project guidance. *(Resolved by ui-015: `LoginPage` and its css/tests removed.)*
 
@@ -158,7 +158,7 @@ Verified by grep only:
 
 1. (Answered, F1) `/ws/debug` is routed to the BFF by the tmf-gitops ingress. Resolved by ui-020: the compose/standalone nginx now also proxies `/ws/` with `Upgrade` headers.
 2. (Open, F2) Factually, 10.x was the state before the Dependabot bump (#114, commit `bffbcd9`); nothing in the repo records which major the owners want. Recommendation: either revert `storybook` and `@storybook/addon-vitest` to 10.x, or upgrade all `@storybook/*` packages to 11 together. Owners to choose.
-3. Should `services/demo-ui/docs/ARCHITECTURE.md` be updated to the actual stack (Auth0 in the SPA, no Radix/Virtual/reducer in use) or should the code adopt the documented parts (F9)?
+3. Should `services/self-service/docs/ARCHITECTURE.md` be updated to the actual stack (Auth0 in the SPA, no Radix/Virtual/reducer in use) or should the code adopt the documented parts (F9)?
 4. Is `LoginPage.tsx` intended to be routed (F13)? *(`LoginPage` removed in ui-015.)*
 
 ## 5. Suggested follow-up tasks (not created here)
@@ -170,7 +170,7 @@ Each is a candidate for the board; they overlap shared areas where noted.
 4. `ConfirmDialog` (Radix Dialog) replacing `confirm()/alert()` and accessible `LogInteractionModal` - F7, F9.
 5. Router: `errorElement`, `*` route, shared `LazyPage` wrapper - F6, section 2.A.
 6. Real BFF health indicator or remove "API online" - F8.
-7. Add UI lint, `lint:classes`, vitest and (once it works) storybook build to `demo-ui-ci.yml` (`.github/workflows/` is a humanMergePath) - F10.
+7. Add UI lint, `lint:classes`, vitest and (once it works) storybook build to `self-service-ci.yml` (`.github/workflows/` is a humanMergePath) - F10.
 8. Remove unused dependencies / update the architecture doc - F9; remove `package-lock.json`, `LoginPage`, scaffold assets - F11, F13. *(`package-lock.json` and `LoginPage` removed in ui-015.)*
 9. Token-ize colours and drop inline styles; table and form a11y pass; run axe in the (future) Playwright harness - section 2.E/F.
 10. Already on the board: payload-assertion tests, non-null assertion removal, Playwright smoke harness (`task/coverage-100-demo-ui-followups.json`).
@@ -184,7 +184,7 @@ From existing code that appears in several features and could be promoted (or is
 ## 7. Appendix: evidence commands (re-runnable)
 
 ```
-cd services/demo-ui/ui
+cd services/self-service/ui
 yarn install --immutable && yarn build && yarn lint && yarn lint:classes
 yarn vitest --run --coverage
 yarn build-storybook            # fails, see F2

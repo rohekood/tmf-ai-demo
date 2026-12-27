@@ -2,7 +2,7 @@
 
 Attachments carry links that the demo UI renders, so both services validate them with the same
 rules; the shared cases are in `testdata/attachment-url/cases.json` (also read by
-`services/demo-ui/ui/src/lib/claims.test.ts`).
+`services/self-service/ui/src/lib/claims.test.ts`).
 
 ## Shapes
 
@@ -21,7 +21,7 @@ rules; the shared cases are in `testdata/attachment-url/cases.json` (also read b
 | party `refId` | at most 2048 characters; no whitespace or control characters; a value with a URI scheme must be a safe http(s) URL or `s3://bucket[/key]`; a bare key or UUID passes |
 
 Violations are rejected before anything is persisted or published (party: `ErrInvalidAttachmentURL`
-/ `ErrInvalidAttachmentRef`; catalog: validation error, `INVALID_INPUT`, mapped to 422 by the demo-ui BFF).
+/ `ErrInvalidAttachmentRef`; catalog: validation error, `INVALID_INPUT`, mapped to 422 by the self-service BFF).
 
 Two further party rules (create and update) keep a request from being stored differently from what
 was sent, both rejected with `INVALID_INPUT` (422 through the BFF) after the url and ref checks above:

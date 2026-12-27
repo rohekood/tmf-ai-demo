@@ -1,7 +1,7 @@
 replicaCount: 1
 
 image:
-  repository: ghcr.io/rohekood/demo-ui
+  repository: ghcr.io/rohekood/self-service
   pullPolicy: IfNotPresent
   tag: ""
 
@@ -42,7 +42,7 @@ env:
   # credit-check chart is enabled and its RabbitMQ topology (ex.domain.sales, q.credit.rpc) exists.
   creditPrecheckEnabled: false
   # Exact browser origins (scheme://host[:port]) allowed to open the /ws/events and
-  # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only. The demo-ui
+  # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only. The self-service
   # nginx /ws/ location passes Host and Origin through, so the UI's own origin needs no entry
   # when it is served from the BFF's host (same ingress host).
   wsAllowedOrigins: []
@@ -62,7 +62,7 @@ env:
 #
 # The same 404 makes the demo UI's sidebar show "API offline" permanently (it reads /readyz through
 # the UI's nginx), even though /api works and whatever probes.enabled says: use an image from a
-# release containing PR #402 (see services/demo-ui/docs/BFF_RUNBOOK.md).
+# release containing PR #402 (see services/self-service/docs/BFF_RUNBOOK.md).
 probes:
   enabled: false
 
@@ -135,8 +135,8 @@ podDisruptionBudget:
 networkPolicy:
   enabled: false
   ingress:
-    # The demo-ui pods of the same release (nginx proxies /api and /ws here).
-    allowDemoUi: true
+    # The self-service pods of the same release (nginx proxies /api and /ws here).
+    allowSelfService: true
     # Other peers: by default the ingress controller's namespace.
     from:
       - namespaceSelector:

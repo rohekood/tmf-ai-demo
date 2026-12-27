@@ -152,7 +152,7 @@ when the EUR defaults change; configured limits are the operator's policy and ar
 
 ## 5. How the result reaches checkout (delivered by `gap-025-credit-check-checkout-precheck`)
 **A pre-check, not a saga step.** The BFF's checkout endpoint (`POST /api/orders/checkout`,
-`services/demo-ui/bff/internal/transport/http/credit_precheck.go`) reads the cart, asks Credit
+`services/self-service/bff/internal/transport/http/credit_precheck.go`) reads the cart, asks Credit
 Check (customer id, amount, currency) and publishes `cmd.order.checkout.submit` when the answer is `approved` or `referred`
 (a referral is carried in the command and the saga holds the order, below):
 
@@ -169,7 +169,7 @@ Check (customer id, amount, currency) and publishes `cmd.order.checkout.submit` 
 Before the pre-check (and whether or not it is on) the checkout refuses a request without
 `customerId` (400) and a cart whose customer is missing or not the requester (422, code
 `CART_HAS_NO_CUSTOMER` / `CART_OF_OTHER_CUSTOMER`), so no order is ownerless
-(`services/demo-ui/docs/ANALYSIS_ORDERING.md` s.3.9).
+(`services/self-service/docs/ANALYSIS_ORDERING.md` s.3.9).
 
 Fail closed because a missing answer must not let an unscored order reach the saga, and the
 customer can simply retry. The cost is that checkout needs Credit Check to be deployed and up.

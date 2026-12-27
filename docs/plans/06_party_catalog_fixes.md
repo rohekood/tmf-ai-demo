@@ -2,7 +2,7 @@
 
 ## Summary
 
-Six bug clusters identified across `party-management`, `customer-management`, and `product-catalog-management` services plus the `demo-ui`. This document captures root causes, affected files, and implementation steps for each.
+Six bug clusters identified across `party-management`, `customer-management`, and `product-catalog-management` services plus the `self-service`. This document captures root causes, affected files, and implementation steps for each.
 
 ---
 
@@ -14,9 +14,9 @@ Six bug clusters identified across `party-management`, `customer-management`, an
 
 ### Root cause
 
-- Frontend: `fetchParties()` in [api.ts:8-19](../services/demo-ui/ui/src/features/parties/api.ts#L8-L19) sends no `status` parameter.
+- Frontend: `fetchParties()` in [api.ts:8-19](../services/self-service/ui/src/features/parties/api.ts#L8-L19) sends no `status` parameter.
 - Backend: `SearchParties` / `ListParties` handler in party-management does not filter by status unless the caller asks.
-- Types: `SearchPartyParams` in [types.ts](../services/demo-ui/ui/src/features/parties/types.ts) has no `status` field.
+- Types: `SearchPartyParams` in [types.ts](../services/self-service/ui/src/features/parties/types.ts) has no `status` field.
 
 ### Implementation plan
 
@@ -254,14 +254,14 @@ Apply the same fixes as Issue 5 (Defects A and B) to the category handlers:
 
 | File | Issues |
 |---|---|
-| `services/demo-ui/ui/src/features/parties/PartyListPage.tsx` | 1, 2, 4 |
-| `services/demo-ui/ui/src/features/parties/api.ts` | 1, 2 |
-| `services/demo-ui/ui/src/features/parties/types.ts` | 1 |
-| `services/demo-ui/ui/src/features/parties/PartySelector.tsx` | 3 |
-| `services/demo-ui/ui/src/features/parties/PartyPicker.tsx` | 3 |
-| `services/demo-ui/ui/src/features/catalog/CatalogEditForm.tsx` | 5.1 |
-| `services/demo-ui/ui/src/features/catalog/CategoryEditPage.tsx` | 6.1 |
-| `services/demo-ui/bff/internal/transport/http/catalog_handlers.go` | 5.1, 6.1 |
+| `services/self-service/ui/src/features/parties/PartyListPage.tsx` | 1, 2, 4 |
+| `services/self-service/ui/src/features/parties/api.ts` | 1, 2 |
+| `services/self-service/ui/src/features/parties/types.ts` | 1 |
+| `services/self-service/ui/src/features/parties/PartySelector.tsx` | 3 |
+| `services/self-service/ui/src/features/parties/PartyPicker.tsx` | 3 |
+| `services/self-service/ui/src/features/catalog/CatalogEditForm.tsx` | 5.1 |
+| `services/self-service/ui/src/features/catalog/CategoryEditPage.tsx` | 6.1 |
+| `services/self-service/bff/internal/transport/http/catalog_handlers.go` | 5.1, 6.1 |
 | `services/party-management/internal/transport/rabbitmq/handlers.go` | 2, 3, 4 |
 | `services/party-management/internal/infrastructure/postgres/party_repository.go` | 2 |
 | `services/customer-management/internal/transport/rabbitmq/handlers.go` | 3 |

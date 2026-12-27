@@ -18,7 +18,7 @@
       "done": false
     },
     {
-      "step": "Scope names and claim taken from gap-010-jwt-roles-scopes-authorization (services/demo-ui/docs); role model documented in services/customer-management/docs and services/party-management/docs, PRODUCTION_GAP_ANALYSIS.md:33 corrected",
+      "step": "Scope names and claim taken from gap-010-jwt-roles-scopes-authorization (services/self-service/docs); role model documented in services/customer-management/docs and services/party-management/docs, PRODUCTION_GAP_ANALYSIS.md:33 corrected",
       "done": false
     },
     {

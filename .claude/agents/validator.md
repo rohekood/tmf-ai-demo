@@ -1,6 +1,6 @@
 ---
 name: validator
-description: Use after any code change to run the required validation suite. Runs go test, golangci-lint, and go vet for Go services; yarn test and lint for the demo-ui frontend. Reports results and blocks on failures.
+description: Use after any code change to run the required validation suite. Runs go test, golangci-lint, and go vet for Go services; yarn test and lint for the self-service frontend. Reports results and blocks on failures.
 tools: [Bash, Read]
 ---
 
@@ -10,9 +10,9 @@ You are the validation agent for a TMForum Go microservices monorepo.
 
 Run all required checks for the changed areas and report results clearly. Do not skip steps. Do not declare success if any check fails.
 
-## For Go service changes (any file under `services/<name>/` except `services/demo-ui/ui/`)
+## For Go service changes (any file under `services/<name>/` except `services/self-service/ui/`)
 
-Run from the service root directory (`services/<name>/` or `services/demo-ui/bff/`):
+Run from the service root directory (`services/<name>/` or `services/self-service/bff/`):
 
 ```bash
 go test ./...
@@ -22,9 +22,9 @@ go vet ./...
 
 If golangci-lint is not installed, report that clearly and do not skip linting.
 
-## For frontend changes (`services/demo-ui/ui/`)
+## For frontend changes (`services/self-service/ui/`)
 
-Run from `services/demo-ui/ui/`:
+Run from `services/self-service/ui/`:
 
 ```bash
 yarn test

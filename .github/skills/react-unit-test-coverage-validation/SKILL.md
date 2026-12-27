@@ -13,7 +13,7 @@ Use this skill when the user wants to verify that the React UI has enough unit t
 Produce an evidence-based coverage validation that:
 
 - Runs the repository's actual UI unit test tooling instead of a generic React workflow
-- Measures coverage for the React UI in `services/demo-ui/ui`
+- Measures coverage for the React UI in `services/self-service/ui`
 - Applies a 100% coverage gate and reports pass or fail explicitly
 - Highlights the files and feature areas most responsible for missing the target
 - Distinguishes configuration gaps from test coverage gaps
@@ -24,13 +24,13 @@ Default to a validation mindset: pass or fail first, then the main deficits and 
 
 Inspect these before concluding:
 
-1. `services/demo-ui/ui/package.json`
-2. `services/demo-ui/ui/vitest.config.ts`
-3. `services/demo-ui/ui/src/test/`
-4. `services/demo-ui/ui/src/**/*.test.tsx`
-5. `services/demo-ui/ui/src/features/`
-6. `services/demo-ui/ui/src/components/`
-7. `services/demo-ui/ui/src/design-system/`
+1. `services/self-service/ui/package.json`
+2. `services/self-service/ui/vitest.config.ts`
+3. `services/self-service/ui/src/test/`
+4. `services/self-service/ui/src/**/*.test.tsx`
+5. `services/self-service/ui/src/features/`
+6. `services/self-service/ui/src/components/`
+7. `services/self-service/ui/src/design-system/`
 
 If the user asks for a narrower scope, still confirm how that scope fits into the main UI package and Vitest config.
 
@@ -44,7 +44,7 @@ Determine:
 - Whether the user wants check-only validation or validation plus remediation suggestions
 - Whether the user wants repo-current behavior only, or also wants configuration changes that enforce the threshold in tooling
 
-If unspecified, default to full UI coverage validation for `services/demo-ui/ui`.
+If unspecified, default to full UI coverage validation for `services/self-service/ui`.
 
 ### 2. Confirm the Repository Coverage Workflow
 
@@ -57,14 +57,14 @@ For this repo, verify:
 - Coverage is collected with the package-local command:
 
 ```bash
-cd services/demo-ui/ui && yarn vitest --coverage --run
+cd services/self-service/ui && yarn vitest --coverage --run
 ```
 
 If the repo later adds a dedicated coverage script such as `yarn test:coverage`, prefer that script over an ad hoc command.
 
 ### 3. Run the Coverage Check
 
-Execute the coverage run from `services/demo-ui/ui` so Vitest resolves the local config and dependencies correctly.
+Execute the coverage run from `services/self-service/ui` so Vitest resolves the local config and dependencies correctly.
 
 Capture:
 
@@ -126,7 +126,7 @@ When reporting results, provide:
 
 Validation is complete only if all are true:
 
-- The UI coverage command was run from `services/demo-ui/ui`
+- The UI coverage command was run from `services/self-service/ui`
 - The response includes the coverage percentages used for the decision
 - The response makes an explicit 100% pass or fail call
 - The response states whether the threshold is actually enforced in config
@@ -136,7 +136,7 @@ Validation is complete only if all are true:
 
 Current repository evidence shows:
 
-- UI tests run through Vitest in `services/demo-ui/ui`
+- UI tests run through Vitest in `services/self-service/ui`
 - Coverage can be collected with `yarn vitest --coverage --run`
 - `vitest.config.ts` currently defines environment and setup, but does not yet show an explicit coverage threshold gate
 
@@ -145,7 +145,7 @@ That means coverage validation may currently be a reporting workflow rather than
 ## Example Prompts
 
 - `Validate whether the React UI meets 100% unit test coverage.`
-- `Run a strict 100% coverage gate for services/demo-ui/ui.`
-- `Check which demo-ui React files are keeping us below 100% coverage.`
+- `Run a strict 100% coverage gate for services/self-service/ui.`
+- `Check which self-service React files are keeping us below 100% coverage.`
 - `Validate UI coverage and suggest the smallest set of tests needed to reach 100%.`
 - `Review the current Vitest setup and tell me whether the 100% UI coverage gate is actually enforced.`

@@ -3,7 +3,7 @@
   "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups-followups (PR #438, https://github.com/rohekood/tmf-ai-demo/pull/438).",
   "status": "open",
   "milestone": "M2",
-  "area": "services/demo-ui/bff/internal/devissuer, scripts/",
+  "area": "services/self-service/bff/internal/devissuer, scripts/",
   "depends_on": [
     "dev-local-token-issuer-ui-login-followups-followups"
   ],
