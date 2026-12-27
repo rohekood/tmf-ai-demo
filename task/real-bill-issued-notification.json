@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T23:37:40Z",
@@ -63,5 +63,11 @@
       "decision": "The Helm charts and tmf-gitops topology are not touched.",
       "rationale": "gitops is on hold and neither service has a chart yet (gap-025-invoicing-chart, gap-025-customer-engagement-chart); docs state that the topology must be mirrored there."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-bill-issued-notification",
+    "pr_number": 802,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/802",
+    "pushed_at": "2026-12-27T23:38:17Z"
+  }
 }
