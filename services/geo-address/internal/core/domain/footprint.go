@@ -41,13 +41,16 @@ type Feasibility struct {
 	Technology string
 }
 
+// Serves reports whether the footprint covers the city of a normalized address.
+func (f Footprint) Serves(a Address) bool { return !f.unserved[strings.ToLower(a.City)] }
+
 // Assess decides the feasibility of a normalized address: an invalid address is never feasible,
 // a valid one is feasible unless its city is outside the footprint.
 func (f Footprint) Assess(a Address) Feasibility {
 	if failures := Validate(a); len(failures) > 0 {
 		return Feasibility{Reason: ReasonInvalidAddress, Failures: failures}
 	}
-	if f.unserved[strings.ToLower(a.City)] {
+	if !f.Serves(a) {
 		return Feasibility{Reason: ReasonOutOfFootprint}
 	}
 	return Feasibility{Feasible: true, Zone: DefaultZone, Technology: DefaultTechnology}

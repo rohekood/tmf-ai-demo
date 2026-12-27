@@ -1,0 +1,106 @@
+{
+  "title": "GIS provider port and contract in geo-address",
+  "description": "Priority: P1. Address service area comes from a gazetteer table; GIS is an external system and needs a port with a documented contract, the table becoming the mock adapter. Note for gap-028-mock-images-ci (not edited here): mock images should be limited to test/staging. Evidence: services/geo-address/internal (adapter/repository gazetteer, usecase), services/geo-address/cmd/server/main.go:58. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address, docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "GIS provider port in services/geo-address: address -> served, zone, technology, reason",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/external/gis.md documents the contract; the current gazetteer becomes the mock adapter, selected by configuration",
+      "done": true
+    },
+    {
+      "step": "Mock adapter refused when APP_ENV=production",
+      "done": true
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T19:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Port shape: ports.GIS has two methods, Coverage(address) -> domain.Serviceability{Served, Zone, Technology, Reason} and StreetRanges(address) -> []domain.Range. The use case validates the address before asking (an invalid address never reaches the GIS), and reports any unserved reason other than OUT_OF_FOOTPRINT, or none, as OUT_OF_FOOTPRINT.",
+      "rationale": "Coverage covers the feasibility question the task names; StreetRanges is the second thing the service asked the gazetteer for (partial-address validation), so leaving it outside the port would leave a hidden direct dependency on the table. The REST label and qualification know only OUT_OF_FOOTPRINT, so passing a provider's free-form reason on would produce a wrong 'address is invalid' label; a finer reason is an additive contract change. Rejected: moving address validation into the GIS (a provider cannot be trusted to enforce the platform's rules) and a single combined method (the two calls have different callers and cost)."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The stand-in (internal/adapter/gis.StandIn) wraps the footprint rules and the existing ports.Gazetteer (the PostgreSQL gazetteer repository is unchanged), and owns the strict/lenient fallback. GEO_GAZETTEER_STRICT and its default (lenient) are untouched.",
+      "rationale": "Task gap-025-geo-address-gazetteer-followups carries the owner decision that strict becomes the default; it is not edited here. The lenient default zone is a property of the stand-in, not of the port, so that task's change is one line in parseStrict (cmd/server/main.go) plus the stand-in tests, with no change to the port, the use case or the contract. A real GIS has no default zone, which gis.md says. Rejected: keeping the strict flag in the use case, which would have made the port's answer depend on a flag the GIS cannot know."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Adapter selection: GEO_GIS_PROVIDER (default and only value 'standin'; anything else stops the start). With APP_ENV=production the stand-in is refused unless GEO_GIS_ALLOW_STANDIN=true, which logs a warning at start. The check runs before the database or broker is opened (cmd/server/gis.go). Compose sets neither variable, so local and staging behave as before.",
+      "rationale": "The other external-system tasks have not landed any production refusal (the catalog only documents it as the job of each task), so there was no code pattern to copy; this is the pattern the owner described (refuse in production unless explicitly allowed). The explicit override lets a pilot run on table data knowingly. Rejected: refusing with no override (blocks a pilot with no real GIS yet) and a silent warning only (the owner said production must not silently run the stand-in). Not added: an APP_ENV default, so an unset APP_ENV is non-production, the same as the BFF config."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "qualification's mock-gis (services/qualification/cmd/mock-gis) is left in place. It is the same geography query answered by a standalone test double (the compose mock-gis profile, peerguard, e2e tests), not an adapter behind the new port: it sits on the platform's RabbitMQ interface (qualification to GIS provider), the new port is geo-address to the external GIS behind it.",
+      "rationale": "It is not dead: compose profile mock-gis, peerguard.go and tests/e2e use it, so retiring it is out of scope and would break them. Whether the whole q.mock.gis.rpc provider should exist outside test is gap-028-mock-images-ci (not edited). gis.md section 1 states the distinction, and the geo-address ARCHITECTURE.md section 5 mentions it."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The contract test is a non-test package, internal/core/ports/giscontract, exporting Check (returns violations; unit-tested with deliberately broken providers for 100% coverage) and Run (reports to a testing.T-like Reporter). The stand-in passes it over an in-memory table and over the PostgreSQL gazetteer (testcontainers).",
+      "rationale": "A _test.go file cannot be imported by a real adapter's package; a Check that returns strings needs no testing import and can be proved to catch each violation. The contract demands that both operations fail with the context's error on a cancelled context, which the PostgreSQL stand-in satisfies. Rejected: a table-driven test inside the stand-in package only, which a provider adapter could not reuse."
+    },
+    {
+      "timestamp": "2026-12-27T19:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification: geo-address 100% statement coverage under -race (testcontainers); mutations of the selection (provider comparison inverted, production test inverted, allow flag inverted, default provider changed) all fail the tests; compose smoke (own project, unique image names, down -v) with rabbitmq, postgres and geo-address: the AMQP geography query answers served ZONE_A/GPON, unserved OUT_OF_FOOTPRINT, invalid INVALID_ADDRESS, identical to before; the REST checkServiceQualification answers qualified with ZONE_A/GPON, a seeded street ZONE_B/VDSL, and unqualified OUT_OF_FOOTPRINT; APP_ENV=production refuses to start, with the override it starts with the warning. The full qualification service was not started: its GIS client is unchanged and needs catalog and inventory consumers; the geography query it sends was driven directly. The ui-lint and ui-build checks could not run (node_modules absent in the worktree) and are unaffected.",
+      "rationale": "Scope of the change is geo-address and docs; qualification is not touched."
+    },
+    {
+      "timestamp": "2026-12-27T20:00:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrective: the earlier verification and notes treat compose as setting neither APP_ENV nor GEO_GIS_*; that was wrong for the shipped compose. docker-compose.yml's geo-address service now forwards APP_ENV, GEO_GIS_PROVIDER and GEO_GIS_ALLOW_STANDIN, each defaulting to empty (empty is read as unset by the service), so APP_ENV=production docker compose up now reaches the production refusal. Verified in an isolated compose project (own image tags, no fixed container names, down -v): APP_ENV=production makes geo-address exit with the refusal, the default run starts and consumes q.geo.address.rpc as before.",
+      "rationale": "The compose comment tells operators to set APP_ENV=production for any shared run, so not forwarding it made the refusal unreachable on that path. Rejected: hard-coding the values in compose (would stop operators setting them) and a separate production compose file (more to keep in step)."
+    },
+    {
+      "timestamp": "2026-12-27T20:00:50Z",
+      "recorded_by": "task-worker",
+      "decision": "CheckFeasibility logs slog.Warn with the reason value only when an unserved provider reason is not OUT_OF_FOOTPRINT (an empty reason included) before reporting OUT_OF_FOOTPRINT; the address is never logged. Tested for the logged reason, absence of address parts, and silence for the contract's own reason.",
+      "rationale": "The collapse was unobservable, so a real provider's reasons that need a contract change could not be noticed. Rejected: returning the reason (the REST label and qualification know only OUT_OF_FOOTPRINT; gap-025-qualification-gis-reason owns that)."
+    },
+    {
+      "timestamp": "2026-12-27T20:00:50Z",
+      "recorded_by": "task-worker",
+      "decision": "checkGISProvider now treats APP_ENV 'prod' like 'production' (case-insensitive, trimmed), a small isProduction in cmd/server mirroring the self-service BFF's config.isProduction.",
+      "rationale": "No shared package holds the notion (the BFF's is unexported in its own module and each service is a standalone module), so a shared helper would need a new module dependency. Mirroring it keeps the refusal fail-safe for both spellings. Rejected: leaving only 'production', which lets a 'prod' deployment run the stand-in unnoticed."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gis-provider-port",
+    "pr_number": 793,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/793",
+    "pushed_at": "2026-12-27T19:43:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T20:05:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/793",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of rework round 1 at head f9812f1f (0 behind origin/main). Both pr-decision requirements met. (1) docker-compose geo-address forwards APP_ENV, GEO_GIS_PROVIDER, GEO_GIS_ALLOW_STANDIN with empty defaults: 'docker compose config' shows APP_ENV production when set and empty otherwise. Isolated compose run (own project revgis793, own image names, down -v, images removed): APP_ENV=production exits 1 every restart with 'refused with APP_ENV=production'; default starts, consumer on q.geo.address.rpc and 'Geographic Address Service Started'. (2) CheckFeasibility logs slog.Warn with the reason only when an unserved reason is not OUT_OF_FOOTPRINT; mutation-proved: dropping the log fails TestCheckFeasibilityLogsTheCollapsedReasonButNotTheAddress (no CAPACITY_EXHAUSTED in output), adding the street to the log fails it (Main St found); the contract's own reason logs nothing. Optional 'prod' alias via isProduction, with a PROD test, accepted. geo-address 100% statements with -race in every package; gofmt, go vet, golangci-lint (geo-address) clean; check-modules-standalone passes; no go.work.sum churn. Non-blocking finding tracked in followups: isProduction is duplicated from the BFF config. No visible surface changed beyond compose env, covered by the compose run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T20:09:17Z",
+    "verdict": "merge",
+    "notes": "Round 2 at 6a1937d2. Both round-1 requirements verified in diff: docker-compose.yml forwards APP_ENV/GEO_GIS_PROVIDER/GEO_GIS_ALLOW_STANDIN; CheckFeasibility logs slog.Warn with the reason only for a collapsed reason. Re-ran geo-address go test -race -count=1 -cover: 100% in all 9 packages. Own mutation (inverted isProduction check in cmd/server/gis.go) failed the tests, reverted. gofmt, go vet, golangci-lint clean; check-modules-standalone passes; board validator clean; merge-tree vs origin/main clean; reviewed_at full RFC3339; no go.work.sum churn."
+  }
+}

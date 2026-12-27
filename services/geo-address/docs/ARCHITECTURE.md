@@ -32,6 +32,17 @@ validations and checks.
 * **Feasibility** of an address: invalid -> not feasible (`INVALID_ADDRESS`); valid but in an
   unserved city -> not feasible (`OUT_OF_FOOTPRINT`); otherwise feasible, with the zone and
   technology the gazetteer gives its street (below).
+* **GIS port** (`ports.GIS`, contract `docs/interfaces/external/gis.md`): the GIS is an external
+  system, and the use cases ask it only through this port: `Coverage` (is the address served, in
+  which zone, with which technology, else why) and `StreetRanges` (the house-number ranges of a
+  street, for a partial address). The invalid-address check stays in the service; the GIS is
+  asked only about valid addresses. The footprint rules and the gazetteer below are the
+  **stand-in adapter** (`internal/adapter/gis`), a test double for tests and staging, selected by
+  `GEO_GIS_PROVIDER` (`standin`, the only value) and refused at start with `APP_ENV=production`
+  unless `GEO_GIS_ALLOW_STANDIN=true` (section 4; `cmd/server/gis.go`). `GEO_GAZETTEER_STRICT`
+  and the lenient default zone are stand-in behaviour (`gis.NewStandIn`), so the default can
+  change (`gap-025-geo-address-gazetteer-followups`) without touching the port. A real adapter
+  must pass the contract test `internal/core/ports/giscontract`.
 * **Gazetteer** (`internal/adapter/repository/gazetteer.go`, table `gazetteer_ranges`, migration
   000003, audited like every table): street-level coverage. An entry is a city and street plus
   the **zone and technology** offered there, either on the **whole street** or on a **range of
@@ -217,7 +228,8 @@ convention or be added to the guard.
 
 ## 4. Layout and configuration
 Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usecase`,
-`internal/adapter/handler` (HTTP and RPC), `internal/adapter/peerguard` (single GIS provider),
+`internal/adapter/handler` (HTTP and RPC), `internal/adapter/gis` (the stand-in for `ports.GIS`),
+`internal/adapter/peerguard` (single GIS provider),
 `internal/adapter/repository` (the register, the gazetteer and the stored records), `cmd/server` (wiring). Probes come from `pkg/health`
 (`/healthz`, `/readyz`, `/health`; readiness is the database, the broker connection and the consumer).
 `internal/infrastructure/postgres/migrations` holds the schema (000001 `addresses`, 000002 audit, 000003 `gazetteer_ranges`, 000004 stored checks and validations), run
@@ -227,6 +239,8 @@ by `golang-migrate` at start; the image copies it next to the binary.
 |----------|---------|
 | `RABBITMQ_URL` | Broker (default `amqp://guest:guest@localhost:5672/`) |
 | `HTTP_PORT` | REST and probe port (default 8080) |
+| `GEO_GIS_PROVIDER` | The GIS adapter: `standin` (default, and the only one until a real provider's adapter exists); any other value stops the start |
+| `APP_ENV`, `GEO_GIS_ALLOW_STANDIN` | With `APP_ENV=production` the stand-in is refused and the start fails, unless `GEO_GIS_ALLOW_STANDIN=true` (then a warning is logged); compose sets neither |
 | `GEO_UNSERVED_CITIES` | Cities outside the footprint (default `Nowhere`) |
 | `GEO_GAZETTEER_STRICT` | `true`: an address the gazetteer has no street for is out of the footprint; default `false`: it gets `ZONE_A`/`GPON` (section 1) |
 | `GEO_SPEC_TECHNOLOGIES` | Which technologies can deliver which service specification, `CFS_HSI=GPON,FTTH;CFS_DSL=VDSL` (specification, `=`, comma-separated technologies; entries separated by `;`); a malformed value stops the start. Default empty: no specification has a requirement (section 1b) |
@@ -235,6 +249,10 @@ by `golang-migrate` at start; the image copies it next to the binary.
 
 ## 5. Not in this slice
 Moved, not implemented here (each is its own task; the gazetteer, split off `gap-025-geo-address-persistence`, is now in):
+* A real GIS adapter (HTTP client with timeout, retry, authentication): written when a provider
+  and its API are agreed; the contract is `docs/interfaces/external/gis.md`. Qualification's own
+  `mock-gis` (`services/qualification/cmd/mock-gis`) is a separate test double of the same
+  geography query, kept for the `mock-gis` compose profile and the e2e tests.
 * Retention and erasure of registered addresses, stored checks and validations: `gap-025-geo-address-register-retention`.
 * Removing the legacy sealed-id codec: `gap-025-geo-address-legacy-id-retire`.
 * The Helm chart and cluster deployment, with `DB_URL` from a secret and the `dbPool.*` values

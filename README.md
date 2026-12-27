@@ -131,6 +131,8 @@ sequenceDiagram
 *   **Transactional Outbox**: All state mutations (DB entity + outbox event) are written in a single transaction. A background worker polls the outbox and publishes events to RabbitMQ, ensuring no event is lost even if the broker is temporarily unavailable.
 *   **Safe Dynamic Queries**: Strict patterns are enforced in the codebase to prevent SQL injection during dynamic filtering, using explicit switch-case column mapping instead of string interpolation.
 
+**External systems.** OSS systems and third-party services (NMS, notification channel, credit bureau, payment gateway, GIS, WFM, network inventory) sit behind ports and are external; the provider contracts are in [docs/interfaces/external](docs/interfaces/external/README.md).
+
 ## 4. Deployment Overview
 
 ### Local Development
