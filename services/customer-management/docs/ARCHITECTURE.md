@@ -94,6 +94,7 @@ To support retrieval without REST:
 *   **Pattern**: RPC (Remote Procedure Call) utilizing `reply_to` and `correlation_id` properties.
 *   **Request**: `{"id": "cust-123"}`
 *   **Response**: `Customer` object JSON (including Party reference details).
+*   **Pricing summary** (`customer.events`, key `query.customer.get`, request `{"customerId"}`, read by Pricing, Recommendation and Customer Engagement): `{id, tier, segment, status, partyType}`. `partyType` (`Individual` or `Organization`, empty when the customer was onboarded without one) is the customer's B2C/B2B classification; Customer Engagement earns loyalty points on the gross amount for `Individual` and the net amount for `Organization` and refuses to guess for anything else.
 
 ## 4. Technology Stack Selection
 To implement this efficiently in Go:

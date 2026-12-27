@@ -24,6 +24,9 @@ const (
 	// AccountPath is the TMF658 loyaltyAccount collection.
 	AccountPath = "/tmf-api/loyaltyManagement/v4/loyaltyAccount"
 
+	// TransactionPath is the TMF658 loyaltyTransaction collection, a customer's points ledger.
+	TransactionPath = "/tmf-api/loyaltyManagement/v4/loyaltyTransaction"
+
 	defaultLimit = 100
 	maxLimit     = 500
 )
@@ -40,6 +43,8 @@ func (h *REST) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+MessagePath+"/{id}", h.getMessage)
 	mux.HandleFunc("GET "+AccountPath, h.listAccounts)
 	mux.HandleFunc("GET "+AccountPath+"/{id}", h.getAccount)
+	mux.HandleFunc("GET "+TransactionPath, h.listTransactions)
+	mux.HandleFunc("GET "+TransactionPath+"/{id}", h.getTransaction)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
@@ -95,6 +100,35 @@ func (h *REST) getAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, fromAccount(a))
+}
+
+func (h *REST) listTransactions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
+		return
+	}
+	items, total, err := h.svc.ListTransactions(r.Context(), q.Get("relatedParty.id"), offset, limit)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]transactionDTO, len(items))
+	for i, t := range items {
+		out[i] = fromTransaction(t)
+	}
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *REST) getTransaction(w http.ResponseWriter, r *http.Request) {
+	t, err := h.svc.GetTransaction(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromTransaction(t))
 }
 
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause
@@ -156,8 +190,10 @@ func (e *Events) HandleOrderReviewed(ctx context.Context, payload []byte) error 
 
 // handle decodes the event and runs its use case. An event that can never be processed (not JSON,
 // an orderId that is no UUID, prices that are not numbers) is dead-lettered (rabbitmq.Permanent)
-// instead of retried; any other failure is returned, so the message is retried and then redelivered
-// (every step is idempotent per order).
+// instead of retried; any other failure (a failed Customer Management lookup, a database error) is
+// returned, so the consumer retries it three times and then dead-letters it to
+// q.customer.engagement.dlq: nothing redelivers it, an operator replays it (every step is
+// idempotent per order, so a replay repeats nothing).
 func handle(ctx context.Context, payload []byte, fn func(context.Context, domain.OrderEvent) error) error {
 	var evt orderEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
@@ -166,7 +202,7 @@ func handle(ctx context.Context, payload []byte, fn func(context.Context, domain
 	err := fn(ctx, domain.OrderEvent{
 		OrderID: evt.OrderID, CustomerID: evt.CustomerID, Items: evt.Items, Result: evt.Result, Decision: evt.Decision,
 	})
-	if errors.Is(err, domain.ErrInvalidEvent) {
+	if errors.Is(err, domain.ErrInvalidEvent) || errors.Is(err, domain.ErrUnclassifiedCustomer) {
 		return rabbitmq.Permanent(err)
 	}
 	return err

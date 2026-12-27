@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -22,8 +23,11 @@ import (
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-engagement/internal/adapter/channel"
+	"tmf/services/customer-engagement/internal/adapter/customer"
 	"tmf/services/customer-engagement/internal/adapter/handler"
 	"tmf/services/customer-engagement/internal/adapter/repository"
+	"tmf/services/customer-engagement/internal/core/domain"
+	"tmf/services/customer-engagement/internal/core/ports"
 	"tmf/services/customer-engagement/internal/usecase"
 )
 
@@ -47,7 +51,93 @@ var (
 	rabbitRetryDelay = 2 * time.Second
 	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
 	listen           = health.Listen
+	// newRPCClient builds the Customer Management query client (its own broker connection: the
+	// consumer's one is rebuilt on reconnect, the RPC client reconnects itself).
+	newRPCClient = func(url string) (rpcClient, error) {
+		c, err := rabbitmq.NewRPCClient(url, rabbitmq.WithConnectionName(connectionName+"-rpc"))
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
 )
+
+// rpcClient is what run needs from the RPC client.
+type rpcClient interface {
+	customer.Requester
+	Close() error
+}
+
+// expirySweepInterval is how often points past their expiry are forfeited (only when
+// LOYALTY_POINTS_EXPIRY_DAYS is set); a variable so a test can shorten it.
+var expirySweepInterval = time.Hour
+
+// startSweep is the expiry sweeper's entry point; a variable so a test can see whether run starts it.
+var startSweep = sweepExpiry
+
+// maxExpiryDays bounds LOYALTY_POINTS_EXPIRY_DAYS (ten years).
+const maxExpiryDays = 3650
+
+// maxPointValue bounds LOYALTY_POINT_VALUE (one point worth a thousand currency units is a typo).
+const maxPointValue = 1000 * domain.MicroPerUnit
+
+// rulesFromEnv reads the points rules, all owner-set (2026-12-26): LOYALTY_POINTS_EXPIRY_DAYS the
+// days after which unspent points expire (default 0: never), LOYALTY_POINT_VALUE what one point is
+// worth as a discount in the order's currency (a positive decimal of at most six places, default
+// 0.01) and LOYALTY_REDEEM_MAX_SHARE the largest share of an order points may pay for (a decimal
+// above 0 and up to 1 of at most four places, default 0.5). Which amount points are earned on is
+// not configuration: it follows the customer's type (B2C gross, B2B net). The retired
+// LOYALTY_POINTS_BASIS is refused rather than ignored, so a deployment still setting it fails
+// loudly instead of earning on a basis it did not ask for.
+func rulesFromEnv(getEnv func(string) string) (domain.Rules, error) {
+	var r domain.Rules
+	if getEnv("LOYALTY_POINTS_BASIS") != "" {
+		return r, errors.New("LOYALTY_POINTS_BASIS is retired: points are earned on the gross amount for a B2C customer and on the net amount for a B2B one; remove it")
+	}
+	if raw := getEnv("LOYALTY_POINTS_EXPIRY_DAYS"); raw != "" {
+		days, err := strconv.Atoi(raw)
+		if err != nil || days < 0 || days > maxExpiryDays {
+			return r, fmt.Errorf("LOYALTY_POINTS_EXPIRY_DAYS must be an integer from 0 to %d, got %q", maxExpiryDays, raw)
+		}
+		r.ExpiryDays = days
+	}
+	if raw := getEnv("LOYALTY_POINT_VALUE"); raw != "" {
+		v, err := domain.ParseMicro(raw)
+		if err != nil || v <= 0 || v > maxPointValue {
+			return r, fmt.Errorf("LOYALTY_POINT_VALUE must be a decimal above 0 and up to 1000 with at most six decimals, got %q", raw)
+		}
+		r.PointValueMicro = v
+	}
+	if raw := getEnv("LOYALTY_REDEEM_MAX_SHARE"); raw != "" {
+		v, err := domain.ParseMicro(raw)
+		// Four decimals are whole basis points: the micro value must be a multiple of 100.
+		if err != nil || v <= 0 || v > domain.MicroPerUnit || v%100 != 0 {
+			return r, fmt.Errorf("LOYALTY_REDEEM_MAX_SHARE must be a decimal above 0 and up to 1 with at most four decimals, got %q", raw)
+		}
+		r.MaxShareBP = v / 100
+	}
+	return r, nil
+}
+
+// sweepExpiry forfeits expired points every interval until ctx ends. A failed sweep is logged and
+// retried at the next tick: nothing is lost, the lots stay due.
+func sweepExpiry(ctx context.Context, uc ports.Engagement, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			points, err := uc.ExpirePoints(ctx)
+			if err != nil {
+				slog.Error("loyalty points expiry sweep failed", "error", err)
+			} else if points > 0 {
+				slog.Info("loyalty points expired", "points", points)
+			}
+		}
+	}
+}
 
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
 // at their sentinel port.
@@ -86,6 +176,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	rules, err := rulesFromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv, repository.GormConfig())
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -99,7 +194,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	slog.Info("database migrations applied successfully")
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), channel.NewLog(logger))
+	rpc, err := newRPCClient(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+	}
+	defer func() { _ = rpc.Close() }()
+
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), channel.NewLog(logger),
+		customer.New(rpc), usecase.WithRules(rules))
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
@@ -137,6 +239,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	defer func() { _ = sup.Close() }()
+
+	// Unspent points expire only when the owner configured an expiry period.
+	if rules.ExpiryDays > 0 {
+		sweepDone := make(chan struct{})
+		sweepCtx, stopSweep := context.WithCancel(ctx)
+		go func() { defer close(sweepDone); startSweep(sweepCtx, uc, expirySweepInterval) }()
+		defer func() { stopSweep(); <-sweepDone }()
+	}
 
 	// One HTTP server: the read APIs under /tmf-api/, the probes everywhere else (/healthz is
 	// liveness, /readyz and /health report the database, the broker connection and the consumer).

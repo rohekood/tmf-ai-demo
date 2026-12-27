@@ -536,9 +536,16 @@ services:
     # (ex.domain.order -> q.customer.engagement). Each order gets one "order received", "order
     # completed", "on hold", "cancelled" or "not approved" notification per type through the mock log channel (it logs a redacted summary: ids only, no contact
     # data) and its completion accrues loyalty points once (1 point per whole currency unit of the
-    # recurring net amount). Redeliveries and duplicates change nothing.
+    # recurring amount: gross, VAT included, for a B2C customer (party type Individual) and net for
+    # a B2B one (Organization), the type being read from Customer Management's query.customer.get;
+    # a customer of unknown type earns nothing and the event is dead-lettered). A cancel after
+    # completion takes the unspent points back (once per order). LOYALTY_POINTS_EXPIRY_DAYS (default
+    # 0: never) lets unspent points expire; LOYALTY_POINT_VALUE (default 0.01 per point) and
+    # LOYALTY_REDEEM_MAX_SHARE (default 0.5 of an order) set what points are worth as a checkout
+    # discount. Redeliveries and duplicates change nothing.
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=<customer id>
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/loyaltyManagement/v4/loyaltyAccount?relatedParty.id=<customer id>
+    #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id=<customer id>
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_customer_engagement_db by hand on an existing
     # one). The API is unauthenticated, like the other first-slice domain services.
@@ -551,6 +558,9 @@ services:
       - "127.0.0.1:${CUSTOMER_ENGAGEMENT_PORT:-8094}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_customer_engagement_db?sslmode=disable
+      - LOYALTY_POINTS_EXPIRY_DAYS=${LOYALTY_POINTS_EXPIRY_DAYS:-0}
+      - LOYALTY_POINT_VALUE=${LOYALTY_POINT_VALUE:-0.01}
+      - LOYALTY_REDEEM_MAX_SHARE=${LOYALTY_REDEEM_MAX_SHARE:-0.5}
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     depends_on:
       postgres:

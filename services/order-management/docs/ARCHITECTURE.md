@@ -220,7 +220,7 @@ quicker than Service Ordering's create of the service order is not lost (Service
 **Known limitations (follow-up: `gap-025-product-order-cancel-followups`).** A cancel changes the order, queues the event and, through
 Service Ordering, cancels the service order and releases its resources, and nothing else:
 * it does not deactivate the product inventory instances of the order;
-* it does not reverse rating charges or loyalty points;
+* it does not reverse rating charges (Customer Engagement reverses the loyalty points: `evt.order.management.cancelled` takes back what of the order's points is still unspent);
 * it does not close assurance tickets;
 * it does not void or refund the payment;
 * a product order cancelled while its service order is already completed or failed leaves the service order as it is. **How an

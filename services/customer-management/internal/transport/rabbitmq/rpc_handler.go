@@ -67,6 +67,10 @@ func (h *RPCHandler) HandleGetCustomer(ctx context.Context, payload []byte) erro
 		"tier":    tier,
 		"segment": segment,
 		"status":  customer.Status,
+		// partyType is the party type the customer was onboarded with (Individual or Organization,
+		// "" when none was recorded): the B2C/B2B classification of consumers of this reply, e.g.
+		// Customer Engagement's loyalty points basis. Additive; tier and segment are unchanged.
+		"partyType": customer.PartyType,
 	}
 
 	// fmt.Printf("DEBUG: Sending response object: %v\n", response)

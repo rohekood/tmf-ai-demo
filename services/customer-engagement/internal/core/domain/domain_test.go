@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"encoding/json"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +93,7 @@ func TestPointsRule(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			points, basis, currency, err := domain.PointsRule(json.RawMessage(tt.items))
+			points, basis, currency, err := domain.PointsRule(json.RawMessage(tt.items), false)
 			require.NoError(t, err)
 			assert.Equal(t, tt.points, points)
 			assert.Equal(t, tt.basis, basis)
@@ -109,12 +110,141 @@ func TestPointsRule_RefusesWhatCanNeverBeProcessed(t *testing.T) {
 		"negative quantity": `[{"unitAmount": 1, "quantity": -1}]`,
 		"quantity text":     `[{"unitAmount": 1, "quantity": "many"}]`,
 		"price text":        `[{"unitAmount": "cheap"}]`,
-		"out of range":      `[{"unitAmount": 1e30}]`,
-		"over the cap":      `[{"unitAmount": 1000000000001}]`,
+		"out of range":      `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1e30, "taxRate": 0}]}]`,
+		"over the cap":      `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1000000000001, "taxRate": 0}]}]`,
+		"tax rate text":     `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": "x"}]}]`,
+		"negative tax rate": `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": -0.1}]}]`,
+		"tax rate above 1":  `[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": 1.1}]}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, _, err := domain.PointsRule(json.RawMessage(items))
+			_, _, _, err := domain.PointsRule(json.RawMessage(items), true)
 			assert.ErrorIs(t, err, domain.ErrInvalidEvent)
 		})
+	}
+}
+
+func TestPointsRule_GrossAddsTheItemsTaxRate(t *testing.T) {
+	const items = `[{"quantity": 2, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 49.99, "taxRate": 0.2}]},
+		{"unitAmount": 10, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": 0}]},
+		{"itemPrice": [{"priceType": "recurring", "unitPrice": 5, "taxRate": 0}]}]`
+	points, basis, _, err := domain.PointsRule(json.RawMessage(items), true)
+	require.NoError(t, err)
+	assert.Equal(t, int64(134), points, "2 x 49.99 x 1.2 = 119.976, plus the 10 and 5 at an explicit 0%")
+	assert.Equal(t, "134.98", basis)
+
+	points, basis, _, err = domain.PointsRule(json.RawMessage(items), false)
+	require.NoError(t, err)
+	assert.Equal(t, int64(114), points, "net ignores the tax rate")
+	assert.Equal(t, "114.98", basis)
+
+	_, _, _, err = domain.PointsRule(json.RawMessage(`[{"itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": 7}]}]`), false)
+	assert.NoError(t, err, "net never reads the tax rate")
+}
+
+func TestRules_ExpiresAt(t *testing.T) {
+	at := time.Date(2026, 1, 31, 10, 0, 0, 0, time.FixedZone("x", 3600))
+	assert.Nil(t, domain.Rules{}.ExpiresAt(at), "the default: points never expire")
+	assert.Nil(t, domain.Rules{ExpiryDays: -1}.ExpiresAt(at))
+	got := domain.Rules{ExpiryDays: 365}.ExpiresAt(at)
+	require.NotNil(t, got)
+	assert.Equal(t, time.Date(2027, 1, 31, 9, 0, 0, 0, time.UTC), *got)
+}
+
+func TestCustomerType(t *testing.T) {
+	for in, want := range map[string]string{
+		"Individual": domain.CustomerB2C, "individual": domain.CustomerB2C, " Individual\n": domain.CustomerB2C,
+		"Organization": domain.CustomerB2B, "ORGANIZATION": domain.CustomerB2B,
+	} {
+		got, err := domain.CustomerType(in)
+		require.NoError(t, err, in)
+		assert.Equal(t, want, got, in)
+	}
+	for _, in := range []string{"", " ", "Robot", "B2B", "Organisation"} {
+		_, err := domain.CustomerType(in)
+		assert.ErrorIs(t, err, domain.ErrUnclassifiedCustomer, "%q is not guessed at", in)
+	}
+}
+
+func TestRules_Defaults(t *testing.T) {
+	assert.EqualValues(t, 10_000, domain.Rules{}.PointValue(), "1 point = 0.01")
+	assert.EqualValues(t, 5_000, domain.Rules{}.MaxShare(), "at most 50%")
+	assert.EqualValues(t, 10_000, domain.Rules{PointValueMicro: -1}.PointValue())
+	assert.EqualValues(t, 5_000, domain.Rules{MaxShareBP: -1}.MaxShare())
+	assert.EqualValues(t, 250_000, domain.Rules{PointValueMicro: 250_000}.PointValue())
+	assert.EqualValues(t, 10_000, domain.Rules{MaxShareBP: 10_000}.MaxShare())
+}
+
+func TestRules_Limit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rules  domain.Rules
+		amount string
+		points int64
+		money  string
+	}{
+		"defaults":          {domain.Rules{}, "100.00", 5000, "50.00"},
+		"rounds down":       {domain.Rules{}, "0.03", 1, "0.01"},
+		"too small for one": {domain.Rules{}, "0.01", 0, "0.00"},
+		"whole units":       {domain.Rules{}, "20", 1000, "10.00"},
+		"point worth 0.05":  {domain.Rules{PointValueMicro: 50_000, MaxShareBP: 2_500}, "100", 500, "25.00"},
+		"the whole order":   {domain.Rules{MaxShareBP: 10_000}, "12.34", 1234, "12.34"},
+		"sub-cent value":    {domain.Rules{PointValueMicro: 1_234, MaxShareBP: 10_000}, "1", 810, "0.999540"},
+	} {
+		got, err := tc.rules.Limit(tc.amount)
+		require.NoError(t, err, name)
+		assert.Equal(t, domain.RedemptionLimit{MaxPoints: tc.points, MaxDiscount: tc.money}, got, name)
+	}
+	for _, bad := range []string{"", "0", "-1", "abc", "1e3", "1.1234567", "1.", ".5", "1,5", "9999999999999"} {
+		_, err := domain.Rules{}.Limit(bad)
+		assert.ErrorIs(t, err, domain.ErrInvalidRequest, "%q", bad)
+	}
+	_, err := domain.Rules{PointValueMicro: 1, MaxShareBP: 10_000}.Limit("999999999999")
+	assert.NoError(t, err, "the largest amount still fits")
+}
+
+func TestParseMicro(t *testing.T) {
+	for in, want := range map[string]int64{"0": 0, "12": 12_000_000, "12.5": 12_500_000, "0.000001": 1, "007.10": 7_100_000} {
+		got, err := domain.ParseMicro(in)
+		require.NoError(t, err, in)
+		assert.Equal(t, want, got, in)
+	}
+}
+
+func TestFormatMicro(t *testing.T) {
+	for in, want := range map[int64]string{0: "0.00", 10_000: "0.01", 12_500_000: "12.50", 1_234: "0.001234", 100: "0.000100", 999_999_000_000: "999999.00"} {
+		assert.Equal(t, want, domain.FormatMicro(big.NewInt(in)), in)
+	}
+}
+
+func TestPointsRule_GrossRefusesAPricedItemOfUnknownVAT(t *testing.T) {
+	for name, items := range map[string]string{
+		"no taxRate":        `[{"id": "i1", "offeringId": "o1", "itemPrice": [{"priceType": "recurring", "unitPrice": 10}]}]`,
+		"null taxRate":      `[{"id": "i1", "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": null}]}]`,
+		"unitAmount only":   `[{"id": "i1", "unitAmount": 10}]`,
+		"after a taxed one": `[{"unitAmount": 1, "itemPrice": [{"priceType": "recurring", "unitPrice": 1, "taxRate": 0.2}]}, {"id": "i1", "unitAmount": 10}]`,
+		"only a one-time":   `[{"id": "i1", "unitAmount": 10, "itemPrice": [{"priceType": "oneTime", "unitPrice": 5, "taxRate": 0.2}]}]`,
+	} {
+		_, _, _, err := domain.PointsRule(json.RawMessage(items), true)
+		require.ErrorIs(t, err, domain.ErrInvalidEvent, name)
+		assert.Contains(t, err.Error(), "item i1", name)
+		assert.Contains(t, err.Error(), "no taxRate", name)
+	}
+	_, _, _, err := domain.PointsRule(json.RawMessage(`[{"id": "i1", "offeringId": "o1", "unitAmount": 10}]`), true)
+	assert.ErrorContains(t, err, "offering o1")
+
+	// Not a priced item: nothing to add VAT to. An explicit 0 is a known rate. Net never reads it.
+	for name, tc := range map[string]struct {
+		items string
+		gross bool
+		want  int64
+	}{
+		"free item":      {`[{"unitAmount": 0}, {"itemPrice": [{"priceType": "recurring", "unitPrice": 0}]}]`, true, 0},
+		"no price":       {`[{"id": "i1"}]`, true, 0},
+		"explicit zero":  {`[{"unitAmount": 10, "itemPrice": [{"priceType": "recurring", "unitPrice": 10, "taxRate": 0}]}]`, true, 10},
+		"net unitAmount": {`[{"unitAmount": 10}]`, false, 10},
+		"net no rate":    {`[{"itemPrice": [{"priceType": "recurring", "unitPrice": 10}]}]`, false, 10},
+	} {
+		points, _, _, err := domain.PointsRule(json.RawMessage(tc.items), tc.gross)
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, points, name)
 	}
 }

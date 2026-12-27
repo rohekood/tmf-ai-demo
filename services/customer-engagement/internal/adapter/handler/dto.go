@@ -80,3 +80,39 @@ func fromAccount(a domain.LoyaltyAccount) accountDTO {
 		CreatedDate:  a.CreatedAt.Format(rfc3339), UpdatedDate: a.UpdatedAt.Format(rfc3339), AtType: "LoyaltyAccount",
 	}
 }
+
+// transactionDTO is a TMF658 LoyaltyTransaction: one entry of the customer's points ledger. The
+// points are signed (negative for a reversal, redemption or expiry); orderId and reference are
+// characteristics, expirationDate is set on an accrual whose points can expire.
+type transactionDTO struct {
+	ID              string           `json:"id"`
+	Href            string           `json:"href"`
+	TransactionType string           `json:"transactionType"`
+	Points          balanceDTO       `json:"points"`
+	RelatedParty    []partyRef       `json:"relatedParty"`
+	Characteristic  []characteristic `json:"characteristic"`
+	ExpirationDate  *string          `json:"expirationDate,omitempty"`
+	Date            string           `json:"date"`
+	AtType          string           `json:"@type"`
+}
+
+func fromTransaction(t domain.Transaction) transactionDTO {
+	dto := transactionDTO{
+		ID: t.ID, Href: TransactionPath + "/" + t.ID, TransactionType: t.Type,
+		Points:         balanceDTO{Amount: t.Points, Unit: "point"},
+		RelatedParty:   []partyRef{{ID: t.CustomerID, Role: "customer", ReferredType: "Customer"}},
+		Characteristic: []characteristic{},
+		Date:           t.CreatedAt.Format(rfc3339), AtType: "LoyaltyTransaction",
+	}
+	if t.OrderID != "" {
+		dto.Characteristic = append(dto.Characteristic, characteristic{Name: "orderId", Value: t.OrderID})
+	}
+	if t.Reference != "" {
+		dto.Characteristic = append(dto.Characteristic, characteristic{Name: "reference", Value: t.Reference})
+	}
+	if t.ExpiresAt != nil {
+		e := t.ExpiresAt.Format(rfc3339)
+		dto.ExpirationDate = &e
+	}
+	return dto
+}

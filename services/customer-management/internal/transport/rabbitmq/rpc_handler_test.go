@@ -28,8 +28,9 @@ func TestRPCHandler_HandleGetCustomer(t *testing.T) {
 	// Case 1: Success
 	reqPayload := `{"customerId": "cust-1"}`
 	cust := &domain.Customer{
-		ID:     "cust-1",
-		Status: domain.CustomerStatusActive,
+		ID:        "cust-1",
+		Status:    domain.CustomerStatusActive,
+		PartyType: "Organization",
 		Characteristics: []domain.CustomerCharacteristic{
 			{Name: "tier", Value: "Gold"},
 		},
@@ -43,6 +44,7 @@ func TestRPCHandler_HandleGetCustomer(t *testing.T) {
 		return resp["id"] == "cust-1" &&
 			resp["tier"] == "Gold" &&
 			resp["segment"] == "Consumer" &&
+			resp["partyType"] == "Organization" &&
 			resp["status"] == domain.CustomerStatusActive
 	})).Return(nil).Once()
 
