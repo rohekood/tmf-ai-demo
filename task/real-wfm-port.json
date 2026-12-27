@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T21:33:56Z",
@@ -61,5 +61,11 @@
       "decision": "Technician admin API stays but only with the stand-in (usecase.WithLocalCrew); otherwise 501 notSupported. Inbound status is the existing PATCH workOrder; availability is pulled, not pushed.",
       "rationale": "A real WFM owns its roster. Rejected: removing the admin API (used to set up staging crews) and a push channel for availability (no provider API to design it against)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-wfm-port",
+    "pr_number": 796,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/796",
+    "pushed_at": "2026-12-27T21:34:26Z"
+  }
 }
