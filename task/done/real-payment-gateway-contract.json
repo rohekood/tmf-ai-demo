@@ -1,7 +1,7 @@
 {
   "title": "Payment gateway contract, shared contract test, adapter by config, mock refused in production",
   "description": "Priority: P1. Account-payment is wired to the in-process mock gateway; a production system needs a documented gateway contract and the mock must not run in production. Evidence: services/account-payment/cmd/server/main.go:121, services/account-payment/internal/adapter/gateway/mock.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment, docs/interfaces/external",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T20:24:14Z",
@@ -73,5 +72,12 @@
     "pr_number": 795,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
     "pushed_at": "2026-12-27T20:30:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T20:32:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/795",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: go test -race ./... in account-payment 100.0% every package; gofmt, vet, golangci-lint, build clean; helm lint all charts; shellcheck; check-modules-standalone, check-dockerfile-go-version, check-helm-charts; pocv mock-billing topology tests; docker build of the changed Dockerfile; no CI workflow builds account-payment. Mutation: removing the key-mismatch check, and returning a plain error instead of one wrapping ErrKeyReused, are each caught by gatewaycontract (TestMockPassesTheGatewayContract fails with the contract message). Smoke in isolated compose project: REST capture done/declined (PaymentMethodDeclined, AmountAboveThreshold), replay 200; saga authorize approved/declined and void reply; APP_ENV=production refuses the mock (exit 1); APP_ENV=production with GATEWAY_ALLOW_MOCK=true starts with a WARN; GATEWAY_PROVIDER=stripe refuses. No conflicts with #792 and #794 (merge-tree clean). Non-blocking findings (chart does not forward APP_ENV/GATEWAY_*, AuthenticationRequired has no constant/UI text/billing.json entry, refund doc does not name real-payment-refund-on-cancel, drifted ports.go line citations, restart loop note) tracked in real-payment-gateway-contract-followups."
   }
 }
