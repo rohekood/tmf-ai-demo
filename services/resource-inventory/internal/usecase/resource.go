@@ -44,6 +44,13 @@ func (u *resourceUseCase) ResourceOrderCancelled(ctx context.Context, evt domain
 	return u.repo.ReleaseResources(ctx, evt.ResourceOrderID, retired, at.UTC())
 }
 
+func (u *resourceUseCase) ServiceActivationCompleted(ctx context.Context, evt domain.ServiceActivationEvent) error {
+	if err := evt.Validate(); err != nil {
+		return err
+	}
+	return u.repo.ActivateResources(ctx, evt.ExternalID, u.now().UTC())
+}
+
 func (u *resourceUseCase) GetResource(ctx context.Context, id string) (domain.Resource, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.Resource{}, domain.ErrNotFound

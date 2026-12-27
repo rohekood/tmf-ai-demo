@@ -30,6 +30,28 @@ func (h *EventHandler) HandleResourceOrderCancelled(ctx context.Context, payload
 	return handle(payload, func(evt domain.ResourceOrderEvent) error { return h.uc.ResourceOrderCancelled(ctx, evt) })
 }
 
+// HandleServiceActivationCompleted handles evt.service.activation.completed
+// (docs/interfaces/service-activation.json): the resources of the activated service order item go
+// in service. A body that is not JSON or names no completed activation is dead-lettered.
+func (h *EventHandler) HandleServiceActivationCompleted(ctx context.Context, payload []byte) error {
+	var evt struct {
+		ServiceActivation struct {
+			ExternalID string `json:"externalId"`
+			State      string `json:"state"`
+		} `json:"serviceActivation"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := h.uc.ServiceActivationCompleted(ctx, domain.ServiceActivationEvent{
+		ExternalID: evt.ServiceActivation.ExternalID, State: evt.ServiceActivation.State,
+	})
+	if errors.Is(err, domain.ErrInvalidEvent) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // handle decodes the event and calls the use case. An event that can never be processed (not
 // JSON, an order id that is not a UUID, an item without an id or without its resource) is
 // dead-lettered (rabbitmq.Permanent) instead of retried; any other failure is returned so the

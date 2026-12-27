@@ -109,3 +109,14 @@ func TestResourcesOf_InvalidItems(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceActivationEvent_Validate(t *testing.T) {
+	assert.NoError(t, domain.ServiceActivationEvent{ExternalID: "so:1", State: "completed"}.Validate())
+	for name, e := range map[string]domain.ServiceActivationEvent{
+		"no externalId": {State: "completed"},
+		"failed":        {ExternalID: "so:1", State: "failed"},
+		"no state":      {ExternalID: "so:1"},
+	} {
+		assert.ErrorIs(t, e.Validate(), domain.ErrInvalidEvent, name)
+	}
+}

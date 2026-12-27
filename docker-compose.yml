@@ -764,7 +764,9 @@ services:
     # evt.resource.order.cancelled (ex.domain.resource -> q.resource.inventory, dead-letter chain
     # q.resource.inventory.dlx/.dlq). A completed resource order records one reserved Resource per
     # add item (the port, VLAN id or ONT it holds), idempotent on resource order id and item id; a
-    # cancelled one retires them (also when the cancellation overtakes the completion). Read API:
+    # cancelled one retires them (also when the cancellation overtakes the completion). A passed
+    # activation (evt.service.activation.completed, ex.domain.service -> q.resource.inventory.activation)
+    # puts the resources with the activation's externalId (<service order id>:<item id>) in service. Read API:
     #   GET http://localhost:${RESOURCE_INVENTORY_PORT:-8101}/tmf-api/resourceInventoryManagement/v4/resource?lifecycleState=reserved&resourceSpecification.id=RS_PORT
     #   GET http://localhost:${RESOURCE_INVENTORY_PORT:-8101}/tmf-api/resourceInventoryManagement/v4/resource/{id}
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
