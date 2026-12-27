@@ -105,5 +105,10 @@
       "answer": "Owner, 2026-12-27: allow one more rework round to fix the sentence.",
       "answered_at": "2026-12-27T21:13:31Z"
     }
-  ]
+  ],
+  "pr_decision": {
+    "confirmed_at": "2026-12-27T21:33:25Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in account-payment (100% every package), gofmt, vet, golangci-lint, check-modules-standalone, helm lint, board validator (clean); merge-tree against origin/main clean. Mutation (mock.go:83 > to >=) failed TestMockApprovesUpToTheThreshold, reverted. Read the SCA section (lines 175-196): states the shop has no SCA step and a 3DS customer is declined, so the owner's fix is done. Follow-ups (tok_visa_mock, 503 vs 500, stale chart decision) are tracked in real-payment-gateway-contract-followups."
+  }
 }
