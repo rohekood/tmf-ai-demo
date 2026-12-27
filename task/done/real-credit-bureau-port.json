@@ -1,7 +1,7 @@
 {
   "title": "External credit bureau adapter behind HistoryStore with contract",
   "description": "Priority: P2. The credit history store stands in for an outside agency. Evidence: services/credit-check/internal/core/ports/ports.go:19, services/credit-check/cmd/server/main.go:134. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check, docs/interfaces/external",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:22:21Z",
@@ -73,16 +72,10 @@
     "pushed_at": "2026-12-27T22:23:56Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T22:35:07Z",
+    "reviewed_at": "2026-12-27T22:48:17Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/799",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Stray file committed by accident (content 'M3 outage-'); remove it",
-        "file": "services/credit-check/approve",
-        "line": 1
-      }
-    ],
-    "notes": "Everything else verified: credit-check 100% under -race; UI gate 100%, lint, build; golangci-lint/vet/build on credit-check, pocv, order-management, bff; own mutations caught (outage mapping, worse-of-both, caller cancel; deadline removal only by hang); image builds from ./cmd/server and production refusals hold from the built image; Chart.lock reproduces with helm dependency build; helm lint, check-helm-charts, check-modules-standalone, shellcheck, merge-tree clean; all 32 doc citations match; callers pass reasons through. Not run: compose smoke through BFF and POCV. Non-blocking items are in real-credit-bureau-port-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of 366561fd. Stray file gone (diff file list clean). CREDIT_BUREAU_TIMEOUT bound (8s inclusive) enforced in readBureauConfig before the database opens; mutants > to >=, maxBureauTimeout 8s to 9s, and bound doubled are all killed. credit-check -race 100% on every package; UI gate 100%, lint, build; go fmt/vet/golangci-lint/build, shellcheck, helm lint, check-helm-charts, check-modules-standalone, check-dockerfile-go-version clean; merge-tree clean. All credit-bureau.md citations resolve (own script, 38 refs, 0 bad). No new findings; remaining non-blocking items are in real-credit-bureau-port-followups. Not run: compose smoke through BFF and POCV."
   }
 }
