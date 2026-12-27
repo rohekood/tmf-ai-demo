@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T19:16:45Z",
@@ -31,5 +31,11 @@
       "decision": "The credit bureau contract treats the existing PostgreSQL credit_history table as the stand-in adapter (there is no mock type), and mirrors the Postgres adapter's fail-closed behaviour as the central rule; payment gateway, GIS, WFM and network inventory are indexed as 'contract pending' with their task ids.",
       "rationale": "HistoryStore has only the table adapter today. Writing a contract for a 'mock' that does not exist would be invented; documenting the table as the stand-in with an explicit not-implemented list is accurate. Rejected: adding a mock adapter, since the task is docs only."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-external-interfaces-catalog",
+    "pr_number": 788,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/788",
+    "pushed_at": "2026-12-27T19:17:08Z"
+  }
 }
