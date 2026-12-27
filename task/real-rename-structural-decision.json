@@ -51,5 +51,11 @@
       "rationale": "The lock file digest must match Chart.yaml or helm dependency build complains."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-rename-structural-decision",
+    "pr_number": 785,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/785",
+    "pushed_at": "2026-12-27T13:48:13Z"
+  }
 }
