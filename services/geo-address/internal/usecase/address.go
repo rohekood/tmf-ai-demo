@@ -4,32 +4,24 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/core/ports"
 )
 
-// Address validates addresses, registers the valid ones and checks their feasibility against a
-// footprint.
+// Address validates addresses, registers the valid ones and checks their feasibility with the
+// GIS.
 type Address struct {
-	footprint domain.Footprint
-	register  ports.Register
-	legacy    *domain.IDCodec
-	records   ports.Records
-	gazetteer ports.Gazetteer
-	strict    bool
-	specs     domain.SpecTechnologies
+	gis      ports.GIS
+	register ports.Register
+	legacy   *domain.IDCodec
+	records  ports.Records
+	specs    domain.SpecTechnologies
 }
 
 // Option configures an Address service.
 type Option func(*Address)
-
-// WithGazetteer makes the service take the zone and technology of a served address from g. An
-// address g has no entry for keeps the footprint's default zone and technology (the answer
-// before there was a gazetteer), or, when strict, is out of the footprint.
-func WithGazetteer(g ports.Gazetteer, strict bool) Option {
-	return func(s *Address) { s.gazetteer, s.strict = g, strict }
-}
 
 // WithSpecTechnologies sets which technologies can deliver which service specification (see
 // AssessService). Without it no specification has a requirement.
@@ -39,11 +31,12 @@ func WithSpecTechnologies(t domain.SpecTechnologies) Option {
 
 var _ ports.AddressService = (*Address)(nil)
 
-// New returns the service over the footprint it qualifies addresses against and the register
-// that issues and resolves the address ids, and the store of the validations and checks. legacy, when not nil, opens the sealed ids the
-// service issued before it had a register (see Retrieve); nil refuses them.
-func New(footprint domain.Footprint, register ports.Register, records ports.Records, legacy *domain.IDCodec, opts ...Option) *Address {
-	s := &Address{footprint: footprint, register: register, records: records, legacy: legacy}
+// New returns the service over the GIS it asks what the network serves, the register that issues
+// and resolves the address ids, and the store of the validations and checks. legacy, when not
+// nil, opens the sealed ids the service issued before it had a register (see Retrieve); nil
+// refuses them.
+func New(gis ports.GIS, register ports.Register, records ports.Records, legacy *domain.IDCodec, opts ...Option) *Address {
+	s := &Address{gis: gis, register: register, records: records, legacy: legacy}
 	for _, o := range opts {
 		o(s)
 	}
@@ -63,19 +56,17 @@ func (s *Address) Validate(ctx context.Context, a domain.Address, provideAlterna
 	if len(v.Failures) > 0 {
 		return v, nil
 	}
-	if s.gazetteer != nil {
-		if _, numbered := domain.HouseNumber(a.Number); !numbered {
-			ranges, err := s.gazetteer.Ranges(ctx, a)
-			if err != nil {
-				return ports.Validation{}, fmt.Errorf("look up gazetteer: %w", err)
+	if _, numbered := domain.HouseNumber(a.Number); !numbered {
+		ranges, err := s.gis.StreetRanges(ctx, a)
+		if err != nil {
+			return ports.Validation{}, fmt.Errorf("look up GIS: %w", err)
+		}
+		if domain.IncompleteNumber(a, ranges) {
+			v.Missing = []domain.Failure{domain.MissingNumber}
+			if provideAlternative {
+				v.Alternatives = domain.Alternatives(a, ranges)
 			}
-			if domain.IncompleteNumber(a, ranges) {
-				v.Missing = []domain.Failure{domain.MissingNumber}
-				if provideAlternative {
-					v.Alternatives = domain.Alternatives(a, ranges)
-				}
-				return v, nil
-			}
+			return v, nil
 		}
 	}
 	id, err := s.register.Register(ctx, a)
@@ -115,27 +106,30 @@ func (s *Address) Retrieve(ctx context.Context, id string) (ports.Registered, er
 	return ports.Registered{ID: rid, Address: a}, nil
 }
 
-// CheckFeasibility normalizes a and decides whether the service can be delivered there: the
-// footprint decides valid and served, then the gazetteer, when there is one, gives the zone and
-// technology of the street. The error is a failed gazetteer lookup (it says nothing of the
-// address).
+// CheckFeasibility normalizes a and decides whether the service can be delivered there: an
+// invalid address is never feasible (the GIS is not asked), a valid one is feasible when the GIS
+// serves it, with the zone and technology the GIS gives. The error is a failed GIS call (it says
+// nothing of the address).
 func (s *Address) CheckFeasibility(ctx context.Context, a domain.Address) (domain.Address, domain.Feasibility, error) {
 	a = a.Normalize()
-	f := s.footprint.Assess(a)
-	if !f.Feasible || s.gazetteer == nil {
-		return a, f, nil
+	if failures := domain.Validate(a); len(failures) > 0 {
+		return a, domain.Feasibility{Reason: domain.ReasonInvalidAddress, Failures: failures}, nil
 	}
-	c, found, err := s.gazetteer.Lookup(ctx, a)
+	c, err := s.gis.Coverage(ctx, a)
 	if err != nil {
-		return a, domain.Feasibility{}, fmt.Errorf("look up gazetteer: %w", err)
+		return a, domain.Feasibility{}, fmt.Errorf("look up GIS: %w", err)
 	}
-	switch {
-	case found:
-		f.Zone, f.Technology = c.Zone, c.Technology
-	case s.strict:
-		f = domain.Feasibility{Reason: domain.ReasonOutOfFootprint}
+	if !c.Served {
+		// ReasonOutOfFootprint is the only reason the contract defines (and the only one the REST
+		// answer's label and qualification know), so a provider's other or missing reason is
+		// reported as it, not passed on. The collapse is logged, the reason value only (never the
+		// address), so a real provider's reasons that need a contract change can be noticed.
+		if c.Reason != domain.ReasonOutOfFootprint {
+			slog.Warn("GIS unserved reason is not in the contract, reported as OUT_OF_FOOTPRINT", "reason", c.Reason)
+		}
+		return a, domain.Feasibility{Reason: domain.ReasonOutOfFootprint}, nil
 	}
-	return a, f, nil
+	return a, domain.Feasibility{Feasible: true, Zone: c.Zone, Technology: c.Technology}, nil
 }
 
 // AssessService decides the feasibility of the service specification spec (empty: none) at a: the

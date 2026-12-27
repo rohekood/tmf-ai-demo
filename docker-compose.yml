@@ -325,6 +325,11 @@ services:
       - GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}
       - GEO_GAZETTEER_STRICT=${GEO_GAZETTEER_STRICT:-false}
       - GEO_SPEC_TECHNOLOGIES=${GEO_SPEC_TECHNOLOGIES:-}
+      # empty: the service's defaults (the stand-in GIS, no production refusal). With
+      # APP_ENV=production the stand-in is refused unless GEO_GIS_ALLOW_STANDIN=true.
+      - APP_ENV=${APP_ENV:-}
+      - GEO_GIS_PROVIDER=${GEO_GIS_PROVIDER:-}
+      - GEO_GIS_ALLOW_STANDIN=${GEO_GIS_ALLOW_STANDIN:-}
       # development only, never use outside compose
       - GEO_ADDRESS_ID_KEY=${GEO_ADDRESS_ID_KEY:-dev-only-geo-address-id-key-never-use-outside-compose}
     depends_on:

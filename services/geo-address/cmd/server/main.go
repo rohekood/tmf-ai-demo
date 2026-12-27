@@ -31,6 +31,7 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/geo-address/internal/adapter/gis"
 	"tmf/services/geo-address/internal/adapter/handler"
 	"tmf/services/geo-address/internal/adapter/peerguard"
 	"tmf/services/geo-address/internal/adapter/repository"
@@ -92,7 +93,8 @@ func main() {
 // run wires the service and blocks until ctx is cancelled. Configuration: RABBITMQ_URL, HTTP_PORT
 // (default 8080), GEO_UNSERVED_CITIES, a comma-separated list of cities outside the footprint
 // (default "Nowhere", the city mock-gis refuses), DB_URL (required) and the DB_* pool settings,
-// GEO_GAZETTEER_STRICT (default false: a served address the gazetteer has no street for gets the
+// GEO_GIS_PROVIDER (default "standin", the only provider there is) with APP_ENV and
+// GEO_GIS_ALLOW_STANDIN (see checkGISProvider), GEO_GAZETTEER_STRICT (default false: a served address the gazetteer has no street for gets the
 // default zone and technology; true: it is out of the footprint), GEO_SPEC_TECHNOLOGIES, which
 // service specification needs which access technology ("CFS_HSI=GPON,FTTH;CFS_DSL=VDSL"; default
 // empty: a specification has no requirement), and GEO_ADDRESS_ID_KEY, the secret (at least 16 bytes) the sealed address ids of the service's
@@ -128,6 +130,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkGISProvider(getEnv); err != nil {
+		return err
+	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return errors.New("DB_URL environment variable is required")
@@ -144,8 +149,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err := migrateUp(dbURL); err != nil {
 		return err
 	}
-	svc := usecase.New(domain.NewFootprint(strings.Split(unserved, ",")), repository.NewRegister(db), repository.NewRecords(db), legacy,
-		usecase.WithGazetteer(repository.NewGazetteer(db), strict), usecase.WithSpecTechnologies(specs))
+	// The only GIS adapter there is, the stand-in over the footprint and the gazetteer table;
+	// checkGISProvider has refused every configuration that asks for anything else.
+	provider := gis.NewStandIn(domain.NewFootprint(strings.Split(unserved, ",")), repository.NewGazetteer(db), strict)
+	svc := usecase.New(provider, repository.NewRegister(db), repository.NewRecords(db), legacy,
+		usecase.WithSpecTechnologies(specs))
 
 	pub, err := newPublisher(rabbitURL)
 	if err != nil {

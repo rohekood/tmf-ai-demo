@@ -8,8 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"tmf/services/geo-address/internal/adapter/gis"
 	"tmf/services/geo-address/internal/adapter/repository"
 	"tmf/services/geo-address/internal/core/domain"
+	"tmf/services/geo-address/internal/core/ports/giscontract"
 )
 
 // entry adds a gazetteer row; from and to are NULL for a whole street.
@@ -147,4 +149,19 @@ func TestGazetteerRangesFailureIsReportedWithoutTheAddress(t *testing.T) {
 	_, err := g.Ranges(cancelled, domain.Address{Street: "Secretstrasse", City: "Hiddenstadt"})
 	require.ErrorContains(t, err, "db list gazetteer ranges failed")
 	assert.NotContains(t, err.Error(), "Secretstrasse")
+}
+
+// The stand-in GIS over the PostgreSQL gazetteer passes the same contract test a real provider's
+// adapter must pass.
+func TestGazetteerBackedStandInPassesTheGISContract(t *testing.T) {
+	db := migratedDB(t, "geo_gis_contract")
+	entry(t, db, "Berlin", "Main St", 1, 99, "odd", "ZONE_ODD", "FTTH")
+	entry(t, db, "Berlin", "Main St", 2, 98, "even", "ZONE_EVEN", "GPON")
+
+	giscontract.Run(t, gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), repository.NewGazetteer(db), false), giscontract.Fixture{
+		Served:        domain.Address{Street: "Main St", Number: "5", City: "Berlin"},
+		Unserved:      domain.Address{Street: "Main St", Number: "5", City: "Nowhere"},
+		Ranged:        domain.Address{Street: "Main St", City: "Berlin"},
+		UnknownStreet: domain.Address{Street: "Side St", City: "Berlin"},
+	})
 }

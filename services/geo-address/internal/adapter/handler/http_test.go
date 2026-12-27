@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/services/geo-address/internal/adapter/gis"
 	"tmf/services/geo-address/internal/adapter/handler"
 	"tmf/services/geo-address/internal/core/domain"
 	"tmf/services/geo-address/internal/usecase"
@@ -43,7 +44,7 @@ var specs = domain.SpecTechnologies{"CFS_GPON": {"GPON", "XGS"}, "CFS_DSL": {"VD
 
 func service() *usecase.Address {
 	codec := testCodec()
-	return usecase.New(domain.NewFootprint([]string{"Nowhere"}), reg, recs, &codec, usecase.WithSpecTechnologies(specs))
+	return usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), nil, false), reg, recs, &codec, usecase.WithSpecTechnologies(specs))
 }
 
 func server() http.Handler {
