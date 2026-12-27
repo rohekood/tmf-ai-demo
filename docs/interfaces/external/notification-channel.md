@@ -1,34 +1,38 @@
 # Notification channel provider contract
 
-Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:69-71`
+Port: `Channel` at `services/customer-engagement/internal/core/ports/ports.go:70-72`
 (`Send(ctx, domain.Message) error`). Mock: `services/customer-engagement/internal/adapter/channel/log.go:12-15`
 (`Log`, asserted at `log.go:20`). Status: the mock is for test and staging only.
 
 ## 1. Purpose and caller
 
 Customer Engagement sends one notification per order and type (order created, completed, held,
-cancelled, not approved) when it consumes the order events. `notify` in
-`services/customer-engagement/internal/usecase/engagement.go:289-304` stores the message, calls
-`Channel.Send`, and marks it completed. The channel is the e-mail or SMS provider (or a gateway in
-front of both).
+cancelled, not approved) when it consumes the order events, and one per bill (a new bill was
+issued) when it consumes Billing's `evt.bill.issued` (`docs/interfaces/billing-invoicing.json`).
+`deliver` in `services/customer-engagement/internal/usecase/engagement.go:303-321` (called by
+`notify` for an order and by `BillIssued` for a bill) stores the message, calls `Channel.Send`, and
+marks it completed. The channel is the e-mail or SMS provider (or a gateway in front of both). A
+bill and an order message use the same port and the same contract: the provider sees one `Message`
+either way.
 
 ## 2. Operations
 
-### 2.1 Send (`ports.go:70`)
+### 2.1 Send (`ports.go:71`)
 
 Delivers one message to its receiver.
 
-Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:242-255`):
+Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:243-262`):
 
 | Field | Type | Meaning |
 |---|---|---|
 | ID | string (UUID) | message id; the **idempotency key** |
-| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected` (`domain.go:198-204`) |
-| ChannelType | string | the channel; today always `log` (`domain.go:271`, `NewMessage`) |
+| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:198-208`) |
+| ChannelType | string | the channel; today always `log` (`domain.go:286`, `NewMessage`; `domain.go:339`, `NewBillMessage`) |
 | Subject | string | short subject |
-| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:261-270`) |
+| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:272-289`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:337-345`) |
 | CustomerID | string | opaque customer id, at most 128 characters; **the only receiver the message holds** |
-| OrderID | string (UUID) | the order |
+| OrderID | string (UUID) | the order; empty for a bill message |
+| BillID | string (UUID) | the bill (the customer's reference, also in the content); empty for an order message. Exactly one of OrderID and BillID is set |
 | CreatedAt | time (UTC) | when the message was created |
 | State | string | platform-internal lifecycle state (`completed`, `failed`); not for the provider |
 | SendTime | time pointer | platform-internal: set when the send is accepted; not for the provider |
@@ -40,9 +44,9 @@ reported back (see section 11).
 
 ### 2.2 Receiver resolution
 
-The message holds no e-mail address or phone number: `domain.go:239-241` says a real channel
+The message holds no e-mail address or phone number: `domain.go:243-245` says a real channel
 "resolves the contact from Customer Management at send time". The adapter therefore needs the
-customer's contact from Customer Management (the `Customers` port at `ports.go:60` resolves only the
+customer's contact from Customer Management (the `Customers` port at `ports.go:61` resolves only the
 party type today) and the customer's channel preference and consent. A customer with no usable
 contact, or no consent, is a **definite** failure (see section 4), not a retry.
 
@@ -50,7 +54,7 @@ contact, or no consent, is a **definite** failure (see section 4), not a retry.
 
 The key is `Message.ID`. The platform sends a message at most once per success, but can call
 `Send` again for the same message after a crash between the send and the state update
-(`engagement.go:299-304`) or after a retry of the event. The adapter must pass `Message.ID` to the
+(`engagement.go:315-320`) or after a retry of the event. The adapter must pass `Message.ID` to the
 provider as its idempotency key (or de-duplicate itself), so the customer is not notified twice.
 The provider must honour the key for at least 24 hours (recommended).
 
@@ -61,19 +65,19 @@ The port has no typed error; any non-nil error is a failed send.
 | Provider outcome | Adapter returns | Platform behaviour |
 |---|---|---|
 | Accepted (2xx) | `nil` | Message marked `completed` with the send time |
-| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted; below `MaxSendAttempts` (3, `domain.go:216`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:309-324`) |
+| Transient: unreachable, timeout, 5xx, 429 | non-nil error | Failure counted; below `MaxSendAttempts` (3, `domain.go:220`) the error is returned and the event retried; at the ceiling the message becomes `failed` and the event is acknowledged for an operator (`engagement.go:323-341`) |
 | Definite: invalid address, no consent, blocked recipient | non-nil error | Same path today: retried until the ceiling, then `failed`. A typed error that fails at once is a follow-up (section 11) |
 
 An adapter's error may carry the resolved contact, so the use case does not log it
-(`engagement.go:320-321`). The **adapter** logs its own cause, redacted: message id, type,
+(`engagement.go:335-336`). The **adapter** logs its own cause, redacted: message id, type,
 provider status code, never the address, phone number, subject or content.
 
 ## 5. Timeouts and retries
 
 - Adapter deadline per `Send`: recommended 10 s, from configuration. The consumer's message
-  timeout is 30 s (`services/customer-engagement/cmd/server/main.go:210`).
+  timeout is 30 s (`services/customer-engagement/cmd/server/main.go:216` for the order queue, `:235` for the bill queue).
 - Retries are made by the platform: the shared consumer redelivers the event, three attempts in all
-  (`engagement.go:284-286`, `domain.go:214-216`). The adapter does not retry inside `Send` beyond
+  (`engagement.go:283-287`, `domain.go:218-220`). The adapter does not retry inside `Send` beyond
   its deadline.
 
 ## 6. Authentication and authorization
@@ -99,7 +103,10 @@ service (the `NewMessage` text), not at the provider, until a template contract 
 ## 9. Personal data
 
 The provider receives the customer's contact and the message text: personal data processed on
-the platform's behalf. A data-processing agreement is required, the provider must not keep content
+the platform's behalf. A bill message's text adds the bill id (the reference), the period, the
+total and the amount due, and the bill date: financial data about the customer, so the agreement
+covers it too. The bill message carries no due date (Billing has no payment terms) and no link
+(there is no customer-facing bill page yet; the reference is the bill id). A data-processing agreement is required, the provider must not keep content
 longer than its delivery log retention (agreed in the agreement), and must not use the data for
 anything else. The platform itself stores and logs only the opaque customer id
 (`log.go:12-14`).
@@ -107,7 +114,7 @@ anything else. The platform itself stores and logs only the opaque customer id
 ## 10. Test double and contract test
 
 The mock `Log` writes `notification sent` with channel, message id, type, customer id and order id
-to the log and returns nil (`log.go:23-27`, log call at `:24-25`). It logs neither subject nor content. Use only in tests
+(or, for a bill message, bill id) to the log and returns nil (`log.go:23-28`, log call at `:25-26`). It logs neither subject nor content. Use only in tests
 and staging.
 
 A real adapter must pass a contract test, run against the mock and, in staging, against the
@@ -120,17 +127,19 @@ provider's sandbox:
 4. A customer with no contact returns a non-nil error and logs no personal data.
 5. The captured log output of any call contains none of: subject, content, address, phone number.
 6. A cancelled context makes `Send` return promptly.
+7. A bill message (`Type` `billIssued`, `BillID` set, `OrderID` empty) is accepted and de-duplicated
+   by `Message.ID` exactly like an order message; its content (amounts included) is not logged.
 
 ## 11. Not implemented by the current mock
 
 - Any delivery: it only logs, and cannot fail, so the failure path (`RecordSendFailure`, the
   `failed` state) is tested only with other doubles.
 - Receiver resolution, channel preference and consent: no contact is looked up.
-- A channel choice: `ChannelType` is fixed to `log` (`domain.go:271`) and shown to clients as
+- A channel choice: `ChannelType` is fixed to `log` (`domain.go:286`, `:339`) and shown to clients as
   `messageType` (`handler/dto.go:44`). Real channels need a per-customer value.
 - Authentication, deadlines (it ignores the context), rate limiting.
 - A delivery id and delivery status callbacks (delivered, bounced): `Send` returns only an error.
 - Typed definite failures that skip the retries.
 - Templates and localisation: the text is built in `NewMessage`, English only.
 - Refusal to run in production: the channel is constructed directly in
-  `cmd/server/main.go:203`. Real channel work is `gap-025-customer-engagement-real-channel`.
+  `cmd/server/main.go:209`. Real channel work is `gap-025-customer-engagement-real-channel`.

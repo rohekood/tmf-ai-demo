@@ -1,22 +1,67 @@
 {
   "title": "Notify the customer when a bill is issued",
   "description": "Priority: P2. Customers are not told about new bills. Evidence: services/billing-invoicing outbox, services/customer-engagement. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/customer-engagement",
   "depends_on": [],
   "checklist": [
     {
       "step": "billing publishes an evt bill issued via the outbox; customer-engagement sends the notification once per bill",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Event is evt.bill.issued on a new topic exchange ex.domain.billing; customer-engagement consumes it from its own queue q.customer.engagement.bills (with a dead-letter chain), declared in scripts/rabbitmq/definitions.json.",
+      "rationale": "Follows evt.<entity>.<verb> like evt.quote.accepted. Rejected: reusing q.customer.engagement (a consumer binds one exchange) and a per-run event (a run can make several bills, one per currency; the notification is per bill)."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Billing records the event in a new transactional outbox (migration 000004, relay and pruner copied from services/appointment) in the transaction that stores the bills; it adds a RABBITMQ_URL requirement and BILLING_INVOICING_OUTBOX_RETENTION.",
+      "rationale": "A bill is never made unannounced and a rolled-back run announces nothing. Rejected: publishing after commit from the handler (a crash loses the event). Re-runs and empty runs record nothing, so billId is the idempotency key."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "The notification carries bill id (the reference), period, total, amount due, currency and bill date. It has no due date and no link.",
+      "rationale": "Billing has no payment terms, so a due date would be invented; no customer-facing bill page exists, so the bill id is the reference. A fully prepaid bill (amount due 0.00) is still announced."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "communication_messages is generalised (migration 000006): order_id nullable, new bill_id, CHECK exactly one, UNIQUE (bill_id, type); Message gets BillID.",
+      "rationale": "Reuses the existing processed-message dedupe (ON CONFLICT DO NOTHING plus state check) so redeliveries, replays and replicas send once. Rejected: a separate table (second send pipeline) and stuffing the bill id into order_id (type uuid, wrong meaning)."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "An invalid bill event, including one without a customerId, is dead-lettered (permanent) rather than dropped.",
+      "rationale": "Order events without a customer are dropped because older publishers omitted it; a bill always has one, so its absence is a defect an operator must see."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Bills made before this change are not announced; no backfill.",
+      "rationale": "Nobody asked to be told late about old bills; matches the existing no-backfill decision for order-created."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "The Helm charts and tmf-gitops topology are not touched.",
+      "rationale": "gitops is on hold and neither service has a chart yet (gap-025-invoicing-chart, gap-025-customer-engagement-chart); docs state that the topology must be mirrored there."
     }
   ]
 }

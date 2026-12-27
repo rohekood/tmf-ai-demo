@@ -163,6 +163,32 @@ type orderEvent struct {
 	Decision string `json:"decision"`
 }
 
+// billEvent is the part of evt.bill.issued (docs/interfaces/billing-invoicing.json) the service reads.
+type billEvent struct {
+	BillID     string `json:"billId"`
+	CustomerID string `json:"customerId"`
+	Period     string `json:"period"`
+	Currency   string `json:"currency"`
+	Gross      string `json:"gross"`
+	AmountDue  string `json:"amountDue"`
+	BillDate   string `json:"billDate"`
+}
+
+// HandleBillIssued handles evt.bill.issued. An event that can never be processed (not JSON, a
+// billId that is no UUID, a field the notice cannot be built from) is dead-lettered
+// (rabbitmq.Permanent); any other failure is returned and retried.
+func (e *Events) HandleBillIssued(ctx context.Context, payload []byte) error {
+	var evt billEvent
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := e.svc.BillIssued(ctx, domain.BillEvent(evt))
+	if errors.Is(err, domain.ErrInvalidEvent) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // HandleOrderCreated handles evt.order.management.created.
 func (e *Events) HandleOrderCreated(ctx context.Context, payload []byte) error {
 	return handle(ctx, payload, e.svc.OrderCreated)

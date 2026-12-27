@@ -22,6 +22,7 @@ import (
 
 type fakeSvc struct {
 	created, completed, held, cancelled, reviewed []domain.OrderEvent
+	bills                                         []domain.BillEvent
 	err                                           error
 	messages                                      []domain.Message
 	accounts                                      []domain.LoyaltyAccount
@@ -52,6 +53,11 @@ func (f *fakeSvc) OrderCancelled(_ context.Context, e domain.OrderEvent) error {
 
 func (f *fakeSvc) OrderReviewed(_ context.Context, e domain.OrderEvent) error {
 	f.reviewed = append(f.reviewed, e)
+	return f.err
+}
+
+func (f *fakeSvc) BillIssued(_ context.Context, e domain.BillEvent) error {
+	f.bills = append(f.bills, e)
 	return f.err
 }
 
@@ -327,6 +333,44 @@ func TestEvents_HeldCancelledAndReviewedCarryTheirOutcome(t *testing.T) {
 	for _, h := range []func(context.Context, []byte) error{ev.HandleOrderHeld, ev.HandleOrderCancelled, ev.HandleOrderReviewed} {
 		assert.True(t, errors.Is(h(ctx, []byte(`nope`)), rabbitmq.ErrPermanent), "undecodable is dead-lettered")
 	}
+}
+
+func TestEvents_BillIssuedCarriesTheBillAndFailsAsOrderEventsDo(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+	payload := `{"billId":"b-1","billingAccountId":"c-1","customerId":"c-1","period":"2026-12","currency":"EUR",
+		"gross":"12.00","amountDue":"2.95","billDate":"2026-12-25T10:00:00Z","extra":"ignored"}`
+
+	require.NoError(t, ev.HandleBillIssued(ctx, []byte(payload)))
+
+	assert.Equal(t, []domain.BillEvent{{
+		BillID: "b-1", CustomerID: "c-1", Period: "2026-12", Currency: "EUR", Gross: "12.00", AmountDue: "2.95",
+		BillDate: "2026-12-25T10:00:00Z",
+	}}, svc.bills)
+
+	assert.True(t, errors.Is(ev.HandleBillIssued(ctx, []byte(`nope`)), rabbitmq.ErrPermanent), "undecodable is dead-lettered")
+	svc.err = fmt.Errorf("%w: billId is not a UUID", domain.ErrInvalidEvent)
+	assert.True(t, errors.Is(ev.HandleBillIssued(ctx, []byte(`{}`)), rabbitmq.ErrPermanent), "an invalid event is dead-lettered")
+	svc.err = errors.New("database down")
+	err := ev.HandleBillIssued(ctx, []byte(`{}`))
+	require.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err), "a transient failure is retried")
+}
+
+func TestListMessages_ABillMessageNamesItsBillNotAnOrder(t *testing.T) {
+	svc := newSvc()
+	svc.messages = []domain.Message{{ID: "m-9", Type: domain.TypeBillIssued, ChannelType: "log", State: domain.StateCompleted,
+		CustomerID: "cust-1", BillID: "b-1", CreatedAt: t0}}
+
+	rec := get(serve(svc), handler.MessagePath+"?receiver.id=cust-1")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var out []map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.Len(t, out, 1)
+	assert.Equal(t, "billIssued", out[0]["type"])
+	assert.Equal(t, []any{map[string]any{"name": "billId", "value": "b-1"}}, out[0]["characteristic"])
 }
 
 func TestEvents_PermanentVersusTransientFailures(t *testing.T) {

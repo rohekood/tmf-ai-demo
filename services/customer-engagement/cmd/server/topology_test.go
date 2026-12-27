@@ -27,11 +27,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_topology")})) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.customer.engagement")
+	topologytest.AssertConsumes(t, &rec, "q.customer.engagement", "q.customer.engagement.bills")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -110,4 +110,75 @@ func TestDefinitionsBindTheEngagementFlow(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, found, "the dead-letter exchange is declared exactly once")
+}
+
+// The bill queue is provisioned the same way: bound to Billing's exchange for evt.bill.issued only,
+// declared there (the publisher's relay publishes to it; a publish to an undeclared exchange fails),
+// and dead-lettering to its own exchange and queue.
+func TestDefinitionsBindTheBillQueueToBillingsExchange(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+			Internal   bool   `json:"internal"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source          string `json:"source"`
+			Destination     string `json:"destination"`
+			DestinationType string `json:"destination_type"`
+			Key             string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.customer.engagement.bills", billQueue)
+	assert.Equal(t, "ex.domain.billing", billingExchange)
+
+	fed := map[string]bool{}
+	for _, b := range defs.Bindings {
+		if b.Destination == billQueue {
+			assert.Equal(t, "queue", b.DestinationType)
+			fed[b.Source+" : "+b.Key] = true
+		}
+	}
+	assert.Equal(t, map[string]bool{"ex.domain.billing : evt.bill.issued": true}, fed, "the queue is bound to the bill event and nothing else")
+
+	exchanges := map[string]string{}
+	for _, e := range defs.Exchanges {
+		exchanges[e.Name] = e.Type
+		if e.Name == billingExchange {
+			assert.True(t, e.Durable)
+			assert.False(t, e.AutoDelete)
+			assert.False(t, e.Internal, "the relay must be able to publish to it")
+		}
+	}
+	assert.Equal(t, "topic", exchanges[billingExchange], "Billing's exchange is declared")
+	assert.Equal(t, "fanout", exchanges[billQueue+".dlx"], "the dead-letter exchange is declared")
+
+	dead := false
+	for _, b := range defs.Bindings {
+		dead = dead || (b.Source == billQueue+".dlx" && b.Destination == billQueue+".dlq" && b.Key == "")
+	}
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == billQueue || q.Name == billQueue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, billQueue)
+	assert.Equal(t, billQueue+".dlx", queues[billQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, billQueue+".dlq")
 }

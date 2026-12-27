@@ -11,8 +11,9 @@ import (
 // Repository stores messages, accounts and accruals. Every write takes the context's transaction
 // (TransactionManager.Run), so the audit trigger records who changed what.
 type Repository interface {
-	// CreateMessage inserts m unless the order already has a message of that type, and returns the
-	// stored message (the existing one when it was not inserted) with whether it was inserted.
+	// CreateMessage inserts m unless its order (or, for a bill message, its bill) already has a
+	// message of that type, and returns the stored message (the existing one when it was not
+	// inserted) with whether it was inserted.
 	CreateMessage(ctx context.Context, m domain.Message) (stored domain.Message, inserted bool, err error)
 	// MarkMessageSent moves the message to completed at sentAt.
 	MarkMessageSent(ctx context.Context, id string, sentAt time.Time) error
@@ -85,6 +86,10 @@ type Engagement interface {
 	// OrderReviewed sends the order-not-approved notification for a rejected review
 	// (evt.order.management.reviewed), once per order; an approval sends nothing.
 	OrderReviewed(ctx context.Context, e domain.OrderEvent) error
+
+	// BillIssued sends the new-bill notification (evt.bill.issued), once per bill: a redelivery
+	// sends nothing more.
+	BillIssued(ctx context.Context, e domain.BillEvent) error
 
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
 	ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error)

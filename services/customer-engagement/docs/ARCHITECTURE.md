@@ -6,14 +6,15 @@ answer D to Q1 on `gap-025-order-to-cash-scope`). One service hosts two ODA comp
 both are driven by the same two Order Management events and neither has another trigger yet:
 
 * **Communication Management** (TMF681): the order-created, -completed, -held, -cancelled and
-  -rejected notifications.
+  -rejected notifications, and the new-bill notification (Billing's `evt.bill.issued`, section 2).
 * **Loyalty Management** (TMF658): the points a completed order earns.
 
 This is the **first slice**: notifications go through a **mock channel** that writes a redacted
 line to the log, and the points follow one rule (section 4). Northbound: a read-only REST API,
 unauthenticated until `gap-025-customer-engagement-api-auth`. Southbound: one RPC query to
 Customer Management (`query.customer.get`, section 4.4) to learn whether a customer is B2C or B2B;
-the service publishes no events (so it has no outbox).
+the service publishes no events (so it has no outbox). Notifications leave through the
+`ports.Channel` port, whose provider contract is `docs/interfaces/external/notification-channel.md`.
 
 ```
 ex.domain.order  evt.order.management.created   -> q.customer.engagement -> notification "orderCreated"
@@ -23,15 +24,18 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
                  evt.order.management.cancelled -> q.customer.engagement -> unspent points reversed, then "orderCancelled" (result cancelled)
                  evt.order.management.reviewed  -> q.customer.engagement -> "orderRejected" (decision rejected)
                  (dead letters: q.customer.engagement.dlx -> q.customer.engagement.dlq)
+ex.domain.billing evt.bill.issued               -> q.customer.engagement.bills -> notification "billIssued"
+                 (dead letters: q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq)
 ```
 
 ## 1. Model (`internal/core/domain`)
 * **Message** (TMF681 `CommunicationMessage`): `type` (`orderCreated`, `orderCompleted`,
-  `orderHeld`, `orderCancelled`, `orderRejected`),
+  `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued`),
   `channelType` (`log`, the mock channel; TMF `messageType`), `state` (`initial`, then `completed`
   once the channel took it, or `failed` once it refused the send `MaxSendAttempts` = 3 times; the
   count is `attempts`, not exposed), `subject`, `content`, the receiver (the **opaque customer id**) and the
-  order id (a `characteristic`). **No name, e-mail address or phone number is stored or logged**:
+  order id or, for a bill notification, the bill id (a `characteristic` `orderId` or `billId`: a
+  message is about exactly one of them). **No name, e-mail address or phone number is stored or logged**:
   the real channel (follow-up) resolves the contact from Customer Management when it sends.
 * **LoyaltyAccount** (TMF658): one per customer, `balance` in points (`unit: point`). Created by the
   customer's first accrual.
@@ -45,7 +49,7 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
   spends and an expiry forfeits.
 
 ## 2. Events consumed (`internal/adapter/handler`, `cmd/server`)
-One queue, `q.customer.engagement`, bound to `ex.domain.order` for the five keys; contract in
+The order queue, `q.customer.engagement` (the bill queue is section 2.1), bound to `ex.domain.order` for the five keys; contract in
 `docs/interfaces/order-management.json`. Delivery is at-least-once (the shared consumer retries a
 failure three times and then dead-letters the message to `q.customer.engagement.dlq`, nothing
 redelivers it: an operator replays it; a permanent failure is dead-lettered at once, without retries).
@@ -85,11 +89,60 @@ would have to re-derive "order received" from the order table of another service
 a late "your order has been received" for orders that may long be completed. The service accepts the
 gap; only orders created after the `customerId` change are notified.
 
+### 2.1 Bill issued (`evt.bill.issued`)
+Billing and Invoicing publishes it through its transactional outbox to `ex.domain.billing` once
+per bill (`docs/interfaces/billing-invoicing.json`). It has a queue of its own,
+`q.customer.engagement.bills` (a consumer is bound to one exchange; the dead-letter chain is
+`q.customer.engagement.bills.dlx` -> `.dlq`), and its own consumer on the same connection, so the
+supervisor, the probes (`/readyz` reports the consumers of the connection) and the reconnect work as
+for the order queue. Handler: `HandleBillIssued`, use case `BillIssued`.
+
+| Event | Payload read | Effect |
+| --- | --- | --- |
+| `evt.bill.issued` | `billId`, `customerId`, `period`, `currency`, `gross`, `amountDue`, `billDate` | one `billIssued` message per bill, sent through the channel |
+
+* **What the notification carries (decision).** The subject `New bill` and a text with the **bill
+  id** (the customer's reference to the bill), the **period**, the **total** (`gross`) and the
+  **amount due** with the currency, and the **bill date**: `Your bill <id> for 2026-12 is ready.
+  Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` The amount due is the
+  total less what checkout already collected, so it is `0.00` for a bill that is fully prepaid;
+  such a bill is still announced (the customer is told every bill exists). Rejected: a **due date**
+  (Billing has no payment terms, so any date would be invented; it joins the text when Billing
+  publishes one), and a **link** (no customer-facing bill page exists yet; the bill id is the
+  reference and the operator reads it at `GET .../customerBill/{id}` on Billing). The wording is a
+  placeholder of the mock channel like the order texts (`domain.NewBillMessage`).
+* **Nothing personal anywhere.** The event holds the opaque customer id only; the message stores
+  the same; the log lines (`notification sent`, `notification failed ... left for an operator`)
+  carry message id, type, customer id and bill id, never the subject or content (the amounts) or
+  a contact. The contact is resolved by the real channel adapter at send time.
+* **Validation.** Everything the text is built from is checked first (`BillEvent.Validate`: a UUID
+  bill id, a customer id of 1-128 characters, `YYYY-MM`, a three-capital-letter currency, two
+  non-negative decimals, an RFC 3339 date); an event that fails is dead-lettered at once
+  (`rabbitmq.Permanent`) for an operator, because retrying cannot fix it. Unlike an order event, one
+  **without a customer is not dropped**: a bill always has one, so its absence is a defect to see
+  in the dead-letter queue, not a case to skip.
+* **Exactly once per bill.** `communication_messages` now holds messages about an order or about a
+  bill (`order_id` is nullable, `bill_id` is new, a `CHECK` makes it exactly one of them, migration
+  000006) and has `UNIQUE (bill_id, type)` next to `UNIQUE (order_id, type)`. The insert is
+  `ON CONFLICT DO NOTHING` and the stored row is read back: a message already `completed` or
+  `failed` is not sent again, so a redelivery (the relay is at-least-once), an operator's replay of a
+  dead letter and a second replica send nothing more. Same store-send-mark sequence, the same
+  three-attempt ceiling and the same crash window as the order messages (section 3).
+  Tests: `TestBillIssued_SendsOneNotificationPerBillWhateverTheDeliveries`,
+  `TestCreateMessage_ConcurrentDuplicatesOfABillInsertOne`, `TestRun_EndToEnd_BillIssuedNotifiesOncePerBill`
+  (real broker and database: five deliveries, one message, one send).
+* **Rollout.** Bills issued before Billing publishes the event are not announced (no backfill, see
+  Billing's `ARCHITECTURE.md` section 8). Billing and this service can be deployed in either order:
+  an event published before this queue exists is dropped by the broker (the compose and production
+  topology is provisioned from `definitions.json` / tmf-gitops, which must carry
+  `ex.domain.billing`, the queue, its dead-letter chain and the binding).
+
 ## 3. Idempotency
-Every step is keyed by the order, in the database, so it holds across redeliveries, restarts and
+Every step is keyed by the order (or, for a bill notification, the bill), in the database, so it holds across redeliveries, restarts and
 replicas:
-* `communication_messages` has `UNIQUE (order_id, type)`: the insert is `ON CONFLICT DO NOTHING`
-  and the stored row is read back. A message already `completed` is not sent again.
+* `communication_messages` has `UNIQUE (order_id, type)` and `UNIQUE (bill_id, type)`: the insert is
+  `ON CONFLICT DO NOTHING` and the stored row is read back. A message already `completed` is not
+  sent again.
 * `loyalty_accruals` has `UNIQUE (order_id)`. The accrual insert and the credit of the customer's
   account (`loyalty_accounts`, upsert on `customer_id`, `balance = balance + points`) are **one
   transaction**: a duplicate inserts nothing and credits nothing, and a failure after the insert
@@ -249,10 +302,11 @@ system user `system.customer-engagement` when the event carries none; writes tak
 write outside a transaction is refused, pinned by a source scan and a runtime test).
 
 ## 7. PII and logging
-The service holds the opaque customer id and the order id, nothing else about a person. The mock
-channel logs `{channel, messageId, type, customerId, orderId}`: not the subject, not the content.
+The service holds the opaque customer id and the order id (or bill id), nothing else about a person.
+The mock channel logs `{channel, messageId, type, customerId, orderId or billId}`: not the subject,
+not the content (the bill amounts are in the content).
 HTTP request logs carry method, path, status and correlation id, **never the query string**
-(it names the customer). `TestLog_SendWritesARedactedSummary` and
+(it names the customer). `TestLog_SendWritesARedactedSummary`, `TestLog_SendNamesTheBillOfABillNotificationAndLogsNoText` and
 `TestMiddleware_EchoesTheCorrelationIdAndNeverLogsTheQuery` pin both.
 
 ## 8. Operations
@@ -263,7 +317,9 @@ the start, and so does the retired `LOYALTY_POINTS_BASIS`. The service needs Cus
 answering `query.customer.get` on `customer.events` to accrue points (section 4.4). Compose: service `customer-engagement`, port
 `${CUSTOMER_ENGAGEMENT_PORT:-8094}`, database from `scripts/db-init.sql`. The broker topology is in
 `scripts/rabbitmq/definitions.json` (queue, dead-letter exchange and queue, six bindings; pinned
-by `TestDefinitionsBindTheEngagementFlow`); the tmf-gitops mirror is recorded in
+by `TestDefinitionsBindTheEngagementFlow`; and the bill queue `q.customer.engagement.bills` with its
+dead-letter chain, bound to `ex.domain.billing` for `evt.bill.issued`, pinned by
+`TestDefinitionsBindTheBillQueueToBillingsExchange`); the tmf-gitops mirror is recorded in
 `gap-025-customer-engagement-chart` (its binding list predates the held, cancelled and reviewed
 bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exist).
 
