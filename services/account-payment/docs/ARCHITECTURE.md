@@ -5,7 +5,7 @@ Account Management (TMF666) and Payment Management (TMF676) are the first money 
 order-to-cash scope (`docs/ANALYSIS.md` s.2.2, owner answer D to Q1, task
 `gap-025-order-to-cash-scope`); they are grouped because each is tiny and they are coupled (a payment
 is booked against a billing account). One **billing account per customer**, created by consuming Customer Management's
-`evt.customer.created` or explicitly over a TMF666 REST API, and read over it, and **payment capture** against a **mock gateway**, with an
+`evt.customer.created` or explicitly over a TMF666 REST API, and read over it, and **payment capture** against a **gateway** (the in-process mock until a real provider's adapter exists), with an
 **idempotency key**, over a TMF676 REST API. Hexagonal layout like the other Postgres services
 (`internal/core`, `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate
 migrations; modelled on `services/agreement`.
@@ -133,6 +133,23 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   for the saga (commands in, events out, keyed by saga id) with no HTTP endpoint, so reusing it would
   need a new request-reply contract on the saga's exchange. A real provider replaces the adapter behind
   the same port; the per-key lock below already makes the call happen once under concurrency.
+* **The gateway is an external system (decision).** `ports.Gateway` has a provider contract,
+  `docs/interfaces/external/payment-gateway.md` (capture, void, idempotency key, SCA/3DS, error
+  mapping, timeouts, what the mock does not do), and a contract test every adapter must pass,
+  `internal/core/ports/gatewaycontract` (the mock passes it in `internal/adapter/gateway`). The
+  adapter is chosen by `GATEWAY_PROVIDER` (`mock`, the default and the only value until a real
+  adapter exists; anything else stops the start). With `APP_ENV=production` (or `prod`) the mock is
+  refused unless `GATEWAY_ALLOW_MOCK=true` (then a warning is logged); the check runs before the
+  database and the broker are opened (`cmd/server/gateway.go`, as geo-address does for its GIS).
+  `docker-compose.yml` and the Helm chart (`env.appEnv`, `env.gatewayProvider`, `env.gatewayAllowMock`, empty by
+  default and then unset) forward the three variables; the tmf-gitops values do not set them yet. **Refund** is not
+  on the port (decision): nothing calls it, the saga compensates with a void; the contract records
+  the gap and the shape a refund will have, and it is added with the use case that needs it.
+  Rejected: a refund method with no caller (unreachable code, and a mock and contract case to keep
+  in step), and a startup flag per environment other than `APP_ENV` (the BFF and geo-address already
+  read it). `mock-billing` (pocv) is not an adapter of this port: it replaces the saga consumer as a
+  whole (`SAGA_PAYMENT_CONSUMER=false`), so the refusal does not apply to it; it is retired in the
+  cluster by `gap-025-account-payment-saga-cluster-enable`.
 * **Idempotency (decision).** The key is scoped to the billing account: `(account_id,
   idempotency_key)` is unique in `payments`. Every stored payment carries `request_hash`, a SHA-256 of
   the account, name, description, payment method, currency and amount in minor units (not the key).
