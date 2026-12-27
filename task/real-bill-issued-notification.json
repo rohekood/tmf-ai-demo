@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-27T23:37:40Z",
@@ -69,5 +69,23 @@
     "pr_number": 802,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/802",
     "pushed_at": "2026-12-27T23:38:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-27T23:56:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/802",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docs/ANALYSIS.md still says Billing is 'no broker, no events' and the Customer Engagement row omits the bill notification; both contradict the code (outbox relay, ex.domain.billing, q.customer.engagement.bills, RABBITMQ_URL required). Update both rows.",
+        "file": "docs/ANALYSIS.md",
+        "line": 85
+      },
+      {
+        "summary": "task/gap-025-invoicing-chart.json says 'no RabbitMQ settings: the service uses no broker ... definitions.json is unchanged'; now false, a chart built from it omits the required RABBITMQ_URL and the pod fails at start. Correct the description and checklist (RABBITMQ_URL secret key, topology items recorded for gitops).",
+        "file": "task/gap-025-invoicing-chart.json",
+        "line": 3
+      }
+    ],
+    "notes": "Code verified: 100% coverage under -race (both modules and pkg), send/record ordering and missing-outbox mutations fail tests, migration 000006 up/down checked on a database with order rows, compose smoke with real Rating (one message per bill, redelivery/re-run/invalid event handled, DLQ gets the invalid one), checks/e2e/topology/merge-tree clean. Delivery is at-least-once send with exactly-once record, and the docs say so. Only the two stale doc statements block."
   }
 }
