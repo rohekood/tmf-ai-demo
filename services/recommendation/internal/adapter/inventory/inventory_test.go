@@ -2,6 +2,7 @@ package inventory_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -13,6 +14,32 @@ import (
 	"tmf/services/recommendation/internal/adapter/inventory"
 	"tmf/services/recommendation/internal/core/domain"
 )
+
+type stubTokens struct {
+	token string
+	err   error
+}
+
+func (s stubTokens) Token(context.Context) (string, error) { return s.token, s.err }
+
+var tokens = stubTokens{token: "svc-token"}
+
+func TestHeldOfferingsPresentsItsServiceTokenAndStopsWithoutOne(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+
+	_, err := inventory.New(srv.URL, srv.Client(), tokens).HeldOfferings(context.Background(), "c")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Bearer svc-token"}, auth)
+
+	_, err = inventory.New(srv.URL, srv.Client(), stubTokens{err: errors.New("idp down")}).HeldOfferings(context.Background(), "c")
+	require.ErrorIs(t, err, domain.ErrDependency)
+	assert.Len(t, auth, 1, "no request is sent without a token")
+}
 
 func TestHeldOfferingsReadsTheCustomersProducts(t *testing.T) {
 	var gotQuery string
@@ -29,7 +56,7 @@ func TestHeldOfferingsReadsTheCustomersProducts(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ids, err := inventory.New(srv.URL+"/", srv.Client()).HeldOfferings(context.Background(), "cust 1&x")
+	ids, err := inventory.New(srv.URL+"/", srv.Client(), tokens).HeldOfferings(context.Background(), "cust 1&x")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"fiber"}, ids)
 	assert.Equal(t, "limit=500&offset=0&relatedParty.id=cust+1%26x", gotQuery, "the customer id is escaped into one parameter")
@@ -48,7 +75,7 @@ func TestHeldOfferingsFollowsThePaging(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"status":"created","productOffering":{"id":"b"}}]`))
 	}))
 	defer srv.Close()
-	ids, err := inventory.New(srv.URL, srv.Client()).HeldOfferings(context.Background(), "c")
+	ids, err := inventory.New(srv.URL, srv.Client(), tokens).HeldOfferings(context.Background(), "c")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a", "b"}, ids)
 	assert.Equal(t, []string{"0", "500"}, offsets)
@@ -62,7 +89,7 @@ func TestHeldOfferingsStopsOnAnEmptyPageOrMissingTotal(t *testing.T) {
 		_, _ = w.Write([]byte(`[]`))
 	}))
 	defer srv.Close()
-	ids, err := inventory.New(srv.URL, srv.Client()).HeldOfferings(context.Background(), "c")
+	ids, err := inventory.New(srv.URL, srv.Client(), tokens).HeldOfferings(context.Background(), "c")
 	require.NoError(t, err)
 	assert.Empty(t, ids)
 	assert.Equal(t, 1, calls)
@@ -71,7 +98,7 @@ func TestHeldOfferingsStopsOnAnEmptyPageOrMissingTotal(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"status":"created","productOffering":{"id":"a"}}]`))
 	}))
 	defer srv2.Close()
-	ids, err = inventory.New(srv2.URL, srv2.Client()).HeldOfferings(context.Background(), "c")
+	ids, err = inventory.New(srv2.URL, srv2.Client(), tokens).HeldOfferings(context.Background(), "c")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, ids)
 }
@@ -84,7 +111,7 @@ func TestHeldOfferingsGivesUpOnEndlessPaging(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"status":"created","productOffering":{"id":"a"}}]`))
 	}))
 	defer srv.Close()
-	_, err := inventory.New(srv.URL, srv.Client()).HeldOfferings(context.Background(), "c")
+	_, err := inventory.New(srv.URL, srv.Client(), tokens).HeldOfferings(context.Background(), "c")
 	assert.ErrorIs(t, err, domain.ErrDependency)
 	assert.Equal(t, 20, calls)
 }
@@ -101,7 +128,7 @@ func TestHeldOfferingsFailuresAreDependencyErrors(t *testing.T) {
 		"garbage": status(200, `nope`),
 		"object":  status(200, `{"a":1}`),
 	} {
-		_, err := inventory.New(srv.URL, srv.Client()).HeldOfferings(context.Background(), "c")
+		_, err := inventory.New(srv.URL, srv.Client(), tokens).HeldOfferings(context.Background(), "c")
 		assert.ErrorIs(t, err, domain.ErrDependency, name)
 		srv.Close()
 	}
@@ -110,8 +137,8 @@ func TestHeldOfferingsFailuresAreDependencyErrors(t *testing.T) {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	url := dead.URL
 	dead.Close()
-	_, err := inventory.New(url, http.DefaultClient).HeldOfferings(context.Background(), "c")
+	_, err := inventory.New(url, http.DefaultClient, tokens).HeldOfferings(context.Background(), "c")
 	assert.ErrorIs(t, err, domain.ErrDependency)
-	_, err = inventory.New("http://bad host", http.DefaultClient).HeldOfferings(context.Background(), "c")
+	_, err = inventory.New("http://bad host", http.DefaultClient, tokens).HeldOfferings(context.Background(), "c")
 	assert.ErrorIs(t, err, domain.ErrDependency)
 }

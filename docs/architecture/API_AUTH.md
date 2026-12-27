@@ -1,8 +1,9 @@
 # Backend API authentication (`pkg/apiauth`)
 
 How a backend service authenticates and authorizes its REST API. First adopter: Order Management
-(`services/order-management/docs/ARCHITECTURE.md` s.2.2). The other services' API-auth tasks
-(`gap-025-*-api-auth`, `real-product-inventory-api-auth`, `gap-010-backend-scope-enforcement`) adopt the same package
+(`services/order-management/docs/ARCHITECTURE.md` s.2.2); second: Product Inventory
+(`services/product-inventory/docs/ARCHITECTURE.md` s.2). The other services' API-auth tasks
+(`gap-025-*-api-auth`, `gap-010-backend-scope-enforcement`) adopt the same package
 and the same claim and scope conventions instead of writing their own.
 
 ## Mechanism
@@ -18,7 +19,8 @@ and the same claim and scope conventions instead of writing their own.
   (`apiauth.PrincipalFrom`). Mount it in front of the router so unknown paths are covered too, and leave the probes outside it.
 * The service decides what a scope allows. A handler that finds no principal sees an empty one, which has no scope: it fails closed.
 * **Calling service:** `apiauth.ClientCredentials` is the OAuth2 client-credentials token source (cached, refreshed 30 s before
-  expiry). The BFF uses it for Order Management. The local issuer accepts the same form request (`grant_type=client_credentials`,
+  expiry). The BFF uses it for Order Management (`order:read:any`) and Product Inventory (`product:read:any`); Recommendation
+  uses it for Product Inventory. The local issuer accepts the same form request (`grant_type=client_credentials`,
   `client_id`, `scope`, `audience`) and signs a token whose `sub` is the client id.
 * **Tests:** `pkg/apiauth/apiauthtest` is an in-process issuer (discovery, JWKS, token endpoint) that mints tokens with any subject,
   scopes, permissions, customer, audience, expiry and a bad signature. Test-only: `pkg/rabbitmq/import_guard_test.go` fails the build of
@@ -28,7 +30,7 @@ and the same claim and scope conventions instead of writing their own.
 
 | Item | Convention |
 | --- | --- |
-| Scope names | `<resource>:<verb>` for the customer's own records (`order:read`, `order:cancel`), `<resource>:<verb>:any` for an operator or service across customers |
+| Scope names | `<resource>:<verb>` for the customer's own records (`order:read`, `order:cancel`, `product:read`), `<resource>:<verb>:any` for an operator or service across customers |
 | Customer claim | `https://tmf.rohekood.com/customer_id`, the customer-management customer id (the relatedParty id of the customer's orders and products), next to the email claim `https://tmf.rohekood.com/email` |
 | Scopes in the token | the `scope` string and the Auth0 `permissions` array are merged |
 | Own records only | a plain scope needs the customer claim and compares it with the record's customer; another customer's record is a `404` identical to an unknown id (no existence leak); a missing scope is `403` with `error="insufficient_scope"` |
@@ -40,6 +42,10 @@ and the same claim and scope conventions instead of writing their own.
   read any order, so any BFF compromise reads every order. Use a dedicated M2M application whose only scope is `order:read:any`,
   rotate its secret regularly and after any suspected leak, and restrict traffic to order-management with a network policy so only
   the BFF can reach it.
+* **Blast radius of the `product:read:any` credentials.** The BFF's and Recommendation's credentials for Product Inventory can read
+  any customer's products. Use one dedicated M2M application per calling service whose only scope is `product:read:any` (a leak of
+  one is then revoked without touching the other), rotate the secrets like the Order Management one, and restrict traffic to
+  product-inventory with a network policy so only those two services reach it.
 * **The dev issuer is never deployed.** The `devissuer` image (`services/self-service/bff/Dockerfile.devissuer`, compose
   `token-issuer`) grants any scope to any `client_id` through a secretless `client_credentials` grant. It is for local dev-auth runs
   only and must never appear in a Helm chart; services refuse a plain-`http` issuer in Kubernetes or with `APP_ENV=production`.
@@ -51,4 +57,6 @@ and the same claim and scope conventions instead of writing their own.
 * The identity provider does not emit the customer claim yet (`real-auth0-customer-id-claim`); the role model that grants scopes is
   `gap-010-jwt-roles-scopes-authorization`.
 * The JWKS is cached for five minutes; there is no token revocation list (tokens are short-lived).
-* Only Order Management has adopted it so far.
+* Order Management and Product Inventory have adopted it; the other services are open until their own tasks land.
+* Gaps in `pkg/apiauth` itself (clock-skew and concurrency tests, the token source's mutex held during the token request) are
+  tracked in `real-order-management-api-auth-followups`, not here.

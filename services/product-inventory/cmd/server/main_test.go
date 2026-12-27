@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
@@ -33,6 +34,8 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts (AUTH_ISSUER_URL).
+	testIssuer *apiauthtest.Issuer
 )
 
 func TestMain(m *testing.M) {
@@ -97,6 +100,10 @@ func runTests(m *testing.M) int {
 	}
 
 	defaultHealthPort = testProbePort
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
+
 	listenProbes = kernelAssignedPort(listenProbes)
 	return m.Run()
 }
@@ -139,6 +146,24 @@ func probeStatus(port, path string) int {
 	return resp.StatusCode
 }
 
+// operatorToken is a token of the operator scope (read any product), the way the BFF's and
+// Recommendation's service credentials read products.
+func operatorToken() string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: "test-operator", Scopes: []string{"product:read:any"}})
+}
+
+// restGet reads url from the TMF637 API with token ("" sends none).
+func restGet(url, token string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return http.DefaultClient.Do(req)
+}
+
 func waitProbe(t *testing.T, port, path string, want int) {
 	t.Helper()
 	require.Eventually(t, func() bool { return probeStatus(port, path) == want }, 60*time.Second, 10*time.Millisecond,
@@ -153,7 +178,7 @@ func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
 		case "HTTP_PORT":
 			return "0"
 		}
-		return ""
+		return authEnv(k)
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
@@ -190,11 +215,30 @@ func TestMainExecution(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return testRabbitURL
 		}
-		return ""
+		return authEnv(k)
 	})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
+	}
+}
+
+func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
+	for name, drop := range map[string]string{"issuer": "AUTH_ISSUER_URL", "audience": "AUTH_AUDIENCE"} {
+		t.Run(name, func(t *testing.T) {
+			err := run(context.Background(), func(k string) string {
+				switch k {
+				case "DB_URL":
+					return "postgres://unreachable.invalid/db"
+				case drop:
+					return ""
+				}
+				return authEnv(k)
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), drop)
+			assert.NotContains(t, err.Error(), "database", "refused before any connection")
+		})
 	}
 }
 
@@ -210,7 +254,7 @@ func TestRun_BadDBURL(t *testing.T) {
 		if k == "DB_URL" {
 			return "postgres://invalid:invalid@localhost:5432/invalid?sslmode=disable"
 		}
-		return ""
+		return authEnv(k)
 	})
 	if err == nil {
 		t.Fatalf("expected error, got nil")
@@ -225,7 +269,7 @@ func TestRun_BadRabbitURL(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return "amqp://invalid:invalid@localhost:5672/"
 		}
-		return ""
+		return authEnv(k)
 	})
 	if err == nil {
 		t.Fatalf("expected error, got nil")
@@ -235,6 +279,8 @@ func TestRun_BadRabbitURL(t *testing.T) {
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("DB_URL", testDBURL)
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
+	_ = os.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	_ = os.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -253,6 +299,17 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	}
+	return authEnv(k)
+}
+
+// authEnv is the auth configuration every run needs: the test issuer and its audience.
+func authEnv(k string) string {
+	switch k {
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -431,7 +488,7 @@ func TestRun_CreatesProductsEndToEnd(t *testing.T) {
 	}
 	listURL := "http://127.0.0.1:" + port + "/tmf-api/productInventory/v4/product?relatedParty.id=" + customer
 	list := func() []map[string]any {
-		resp, err := http.Get(listURL)
+		resp, err := restGet(listURL, operatorToken())
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -466,10 +523,37 @@ func TestRun_CreatesProductsEndToEnd(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{"id": customer, "role": "customer"}}, p["relatedParty"])
 	assert.Equal(t, []any{map[string]any{"name": "quantity", "value": float64(2)}}, p["productCharacteristic"])
 
-	resp, err := http.Get("http://127.0.0.1:" + port + p["href"].(string))
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	// The API is authenticated end to end with real tokens of the configured issuer: no token, a
+	// forged one, an expired one and one for another audience are 401; a customer reads only its
+	// own products (a foreign product looks unknown, a foreign list is refused); the operator
+	// scope reaches every product.
+	productURL := "http://127.0.0.1:" + port + p["href"].(string)
+	collection := "http://127.0.0.1:" + port + "/tmf-api/productInventory/v4/product"
+	customerToken := func(id string) string {
+		return testIssuer.Token(apiauthtest.Claims{Sub: "auth0|" + id, Customer: id, Scopes: []string{"product:read"}})
+	}
+	status := func(url, token string) int {
+		r, err := restGet(url, token)
+		require.NoError(t, err)
+		_ = r.Body.Close()
+		return r.StatusCode
+	}
+	for name, token := range map[string]string{
+		"none":           "",
+		"forged":         testIssuer.Token(apiauthtest.Claims{Sub: "u", Scopes: []string{"product:read:any"}, BadSignature: true}),
+		"expired":        testIssuer.Token(apiauthtest.Claims{Sub: "u", Scopes: []string{"product:read:any"}, TTL: -time.Hour}),
+		"other audience": testIssuer.Token(apiauthtest.Claims{Sub: "u", Scopes: []string{"product:read:any"}, Audience: "http://other/api"}),
+	} {
+		assert.Equal(t, http.StatusUnauthorized, status(productURL, token), "read with %s token", name)
+		assert.Equal(t, http.StatusUnauthorized, status(collection, token), "list with %s token", name)
+	}
+	assert.Equal(t, http.StatusOK, status(productURL, operatorToken()))
+	assert.Equal(t, http.StatusOK, status(productURL, customerToken(customer)), "the owner reads its product")
+	assert.Equal(t, http.StatusNotFound, status(productURL, customerToken("someone-else")), "a foreign product looks unknown")
+	assert.Equal(t, http.StatusForbidden, status(productURL, testIssuer.Token(apiauthtest.Claims{Sub: "u", Customer: customer})), "no scope")
+	assert.Equal(t, http.StatusOK, status(collection, customerToken(customer)), "the owner lists its products")
+	assert.Equal(t, http.StatusForbidden, status(collection+"?relatedParty.id=someone-else", customerToken(customer)))
+	assert.Equal(t, http.StatusOK, probeStatus(port, "/healthz"), "the probes stay open")
 }
 
 // The production failure: the broker drops the service's connections while it runs. The service
@@ -503,7 +587,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 			case "HTTP_PORT":
 				return testProbePort
 			}
-			return ""
+			return authEnv(k)
 		})
 	}()
 	port := probePort()

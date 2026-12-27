@@ -25,17 +25,25 @@ const (
 	maxBody = 16 << 20
 )
 
+// TokenSource supplies the access token the service presents to Product Inventory as itself (its
+// service credential, the OAuth2 client-credentials grant for the scope product:read:any).
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
 // Client reads holdings over HTTP.
 type Client struct {
-	base string
-	http *http.Client
+	base   string
+	http   *http.Client
+	tokens TokenSource
 }
 
 var _ ports.Holdings = (*Client)(nil)
 
-// New returns a Client for Product Inventory at baseURL (no trailing slash needed).
-func New(baseURL string, h *http.Client) *Client {
-	return &Client{base: strings.TrimRight(baseURL, "/"), http: h}
+// New returns a Client for Product Inventory at baseURL (no trailing slash needed) that presents
+// the token tokens supplies: Product Inventory answers a bearer token only.
+func New(baseURL string, h *http.Client, tokens TokenSource) *Client {
+	return &Client{base: strings.TrimRight(baseURL, "/"), http: h, tokens: tokens}
 }
 
 type product struct {
@@ -82,6 +90,11 @@ func (c *Client) page(ctx context.Context, customerID string, offset int) ([]pro
 		return nil, 0, fmt.Errorf("%w: product inventory: %w", domain.ErrDependency, err)
 	}
 	req.Header.Set("Accept", "application/json")
+	token, err := c.tokens.Token(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: product inventory: service token: %w", domain.ErrDependency, err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: product inventory: %w", domain.ErrDependency, err)
