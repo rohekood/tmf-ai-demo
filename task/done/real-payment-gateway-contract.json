@@ -30,19 +30,19 @@
     },
     {
       "step": "Rework (pr-decision): payment-gateway.md ports.go citations re-cited to the real lines (or by symbol) at every occurrence.",
-      "done": false
+      "done": true
     },
     {
       "step": "Rework (pr-decision): payment-gateway.md states the shop has no SCA/3DS step and a customer whose bank demands authentication is declined; the 'try again with a freshly authenticated method' sentence is removed.",
-      "done": false
+      "done": true
     },
     {
       "step": "Rework (pr-decision): section 2.3 names real-payment-refund-on-cancel and its open questions.",
-      "done": false
+      "done": true
     },
     {
       "step": "Rework (pr-decision): releases/charts/account-payment forwards APP_ENV, GATEWAY_PROVIDER, GATEWAY_ALLOW_MOCK (empty default); helm lint and helm template of both settings pass; values comment and docs (sections 10/11, ARCHITECTURE.md:144) updated; the followups task trimmed of the done items.",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
