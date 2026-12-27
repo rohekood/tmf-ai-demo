@@ -18,6 +18,7 @@ const REASON_COPY: Record<string, string> = {
     ARREARS: 'there is an outstanding balance on your account',
     ARREARS_LIMIT_EXCEEDED: 'your outstanding balance is above the allowed limit',
     HIGH_MONTHLY_COMMITMENT: 'the monthly amount of this order is high for your account',
+    BUREAU_UNAVAILABLE: 'we could not reach the credit agency to complete the check',
 };
 
 /** Friendly text for one reason code; an unknown (newer) code is shown as a generic phrase, never as the raw code. */

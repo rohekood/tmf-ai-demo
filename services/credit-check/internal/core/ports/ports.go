@@ -16,11 +16,24 @@ type AssessUseCase interface {
 	Assess(ctx context.Context, req domain.Request) (domain.Assessment, error)
 }
 
-// HistoryStore is the credit-history store, which stands in for an outside credit agency.
+// HistoryStore is Credit Check's own credit-history store: the customer's start date and the
+// defaults and arrears the platform recorded itself. Credit Check owns it. The outside credit
+// agency is the Bureau, a separate port.
 type HistoryStore interface {
 	// Find returns the customer's credit history. A customer with no record has a clean one (the
 	// zero domain.CreditHistory) and no error; an error means the store could not be read.
 	Find(ctx context.Context, customerID string) (domain.CreditHistory, error)
+}
+
+// Bureau is the outside credit agency (docs/interfaces/external/credit-bureau.md). A production
+// deployment runs a real provider's adapter; the stand-in is for tests and staging.
+type Bureau interface {
+	// Lookup returns the agency's report on the customer, with the arrears in q.Currency. A subject
+	// the agency has no record of is not an error: it is the report with no defaults and no
+	// arrears. Any failure (unreachable, timeout, throttled, malformed or invalid answer, subject
+	// not matched, no consent) is a non-nil error, never a clean report: the use case refers the
+	// order for review. The call must honour the context's deadline and cancellation.
+	Lookup(ctx context.Context, q domain.BureauQuery) (domain.BureauReport, error)
 }
 
 // CustomerSinceStore records where a customer's tenure counts from, learned from the customer

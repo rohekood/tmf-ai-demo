@@ -20,14 +20,13 @@ job of the tasks listed in the index, not something the mocks do today.
 |---|---|---|---|
 | Network management system (NMS) | `Network`, `ServiceTester` in `services/service-activation/internal/core/ports/ports.go` | mock `services/service-activation/internal/adapter/nms/mock.go` | [nms.md](nms.md) |
 | Notification channel (e-mail, SMS) | `Channel` in `services/customer-engagement/internal/core/ports/ports.go` | mock `services/customer-engagement/internal/adapter/channel/log.go` (logs a redacted line) | [notification-channel.md](notification-channel.md) |
-| Credit bureau | `HistoryStore` in `services/credit-check/internal/core/ports/ports.go` | PostgreSQL table `credit_history`, `services/credit-check/internal/adapter/repository/postgres_repo.go` (stands in for a bureau) | [credit-bureau.md](credit-bureau.md) |
+| Credit bureau | `Bureau` in `services/credit-check/internal/core/ports/ports.go` | stand-in `services/credit-check/internal/adapter/bureau/standin/standin.go` (answers from Credit Check's own history; refused with `APP_ENV=production` unless `CREDIT_BUREAU_ALLOW_STANDIN=true`) | [credit-bureau.md](credit-bureau.md) |
 | Payment gateway | `Gateway` in `services/account-payment/internal/core/ports/ports.go` | mock `services/account-payment/internal/adapter/gateway/mock.go` (in-process; refused with `APP_ENV=production` unless `GATEWAY_ALLOW_MOCK=true`) | [payment-gateway.md](payment-gateway.md) |
 | GIS (address and coverage) | `GIS` in `services/geo-address/internal/core/ports/ports.go` | stand-in `services/geo-address/internal/adapter/gis/standin.go` (footprint rules and the `gazetteer_ranges` table; refused with `APP_ENV=production` unless `GEO_GIS_ALLOW_STANDIN=true`) | [gis.md](gis.md) |
 | Field workforce management (WFM) | `Workforce` in `services/appointment/internal/core/ports/ports.go` | stand-in `services/appointment/internal/adapter/workforce/standin/standin.go` (the service's own technician tables; refused with `APP_ENV=production` unless `APPOINTMENT_WFM_ALLOW_STANDIN=true`) | [wfm.md](wfm.md) |
 | Network inventory of record | `Inventory` in `services/resource-allocation/internal/core/ports/ports.go` | stand-in `services/resource-allocation/internal/adapter/inventory/standin/standin.go` (the service's own `pool_items` table, seeded only on request; refused with `APP_ENV=production` unless `RESOURCE_INVENTORY_ALLOW_STANDIN=true`) | [network-inventory.md](network-inventory.md) |
 
-Other pending work that changes a contract here: `real-credit-bureau-port` (a real bureau adapter
-behind `HistoryStore`) and `gap-025-customer-engagement-real-channel` (a real e-mail or SMS
+Other pending work that changes a contract here: a real credit bureau adapter behind `Bureau` and `gap-025-customer-engagement-real-channel` (a real e-mail or SMS
 channel). When one of them lands it updates the contract's "Not implemented by the current mock"
 section.
 
