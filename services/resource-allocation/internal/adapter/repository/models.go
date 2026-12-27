@@ -85,27 +85,25 @@ type OrderItemModel struct {
 	ResourceSpecificationID string
 	State                   string
 	Reason                  string
-	// PoolItemID is the pool resource the item holds (or held, once cancelled).
+	// PoolItemID is the stand-in inventory's pool row the item holds (or held, once cancelled).
 	PoolItemID *string `gorm:"type:uuid"`
+	// ResourceRef and ResourceValue are the resource the network inventory reserved for the item
+	// (its id and name), kept once the item is cancelled; nil until reserved.
+	ResourceRef   *string
+	ResourceValue *string
 }
 
 // TableName is the table of the model.
 func (OrderItemModel) TableName() string { return "resource_order_items" }
 
-// itemRow is an order item read together with the pool resource it holds.
-type itemRow struct {
-	OrderItemModel
-	PoolValue *string
-}
-
-func (r itemRow) toDomain() domain.OrderItem {
+func (m OrderItemModel) toDomain() domain.OrderItem {
 	it := domain.OrderItem{
-		UID: r.ID, ID: r.ItemID, Action: r.Action, SpecificationID: r.ResourceSpecificationID,
-		State: r.State, Reason: r.Reason,
+		UID: m.ID, ID: m.ItemID, Action: m.Action, SpecificationID: m.ResourceSpecificationID,
+		State: m.State, Reason: m.Reason,
 	}
-	if r.PoolItemID != nil {
-		// A pool item has a value: the join found it through the foreign key.
-		it.Resource = &domain.Allocation{ID: *r.PoolItemID, Value: *r.PoolValue}
+	if m.ResourceRef != nil {
+		// SaveAllocation writes the two together.
+		it.Resource = &domain.Allocation{ID: *m.ResourceRef, Value: *m.ResourceValue}
 	}
 	return it
 }

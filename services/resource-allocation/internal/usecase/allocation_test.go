@@ -22,19 +22,39 @@ var (
 	errBoom = errors.New("boom")
 )
 
-// fakeRepo is an in-memory repository: one pool of two ports and an order store.
+// fakeRepo is an in-memory repository: the catalog and an order store.
 type fakeRepo struct {
 	ports.Repository // unused methods panic
 
-	specsErr, createErr, allocErr, findErr, releaseErr error
-	free                                               []string
-	orders                                             map[string]domain.Order
-	created, released                                  []domain.Order
+	specsErr, createErr, saveErr, findErr, cancelErr error
+	orders                                           map[string]domain.Order
+	created, cancelled                               []domain.Order
+	// saved is what SaveAllocation got, by item UID.
+	saved map[string]domain.Allocation
 	// existing, when set, is returned by CreateOrder as the stored order of the external id.
 	existing *domain.Order
-	// specKnown makes GetSpecification succeed; pool, when set, is what GetPool reads.
+	// specKnown makes GetSpecification succeed.
 	specKnown bool
-	pool      *domain.Pool
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{orders: map[string]domain.Order{}, saved: map[string]domain.Allocation{}}
+}
+
+// fakeInv is an in-memory network inventory: one pool of ports (RS_PORT) of the free values, the
+// calls it got, and the pool administration.
+type fakeInv struct {
+	free                 []string
+	allocErr, releaseErr error
+	reserved             []domain.ReserveRequest
+	released             [][]string
+	// reserveBudget and releaseBudget are the time left to the deadline of the last call (zero
+	// when the context had none).
+	reserveBudget, releaseBudget time.Duration
+	// poolsBudget and poolBudget are the same for the reads Pools and Pool.
+	poolsBudget, poolBudget time.Duration
+	// pool, when set, is what Pool reads.
+	pool *domain.Pool
 	// The pool administration: what the calls got and what they answer.
 	listed                     domain.PoolResourceFilter
 	added                      []string
@@ -43,8 +63,55 @@ type fakeRepo struct {
 	retiredAt                  time.Time
 }
 
-func newFakeRepo(free ...string) *fakeRepo {
-	return &fakeRepo{free: free, orders: map[string]domain.Order{}}
+func newFakeInv(free ...string) *fakeInv { return &fakeInv{free: free} }
+
+func (f *fakeInv) Pools(ctx context.Context) ([]domain.Pool, error) {
+	f.poolsBudget = budgetOf(ctx)
+	return nil, errBoom
+}
+func (f *fakeInv) Pool(ctx context.Context, id string) (domain.Pool, error) {
+	f.poolBudget = budgetOf(ctx)
+	if f.pool != nil {
+		p := *f.pool
+		p.SpecificationID = id
+		return p, nil
+	}
+	return domain.Pool{SpecificationID: id}, errBoom
+}
+func budgetOf(ctx context.Context) time.Duration {
+	if d, ok := ctx.Deadline(); ok {
+		return time.Until(d)
+	}
+	return 0
+}
+
+func (f *fakeInv) Reserve(ctx context.Context, r domain.ReserveRequest) (domain.Allocation, error) {
+	f.reserved, f.reserveBudget = append(f.reserved, r), budgetOf(ctx)
+	if f.allocErr != nil {
+		return domain.Allocation{}, f.allocErr
+	}
+	if r.SpecificationID != "RS_PORT" || len(f.free) == 0 {
+		return domain.Allocation{}, domain.ErrPoolExhausted
+	}
+	v := f.free[0]
+	f.free = f.free[1:]
+	return domain.Allocation{ID: "id-" + v, Value: v}, nil
+}
+func (f *fakeInv) Release(ctx context.Context, keys []string) error {
+	f.released, f.releaseBudget = append(f.released, keys), budgetOf(ctx)
+	return f.releaseErr
+}
+func (f *fakeInv) ListPoolResources(_ context.Context, id string, fl domain.PoolResourceFilter) ([]domain.PoolResource, int64, error) {
+	f.listed = fl
+	return []domain.PoolResource{{ID: "r1", SpecificationID: id}}, 5, f.listErr
+}
+func (f *fakeInv) AddPoolResource(_ context.Context, id, value string) (domain.PoolResource, error) {
+	f.added = append(f.added, value)
+	return domain.PoolResource{ID: "r-" + value, SpecificationID: id, Value: value}, f.addErr
+}
+func (f *fakeInv) RetirePoolResource(_ context.Context, id, rid string, at time.Time) (domain.PoolResource, error) {
+	f.retired, f.retiredAt = append(f.retired, rid), at
+	return domain.PoolResource{ID: rid, SpecificationID: id, Value: "v", RetiredAt: &at}, f.retireErr
 }
 
 func (f *fakeRepo) ListSpecifications(context.Context) ([]domain.Specification, error) {
@@ -58,27 +125,6 @@ func (f *fakeRepo) GetSpecification(_ context.Context, id string) (domain.Specif
 		return domain.Specification{ID: id}, nil
 	}
 	return domain.Specification{ID: id}, errBoom
-}
-func (f *fakeRepo) ListPools(context.Context) ([]domain.Pool, error) { return nil, errBoom }
-func (f *fakeRepo) GetPool(_ context.Context, id string) (domain.Pool, error) {
-	if f.pool != nil {
-		p := *f.pool
-		p.SpecificationID = id
-		return p, nil
-	}
-	return domain.Pool{SpecificationID: id}, errBoom
-}
-func (f *fakeRepo) ListPoolResources(_ context.Context, id string, fl domain.PoolResourceFilter) ([]domain.PoolResource, int64, error) {
-	f.listed = fl
-	return []domain.PoolResource{{ID: "r1", SpecificationID: id}}, 5, f.listErr
-}
-func (f *fakeRepo) AddPoolResource(_ context.Context, id, value string) (domain.PoolResource, error) {
-	f.added = append(f.added, value)
-	return domain.PoolResource{ID: "r-" + value, SpecificationID: id, Value: value}, f.addErr
-}
-func (f *fakeRepo) RetirePoolResource(_ context.Context, id, rid string, at time.Time) (domain.PoolResource, error) {
-	f.retired, f.retiredAt = append(f.retired, rid), at
-	return domain.PoolResource{ID: rid, SpecificationID: id, Value: "v", RetiredAt: &at}, f.retireErr
 }
 func (f *fakeRepo) ListOrders(_ context.Context, fl domain.OrderFilter) ([]domain.Order, int64, error) {
 	return []domain.Order{{ExternalID: fl.ExternalID}}, 7, errBoom
@@ -96,16 +142,9 @@ func (f *fakeRepo) CreateOrder(_ context.Context, o domain.Order) (domain.Order,
 	return o, true, nil
 }
 
-func (f *fakeRepo) Allocate(_ context.Context, _, spec string, _ time.Time) (domain.Allocation, error) {
-	if f.allocErr != nil {
-		return domain.Allocation{}, f.allocErr
-	}
-	if spec != "RS_PORT" || len(f.free) == 0 {
-		return domain.Allocation{}, domain.ErrPoolExhausted
-	}
-	v := f.free[0]
-	f.free = f.free[1:]
-	return domain.Allocation{ID: "id-" + v, Value: v}, nil
+func (f *fakeRepo) SaveAllocation(_ context.Context, uid string, a domain.Allocation) error {
+	f.saved[uid] = a
+	return f.saveErr
 }
 
 func (f *fakeRepo) FindOrder(_ context.Context, ref domain.OrderRef, _ bool) (domain.Order, error) {
@@ -120,9 +159,9 @@ func (f *fakeRepo) FindOrder(_ context.Context, ref domain.OrderRef, _ bool) (do
 	return domain.Order{}, domain.ErrNotFound
 }
 
-func (f *fakeRepo) Release(_ context.Context, o domain.Order) error {
-	f.released = append(f.released, o)
-	return f.releaseErr
+func (f *fakeRepo) StoreCancellation(_ context.Context, o domain.Order) error {
+	f.cancelled = append(f.cancelled, o)
+	return f.cancelErr
 }
 
 type fakeTM struct{ runs int }
@@ -154,14 +193,15 @@ func (p *fakePub) PublishOrderCancelled(_ context.Context, o domain.Order) error
 
 type rig struct {
 	repo *fakeRepo
+	inv  *fakeInv
 	tm   *fakeTM
 	pub  *fakePub
 	svc  *usecase.Service
 }
 
 func newRig(free ...string) rig {
-	r := rig{repo: newFakeRepo(free...), tm: &fakeTM{}, pub: &fakePub{}}
-	r.svc = usecase.New(r.repo, r.tm, r.pub, usecase.WithClock(func() time.Time { return now }))
+	r := rig{repo: newFakeRepo(), inv: newFakeInv(free...), tm: &fakeTM{}, pub: &fakePub{}}
+	r.svc = usecase.New(r.repo, r.tm, r.pub, r.inv, usecase.WithClock(func() time.Time { return now }), usecase.WithPoolAdmin(r.inv))
 	return r
 }
 
@@ -174,7 +214,7 @@ func request(external string, specs ...string) domain.OrderRequest {
 }
 
 func TestNew_DefaultsTheClock(t *testing.T) {
-	svc := usecase.New(newFakeRepo("P1"), &fakeTM{}, &fakePub{})
+	svc := usecase.New(newFakeRepo(), &fakeTM{}, &fakePub{}, newFakeInv("P1"))
 	o, _, err := svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now(), o.CreatedAt, time.Minute)
@@ -207,7 +247,7 @@ func TestCreateOrder_ARepeatedExternalIDChangesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Equal(t, stored, o)
-	assert.Equal(t, []string{"P1"}, r.repo.free, "nothing was allocated")
+	assert.Equal(t, []string{"P1"}, r.inv.free, "nothing was allocated")
 	assert.Empty(t, r.pub.events, "and no event recorded")
 }
 
@@ -236,7 +276,7 @@ func TestCreateOrder_AFailureStoredMeanwhileByAConcurrentRequestWins(t *testing.
 	winner.Fail(0, "from the other request", now)
 	// The first transaction finds the pool empty; the second finds the external id taken.
 	calls := 0
-	svc := usecase.New(&racingRepo{fakeRepo: r.repo, winner: winner, calls: &calls}, r.tm, r.pub, usecase.WithClock(func() time.Time { return now }))
+	svc := usecase.New(&racingRepo{fakeRepo: r.repo, winner: winner, calls: &calls}, r.tm, r.pub, r.inv, usecase.WithClock(func() time.Time { return now }))
 
 	o, created, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
 
@@ -288,7 +328,7 @@ func TestCreateOrder_Failures(t *testing.T) {
 	})
 	t.Run("allocation fails otherwise", func(t *testing.T) {
 		r := newRig("P1")
-		r.repo.allocErr = errBoom
+		r.inv.allocErr = errBoom
 		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
 		assert.ErrorIs(t, err, errBoom)
 		assert.Empty(t, r.pub.events, "a database failure is no failed order: the command is retried")
@@ -302,7 +342,7 @@ func TestCreateOrder_Failures(t *testing.T) {
 	t.Run("failed order not stored", func(t *testing.T) {
 		r := newRig()
 		calls := 0
-		svc := usecase.New(&failingSecond{fakeRepo: r.repo, calls: &calls}, &fakeTM{}, r.pub)
+		svc := usecase.New(&failingSecond{fakeRepo: r.repo, calls: &calls}, &fakeTM{}, r.pub, r.inv)
 		_, _, err := svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
 		assert.ErrorIs(t, err, errBoom)
 	})
@@ -314,23 +354,23 @@ func TestCreateOrder_Failures(t *testing.T) {
 	})
 }
 
-// contendedRepo fails the first n allocations as contended (a deadlock victim, a wait timed out).
-type contendedRepo struct {
-	*fakeRepo
+// contendedInv fails the first n reservations as contended (a deadlock victim, a wait timed out).
+type contendedInv struct {
+	*fakeInv
 	n int
 }
 
-func (r *contendedRepo) Allocate(ctx context.Context, uid, spec string, at time.Time) (domain.Allocation, error) {
+func (r *contendedInv) Reserve(ctx context.Context, req domain.ReserveRequest) (domain.Allocation, error) {
 	if r.n > 0 {
 		r.n--
 		return domain.Allocation{}, domain.ErrAllocationContended
 	}
-	return r.fakeRepo.Allocate(ctx, uid, spec, at)
+	return r.fakeInv.Reserve(ctx, req)
 }
 
 func TestCreateOrder_ARoundLostToContentionIsRunAgainNotFailed(t *testing.T) {
 	r := newRig("P1", "P2")
-	svc := usecase.New(&contendedRepo{fakeRepo: r.repo, n: 2}, r.tm, r.pub, usecase.WithClock(func() time.Time { return now }))
+	svc := usecase.New(r.repo, r.tm, r.pub, &contendedInv{fakeInv: r.inv, n: 2}, usecase.WithClock(func() time.Time { return now }))
 
 	o, created, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_PORT"))
 
@@ -345,7 +385,7 @@ func TestCreateOrder_ARoundLostToContentionIsRunAgainNotFailed(t *testing.T) {
 
 func TestCreateOrder_ContentionThatPersistsIsAnErrorNeverAFailedOrder(t *testing.T) {
 	r := newRig("P1")
-	svc := usecase.New(&contendedRepo{fakeRepo: r.repo, n: 99}, r.tm, r.pub)
+	svc := usecase.New(r.repo, r.tm, r.pub, &contendedInv{fakeInv: r.inv, n: 99})
 
 	_, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
 
@@ -354,14 +394,14 @@ func TestCreateOrder_ContentionThatPersistsIsAnErrorNeverAFailedOrder(t *testing
 	assert.Empty(t, r.pub.events)
 }
 
-// waitingRepo blocks every allocation until its context ends, as a wait for a contender does, and
+// waitingInv blocks every reservation until its context ends, as a wait for a contender does, and
 // then fails with err (the context's own error when nil).
-type waitingRepo struct {
-	*fakeRepo
+type waitingInv struct {
+	*fakeInv
 	err error
 }
 
-func (r *waitingRepo) Allocate(ctx context.Context, _, _ string, _ time.Time) (domain.Allocation, error) {
+func (r *waitingInv) Reserve(ctx context.Context, _ domain.ReserveRequest) (domain.Allocation, error) {
 	<-ctx.Done()
 	if r.err != nil {
 		return domain.Allocation{}, r.err
@@ -376,7 +416,7 @@ func TestCreateOrder_ABudgetSpentWaitingIsContendedNeverAFailedOrder(t *testing.
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig("P1")
-			svc := usecase.New(&waitingRepo{fakeRepo: r.repo, err: tc.err}, r.tm, r.pub, usecase.WithContentionBudget(30*time.Millisecond))
+			svc := usecase.New(r.repo, r.tm, r.pub, &waitingInv{fakeInv: r.inv, err: tc.err}, usecase.WithContentionBudget(30*time.Millisecond))
 
 			start := time.Now()
 			_, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
@@ -391,7 +431,7 @@ func TestCreateOrder_ABudgetSpentWaitingIsContendedNeverAFailedOrder(t *testing.
 
 func TestCreateOrder_AnExhaustedPoolIsStillAVerdictWhenTheBudgetRunsOut(t *testing.T) {
 	r := newRig("P1")
-	svc := usecase.New(&waitingRepo{fakeRepo: r.repo, err: domain.ErrPoolExhausted}, r.tm, r.pub, usecase.WithContentionBudget(20*time.Millisecond))
+	svc := usecase.New(r.repo, r.tm, r.pub, &waitingInv{fakeInv: r.inv, err: domain.ErrPoolExhausted}, usecase.WithContentionBudget(20*time.Millisecond))
 
 	o, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
 
@@ -401,7 +441,7 @@ func TestCreateOrder_AnExhaustedPoolIsStillAVerdictWhenTheBudgetRunsOut(t *testi
 
 func TestCreateOrder_ADeliveryThatEndsFirstIsNotReportedAsContention(t *testing.T) {
 	r := newRig("P1")
-	svc := usecase.New(&waitingRepo{fakeRepo: r.repo}, r.tm, r.pub, usecase.WithContentionBudget(time.Hour))
+	svc := usecase.New(r.repo, r.tm, r.pub, &waitingInv{fakeInv: r.inv}, usecase.WithContentionBudget(time.Hour))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 
@@ -437,8 +477,9 @@ func TestCancelOrder_ReleasesACompletedOrderAndRecordsTheEvent(t *testing.T) {
 	assert.Equal(t, domain.StateCancelled, got.State)
 	assert.Equal(t, "moved", got.CancellationReason)
 	assert.Equal(t, o.ID, got.ID)
-	require.Len(t, r.repo.released, 1)
-	assert.Equal(t, got, r.repo.released[0])
+	require.Len(t, r.repo.cancelled, 1)
+	assert.Equal(t, got, r.repo.cancelled[0])
+	assert.Equal(t, [][]string{{o.Items[0].UID}}, r.inv.released, "the inventory is given the item's key back")
 	assert.Equal(t, []string{"cancelled"}, r.pub.events)
 	assert.Equal(t, "P1", got.Items[0].Resource.Value, "the allocation is kept on the cancelled order")
 }
@@ -448,13 +489,14 @@ func TestCancelOrder_IsIdempotentAndIgnoresAnOrderThatHoldsNothing(t *testing.T)
 	failed, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
 	require.NoError(t, err)
 	require.Equal(t, domain.StateFailed, failed.State)
-	r.pub.events = nil
+	r.pub.events, r.inv.released = nil, nil
 
 	got, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: failed.ID}})
 
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateFailed, got.State, "nothing to release: the order is unchanged")
-	assert.Empty(t, r.repo.released)
+	assert.Empty(t, r.repo.cancelled)
+	assert.Empty(t, r.inv.released)
 	assert.Empty(t, r.pub.events)
 }
 
@@ -474,10 +516,19 @@ func TestCancelOrder_Failures(t *testing.T) {
 		_, err := r.svc.CancelOrder(context.Background(), ref)
 		assert.ErrorIs(t, err, errBoom)
 	})
-	t.Run("release fails", func(t *testing.T) {
+	t.Run("the inventory fails to release", func(t *testing.T) {
 		r := newRig("P1")
 		_, _, _ = r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
-		r.repo.releaseErr = errBoom
+		r.inv.releaseErr = errBoom
+		_, err := r.svc.CancelOrder(context.Background(), ref)
+		assert.ErrorIs(t, err, errBoom)
+		assert.Empty(t, r.repo.cancelled, "the cancellation is not stored: the command is retried")
+		assert.Empty(t, r.pub.events[1:])
+	})
+	t.Run("the cancellation is not stored", func(t *testing.T) {
+		r := newRig("P1")
+		_, _, _ = r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+		r.repo.cancelErr = errBoom
 		_, err := r.svc.CancelOrder(context.Background(), ref)
 		assert.ErrorIs(t, err, errBoom)
 	})
@@ -490,7 +541,7 @@ func TestCancelOrder_Failures(t *testing.T) {
 	})
 }
 
-func TestReads_AreDelegatedToTheRepository(t *testing.T) {
+func TestReads_AreDelegatedToTheRepositoryAndTheInventory(t *testing.T) {
 	r := newRig()
 	ctx := context.Background()
 
@@ -532,13 +583,13 @@ func TestPoolResources_AreListedAfterTheSpecificationIsChecked(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 5, total)
 	assert.Equal(t, "RS_PORT", got[0].SpecificationID)
-	assert.Equal(t, domain.PoolResourceFilter{State: "free", Limit: 3}, r.repo.listed)
+	assert.Equal(t, domain.PoolResourceFilter{State: "free", Limit: 3}, r.inv.listed)
 
 	_, _, err = r.svc.ListPoolResources(context.Background(), "RS_GHOST", domain.PoolResourceFilter{})
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	_, _, err = r.svc.ListPoolResources(context.Background(), "RS_PORT", domain.PoolResourceFilter{State: "x"})
 	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
-	r.repo.listErr = errBoom
+	r.inv.listErr = errBoom
 	_, _, err = r.svc.ListPoolResources(context.Background(), "RS_PORT", domain.PoolResourceFilter{})
 	assert.ErrorIs(t, err, errBoom)
 }
@@ -552,7 +603,7 @@ func TestAddPoolResource_StoresTheTrimmedValueInATransaction(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "OLT-02/1/1", got.Value)
-	assert.Equal(t, []string{"OLT-02/1/1"}, r.repo.added)
+	assert.Equal(t, []string{"OLT-02/1/1"}, r.inv.added)
 	assert.Equal(t, 1, r.tm.runs)
 	assert.Contains(t, logs.String(), "pool resource added")
 }
@@ -575,7 +626,7 @@ func TestAddPoolResource_Failures(t *testing.T) {
 	t.Run("already in the pool", func(t *testing.T) {
 		r := newRig()
 		r.repo.specKnown = true
-		r.repo.addErr = domain.ErrConflict
+		r.inv.addErr = domain.ErrConflict
 		_, err := r.svc.AddPoolResource(ctx, "RS_PORT", "x")
 		assert.ErrorIs(t, err, domain.ErrConflict)
 	})
@@ -583,22 +634,22 @@ func TestAddPoolResource_Failures(t *testing.T) {
 
 func TestRetirePoolResource_StampsTheClockAndChecksTheCapacity(t *testing.T) {
 	r := newRig()
-	r.repo.pool = &domain.Pool{Total: 5, Allocated: 4}
+	r.inv.pool = &domain.Pool{Total: 5, Allocated: 4}
 	logs := captureLog(t)
 
 	got, err := r.svc.RetirePoolResource(context.Background(), "RS_PORT", "r1")
 
 	require.NoError(t, err)
 	assert.True(t, got.Retired())
-	assert.Equal(t, []string{"r1"}, r.repo.retired)
-	assert.Equal(t, now, r.repo.retiredAt)
+	assert.Equal(t, []string{"r1"}, r.inv.retired)
+	assert.Equal(t, now, r.inv.retiredAt)
 	assert.Contains(t, logs.String(), "pool resource retired")
 	assert.Contains(t, logs.String(), `msg="resource pool low"`, "one of five free is 20%")
 }
 
 func TestRetirePoolResource_Failures(t *testing.T) {
 	r := newRig()
-	r.repo.retireErr = domain.ErrNotFound
+	r.inv.retireErr = domain.ErrNotFound
 	_, err := r.svc.RetirePoolResource(context.Background(), "RS_PORT", "r1")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -606,7 +657,7 @@ func TestRetirePoolResource_Failures(t *testing.T) {
 func TestCapacityAlert_WarnsWhenAnAllocationLeavesAPoolLow(t *testing.T) {
 	logs := captureLog(t)
 	r := newRig("P1", "P2")
-	r.repo.pool = &domain.Pool{Total: 8, Allocated: 7}
+	r.inv.pool = &domain.Pool{Total: 8, Allocated: 7}
 
 	_, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_PORT"))
 
@@ -623,7 +674,7 @@ func TestCapacityAlert_IsQuietWithPlentyLeftForARepeatAndForAFailedOrder(t *test
 	t.Run("plenty left", func(t *testing.T) {
 		logs := captureLog(t)
 		r := newRig("P1")
-		r.repo.pool = &domain.Pool{Total: 8, Allocated: 2}
+		r.inv.pool = &domain.Pool{Total: 8, Allocated: 2}
 		_, _, err := r.svc.CreateOrder(ctx, request("rfs-1", "RS_PORT"))
 		require.NoError(t, err)
 		assert.NotContains(t, logs.String(), "resource pool low")
@@ -631,7 +682,7 @@ func TestCapacityAlert_IsQuietWithPlentyLeftForARepeatAndForAFailedOrder(t *test
 	t.Run("a repeated request allocates nothing", func(t *testing.T) {
 		logs := captureLog(t)
 		r := newRig("P1")
-		r.repo.pool = &domain.Pool{Total: 8, Allocated: 8}
+		r.inv.pool = &domain.Pool{Total: 8, Allocated: 8}
 		stored := domain.NewOrder(request("rfs-1", "RS_PORT"), now)
 		r.repo.existing = &stored
 		_, _, err := r.svc.CreateOrder(ctx, request("rfs-1", "RS_PORT"))
@@ -641,7 +692,7 @@ func TestCapacityAlert_IsQuietWithPlentyLeftForARepeatAndForAFailedOrder(t *test
 	t.Run("a failed order has its own warning", func(t *testing.T) {
 		logs := captureLog(t)
 		r := newRig()
-		r.repo.pool = &domain.Pool{Total: 8, Allocated: 8}
+		r.inv.pool = &domain.Pool{Total: 8, Allocated: 8}
 		_, _, err := r.svc.CreateOrder(ctx, request("rfs-1", "RS_PORT"))
 		require.NoError(t, err)
 		assert.NotContains(t, logs.String(), "resource pool low")
@@ -661,27 +712,27 @@ func TestCapacityAlert_WarnsOnlyWhenAPoolCrossesTheThreshold(t *testing.T) {
 	ctx := context.Background()
 	logs := captureLog(t)
 	r := newRig("P1", "P2", "P3", "P4")
-	r.repo.pool = &domain.Pool{Total: 8, Allocated: 5}
+	r.inv.pool = &domain.Pool{Total: 8, Allocated: 5}
 
 	_, _, err := r.svc.CreateOrder(ctx, request("rfs-1", "RS_PORT"))
 	require.NoError(t, err)
 	assert.Zero(t, strings.Count(logs.String(), "resource pool low"), "3 of 8 free is above 20%")
 
-	r.repo.pool = &domain.Pool{Total: 8, Allocated: 7}
+	r.inv.pool = &domain.Pool{Total: 8, Allocated: 7}
 	_, _, err = r.svc.CreateOrder(ctx, request("rfs-2", "RS_PORT"))
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(logs.String(), "resource pool low"), "crossing warns once")
 
-	r.repo.pool = &domain.Pool{Total: 8, Allocated: 8}
+	r.inv.pool = &domain.Pool{Total: 8, Allocated: 8}
 	_, _, err = r.svc.CreateOrder(ctx, request("rfs-3", "RS_PORT"))
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(logs.String(), "resource pool low"), "a second order on the low pool is quiet")
 
 	// A release lifts the pool above the threshold, which re-arms the alert; the next crossing warns.
-	r.repo.pool = &domain.Pool{Total: 8, Allocated: 2}
+	r.inv.pool = &domain.Pool{Total: 8, Allocated: 2}
 	_, err = r.svc.CancelOrder(ctx, domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}})
 	require.NoError(t, err)
-	r.repo.pool = &domain.Pool{Total: 8, Allocated: 7}
+	r.inv.pool = &domain.Pool{Total: 8, Allocated: 7}
 	_, _, err = r.svc.CreateOrder(ctx, request("rfs-4", "RS_PORT"))
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(logs.String(), "resource pool low"))
@@ -692,7 +743,7 @@ func TestCapacityAlert_ARepeatedRetireAndAnAdditionToALowPoolAreQuiet(t *testing
 	logs := captureLog(t)
 	r := newRig()
 	r.repo.specKnown = true
-	r.repo.pool = &domain.Pool{Total: 5, Allocated: 4}
+	r.inv.pool = &domain.Pool{Total: 5, Allocated: 4}
 
 	_, err := r.svc.RetirePoolResource(ctx, "RS_PORT", "r1")
 	require.NoError(t, err)
@@ -703,11 +754,173 @@ func TestCapacityAlert_ARepeatedRetireAndAnAdditionToALowPoolAreQuiet(t *testing
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(logs.String(), "resource pool low"))
 
-	r.repo.pool = &domain.Pool{Total: 10, Allocated: 4}
+	r.inv.pool = &domain.Pool{Total: 10, Allocated: 4}
 	_, err = r.svc.AddPoolResource(ctx, "RS_PORT", "y") // recovered: re-arms
 	require.NoError(t, err)
-	r.repo.pool = &domain.Pool{Total: 10, Allocated: 9}
+	r.inv.pool = &domain.Pool{Total: 10, Allocated: 9}
 	_, err = r.svc.RetirePoolResource(ctx, "RS_PORT", "r2")
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(logs.String(), "resource pool low"))
+}
+
+func TestCreateOrder_ReservesEachItemUnderItsStableKeyAndKeepsTheAnswerOnTheItem(t *testing.T) {
+	r := newRig("P1", "P2")
+
+	o, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_PORT"))
+
+	require.NoError(t, err)
+	require.Len(t, r.inv.reserved, 2)
+	for i, it := range o.Items {
+		assert.Equal(t, domain.ReserveRequest{Key: domain.ItemUID("rfs-1", it.ID), SpecificationID: "RS_PORT", Reference: "rfs-1"}, r.inv.reserved[i])
+		assert.Equal(t, *it.Resource, r.repo.saved[it.UID], "the order stores what the inventory answered")
+	}
+	assert.Empty(t, r.inv.released, "a completed order releases nothing")
+}
+
+func TestCreateOrder_EachInventoryCallRunsUnderADeadline(t *testing.T) {
+	r := newRig("P1")
+	_, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+	require.NoError(t, err)
+	assert.InDelta(t, usecase.DefaultInventoryTimeout.Seconds(), r.inv.reserveBudget.Seconds(), 1, "the default")
+
+	short := usecase.New(r.repo, r.tm, r.pub, r.inv, usecase.WithInventoryTimeout(2*time.Second))
+	r.inv.free = []string{"P2"}
+	_, _, err = short.CreateOrder(context.Background(), request("rfs-2", "RS_PORT"))
+	require.NoError(t, err)
+	assert.InDelta(t, 2, r.inv.reserveBudget.Seconds(), 0.5, "the configured one")
+
+	_, err = short.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-2"}})
+	require.NoError(t, err)
+	assert.InDelta(t, 2, r.inv.releaseBudget.Seconds(), 0.5, "a release too")
+}
+
+// An inventory that does not answer in time is an error that retries the command: it is no
+// verdict on the pool (no failed order) and no contention (the budget of the order is not spent).
+func TestCreateOrder_AnInventoryThatDoesNotAnswerInTimeIsAnErrorNeverAFailedOrder(t *testing.T) {
+	r := newRig("P1")
+	svc := usecase.New(r.repo, r.tm, r.pub, &waitingInv{fakeInv: r.inv}, usecase.WithInventoryTimeout(20*time.Millisecond))
+
+	start := time.Now()
+	_, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotErrorIs(t, err, domain.ErrAllocationContended)
+	assert.Less(t, time.Since(start), 5*time.Second)
+	assert.Empty(t, r.pub.events)
+	assert.Equal(t, 1, r.tm.runs, "no failure transaction")
+}
+
+func TestCreateOrder_AFailedOrderGivesBackTheReservationsOfEveryItem(t *testing.T) {
+	r := newRig("P1")
+
+	o, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_VLAN"))
+
+	require.NoError(t, err)
+	require.Equal(t, domain.StateFailed, o.State)
+	assert.Equal(t, [][]string{{o.Items[0].UID, o.Items[1].UID}}, r.inv.released,
+		"the port reserved before the VLAN was found empty is given back, in the transaction that stores the failed order")
+	assert.InDelta(t, usecase.DefaultInventoryTimeout.Seconds(), r.inv.releaseBudget.Seconds(), 1)
+	assert.Equal(t, domain.ItemUID("rfs-1", "1"), o.Items[0].UID, "the same keys that were reserved")
+	assert.Equal(t, o.Items[0].UID, r.inv.reserved[0].Key)
+}
+
+func TestCreateOrder_AFailureStoredByAConcurrentRequestReleasesNothing(t *testing.T) {
+	r := newRig()
+	winner := domain.NewOrder(request("rfs-1", "RS_PORT"), now)
+	calls := 0
+	svc := usecase.New(&racingRepo{fakeRepo: r.repo, winner: winner, calls: &calls}, r.tm, r.pub, r.inv)
+
+	o, created, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, winner, o, "the other request completed the order: its reservations stay")
+	assert.Empty(t, r.inv.released)
+}
+
+func TestCreateOrder_InventoryFailures(t *testing.T) {
+	t.Run("the reservation cannot be saved on the item", func(t *testing.T) {
+		r := newRig("P1")
+		r.repo.saveErr = errBoom
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+		assert.Empty(t, r.pub.events)
+	})
+	t.Run("the failed order cannot give its reservations back", func(t *testing.T) {
+		r := newRig()
+		r.inv.releaseErr = errBoom
+		_, _, err := r.svc.CreateOrder(context.Background(), request("x", "RS_PORT"))
+		assert.ErrorIs(t, err, errBoom)
+		assert.Empty(t, r.pub.events, "no failed event: the transaction rolled back and the command is retried")
+	})
+}
+
+func TestPoolAdministration_IsNotSupportedWithoutAnInventoryThatOffersIt(t *testing.T) {
+	r := newRig()
+	svc := usecase.New(r.repo, r.tm, r.pub, r.inv)
+	ctx := context.Background()
+
+	_, _, err := svc.ListPoolResources(ctx, "RS_PORT", domain.PoolResourceFilter{})
+	assert.ErrorIs(t, err, domain.ErrNotSupported)
+	_, err = svc.AddPoolResource(ctx, "RS_PORT", "x")
+	assert.ErrorIs(t, err, domain.ErrNotSupported)
+	_, err = svc.RetirePoolResource(ctx, "RS_PORT", "r1")
+	assert.ErrorIs(t, err, domain.ErrNotSupported)
+	assert.Zero(t, r.tm.runs)
+	assert.Empty(t, r.inv.added)
+	assert.Empty(t, r.inv.retired)
+
+	_, _, err = svc.ListPoolResources(ctx, "RS_PORT", domain.PoolResourceFilter{State: "x"})
+	assert.ErrorIs(t, err, domain.ErrInvalidRequest, "a bad filter is still the caller's error")
+}
+
+// Every read of the inventory runs under the same deadline as a Reserve: ListPools, GetPool, the
+// checkout capacity check, the capacity query and the low-pool warning after a commit.
+func TestEveryInventoryReadRunsUnderTheDeadline(t *testing.T) {
+	ctx := context.Background()
+	for name, call := range map[string]func(*usecase.Service, *rig){
+		"ListPools":     func(s *usecase.Service, _ *rig) { _, _ = s.ListPools(ctx) },
+		"CheckCapacity": func(s *usecase.Service, _ *rig) { _, _ = s.CheckCapacity(ctx) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig("P1")
+			svc := usecase.New(r.repo, r.tm, r.pub, r.inv, usecase.WithInventoryTimeout(2*time.Second))
+			call(svc, &r)
+			assert.InDelta(t, 2, r.inv.poolsBudget.Seconds(), 0.5)
+		})
+	}
+	for name, call := range map[string]func(*usecase.Service, *rig){
+		"GetPool":      func(s *usecase.Service, _ *rig) { _, _ = s.GetPool(ctx, "RS_PORT") },
+		"PoolCapacity": func(s *usecase.Service, _ *rig) { _, _ = s.PoolCapacity(ctx, "OLT_PORT") },
+		"warnWhenLow": func(s *usecase.Service, r *rig) {
+			r.inv.free = []string{"P2"}
+			_, _, _ = s.CreateOrder(ctx, request("rfs-w", "RS_PORT"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig("P1")
+			svc := usecase.New(r.repo, r.tm, r.pub, r.inv, usecase.WithInventoryTimeout(2*time.Second))
+			call(svc, &r)
+			assert.InDelta(t, 2, r.inv.poolBudget.Seconds(), 0.5)
+		})
+	}
+}
+
+// pausedReads blocks the reads until their context ends.
+type pausedReads struct{ *fakeInv }
+
+func (p *pausedReads) Pools(ctx context.Context) ([]domain.Pool, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestAHungInventoryReadEndsAtTheDeadline(t *testing.T) {
+	r := newRig()
+	svc := usecase.New(r.repo, r.tm, r.pub, &pausedReads{r.inv}, usecase.WithInventoryTimeout(20*time.Millisecond))
+
+	start := time.Now()
+	_, err := svc.CheckCapacity(context.Background())
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Less(t, time.Since(start), 5*time.Second)
 }
