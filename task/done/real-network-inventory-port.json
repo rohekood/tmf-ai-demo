@@ -1,7 +1,7 @@
 {
   "title": "Network inventory of record port and contract in resource-allocation",
   "description": "Priority: P1. Resource pools are seeded in a migration and owned by this service; the network inventory of record is an external OSS system. Evidence: services/resource-allocation/internal/adapter/repository/migrations/000001_init_schema.up.sql (seeded pools), services/resource-allocation/internal/core/ports. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/resource-allocation, docs/interfaces/external",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T22:15:30Z",
@@ -95,16 +94,10 @@
     "pushed_at": "2026-12-27T22:15:59Z"
   },
   "review": {
-    "reviewed_at": "2026-12-27T22:52:37Z",
+    "reviewed_at": "2026-12-27T23:10:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/798",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The compose default RESOURCE_STANDIN_SEED_POOLS=false breaks the documented default stack. The harness smoke command is a plain 'docker compose up -d --build'; nothing creates .env from .env.example (no script, README or doc says to copy it; README does not mention the variable); scripts/smoke-pocv-saga-payment.sh (line 26) starts resource-allocation with plain compose and expects evt.inventory.resource.reserved, which now fails with empty pools (checkout capacity check refuses, orders fail with no free resource). The appointment service (#796) defaults APPOINTMENT_STANDIN_SEED_CREW to true (docker-compose.yml:579) and relies on the production refusal for protection. Set the compose default to true (production-mode compose then fails loudly at start, which is the intended protection, as for appointment) and update the compose comment, the contract doc section 10 and the ARCHITECTURE text to say a production-mode compose must set RESOURCE_STANDIN_SEED_POOLS=false. Alternatively keep false and update README and scripts/smoke-pocv-saga-payment.sh to set it, but .claude smoke cannot be changed by the worker, so true is the practical choice.",
-        "file": "docker-compose.yml",
-        "line": 731
-      }
-    ],
-    "notes": "Round 2: both round-1 blockers are fixed. Verified: seed refusal in production even with ALLOW_STANDIN (mutant 'if false && cfg.seedPools' killed by cmd/server tests); gofmt clean; vet, golangci-lint, shellcheck, check-modules-standalone pass; resource-allocation -race 100.0% statements in all packages; tests/e2e passes; pool reads under RESOURCE_INVENTORY_TIMEOUT (mutant removing the deadline in pool() killed by TestEveryInventoryReadRunsUnderTheDeadline); citations in the contract doc and ARCHITECTURE resolve to existing lines/symbols; merge-tree against origin/main is clean; diff has no stray files. Sole blocker is the compose default. Non-blocking: docker-compose.yml:715 cited as the service's environment forwarding but points at the ports line (service block starts at 709, environment at 717)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 accepted, no blocking findings. Verified at head 6cffa40b: resource-allocation go test -race -count=1 100.0% in every package (merge from main intact); gofmt, go vet, golangci-lint (all modules), go build, shellcheck, helm lint, check-modules-standalone and tests/e2e pass; merge-tree against origin/main clean. Own citation script: every file:line in the contract doc, ARCHITECTURE, README and ANALYSIS resolves to the named symbol (docker-compose.yml:717 is the environment: line). Isolated compose project (unique name, renamed containers, unique rev798-* images, no published ports, no .env): the default stack seeds 24 pool rows; a patched copy of scripts/smoke-pocv-saga-payment.sh (offerings created through the catalog RPC) completed the authorized saga (pocv -> resource-allocation reserve -> payment -> Order Management, COMPLETED) and the declined saga (reservation released, FAILED); Service Ordering POST of an RFS_GPON order produced a completed resource order allocating RS_PORT, RS_VLAN and RS_ONT (1 each). APP_ENV=production with ALLOW_STANDIN=true and the default seed exits with the refusal. Stack torn down with down -v, images removed. Non-blocking: scripts/smoke-pocv-saga-payment.sh is stale on main independent of this PR (the cart now needs the offering in the Product Configurator catalog since #779, and Order Management needs a token since #794), so it times out waiting for the cart to be priced; tracked as a follow-up."
   }
 }
