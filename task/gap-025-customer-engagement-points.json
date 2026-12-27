@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement points: gross basis, ledger read API, redemption, expiry and reversal",
   "description": "Split from gap-025-customer-engagement-followups. Open items of the loyalty half: (1) gross instead of net (needs the tax rate in evt.order.management.completed or the order's cartTotalPrice; an Order Management contract change); (2) a ledger read API (TMF658 loyaltyTransaction, over loyalty_accruals); (3) redemption and expiry of points; (4) reversal of the points when an order is cancelled after completion (evt.order.management.cancelled arrives for a completed order only as a compensation; decide whether that can happen first). Each is a decision before it is code.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement, services/order-management",
   "skill": "service-architecture-review",
@@ -105,7 +105,7 @@
   "review": {
     "reviewed_at": "2026-12-27T08:27:48Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/773",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Docs/decision/handler comment say a failed Customer Management lookup is retried then redelivered; in fact after 3 retries (~25s with 5s RPC timeouts) the consumer dead-letters it to q.customer.engagement.dlq and nothing redelivers (smoke-verified). Tracked in gap-025-customer-engagement-points-followups.",
@@ -121,8 +121,19 @@
         "summary": "Redemption discount not currency-minor-unit aware. Tracked in follow-ups.",
         "file": "services/customer-engagement/internal/core/domain/domain.go",
         "line": 0
+      },
+      {
+        "summary": "BLOCKING (missed by review, owner rule: VAT comes from the catalog tax category, never invent 0% for an unknown rate): for a B2C customer an item with no taxRate (recurring entry without taxRate, or unitAmount-only) is silently counted net, i.e. at 0% VAT, and points are credited on that guess. Required: for a B2C (gross) customer, a priced item (a price that adds to the total) whose VAT rate is unknown must not be credited on a guess. Reject the event as ErrInvalidEvent (permanent, dead-lettered, as Rating does for the same case), earning nothing and still sending the notification, with an error log naming order and item. An explicit taxRate of 0 stays valid (a known 0% rate). B2B stays net and never reads taxRate. Update PointsRule doc comment, domain/usecase/handler/e2e tests (including a B2C item without taxRate, a unitAmount-only B2C item, explicit 0, and the B2B unchanged case), the architecture doc section on the basis, and the decision that says 'an item without one counts net'. The unclassified-replay follow-up task should also cover these dead letters.",
+        "file": "services/customer-engagement/internal/core/domain/domain.go",
+        "line": 381
+      },
+      {
+        "summary": "BLOCKING (false claim introduced by this PR): a failed Customer Management lookup is documented as 'retried, then redelivered' but is dead-lettered after 3 attempts (reviewer smoke-verified: 2 messages in q.customer.engagement.dlq). Correct every statement to say it is retried 3 times then dead-lettered to q.customer.engagement.dlq, and that an operator replays it: docs/ARCHITECTURE.md line 213 (and lines 50, 97, 101 where they say the broker redelivers), the handle() comment in handler.go line 193, the engagement.go comments near lines 105 and 280, and the 'retried, then redelivered' wording in the 2026-12-26T12:57:40Z decision (append a corrective decision rather than editing history if preferred). Make the replay follow-up cover lookup failures too; circuit breaker, compose depends_on and minor-unit rounding stay follow-ups.",
+        "file": "services/customer-engagement/docs/ARCHITECTURE.md",
+        "line": 213
       }
     ],
-    "notes": "Ran: customer-engagement and customer-management with -race and -coverpkg: 100.0% total; go-format, vet, lint, build, helm-lint, shellcheck pass; check-modules-standalone passes; contract/topology tests of order-decomposition, product-inventory, service-inventory, resource-allocation, order-management pass; reply change is additive (Recommendation decodes by field, Pricing does not read it). Compose smoke in isolated project: B2C order of 100@25% + 2x9.99@9% earns 146 (gross 146.78), same order for B2B earns 119 (net 119.98), one-time fee excluded; customer with no party type and an unknown customer earn nothing, 1 attempt, 2 messages in q.customer.engagement.dlq, order-completed notification still sent; redelivery changes nothing. Customer Management down: no poison loop or requeue storm, message dead-lettered after ~25s (follow-up). LOYALTY_POINTS_BASIS is set nowhere in compose/charts; refusing it at startup is documented and acceptable. Redemption arithmetic: big-integer floor(amount*share/value), validated config, tested edges."
-  }
+    "notes": "Ran: customer-engagement and customer-management with -race and -coverpkg: 100.0% total; go-format, vet, lint, build, helm-lint, shellcheck pass; check-modules-standalone passes; contract/topology tests of order-decomposition, product-inventory, service-inventory, resource-allocation, order-management pass; reply change is additive (Recommendation decodes by field, Pricing does not read it). Compose smoke in isolated project: B2C order of 100@25% + 2x9.99@9% earns 146 (gross 146.78), same order for B2B earns 119 (net 119.98), one-time fee excluded; customer with no party type and an unknown customer earn nothing, 1 attempt, 2 messages in q.customer.engagement.dlq, order-completed notification still sent; redelivery changes nothing. Customer Management down: no poison loop or requeue storm, message dead-lettered after ~25s (follow-up). LOYALTY_POINTS_BASIS is set nowhere in compose/charts; refusing it at startup is documented and acceptable. Redemption arithmetic: big-integer floor(amount*share/value), validated config, tested edges. | pr-decision override: accept does not hold. Two findings the review filed as non-blocking are blocking: an unknown VAT rate for a B2C customer is silently treated as 0% (contradicts the owner rule), and the retried-then-redelivered claim is false (dead-lettered after 3 attempts). Merge-tree against origin/main 99ecacdb is clean."
+  },
+  "stage": "needs_work"
 }
