@@ -1,0 +1,151 @@
+package erasure_test
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/erasure"
+)
+
+var (
+	refKeyHex    = strings.Repeat("ab", 32)
+	ledgerKeyHex = strings.Repeat("cd", 32)
+	oldKeyHex    = strings.Repeat("ef", 32)
+)
+
+func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+func testKeys(t *testing.T) *erasure.Keys {
+	t.Helper()
+	k, err := erasure.LoadKeys(env(map[string]string{erasure.EnvRefKey: refKeyHex, erasure.EnvLedgerKey: ledgerKeyHex}))
+	require.NoError(t, err)
+	return k
+}
+
+func TestCustomerRefIsTheHexHMACOfTheIDUnderTheRefKey(t *testing.T) {
+	k := testKeys(t)
+	raw, _ := hex.DecodeString(refKeyHex)
+	m := hmac.New(sha256.New, raw)
+	m.Write([]byte("customer-1"))
+	assert.Equal(t, hex.EncodeToString(m.Sum(nil)), k.CustomerRef("customer-1"))
+	assert.Len(t, k.CustomerRef("customer-1"), 64)
+	assert.NotEqual(t, k.CustomerRef("customer-1"), k.CustomerRef("customer-2"))
+	assert.NotContains(t, k.CustomerRef("customer-1"), "customer-1")
+
+	other, err := erasure.LoadKeys(env(map[string]string{erasure.EnvRefKey: strings.Repeat("11", 32), erasure.EnvLedgerKey: ledgerKeyHex}))
+	require.NoError(t, err)
+	assert.NotEqual(t, k.CustomerRef("customer-1"), other.CustomerRef("customer-1"), "the ref depends on the key")
+}
+
+func TestLoadKeysRefusesProductionWithoutKeys(t *testing.T) {
+	for _, appEnv := range []string{"production", "prod", " Production ", "PROD"} {
+		_, err := erasure.LoadKeys(env(map[string]string{erasure.EnvAppEnv: appEnv}))
+		require.ErrorIs(t, err, erasure.ErrKeysMissing, appEnv)
+		assert.ErrorContains(t, err, erasure.EnvRefKey)
+
+		_, err = erasure.LoadKeys(env(map[string]string{erasure.EnvAppEnv: appEnv, erasure.EnvRefKey: refKeyHex}))
+		require.ErrorIs(t, err, erasure.ErrKeysMissing)
+		assert.ErrorContains(t, err, erasure.EnvLedgerKey)
+
+		_, err = erasure.LoadKeys(env(map[string]string{erasure.EnvAppEnv: appEnv, erasure.EnvLedgerKey: ledgerKeyHex}))
+		require.ErrorIs(t, err, erasure.ErrKeysMissing)
+		assert.ErrorContains(t, err, erasure.EnvRefKey)
+
+		k, err := erasure.LoadKeys(env(map[string]string{erasure.EnvAppEnv: appEnv, erasure.EnvRefKey: refKeyHex, erasure.EnvLedgerKey: ledgerKeyHex}))
+		require.NoError(t, err)
+		assert.False(t, k.Insecure())
+	}
+}
+
+func TestIsProduction(t *testing.T) {
+	assert.True(t, erasure.IsProduction("production"))
+	assert.True(t, erasure.IsProduction("Prod"))
+	for _, v := range []string{"", "staging", "dev", "production-like"} {
+		assert.False(t, erasure.IsProduction(v), v)
+	}
+}
+
+func TestLoadKeysOutsideProductionFallsBackToPublicDevKeys(t *testing.T) {
+	k, err := erasure.LoadKeys(env(nil))
+	require.NoError(t, err)
+	assert.True(t, k.Insecure())
+	assert.Equal(t, erasure.DefaultKeyVersion, k.KeyVersion())
+	assert.Len(t, k.CustomerRef("c"), 64)
+
+	k, err = erasure.LoadKeys(env(map[string]string{erasure.EnvAppEnv: "staging", erasure.EnvRefKey: refKeyHex}))
+	require.NoError(t, err)
+	assert.True(t, k.Insecure(), "one dev key is enough to flag it")
+}
+
+func TestLoadKeysRejectsBadKeys(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"ref not hex":         {map[string]string{erasure.EnvRefKey: "zz"}, "ERASURE_REF_KEY is not hex"},
+		"ref too short":       {map[string]string{erasure.EnvRefKey: "abcd"}, "ERASURE_REF_KEY is 2 bytes, want at least 32"},
+		"ledger too short":    {map[string]string{erasure.EnvLedgerKey: "abcd"}, "ERASURE_LEDGER_KEY is 2 bytes"},
+		"bad version":         {map[string]string{erasure.EnvLedgerKeyVersion: "a b"}, "ERASURE_LEDGER_KEY_VERSION"},
+		"previous no =":       {map[string]string{erasure.EnvLedgerKeysPrevious: "v0"}, "not version=hexkey"},
+		"previous bad ver":    {map[string]string{erasure.EnvLedgerKeysPrevious: "a b=" + oldKeyHex}, "not version=hexkey"},
+		"previous not hex":    {map[string]string{erasure.EnvLedgerKeysPrevious: "v0=zz"}, "ERASURE_LEDGER_KEYS_PREVIOUS is not hex"},
+		"previous is current": {map[string]string{erasure.EnvLedgerKeysPrevious: "1=" + oldKeyHex}, "already the current key"},
+		"previous twice":      {map[string]string{erasure.EnvLedgerKeysPrevious: "v0=" + oldKeyHex + ",v0=" + oldKeyHex}, "listed twice"},
+	} {
+		_, err := erasure.LoadKeys(env(tc.env))
+		assert.ErrorContains(t, err, tc.want, name)
+	}
+}
+
+func TestLoadKeysReadsTheVersionsAndSkipsBlankPairs(t *testing.T) {
+	k, err := erasure.LoadKeys(env(map[string]string{
+		erasure.EnvRefKey: refKeyHex, erasure.EnvLedgerKey: ledgerKeyHex,
+		erasure.EnvLedgerKeyVersion: " v2 ", erasure.EnvLedgerKeysPrevious: " v1=" + oldKeyHex + " , ,",
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, "v2", k.KeyVersion())
+}
+
+func TestLoadConsumerKeysNeedsOnlyTheRefKey(t *testing.T) {
+	k, err := erasure.LoadConsumerKeys(env(map[string]string{erasure.EnvAppEnv: "production", erasure.EnvRefKey: refKeyHex}))
+	require.NoError(t, err, "a plain consumer has no ledger key in its environment")
+	assert.False(t, k.Insecure())
+	assert.Equal(t, testKeys(t).CustomerRef("c"), k.CustomerRef("c"), "the same ref as customer-management computes")
+}
+
+func TestLoadConsumerKeysRefusesProductionWithoutTheRefKey(t *testing.T) {
+	for _, appEnv := range []string{"production", "prod"} {
+		_, err := erasure.LoadConsumerKeys(env(map[string]string{erasure.EnvAppEnv: appEnv, erasure.EnvLedgerKey: ledgerKeyHex}))
+		require.ErrorIs(t, err, erasure.ErrKeysMissing, appEnv)
+		assert.ErrorContains(t, err, erasure.EnvRefKey)
+	}
+}
+
+func TestLoadConsumerKeysOutsideProductionAndWithBadKeys(t *testing.T) {
+	k, err := erasure.LoadConsumerKeys(env(nil))
+	require.NoError(t, err)
+	assert.True(t, k.Insecure())
+	_, err = erasure.LoadConsumerKeys(env(map[string]string{erasure.EnvRefKey: "abcd"}))
+	assert.ErrorContains(t, err, "ERASURE_REF_KEY is 2 bytes")
+}
+
+func TestTheJournalRefusesKeysWithoutTheLedgerKey(t *testing.T) {
+	consumer, err := erasure.LoadConsumerKeys(env(map[string]string{erasure.EnvRefKey: refKeyHex}))
+	require.NoError(t, err)
+	store := newMemStore()
+	w := erasure.NewWriter(consumer, store)
+	_, err = w.AppendRequest(context.Background(), "req-1", "customer-1")
+	assert.ErrorIs(t, err, erasure.ErrNoLedgerKey)
+	_, err = w.AppendVoid(context.Background(), "req-1", consumer.CustomerRef("c"), "r", "who")
+	assert.ErrorIs(t, err, erasure.ErrNoLedgerKey)
+	_, err = erasure.NewReader(consumer, store, nil).Replay(context.Background())
+	assert.ErrorIs(t, err, erasure.ErrNoLedgerKey)
+	assert.Zero(t, store.puts)
+}

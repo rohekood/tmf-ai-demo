@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: shared consumer kit (pkg/erasure, audit redaction template, confirmation event)",
   "description": "Priority: P1. Every service must implement the same erase mechanics (docs/architecture/PERSONAL_DATA.md section 4: one transaction, random tombstone id, HMAC ledger, audit redaction, outbox scrub, confirmation). Building it once in pkg keeps 20 service tasks small and uniform. Evidence: docs/architecture/PERSONAL_DATA.md sections 4.3 to 4.10; pkg/outbox/pruner.go and pkg/rabbitmq as the model for a shared helper. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/, scripts/rabbitmq, docs",
   "skill": "service-architecture-review",
@@ -11,35 +11,116 @@
   "checklist": [
     {
       "step": "pkg/erasure: tombstone id generator (erased-<uuid v4>), customer_ref (hex HMAC-SHA-256 with ERASURE_REF_KEY), id validation (255 characters), the consumer wrapper that maps malformed to rabbitmq.Permanent and storage errors to retry",
-      "done": false
+      "done": true
     },
     {
       "step": "SQL templates shipped as documented migration snippets: erased_customers ledger table, audit.redact_subject SECURITY DEFINER function with a per-table key whitelist, outbox scrub statement; tested against real Postgres",
-      "done": false
+      "done": true
     },
     {
       "step": "Terminal never-relayed outbox status for scrubbed pending rows: reuse DEAD where the service's relay has it, add it (migration snippet and a relay that never selects it) where the service has only PENDING, PUBLISHED, FAILED; the outbox scrub statement uses it (PERSONAL_DATA.md 4.9)",
-      "done": false
+      "done": true
     },
     {
       "step": "Erasure journal writer port (pkg/erasure): append-only request entry {request_id, customer_ref, id encrypted with ERASURE_LEDGER_KEY, key_version, requested_at} to a store outside Postgres under an idempotent key, confirmed before the delete transaction and only after authentication, authorisation and eligibility passed; a failed append fails the request; a signed void entry (HMAC under ERASURE_LEDGER_KEY, references request_id, reason, voided_by) writer for a refused or mistaken request; a separate read-only reader for the replay command (list requests and voids, decrypt by key_version); adapter for the decided store, a versioned write-once (object lock) bucket next to the off-host backups, one object per entry, append-only service credential (PERSONAL_DATA.md 4.11)",
-      "done": false
+      "done": true
     },
     {
       "step": "Confirmation publisher for evt.privacy.customer.erased on exchange privacy.events (topology in scripts/rabbitmq/definitions.json, a queue owned by customer-management), usable from an outbox transaction or directly after commit",
-      "done": false
+      "done": true
     },
     {
       "step": "ERASURE_REF_KEY and ERASURE_LEDGER_KEY documented in docs/PRODUCTION_SECRETS.md; refuse to start a consumer in production without them",
-      "done": false
+      "done": true
     },
     {
       "step": "A reference service-side example in docs/architecture/PERSONAL_DATA.md (how a service wires the kit) and docs/interfaces/customer-erasure.json kept in step",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "The journal adapter (pkg/erasure/s3journal) and the real-Postgres tests of the SQL templates (pkg/erasure/pgtest) are modules of their own, listed in go.work, not packages of tmf/pkg.",
+      "rationale": "Adding minio-go and pgx as requirements of tmf/pkg put them in every service's module graph: scripts/check-modules-standalone.sh failed for tests/e2e and services/shopping-cart (go.sum needed new lines), and the fix would have edited the go.sum of services other PRs are changing (credit-check, billing-invoicing, account-payment, rating, self-service). Rejected: pinning pgx/puddle/logrus versions to dodge the diff (fragile, still changes pkg's graph); adding go.sum lines to every service. pkg/go.mod and go.sum are unchanged. Import paths stay tmf/pkg/erasure/s3journal. Only customer-management and the replay command will require the s3journal module (their own tasks)."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "S3 client: github.com/minio/minio-go/v7 (Apache-2.0). Dependency licences checked: minio-go, minio/md5-simd, crc64nvme, klauspost/* (Apache-2.0 or BSD), dustin/go-humanize, rs/xid, philhofer/fwd, tinylib/msgp (MIT), zeebo/xxh3 (BSD), ini.v1 (Apache-2.0); pgx (MIT) for the tests.",
+      "rationale": "Supports object lock retention, versioned buckets and the conditional write (If-None-Match: *) with a small dependency graph. Rejected: aws-sdk-go-v2 (also Apache-2.0 but one module per service, many more modules), a hand-written SigV4 client (security-sensitive code we would own). docs/architecture has no dependency-licence rule beyond this check; no copyleft licence is introduced."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "The adapter is tested against SeaweedFS 4.59 (chrislusf/seaweedfs, Apache-2.0) in a testcontainer, with a bucket created with object lock, not MinIO.",
+      "rationale": "docker.io/minio/minio is denied and quay.io/minio/minio is unauthorized from this environment (checked with docker pull), and bitnami images are gone. SeaweedFS pulled, implements object lock, versioning and conditional puts, and the tests prove: a second PutIfAbsent does not overwrite, per-object compliance retention is applied, list/get, and error paths. Not proven: behaviour against MinIO or AWS S3 themselves, and the append-only and read-only IAM policies (provisioning, documented in PRODUCTION_SECRETS.md, not code)."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotent append = conditional create (If-None-Match: *); a PreconditionFailed answer is success and the existing object is kept. The object key is requests/<customer_ref>/<request_id> and voids/<customer_ref>/<request_id>.",
+      "rationale": "Matches PERSONAL_DATA.md 4.11 (fixed key, so a retried append is safe). The append-only credential cannot read, so the adapter cannot compare the existing content; a retry with a fresh nonce therefore leaves the first entry in place, which is the intended meaning. Rejected: overwrite (would create versions and break the write-once intent)."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Entry formats: the customer id is sealed with AES-256-GCM (random nonce, request_id|customer_ref|key_version as associated data); signatures are HMAC-SHA-256 over a JSON array of the entry's fields (ciphertext included); the encryption and signing keys are derived from the ledger key by HMAC with a purpose label, never the raw key. Request entries are signed too (field id_encrypted, signature).",
+      "rationale": "Covers the followups item 'request entries under requests/ are not signed'. Rejected: signing only voids (a planted request would erase a customer), a signature over the raw JSON bytes (not stable), one raw key for both encryption and signing. Replay also checks that the object key equals requests|voids/<customer_ref>/<request_id> of the content and that HMAC(decrypted id) equals customer_ref."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Replay ignores and alerts (Rejection, default slog error, optional hook) on any object under requests/ or voids/ with a missing or invalid signature, an unknown key_version, or a key that does not match its content; a store listing or read error stops replay. A void counts only when signed and keyed to the request: a foreign or unsigned void suppresses nothing.",
+      "rationale": "Followups task, items 'make replay ignore (and alert on) unsigned or unknown-key objects' and 'a foreign void must not suppress an erasure'. Consequence to note: with the ledger key lost, signatures cannot be verified either, so the 4.11 item 5 'losing the key' fallback (match by customer_ref against the restored database) is a separate replay-command feature, not in this kit."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Void-versus-retry race primitives: request states committed, deleted, completed, voided; MayDelete/MayVoid; GuardedDelete and GuardedVoid run the state re-read (SELECT ... FOR UPDATE through a service-supplied StateTx/TxRunner), the work and the state change in one transaction. A void after the delete committed is refused (ErrDeleteCommitted); a delete of a voided request does nothing (ErrRequestVoided).",
+      "rationale": "Followups item 'void versus in-flight retry'. The state name deleted is new: 4.10 only named committed, completed and voided, and the followup speaks of a state past committed; PERSONAL_DATA.md 4.10 now lists the four. Residual window, documented in GuardedVoid: a commit failure after a successful void append leaves a void entry with a still-committed row; the operator retries the void (idempotent). Tested with concurrent transactions over a row-locking fake; the service's real SQL lock is the service task's. Not covered by the kit: the acknowledgement point and the 'absent customer, missing confirmations' replay rule (followups items 3 and 4)."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Keys: hex, at least 32 bytes. LoadConsumerKeys (ERASURE_REF_KEY only) for ordinary consumers; LoadKeys (adds ERASURE_LEDGER_KEY, ERASURE_LEDGER_KEY_VERSION, ERASURE_LEDGER_KEYS_PREVIOUS) for customer-management and the replay command. APP_ENV=production or prod without a key is an error wrapping ErrKeysMissing. Outside production a missing key falls back to a public development key and Keys.Insecure() says so. The journal Writer and Reader refuse keys without a ledger key (ErrNoLedgerKey).",
+      "rationale": "The checklist says refuse to start a consumer in production without the keys; only customer-management and replay need the ledger key, so the ledger secret is kept out of the other 20 services' environments. Rejected: one LoadKeys requiring both everywhere (spreads the ledger key), and refusing keys outside production too (would break docker compose and every service test). The production test follows the credit-check/BFF APP_ENV convention."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "The terminal outbox status is DEAD everywhere (TerminalOutboxStatus); OutboxStatusMigration adds it as a CHECK constraint (NOT VALID then VALIDATE, so an unlisted status in existing rows fails loudly) where the service's relay lacks it; OutboxScrubStatement turns relayable (PENDING, FAILED) scrubbed rows into DEAD, scrubs DEAD and young PUBLISHED payloads, and never touches the rows its Keep expression names (evt.customer.deleted).",
+      "rationale": "4.9 says reuse DEAD where present, add where missing; using one name keeps the scrub statement and the relays uniform. The migrations are rendered by Go functions from embedded SQL templates and committed by each service as ordinary numbered files, so there is no runtime templating; table, column and status names are validated against identifier patterns, Match and Keep are code expressions that must use $1. Rejected: a different status name per service."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit redaction: audit.redact_subject(subject, tombstone) SECURITY DEFINER with search_path pinned, EXECUTE granted to the service role only, plus helper audit.redact_row; per-table whitelist {id_keys, keep} baked in as a jsonb literal; unlisted tables are matched by customer_id and keep nothing; tables dropped since are listed by name with their own keys; rows already tombstoned stay a projection.",
+      "rationale": "4.8. Tested against the real customer-management audit table and trigger (migration 000002 is read by the test) as a role with no privilege on audit.logged_actions. Whitelisting is by key name, not by table-wide default, so a forgotten column is dropped rather than kept."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirmation topology: exchange privacy.events (topic, durable), queue q.customer.management.erasure.confirmations with DLX q.customer.management.erasure.confirmations.dlx and DLQ, bound with evt.privacy.customer.erased, in scripts/rabbitmq/definitions.json. ConfirmationPublisher publishes mandatory (an unroutable confirmation fails the publish so the redelivery retries it); Payload() gives the body for an outbox row.",
+      "rationale": "4.10 asks for a queue owned by customer-management; the name follows the q.<owner>.<purpose> convention. Tested by topologytest.AssertDefinitions and Routes and against a real RabbitMQ (unbound: ErrUnroutable; bound: arrives without the customer id). The per-service queues q.<service>.customer.erasure belong to the service tasks. tmf-gitops is on hold, so check-rabbitmq-gitops-sync was not run and the gitops copy is not updated."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Coverage of task/real-gdpr-erasure-contract-followups.json by this kit (its checklist is not edited): item 1 (void vs retry) is covered by GuardedDelete/GuardedVoid and the 4.11 text; item 2 (sign request entries, replay ignores and alerts, foreign void) by the signed entries and Reader.Replay with the 4.11 text; items 3 (acknowledgement point) and 4 (absent customer with missing confirmations) are not covered and stay open there.",
+      "rationale": "The user scoped the kit to the primitives it can provide. PERSONAL_DATA.md 4.11 now describes the implemented behaviour (re-read before delete, void refused after commit, signed requests, ignore and alert), which that follow-up task may reuse or refine."
+    },
+    {
+      "timestamp": "2026-12-28T13:23:12Z",
+      "recorded_by": "task-worker",
+      "decision": "docs_test.go in pkg/erasure checks every erasure.X and s3journal.X identifier cited in PERSONAL_DATA.md, customer-erasure.json and PRODUCTION_SECRETS.md against the exported API and the repository paths the kit docs cite.",
+      "rationale": "User asked that citations be verified by a script; a test keeps it true after a rename instead of a one-off run."
     }
   ]
 }

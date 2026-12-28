@@ -45,3 +45,52 @@ envFrom:
   - secretRef:
       name: party-management-secrets
 ```
+
+## GDPR erasure keys and journal credentials
+
+The shared erasure kit (`pkg/erasure`, `docs/architecture/PERSONAL_DATA.md` sections 4.5, 4.11 and
+4.13) reads two secrets and, in customer-management and the replay command, the credentials of the
+erasure journal bucket. **With `APP_ENV=production` (or `prod`) a service that consumes
+`evt.customer.deleted` refuses to start when `ERASURE_REF_KEY` is unset (`erasure.LoadConsumerKeys`);
+customer-management and the replay command, which also write and read the journal, refuse to start
+when `ERASURE_LEDGER_KEY` is unset too (`erasure.LoadKeys`)**; outside production a missing key falls back to a public development key and the
+service logs that the keys are insecure. A key that is set but not hex, or shorter than 32 bytes, is
+refused everywhere.
+
+| Variable | Who needs it | Meaning |
+|---|---|---|
+| `ERASURE_REF_KEY` | **every service that consumes `evt.customer.deleted`**, customer-management and the replay command | Key of `customer_ref = hex(HMAC-SHA-256(customer id, key))`, the value the tombstone ledger, the confirmation event and the journal hold instead of the id. **The same value in every service**: customer-management matches the confirmations' `customerRef` against its own. Hex, at least 32 bytes: `openssl rand -hex 32`. |
+| `ERASURE_LEDGER_KEY` | customer-management and the replay command only | Current key of the erasure journal: encrypts the customer id of each request entry and signs request and void entries. Hex, at least 32 bytes. Held in the secret store, with an **offline escrow copy kept apart from the backups**. Never in the database or the bucket. |
+| `ERASURE_LEDGER_KEY_VERSION` | same | Name of the current ledger key, recorded in every entry as `key_version` (default `1`; letters, digits, `.`, `-`, `_`, at most 32). |
+| `ERASURE_LEDGER_KEYS_PREVIOUS` | same | Older keys that must still read entries: comma-separated `version=hexkey`. Rotation (yearly and on suspicion): put the new key in `ERASURE_LEDGER_KEY` with a new version and move the old one here; keep a version until the last entry written under it leaves the retention. An object whose `key_version` is not listed is ignored by replay and alerted. |
+
+Journal bucket (`pkg/erasure/s3journal`): a versioned bucket with object lock, next to the off-host
+backups, one object per entry.
+
+| Variable | Meaning |
+|---|---|
+| `ERASURE_JOURNAL_ENDPOINT`, `ERASURE_JOURNAL_BUCKET`, `ERASURE_JOURNAL_REGION` | S3 API host:port, bucket, optional region |
+| `ERASURE_JOURNAL_ACCESS_KEY`, `ERASURE_JOURNAL_SECRET_KEY` | **Two different credentials.** customer-management: append only (create objects under `requests/` and `voids/`, no read, overwrite or delete). The replay command: read only (list and read, write nothing), short-lived, issued per restore and revoked afterwards. |
+| `ERASURE_JOURNAL_INSECURE` | `true` for plain HTTP; never in production |
+| `ERASURE_JOURNAL_RETENTION_DAYS` | optional per-object compliance lock set by the writer; leave unset and use the bucket's default retention (at least the backup retention plus 30 days and never under 90) so the append-only credential needs no retention permission |
+
+K8s Secret example (customer-management; the other consumers get only `ERASURE_REF_KEY`):
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: customer-management-erasure
+type: Opaque
+stringData:
+  ERASURE_REF_KEY: "<64 hex characters>"
+  ERASURE_LEDGER_KEY: "<64 hex characters>"
+  ERASURE_LEDGER_KEY_VERSION: "1"
+  ERASURE_JOURNAL_ENDPOINT: "s3.backup.internal:443"
+  ERASURE_JOURNAL_BUCKET: "tmf-erasure-journal"
+  ERASURE_JOURNAL_ACCESS_KEY: "<append-only access key>"
+  ERASURE_JOURNAL_SECRET_KEY: "<append-only secret key>"
+```
+
+If `ERASURE_LEDGER_KEY` is lost, entries can no longer be decrypted or verified: treat it as an
+incident (`PERSONAL_DATA.md` 4.11 item 5).
