@@ -45,6 +45,16 @@
       "reason": "string (SagaTimedOut)"
     }
   },
+  "evt.order.management.cancelled": {
+    "description": "Consumed from q.account.payment.saga (bound to ex.domain.order with this routing key, same queue and dead-letter chain as the saga's commands); published by services/order-management, contract docs/interfaces/order-management.json. Only result cancelled and already_cancelled act (a repeat re-delivers the cancel); not_found and any other result are acknowledged and ignored. sagaId is the order's own saga, the idempotency key of its payment. The cancel is whole-order (order management has no partial cancel), so the payment is given back in full. Under the saga's lock (the same as the authorisation and the compensating void): a done payment is REFUNDED through the gateway's Refund (own idempotency key refund-<payment id>, so a retry after a failed commit or a redelivery refunds once) and stored done -> refunded with refunded_at and refund_reference; answered with evt.payment.refunded {sagaId, orderId, paymentId, result: refunded, amount: {value, currency}, reference}. A payment already refunded (a redelivery) changes nothing and is answered again with result already_refunded and the same reference. A payment the saga's compensation already voided (cmd.payment.void) is left alone and answered evt.payment.voided {sagaId, result: already_voided}: money is never given back twice. When nothing was captured (no payment yet because the cancel overtook the capture, a declined payment, a free cart) there is nothing to refund: the sagaId is remembered in payment_voids so a capture processed later is declined SagaVoided, and evt.payment.voided {sagaId, result: not_authorized} is answered. A cancelled order whose payment the gateway definitely refuses to refund (for example beyond the capture) is logged at Error and dead-lettered (q.account.payment.saga.dlq) for an operator; a gateway that does not answer within GATEWAY_TIMEOUT (10 s by default, each call inside the payment lock's transaction) or a storage failure is retried with backoff. There is no outbox, as for the saga's replies: a reply that fails to publish is retried and the same answer is produced and published again, so a consumer of evt.payment.refunded must tolerate a duplicate. A body that is not JSON or has no usable sagaId is dead-lettered.",
+    "payload": {
+      "sagaId": "uuid (required)",
+      "orderId": "uuid",
+      "customerId": "string (ignored)",
+      "result": "string: cancelled | already_cancelled act; anything else is ignored",
+      "reason": "string (ignored)"
+    }
+  },
   "POST /tmf-api/accountManagement/v4/billingAccount": {
     "description": "TMF666 BillingAccount create: the one account of a customer. Body: {\"name\"?, \"description\"?, \"relatedParty\":[{\"id\":\"<customerId>\",\"role\":\"customer\"}]} (@type and @referredType are accepted, any other field is 400). The name defaults to 'Billing account of customer <id>'. The customer id is any non-blank string up to 255 characters: it is not checked against Customer Management (accounts are created explicitly, not from a customer event). 201 with Location; a customer that already has an account is 409 accountExists (read it with GET ...billingAccount?relatedParty.id=<customerId>). No authentication yet (gap-025-account-payment-api-auth); the API is cluster-internal only.",
     "response": {
@@ -72,7 +82,7 @@
       "correlatorId": "string (the idempotency key)",
       "name": "string",
       "description": "string",
-      "status": "string (done | declined | voided: a done payment the checkout saga voided, see cmd.payment.void)",
+      "status": "string (done | declined | voided: a done payment the checkout saga voided, see cmd.payment.void | refunded: a done payment given back in full because its order was cancelled, see evt.order.management.cancelled)",
       "statusReason": "string (the decline reason; omitted when done)",
       "paymentDate": "date-time",
       "amount": "{unit, value}",

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 
 	"tmf/pkg/rabbitmq"
@@ -19,6 +20,10 @@ const (
 
 	AuthorizeCommand = rabbitmq.CmdPaymentTransactionAuthorize
 	VoidCommand      = rabbitmq.CmdPaymentVoid
+
+	// OrderCancelledEvent is Order Management's evt.order.management.cancelled, which this service
+	// consumes from the same exchange and queue as the saga's commands.
+	OrderCancelledEvent = rabbitmq.EvtOrderManagementCancelled
 )
 
 // Replier publishes the replies. rabbitmq.Publisher is one.
@@ -118,4 +123,53 @@ func (h *SagaHandler) HandleVoid(ctx context.Context, payload []byte) error {
 	sagaID, _ := domain.CleanSagaID(cmd.SagaID) // valid, or the use case refused it above
 	slog.InfoContext(ctx, "payment void handled", "sagaId", sagaID, "reason", cmd.Reason, "result", result)
 	return h.out.Publish(ctx, SagaExchange, rabbitmq.EvtPaymentVoided, map[string]string{"sagaId": sagaID, "result": result})
+}
+
+// HandleOrderCancelled handles evt.order.management.cancelled (docs/interfaces/order-management.json):
+// {sagaId, orderId, customerId, result, reason?}, where sagaId is the order's own saga, the
+// idempotency key of its payment. Only result cancelled and already_cancelled (a repeat re-delivers
+// the cancel, which also repairs a lost first event) act; not_found and any other result are
+// acknowledged and ignored. The use case refunds or settles the payment (ports.UseCase.
+// CancelSagaPayment) and the answer is published: evt.payment.refunded {sagaId, orderId, paymentId,
+// result, amount, reference} when money was given back, else evt.payment.voided {sagaId, result}.
+// There is no outbox, as for the saga's replies: the use case is idempotent, so a reply that fails
+// to publish returns an error and the redelivered event produces and publishes the same answer
+// again (consumers of evt.payment.refunded must tolerate a duplicate). An event that can never be
+// processed (not JSON, no usable saga id) is dead-lettered, and so is a refund the gateway
+// definitely refused (an operator must look: it is logged at Error); a storage failure, a gateway
+// that does not answer or one that answers after its deadline is returned and retried.
+func (h *SagaHandler) HandleOrderCancelled(ctx context.Context, payload []byte) error {
+	var evt struct {
+		SagaID  string `json:"sagaId"`
+		OrderID string `json:"orderId"`
+		Result  string `json:"result"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	if evt.Result != "cancelled" && evt.Result != "already_cancelled" {
+		slog.DebugContext(ctx, "order cancelled event without a cancel; ignored", "orderId", evt.OrderID, "result", evt.Result)
+		return nil
+	}
+	res, err := h.uc.CancelSagaPayment(ctx, evt.SagaID, "OrderCancelled")
+	if errors.Is(err, domain.ErrRefundDeclined) {
+		slog.ErrorContext(ctx, "the payment gateway declined the refund of a cancelled order; an operator must refund it",
+			"sagaId", evt.SagaID, "orderId", evt.OrderID, "error", err)
+		return rabbitmq.Permanent(err)
+	}
+	if err := classify(err); err != nil {
+		return err
+	}
+	sagaID, _ := domain.CleanSagaID(evt.SagaID) // valid, or the use case refused it above
+	slog.InfoContext(ctx, "order cancelled event handled", "sagaId", sagaID, "orderId", evt.OrderID, "outcome", res.Outcome)
+	switch res.Outcome {
+	case domain.CancelRefunded, domain.CancelAlreadyRefunded:
+		return h.out.Publish(ctx, SagaExchange, rabbitmq.EvtPaymentRefunded, map[string]any{
+			"sagaId": sagaID, "orderId": evt.OrderID, "paymentId": res.Payment.ID, "result": res.Outcome,
+			"amount":    map[string]string{"value": domain.FormatAmount(res.Payment.AmountMinor), "currency": res.Payment.Currency},
+			"reference": res.Payment.RefundReference,
+		})
+	}
+	return h.out.Publish(ctx, SagaExchange, rabbitmq.EvtPaymentVoided, map[string]string{"sagaId": sagaID, "result": res.Outcome})
 }

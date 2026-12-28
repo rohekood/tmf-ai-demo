@@ -68,6 +68,7 @@ func TestDefinitionsBindTheCustomerEventFlow(t *testing.T) {
 		"q.account.payment.dlx -> q.account.payment.dlq : ",
 		"ex.domain.order -> q.account.payment.saga : cmd.payment.transaction.authorize",
 		"ex.domain.order -> q.account.payment.saga : cmd.payment.void",
+		"ex.domain.order -> q.account.payment.saga : evt.order.management.cancelled",
 		"q.account.payment.saga.dlx -> q.account.payment.saga.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
@@ -122,7 +123,7 @@ func TestRun_EverySubscribedKeyIsBoundInDefinitions(t *testing.T) {
 		return nil
 	}
 	require.Eventually(t, func() bool {
-		return len(keysOf("customer.events|q.account.payment")) >= 4 && len(keysOf("ex.domain.order|q.account.payment.saga")) >= 2
+		return len(keysOf("customer.events|q.account.payment")) >= 4 && len(keysOf("ex.domain.order|q.account.payment.saga")) >= 3
 	}, 60*time.Second, 10*time.Millisecond)
 	cancel()
 	require.NoError(t, <-done)
@@ -133,7 +134,7 @@ func TestRun_EverySubscribedKeyIsBoundInDefinitions(t *testing.T) {
 		assert.Contains(t, topologytest.Routes(t, "customer.events", key), "q.account.payment", key)
 	}
 	sagaKeys := keysOf("ex.domain.order|q.account.payment.saga")
-	assert.ElementsMatch(t, []string{"cmd.payment.transaction.authorize", "cmd.payment.void"}, sagaKeys)
+	assert.ElementsMatch(t, []string{"cmd.payment.transaction.authorize", "cmd.payment.void", "evt.order.management.cancelled"}, sagaKeys)
 	for _, key := range sagaKeys {
 		// q.pocv.saga's # binding also receives the commands (and discards them).
 		routes := topologytest.Routes(t, "ex.domain.order", key)

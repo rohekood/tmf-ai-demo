@@ -111,6 +111,7 @@ func TestMockPassesTheGatewayContract(t *testing.T) {
 	gatewaycontract.Run(t, NewMock(), gatewaycontract.Fixture{
 		Approve: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-ok", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 100},
 		Decline: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-no", PaymentMethodID: DecliningMethod, Currency: "EUR", AmountMinor: 100},
+		Refund:  domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-refund", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 250},
 	})
 }
 
@@ -123,6 +124,9 @@ func TestMockHonoursACancelledContext(t *testing.T) {
 	assert.Equal(t, 0, g.Captures(), "nothing is captured for a cancelled call")
 	assert.ErrorIs(t, g.Void(ctx, "mock-x"), context.Canceled)
 	assert.Equal(t, 0, g.Voids())
+	_, err = g.Refund(ctx, domain.RefundRequest{AccountID: "a1", IdempotencyKey: "r", PaymentReference: "mock-x", AmountMinor: 1})
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 0, g.Refunds())
 }
 
 // The mock stands where a provider adapter stands, so it is where the platform's logs show which
@@ -146,4 +150,64 @@ func TestMockLogsTheMethodMaskedNeverWhole(t *testing.T) {
 	assert.NotContains(t, out, token)
 	assert.Equal(t, 1, strings.Count(out, "mock gateway capture"))
 	assert.NotContains(t, out, "a1", "no account id beside the method")
+}
+
+func refundReq(ref string, minor int64) domain.RefundRequest {
+	return domain.RefundRequest{AccountID: "a1", IdempotencyKey: "refund-1", PaymentReference: ref, Currency: "EUR", AmountMinor: minor, Reason: "OrderCancelled"}
+}
+
+func TestMockRefundGivesBackOnceAndHonoursItsKey(t *testing.T) {
+	g := NewMock()
+	ctx := context.Background()
+	captured, err := g.Capture(ctx, req(1000, "pm-1"))
+	require.NoError(t, err)
+
+	first, err := g.Refund(ctx, refundReq(captured.Reference, 1000))
+	require.NoError(t, err)
+	assert.True(t, first.Refunded)
+	assert.Regexp(t, `^mock-refund-[0-9a-f]{16}$`, first.Reference)
+	again, err := g.Refund(ctx, refundReq(captured.Reference, 1000))
+	require.NoError(t, err)
+	assert.Equal(t, first, again, "a repeat of the key is answered from memory")
+	assert.Equal(t, 1, g.Refunds(), "and refunds nothing more")
+
+	_, err = g.Refund(ctx, refundReq(captured.Reference, 999))
+	assert.ErrorIs(t, err, ErrKeyMismatch, "the key with another request is refused")
+}
+
+func TestMockRefundsSumToAtMostTheCapture(t *testing.T) {
+	g := NewMock()
+	ctx := context.Background()
+	captured, _ := g.Capture(ctx, req(1000, "pm-1"))
+	part := refundReq(captured.Reference, 600)
+	part.IdempotencyKey = "part-1"
+	res, err := g.Refund(ctx, part)
+	require.NoError(t, err)
+	assert.True(t, res.Refunded, "a partial refund is allowed")
+
+	rest := refundReq(captured.Reference, 401)
+	rest.IdempotencyKey = "part-2"
+	res, err = g.Refund(ctx, rest)
+	require.NoError(t, err, "a refusal is a result, not an error")
+	assert.False(t, res.Refunded)
+	assert.Equal(t, domain.DeclineRefundExceedsCapture, res.DeclineReason)
+	again, _ := g.Refund(ctx, rest)
+	assert.Equal(t, res, again, "the refusal is remembered under its key")
+	assert.Equal(t, 1, g.Refunds())
+}
+
+func TestMockRefundOfAVoidedOrUnknownReference(t *testing.T) {
+	g := NewMock()
+	ctx := context.Background()
+	captured, _ := g.Capture(ctx, req(1000, "pm-1"))
+	require.NoError(t, g.Void(ctx, captured.Reference))
+	res, err := g.Refund(ctx, refundReq(captured.Reference, 1000))
+	require.NoError(t, err)
+	assert.Equal(t, domain.RefundResult{DeclineReason: domain.DeclineRefundVoided}, res)
+
+	unknown := refundReq("mock-unknown", 1)
+	unknown.IdempotencyKey = "refund-unknown"
+	_, err = g.Refund(ctx, unknown)
+	require.Error(t, err, "a provider does not know the reference: an error, not a refusal")
+	assert.Contains(t, err.Error(), "unknown payment reference")
 }

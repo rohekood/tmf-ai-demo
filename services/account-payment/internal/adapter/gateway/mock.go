@@ -44,6 +44,11 @@ type Mock struct {
 	seen     map[string]seen
 	captures int
 	voided   map[string]bool
+	// captured is the amount of each approved capture by its reference, refunded the sum already
+	// refunded of it, and refunds the answers to the refund keys seen.
+	captured map[string]int64
+	refunded map[string]int64
+	refunds  map[string]refundSeen
 }
 
 type seen struct {
@@ -51,8 +56,16 @@ type seen struct {
 	res  domain.GatewayResult
 }
 
+type refundSeen struct {
+	hash string
+	res  domain.RefundResult
+}
+
 // NewMock returns the mock gateway.
-func NewMock() *Mock { return &Mock{seen: map[string]seen{}, voided: map[string]bool{}} }
+func NewMock() *Mock {
+	return &Mock{seen: map[string]seen{}, voided: map[string]bool{}, captured: map[string]int64{},
+		refunded: map[string]int64{}, refunds: map[string]refundSeen{}}
+}
 
 var _ ports.Gateway = (*Mock)(nil)
 
@@ -86,6 +99,9 @@ func (m *Mock) Capture(ctx context.Context, req domain.CaptureRequest) (domain.G
 		res.Approved, res.DeclineReason = false, domain.DeclineAboveThreshold
 	}
 	m.seen[k] = seen{hash: req.Hash(), res: res}
+	if res.Approved {
+		m.captured[res.Reference] = req.AmountMinor
+	}
 	m.captures++
 	// The method is the provider's token for the customer's card: masked, like every log of it.
 	slog.InfoContext(ctx, "mock gateway capture", "paymentMethod", paymenttoken.Mask(req.PaymentMethodID),
@@ -110,4 +126,54 @@ func (m *Mock) Void(ctx context.Context, reference string) error {
 	defer m.mu.Unlock()
 	m.voided[reference] = true
 	return nil
+}
+
+// Refunds is how many refunds the mock performed: a repeated key is not one more.
+func (m *Mock) Refunds() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, r := range m.refunds {
+		if r.res.Refunded {
+			n++
+		}
+	}
+	return n
+}
+
+// Refund gives back money of the capture with req.PaymentReference. Like Capture it honours the
+// idempotency key (a repeat gets the remembered answer, another request is ErrKeyMismatch) and
+// fails with the context's error once the context is done. A refund that would take the sum of
+// the capture's refunds above the capture, or of a voided capture, is a refusal (a result); a
+// reference the mock never captured is an error, as a provider does not know it.
+func (m *Mock) Refund(ctx context.Context, req domain.RefundRequest) (domain.RefundResult, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.RefundResult{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sum := sha256.Sum256([]byte("refund\x00" + req.AccountID + "\x00" + req.IdempotencyKey))
+	k := hex.EncodeToString(sum[:])
+	if s, ok := m.refunds[k]; ok {
+		if s.hash != req.Hash() {
+			return domain.RefundResult{}, ErrKeyMismatch
+		}
+		return s.res, nil
+	}
+	total, ok := m.captured[req.PaymentReference]
+	if !ok {
+		return domain.RefundResult{}, fmt.Errorf("gateway: unknown payment reference %q", req.PaymentReference)
+	}
+	res := domain.RefundResult{Refunded: true, Reference: "mock-refund-" + k[:16]}
+	switch {
+	case m.voided[req.PaymentReference]:
+		res.Refunded, res.Reference, res.DeclineReason = false, "", domain.DeclineRefundVoided
+	case m.refunded[req.PaymentReference]+req.AmountMinor > total:
+		res.Refunded, res.Reference, res.DeclineReason = false, "", domain.DeclineRefundExceedsCapture
+	default:
+		m.refunded[req.PaymentReference] += req.AmountMinor
+	}
+	m.refunds[k] = refundSeen{hash: req.Hash(), res: res}
+	slog.InfoContext(ctx, "mock gateway refund", "currency", req.Currency, "refunded", res.Refunded, "declineReason", res.DeclineReason)
+	return res, nil
 }

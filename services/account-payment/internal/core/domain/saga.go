@@ -40,6 +40,31 @@ const (
 	VoidResultNotAuthorized = "not_authorized"
 )
 
+// Decline reasons of a refund the mock gateway gives (a real provider's are mapped to a stable set).
+const (
+	// DeclineRefundExceedsCapture: the refunds of the capture would sum to more than it took.
+	DeclineRefundExceedsCapture = "RefundExceedsCapture"
+	// DeclineRefundVoided: the capture was voided, there is nothing to refund.
+	DeclineRefundVoided = "CaptureVoided"
+)
+
+// Outcomes of CancelSagaPayment (the payment side of a cancelled order). The two refund outcomes
+// are reported in evt.payment.refunded; the other two are VoidResultNotAuthorized (nothing was
+// captured, the saga is remembered as voided so a late capture is declined) and
+// VoidResultAlreadyVoided (the saga's compensation had given the money back), reported in
+// evt.payment.voided.
+const (
+	CancelRefunded        = "refunded"
+	CancelAlreadyRefunded = "already_refunded"
+)
+
+// CancelPaymentResult is the outcome of the payment side of a cancelled order. Payment is the
+// refunded payment for CancelRefunded and CancelAlreadyRefunded, zero otherwise.
+type CancelPaymentResult struct {
+	Outcome string
+	Payment Payment
+}
+
 // SagaPayment is the saga's request for a payment: a capture against the billing account of the
 // customer, keyed by the saga id.
 type SagaPayment struct {

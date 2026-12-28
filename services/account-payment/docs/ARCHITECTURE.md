@@ -13,10 +13,11 @@ migrations; modelled on `services/agreement`.
 **The checkout saga's payment step** (`services/pocv`, `docs/interfaces/billing.json`) is answered by this
 service since `gap-025-account-payment-saga-payment-step` (section 5): it consumes
 `cmd.payment.transaction.authorize` and `cmd.payment.void` and publishes the replies, instead of
-`mock-billing` (now an opt-in stand-in).
+`mock-billing` (now an opt-in stand-in). It also consumes `evt.order.management.cancelled` and gives
+the cancelled order's payment back (section 5, "Order cancelled").
 
 The service **consumes** `evt.customer.*` (section 1) and the saga's payment commands (section 5),
-and publishes only the saga's replies, so it has supervised consumers (`pkg/rabbitmq`, as
+and publishes only the saga's replies and the refund notice, so it has supervised consumers (`pkg/rabbitmq`, as
 `services/agreement`), a publisher, no outbox (section 5 says why), and two queues with their
 dead-letter chains in `scripts/rabbitmq/definitions.json`.
 
@@ -120,7 +121,7 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   at most 999,999,999.99), parsed from the JSON number's text, never through a float, and stored as
   integer minor units (`amount_minor BIGINT`) and rendered back exactly from them with integer arithmetic (`12.50`, `0.01`; never a float). A value that would need rounding is 400, not rounded.
   `unit` is an ISO 4217 code (three upper-case letters; not checked against the list).
-* **Status**: `done` (captured), `declined`, or `voided` (a captured payment the saga undid, section 5);
+* **Status**: `done` (captured), `declined`, `voided` (a captured payment the saga undid, section 5) or `refunded` (a captured payment given back in full because its order was cancelled, section 5; `refunded_at` and `refund_reference` are stored);
   a decline is a stored result (201, `statusReason`), not an HTTP error. `authorizationCode` is the
   gateway's reference.
 * **Payment method (decision, `real-payment-method-tokenization`).** `paymentMethod.id` is the provider's token as the saga received it from the customer's hosted capture, never a card number: `CaptureRequest.Validate` refuses a value that reads as one (`paymenttoken.LooksLikeCardNumber`, 12 to 19 digits, dashes allowed). The mock gateway logs it masked (`paymenttoken.Mask`), never whole.
@@ -129,7 +130,8 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   (the limit `mock-billing` uses) and always declines payment method `pm-declined`, so a decline can be
   provoked with a small amount; the decline reasons are the codes `AmountAboveThreshold` and
   `PaymentMethodDeclined` (the saga's decline events carry them); the reference is `mock-` plus a hash of account and key.
-  `Void(reference)` gives a capture back, idempotently. Rejected: a
+  `Void(reference)` gives a capture back, idempotently, and `Refund(RefundRequest)` gives money back
+  under the refund's own idempotency key (`refund-<payment id>`), refusing a sum above the capture. Rejected: a
   new mock container (the task says none), and calling `mock-billing`: it is a RabbitMQ-only stand-in
   for the saga (commands in, events out, keyed by saga id) with no HTTP endpoint, so reusing it would
   need a new request-reply contract on the saga's exchange. A real provider replaces the adapter behind
@@ -143,11 +145,17 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   refused unless `GATEWAY_ALLOW_MOCK=true` (then a warning is logged); the check runs before the
   database and the broker are opened (`cmd/server/gateway.go`, as geo-address does for its GIS).
   `docker-compose.yml` and the Helm chart (`env.appEnv`, `env.gatewayProvider`, `env.gatewayAllowMock`, empty by
-  default and then unset) forward the three variables; the tmf-gitops values do not set them yet. **Refund** is not
-  on the port (decision): nothing calls it, the saga compensates with a void; the contract records
-  the gap and the shape a refund will have, and it is added with the use case that needs it.
-  Rejected: a refund method with no caller (unreachable code, and a mock and contract case to keep
-  in step), and a startup flag per environment other than `APP_ENV` (the BFF and geo-address already
+  default and then unset) forward the three variables, and `GATEWAY_TIMEOUT` (`env.gatewayTimeout`); the tmf-gitops values do not set them yet. **Refund** is on the port since
+  `real-payment-refund-on-cancel` (decision), added with its caller (section 5, "Order cancelled"), the
+  mock and a case in the contract test (`gatewaycontract.Fixture.Refund`). **Every gateway call is
+  bounded (decision):** `Capture`, `Void` and `Refund` each run under a context deadline,
+  `GATEWAY_TIMEOUT` (default 10 s, a Go duration, refused at 30 s or above, the consumers' message
+  timeout), because they run inside the payment lock's transaction, which holds an advisory lock and a
+  connection; a call cut off by it stores nothing and is retried with the same key
+  (`usecase.WithGatewayTimeout`; the pattern of `APPOINTMENT_WFM_TIMEOUT` in appointment). Rejected:
+  no deadline (a hung provider would pin the lock and a pool connection until the 30 s message
+  timeout, per message), and leaving it to each adapter (the platform's own transaction is what needs
+  the bound). Rejected: a startup flag per environment other than `APP_ENV` (the BFF and geo-address already
   read it). `mock-billing` (pocv) is not an adapter of this port: it replaces the saga consumer as a
   whole (`SAGA_PAYMENT_CONSUMER=false`), so the refusal does not apply to it; it is retired in the
   cluster by `gap-025-account-payment-saga-cluster-enable`.
@@ -226,6 +234,49 @@ topology carries the queue.
   `authorized` reply reached pocv; here it does not depend on that. Rejected: voiding only what exists
   (leaves the overtake case to the reply), and keeping the tombstone in the payments table (a payment
   needs an account and an amount that a void does not have).
+* **Order cancelled (`real-payment-refund-on-cancel`).** `evt.order.management.cancelled {sagaId,
+  orderId, customerId, result, reason?}` (published by Order Management through its outbox; `sagaId` is
+  the order's own saga, the idempotency key of its payment) is consumed from the same queue
+  `q.account.payment.saga` (binding `ex.domain.order -> q.account.payment.saga` for the key, in
+  `definitions.json`; `TestDefinitionsBindTheCustomerEventFlow` and `TestRun_EverySubscribedKeyIsBoundInDefinitions` in `cmd/server/topology_test.go`, and `TestDefinitionsBindThePaymentCommandsToAccountPayment` in `pkg/rabbitmq`, pin it).
+  `HandleOrderCancelled` acts on `result` `cancelled` and `already_cancelled` (a repeat re-delivers the
+  cancel, which also repairs a lost first event) and ignores `not_found`. `CancelSagaPayment` runs under
+  the saga's lock (the one authorise and void take), so a cancel racing either is serialised with it:
+  * a **`done` payment is refunded in full** through `Gateway.Refund` (key `refund-<payment id>`, reason
+    `OrderCancelled`), then moved `done -> refunded` (`RefundPayment`, one conditional UPDATE, with
+    `refunded_at` and `refund_reference`), and `evt.payment.refunded {sagaId, orderId, paymentId, result:
+    refunded, amount, reference}` is published. If storing fails after the gateway answered, the retry
+    finds the payment still `done` and asks again with the same key, so the provider refunds once;
+  * a **redelivery** finds `refunded`, asks the gateway nothing and publishes the same event with result
+    `already_refunded` (this also re-publishes after a lost publish);
+  * a payment the saga's **compensation already voided** (`cmd.payment.void`, pocv's timeout path, which
+    also makes Order Management cancel a late order) is left alone: `evt.payment.voided
+    {already_voided}`. In the other order, a void after the refund finds `refunded` and answers
+    `already_voided` without calling the gateway's `Void`: the money is never given back twice;
+  * when **nothing was captured** (the cancel arrived before the capture result, a declined payment, a
+    free cart) there is nothing to refund: the saga id is recorded in `payment_voids` (as a void does),
+    so the capture that is still on its way is declined `SagaVoided`, and `evt.payment.voided
+    {not_authorized}` is published.
+  **Void versus refund (decision):** the platform chooses by what it stored, not the caller: captured is
+  refunded, never voided (there is no separate authorisation here, and a settled capture needs a
+  refund), nothing captured is recorded. Rejected: calling `Void` and letting the provider decide
+  (the platform could not tell whether money moved, and the compensation's `Void` would then double
+  up with the cancel's), and a refund of an uncaptured saga (nothing to refund, and it would leave a
+  late capture free to take money for a cancelled order).
+  **Partial cancel (decision):** none exists. `cancelProductOrder` names an order, not items or an
+  amount, so the refund is always the payment's full amount; the port and the mock handle partial
+  refunds and the contract test pins the sum rule, but no status or table tracks a sum, which
+  the first partial caller adds. A refund the gateway definitely **refuses** (`Refunded false`, for
+  example beyond the capture) is `domain.ErrRefundDeclined`: logged at Error and dead-lettered to
+  `q.account.payment.saga.dlq` for an operator, the payment stays `done`; a gateway that does not
+  answer, answers after `GATEWAY_TIMEOUT` or a storage failure is retried (3 times with backoff, then
+  the DLQ), with the transaction rolled back. **No outbox**, as for the replies above: the refund is
+  stored before the event is published, and a failed publish retries the whole event, which finds the
+  stored refund and publishes again, so a consumer of `evt.payment.refunded` must tolerate a duplicate.
+  No service consumes `evt.payment.refunded` yet (a customer notice is a follow-up). The cluster does
+  not run this path until `sagaPayment.enabled` is on and the tmf-gitops topology carries the queue
+  and this binding (tmf-gitops is on hold). Not done: a cancellation fee, and the pro-rata credit for
+  a terminated product (`real-product-termination-refund-policy`).
 * **Missing billing account (decision).** Declined `BillingAccountNotFound`, not an error and not a
   retry: accounts come from `evt.customer.created` (and its backfill), so a missing one is a customer
   the service does not know, which a retry cannot fix. The saga takes its decline path.
@@ -254,7 +305,9 @@ customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the 
 * Compose database `tmf_account_payment_db` (`scripts/db-init.sql`, fresh volume only), host port
   `ACCOUNT_PAYMENT_PORT` (default 8089; 8088 is the demo UI).
 * `SAGA_PAYMENT_CONSUMER` (default on; `false` turns the saga's payment consumer and publisher off).
+* `GATEWAY_TIMEOUT` (default `10s`): the deadline of each gateway call, a Go duration above 0 and below
+  30s; anything else stops the start.
 * Not covered here: the gitops deployment (`raise-gitops-account-payment-deployment-items`, which also
   carries the RabbitMQ topology, now including `q.account.payment.saga`), authentication
-  (`gap-025-account-payment-api-auth`), refunds of settled payments and a REST void, account update,
+  (`gap-025-account-payment-api-auth`), a REST void or refund (there is no authenticated caller for either), partial refunds, a cancellation fee, account update,
   payment methods as a resource, BFF/UI access, Customer Bill / invoicing.

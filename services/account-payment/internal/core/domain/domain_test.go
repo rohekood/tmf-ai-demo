@@ -183,3 +183,30 @@ func TestBillingAccountNameFor(t *testing.T) {
 	_, err := NewAccount("cust-1", long, "", time.Now())
 	assert.NoError(t, err, "a customer with any name still gets an account")
 }
+
+func TestRefundHelpers(t *testing.T) {
+	assert.Equal(t, "refund-p1", RefundKeyFor("p1"))
+	assert.Equal(t, "0.00", FormatAmount(0))
+	assert.Equal(t, "0.05", FormatAmount(5))
+	assert.Equal(t, "36.30", FormatAmount(3630))
+	minor, err := ParseAmount(FormatAmount(123456))
+	require.NoError(t, err)
+	assert.EqualValues(t, 123456, minor, "the inverse of ParseAmount")
+
+	base := RefundRequest{AccountID: "a", IdempotencyKey: "k", PaymentReference: "r", Currency: "EUR", AmountMinor: 100, Reason: "OrderCancelled"}
+	assert.Len(t, base.Hash(), 64)
+	same := base
+	same.IdempotencyKey = "k2"
+	assert.Equal(t, base.Hash(), same.Hash(), "the key is the lookup, not part of the fingerprint")
+	for name, mut := range map[string]func(*RefundRequest){
+		"account":   func(r *RefundRequest) { r.AccountID = "b" },
+		"reference": func(r *RefundRequest) { r.PaymentReference = "s" },
+		"currency":  func(r *RefundRequest) { r.Currency = "USD" },
+		"amount":    func(r *RefundRequest) { r.AmountMinor = 99 },
+		"reason":    func(r *RefundRequest) { r.Reason = "Other" },
+	} {
+		r := base
+		mut(&r)
+		assert.NotEqual(t, base.Hash(), r.Hash(), name)
+	}
+}

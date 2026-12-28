@@ -51,7 +51,11 @@ func (row PaymentTable) domain() domain.Payment {
 	if row.VoidedAt != nil {
 		voidedAt = row.VoidedAt.UTC()
 	}
-	return domain.Payment{VoidedAt: voidedAt,
+	var refundedAt time.Time
+	if row.RefundedAt != nil {
+		refundedAt = row.RefundedAt.UTC()
+	}
+	return domain.Payment{VoidedAt: voidedAt, RefundedAt: refundedAt, RefundReference: row.RefundReference,
 		ID: row.ID, AccountID: row.AccountID, IdempotencyKey: row.IdempotencyKey, RequestHash: row.RequestHash,
 		Name: row.Name, Description: row.Description, PaymentMethodID: row.PaymentMethodID, Currency: row.Currency,
 		AmountMinor: row.AmountMinor, Status: row.Status, GatewayReference: row.GatewayReference,
@@ -300,6 +304,22 @@ func (r *postgresRepo) VoidPayment(ctx context.Context, id string, now time.Time
 	})
 	if err != nil {
 		return false, fmt.Errorf("db void payment failed: %w", err)
+	}
+	return changed, nil
+}
+
+// RefundPayment is one conditional UPDATE (done -> refunded), so concurrent refunds change the row once.
+func (r *postgresRepo) RefundPayment(ctx context.Context, id, refundReference string, now time.Time) (bool, error) {
+	var changed bool
+	err := r.withAuditUser(ctx, func(tx *gorm.DB) error {
+		res := tx.Model(&PaymentTable{}).Where("id = ? AND status = ?", id, domain.PaymentDone).
+			Updates(map[string]any{"status": domain.PaymentRefunded, "refunded_at": now.UTC(),
+				"refund_reference": refundReference, "updated_at": now.UTC()})
+		changed = res.RowsAffected > 0
+		return res.Error
+	})
+	if err != nil {
+		return false, fmt.Errorf("db refund payment failed: %w", err)
 	}
 	return changed, nil
 }
