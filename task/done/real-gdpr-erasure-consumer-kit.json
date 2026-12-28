@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: shared consumer kit (pkg/erasure, audit redaction template, confirmation event)",
   "description": "Priority: P1. Every service must implement the same erase mechanics (docs/architecture/PERSONAL_DATA.md section 4: one transaction, random tombstone id, HMAC ledger, audit redaction, outbox scrub, confirmation). Building it once in pkg keeps 20 service tasks small and uniform. Evidence: docs/architecture/PERSONAL_DATA.md sections 4.3 to 4.10; pkg/outbox/pruner.go and pkg/rabbitmq as the model for a shared helper. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/, scripts/rabbitmq, docs",
   "skill": "service-architecture-review",
@@ -42,7 +42,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T13:23:12Z",
@@ -128,5 +127,12 @@
     "pr_number": 811,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/811",
     "pushed_at": "2026-12-28T13:23:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T13:28:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/811",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checks, race coverage (100% pkg/erasure and s3journal), standalone modules, topology tests, merge-tree all clean; crypto, SECURITY DEFINER and guard semantics verified; mutations killed. MinIO image not pullable, SeaweedFS accepted. Seven non-blocking findings tracked in real-gdpr-erasure-consumer-kit-followups."
   }
 }
