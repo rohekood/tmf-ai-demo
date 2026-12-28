@@ -12,6 +12,11 @@ vi.mock('./InstallationStep', () => ({
     default: ({ orderId }: { orderId: string }) => <div data-testid="installation-step-stub" data-order-id={orderId} />,
 }));
 
+// The cancel section has its own tests (CancelOrderSection.test.tsx); here it is a marker.
+vi.mock('./CancelOrderSection', () => ({
+    default: ({ orderId }: { orderId: string }) => <div data-testid="cancel-order-stub" data-order-id={orderId} />,
+}));
+
 const fee = { amount: 59.99, netAmount: 49.99, taxAmount: 10, taxRate: 0.2, currency: 'EUR' };
 const cart = {
     id: 'c1',
@@ -150,5 +155,52 @@ describe('OrderConfirmationPage', () => {
         renderPage(data);
         expect(screen.queryByTestId('order-summary')).not.toBeInTheDocument();
         expect(screen.getByText('Order Confirmed!')).toBeInTheDocument();
+    });
+
+    it('offers the cancel section for the order once it has loaded, and not before or when it cannot be read', () => {
+        renderPage(cart);
+        expect(screen.getByTestId('cancel-order-stub')).toHaveAttribute('data-order-id', 'ord-1');
+        expect(screen.queryByTestId('order-cancelled')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['loading', undefined, false, true],
+        ['unreadable', undefined, true, false],
+    ])('has no cancel section while the order is %s', (_n, data, isError, isLoading) => {
+        renderPage(data, isError, isLoading);
+        expect(screen.queryByTestId('cancel-order-stub')).not.toBeInTheDocument();
+    });
+
+    it('says a cancelled order is cancelled: no confirmation, no cancel, no installation', () => {
+        renderPage({ ...cart, state: 'cancelled' });
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Order cancelled');
+        expect(screen.queryByText('Order Confirmed!')).not.toBeInTheDocument();
+        expect(screen.queryByText('✓')).not.toBeInTheDocument();
+        expect(screen.getByTestId('order-cancelled')).toHaveTextContent(/cancelled.*returned to your payment method/i);
+        expect(screen.queryByTestId('cancel-order-stub')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('installation-step-stub')).not.toBeInTheDocument();
+        // The order stays visible.
+        expect(screen.getByText('ord-1')).toBeInTheDocument();
+    });
+
+    it('moves focus to the heading when the order turns cancelled, but not when it was cancelled on arrival', () => {
+        const mount = () => (
+            <MemoryRouter initialEntries={['/order/confirmation/ord-1']}>
+                <Routes>
+                    <Route path="/order/confirmation/:orderId" element={<OrderConfirmationPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+        vi.mocked(api.useOrder).mockReturnValue({ data: { ...cart, state: 'completed' } } as unknown as ReturnType<typeof api.useOrder>);
+        const { rerender } = render(mount());
+        expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
+        vi.mocked(api.useOrder).mockReturnValue({ data: { ...cart, state: 'cancelled' } } as unknown as ReturnType<typeof api.useOrder>);
+        rerender(mount());
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    it('does not steal focus for an order that is already cancelled when the page opens', () => {
+        renderPage({ ...cart, state: 'cancelled' });
+        expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
     });
 });

@@ -129,9 +129,10 @@ services:
       # confirmation page; the BFF default is off, set ORDER_MANAGEMENT_URL= empty to turn it off here).
       - ORDER_MANAGEMENT_URL=${ORDER_MANAGEMENT_URL-http://order-management:8080}
       # Order Management answers a bearer token only. The BFF reads as itself: its service credential
-      # (OAuth2 client credentials at the issuer, scope order:read:any) is exchanged for a token, and
+      # (OAuth2 client credentials at the issuer, scope order:read:any; order:cancel:any for POST
+      # /api/me/orders/{id}/cancel, a token of its own) is exchanged for a token, and
       # the BFF does the customer scoping. Auth0: the id and secret of a machine-to-machine application
-      # allowed that scope on the API; the dev-auth local issuer accepts any id and needs no secret.
+      # allowed those scopes on the API; the dev-auth local issuer accepts any id and needs no secret.
       - ORDER_MANAGEMENT_CLIENT_ID=${ORDER_MANAGEMENT_CLIENT_ID:-self-service-bff}
       - ORDER_MANAGEMENT_CLIENT_SECRET=${ORDER_MANAGEMENT_CLIENT_SECRET:-}
       # /api/me/orders/{id}/appointment[/slots] offers the free installation slots and books one for the

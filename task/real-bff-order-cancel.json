@@ -1,7 +1,7 @@
 {
   "title": "BFF order cancel endpoint, ownership check and UI button",
   "description": "Priority: P2. A customer cannot cancel an order from the UI. Evidence: services/self-service (BFF, ui), services/order-management cancelProductOrder. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,11 +10,50 @@
   "checklist": [
     {
       "step": "BFF endpoint with ownership check; UI cancel button with confirmation",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests; smoke screenshots",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T11:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Route is POST /api/me/orders/{id}/cancel with no body; the BFF sends cancellationReason 'Cancelled by the customer'.",
+      "rationale": "A customer-supplied free-text reason would need length limits, logging rules and UI; nothing needs it yet. Rejected: DELETE /api/me/orders/{id} (a cancel keeps the order, it is not a delete)."
+    },
+    {
+      "timestamp": "2026-12-28T11:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF cancels with a separate client-credentials token of scope order:cancel:any (same ORDER_MANAGEMENT_CLIENT_ID/_SECRET), kept apart from the order:read:any read token.",
+      "rationale": "Each call carries only the scope it needs and the read token can never cancel. Rejected: one token with both scopes (wider blast radius per call) and a new client id/secret setting (no chart or compose wiring exists yet; an operator can still give the cancel its own application later). The Auth0 application must be allowed order:cancel:any; documented in API_AUTH.md and the order-management ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2026-12-28T11:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Management's 409 is answered as a 409 with a fixed customer-safe text; its own reason is logged, not relayed. Every other unexpected answer (400, 401, 403, 5xx, a failed token) is a 502 with a correlation id; a 404 between read and cancel is the same 404 as a foreign order.",
+      "rationale": "The reason names internal states (service order, installation). One text covers fulfilled, installed, held and termination orders, so the UI needs no parsing of the reason. Rejected: relaying the reason (leaks internals) and mapping 5xx to 500 (the BFF is a gateway; it uses 502 elsewhere for Order Management)."
+    },
+    {
+      "timestamp": "2026-12-28T11:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirmation dialog wording names no refund timeline or amount: 'Any payment taken will be returned to your payment method.' The same sentence is on the cancelled notice. The cancel section hint says 'until the order is being fulfilled'.",
+      "rationale": "real-payment-refund-on-cancel (account-payment voids or refunds on evt.order.management.cancelled) is a parallel PR, not merged, and its timing and outcome (void versus refund, retries) are not fixed. A neutral sentence stays true whatever it does and needs no change when it lands. Rejected: 'refunded within N days' (a promise nobody has built) and saying nothing (a customer cancelling after paying needs to know it is not lost)."
+    },
+    {
+      "timestamp": "2026-12-28T11:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The cancel button is on OrderConfirmationPage (the order view, /order/confirmation/{orderId}) and shows for any order that is not already cancelled; the server decides cancellability.",
+      "rationale": "There is no order list or other order view. Hiding the button by state in the UI would duplicate Order Management's rules (service order completed, installation recorded, held, termination) that the UI cannot see; a refusal shows the reason instead. A cancelled order shows 'Order cancelled' and loses the cancel and installation sections."
+    },
+    {
+      "timestamp": "2026-12-28T11:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Accessibility: the shared ConfirmDialog/useConfirm modal is used (focus trap, initial focus on the safe 'Keep order' button, focus return, Escape); after a successful cancel focus moves to the page heading (the button is gone), after a refusal to the error alert.",
+      "rationale": "Follows the existing pattern instead of a new dialog. Rejected: a role=status live region alone (a freshly inserted live region is not reliably announced)."
     }
   ]
 }
