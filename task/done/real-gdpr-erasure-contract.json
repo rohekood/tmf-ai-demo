@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure contract: personal data inventory and erase on evt.customer.deleted",
   "description": "Priority: P1. Only account-payment and customer-management consume evt.customer.deleted; personal data also lives in customer-engagement, appointment, order-management, quote, credit-check, shopping-cart and geo-address. Evidence: services/account-payment/internal/adapter/handler/event_handler.go, services/customer-management/internal/transport/rabbitmq/constants.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Deliverable: docs/architecture/PERSONAL_DATA.md (inventory and contract) and docs/interfaces/customer-erasure.json. Follow-up tasks created: real-gdpr-erasure-account-payment, real-gdpr-erasure-agreement, real-gdpr-erasure-appointment, real-gdpr-erasure-assurance, real-gdpr-erasure-billing-invoicing, real-gdpr-erasure-consumer-kit, real-gdpr-erasure-credit-check, real-gdpr-erasure-customer-engagement, real-gdpr-erasure-customer-management, real-gdpr-erasure-e2e, real-gdpr-erasure-external-systems, real-gdpr-erasure-geo-address, real-gdpr-erasure-order-decomposition, real-gdpr-erasure-order-management, real-gdpr-erasure-party-management, real-gdpr-erasure-pocv, real-gdpr-erasure-pricing, real-gdpr-erasure-product-inventory, real-gdpr-erasure-qualification, real-gdpr-erasure-quote, real-gdpr-erasure-rating, real-gdpr-erasure-service-inventory, real-gdpr-erasure-service-ordering, real-gdpr-erasure-shopping-cart.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs, services/*",
   "depends_on": [],
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:52:59Z",
@@ -135,16 +134,31 @@
     "pushed_at": "2026-12-28T00:55:12Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T10:30:44Z",
+    "reviewed_at": "2026-12-28T10:33:36Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/804",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "4.11 item 2 says an entry whose delete later fails is harmless because replay is idempotent. That is wrong in the restore case: the entry is immutable (object lock, retention of at least 90 days) and replay deletes every journaled customer that exists, so a request that was journaled but never completed (caller gave up, delete refused, crash with no retry) makes a later restore erase a customer who still exists. State when the append happens (after authentication, authorisation and the existence/eligibility check, immediately before the delete transaction) and that a journaled request is a committed intent the service retries to completion; also say what replay does for an entry whose customer is present and was never confirmed erased (and how an operator voids a mistaken entry in a lock bucket, e.g. a signed void entry).",
+        "summary": "Void versus in-flight retry (PERSONAL_DATA.md 4.11 item 2): state that the durable retry re-reads the erasure_requests state (and the void entry) immediately before the delete transaction and does nothing when the request is voided, and that the erasure-void command is refused once the delete has committed (state past committed), so a late void cannot make replay skip a customer already erased and later restored",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 509
+      },
+      {
+        "summary": "Request entries under requests/ are not signed (only voids are). Anyone holding the append-only credential can plant a request entry for any customer_ref and replay would erase that customer. Sign request entries with ERASURE_LEDGER_KEY too and make replay ignore (and alert on) any object under requests/ or voids/ with a missing or invalid signature or a key_version it does not know; state that a foreign void must not suppress an erasure",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 509
+      },
+      {
+        "summary": "State the acknowledgement point: when the caller of the erase API is told the request is accepted (after the intent transaction, or only after the journal append), so a restore that rolls back an intent row before the append cannot silently drop a request the data subject was told was accepted",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 509
+      },
+      {
+        "summary": "Say how replay treats an unvoided entry whose customer is absent but whose tombstone ledgers do not show every expected service confirmed (re-publish evt.customer.deleted anyway) and cover it in the e2e task",
         "file": "docs/architecture/PERSONAL_DATA.md",
         "line": 509
       }
     ],
-    "notes": "Both round-1 blockers are resolved: the journal outside Postgres, append-before-delete, replay of all entries in retention, gap stated, BACKUP_RESTORE s.5 step 6 and s.6 bullet consistent with its RPO/RTO text; pocv pruning claim correct (app.go:77, main.go:70; only pricing has no pruner; every other service with outbox_events has a retention variable). Folded items verified (loyalty :34, DEAD per-service list, decided labels). Task diff vs main: only real-gdpr-erasure-contract.json modified, followups task (created in this PR) removed, nothing else existing touched. Board validator clean, merge-tree clean, link check clean, go format/vet/build and helm lint pass; shellcheck binary not installed here; no code changed so coverage and smoke not applicable. Non-blocking findings tracked in real-gdpr-erasure-contract-followups."
+    "notes": "Round 2 blocker resolved: 4.11 item 2 makes a journal entry a committed intent (intent plus outbox retry row in one transaction, append after auth/eligibility, idempotent fixed key, durable retry, signed void for non-retryable refusal, audited two-approver void command) and item 4 replays voids first and completes unvoided unconfirmed entries. Crash windows (intent not appended, appended not deleted, deleted not confirmed) all converge. HMAC fallback leaks nothing. BACKUP_RESTORE.md diff against main only adds journal content (step 1 ingress, step 6, s.6 bullet, s.8); no other claim changed. No existing main task edited (only this task). Board validator clean, links resolve, merge-tree clean, no code changed so go checks unaffected. Four non-blocking hardening items tracked in real-gdpr-erasure-contract-followups."
   }
 }
