@@ -1,7 +1,7 @@
 {
   "title": "Pro-rata credit for the unused days when a product is ended part-way through a period",
   "description": "Priority: P2. The owner decided on 2026-12-28: pro-rata credit. When a customer ends a product part-way through a paid period, the unused days of the started period are credited on the next bill. real-product-termination-order did not build it: it stops billing for charges rated at or after the termination date and leaves the started period charged as paid at checkout (its earlier 'policy A: no refund' decision is superseded by this owner answer). This task builds the credit: a credit note document in billing-invoicing for the unused days of the started period, with VAT reversed at the original rate (consistent with the VAT-from-catalog decision, the rate of the charge being credited, not today's catalog rate); the credit applied to the customer's next bill. Open point to settle (recommendation: apply the credit to the next bill when there is one and, when there is none because the customer has no more charges, issue a final bill showing a negative balance and refund it through the payment gateway port of account-payment, to the original payment method; raise it as a question on this task if the owner prefers otherwise).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment, services/rating",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T12:35:51Z",
@@ -123,5 +122,12 @@
     "pr_number": 809,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/809",
     "pushed_at": "2026-12-28T13:08:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T13:22:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/809",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "No blocking findings. billing-invoicing 100% under -race, all configured checks green (ui-lint/ui-build not run: no node_modules, no UI file in the PR), check-modules-standalone, tests/e2e, merge-tree clean. Task-board diff: only this task plus the two files new in the PR; real-product-termination-self-service.json is byte-identical to main. Own compose smoke (unique project rvw809): 9.99 net at 19%, ended on day 4 of 31 -> one credit note 8.70 + 1.65 = 10.35 despite a duplicated event; ended on the last day -> no note; ended on the rated day -> 9.68 + 1.94 = 11.62; two concurrent Dec bill runs -> one bill with the charge and a credit line, amount due -10.35, creditBalance 10.35, evt.bill.issued gross 1.54 / amountDue 0.00 / creditBalance 10.35. The carry to a later period could not be smoked (a bill run refuses a period that has not begun); it is proven by repository and use-case tests, and my mutations on the conditional carry, balance read, period bound, applied-state and amount due were killed (one equivalent survivor). Two reviewer mutations survive: VAT rounding constant 1/2 -> 1/3 and the used<0 clamp. Migrations 000006/000007 up and down are tested. The docs say plainly that Rating has no billing cycles and parts are white-box. Non-blocking findings (stale docs/ANALYSIS.md rows 72 and 85, the two surviving mutations, no end-to-end carry test, payout task dependencies on the GDPR billing erasure task and an account-closure task that does not exist, creditBalance consumers) are in real-product-termination-refund-policy-followups."
   }
 }
