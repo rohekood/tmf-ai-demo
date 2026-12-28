@@ -121,5 +121,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Catch-up re-review after #801 (fb9db945). merge-tree vs origin/main clean. pocv migrations 000011 (outbox index) and 000012 (saga_payment_method_token) up/down/up tests pass, fresh DB applies in order. Remaining 000011 mentions are the outbox index, customer-management (unrelated) or history inside decisions 1/11. No \"no pruner\" claim outside decisions 1 and 11. payment-gateway.md s9 retention wording (POCV_OUTBOX_RETENTION, default 168h) matches pocv cmd/server/main.go and ARCHITECTURE.md. go test -race 100% in pocv, BFF, account-payment, pkg; tests/e2e ok; gofmt, vet, golangci-lint (all modules), check-modules-standalone, helm lint, check-helm-charts clean. Only this task and its followups differ from main on the board. Smoke run was done in the earlier round; this catch-up changed no visible behaviour. go.work.sum churn reverted."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T10:31:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 2e438302: go test -race -cover in pocv, BFF, account-payment, pkg (all 100%), UI vitest coverage 100%, gofmt, go vet, golangci-lint clean. Migration 000012 (after main's 000011 outbox index) verified: file contents, migrate_test up/down/up and in-order fresh apply pass; no stale 000011 token references outside decisions 1/11 history. git diff origin/main on task/ shows only this task and its followups. Token is json:\"-\" on the saga, dropped by repo when terminal, excluded from audit trigger, logged only via paymenttoken.Mask. Skimmed diff; no smoke rerun since catch-up changed no visible behaviour."
   }
 }
