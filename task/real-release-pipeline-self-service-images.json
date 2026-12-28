@@ -2,7 +2,7 @@
   "title": "Real release pipeline: release on plain-titled merges and publish the self-service images",
   "description": "Priority: P1. Owner approved 2026-12-28. Every service CI releases with semantic-release's default Angular analyzer, which only releases on feat:/fix:/breaking commits. The harness squash-merges with plain-English PR titles (for example 'Payment method tokenization end to end (#800)'), so every run since the titles lost their prefixes logs 'No releasable commits found. Skipping Docker build.' (self-service run 52299738535; qualification run 52291166140 finds no release in 660 commits). ghcr.io/rohekood/self-service has never been published (self-service-v0.24.0 was pushed by hand, no build), so the self-service and bff charts, whose image.repository now defaults to it, cannot pull in Kubernetes. Owner decision 2026-12-26: this is a real production system, not a demo, so the release path must work. Fix: one shared commit-analyzer config (.github/semantic-release/base.json) that releases a patch on any commit and keeps minor for feat: and major for breaking, used by self-service-ci.yml and _service-ci-template.yml; plus a force_release workflow_dispatch input on self-service (the template already forces a patch on dispatch). Not done here: a PR-title lint (needs the harness agents to title PRs conventionally, which lives in .claude/, a human-merge path; recommended as an owner follow-up). Touches .github/workflows/, a human-merge path.",
   "status": "inprogress",
-  "stage": "needs_work",
+  "stage": "in_review",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [],
@@ -35,6 +35,14 @@
     {
       "step": "harness:run-checks and the board validator pass",
       "done": true
+    },
+    {
+      "step": "docs/RELEASING.md and the PR body have a Rollout section: affected services and commit counts, Flux auto-rollout path with tmf-gitops file paths, migration counts (reproducible loop), RabbitMQ topology deltas, staged suspend/provision/backup/resume/rollback procedure",
+      "done": true
+    },
+    {
+      "step": "RELEASING.md and the PR state that merging publishes but does not deploy the self-service images, and reference tmf-gitops task restore-ui-after-self-service-rename-followups for the gitops switch",
+      "done": true
     }
   ],
   "decisions": [
@@ -55,6 +63,12 @@
       "recorded_by": "task-worker",
       "decision": "The hand-pushed self-service-v0.24.0 tag is left as it is; the first automatic release is self-service-v0.24.1.",
       "rationale": "The tag is an ancestor of main, so semantic-release treats it as the last release and bumps the patch. Moving or deleting it would rewrite a tag consumers may already reference. Dry run on a clone of main confirms 0.24.1."
+    },
+    {
+      "timestamp": "2026-12-28T13:08:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Report both migration measures: up-migrations (3/4/10/4/4/5) and .sql files incl. down (6/8/21/8/8/10), and take RabbitMQ deltas from the gitops drift check rather than per-tag diffs.",
+      "rationale": "The review figures count .sql files including down files; the up-only count is the number of schema steps. scripts/rabbitmq/definitions.json was first committed 2026-12-21, after every tag, so a per-tag history diff is impossible; the drift check against the current tmf-gitops is the real deployed baseline."
     }
   ],
   "git": {

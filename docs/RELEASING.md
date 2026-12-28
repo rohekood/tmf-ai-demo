@@ -58,3 +58,138 @@ Never push tags from a scratch clone.
 
 Requiring a conventional prefix in PR titles (a CI title lint) would make the minor/patch split meaningful.
 It needs the harness agents to title PRs that way, and that lives in `.claude/`, a human-merge path.
+
+## Rollout: what merging the release pipeline sets off
+
+Read this before merging the PR that introduced this section (and before the first merge to `main` that
+touches any service listed below). The services have not released for months, so the first release of each is
+a big jump.
+
+### 1. Self-service is published, not deployed
+
+Merging publishes `ghcr.io/rohekood/self-service:self-service-v0.24.1-bff` and `...-ui`. It does **not**
+deploy them. In `tmf-gitops` the `bff` and `demo-ui` ImageRepositories point at `ghcr.io/rohekood/demo-ui`
+(`clusters/dev/images/bff/imagerepository.yaml`, `clusters/dev/images/demo-ui/imagerepository.yaml`) and the
+ImagePolicies (`clusters/dev/images/bff/imagepolicy.yaml`, `clusters/dev/images/demo-ui/imagepolicy.yaml`) match
+`^demo-ui-v(.*)-(bff|ui)$`. The new tags have a different repository and a different prefix, so Flux ignores
+them. tmf-gitops PR #12 (merge `32903a25`) pinned the UI and BFF to the demo-ui 0.24.0 images on purpose, with
+temporary `self-service.image.repository` and `bff.image.repository` overrides in
+`clusters/dev/release/apps/tmf-platform.yaml`.
+
+Switching is an explicit, separate step, tracked in tmf-gitops task
+`restore-ui-after-self-service-rename-followups` (first checklist item): repoint the ImageRepository and
+ImagePolicies to `ghcr.io/rohekood/self-service` with the `^self-service-v(.*)-(bff|ui)$` pattern, update the
+`$imagepolicy` setters, and drop the temporary overrides. Do that only after `self-service-v0.24.1` exists in
+ghcr, and not before the gateway route is verified. This repository does not edit tmf-gitops.
+
+### 2. Six gitops-tracked services will auto-deploy a large jump
+
+After this merges, each of customer-management, party-management, pocv, product-catalog-management,
+qualification and shopping-cart cuts a patch release on its next merge to `main` that touches its directory.
+Each has many unreleased commits since its last tag, so the first release carries all of them.
+
+`tmf-gitops` rolls new tags into the dev cluster with no gate: each service has an ImagePolicy
+(`clusters/dev/images/<service>/imagepolicy.yaml`, semver `>=0.0.0-0`, pattern `^<service>-v(.*)$`) and one
+ImageUpdateAutomation (`clusters/dev/automation/image-update.yaml`, interval 1m, pushes to `main`) commits the
+new tag, after which Flux upgrades the `tmf-platform` HelmRelease
+(`clusters/dev/release/apps/tmf-platform.yaml`).
+
+| Service | Last tag | Unreleased commits touching `services/<name>/` | New up-migrations | New `.sql` files (up + down) |
+|---|---|---|---|---|
+| customer-management | v0.6.0 | 59 | 3 | 6 |
+| party-management | v0.7.0 | 70 | 4 | 8 |
+| pocv | v0.5.3 | 98 | 10 | 21 |
+| product-catalog-management | v0.6.0 | 59 | 4 | 8 |
+| qualification | v0.7.0 | 70 | 4 | 8 |
+| shopping-cart | v0.5.2 | 66 | 5 | 10 |
+
+Counts are as of this PR. The migration directory is each service's
+`internal/infrastructure/postgres/migrations/`. The ".sql files" column counts up and down files added since the
+tag (pocv's 21 is 10 up and 11 down files; its `000001_init_schema.up.sql` was
+also modified in place, which does not rerun on a database that is already at version 1, so review it). Migrations
+run on pod start and are up-only in production: there is no automatic down path, so a rollback of the image does
+not roll back the schema (`docs/architecture/MIGRATIONS.md`).
+
+Reproduce the numbers (run in a full clone, tags fetched):
+
+```sh
+for s in customer-management party-management pocv product-catalog-management qualification shopping-cart; do
+  t=$(git tag -l "$s-v*" --sort=-v:refname | head -1)
+  echo "$s $t commits=$(git rev-list --count $t..HEAD -- services/$s)" \
+    "up_migrations=$(git diff --name-only --diff-filter=A $t HEAD -- services/$s | grep -E 'migrations?/.*\.up\.sql$' | wc -l)" \
+    "sql_files=$(git diff --name-only --diff-filter=A $t HEAD -- services/$s | grep -cE 'migrations?/.*\.sql$')"
+done
+```
+
+### 3. RabbitMQ topology must exist first
+
+The cluster sets `RABBITMQ_PASSIVE_DECLARE=true` (`clusters/dev/release/apps/tmf-platform.yaml`), so a service
+cannot create its queues, and a missing or differently configured queue, dead-letter exchange or binding sends
+the pod into `CrashLoopBackOff` (see `scripts/rabbitmq/README.md`). `scripts/rabbitmq/definitions.json` was
+added on 2026-12-21, after every one of these tags, so there is no per-tag topology to diff. The reliable delta
+is what `definitions.json` has that gitops does not, which the drift check prints:
+
+```sh
+scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>   # needs python3-yaml; read-only
+```
+
+Result at this PR (`reverse:` lines are objects `definitions.json` has and gitops lacks for the service):
+
+| Service | Topology to provision before it starts |
+|---|---|
+| customer-management | `customer_rpc_queue`: arguments differ (add the dead-letter arguments), plus `customer_rpc_queue.dlx`, `customer_rpc_queue.dlq` and their binding; binding `tmf.customer` -> `customer.commands` (`cmd.customer.patch`) is in gitops but not in `definitions.json` (gitops is ahead, no action) |
+| party-management | none found |
+| pocv | `q.pocv.saga` and `q.pocv.rpc`: arguments differ; add `q.pocv.saga.dlx`, `q.pocv.rpc.dlx`, `q.pocv.saga.dlq`, `q.pocv.rpc.dlq` and the two dlx -> dlq bindings |
+| product-catalog-management | `catalog_commands`, `catalog_queries`, `catalog_rpc_queue`: arguments differ; add the three `.dlx` exchanges, three `.dlq` queues and three dlx -> dlq bindings |
+| qualification | `q.qual.command`, `q.qual.rpc`: arguments differ; add the two `.dlx`, two `.dlq` and two bindings |
+| shopping-cart | `q.cart.commands`, `q.cart.catalog.sync`, `q.cart.rpc.v2`: arguments differ; add three `.dlx`, three `.dlq`, three bindings, and binding `ex.domain.commerce` -> `q.cart.commands` (`cmd.cart.price.update`) |
+| bff (self-service) | `q.bff.events`: arguments differ; add `q.bff.events.dlx`, `q.bff.events.dlq`, their binding, and bindings `ex.domain.commerce` (`evt.cart.item.add_failed`), `ex.domain.market` (`evt.qual.#`), `ex.domain.order` (`evt.order.saga.#`) |
+
+Changing the arguments of an existing queue is not possible in place: RabbitMQ refuses a redeclare with
+different arguments (`PRECONDITION_FAILED`), so those queues must be drained and deleted, then recreated from
+`definitions.json`. Do this per queue with the writers stopped. The drift check lists only queues of services that have a folder in gitops, so for pocv (whose saga now
+spans credit, order and payment) also compare every queue its pod declares against the broker before rolling it.
+
+### 4. Staged procedure
+
+Do these in order. Nothing here is automated; all gitops changes are made in the tmf-gitops repository by its
+owner.
+
+1. **Suspend automatic rollout before merging.**
+   ```sh
+   flux suspend image update tmf-gitops-update -n flux-system        # stops Flux committing new tags to main
+   # belt and braces: stop scanning the six registries
+   for s in customer-management party-management pocv product-catalog-management qualification shopping-cart; do
+     flux suspend image repository $s -n flux-system
+   done
+   flux get image update -n flux-system                               # expect SUSPENDED True
+   ```
+   Without the flux CLI: `kubectl -n flux-system patch imageupdateautomation tmf-gitops-update --type merge -p '{"spec":{"suspend":true}}'`
+   and the same patch on `imagerepository <service>`.
+2. **Merge, then let the releases happen.** Tags and images appear in ghcr; nothing deploys while suspended.
+   Check each tag exists (`git ls-remote --tags origin '<service>-v*'`).
+3. **Provision the RabbitMQ topology** from section 3 (apply the missing exchanges, queues and bindings; recreate
+   the queues whose arguments differ). Re-run the drift check until it reports no `reverse:` lines for the
+   service being rolled.
+4. **Back up the databases** per `docs/BACKUP_RESTORE.md` section 4: `scripts/pg-backup.sh backup <dir>`, then
+   `scripts/pg-backup.sh verify <dir>`, copy off-host. The migrations are up-only, so this backup is the rollback
+   for the schema.
+5. **Un-suspend one service at a time, in this order**: product-catalog-management, party-management,
+   customer-management, qualification, shopping-cart, pocv (pocv last, it has the most migrations and the saga).
+   ```sh
+   flux resume image repository <service> -n flux-system
+   flux resume image update tmf-gitops-update -n flux-system   # only for the first service; the other
+                                                              # ImageRepositories stay suspended
+   flux reconcile image repository <service> -n flux-system
+   kubectl -n tmf rollout status deploy/<service> --timeout=5m
+   kubectl -n tmf logs deploy/<service> --tail=50              # migrations applied, no PRECONDITION_FAILED
+   ```
+   Verify `/healthz`, the queue consumers in the RabbitMQ management UI, and a smoke path through the UI before
+   resuming the next service.
+6. **Roll back if needed.** Re-suspend the automation, revert the tag in `tmf-gitops` (the ImageUpdateAutomation
+   commit) to the previous version, and let Flux redeploy. If the new version applied migrations, the older image
+   runs against the newer schema: if that is not compatible, restore the database from the step 4 backup
+   (`docs/BACKUP_RESTORE.md` section 5) instead. Then fix forward.
+
+After all six are rolled and stable, resume the remaining image repositories and, separately, do the
+self-service switch described in section 1.
