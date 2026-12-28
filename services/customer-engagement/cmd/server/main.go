@@ -1,6 +1,7 @@
-// Command server runs the Customer Engagement service: order notifications (TMF681 Communication
-// Management, a log channel in the first slice) and loyalty points (TMF658 Loyalty Management),
-// both caused by Order Management's events, with their read APIs and the probes on one port.
+// Command server runs the Customer Engagement service: order and new-bill notifications (TMF681
+// Communication Management, a log channel in the first slice) and loyalty points (TMF658 Loyalty
+// Management), caused by Order Management's and Billing's events, with their read APIs and the
+// probes on one port.
 package main
 
 import (
@@ -38,6 +39,11 @@ const (
 	// the queue bound to its created, completed, held, cancelled and reviewed events (scripts/rabbitmq/definitions.json).
 	orderExchange   = "ex.domain.order"
 	engagementQueue = "q.customer.engagement"
+	// billingExchange is the exchange Billing and Invoicing publishes evt.bill.issued to (its
+	// transactional outbox), and billQueue the queue bound to it. A queue is bound to one exchange
+	// by its consumer, so the bill event has a queue of its own.
+	billingExchange = "ex.domain.billing"
+	billQueue       = "q.customer.engagement.bills"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -226,7 +232,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", engagementQueue, sub.key, err)
 			}
 		}
-		return func() { _ = c.Close() }, nil
+		bills, err := newConsumerFunc(conn, billingExchange, billQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", billQueue, err)
+		}
+		if err := bills.Subscribe(rabbitmq.EvtBillIssued, events.HandleBillIssued); err != nil {
+			_ = bills.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", billQueue, rabbitmq.EvtBillIssued, err)
+		}
+		return func() { _ = bills.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

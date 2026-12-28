@@ -36,3 +36,23 @@ func TestConsumedEventsAreDocumented(t *testing.T) {
 		assert.True(t, strings.Contains(doc.Description, "services/customer-engagement"), "%s names its consumer", key)
 	}
 }
+
+// evt.bill.issued is documented in docs/interfaces/billing-invoicing.json with every field this
+// service reads, and this service is named as its consumer.
+func TestBillIssuedEventIsDocumented(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "docs", "interfaces", "billing-invoicing.json"))
+	require.NoError(t, err)
+	var iface map[string]struct {
+		Description string            `json:"description"`
+		Payload     map[string]string `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &iface))
+
+	doc, ok := iface[rabbitmq.EvtBillIssued]
+	require.True(t, ok)
+	for _, f := range []string{"billId", "customerId", "period", "currency", "gross", "amountDue", "billDate"} {
+		assert.Contains(t, doc.Payload, f, "documents %s", f)
+	}
+	assert.Contains(t, doc.Description, "services/customer-engagement", "names its consumer")
+	assert.Contains(t, doc.Description, "services/billing-invoicing", "names its publisher")
+}

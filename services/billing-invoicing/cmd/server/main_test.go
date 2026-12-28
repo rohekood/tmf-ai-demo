@@ -27,10 +27,50 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/health"
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
+	"tmf/pkg/rabbitmq"
 )
 
 var testDBURL string
+
+// brokerURL is the RABBITMQ_URL the tests pass; newPublisher is replaced by a recording fake (see
+// runTests), so nothing dials it.
+const brokerURL = "amqp://guest:guest@broker.invalid:5672/"
+
+// sent is one event the fake publisher received.
+type sent struct {
+	Exchange, Key, Body string
+}
+
+// fakePublisher records what the relay publishes; it stands in for the broker.
+type fakePublisher struct {
+	mu     sync.Mutex
+	events []sent
+}
+
+func (f *fakePublisher) Publish(_ context.Context, exchange, key string, body any) error {
+	raw, _ := json.Marshal(body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, sent{Exchange: exchange, Key: key, Body: string(raw)})
+	return nil
+}
+func (f *fakePublisher) PublishToQueue(context.Context, string, string, any) error { return nil }
+func (f *fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) error { return nil }
+func (f *fakePublisher) Close() error                                              { return nil }
+
+func (f *fakePublisher) snapshot() []sent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sent(nil), f.events...)
+}
+
+// realNewPublisher is the service's own constructor, kept for the test of its failure.
+var realNewPublisher func(string) (rabbitmq.Publisher, error)
+
+// testPublisher is the broker stand-in of every test that does not swap its own.
+var testPublisher = &fakePublisher{}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -68,6 +108,13 @@ func runTests(m *testing.M) int {
 
 	defaultPort = testProbePort
 	listen = kernelAssignedPort(listen)
+	realNewPublisher = newPublisher
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		if url != brokerURL {
+			return nil, fmt.Errorf("unexpected broker url %q", url)
+		}
+		return testPublisher, nil
+	}
 	return m.Run()
 }
 
@@ -114,7 +161,7 @@ func waitStatus(t *testing.T, port, path string, want int) {
 }
 
 func envWith(overrides map[string]string) func(string) string {
-	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080"}
+	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080", "RABBITMQ_URL": brokerURL}
 	return func(k string) string {
 		if v, ok := overrides[k]; ok {
 			return v
@@ -160,6 +207,51 @@ func TestRun_RequiredAndInvalidConfiguration(t *testing.T) {
 	err = run(context.Background(), envWith(map[string]string{"HTTP_PORT": "0"}))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+
+	err = run(context.Background(), envWith(map[string]string{"RABBITMQ_URL": ""}))
+	assert.EqualError(t, err, "RABBITMQ_URL environment variable is required")
+
+	err = run(context.Background(), envWith(map[string]string{"BILLING_INVOICING_OUTBOX_RETENTION": "soon"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "BILLING_INVOICING_OUTBOX_RETENTION")
+}
+
+func TestRun_FailsWhenThePublisherCannotBeCreated(t *testing.T) {
+	orig := newPublisher
+	newPublisher = func(string) (rabbitmq.Publisher, error) { return nil, errors.New("broker refused") }
+	defer func() { newPublisher = orig }()
+
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "inv_pub")}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to create publisher")
+	assert.Contains(t, err.Error(), "broker refused")
+}
+
+func TestNewPublisher_FailsWhenTheBrokerIsUnreachable(t *testing.T) {
+	// The real constructor, not the test stand-in: it must refuse an unreachable broker.
+	_, err := realNewPublisher("amqp://guest:guest@127.0.0.1:1/")
+	assert.Error(t, err)
+}
+
+func TestRun_StartsTheOutboxPruner(t *testing.T) {
+	ran := make(chan struct{}, 1)
+	orig, origInterval := runOutboxPruner, outboxPruneInterval
+	runOutboxPruner = func(ctx context.Context, p *outbox.Pruner) { ran <- struct{}{}; <-ctx.Done() }
+	defer func() { runOutboxPruner, outboxPruneInterval = orig, origInterval }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": newDatabase(t, "inv_prune")}))
+	}()
+	select {
+	case <-ran:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the pruner was not started")
+	}
+	cancel()
+	assert.NoError(t, <-done)
 }
 
 func TestRun_BadDatabaseURL(t *testing.T) {
@@ -209,6 +301,7 @@ func TestRun_ServesProbesAndShutsDown(t *testing.T) {
 func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "inv_main"))
 	t.Setenv("RATING_URL", "http://rating.invalid:8080")
+	t.Setenv("RABBITMQ_URL", brokerURL)
 	t.Setenv("HTTP_PORT", testProbePort)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -312,6 +405,17 @@ func startService(t *testing.T, ratingURL string) api {
 	return api{t: t, base: "http://127.0.0.1:" + port()}
 }
 
+// billEvents is what the fake broker received for the bill.
+func billEvents(billID string) []sent {
+	var out []sent
+	for _, e := range testPublisher.snapshot() {
+		if strings.Contains(e.Body, billID) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // TestRun_EndToEnd drives the real wiring against a Rating stand-in: a bill run turns the rated
 // charges (recurring lines and the one-time fee, each with its own VAT) into a CustomerBill, an
 // unknown VAT rate is held back and reported, and a re-run bills nothing new.
@@ -350,11 +454,22 @@ func TestRun_EndToEnd(t *testing.T) {
 	require.Len(t, held, 1)
 	assert.Equal(t, "taxRateUnknown", held[0].(map[string]any)["reason"])
 
+	// The relay publishes the bill's event, once, to the billing exchange.
+	billID := bill["id"].(string)
+	require.Eventually(t, func() bool { return len(billEvents(billID)) == 1 }, 30*time.Second, 20*time.Millisecond)
+	ev := billEvents(billID)[0]
+	assert.Equal(t, "ex.domain.billing", ev.Exchange)
+	assert.Equal(t, "evt.bill.issued", ev.Key)
+	assert.JSONEq(t, `{"billId":"`+billID+`","billingAccountId":"c1","customerId":"c1","period":"`+run1["period"].(string)+`",
+		"currency":"EUR","gross":"349.78","amountDue":"217.80","billDate":"`+bill["billDate"].(string)+`"}`, ev.Body)
+
 	// The same period again: the existing bill, nothing new.
 	code, run2 := a.run("c1", "")
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "alreadyBilled", run2["state"])
 	assert.Equal(t, bill["id"], run2["customerBill"].([]any)[0].(map[string]any)["id"])
+	time.Sleep(2500 * time.Millisecond) // two relay polls: a re-run recorded no second event
+	assert.Len(t, billEvents(billID), 1, "a re-run announces nothing")
 
 	// A month that has not begun cannot be billed.
 	next := now.AddDate(0, 1, 0).Format("2006-01")

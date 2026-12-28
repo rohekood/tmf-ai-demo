@@ -43,6 +43,10 @@ const (
 	// EvtQuoteAccepted is published by services/quote (transactional outbox, ex.domain.sales) when
 	// a quote is accepted; docs/interfaces/quote.json.
 	EvtQuoteAccepted = "evt.quote.accepted"
+	// EvtBillIssued is published by services/billing-invoicing (transactional outbox,
+	// ex.domain.billing) once per bill a bill run makes; services/customer-engagement tells the
+	// customer. docs/interfaces/billing-invoicing.json.
+	EvtBillIssued = "evt.bill.issued"
 	// EvtOrderSagaStatusChanged is published by the checkout saga (pocv) on every
 	// status or step transition, carrying the originating X-User-ID so the BFF
 	// /ws/events hub can forward it to that user.

@@ -55,7 +55,7 @@ func (f *fakeRepo) CreateMessage(_ context.Context, m domain.Message) (domain.Me
 		return domain.Message{}, false, f.createErr
 	}
 	for _, e := range f.messages {
-		if e.OrderID == m.OrderID && e.Type == m.Type {
+		if e.OrderID == m.OrderID && e.BillID == m.BillID && e.Type == m.Type {
 			return e, false, nil
 		}
 	}
@@ -836,4 +836,102 @@ func TestOrderCompleted_AKnownVATRateIsKeptAndB2BStaysNet(t *testing.T) {
 	cs.partyType = "Organization"
 	require.NoError(t, s.OrderCompleted(context.Background(), event(noRate)))
 	assert.Equal(t, int64(15), repo.balances["cust-1"], "B2B counts net and never reads taxRate")
+}
+
+func billEvent() domain.BillEvent {
+	return domain.BillEvent{
+		BillID: uuid.NewString(), CustomerID: "cust-1", Period: "2026-12", Currency: "EUR",
+		Gross: "349.78", AmountDue: "217.80", BillDate: "2026-12-25T10:00:00Z",
+	}
+}
+
+func TestBillIssued_SendsOneNotificationPerBillWhateverTheDeliveries(t *testing.T) {
+	s, repo, ch := setup()
+	e := billEvent()
+
+	for i := 0; i < 4; i++ {
+		require.NoError(t, s.BillIssued(context.Background(), e), "delivery %d", i+1)
+	}
+
+	require.Len(t, ch.sent, 1, "the customer is told once, however often the event is delivered")
+	m := ch.sent[0]
+	assert.Equal(t, domain.TypeBillIssued, m.Type)
+	assert.Equal(t, "cust-1", m.CustomerID)
+	assert.Equal(t, e.BillID, m.BillID)
+	assert.Empty(t, m.OrderID)
+	assert.Equal(t, "New bill", m.Subject)
+	assert.Contains(t, m.Content, e.BillID, "the bill id is the customer's reference")
+	assert.Contains(t, m.Content, "2026-12")
+	assert.Contains(t, m.Content, "349.78 EUR")
+	assert.Contains(t, m.Content, "217.80 EUR")
+	assert.Contains(t, m.Content, "2026-12-25T10:00:00Z")
+	require.Len(t, repo.messages, 1)
+	assert.Equal(t, domain.StateCompleted, repo.messages[0].State)
+	assert.Equal(t, now, *repo.messages[0].SendTime)
+}
+
+func TestBillIssued_EachBillGetsItsOwnNotification(t *testing.T) {
+	s, _, ch := setup()
+	first, second := billEvent(), billEvent()
+
+	require.NoError(t, s.BillIssued(context.Background(), first))
+	require.NoError(t, s.BillIssued(context.Background(), second))
+	require.NoError(t, s.BillIssued(context.Background(), first))
+
+	require.Len(t, ch.sent, 2)
+	assert.NotEqual(t, ch.sent[0].BillID, ch.sent[1].BillID)
+}
+
+func TestBillIssued_ResendsAMessageTheChannelFailedOnAndGivesUpAtTheCeiling(t *testing.T) {
+	s, repo, ch := setup()
+	logs := captureLog(t)
+	e := billEvent()
+	ch.err = errors.New("channel down for jane@example.com")
+
+	for i := 1; i < domain.MaxSendAttempts; i++ {
+		require.Error(t, s.BillIssued(context.Background(), e), "attempt %d is retried", i)
+		assert.Equal(t, domain.StateInitial, repo.messages[0].State)
+	}
+	require.NoError(t, s.BillIssued(context.Background(), e), "the last attempt gives up and acknowledges")
+	assert.Equal(t, domain.StateFailed, repo.messages[0].State)
+	assert.Contains(t, logs.String(), "left for an operator")
+	assert.Contains(t, logs.String(), e.BillID, "an operator finds the bill by its id")
+	assert.Contains(t, logs.String(), `"billId"`)
+	assert.NotContains(t, logs.String(), "jane@example.com")
+	assert.NotContains(t, logs.String(), `"orderId"`)
+
+	ch.err = nil
+	require.NoError(t, s.BillIssued(context.Background(), e))
+	assert.Empty(t, ch.sent, "a failed message is not sent by an event")
+}
+
+func TestBillIssued_ASendThatFailedOnceIsSentByTheRedelivery(t *testing.T) {
+	s, repo, ch := setup()
+	e := billEvent()
+	ch.err = errors.New("channel down")
+	require.Error(t, s.BillIssued(context.Background(), e))
+
+	ch.err = nil
+	require.NoError(t, s.BillIssued(context.Background(), e))
+
+	require.Len(t, ch.sent, 1)
+	assert.Len(t, repo.messages, 1)
+	assert.Equal(t, domain.StateCompleted, repo.messages[0].State)
+}
+
+func TestBillIssued_RefusesAnEventItCannotBuildANoticeFromAndWritesNothing(t *testing.T) {
+	s, repo, ch := setup()
+	bad := billEvent()
+	bad.BillID = "nope"
+
+	assert.ErrorIs(t, s.BillIssued(context.Background(), bad), domain.ErrInvalidEvent)
+
+	assert.Empty(t, repo.messages)
+	assert.Empty(t, ch.sent)
+}
+
+func TestBillIssued_StorageFailuresAreReturnedForRedelivery(t *testing.T) {
+	s, repo, _ := setup()
+	repo.createErr = errors.New("db")
+	assert.EqualError(t, s.BillIssued(context.Background(), billEvent()), "db")
 }

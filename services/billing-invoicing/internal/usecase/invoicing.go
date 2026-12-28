@@ -17,12 +17,14 @@ type Service struct {
 	repo ports.Repository
 	tm   ports.TransactionManager
 	src  ports.ChargeSource
+	pub  ports.EventPublisher
 	now  func() time.Time
 }
 
-// New returns the service over its repository, transaction manager and charge source.
-func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSource) *Service {
-	return &Service{repo: repo, tm: tm, src: src, now: time.Now}
+// New returns the service over its repository, transaction manager, charge source and event
+// publisher.
+func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSource, pub ports.EventPublisher) *Service {
+	return &Service{repo: repo, tm: tm, src: src, pub: pub, now: time.Now}
 }
 
 var _ ports.Invoicing = (*Service)(nil)
@@ -30,7 +32,9 @@ var _ ports.Invoicing = (*Service)(nil)
 // RunBill runs the bill run of one billing account and period. It reads the account's charges from
 // Rating, then, in one transaction that holds the account's lock, either returns the bills the
 // period already has (a re-run bills nothing) or stores the bills of the charges that are on no
-// bill yet. The lock serialises runs of the account (also of different periods), the unique key on
+// bill yet, and records evt.bill.issued for each new bill in that same transaction (the outbox), so a
+// bill and its event commit or roll back together: a bill is never made unannounced, and a rolled-back
+// run announces nothing. The lock serialises runs of the account (also of different periods), the unique key on
 // (account, period, currency) and the unique charge id of a bill line are what the database
 // enforces if it were ever bypassed: a run never bills twice and a charge is on exactly one bill.
 func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (domain.BillRunResult, error) {
@@ -73,7 +77,15 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 			return nil
 		}
 		result.State, result.Bills = domain.RunCreated, bills
-		return s.repo.CreateBills(ctx, bills)
+		if err := s.repo.CreateBills(ctx, bills); err != nil {
+			return err
+		}
+		for _, b := range bills {
+			if err := s.pub.PublishBillIssued(ctx, b); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return domain.BillRunResult{}, err

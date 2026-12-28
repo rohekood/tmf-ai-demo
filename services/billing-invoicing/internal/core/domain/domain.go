@@ -123,6 +123,17 @@ type Bill struct {
 // checkout (TMF678 amountDue and remainingAmount).
 func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid }
 
+// FormatMinor writes an amount in cents as a decimal with two fraction digits ("12.05"), never a
+// float. Amounts of a bill are never negative (the database refuses them).
+func FormatMinor(minor int64) string {
+	frac := minor % 100
+	pad := ""
+	if frac < 10 {
+		pad = "0"
+	}
+	return strconv.FormatInt(minor/100, 10) + "." + pad + strconv.FormatInt(frac, 10)
+}
+
 // PrepaidAtCheckout is the part of a charge's gross that checkout already collected. Checkout
 // (Order Capture saga, Account Payment) charges the first period's recurring gross before the order
 // exists, and Rating records its one recurring charge (that same first period) only when the order

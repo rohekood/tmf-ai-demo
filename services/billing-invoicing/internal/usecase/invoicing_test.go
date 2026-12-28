@@ -71,9 +71,29 @@ func (f fakeTM) Run(ctx context.Context, fn func(context.Context) error) error {
 	return fn(ctx)
 }
 
+// fakePub records the bills it was asked to announce and whether each call was inside the
+// transaction (the outbox row must commit with the bill); it fails with err when set.
+type fakePub struct {
+	bills []domain.Bill
+	inTx  []bool
+	err   error
+	txRef *bool
+}
+
+func (f *fakePub) PublishBillIssued(_ context.Context, b domain.Bill) error {
+	f.bills = append(f.bills, b)
+	f.inTx = append(f.inTx, *f.txRef)
+	return f.err
+}
+
 func newService(src *fakeSource, repo *fakeRepo) *Service {
+	return newServiceWith(src, repo, &fakePub{})
+}
+
+func newServiceWith(src *fakeSource, repo *fakeRepo, pub *fakePub) *Service {
 	var inTx bool
-	s := New(repo, fakeTM{inTx: &inTx}, src)
+	pub.txRef = &inTx
+	s := New(repo, fakeTM{inTx: &inTx}, src, pub)
 	s.now = func() time.Time { return now }
 	return s
 }
@@ -100,6 +120,40 @@ func TestRunBill_CreatesTheBillOfTheUnbilledCharges(t *testing.T) {
 	assert.Equal(t, repo.created, res.Bills)
 	assert.Equal(t, int64(1200), res.Bills[0].Gross)
 	assert.Equal(t, []string{"c1"}, repo.locked, "the account is locked before anything is decided")
+}
+
+func TestRunBill_AnnouncesEachNewBillInTheTransactionOfTheBill(t *testing.T) {
+	usd := charge()
+	usd.Currency = "USD"
+	pub := &fakePub{}
+
+	res, err := newServiceWith(&fakeSource{charges: []domain.RatedCharge{charge(), usd}}, &fakeRepo{}, pub).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, res.Bills, 2, "one bill per currency")
+	assert.Equal(t, res.Bills, pub.bills, "every bill the run made is announced, once")
+	assert.Equal(t, []bool{true, true}, pub.inTx, "the event is recorded on the transaction that stores the bill")
+}
+
+func TestRunBill_AFailedAnnouncementRollsTheRunBack(t *testing.T) {
+	pub := &fakePub{err: errors.New("outbox down")}
+
+	res, err := newServiceWith(&fakeSource{charges: []domain.RatedCharge{charge()}}, &fakeRepo{}, pub).RunBill(context.Background(), "c1", "")
+
+	assert.EqualError(t, err, "outbox down", "the error rolls the transaction back: no bill without its event")
+	assert.Equal(t, domain.BillRunResult{}, res)
+}
+
+func TestRunBill_AnnouncesNothingForAReRunOrAnEmptyRun(t *testing.T) {
+	pub := &fakePub{}
+	ctx := context.Background()
+
+	_, err := newServiceWith(&fakeSource{charges: []domain.RatedCharge{charge()}}, &fakeRepo{existing: []domain.Bill{{ID: "b1"}}}, pub).RunBill(ctx, "c1", "2026-12")
+	require.NoError(t, err)
+	_, err = newServiceWith(&fakeSource{}, &fakeRepo{}, pub).RunBill(ctx, "c1", "2026-12")
+	require.NoError(t, err)
+
+	assert.Empty(t, pub.bills)
 }
 
 func TestRunBill_ReRunOfABilledPeriodReturnsTheExistingBillsAndCreatesNothing(t *testing.T) {
@@ -177,5 +231,5 @@ func TestListBills(t *testing.T) {
 }
 
 func TestNew_UsesTheClock(t *testing.T) {
-	assert.WithinDuration(t, time.Now(), New(nil, nil, nil).now(), time.Second)
+	assert.WithinDuration(t, time.Now(), New(nil, nil, nil, nil).now(), time.Second)
 }

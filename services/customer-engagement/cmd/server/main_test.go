@@ -303,6 +303,13 @@ func newDatabase(t *testing.T, prefix string) string {
 // fakeConsumer fails Subscribe on a chosen call (counted across all consumers).
 type fakeConsumer struct{ calls, failOn *int }
 
+// closeCounter counts the Close calls of the consumers it hands out, to see that a failed setup
+// closes the consumers it already created.
+type closeCounter struct{ closed *int }
+
+func (c closeCounter) Subscribe(string, prabbit.ConsumerHandler) error { return nil }
+func (c closeCounter) Close() error                                    { *c.closed++; return nil }
+
 func (f fakeConsumer) Subscribe(string, prabbit.ConsumerHandler) error {
 	*f.calls++
 	if *f.calls == *f.failOn {
@@ -311,6 +318,14 @@ func (f fakeConsumer) Subscribe(string, prabbit.ConsumerHandler) error {
 	return nil
 }
 func (fakeConsumer) Close() error { return nil }
+
+// billFailer is a fakeConsumer that counts its Close calls.
+type billFailer struct {
+	fakeConsumer
+	closed *int
+}
+
+func (b billFailer) Close() error { *b.closed++; return nil }
 
 func TestRun_ConsumerFailures(t *testing.T) {
 	env := func(t *testing.T) func(string) string {
@@ -327,6 +342,44 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to create consumer q.customer.engagement")
+	})
+
+	t.Run("create the bill consumer", func(t *testing.T) {
+		closed, created := 0, 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			created++
+			if queue == "q.customer.engagement.bills" {
+				return nil, errors.New("channel refused")
+			}
+			return closeCounter{closed: &closed}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.customer.engagement.bills")
+		assert.Positive(t, created)
+		assert.Positive(t, closed, "the order consumer made before it is closed again")
+	})
+
+	t.Run("subscribe evt.bill.issued", func(t *testing.T) {
+		calls, failOn, closed := 0, 6, 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.customer.engagement.bills" {
+				return billFailer{fakeConsumer{calls: &calls, failOn: &failOn}, &closed}, nil
+			}
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.customer.engagement.bills to evt.bill.issued")
+		assert.Positive(t, closed, "the bill consumer is closed again")
 	})
 
 	for failOn, key := range map[int]string{
@@ -868,4 +921,74 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+// TestRun_EndToEnd_BillIssuedNotifiesOncePerBill drives the real wiring with the real broker: the
+// bill event published to ex.domain.billing produces exactly one notification at the channel (the
+// log stand-in), however often it is redelivered, and a second bill gets its own.
+func TestRun_EndToEnd_BillIssuedNotifiesOncePerBill(t *testing.T) {
+	dbURL := newDatabase(t, "engagement_bills")
+	customer := "cust-" + uuid.NewString()
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	publish := func(payload any) {
+		require.NoError(t, pub.Publish(context.Background(), "ex.domain.billing", prabbit.EvtBillIssued, payload))
+	}
+	messages := func() []map[string]any {
+		resp, err := http.Get(base + "/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=" + customer)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		return out
+	}
+	billID := uuid.NewString()
+	bill := map[string]any{
+		"billId": billID, "billingAccountId": customer, "customerId": customer, "period": "2026-12", "currency": "EUR",
+		"gross": "349.78", "amountDue": "217.80", "billDate": "2026-12-25T10:00:00Z",
+	}
+
+	// The queue is bound by the consumer asynchronously: an event published before that is dropped,
+	// so it is republished until the notification exists (the handler is idempotent).
+	require.Eventually(t, func() bool { publish(bill); return len(messages()) == 1 }, 30*time.Second, 500*time.Millisecond)
+	for i := 0; i < 4; i++ {
+		publish(bill)
+	}
+	// A poisoned event is dead-lettered, not retried into a notification; another bill is told too.
+	publish(map[string]any{"billId": "nope", "customerId": customer})
+	second := map[string]any{}
+	for k, v := range bill {
+		second[k] = v
+	}
+	second["billId"] = uuid.NewString()
+	publish(second)
+	require.Eventually(t, func() bool { return len(messages()) == 2 }, 30*time.Second, 200*time.Millisecond)
+	time.Sleep(2 * time.Second)
+
+	got := messages()
+	require.Len(t, got, 2, "one notification per bill, however often the event is delivered")
+	byBill := map[string]map[string]any{}
+	for _, m := range got {
+		assert.Equal(t, "billIssued", m["type"])
+		assert.Equal(t, "completed", m["state"], "the channel took it")
+		assert.NotEmpty(t, m["sendTime"])
+		chars := m["characteristic"].([]any)
+		require.Len(t, chars, 1)
+		byBill[chars[0].(map[string]any)["value"].(string)] = m
+	}
+	require.Contains(t, byBill, billID)
+	assert.Contains(t, byBill[billID]["content"], "217.80 EUR")
+	assert.Contains(t, byBill[billID]["content"], billID)
 }
