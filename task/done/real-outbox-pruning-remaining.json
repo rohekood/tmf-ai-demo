@@ -85,5 +85,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 re-review. idx_outbox_published (created_at) WHERE status='PUBLISHED' is correct in all seven services, each the next free migration on origin/main (cm 13, pm 16, pocv 11, pcm 9, qual 8, sc 7, cart 7) with IF NOT EXISTS up and IF EXISTS down plus up/down tests. EXPLAIN ANALYZE on postgres:15 (200k PUBLISHED rows, status-only index present): the prune DELETE uses idx_outbox_published. Adjusted qualification and service-catalog tests kept their coverage (steps now go one further down, and new assertions cover the index). Mutant (index on id instead of created_at) killed by the shopping-cart migration test. -race tests 100% in all seven modules; gofmt, vet, golangci-lint, build, helm lint, check-helm-charts, check-modules-standalone, tests/e2e pass; merge-tree clean. shellcheck is not installed in this environment (no scripts changed). No visible surface, no smoke run. pocv 000011 collision with #800 is recorded in decisions; tracked as a follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T00:47:33Z",
+    "verdict": "merge",
+    "notes": "Round 1 rework confirmed. Re-ran go test -race -count=1 -cover: pocv, customer-management, shopping-cart, qualification all 100%. Mutant (service-catalog idx_outbox_published predicate PUBLISHED->PENDING) killed by the repository migration test, reverted. Seven partial indexes (created_at) WHERE status='PUBLISHED' are the next free migration in each service, IF NOT EXISTS up / IF EXISTS down. gofmt, vet, golangci-lint over all modules, check-modules-standalone, helm lint, helm dependency build on a temp copy, board validator all clean. merge-tree vs origin/main b2f3d01e clean; main has no pocv 000011 yet (collision with #800 recorded, second merger renumbers). reviewed_at is RFC3339."
   }
 }
