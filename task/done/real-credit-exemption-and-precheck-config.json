@@ -107,5 +107,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 re-review at 31d4cd41. Umbrella rendered with helm template in a temp copy: defaults give BFF CREDIT_PRECHECK_ENABLED=false and no credit-check workload; credit-check on gives a credit-check workload (the BFF stays false unless the pre-check is also switched on, as documented); the opt-out render is consistent; the inconsistent combination (pre-check on, credit-check off) renders pre-check true with no credit-check. Mutating the umbrella default to true makes check-helm-charts fail with 'r-bff has CREDIT_PRECHECK_ENABLED=true but no credit-check workload is rendered'. The pairing honours 'On by default': bff chart, BFF code and docker-compose default to on, and the umbrella is off only where credit-check is not deployed. KUBERNETES.md section 5 and credit-check ARCHITECTURE say this plainly. Passed: check-helm-charts, helm lint on all charts, BFF config and transport/http tests under -race, credit-check tests under -race, check-modules-standalone, tests/e2e. merge-tree against origin/main is clean (main has no new commits). Only this task's own task files were edited. Non-blocking follow-ups were filed in real-credit-exemption-and-precheck-config-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T12:38:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check and BFF under -race at 100% on the branch and on the merge-tree result against current origin/main (#806, #808 merged since the merge base 8ab83161; merge is clean; bff 0.7.0 > main 0.6.0, tmf-platform 0.16.0 > main 0.14.0). Mutation of Covers currency match (always true) fails TestExemptionCoversTheCustomerAndCurrency; mutation of umbrella creditPrecheckEnabled to true makes check-helm-charts fail with the guard message. check-helm-charts OK, helm lint all charts, tests/e2e pass. Umbrella default render exercised by check-helm-charts (needs dependency build for a bare helm template). Only this task's own task files changed; no existing main task edited."
   }
 }
