@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:52:59Z",
@@ -83,5 +83,11 @@
       "question": "Should a customer's erasure by default also request deletion at the external providers (payment vault, identity provider, notification provider, credit bureau)?",
       "context": "Section 4.11; task real-gdpr-erasure-external-systems records the answer."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-contract",
+    "pr_number": 804,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/804",
+    "pushed_at": "2026-12-28T00:55:12Z"
+  }
 }
