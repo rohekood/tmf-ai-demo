@@ -152,3 +152,30 @@ func TestMigration000014_RefIDLength(t *testing.T) {
 	require.NoError(t, m.Migrate(13))
 	assert.Error(t, insert(long))
 }
+
+// Migration 000016 adds the partial index the outbox pruner uses to find PUBLISHED rows by age;
+// its down drops it and the up creates it again.
+func TestMigration000016_OutboxPublishedIndex(t *testing.T) {
+	db, m := newMigrationDB(t)
+	indexDef := func() string {
+		var def string
+		require.NoError(t, db.Raw(`SELECT COALESCE(max(indexdef), '') FROM pg_indexes
+			WHERE tablename = 'outbox_events' AND indexname = 'idx_outbox_published'`).Scan(&def).Error)
+		return def
+	}
+
+	require.NoError(t, m.Migrate(15))
+	assert.Empty(t, indexDef(), "the index does not exist before 000016")
+
+	require.NoError(t, m.Steps(1))
+	up := indexDef()
+	assert.Contains(t, up, "(created_at)")
+	assert.Contains(t, up, "WHERE")
+	assert.Contains(t, up, "'PUBLISHED'")
+
+	require.NoError(t, m.Steps(-1))
+	assert.Empty(t, indexDef(), "the down migration drops the index")
+
+	require.NoError(t, m.Steps(1))
+	assert.Equal(t, up, indexDef(), "the up migration recreates the same index")
+}

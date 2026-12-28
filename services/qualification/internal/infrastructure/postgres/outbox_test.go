@@ -290,8 +290,26 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	assert.Equal(t, 1, count(t, db, hasLease))
 	assert.Equal(t, 1, count(t, db, hasToken))
 
-	// Rolling back the claim-token migration drops only the token.
+	// The published-outbox index is a partial index on created_at for PUBLISHED rows only; rolling
+	// its migration back drops just that index.
+	publishedIdx := `SELECT COALESCE(max(indexdef), '') FROM pg_indexes WHERE tablename='outbox_events' AND indexname='idx_outbox_published'`
+	def := func() string {
+		var d string
+		require.NoError(t, db.QueryRow(publishedIdx).Scan(&d))
+		return d
+	}
+	up := def()
+	assert.Contains(t, up, "(created_at)")
+	assert.Contains(t, up, "WHERE")
+	assert.Contains(t, up, "'PUBLISHED'")
 	require.NoError(t, m.Steps(-1))
+	assert.Empty(t, def(), "the down migration drops the index")
+	assert.Equal(t, 1, count(t, db, hasToken))
+	require.NoError(t, m.Steps(1))
+	assert.Equal(t, up, def(), "the up migration recreates the same index")
+
+	// Rolling back the claim-token migration drops only the token.
+	require.NoError(t, m.Steps(-2))
 	assert.Equal(t, 0, count(t, db, hasToken))
 	assert.Equal(t, 1, count(t, db, hasLease))
 
@@ -306,7 +324,7 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	require.NoError(t, m.Steps(-1))
 	assert.Equal(t, 0, count(t, db, hasTable))
 
-	require.NoError(t, m.Steps(3))
+	require.NoError(t, m.Steps(4))
 	assert.Equal(t, 1, count(t, db, hasTable))
 	assert.Equal(t, 1, count(t, db, hasLease))
 	assert.Equal(t, 1, count(t, db, hasToken))
