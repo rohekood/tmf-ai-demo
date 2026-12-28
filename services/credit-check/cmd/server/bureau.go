@@ -9,6 +9,7 @@ import (
 
 	"tmf/pkg/envconfig"
 	"tmf/services/credit-check/internal/adapter/bureau/standin"
+	"tmf/services/credit-check/internal/adapter/handler"
 	"tmf/services/credit-check/internal/core/ports"
 	"tmf/services/credit-check/internal/usecase"
 )
@@ -102,6 +103,20 @@ func readBureauConfig(getEnv func(string) string) (bureauConfig, error) {
 	}
 	slog.Warn("running the stand-in credit bureau in production: credit is scored on the platform's own history, not an agency's report", "provider", cfg.provider)
 	return cfg, nil
+}
+
+// standInExemptions reads CREDIT_EXEMPT_CUSTOMER_IDS, the stand-in list of customers approved
+// without scoring in every currency. The real exemptions are data an operator manages through the
+// admin API (the credit_exemptions table: validity window, currency, reason, audit), so the list
+// is for tests and staging, and with APP_ENV=production a non-empty one is refused outright (no
+// override: a list in the environment has no window, no reason and no audit trail).
+func standInExemptions(getEnv func(string) string) ([]string, error) {
+	ids := splitIDs(getEnv("CREDIT_EXEMPT_CUSTOMER_IDS"))
+	if len(ids) > 0 && isProduction(getEnv("APP_ENV")) {
+		return nil, fmt.Errorf("CREDIT_EXEMPT_CUSTOMER_IDS is refused with APP_ENV=production: it is a stand-in for tests and staging; "+
+			"grant exemptions through the admin API (POST %s)", handler.ExemptionsPath)
+	}
+	return ids, nil
 }
 
 // splitIDs reads a comma-separated list of customer ids; blank entries are dropped.

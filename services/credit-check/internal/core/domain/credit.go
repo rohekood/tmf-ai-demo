@@ -186,6 +186,11 @@ type Application struct {
 	// CartID and OrderID correlate the decision with the checkout it gates (docs/ANALYSIS_BROADBAND.md
 	// s.6.1). They are never scored: only logged, so an audit line is found by either id.
 	CartID, OrderID string
+	// Exempt is set by the use case when an active exemption of the credit-exemption store covers
+	// the customer in Currency (Exemption.Covers): the customer is approved without scoring, like
+	// one on the policy's stand-in list. It never makes an invalid application or an unsupported
+	// currency pass: both are refused before it is read.
+	Exempt bool
 }
 
 // Assessment is the answer to a credit check.
@@ -206,8 +211,8 @@ type Policy struct {
 }
 
 // NewPolicy returns the rules-v1 policy. exempt lists customer ids that are approved without
-// scoring (the broadband analysis's SKIP_CREDIT_CHECK list, for example VIP customers); blank
-// entries are ignored and ids are trimmed. limits are the amount thresholds per currency (see
+// scoring in every currency: the stand-in list of CREDIT_EXEMPT_CUSTOMER_IDS, for tests and
+// staging (the real exemptions are Exemption data); blank entries are ignored and ids are trimmed. limits are the amount thresholds per currency (see
 // ParseCurrencyLimits); EUR has DefaultEURLimits unless listed, any other currency is refused
 // with ErrUnsupportedCurrency unless listed.
 func NewPolicy(exempt []string, limits map[string]Limits) Policy {
@@ -251,7 +256,7 @@ func (p Policy) Scored(a Application) (bool, error) {
 		return false, err
 	}
 	_, exempt := p.exempt[a.CustomerID]
-	return !exempt, nil
+	return !exempt && !a.Exempt, nil
 }
 
 func (p Policy) limitsFor(currency string) (Limits, error) {
@@ -296,7 +301,7 @@ func (p Policy) Assess(a Application) (Assessment, error) {
 		return Assessment{}, err
 	}
 	out := Assessment{CustomerID: a.CustomerID, Reasons: []Reason{}, RuleSet: RuleSet}
-	if _, exempt := p.exempt[a.CustomerID]; exempt {
+	if _, exempt := p.exempt[a.CustomerID]; exempt || a.Exempt {
 		out.Decision, out.Reasons = Approved, append(out.Reasons, ReasonExempt)
 		return out, nil
 	}

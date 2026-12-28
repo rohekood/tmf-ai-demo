@@ -11,10 +11,15 @@ imagePullSecrets: []
 # so the token stays unmounted (a breached pod cannot use it to reach the API server).
 automountServiceAccountToken: false
 
-# credit-check answers a RabbitMQ request-reply command (cmd.credit.check.assess); it has no
-# business HTTP endpoint, only the probe server below
+# credit-check answers a RabbitMQ request-reply command (cmd.credit.check.assess). Its only HTTP
+# endpoints are the probes below and the admin API of the credit exemptions
+# (/credit-check-api/v1/exemptions, bearer token with the credit-exemption:manage:any scope), served on
+# the same port. Nothing in the platform calls the admin API, so no Service by default; enable one
+# (and list the operators' peers in networkPolicy.ingress.from) to reach it from inside the cluster.
 service:
   enabled: false
+  type: ClusterIP
+  port: 8080
 
 # Probe server: every pod answers on health.port (HTTP_PORT). No Kubernetes Service is needed,
 # the kubelet probes the pod directly.
@@ -56,8 +61,9 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-# DB_URL (Credit Check's own credit-history store: credit_history, written by the platform operator
-# and the customer events) and RABBITMQ_URL come from the secret (CREDIT_CHECK_DB_URL and RABBITMQ_URL of tmf-secrets).
+# DB_URL (Credit Check's own database: credit_history, written by the platform operator and the
+# customer events, and credit_exemptions, managed through the admin API) and RABBITMQ_URL come from
+# the secret (CREDIT_CHECK_DB_URL and RABBITMQ_URL of tmf-secrets).
 env:
   secretName: tmf-secrets
   rabbitmq:
@@ -78,10 +84,16 @@ env:
   #   bureauTimeout: CREDIT_BUREAU_TIMEOUT, a Go duration (for example 3s, at most 8s: the
   #     service refuses a longer one); a bureau that does not
   #     answer in time refers the order for review.
+  #   authIssuerUrl, authAudience: AUTH_ISSUER_URL (the exact "iss", trailing slash included) and
+  #     AUTH_AUDIENCE, which the admin API validates bearer tokens against (the BFF's Auth0 tenant).
+  #     REQUIRED: the service does not start without them, so it never serves its admin API
+  #     unauthenticated. A plain-http issuer (the dev-auth one) is refused in Kubernetes.
   appEnv: ""
   bureauProvider: ""
   bureauAllowStandin: ""
   bureauTimeout: ""
+  authIssuerUrl: ""
+  authAudience: ""
   extra: []
 
 # Postgres connection pool (DB_MAX_OPEN_CONNS and friends, docs/architecture/POSTGRES_STANDARDS.md
@@ -93,8 +105,10 @@ dbPool:
   connMaxLifetime: 30m
   connMaxIdleTime: 5m
 
-# Customers approved without scoring (CREDIT_EXEMPT_CUSTOMER_IDS, the broadband analysis's
-# SKIP_CREDIT_CHECK list). Empty = nobody is exempt.
+# STAND-IN list of customers approved without scoring in every currency (CREDIT_EXEMPT_CUSTOMER_IDS),
+# for tests and staging only: the service refuses to start with a non-empty list when env.appEnv is
+# "production" or "prod". Real exemptions are data (credit_exemptions: currency, validity window,
+# reason, audit), granted and revoked through the admin API. Empty = nobody is exempt.
 exemptCustomerIds: []
 
 # Amount thresholds per currency besides EUR (CREDIT_CURRENCY_LIMITS, ARCHITECTURE s.4): a map of
@@ -114,8 +128,8 @@ resources:
 # Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
 # `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
 # reset it. Needs metrics-server and the CPU/memory requests under `resources`.
-# The service only reads the credit-history store: every answer is a function of the request and
-# that record, so replicas need no coordination (competing consumers on one shared durable queue,
+# The credit check only reads the credit-history and exemption stores: every answer is a function of
+# the request and those records, so replicas need no coordination (competing consumers on one shared durable queue,
 # at-least-once: a redelivered command is simply answered again).
 # Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
 # (summed over all services) below Postgres max_connections.
@@ -148,8 +162,8 @@ podDisruptionBudget:
 networkPolicy:
   enabled: false
   ingress:
-    # Nothing calls it over HTTP: callers use the broker, so ingress stays denied by default. Add peers
-    # here to let them reach the probe port.
+    # Nothing calls it over HTTP but the operators of the admin API: callers use the broker, so
+    # ingress stays denied by default. Add peers here to let them reach the HTTP port.
     from: []
   egress:
     dns:

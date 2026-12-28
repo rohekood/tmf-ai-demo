@@ -69,6 +69,27 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
         break
 ' "$1" "$2"
 }
+# precheck_without_credit_check FILE: prints a message when the rendered umbrella FILE has a
+# Deployment with CREDIT_PRECHECK_ENABLED=true but no credit-check Deployment (the BFF fails closed,
+# so every checkout would be refused). Prints nothing when consistent.
+precheck_without_credit_check() {
+  python3 -I -c '
+import sys, yaml
+on, has_cc = [], False
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if not d or d.get("kind") != "Deployment":
+        continue
+    name = d["metadata"]["name"]
+    if name.endswith("credit-check"):
+        has_cc = True
+    for c in d["spec"]["template"]["spec"].get("containers") or []:
+        for e in c.get("env") or []:
+            if e.get("name") == "CREDIT_PRECHECK_ENABLED" and str(e.get("value")).lower() == "true":
+                on.append(name)
+if on and not has_cc:
+    print("%s has CREDIT_PRECHECK_ENABLED=true but no credit-check workload is rendered" % ", ".join(on))
+' "$1"
+}
 # yaml_path FILE KIND PATH: prints the value at the dotted PATH (e.g. spec.behavior.scaleDown.x) of the
 # first KIND document in FILE, or nothing when any segment is missing. FILE may be a rendered manifest
 # or a values.yaml (KIND "-" selects the first document whatever its kind).
@@ -100,6 +121,18 @@ for c in */; do
   kc "$tmp/$c.default.yaml"
 
   if [ "$c" = tmf-platform ]; then
+    # Umbrella consistency: the BFF pre-check fails closed, so it may only be on when credit-check is deployed.
+    [ -z "$(precheck_without_credit_check "$tmp/tmf-platform.default.yaml")" ] || fail "tmf-platform default: $(precheck_without_credit_check "$tmp/tmf-platform.default.yaml")"
+    [ "$(grep -A1 'name: CREDIT_PRECHECK_ENABLED' "$tmp/tmf-platform.default.yaml" | grep -c 'value: "false"')" = 1 ] || fail "tmf-platform default: BFF CREDIT_PRECHECK_ENABLED is not false"
+    helm template r tmf-platform --set credit-check.enabled=true --set bff.env.creditPrecheckEnabled=true >"$tmp/umb.cc.yaml" || fail "tmf-platform does not render with credit-check on"
+    [ -z "$(precheck_without_credit_check "$tmp/umb.cc.yaml")" ] || fail "tmf-platform credit-check on: $(precheck_without_credit_check "$tmp/umb.cc.yaml")"
+    [ "$(grep -A1 'name: CREDIT_PRECHECK_ENABLED' "$tmp/umb.cc.yaml" | grep -c 'value: "true"')" = 1 ] || fail "tmf-platform credit-check on: BFF CREDIT_PRECHECK_ENABLED is not true"
+    grep -q '^  name: .*credit-check$' "$tmp/umb.cc.yaml" || fail "tmf-platform credit-check on: no credit-check workload rendered"
+    helm template r tmf-platform --set credit-check.enabled=true --set bff.env.creditPrecheckEnabled=false >"$tmp/umb.off.yaml" || fail "tmf-platform does not render with the pre-check opted out"
+    [ -z "$(precheck_without_credit_check "$tmp/umb.off.yaml")" ] || fail "tmf-platform pre-check opt-out: $(precheck_without_credit_check "$tmp/umb.off.yaml")"
+    # The guard itself must catch the inconsistent combination.
+    helm template r tmf-platform --set bff.env.creditPrecheckEnabled=true >"$tmp/umb.bad.yaml" || fail "tmf-platform does not render with the pre-check only"
+    [ -n "$(precheck_without_credit_check "$tmp/umb.bad.yaml")" ] || fail "umbrella guard did not flag pre-check on without credit-check"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue

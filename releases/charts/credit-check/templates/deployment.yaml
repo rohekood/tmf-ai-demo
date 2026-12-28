@@ -62,6 +62,14 @@ spec:
             - name: APP_ENV
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.authIssuerUrl }}
+            - name: AUTH_ISSUER_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.authAudience }}
+            - name: AUTH_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.bureauProvider }}
             - name: CREDIT_BUREAU_PROVIDER
               value: {{ . | quote }}

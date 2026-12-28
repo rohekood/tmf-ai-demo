@@ -53,9 +53,9 @@ type Config struct {
 	// EventsQueueMode is "shared" (default) or "exclusive" (EVENTS_QUEUE_MODE).
 	EventsQueueMode string
 	// CreditPrecheckEnabled turns on the credit pre-check of the checkout
-	// (CREDIT_PRECHECK_ENABLED, default false): the checkout asks Credit Check before it submits
-	// the order and refuses when there is no answer. Off, the checkout is unchanged and makes no
-	// credit RPC. Enable it only where credit-check is deployed.
+	// (CREDIT_PRECHECK_ENABLED, default true, owner decision 2026-12-28): the checkout asks Credit
+	// Check before it submits the order and refuses when there is no answer (fail closed). Set it
+	// to false to switch the pre-check off (no credit RPC), e.g. where credit-check is not deployed.
 	CreditPrecheckEnabled bool
 	creditPrecheckRaw     string
 	// ProductInventoryURL is the base URL of Product Inventory's TMF637 API
@@ -119,9 +119,13 @@ func Load() *Config {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
 	cfg.Payment = loadPaymentCapture(getEnv)
-	// Empty or unparsable (Validate refuses the latter) means off.
+	// Empty means the default, on. Unparsable is refused by Validate (the field stays false so
+	// nothing runs on a value nobody understood).
 	cfg.creditPrecheckRaw = getEnv("CREDIT_PRECHECK_ENABLED", "")
-	cfg.CreditPrecheckEnabled, _ = strconv.ParseBool(cfg.creditPrecheckRaw)
+	cfg.CreditPrecheckEnabled = true
+	if cfg.creditPrecheckRaw != "" {
+		cfg.CreditPrecheckEnabled, _ = strconv.ParseBool(cfg.creditPrecheckRaw)
+	}
 	cfg.RateLimit, cfg.rateLimitErr = ratelimit.ParseEnv(os.LookupEnv)
 	cfg.WSAllowedOrigins = splitList(getEnv("WS_ALLOWED_ORIGINS", ""))
 	// An empty value (e.g. compose passing ${AUTH_ISSUER_MODE:-}) means the default.
