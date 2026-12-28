@@ -15,6 +15,10 @@
     {
       "step": "Renumber release charts when real-payment-method-tokenization (#800) or any other task bumping releases/charts/tmf-platform merges first: PR #801 sets tmf-platform 0.13.0 and a regenerated Chart.lock, so the later merge must bump again and re-run helm dependency update.",
       "done": false
+    },
+    {
+      "step": "Whichever of PR #801 and PR #800 merges second must renumber its pocv 000011 migration to 000012 (and update migrate_test.go DownPolicy file names and the ARCHITECTURE.md 'migration 11' reference); golang-migrate cannot hold two files of one version.",
+      "done": false
     }
   ]
 }
