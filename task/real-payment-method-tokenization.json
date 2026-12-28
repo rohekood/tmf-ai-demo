@@ -110,52 +110,17 @@
     "pushed_at": "2026-12-27T23:30:59Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T00:11:40Z",
+    "reviewed_at": "2026-12-28T00:52:46Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/800",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Outbox retention wording (payment-gateway.md s.9, design 04, decision 1): the docs say the payment command's outbox row keeps the token 'until the outbox is pruned', but pocv has no outbox pruner (pkg/outbox.Pruner is used by order-decomposition, order-management, resource-allocation and appointment",
-        "file": "task/real-payment-method-tokenization-followups.json",
-        "line": 0
-      },
-      {
-        "summary": "gap-025-quote-ui-decision (customer-facing quote screens, still open) must not ship a quote acceptance for a paid quote without a payment capture or a method on file: a quote handover carries no token, so accepting a paid quote ends FAILED (PaymentMethodMissing) with nothing shown to the customer. W",
-        "file": "task/real-payment-method-tokenization-followups.json",
-        "line": 0
-      },
-      {
-        "summary": "BFF payment_method.go isFreeCart: the mutation 'Total == 0' -> 'Total <= 0' survives (a negative total is read as free and forwards no token; pocv still refuses it as PAYMENT_NOT_ATTEMPTED, so no charge). Add a BFF test that a negative total is not free and asks for a token.",
-        "file": "task/real-payment-method-tokenization-followups.json",
-        "line": 0
-      },
-      {
-        "summary": "BFF debug console masking (debug_consumer.go maskPaymentTokens) matches the exact key \"paymentMethodToken\" only; pocv decodes keys case-insensitively, so another publisher's \"PaymentMethodToken\" would show whole in /ws/debug. Match the key case-insensitively (the regex flag (?i)) and test it.",
-        "file": "task/real-payment-method-tokenization-followups.json",
-        "line": 0
-      },
-      {
-        "summary": "Migration test 000011 (migrate_test.go) checks that the audit function text mentions payment_method_token; the behavioural audit check lives in the repository characterisation test. Fine as is; optionally assert in migrate_test that an UPDATE of a saga row leaves no payment_method_token key in audit",
-        "file": "task/real-payment-method-tokenization-followups.json",
-        "line": 0
-      },
-      {
-        "summary": "Board hygiene: this PR ticked an item in task/real-payment-gateway-contract-followups.json (the s.4/s.2.1 rewording). The work was done here and verified, so the tick is accepted, but a worker should record such a tick in its own task's decisions rather than silently edit another task's checklist.",
-        "file": "task/real-payment-method-tokenization-followups.json",
-        "line": 0
-      },
-      {
-        "summary": "BLOCKING (owner standing rule of 2026-12-24: never edit another task's checklist, create a follow-up instead). This PR flips an item to done in task/real-payment-gateway-contract-followups.json (the payment-gateway.md s.4/s.2.1 reword). Revert that file to origin/main (git checkout origin/main -- task/real-payment-gateway-contract-followups.json). Record in this task's decisions that the PR addresses that item (name the file and the item's first words) so the owner of that follow-up task can tick it. Remove or reword the follow-up item 'Board hygiene: this PR ticked an item...' in task/real-payment-method-tokenization-followups.json so it no longer says the tick is accepted.",
-        "file": "task/real-payment-gateway-contract-followups.json",
-        "line": 33
-      },
-      {
-        "summary": "BLOCKING (docs must not claim behaviour that does not exist): docs/interfaces/external/payment-gateway.md:269 (and the same claim in design 04 and decision 1) says the token stays in the payment command's outbox row 'until the outbox is pruned', which implies a pruner. pocv has no outbox pruner on main (pkg/outbox.Pruner is wired in other services only; real-outbox-pruning-remaining tracks it). Reword to say plainly that pocv has no pruner yet, so the token stays in the outbox row until real-outbox-pruning-remaining lands, in every place the phrase occurs (grep 'outbox is pruned'). Keep the matching follow-up item consistent.",
+        "summary": "BLOCKING (catch-up required, PR 801 merged to main as fb9db945 while this review ran): (1) migrate_test.go conflicts with main and pocv already has migration 000011_outbox_published_index, so renumber this PR's migration to 000012_saga_payment_method_token (up, down, tests, doc references, decision 1 and design/doc mentions of 000011 stay as history only where in decisions). (2) main now wires the pocv outbox Pruner (7-day default retention, PUBLISHED rows only), so the sentence 'pocv has no outbox pruner yet ... until real-outbox-pruning-remaining lands' in docs/interfaces/external/payment-gateway.md:269 (and the matching items in task/real-payment-method-tokenization-followups.json) would become false on merge: reword to say the token stays in the PUBLISHED payment-command row until POCV_OUTBOX_RETENTION expires (default 168h), and append a decision correcting decision 11 (append, do not rewrite). Nothing else needs changing.",
         "file": "docs/interfaces/external/payment-gateway.md",
         "line": 269
       }
     ],
-    "notes": "Accepted. Go -race 100% (pkg, account-payment, pocv, BFF), tests/e2e, UI vitest 100%, eslint, build, golangci-lint, vet, gofmt, modules-standalone, helm lint, check-helm-charts, shellcheck, board validator all pass; merge-tree against origin/main is clean. 17 own compiling mutations on validation, masking, token clearing, production refusal, free-cart and card-number refusal: all killed except one (negative total read as free, harmless, follow-up). Compose smoke (isolated project, dev-auth, Playwright): mock capture checkout COMPLETED, declined card shows the decline page, 422 PAYMENT_METHOD_REQUIRED / INVALID for missing, card number, dashed card number, numeric and malformed tokens, /api/payment/config 401 without auth; no full token in any service log, saga column NULL, no audit row holds it; the pocv outbox still holds it (documented, follow-up: pocv has no pruner). Quote regression: real for a paid quote handover (no token) but handled (recorded decision, design 04 s.4.2, e2e test, follow-up); no customer quote UI exists yet and a fixed fake token is what the owner decision forbids. PayPal removal only drops a fake radio and is recorded as a decision. Docs: 37 file:line citations checked, all in range and the cited symbols match. | pr-decision override: independent re-run confirmed the numbers (go test -race -cover 100% for pkg, account-payment, pocv, BFF; UI vitest 100%; gofmt, vet, golangci-lint clean in all modules; check-modules-standalone, helm lint, check-helm-charts OK; merge-tree clean; reviewed_at is RFC3339; own mutation on paymenttoken.Mask killed). Verdict overridden only for the two blocking items above (cross-task checklist edit against the owner rule; docs claiming a pruner that pocv lacks). Accepted as non-blocking with their existing follow-ups: paid quote acceptance failing with PaymentMethodMissing (documented, tested, no quote UI yet) and the surviving negative-total mutant (pocv refuses it downstream). Note for the merge order: PR 801 (outbox pruning) may also add a pocv migration numbered 000011; main has only 000010 today. golang-migrate cannot have duplicate versions and skips lower versions added later, so whichever PR merges second must renumber its migration (this PR's is 000011_saga_payment_method_token)."
+    "notes": "Round 2: both round-1 fixes verified. Cross-task file diff vs origin/main is empty and no other task checklist differs; decisions only appended (decision 1 untouched, decisions 11-12 added); no 'outbox is pruned'/'until pruned' remains in docs; 37 doc citations checked by script, all in range. go test -race -cover 100% for pkg, account-payment, pocv, BFF; tests/e2e ok; UI vitest 100% (3151/3151 stmts); eslint, build, gofmt, vet, golangci-lint, go build, helm lint, check-helm-charts, check-modules-standalone pass (shellcheck binary absent in this environment; the PR changes no shell script). Verdict is needs_work only because PR 801 merged mid-review: merge-tree against current origin/main conflicts in services/pocv/internal/infrastructure/postgres/migrate_test.go and the pocv docs claim becomes stale. Expected catch-up only; re-review should be quick."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
