@@ -10,7 +10,7 @@ dependencies:
   version: 0.3.0
 - name: customer-management
   repository: file://../customer-management
-  version: 0.3.0
+  version: 0.4.0
 - name: self-service
   repository: file://../self-service
   version: 0.4.0
@@ -22,27 +22,27 @@ dependencies:
   version: 0.3.0
 - name: party-management
   repository: file://../party-management
-  version: 0.3.0
+  version: 0.4.0
 - name: pocv
   repository: file://../pocv
-  version: 0.3.0
+  version: 0.4.0
 - name: pricing
   repository: file://../pricing
   version: 0.3.0
 - name: product-catalog-management
   repository: file://../product-catalog-management
-  version: 0.3.0
+  version: 0.4.0
 - name: qualification
   repository: file://../qualification
-  version: 0.3.0
+  version: 0.4.0
 - name: quote
   repository: file://../quote
   version: 0.2.0
 - name: service-catalog
   repository: file://../service-catalog
-  version: 0.2.0
+  version: 0.3.0
 - name: shopping-cart
   repository: file://../shopping-cart
-  version: 0.3.0
-digest: sha256:9696483f2f9c9d2c9d3eb5ef6f9b3d8931a8e8a7fbfb39d495dbd60ae0f4faf9
-generated: "2026-12-27T22:13:06.465889124Z"
+  version: 0.4.0
+digest: sha256:97979e794d23bc7e8331a3f2a25f58f92feb179fd3340610448b0409ee59e0aa
+generated: "2026-12-27T23:18:13.054305843Z"

@@ -61,3 +61,35 @@ func TestOutboxRepository_FetchAndMark(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, fetchedAgain, 0)
 }
+
+func TestOutboxRepository_PruneOutbox_RemovesOnlyPublishedRowsOlderThanTheCutoff(t *testing.T) {
+	require.NoError(t, sharedDB.Exec("TRUNCATE TABLE outbox_events").Error)
+	repo := NewOutboxRepository(sharedDB)
+	ctx := context.Background()
+	ancient := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	seed := func(status string, at time.Time) string {
+		e := &domain.OutboxEvent{ID: uuid.New().String(), RoutingKey: "x", Payload: []byte("{}"), Status: status, CreatedAt: at}
+		require.NoError(t, repo.Save(asTx(ctx, repo.db), e))
+		return e.ID
+	}
+	oldPublished := seed("PUBLISHED", ancient)
+	oldPending := seed("PENDING", ancient)
+	oldFailed := seed("FAILED", ancient)
+	freshPublished := seed("PUBLISHED", time.Now())
+
+	removed, err := repo.PruneOutbox(ctx, time.Now().Add(-time.Hour))
+
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, removed)
+	var left []string
+	require.NoError(t, sharedDB.Model(&outboxEventModel{}).Pluck("id", &left).Error)
+	assert.ElementsMatch(t, []string{oldPending, oldFailed, freshPublished}, left)
+	assert.NotContains(t, left, oldPublished)
+}
+
+func TestOutboxRepository_PruneOutbox_ReportsAFailure(t *testing.T) {
+	removed, err := NewOutboxRepository(failingDB(t, "delete", "outbox_events")).PruneOutbox(context.Background(), time.Now())
+
+	assert.ErrorIs(t, err, errInjected)
+	assert.Zero(t, removed)
+}

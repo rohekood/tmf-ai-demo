@@ -24,6 +24,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-catalog/internal/adapter/httpserver"
@@ -250,6 +251,42 @@ func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
 		assert.Equal(t, "alice", got[i].User)
 		assert.Equal(t, "corr-42", got[i].Correlation)
 		assert.Contains(t, got[i].Body, created.ID)
+	}
+}
+
+func TestRun_RejectsInvalidOutboxRetention(t *testing.T) {
+	for _, bad := range []string{"soon", "0s", "-1h"} {
+		err := run(context.Background(), envOf(map[string]string{
+			"DB_URL": "postgres://unreachable.invalid/db", "RABBITMQ_URL": brokerURL, "SERVICE_CATALOG_OUTBOX_RETENTION": bad,
+		}))
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "SERVICE_CATALOG_OUTBOX_RETENTION", bad)
+	}
+}
+
+// run starts the pruner of published outbox rows and waits for it to stop before returning.
+func TestRun_StartsAndStopsTheOutboxPruner(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	orig := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+	}
+	defer func() { runOutboxPruner = orig }()
+	_, stop, done, _ := startRun(t)
+
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the pruner did not start")
+	}
+	stop()
+	require.NoError(t, <-done)
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the pruner stopped")
 	}
 }
 

@@ -13,8 +13,10 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
@@ -60,7 +62,12 @@ var (
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
 	// their sentinel port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
-	newRPCClient = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
+	// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test
+	// can observe it. outboxPruneInterval is how often it looks, a variable so a test can
+	// shorten it.
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
+	newRPCClient        = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
 		c, err := rabbitmq.NewRPCClient(url, opts...)
 		if err != nil {
 			return nil, err
@@ -68,6 +75,10 @@ var (
 		return c, nil
 	}
 )
+
+// defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
+// unless QUALIFICATION_OUTBOX_RETENTION says otherwise.
+const defaultOutboxRetention = 7 * 24 * time.Hour
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise.
 const defaultHealthPort = "8080"
@@ -96,6 +107,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger.Info("Starting Qualification Service...")
 
 	port, err := portOf(getEnv)
+	if err != nil {
+		return err
+	}
+
+	retention, err := envconfig.PositiveDuration("QUALIFICATION_OUTBOX_RETENTION", getEnv("QUALIFICATION_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
 	if err != nil {
 		return err
 	}
@@ -139,14 +155,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// the session and relayed to RabbitMQ by this worker.
 	outboxWorker := postgres.NewOutboxWorker(db, rmqPub, "ex.domain.market", logger)
 	workerCtx, workerCancel := context.WithCancel(ctx)
-	workerDone := make(chan struct{})
+	workerDone, prunerDone := make(chan struct{}), make(chan struct{})
 	defer func() {
 		workerCancel()
 		<-workerDone
+		<-prunerDone
 	}()
 	go func() {
 		defer close(workerDone)
 		outboxWorker.Start(workerCtx)
+	}()
+	// The relay never deletes what it published: the pruner removes the PUBLISHED rows older than
+	// the retention.
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(workerCtx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
 
 	redisAddr := getEnv("REDIS_ADDR")

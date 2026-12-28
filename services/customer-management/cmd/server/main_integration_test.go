@@ -30,6 +30,7 @@ import (
 	"gorm.io/gorm"
 	gormLogger "gorm.io/gorm/logger"
 
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
@@ -787,4 +788,51 @@ func TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex(t *testi
 	}
 	// The close gave up on the stalled write (socket deadline) instead of waiting for it.
 	assert.Contains(t, logs.String(), "Failed to close publisher")
+}
+
+// An unusable retention stops the start before anything is dialled, naming the variable.
+func TestRun_RejectsInvalidOutboxRetention(t *testing.T) {
+	for _, bad := range []string{"soon", "0s", "-1h"} {
+		d := newDeps(t)
+		d.env["CUSTOMER_MANAGEMENT_OUTBOX_RETENTION"] = bad
+		dialed := false
+		d.rabbit = func(string) (*amqp.Connection, error) { dialed = true; return nil, errors.New("dialled") }
+
+		err := d.run(context.Background())
+
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "CUSTOMER_MANAGEMENT_OUTBOX_RETENTION")
+		assert.False(t, dialed, bad)
+	}
+}
+
+// run starts the pruner of published outbox rows once the service is up and waits for it to stop
+// before returning.
+func TestRun_StartsAndStopsTheOutboxPruner(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	oldRun, oldInterval := runOutboxPruner, outboxPruneInterval
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+	}
+	t.Cleanup(func() { runOutboxPruner, outboxPruneInterval = oldRun, oldInterval })
+	d := newDeps(t)
+	d.env["CUSTOMER_MANAGEMENT_OUTBOX_RETENTION"] = "1h"
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.run(ctx) }()
+
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the pruner did not start")
+	}
+	cancel()
+	require.NoError(t, <-done)
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the pruner stopped")
+	}
 }
