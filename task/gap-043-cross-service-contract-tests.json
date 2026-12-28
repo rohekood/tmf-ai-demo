@@ -52,5 +52,11 @@
       "rationale": "Rejected shared payload structs in pkg: both sides would change together and the drift the test exists to catch would never fail, and it couples domain models to pkg. Rejected JSON Schema: needs a validator dependency in tmf/pkg, forcing go.sum changes in other modules (check-modules-standalone). The saga status reply keeps its older fixtures under services/self-service/docs/contracts rather than being moved. Written up in docs/architecture/CONTRACT_TESTS.md."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-043-cross-service-contract-tests",
+    "pr_number": 813,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/813",
+    "pushed_at": "2026-12-28T13:43:41Z"
+  }
 }
