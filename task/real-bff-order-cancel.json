@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T11:28:00Z",
@@ -55,5 +55,11 @@
       "decision": "Accessibility: the shared ConfirmDialog/useConfirm modal is used (focus trap, initial focus on the safe 'Keep order' button, focus return, Escape); after a successful cancel focus moves to the page heading (the button is gone), after a refusal to the error alert.",
       "rationale": "Follows the existing pattern instead of a new dialog. Rejected: a role=status live region alone (a freshly inserted live region is not reliably announced)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-bff-order-cancel",
+    "pr_number": 808,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/808",
+    "pushed_at": "2026-12-28T11:28:19Z"
+  }
 }
