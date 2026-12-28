@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T11:10:18Z",
@@ -81,5 +81,11 @@
       "question": "What should the production default of CREDIT_PRECHECK_ENABLED (BFF checkout credit pre-check) be? It is false today in code and in the bff chart, and true in docker-compose.yml. With it on, declined customers are refused at checkout (422) and referred ones are held for a person; with it off nobody is credit-checked.",
       "context": "Credit Check is not deployed in the cluster yet (tmf-gitops on hold), so turning it on today would also make checkout fail closed (504) for everybody. The choice changes who can buy, so it is the owner's. Recommendation: keep it false until (1) credit-check is deployed with its database and topology, (2) a real credit bureau adapter replaces the stand-in (the stand-in scores only the platform's own history, which for a new customer is empty), (3) exemptions are loaded through the admin API for customers that must never be blocked, and (4) the referral review process is staffed; then set bff.env.creditPrecheckEnabled=true per environment (no code change needed). Alternative: default true in production once (1) and (3) hold, accepting the stand-in's limits. Documented in services/credit-check/docs/ARCHITECTURE.md s.5."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-credit-exemption-and-precheck-config",
+    "pr_number": 807,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/807",
+    "pushed_at": "2026-12-28T11:11:02Z"
+  }
 }
