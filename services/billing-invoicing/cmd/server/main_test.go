@@ -946,3 +946,86 @@ func TestRun_CreditNotesAreReadByAccountAndId(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 	assert.Empty(t, a.creditNotes("nobody"))
 }
+
+// setClock moves the service's clock for the test; the returned function sets the time it reads.
+func setClock(t *testing.T, at time.Time) func(time.Time) {
+	t.Helper()
+	var now atomic.Pointer[time.Time]
+	now.Store(&at)
+	orig := clock
+	clock = func() time.Time { return *now.Load() }
+	t.Cleanup(func() { clock = orig })
+	return func(v time.Time) { now.Store(&v) }
+}
+
+// TestRun_TheAccountCreditIsCarriedToALaterBillExactlyOnceUnderConcurrentRuns drives the carry end
+// to end with the real broker, database and HTTP API, moving the service's clock across periods
+// (a real bill run refuses a period that has not begun): the credit of an ended product makes a
+// credit-only bill in March (creditBalance 7.74 on evt.bill.issued), and then runs of April and May
+// race, eight at a time: whichever bill wins takes the balance over, once, and the other bills
+// take nothing.
+func TestRun_TheAccountCreditIsCarriedToALaterBillExactlyOnceUnderConcurrentRuns(t *testing.T) {
+	setNow := setClock(t, time.Date(2027, 3, 15, 10, 0, 0, 0, time.UTC))
+	credited, event := creditScenario("c4")
+	credited["isBilled"] = true
+	april := ratedCharge("oneTime", time.Date(2027, 4, 10, 8, 0, 0, 0, time.UTC), 10.00, 2.00, 0.2, "po-2", "i1")
+	may := ratedCharge("oneTime", time.Date(2027, 5, 10, 8, 0, 0, 0, time.UTC), 10.00, 2.00, 0.2, "po-3", "i1")
+	rs := httptest.NewServer(&fakeRating{charges: map[string][]map[string]any{"c4": {credited, april, may}}})
+	defer rs.Close()
+	a := startService(t, rs.URL)
+	publishTermination(t, event)
+	require.Eventually(t, func() bool { return len(a.creditNotes("c4")) == 1 }, 30*time.Second, 100*time.Millisecond)
+
+	code, run := a.run("c4", "2027-03")
+	require.Equal(t, http.StatusCreated, code, run)
+	first := run["customerBill"].([]any)[0].(map[string]any)
+	firstID := first["id"].(string)
+	assert.Equal(t, money("EUR", 7.74), first["creditBalance"])
+	require.Eventually(t, func() bool { return len(billEvents(firstID)) == 1 }, 30*time.Second, 20*time.Millisecond)
+	assert.Contains(t, billEvents(firstID)[0].Body, `"creditBalance":"7.74"`)
+
+	setNow(time.Date(2027, 5, 20, 10, 0, 0, 0, time.UTC))
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		period := []string{"2027-04", "2027-05"}[i%2]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			code, out := a.run("c4", period)
+			assert.Contains(t, []int{http.StatusOK, http.StatusCreated}, code, out)
+		}()
+	}
+	wg.Wait()
+
+	_, _, raw := a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/customerBill?billingAccount.id=c4", "")
+	var bills []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &bills))
+	var carrying []map[string]any
+	var carried float64
+	for _, b := range bills {
+		if from := b["carriedFrom"].([]any); len(from) > 0 {
+			require.Equal(t, []any{map[string]any{"id": firstID, "href": from[0].(map[string]any)["href"], "@referredType": "CustomerBill"}}, from)
+			carrying = append(carrying, b)
+		}
+		carried += b["carriedCreditAmount"].(map[string]any)["value"].(float64)
+	}
+	require.Len(t, carrying, 1, "one bill takes the balance over")
+	assert.InDelta(t, 7.74, carried, 0.001, "the balance is taken once, not once per racing run")
+	taker := carrying[0]
+	assert.Equal(t, money("EUR", 7.74), taker["carriedCreditAmount"])
+	gross := taker["taxIncludedAmount"].(map[string]any)["value"].(float64)
+	assert.InDelta(t, gross-7.74, taker["amountDue"].(map[string]any)["value"].(float64), 0.001, "the balance is taken off what is due")
+	assert.Equal(t, money("EUR", 0), taker["creditBalance"])
+
+	_, _, raw = a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/customerBill/"+firstID, "")
+	var after map[string]any
+	require.NoError(t, json.Unmarshal(raw, &after))
+	assert.Equal(t, taker["id"], after["carriedTo"].(map[string]any)["id"], "the credit-only bill points at the bill that took it")
+
+	takerID := taker["id"].(string)
+	require.Eventually(t, func() bool { return len(billEvents(takerID)) == 1 }, 30*time.Second, 20*time.Millisecond)
+	var payload map[string]string
+	require.NoError(t, json.Unmarshal([]byte(billEvents(takerID)[0].Body), &payload))
+	assert.Equal(t, "0.00", payload["creditBalance"])
+	assert.Equal(t, fmt.Sprintf("%.2f", gross-7.74), payload["amountDue"])
+}

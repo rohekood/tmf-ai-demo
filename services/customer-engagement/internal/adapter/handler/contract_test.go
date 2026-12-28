@@ -53,6 +53,7 @@ func TestBillIssuedEventIsDocumented(t *testing.T) {
 	for _, f := range []string{"billId", "customerId", "period", "currency", "gross", "amountDue", "billDate"} {
 		assert.Contains(t, doc.Payload, f, "documents %s", f)
 	}
+	assert.Contains(t, doc.Payload, "creditBalance", "documents the field of an event this service ignores but must accept")
 	assert.Contains(t, doc.Description, "services/customer-engagement", "names its consumer")
 	assert.Contains(t, doc.Description, "services/billing-invoicing", "names its publisher")
 }

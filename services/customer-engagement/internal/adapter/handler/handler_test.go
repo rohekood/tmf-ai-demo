@@ -358,6 +358,21 @@ func TestEvents_BillIssuedCarriesTheBillAndFailsAsOrderEventsDo(t *testing.T) {
 	assert.False(t, rabbitmq.IsPermanent(err), "a transient failure is retried")
 }
 
+// A bill that owes the customer money is published with gross and amountDue clamped to 0.00 and
+// the field creditBalance, which the service does not read: the event is accepted.
+func TestEvents_BillIssuedWithACreditBalanceIsAccepted(t *testing.T) {
+	svc := newSvc()
+	payload := `{"billId":"b-2","billingAccountId":"c-1","customerId":"c-1","period":"2026-12","currency":"EUR",
+		"gross":"0.00","amountDue":"0.00","creditBalance":"7.74","billDate":"2026-12-25T10:00:00Z"}`
+
+	require.NoError(t, handler.NewEvents(svc).HandleBillIssued(context.Background(), []byte(payload)))
+
+	assert.Equal(t, []domain.BillEvent{{
+		BillID: "b-2", CustomerID: "c-1", Period: "2026-12", Currency: "EUR", Gross: "0.00", AmountDue: "0.00",
+		BillDate: "2026-12-25T10:00:00Z",
+	}}, svc.bills)
+}
+
 func TestListMessages_ABillMessageNamesItsBillNotAnOrder(t *testing.T) {
 	svc := newSvc()
 	svc.messages = []domain.Message{{ID: "m-9", Type: domain.TypeBillIssued, ChannelType: "log", State: domain.StateCompleted,

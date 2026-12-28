@@ -66,6 +66,8 @@ var (
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumer's connection.
 	rabbitRetryDelay = 2 * time.Second
 	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
+	// clock is the service's time, a seam so a test can run bills of successive periods.
+	clock = time.Now
 )
 
 // runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test can
@@ -148,7 +150,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout),
-		publisher.NewOutboxPublisher())
+		publisher.NewOutboxPublisher()).WithClock(clock)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
