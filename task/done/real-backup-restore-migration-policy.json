@@ -1,7 +1,7 @@
 {
   "title": "Backup/restore runbook, RPO/RTO and expand/contract migration rules",
   "description": "Priority: P2. Production needs recovery targets and safe migrations. The gitops part is on hold. Evidence: docs/. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [],
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:26:36Z",
@@ -53,26 +52,10 @@
     "pushed_at": "2026-12-28T00:27:15Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T00:34:03Z",
+    "reviewed_at": "2026-12-28T00:37:47Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/803",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "MIGRATIONS.md s.4 says 'Every version has a .down.sql'. False today: customer-management 000002, 000003, 000004, 000006 and party-management 000003, 000004, 000005 have no down file. Reword to the real rule, or state those as exceptions and require a down file for new migrations.",
-        "file": "docs/architecture/MIGRATIONS.md",
-        "line": 104
-      },
-      {
-        "summary": "s.4 requires a first-line '-- LOSSY: <what>' comment and cites appointment 000004 and 000005 as examples, but neither follows it (000004 line 1 is '-- The history of cancelled appointments...', 000005 line 1 is '-- Lossy: ...'). State the convention as new for future files, or say the examples predate it.",
-        "file": "docs/architecture/MIGRATIONS.md",
-        "line": 110
-      },
-      {
-        "summary": "s.2 exception says #796 edited 000001_init_schema.up.sql only. #796 also edited appointment 000005_technician_availability.up.sql (comment reworded to 'Backfill, not a seed'; its INSERT is kept and now inserts nothing on new databases). The service doc already says 000001 and 000005. Describe the precedent accurately and say how a kept backfill relates to condition 1. Also condition 5 ('the PR says so'): neither #796 nor #798 description says the file was edited in place, so the precedents do not meet condition 5 as worded; say so or soften.",
-        "file": "docs/architecture/MIGRATIONS.md",
-        "line": 42
-      }
-    ],
-    "notes": "Drill rerun by reviewer in isolated project rev803drill (own image/container/volume, removed after): 27 databases discovered (26 in db-init.sql plus tmf_party_db from POSTGRES_DB, no service uses a name outside the tmf_*_db pattern); marker data in tmf_customer_db and tmf_appointment_db; backup, verify, down -v, restore: md5 row hashes identical, schema_migrations 5/not dirty, second restore refused, RESTORE_REPLACE=1 replaced a mutated database; corrupted dump rejected by checksum before any change; restore started before TCP readiness fails as the runbook says (note: 'globals replayed' is still printed). pg_isready socket vs -h 127.0.0.1 note confirmed. Mid-restore failure: earlier databases stay restored, the failing one is left empty, later ones skipped, exit 1. Advisory lock: verified in golang-migrate v4.20.1 source (postgres.Lock uses pg_advisory_lock, called by Up); every service imports the postgres driver and none disables locking. shellcheck clean, pg-backup.test.sh passes, links resolve, merge-tree with origin/main clean, gofmt/vet/build/golangci-lint/helm lint pass; ui-lint not run (node_modules not installed in this worktree, no UI files changed). Coverage not run: no Go code changed. Credentials: only libpq env, nothing on a command line. Non-blocking findings are in task real-backup-restore-migration-policy-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. MIGRATIONS.md facts checked against the repo: the seven down-less versions (customer-management 000002/3/4/6, party-management 000003/4/5) are exactly the full set; appointment 000004/000005 down comments match the description; #796 (f9d2b830) edited appointment 000001 and 000005 up files and #798 (41a2f233) edited resource-allocation 000001 up only (plus new 000005), neither PR body says edited in place, as the doc now states. Scripts run on a throwaway postgres:15 container (removed): unlisted dump refused by verify and restore, nothing changed; globals replay tolerates existing roles, stops on a non-'exists' error and on an unreachable host before restoring any database. shellcheck clean, pg-backup.test.sh passes, merge-tree with origin/main clean, only this task's JSON files changed under task/. Open non-blocking items stay in real-backup-restore-migration-policy-followups."
   }
 }
