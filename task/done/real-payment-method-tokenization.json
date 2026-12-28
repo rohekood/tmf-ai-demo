@@ -1,7 +1,7 @@
 {
   "title": "Payment method tokenization end to end (provider token UI to account-payment)",
   "description": "Priority: P1. Checkout sends a constant fake token; a real gateway needs the customer's provider-issued token carried through every hop. Evidence: services/pocv/internal/usecase/saga_lifecycle.go:456-458,503 (mockPaymentMethodToken), services/self-service/ui/src/features/ordering/CheckoutPage.tsx:79,132 (tok_visa_demo and the Demo payment note). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/pocv, services/self-service, services/account-payment",
   "depends_on": [
@@ -116,17 +116,10 @@
     "pushed_at": "2026-12-27T23:30:59Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T00:52:46Z",
+    "reviewed_at": "2026-12-28T06:58:40Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/800",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING (catch-up required, PR 801 merged to main as fb9db945 while this review ran): (1) migrate_test.go conflicts with main and pocv already has migration 000011_outbox_published_index, so renumber this PR's migration to 000012_saga_payment_method_token (up, down, tests, doc references, decision 1 and design/doc mentions of 000011 stay as history only where in decisions). (2) main now wires the pocv outbox Pruner (7-day default retention, PUBLISHED rows only), so the sentence 'pocv has no outbox pruner yet ... until real-outbox-pruning-remaining lands' in docs/interfaces/external/payment-gateway.md:269 (and the matching items in task/real-payment-method-tokenization-followups.json) would become false on merge: reword to say the token stays in the PUBLISHED payment-command row until POCV_OUTBOX_RETENTION expires (default 168h), and append a decision correcting decision 11 (append, do not rewrite). Nothing else needs changing.",
-        "file": "docs/interfaces/external/payment-gateway.md",
-        "line": 269
-      }
-    ],
-    "notes": "Round 2: both round-1 fixes verified. Cross-task file diff vs origin/main is empty and no other task checklist differs; decisions only appended (decision 1 untouched, decisions 11-12 added); no 'outbox is pruned'/'until pruned' remains in docs; 37 doc citations checked by script, all in range. go test -race -cover 100% for pkg, account-payment, pocv, BFF; tests/e2e ok; UI vitest 100% (3151/3151 stmts); eslint, build, gofmt, vet, golangci-lint, go build, helm lint, check-helm-charts, check-modules-standalone pass (shellcheck binary absent in this environment; the PR changes no shell script). Verdict is needs_work only because PR 801 merged mid-review: merge-tree against current origin/main conflicts in services/pocv/internal/infrastructure/postgres/migrate_test.go and the pocv docs claim becomes stale. Expected catch-up only; re-review should be quick."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Catch-up re-review after #801 (fb9db945). merge-tree vs origin/main clean. pocv migrations 000011 (outbox index) and 000012 (saga_payment_method_token) up/down/up tests pass, fresh DB applies in order. Remaining 000011 mentions are the outbox index, customer-management (unrelated) or history inside decisions 1/11. No \"no pruner\" claim outside decisions 1 and 11. payment-gateway.md s9 retention wording (POCV_OUTBOX_RETENTION, default 168h) matches pocv cmd/server/main.go and ARCHITECTURE.md. go test -race 100% in pocv, BFF, account-payment, pkg; tests/e2e ok; gofmt, vet, golangci-lint (all modules), check-modules-standalone, helm lint, check-helm-charts clean. Only this task and its followups differ from main on the board. Smoke run was done in the earlier round; this catch-up changed no visible behaviour. go.work.sum churn reverted."
+  }
 }
