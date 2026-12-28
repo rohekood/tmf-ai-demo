@@ -54,6 +54,11 @@ func (c *connConsumer) Close() error {
 // credential is granted (it reads any order and applies the customer scoping itself).
 const orderManagementScope = "order:read:any"
 
+// orderManagementCancelScope is the operator scope of Order Management's cancel that the BFF's
+// service credential is granted for POST /api/me/orders/{id}/cancel; the BFF checks the order is the
+// caller's first. It is a token of its own so the read token never carries it.
+const orderManagementCancelScope = "order:cancel:any"
+
 // productInventoryScope is the operator scope of Product Inventory's read API that the BFF's
 // service credential is granted (it reads any customer's products and applies the customer
 // scoping itself).
@@ -242,6 +247,10 @@ func run() error {
 	handler.SetOrderManagementTokenSource(&apiauth.ClientCredentials{
 		TokenURL: cfg.TokenURL(), ClientID: cfg.OrderManagementClientID, ClientSecret: cfg.OrderManagementClientSecret,
 		Audience: cfg.Auth0Audience, Scope: orderManagementScope,
+	})
+	handler.SetOrderCancelTokenSource(&apiauth.ClientCredentials{
+		TokenURL: cfg.TokenURL(), ClientID: cfg.OrderManagementClientID, ClientSecret: cfg.OrderManagementClientSecret,
+		Audience: cfg.Auth0Audience, Scope: orderManagementCancelScope,
 	})
 	handler.EnableAppointment(cfg.AppointmentURL)
 	handler.RegisterRoutes(mux)

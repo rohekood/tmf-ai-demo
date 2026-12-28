@@ -302,6 +302,6 @@ sequenceDiagram
 *   **Reaching the held order again.** The checkout page URL carries the saga id, but the customer does not need it: the
     cart is kept while the saga is `HELD` and holds the cart's single active slot, so "Proceed to Checkout" on the cart
     again folds into the held saga (an alias) and lands on the same status page showing `HELD` and the held order's id. No
-    "my orders" list exists in the BFF (only `GET /api/me/orders/{id}`), and building one is a separate feature.
+    "my orders" list exists in the BFF (only `GET /api/me/orders/{id}` and `POST /api/me/orders/{id}/cancel`), and building one is a separate feature.
 *   **Known limits.** No review expiry or SLA (a held order waits until decided: the business policy is an open question on
     `gap-025-credit-referral-review-sla`), no reviewer identity beyond the broker user.

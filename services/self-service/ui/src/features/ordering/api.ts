@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import type {
     QualificationRequest,
@@ -94,7 +94,7 @@ export const normalizeOrder = (raw: OrderWire): Cart => {
     const totals = raw.orderTotalPrice ?? [];
     const recurring = totals.find((p) => p.priceType === 'recurring');
     const items = raw.productOrderItem ?? [];
-    return normalizeCart({
+    const cart = normalizeCart({
         id: raw.id,
         totalPriceAmount: recurring
             ? recurring.amount
@@ -106,12 +106,28 @@ export const normalizeOrder = (raw: OrderWire): Cart => {
         cartTotalPrice: totals,
         items,
     });
+    return { ...cart, state: raw.state };
 };
 
 /** The caller's own order: the BFF answers 404 for an unknown order and for another customer's. */
 export const getOrder = async (orderId: string): Promise<Cart> => {
     const { data } = await apiClient.get<OrderWire>(`/api/me/orders/${encodeURIComponent(orderId)}`);
     return normalizeOrder(data);
+};
+
+/** What the BFF answers a cancel with: the order and its new state. */
+export interface OrderCancelled {
+    id: string;
+    state: string;
+}
+
+/**
+ * Cancels the caller's own order. The BFF answers 404 for an unknown order and for another customer's, and 409
+ * with the reason in `error` when the order can no longer be cancelled (fulfilled, installed, or a termination).
+ */
+export const cancelOrder = async (orderId: string): Promise<OrderCancelled> => {
+    const { data } = await apiClient.post<OrderCancelled>(`/api/me/orders/${encodeURIComponent(orderId)}/cancel`);
+    return data;
 };
 
 export const removeCartItem = async (cartId: string, itemId: string): Promise<void> => {
@@ -190,6 +206,15 @@ export const useOrder = (orderId?: string) =>
         retry: (failureCount, error) =>
             (error as { response?: { status?: number } }).response?.status !== 404 && failureCount < 2,
     });
+
+/** Cancels the order, then refetches it so the page shows its new state. */
+export const useCancelOrder = (orderId: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: () => cancelOrder(orderId),
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['order', orderId] }),
+    });
+};
 
 export const useAddCartItem = () => {
     return useMutation({

@@ -366,6 +366,11 @@ describe('normalizeOrder and getOrder', () => {
         expect(cart.items[0].oneTime?.amount).toBe(60)
     })
 
+    it('carries the order state, and none when the order has none', () => {
+        expect(api.normalizeOrder({ ...order, state: 'cancelled' }).state).toBe('cancelled')
+        expect(api.normalizeOrder(order).state).toBeUndefined()
+    })
+
     it('sums the items when the order has no total price list', () => {
         const cart = api.normalizeOrder({
             id: 'o2',
@@ -405,5 +410,24 @@ describe('normalizeOrder and getOrder', () => {
         const { wrapper: wrapper3 } = createQueryWrapper()
         renderHook(() => api.useOrder(undefined), { wrapper: wrapper3 })
         expect(apiClient.get).not.toHaveBeenCalled()
+    })
+})
+
+describe('cancelling an order', () => {
+    it('cancelOrder POSTs the owner-checked BFF endpoint with the id escaped', async () => {
+        vi.mocked(apiClient.post).mockResolvedValue({ data: { id: 'o 1', state: 'cancelled' } })
+        await expect(api.cancelOrder('o 1')).resolves.toEqual({ id: 'o 1', state: 'cancelled' })
+        expect(apiClient.post).toHaveBeenCalledWith('/api/me/orders/o%201/cancel')
+    })
+
+    it('useCancelOrder cancels, then refetches that order', async () => {
+        vi.mocked(apiClient.post).mockResolvedValue({ data: { id: 'o1', state: 'cancelled' } })
+        const { wrapper, queryClient } = createQueryWrapper()
+        const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+        const { result } = renderHook(() => api.useCancelOrder('o1'), { wrapper })
+        await act(async () => { result.current.mutate() })
+        await waitFor(() => expect(result.current.isSuccess).toBe(true))
+        expect(apiClient.post).toHaveBeenCalledWith('/api/me/orders/o1/cancel')
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['order', 'o1'] })
     })
 })

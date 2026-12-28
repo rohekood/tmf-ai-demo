@@ -105,6 +105,8 @@ export interface Cart {
     taxRate?: number;
     /** The cart's one-time fee total (cartTotalPrice priceType oneTime); absent when no item has a fee. */
     oneTime?: OneTimePrice;
+    /** The TMF622 state of an order (acknowledged, inProgress, completed, cancelled...); absent for a cart. */
+    state?: string;
 }
 
 /** One price entry of cartTotalPrice / itemPrice (TMF663). Fields a reply omits stay undefined. */
