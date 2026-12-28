@@ -42,9 +42,9 @@ func startedEvents(t *testing.T, cart map[string]any, referral *domain.CreditRef
 	uc := NewSagaUseCase(repo, repo, cc)
 	var err error
 	if referral != nil {
-		err = uc.StartReferredSaga(context.Background(), "cart-1", "", *referral)
+		err = uc.StartReferredSaga(context.Background(), "cart-1", "", testPaymentToken, *referral)
 	} else {
-		err = uc.StartSaga(context.Background(), "cart-1", "")
+		err = uc.StartSaga(context.Background(), "cart-1", "", testPaymentToken)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestOneTimeFee_TheInventoryCommandKeepsTheItemsAsTheCartHasThem(t *testing.
 // (task gap-008-onetime-fee-payment charges it with the first bill).
 func TestOneTimeFee_ThePaymentStepStillChargesTheRecurringGrossOnly(t *testing.T) {
 	payload, _ := json.Marshal(feeCart())
-	saga := &domain.SagaInstance{ID: "saga-1", CartID: "cart-1", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: payload}
+	saga := &domain.SagaInstance{ID: "saga-1", CartID: "cart-1", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: payload, PaymentMethodToken: testPaymentToken}
 	var events []domain.OutboxEvent
 	repo := &mockSagaRepository{
 		get:    func(context.Context, string) (*domain.SagaInstance, error) { return saga, nil },

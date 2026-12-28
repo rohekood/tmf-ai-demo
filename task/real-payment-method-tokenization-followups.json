@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from real-payment-method-tokenization",
+  "description": "Open items left by task real-payment-method-tokenization (the provider token is carried UI -> BFF -> pocv -> account-payment with a mock hosted capture).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/pocv, services/self-service, services/account-payment, docs/interfaces/external",
+  "depends_on": [
+    "real-payment-method-tokenization"
+  ],
+  "checklist": [
+    {
+      "step": "A real provider's hosted capture: one more entry in services/self-service/ui/src/features/ordering/payment/providers.ts (loads the provider's script with the publishable key from GET /api/payment/config, mounts its fields, calls onCapture with the token) plus the gateway adapter in account-payment, agreed together so provider names match (PAYMENT_CAPTURE_PROVIDER and GATEWAY_PROVIDER).",
+      "done": false
+    },
+    {
+      "step": "SCA / 3-D Secure: the capture authenticates the method for the order (payment-gateway.md s.4 step 1) and the UI handles a challenge; today AuthenticationRequired has no way back.",
+      "done": false
+    },
+    {
+      "step": "pocv's outbox pruner now deletes PUBLISHED rows after POCV_OUTBOX_RETENTION (default 168h), so the token stays in the PUBLISHED cmd.payment.transaction.authorize outbox row for up to that long. Decide and implement before a real provider is connected: clear the token from the published row sooner (or shorten the retention), and say so in payment-gateway.md s.9.",
+      "done": false
+    },
+    {
+      "step": "A quote handover has no payment method (saga started by evt.quote.accepted): a quote with something to pay now fails at PAYMENT with PaymentMethodMissing. Give the quote flow a capture, or a method on file, or hold the saga until one exists.",
+      "done": false
+    },
+    {
+      "step": "account-payment keeps the token as payments.payment_method_id for every payment (a refund or void needs it). Decide the retention (and whether the provider's customer/method id should replace the one-time token) when the real adapter exists.",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops (on hold): set env.appEnv, env.paymentCaptureProvider and env.paymentCapturePublishableKey of the bff chart together with account-payment's, so a cluster deployment refuses the mock capture.",
+      "done": false
+    },
+    {
+      "step": "Outbox retention wording is in payment-gateway.md s.9 (the token stays in the PUBLISHED payment-command row until POCV_OUTBOX_RETENTION expires, default 168h). Remaining: when the item above is implemented, update s.9 again to say what actually happens.",
+      "done": false
+    },
+    {
+      "step": "gap-025-quote-ui-decision (customer-facing quote screens, still open) must not ship a quote acceptance for a paid quote without a payment capture or a method on file: a quote handover carries no token, so accepting a paid quote ends FAILED (PaymentMethodMissing) with nothing shown to the customer. Wire that task to this one (depends_on or a checklist item) when it is worked.",
+      "done": false
+    },
+    {
+      "step": "BFF payment_method.go isFreeCart: the mutation 'Total == 0' -> 'Total <= 0' survives (a negative total is read as free and forwards no token; pocv still refuses it as PAYMENT_NOT_ATTEMPTED, so no charge). Add a BFF test that a negative total is not free and asks for a token.",
+      "done": false
+    },
+    {
+      "step": "BFF debug console masking (debug_consumer.go maskPaymentTokens) matches the exact key \"paymentMethodToken\" only; pocv decodes keys case-insensitively, so another publisher's \"PaymentMethodToken\" would show whole in /ws/debug. Match the key case-insensitively (the regex flag (?i)) and test it.",
+      "done": false
+    },
+    {
+      "step": "Migration test 000012 (migrate_test.go) checks that the audit function text mentions payment_method_token; the behavioural audit check lives in the repository characterisation test. Fine as is; optionally assert in migrate_test that an UPDATE of a saga row leaves no payment_method_token key in audit.logged_actions, so the migration is proven on its own.",
+      "done": false
+    }
+  ]
+}

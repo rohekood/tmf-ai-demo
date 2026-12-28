@@ -1,8 +1,11 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -120,4 +123,27 @@ func TestMockHonoursACancelledContext(t *testing.T) {
 	assert.Equal(t, 0, g.Captures(), "nothing is captured for a cancelled call")
 	assert.ErrorIs(t, g.Void(ctx, "mock-x"), context.Canceled)
 	assert.Equal(t, 0, g.Voids())
+}
+
+// The mock stands where a provider adapter stands, so it is where the platform's logs show which
+// method a capture used: masked, never whole (payment-gateway.md section 9).
+func TestMockLogsTheMethodMaskedNeverWhole(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	const token = "tok_mock_visa_4242"
+	g := NewMock()
+	_, err := g.Capture(context.Background(), req(100, token))
+	require.NoError(t, err)
+	_, err = g.Capture(context.Background(), req(100, token)) // a repeat: answered from memory, not logged again
+	require.NoError(t, err)
+
+	out := buf.String()
+	assert.Contains(t, out, "mock gateway capture")
+	assert.Contains(t, out, "paymentMethod=tok_***4242")
+	assert.NotContains(t, out, token)
+	assert.Equal(t, 1, strings.Count(out, "mock gateway capture"))
+	assert.NotContains(t, out, "a1", "no account id beside the method")
 }

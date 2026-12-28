@@ -19,8 +19,11 @@ type SagaTable struct {
 	History     []byte `gorm:"type:jsonb"`
 	// CompensationAttempts: release re-sends by the TimeoutMonitor (migration 000009).
 	CompensationAttempts int `gorm:"type:integer;not null;default:0"`
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	// PaymentMethodToken: the provider token kept until the PAYMENT step uses it (migration 000012);
+	// NULL when there is none. Never in the audit rows (the trigger leaves it out).
+	PaymentMethodToken *string `gorm:"type:text"`
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 func (SagaTable) TableName() string {
@@ -65,9 +68,26 @@ func toDomainSaga(t *SagaTable) *domain.SagaInstance {
 		Payload:              t.Payload,
 		History:              t.History,
 		CompensationAttempts: t.CompensationAttempts,
+		PaymentMethodToken:   deref(t.PaymentMethodToken),
 		CreatedAt:            t.CreatedAt,
 		UpdatedAt:            t.UpdatedAt,
 	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// storedToken is the token a saga row keeps: none once the saga is terminal (it has no PAYMENT step
+// left to send it in), and NULL, not ”, for none.
+func storedToken(d *domain.SagaInstance) *string {
+	if d.PaymentMethodToken == "" || d.Status.IsTerminal() {
+		return nil
+	}
+	return &d.PaymentMethodToken
 }
 
 func toDAOSaga(d *domain.SagaInstance) *SagaTable {
@@ -82,6 +102,7 @@ func toDAOSaga(d *domain.SagaInstance) *SagaTable {
 		Payload:              d.Payload,
 		History:              d.History,
 		CompensationAttempts: d.CompensationAttempts,
+		PaymentMethodToken:   storedToken(d),
 		CreatedAt:            d.CreatedAt,
 		UpdatedAt:            d.UpdatedAt,
 	}

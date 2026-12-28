@@ -86,6 +86,9 @@ type Config struct {
 	// empty: off). The BFF offers a customer the free installation slots and books one for their own
 	// order from it (the order confirmation page); it needs OrderManagementURL for the ownership check.
 	AppointmentURL string
+	// Payment says how the shop's browser captures a payment method (PAYMENT_CAPTURE_*); see
+	// PaymentCapture. The mock capture is refused in production unless allowed.
+	Payment PaymentCapture
 	// RateLimit holds the per-user / per-IP request limits (RATE_LIMIT_*; see
 	// ratelimit.ParseEnv). Defaults apply for unset variables.
 	RateLimit    ratelimit.Config
@@ -115,6 +118,7 @@ func Load() *Config {
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
+	cfg.Payment = loadPaymentCapture(getEnv)
 	// Empty or unparsable (Validate refuses the latter) means off.
 	cfg.creditPrecheckRaw = getEnv("CREDIT_PRECHECK_ENABLED", "")
 	cfg.CreditPrecheckEnabled, _ = strconv.ParseBool(cfg.creditPrecheckRaw)
@@ -157,6 +161,9 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 	}
 	if c.rateLimitErr != nil {
 		return fmt.Errorf("invalid rate limit configuration: %w", c.rateLimitErr)
+	}
+	if err := c.Payment.validate(lookup); err != nil {
+		return err
 	}
 	switch c.AuthIssuerMode {
 	case IssuerModeAuth0:

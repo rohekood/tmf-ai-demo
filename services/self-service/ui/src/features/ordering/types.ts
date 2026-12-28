@@ -158,7 +158,11 @@ export interface OrderWire {
 export interface CheckoutRequest {
     cartId: string;
     customerId: string;
-    paymentDetails: {
+    /**
+     * The customer's payment method as the provider's hosted capture issued it (never card data). Required
+     * by the BFF unless the cart is free (nothing to charge); then it is left out.
+     */
+    paymentDetails?: {
         method: string;
         token: string;
     };

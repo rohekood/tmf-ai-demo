@@ -14,6 +14,7 @@ import type {
     CheckoutRequest,
     SagaStatusResponse
 } from './types';
+import type { PaymentConfig } from './payment/types';
 
 // UC-01: Qualification API
 export const checkQualification = async (request: QualificationRequest): Promise<QualificationResult> => {
@@ -123,6 +124,12 @@ export const checkout = async (request: CheckoutRequest): Promise<{ sagaId: stri
     return data;
 };
 
+/** Which payment provider's hosted capture to load, and its publishable key (BFF GET /api/payment/config). */
+export const getPaymentConfig = async (): Promise<PaymentConfig> => {
+    const { data } = await apiClient.get<PaymentConfig>('/api/payment/config');
+    return data;
+};
+
 export const getSagaStatus = async (sagaId: string): Promise<SagaStatusResponse> => {
     const { data } = await apiClient.get<SagaStatusResponse>(`/api/orders/saga/${sagaId}`);
     return data;
@@ -195,6 +202,15 @@ export const useRemoveCartItem = () => {
         mutationFn: ({ cartId, itemId }: { cartId: string; itemId: string }) => removeCartItem(cartId, itemId),
     });
 };
+
+export const usePaymentConfig = () =>
+    useQuery({
+        queryKey: ['payment-config'],
+        queryFn: getPaymentConfig,
+        // The deployment's config: stable while the page is open.
+        staleTime: Infinity,
+        retry: 1,
+    });
 
 export const useCheckout = () => {
     return useMutation({

@@ -92,6 +92,31 @@ const GENERIC_DECLINE_TEXT = {
     body: 'We could not take payment for this order, so it was cancelled and the reservation released. Nothing was charged. Check your payment details, then try again.',
 };
 
+/**
+ * A saga whose payment was never attempted ends PAYMENT_NOT_ATTEMPTED. The usual cause is an unusable cart
+ * total; one that carried no usable payment method (declineReason PaymentMethodMissing / PaymentMethodInvalid,
+ * which the shop's own checkout prevents) says to add the method again. Nothing was charged either way.
+ */
+const NOT_ATTEMPTED_TEXT = new Map<string, { title: string; body: string }>(Object.entries({
+    PaymentMethodMissing: {
+        title: 'We did not receive a payment method',
+        body: 'No payment method came with this order, so it was cancelled and the reservation released. Nothing was charged. Go back to checkout, add a payment method, then try again.',
+    },
+    PaymentMethodInvalid: {
+        title: 'We could not use your payment method',
+        body: 'The payment method that came with this order was not accepted, so it was cancelled and the reservation released. Nothing was charged. Go back to checkout, add it again, then try again.',
+    },
+}));
+
+function PaymentNotAttemptedAlert({ declineReason }: { declineReason?: string }) {
+    const text = NOT_ATTEMPTED_TEXT.get(declineReason ?? '') ?? { title: 'We could not process your order', body: NO_CHARGE_FIGURED_OUT };
+    return (
+        <TerminalAlert title={text.title}>
+            <p>{text.body}</p>
+        </TerminalAlert>
+    );
+}
+
 function PaymentDeclinedAlert({ declineReason }: { declineReason?: string }) {
     const text = DECLINE_TEXT.get(declineReason ?? '') ?? GENERIC_DECLINE_TEXT;
     return (
@@ -211,9 +236,7 @@ export default function OrderStatusPage() {
                     ) : statusData.failureReason === 'PAYMENT_FAILED' ? (
                         <PaymentDeclinedAlert declineReason={statusData.declineReason} />
                     ) : statusData.failureReason === 'PAYMENT_NOT_ATTEMPTED' ? (
-                        <TerminalAlert title="We could not process your order">
-                            <p>{NO_CHARGE_FIGURED_OUT}</p>
-                        </TerminalAlert>
+                        <PaymentNotAttemptedAlert declineReason={statusData.declineReason} />
                     ) : (
                         <TerminalAlert title="Order processing failed" />
                     )

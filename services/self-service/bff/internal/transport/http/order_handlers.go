@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"tmf/pkg/paymenttoken"
 )
 
 const (
@@ -44,6 +46,8 @@ type OrderHandler struct {
 	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). Off, the
 	// checkout is what it was before the pre-check: no credit RPC.
 	precheckOn bool
+	// capture is the payment provider capture the browser loads (EnablePaymentCapture); nil = none.
+	capture *paymentCaptureSettings
 }
 
 // NewOrderHandler creates a new OrderHandler
@@ -68,6 +72,9 @@ func (h *OrderHandler) RegisterRoutes(mux *http.ServeMux) {
 	// Checkout/Saga routes (UC-03)
 	mux.HandleFunc("POST /api/orders/checkout", h.Checkout)
 	mux.HandleFunc("GET /api/orders/saga/{sagaId}", h.GetSagaStatus)
+
+	// The payment capture the checkout page loads (see payment_config.go)
+	mux.HandleFunc("GET /api/payment/config", h.PaymentConfig)
 }
 
 // --- Qualification Handlers ---
@@ -412,13 +419,23 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The customer's payment method (a provider token, never card data), required unless the cart is
+	// free; the answer has been written when it is missing or malformed.
+	paymentToken, ok := checkoutPaymentMethod(w, payload, cart)
+	if !ok {
+		return
+	}
+
 	// The command is built from an explicit allow-list, never from the client's body: this is the
 	// trust boundary of the credit referral. POCV decodes the command case-insensitively, so a
 	// deny-list of the exact key "creditReferral" would let "CreditReferral" through and a client
 	// could hold an approved order with forged reasons. Only the three fields below are
 	// forwarded (POCV reads the cart from the cart service, not from the body); creditReferral is
-	// added below, and only from Credit Check's pre-check.
+	// added below, and only from Credit Check's pre-check, paymentMethodToken only once checked above.
 	command := map[string]any{"cartId": cartID, "customerId": customerID, "sagaId": sagaID}
+	if paymentToken != "" {
+		command["paymentMethodToken"] = paymentToken
+	}
 
 	// Credit pre-check: an approved checkout reaches the saga as it is, a referred one with its
 	// referral (the saga holds the order for review), a declined one never. It has answered the
@@ -438,6 +455,9 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "initiate checkout", err)
 		return
 	}
+
+	// The token is sensitive: only its masked form is ever logged.
+	slog.InfoContext(ctx, "checkout submitted", "saga_id", sagaID, "cart_id", cartID, "payment_method", paymenttoken.Mask(paymentToken))
 
 	resp := checkoutResponse{
 		SagaID: sagaID,

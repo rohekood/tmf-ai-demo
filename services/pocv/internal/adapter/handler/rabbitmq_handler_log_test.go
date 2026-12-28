@@ -33,7 +33,7 @@ func assertLogged(t *testing.T, out string, wants ...string) {
 func TestRabbitMQHandler_LogsStructuredFields(t *testing.T) {
 	ok := &mockSagaUseCase{}
 	fail := &mockSagaUseCase{
-		startSaga:               func(context.Context, string, string) error { return errors.New("db down") },
+		startSaga:               func(context.Context, string, string, string) error { return errors.New("db down") },
 		handleInventoryReserved: func(context.Context, string) error { return errors.New("db down") },
 	}
 	ctx := context.Background()

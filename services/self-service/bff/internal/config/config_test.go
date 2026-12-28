@@ -98,7 +98,11 @@ func env(m map[string]string) func(string) (string, bool) {
 }
 
 func TestValidate(t *testing.T) {
-	local := func(url string) *Config { return &Config{AuthIssuerMode: IssuerModeLocal, AuthIssuerURL: url} }
+	// A real payment provider: the mock capture is itself refused with APP_ENV=production (payment_test.go).
+	provider := PaymentCapture{Provider: "stripe", PublishableKey: "pk_live_x"}
+	local := func(url string) *Config {
+		return &Config{AuthIssuerMode: IssuerModeLocal, AuthIssuerURL: url, Payment: provider}
+	}
 	cases := []struct {
 		name    string
 		cfg     *Config
@@ -106,7 +110,7 @@ func TestValidate(t *testing.T) {
 		wantErr string
 	}{
 		{"auth0 default ok", &Config{AuthIssuerMode: IssuerModeAuth0}, nil, ""},
-		{"auth0 ok even in kubernetes", &Config{AuthIssuerMode: IssuerModeAuth0}, map[string]string{"KUBERNETES_SERVICE_HOST": "10.0.0.1", "APP_ENV": "production"}, ""},
+		{"auth0 ok even in kubernetes", &Config{AuthIssuerMode: IssuerModeAuth0, Payment: provider}, map[string]string{"KUBERNETES_SERVICE_HOST": "10.0.0.1", "APP_ENV": "production"}, ""},
 		{"unknown mode", &Config{AuthIssuerMode: "oauth-mock"}, nil, "not supported"},
 		{"local ok", local("http://token-issuer:9000/"), nil, ""},
 		{"local ok in dev env", local("https://issuer.dev/"), map[string]string{"APP_ENV": "development"}, ""},

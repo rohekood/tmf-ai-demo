@@ -148,6 +148,7 @@ const apiRoutes = {
         categories: [],
     },
     // The cart service's reply shape: totalPriceAmount is the GROSS (net + tax) and what checkout pays.
+    '/api/payment/config': { provider: 'mock', publishableKey: '', mock: true },
     '/api/cart/cart-1': cartReply('cart-1', 'Active', { totalPriceAmount: 95.88, totalNetAmount: 79.9, totalTaxAmount: 15.98, taxRate: 0.2 }),
     '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
@@ -475,13 +476,14 @@ async function checkQualifyOffers(page, problems) {
     if (notes.length !== 2 || !notes.every((n) => n.includes('your tier pricing is applied in the cart'))) problems.push(`offer cards lack the signed-in note 'your tier pricing is applied in the cart': ${JSON.stringify(notes)}`);
 }
 
-// Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
-// visible and the order summary shows each cart line and the total.
+// Checkout page: the mock hosted capture's test cards sit in one fieldset named by its legend, the test-mode notice is
+// visible, Place Order waits for a captured method and the order summary shows each cart line and the total.
 async function checkCheckout(page, problems, shot, name, kind = 'single') {
-    const group = page.getByRole('group', { name: 'Payment method' });
-    if (await group.getByRole('radio').count() !== 2) problems.push('payment method group does not hold the two radios');
+    const group = page.getByRole('group', { name: 'Test card' });
+    if (await group.getByRole('radio').count() !== 3) problems.push('test card group does not hold the three test cards');
+    if (!(await page.getByRole('button', { name: 'Place Order' }).isDisabled())) problems.push('Place Order is enabled before a payment method was captured');
     const note = page.getByRole('note');
-    if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
+    if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('test-mode payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
     // Rows come from the cart lines: Fibre 500 (qualified) gets its address; the Static IP add-on has no
     // qualification data and is never labelled; a line qualified for another address gets its own block.
@@ -507,7 +509,7 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
         if (!plainSpaces(blocks[0] ?? '').includes('Qualified serviceFibre 500')) problems.push('first qualified block is not Fibre 500');
         if (kind === 'mixed' ? !plainSpaces(blocks[1] ?? '').includes('Side Rd 2, 50050 Tartu') : blocks.some((b) => b.includes('Static IP'))) problems.push(kind === 'mixed' ? 'mixed cart lacks the second address' : 'the add-on without qualification data is labelled');
     } else if (/Service address|Tallinn|Tartu/.test(summary)) problems.push('an address is shown although no usable qualification data exists');
-    if (await group.getAttribute('aria-describedby') !== (await note.getAttribute('id'))) problems.push('payment group is not described by the demo notice');
+    if (await group.getAttribute('aria-describedby') !== (await note.getAttribute('id'))) problems.push('payment group is not described by the test-mode notice');
     for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90', '€15.98', '€95.88']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
     const seen = await checkInputFocus(page, problems, shot, name);
@@ -881,7 +883,7 @@ const scenarios = [
             await checkInputFocus(page, problems, shot, 'customers-list-search');
         } },
     {
-        // Checkout: payment radios are one labelled group, the demo-payment notice is visible, the
+        // Checkout: the test cards are one labelled group, the test-mode notice is visible, the
         // order summary lists the cart.
         name: 'checkout', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
         sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' } } }) },
@@ -1350,6 +1352,7 @@ const scenarios = [
         name: 'checkout-error-toast', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
         failing: ['/api/orders/checkout'],
         async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Use this card' }).click();
             await page.getByRole('button', { name: 'Place Order' }).click();
             const toast = await expectToast(page, problems, /complete checkout|forced failure/i, 'error');
             await settleToasts(toast);

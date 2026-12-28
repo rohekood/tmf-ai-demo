@@ -10,7 +10,22 @@ import { NotificationProvider } from '../../design-system/components/common/Toas
 vi.mock('./api', () => ({
     useCheckout: vi.fn(),
     useCart: vi.fn(),
+    usePaymentConfig: vi.fn(),
 }));
+
+// The BFF's capture config (GET /api/payment/config): the mock capture unless a test says otherwise.
+const mockPaymentConfig = (overrides: Record<string, unknown> = {}) =>
+    vi.mocked(api.usePaymentConfig).mockReturnValue({
+        data: { provider: 'mock', publishableKey: '', mock: true },
+        isLoading: false,
+        isError: false,
+        refetch: vi.fn(),
+        ...overrides,
+    } as unknown as ReturnType<typeof api.usePaymentConfig>);
+
+// The customer gives a test card to the mock hosted capture; the page then holds the token it issued.
+const giveTestCard = async (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Use this card' }));
 
 vi.mock('../provisioning/useProvisioning', () => ({
     useProvisioning: () => ({ customerId: 'cust-123' }),
@@ -30,6 +45,7 @@ describe('CheckoutPage', () => {
         localStorage.clear();
         localStorage.setItem(CART_ID_KEY, 'cart-1');
         mockNavigate.mockClear();
+        mockPaymentConfig();
         vi.mocked(api.useCart).mockReset();
         vi.mocked(api.useCheckout).mockReset();
     });
@@ -77,15 +93,14 @@ describe('CheckoutPage', () => {
 
         expect(screen.getByText('Checkout')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Place Order/i })).toBeInTheDocument();
-        
-        // Test changing payment method
-        const paypalRadio = screen.getByRole('radio', { name: /PayPal/i });
-        await user.click(paypalRadio);
-        expect(paypalRadio).toBeChecked();
+
+        // Choosing another test card is possible before one is captured.
+        const mastercard = screen.getByRole('radio', { name: /Mastercard/i });
+        await user.click(mastercard);
+        expect(mastercard).toBeChecked();
     });
 
-    it('groups the payment radios in a labelled fieldset and states the payment is a demo', async () => {
-        const user = userEvent.setup();
+    it('offers the capture the BFF names, says it is a test, and has no demo wording or fixed token', () => {
         vi.mocked(api.useCheckout).mockReturnValue({
             mutate: vi.fn(),
             isPending: false,
@@ -101,14 +116,12 @@ describe('CheckoutPage', () => {
             </MemoryRouter>
         );
 
-        const group = screen.getByRole('group', { name: 'Payment method' });
+        const group = screen.getByRole('group', { name: 'Test card' });
         const radios = within(group).getAllByRole('radio');
-        expect(radios.map((r) => r.getAttribute('value'))).toEqual(['credit_card', 'paypal']);
-        expect(within(group).getByRole('radio', { name: 'Credit Card' })).toBeChecked();
-        await user.click(within(group).getByRole('radio', { name: 'PayPal' }));
-        expect(within(group).getByRole('radio', { name: 'PayPal' })).toBeChecked();
-
-        expect(screen.getByRole('note')).toHaveTextContent(/Demo payment: no card or PayPal details are collected and nothing is charged/);
+        expect(radios.map((r) => r.getAttribute('value'))).toEqual(['visa', 'mastercard', 'declined']);
+        expect(group).toHaveAccessibleDescription(/Test mode: .* No real card is used and nothing is charged/);
+        expect(screen.queryByText(/Demo payment/i)).not.toBeInTheDocument();
+        expect(screen.queryByRole('radio', { name: /PayPal|Credit Card/ })).not.toBeInTheDocument();
         expect(screen.getByRole('heading', { level: 2, name: 'Payment' })).toBeInTheDocument();
         expect(screen.getByRole('heading', { level: 2, name: 'Order Summary' })).toBeInTheDocument();
     });
@@ -134,6 +147,10 @@ describe('CheckoutPage', () => {
             </MemoryRouter>
         );
 
+        // Nothing can be placed until the hosted capture has handed back a token.
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+        await giveTestCard(user);
+        expect(screen.getByRole('status')).toHaveTextContent('Payment method ready: Visa ending 4242.');
         await user.click(screen.getByRole('button', { name: /Place Order/i }));
 
         expect(api.useCart).toHaveBeenCalledWith('cart-1');
@@ -141,7 +158,8 @@ describe('CheckoutPage', () => {
             {
                 cartId: 'cart-1',
                 customerId: 'cust-123',
-                paymentDetails: { method: 'credit_card', token: 'tok_visa_demo' },
+                // The provider's token (the mock issues test ones), never a constant and never card data.
+                paymentDetails: { method: 'card', token: expect.stringMatching(/^tok_mock_visa_4242_[0-9a-f]{8}$/) },
             },
             expect.anything()
         );
@@ -202,11 +220,12 @@ describe('CheckoutPage payment note and qualified details', () => {
         sessionStorage.clear();
         clearAllQualifiedServices();
         localStorage.setItem(CART_ID_KEY, 'cart-1');
+        mockPaymentConfig();
     });
 
-    it('describes the payment group with the demo-payment note', () => {
+    it('describes the payment group with the test-mode note', () => {
         renderPage();
-        const group = screen.getByRole('group', { name: 'Payment method' });
+        const group = screen.getByRole('group', { name: 'Test card' });
         expect(group).toHaveAccessibleDescription(/nothing is charged/);
     });
 
@@ -330,7 +349,8 @@ describe('CheckoutPage payment note and qualified details', () => {
             expect(screen.getByTestId('cart-net')).toHaveTextContent('€79.90');
             expect(screen.getByTestId('cart-tax')).toHaveTextContent('€15.98');
             expect(screen.getByText('€95.88')).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /Place Order/i })).toBeEnabled();
+            // Something to pay and no payment method captured yet.
+            expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
         });
 
         it('shows the one-time fee as its own line, the total per month, and an item fee', () => {
@@ -384,8 +404,9 @@ describe('CheckoutPage payment note and qualified details', () => {
             expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
             expect(screen.getByRole('button', { name: /Place Order/i })).toHaveAccessibleDescription(/Pricing your cart/);
             expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
-            // A submit that bypasses the disabled button (the form event itself) is refused while pricing.
-            await user.click(screen.getByRole('radio', { name: /PayPal/i }));
+            // A submit that bypasses the disabled button (the form event itself) is refused while pricing,
+            // even with a payment method in hand.
+            await giveTestCard(user);
             fireEvent.submit(document.getElementById('checkout-form') as HTMLFormElement);
             expect(mutate).not.toHaveBeenCalled();
         });
@@ -395,6 +416,7 @@ describe('CheckoutPage payment note and qualified details', () => {
 describe('CheckoutPage credit refusal', () => {
     const submitWith = async (err: unknown) => {
         const user = userEvent.setup();
+        mockPaymentConfig();
         const mutate = vi.fn((_vars: unknown, opts: { onError: (e: unknown) => void }) => opts.onError(err));
         vi.mocked(api.useCheckout).mockReturnValue({ mutate, isPending: false } as unknown as ReturnType<typeof api.useCheckout>);
         vi.mocked(api.useCart).mockReturnValue({
@@ -402,6 +424,7 @@ describe('CheckoutPage credit refusal', () => {
             isLoading: false,
         } as unknown as ReturnType<typeof api.useCart>);
         render(<MemoryRouter><NotificationProvider><CheckoutPage /></NotificationProvider></MemoryRouter>);
+        await giveTestCard(user);
         await user.click(screen.getByRole('button', { name: /Place Order/i }));
         return { user, mutate };
     };
@@ -434,5 +457,102 @@ describe('CheckoutPage credit refusal', () => {
         await submitWith({ response: { status: 502, data: { error: 'Failed to check credit.' } } });
         expect(screen.queryByRole('heading', { name: /could not place/ })).not.toBeInTheDocument();
         expect(screen.getByText('Failed to check credit.')).toBeInTheDocument();
+    });
+});
+
+describe('CheckoutPage payment method', () => {
+    const paid = { items: [{ id: '1', quantity: 1, price: 10, currency: 'EUR' }], totalPrice: 10, currency: 'EUR' };
+    const mount = (cart: unknown = paid, mutate = vi.fn()) => {
+        vi.mocked(api.useCheckout).mockReturnValue({ mutate, isPending: false } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({ data: cart, isLoading: false } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CheckoutPage /></NotificationProvider></MemoryRouter>);
+        return mutate;
+    };
+    beforeEach(() => {
+        localStorage.clear();
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+        mockNavigate.mockClear();
+        mockPaymentConfig();
+    });
+
+    it('sends the token of the card that was captured last, and none for a declined card it was not given', async () => {
+        const user = userEvent.setup();
+        const mutate = mount();
+        await giveTestCard(user);
+        await user.click(screen.getByRole('radio', { name: /declined/ }));
+        // Another card voids the token of the first: nothing can be placed until it is captured again.
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+        expect(screen.queryByText(/Payment method ready/)).not.toBeInTheDocument();
+        await giveTestCard(user);
+        await user.click(screen.getByRole('button', { name: /Place Order/i }));
+        // The mock gateway's declining method id, as issued by the mock capture.
+        expect(mutate.mock.calls[0][0].paymentDetails).toEqual({ method: 'card', token: 'pm-declined' });
+    });
+
+    it('asks for no payment method for a free cart and sends none', async () => {
+        const user = userEvent.setup();
+        const mutate = mount({ items: [{ id: '1', quantity: 1, price: 0, currency: 'EUR' }], totalPrice: 0, currency: 'EUR' });
+        expect(screen.getByText(/Nothing to pay now/)).toBeInTheDocument();
+        expect(screen.queryByRole('group', { name: 'Test card' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Place Order/i }));
+        expect(mutate.mock.calls[0][0]).toEqual({ cartId: 'cart-1', customerId: 'cust-123' });
+    });
+
+    it('does not submit a paid cart without a payment method even when the form is submitted directly', () => {
+        const mutate = mount();
+        fireEvent.submit(document.getElementById('checkout-form') as HTMLFormElement);
+        expect(mutate).not.toHaveBeenCalled();
+        expect(screen.getByText('Add a payment method before placing your order.')).toBeInTheDocument();
+    });
+
+    it('starts the capture afresh when the BFF refuses the token, and keeps other failures as they are', async () => {
+        const user = userEvent.setup();
+        const mutate = vi.fn((_vars: unknown, opts: { onError: (e: unknown) => void }) =>
+            opts.onError({ response: { status: 422, data: { code: 'PAYMENT_METHOD_INVALID', error: 'The payment method could not be used. Enter it again.' } } }));
+        mount(paid, mutate);
+        await user.click(screen.getByRole('radio', { name: /Mastercard/ }));
+        await giveTestCard(user);
+        await user.click(screen.getByRole('button', { name: /Place Order/i }));
+        expect(screen.getByText('The payment method could not be used. Enter it again.')).toBeInTheDocument();
+        // The capture was reset: first card selected, no method held, Place Order disabled.
+        expect(screen.getByRole('radio', { name: /Visa/ })).toBeChecked();
+        expect(screen.getByRole('button', { name: 'Use this card' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+    });
+
+    it('keeps the captured method after a failure that is not about the method', async () => {
+        const user = userEvent.setup();
+        const mutate = vi.fn((_vars: unknown, opts: { onError: (e: unknown) => void }) => opts.onError({ response: { status: 502, data: { error: 'Failed to check credit.' } } }));
+        mount(paid, mutate);
+        await giveTestCard(user);
+        await user.click(screen.getByRole('button', { name: /Place Order/i }));
+        expect(screen.getByText('Failed to check credit.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeEnabled();
+    });
+
+    it('says the options are loading, and cannot be paid until they are', () => {
+        mockPaymentConfig({ data: undefined, isLoading: true });
+        mount();
+        expect(screen.getByRole('status')).toHaveTextContent('Loading payment options');
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+    });
+
+    it('offers a retry when the payment options cannot be loaded', async () => {
+        const user = userEvent.setup();
+        const refetch = vi.fn();
+        mockPaymentConfig({ data: undefined, isError: true, refetch });
+        mount();
+        expect(screen.getByRole('alert')).toHaveTextContent('We could not load the payment options');
+        await user.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(refetch).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
+    });
+
+    it('does not pretend to render a provider this build has no capture for', () => {
+        mockPaymentConfig({ data: { provider: 'acme-pay', publishableKey: 'pk_live_x', mock: false } });
+        mount();
+        expect(screen.getByRole('alert')).toHaveTextContent('Card payment is not available right now');
+        expect(screen.queryByRole('group', { name: 'Test card' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeDisabled();
     });
 });

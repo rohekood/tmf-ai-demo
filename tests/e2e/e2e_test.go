@@ -475,8 +475,19 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	_ = ch.QueueBind(qStatus.Name, rabbitmq.EvtOrderSagaStatusChanged, "ex.domain.order", false, nil)
 	msgsStatus, _ := ch.Consume(qStatus.Name, "", true, false, false, false, nil)
 
+	// The payment command the saga sends to the payment provider (mock billing here).
+	payCmds := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdPaymentTransactionAuthorize)
+
 	// The BFF submits the checkout on behalf of the authenticated user.
-	s.publishAsUser(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID), "auth0|e2e-user")
+	s.publishAsUser(ch, "ex.domain.order", "cmd.order.checkout.submit", s.checkoutBody(cartID), "auth0|e2e-user")
+
+	// The customer's payment method token travels with the payment command as given: no constant
+	// stands in for it.
+	var payCmd struct {
+		PaymentMethodToken string `json:"paymentMethodToken"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(payCmds, "cmd.payment.transaction.authorize").Body, &payCmd))
+	s.Equal(e2ePaymentToken, payCmd.PaymentMethodToken, "the payment command must carry the token of the checkout")
 
 	var orderCmd []byte
 
@@ -642,6 +653,16 @@ func (s *E2ESuite) Test2_UnhappyPath_QualificationFailed() {
 	}
 }
 
+// e2ePaymentToken is the provider token the checkouts of this suite carry (the shape the mock hosted
+// capture issues, validated by tmf/pkg/paymenttoken).
+const e2ePaymentToken = "tok_mock_visa_4242_e2e"
+
+// checkoutBody is the cmd.order.checkout.submit the BFF sends for cartID, with the customer's
+// payment method token.
+func (s *E2ESuite) checkoutBody(cartID string) string {
+	return fmt.Sprintf(`{"cartId": "%s", "paymentMethodToken": "%s"}`, cartID, e2ePaymentToken)
+}
+
 func (s *E2ESuite) Test3_UnhappyPath_PaymentDeclined() {
 	conn, _ := amqp.Dial(s.rabbitURL)
 	defer func() { _ = conn.Close() }()
@@ -674,7 +695,7 @@ func (s *E2ESuite) Test3_UnhappyPath_PaymentDeclined() {
 	msgsReleased, _ := ch.Consume(qReleased.Name, "", true, false, false, false, nil)
 
 	// 3. Checkout
-	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID))
+	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", s.checkoutBody(cartID))
 
 	select {
 	case d := <-msgsComp:
@@ -708,6 +729,21 @@ func (s *E2ESuite) sagaStatusForCart(cartID string) string {
 		return ""
 	}
 	return status
+}
+
+// sagaHistoryForCart returns the history (JSON) of the cart's newest saga ("" if none).
+func (s *E2ESuite) sagaHistoryForCart(cartID string) string {
+	u, err := url.Parse(s.dbURL)
+	s.Require().NoError(err)
+	u.Path = "/pocv"
+	conn, err := pgx.Connect(s.ctx, u.String())
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close(s.ctx) }()
+	var history string
+	if err := conn.QueryRow(s.ctx, "SELECT history::text FROM saga_instances WHERE cart_id = $1 ORDER BY created_at DESC LIMIT 1", cartID).Scan(&history); err != nil {
+		return ""
+	}
+	return history
 }
 
 // ageSaga makes the cart's newest saga look as if it had waited for a reply for an hour, so the
@@ -826,7 +862,7 @@ func (s *E2ESuite) Test3b_UnhappyPath_PoolExhausted_CheckoutRefusedBeforePayment
 	_ = ch.QueueBind(qFailed.Name, "evt.inventory.resource.failed", "ex.domain.order", false, nil)
 	msgsFailed, _ := ch.Consume(qFailed.Name, "", true, false, false, false, nil)
 
-	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID))
+	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", s.checkoutBody(cartID))
 
 	select {
 	case d := <-msgsFailed:
@@ -842,6 +878,72 @@ func (s *E2ESuite) Test3b_UnhappyPath_PoolExhausted_CheckoutRefusedBeforePayment
 	case d := <-msgsPay:
 		s.Fail("a payment command was sent for a refused checkout", string(d.Body))
 	case <-time.After(1 * time.Second):
+	}
+}
+
+// seedPaidCart puts one 10 EUR offering into a new cart and returns its id.
+func (s *E2ESuite) seedPaidCart(ch *amqp.Channel) string {
+	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
+	offeringID := uuid.New().String()
+	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
+		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Cheap", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 10}}]}}`, offeringID))
+	time.Sleep(100 * time.Millisecond)
+	cartID := uuid.New().String()
+	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",
+		fmt.Sprintf(`{"cartId": "%s", "offeringId": "%s", "quantity": 1}`, cartID, offeringID))
+	time.Sleep(1 * time.Second)
+	return cartID
+}
+
+// A checkout that reaches the saga with nothing to pay with is never charged with a stand-in: the
+// PAYMENT step fails as not attempted (no payment command is sent), the reserved inventory is
+// released and the saga ends FAILED with the reason PaymentMethodMissing.
+func (s *E2ESuite) Test3c_UnhappyPath_NoPaymentMethod_PaymentNotAttempted() {
+	conn, _ := amqp.Dial(s.rabbitURL)
+	defer func() { _ = conn.Close() }()
+	ch, _ := conn.Channel()
+	defer func() { _ = ch.Close() }()
+
+	cartID := s.seedPaidCart(ch)
+	payments := s.bindQueue(ch, "ex.domain.order", "cmd.payment.#")
+	releases := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdInventoryResourceRelease)
+
+	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID))
+
+	select {
+	case d := <-releases:
+		s.Contains(string(d.Body), "PaymentDeclined")
+	case <-time.After(60 * time.Second):
+		s.Fail("Timeout waiting for the release of the reserved inventory")
+	}
+	s.Eventually(func() bool { return s.sagaStatusForCart(cartID) == "FAILED" }, 30*time.Second, 500*time.Millisecond, "the saga must end FAILED")
+	s.Contains(s.sagaHistoryForCart(cartID), "PaymentMethodMissing")
+	s.Contains(s.sagaHistoryForCart(cartID), "PAYMENT_NOT_ATTEMPTED")
+	select {
+	case d := <-payments:
+		s.Fail("a payment command was sent without a payment method", string(d.Body))
+	case <-time.After(1 * time.Second):
+	}
+}
+
+// A token that is present but not a provider token's shape (here a card number) is refused when the
+// command arrives: no saga starts and nothing is reserved or charged.
+func (s *E2ESuite) Test3d_UnhappyPath_MalformedPaymentMethod_NoSagaStarts() {
+	conn, _ := amqp.Dial(s.rabbitURL)
+	defer func() { _ = conn.Close() }()
+	ch, _ := conn.Channel()
+	defer func() { _ = ch.Close() }()
+
+	cartID := s.seedPaidCart(ch)
+	payments := s.bindQueue(ch, "ex.domain.order", "cmd.payment.#")
+
+	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s", "paymentMethodToken": "4111111111111111"}`, cartID))
+
+	s.Never(func() bool { return s.sagaStatusForCart(cartID) != "" }, 4*time.Second, 250*time.Millisecond, "a checkout with a card number as its token must not start a saga")
+	select {
+	case d := <-payments:
+		s.Fail("a payment command was sent for a refused checkout", string(d.Body))
+	default:
 	}
 }
 
@@ -876,7 +978,7 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 
 	// 1. The saga reaches the order step (inventory reserved, payment authorised by mock billing)
 	// and Order Management does not answer in time.
-	s.publishAsUser(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID), "auth0|e2e-user")
+	s.publishAsUser(ch, "ex.domain.order", "cmd.order.checkout.submit", s.checkoutBody(cartID), "auth0|e2e-user")
 	var create struct {
 		SagaID string `json:"sagaId"`
 	}

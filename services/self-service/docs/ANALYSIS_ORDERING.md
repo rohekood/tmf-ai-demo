@@ -674,7 +674,11 @@ flowchart TD
 Request Body:
 {
   "cartId": "string",            // a UUID
-  "customerId": "string"         // optional: ignored when it is the caller's, 403 when not
+  "customerId": "string",        // optional: ignored when it is the caller's, 403 when not
+  "paymentDetails": {            // required unless the cart is free (total 0): the provider's token
+    "method": "card",            //   from the hosted capture; never card data
+    "token": "string"            //   8-100 chars of letters, digits and _ . : -; 422 PAYMENT_METHOD_REQUIRED
+  }                              //   when missing, PAYMENT_METHOD_INVALID when malformed
 }
 
 Response 202:

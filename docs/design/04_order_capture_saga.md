@@ -90,12 +90,12 @@ The **BFF owns the saga id**. `POST /api/orders/checkout` generates a UUID, retu
 {
   "sagaId": "SAGA_1",
   "amount": {"value": 100.00, "currency": "EUR"},
-  "paymentMethodToken": "tok_visa_mock",
+  "paymentMethodToken": "tok_mock_visa_4242_1a2b3c4d",
   "description": "Checkout of cart CART_1",
   "customerId": "CUST_1"
 }
 ```
-`customerId` is the customer of the cart snapshot (the saga's own customer column when the snapshot has none; omitted when neither is known). `amount.value` is sent in whole cents.
+`paymentMethodToken` is the provider token of the customer's payment method: the checkout page's hosted capture issues it (the mock capture issues `tok_mock_*` test tokens), the BFF validates it and sends it in `cmd.order.checkout.submit`, and the saga keeps it beside (not in) the cart snapshot until it builds this command. It is sent for every amount above 0; a free cart sends none. There is no placeholder: a checkout with no usable token fails the PAYMENT step as `PAYMENT_NOT_ATTEMPTED` with `declineReason` `PaymentMethodMissing` or `PaymentMethodInvalid`, nothing is captured and the inventory is released. A quote handover (section 4.2b) has no token: a quote with something to pay now fails this way too (follow-up `real-payment-method-tokenization-followups`). `customerId` is the customer of the cart snapshot (the saga's own customer column when the snapshot has none; omitted when neither is known). `amount.value` is sent in whole cents.
 
 ### 4.2a The payment provider: Account Payment (decision, gap-025-account-payment-saga-payment-step)
 The PAYMENT step is answered by `services/account-payment` instead of `mock-billing`. **The saga's contract does not change** apart from the optional `customerId` field above: the same `cmd.payment.transaction.authorize` / `cmd.payment.void` commands on `ex.domain.order` and the same `evt.payment.transaction.authorized` / `.declined` / `evt.payment.voided` replies (`docs/interfaces/billing.json`).

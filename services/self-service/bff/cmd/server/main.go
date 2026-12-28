@@ -225,6 +225,10 @@ func run() error {
 	handler := httpTransport.NewHandler(rpcClient, hub)
 	handler.EnableCreditPrecheck(cfg.CreditPrecheckEnabled)
 	slog.Info("checkout credit pre-check", "enabled", cfg.CreditPrecheckEnabled)
+	handler.EnablePaymentCapture(cfg.Payment.Provider, cfg.Payment.PublishableKey)
+	if cfg.Payment.Mock() {
+		slog.Warn("the payment capture is the mock: it issues test tokens and no money moves", "provider", cfg.Payment.Provider)
+	}
 	handler.EnableProductInventory(cfg.ProductInventoryURL)
 	// Product Inventory answers a bearer token only: the BFF reads as itself (product:read:any) and
 	// scopes every read to the caller's customer (relatedParty.id from the verified JWT).

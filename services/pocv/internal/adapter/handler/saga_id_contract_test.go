@@ -147,7 +147,7 @@ func queryStatus(t *testing.T, uc ports.SagaUseCase, id string) *domain.SagaInst
 func submit(t *testing.T, uc ports.SagaUseCase, cartID, sagaID string) {
 	t.Helper()
 	cmd := RabbitMQHandler{useCase: uc}
-	payload := `{"cartId":"` + cartID + `","sagaId":"` + sagaID + `"}`
+	payload := `{"cartId":"` + cartID + `","sagaId":"` + sagaID + `","paymentMethodToken":"tok_mock_visa_4242"}`
 	if err := cmd.HandleSubmitOrder(context.Background(), []byte(payload)); err != nil {
 		t.Fatalf("HandleSubmitOrder: %v", err)
 	}

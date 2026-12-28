@@ -77,11 +77,17 @@ type SagaInstance struct {
 	// UserID is the user (X-User-ID) that started the saga. Provider replies
 	// carry no user, so every later command and status event of the saga is
 	// stamped with this one. Empty for sagas started without a user.
-	UserID      string          `json:"-"`
-	CurrentStep SagaStep        `json:"currentStep"`
-	Status      SagaStatus      `json:"status"`
-	Payload     json.RawMessage `json:"payload"`
-	History     json.RawMessage `json:"history"`
+	UserID string `json:"-"`
+	// PaymentMethodToken is the provider token of the customer's payment method, kept from the
+	// checkout command until the PAYMENT step sends it to Account Payment (the HELD wait of a
+	// credit review can sit between the two), then cleared; a saga that ends before that keeps none
+	// (the repository drops it when the saga is terminal). Never in the saga query, the status
+	// events or a log (json "-"; mask it with paymenttoken.Mask).
+	PaymentMethodToken string          `json:"-"`
+	CurrentStep        SagaStep        `json:"currentStep"`
+	Status             SagaStatus      `json:"status"`
+	Payload            json.RawMessage `json:"payload"`
+	History            json.RawMessage `json:"history"`
 	// CompensationAttempts counts the release re-sends of the TimeoutMonitor for
 	// a COMPENSATING saga (the first send is not counted).
 	CompensationAttempts int       `json:"-"`

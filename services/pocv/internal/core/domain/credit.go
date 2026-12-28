@@ -83,6 +83,15 @@ const FailureInventoryUnavailable = "INVENTORY_UNAVAILABLE"
 const FailurePaymentFailed = "PAYMENT_FAILED"
 
 // FailurePaymentNotAttempted is the reason of a saga that ended FAILED because the cart total could
-// not be charged (missing, negative, or still being priced), so no payment was sent. Nothing about
+// not be charged (missing, negative, or still being priced) or the checkout carried no usable
+// payment method token (then with a declineReason below), so no payment was sent. Nothing about
 // the cart's internals is exposed with it.
 const FailurePaymentNotAttempted = "PAYMENT_NOT_ATTEMPTED"
+
+// The declineReason of a PAYMENT_NOT_ATTEMPTED saga whose payment method token was unusable: no
+// token for a cart with something to pay (a checkout that skipped the BFF's check, a quote handover),
+// or one that is not a provider token's shape. The token is never named in the reason.
+const (
+	DeclinePaymentMethodMissing = "PaymentMethodMissing"
+	DeclinePaymentMethodInvalid = "PaymentMethodInvalid"
+)

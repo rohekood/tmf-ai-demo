@@ -16,6 +16,11 @@ type SubmitOrderCommand struct {
 	// Credit Check's answer (services/self-service/bff order_handlers.go Checkout). Anything else that
 	// can publish cmd.order.checkout.submit is trusted as the BFF is: broker access is the credential.
 	CreditReferral *CreditReferral `json:"creditReferral,omitempty"`
+	// PaymentMethodToken is the provider-issued token of the customer's payment method, from the
+	// provider's hosted capture in the shop (docs/interfaces/external/payment-gateway.md s.11). The
+	// BFF sets it from the checkout form after validating it (tmf/pkg/paymenttoken); a free cart
+	// needs none. It is sensitive: never logged except masked (paymenttoken.Mask).
+	PaymentMethodToken string `json:"paymentMethodToken,omitempty"`
 }
 
 // CreditReferral is Credit Check's referral of a checkout: the reason codes of the decision.

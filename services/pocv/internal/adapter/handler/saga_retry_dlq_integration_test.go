@@ -400,6 +400,7 @@ func (e *sagaEnv) seedSaga(t *testing.T, id string) (cartID string) {
 	saga := &domain.SagaInstance{
 		ID: id, CartID: cartID, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory,
 		Payload: []byte(`{"totalPriceAmount":10}`), CreatedAt: now, UpdatedAt: now,
+		PaymentMethodToken: "tok_mock_visa_4242",
 	}
 	tm := repository.NewTransactionManager(e.db)
 	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error {
@@ -499,7 +500,7 @@ const sagaID = "11111111-2222-4333-8444-555555555555"
 func expectedPaymentStepOutbox(cartID string) []outboxRow {
 	rows := []outboxRow{
 		{Topic: rabbitmq.CmdPaymentTransactionAuthorize, Status: "PENDING", Headers: "",
-			Payload: fmt.Sprintf(`{"sagaId":%q,"amount":{"value":10,"currency":"EUR"},"paymentMethodToken":"tok_visa_mock","description":"Checkout of cart %s"}`, sagaID, cartID)},
+			Payload: fmt.Sprintf(`{"sagaId":%q,"amount":{"value":10,"currency":"EUR"},"paymentMethodToken":"tok_mock_visa_4242","description":"Checkout of cart %s"}`, sagaID, cartID)},
 		{Topic: rabbitmq.EvtOrderSagaStatusChanged, Status: "PENDING", Headers: "",
 			Payload: fmt.Sprintf(`{"sagaId":%q,"cartId":%q,"status":"IN_PROGRESS","currentStep":"PAYMENT"}`, sagaID, cartID)},
 	}
@@ -553,6 +554,9 @@ func TestSagaRetryDLQ_TransientFailureIsRetriedAndAppliedOnce(t *testing.T) {
 
 	assert.Equal(t, int64(3), env.attempts.Load(), "two transient failures, then one success")
 	requireOutbox(t, expectedPaymentStepOutbox(cartID), env.snapshot(t).outbox, "the step's outbox rows")
+	paid, err := env.repo.Get(context.Background(), sagaID)
+	require.NoError(t, err)
+	assert.Empty(t, paid.PaymentMethodToken, "the saga lets go of the token once the payment command holds it")
 	assert.Zero(t, env.depth(t, sagaDLQ), "the DLQ stays empty")
 	env.requireNoFurtherDelivery(t, 1, 3)
 }

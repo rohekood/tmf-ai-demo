@@ -311,3 +311,66 @@ func TestCharacterisation_AuditRows(t *testing.T) {
 		t.Errorf("outbox rows are not audited, got %+v", out)
 	}
 }
+
+// The payment-method token (migration 000012) is kept while the saga can still send it and gone once
+// the saga ends: a terminal status drops it on any write, so it never outlives its use. It is not in
+// the audit trail at all, which copies whole rows.
+func TestCharacterisation_PaymentMethodTokenLifecycle(t *testing.T) {
+	db, repo, tm := charDB(t)
+	const token = "tok_mock_visa_4242"
+	stored := func(id string) (string, bool) {
+		var tok *string
+		must(t, db.Raw(`SELECT payment_method_token FROM saga_instances WHERE id = ?`, id).Scan(&tok).Error)
+		if tok == nil {
+			return "", false
+		}
+		return *tok, true
+	}
+	saga := &domain.SagaInstance{ID: uuid.NewString(), CartID: uuid.NewString(), CurrentStep: domain.StepInventory,
+		Status: domain.SagaStatusInProgress, Payload: []byte(`{}`), History: []byte(`[]`), PaymentMethodToken: token}
+	must(t, tm.Run(asUser("alice"), func(ctx context.Context) error { return repo.Create(ctx, saga, nil) }))
+
+	got, err := repo.Get(context.Background(), saga.ID)
+	must(t, err)
+	if got.PaymentMethodToken != token {
+		t.Errorf("token read back = %q, want %q", got.PaymentMethodToken, token)
+	}
+	if tok, ok := stored(saga.ID); !ok || tok != token {
+		t.Errorf("stored token = %q (set %v), want %q", tok, ok, token)
+	}
+
+	// A write while the saga runs keeps it; clearing it in the domain clears it in the row.
+	saga.CurrentStep = domain.StepPayment
+	must(t, update(tm, repo, asUser("bob"), saga))
+	if tok, _ := stored(saga.ID); tok != token {
+		t.Errorf("token after a non-terminal update = %q, want it kept", tok)
+	}
+	saga.PaymentMethodToken = ""
+	must(t, update(tm, repo, asUser("bob"), saga))
+	if _, ok := stored(saga.ID); ok {
+		t.Error("an emptied token must be stored as NULL")
+	}
+
+	// Every terminal status drops a token that is still set.
+	for _, st := range []domain.SagaStatus{domain.SagaStatusCompleted, domain.SagaStatusFailed, domain.SagaStatusTimedOut} {
+		s := &domain.SagaInstance{ID: uuid.NewString(), CartID: uuid.NewString(), CurrentStep: domain.StepInventory,
+			Status: domain.SagaStatusInProgress, Payload: []byte(`{}`), History: []byte(`[]`), PaymentMethodToken: token}
+		must(t, tm.Run(asUser("alice"), func(ctx context.Context) error { return repo.Create(ctx, s, nil) }))
+		s.Status, s.PaymentMethodToken = st, token
+		must(t, update(tm, repo, asUser("bob"), s))
+		if _, ok := stored(s.ID); ok {
+			t.Errorf("a %s saga must not keep the token", st)
+		}
+	}
+
+	// No audit row of any saga holds the column, nor the token.
+	var leaked int
+	must(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'saga_instances'
+		AND (new_data::text LIKE '%payment_method_token%' OR original_data::text LIKE '%payment_method_token%'
+		     OR new_data::text LIKE ? OR original_data::text LIKE ?)`, "%"+token+"%", "%"+token+"%").Scan(&leaked).Error)
+	if leaked != 0 {
+		t.Errorf("%d audit rows carry the payment method token", leaked)
+	}
+}
+
+const testPaymentToken = "tok_mock_visa_4242"

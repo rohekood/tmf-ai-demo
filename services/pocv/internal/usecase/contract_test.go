@@ -47,7 +47,7 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 	inStep := func(step domain.SagaStep, cart string) func(context.Context, string) (*domain.SagaInstance, error) {
 		return func(context.Context, string) (*domain.SagaInstance, error) {
 			return &domain.SagaInstance{ID: "saga-1", CartID: "cart-1", Status: domain.SagaStatusInProgress,
-				CurrentStep: step, Payload: []byte(cart)}, nil
+				CurrentStep: step, Payload: []byte(cart), PaymentMethodToken: testPaymentToken}, nil
 		}
 	}
 
@@ -66,7 +66,7 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 			}
 			return map[string]any{"items": []any{item}}, nil
 		}}
-		if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
+		if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "", testPaymentToken); err != nil {
 			t.Fatal(err)
 		}
 		requireContract(t, "inventory.json", eventFor(t, captured, rabbitmq.CmdInventoryResourceReserve), "payload")
@@ -90,7 +90,7 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 			}
 			return map[string]any{"items": []any{item}}, nil
 		}}
-		if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
+		if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "", testPaymentToken); err != nil {
 			t.Fatal(err)
 		}
 		requireContract(t, "inventory.json", eventFor(t, captured, rabbitmq.CmdInventoryResourceReserve), "payload")
@@ -249,7 +249,7 @@ func TestStatusEventsMatchInterfaceContract(t *testing.T) {
 	}
 	saga := func(status domain.SagaStatus, step domain.SagaStep, cart string) func(context.Context, string) (*domain.SagaInstance, error) {
 		return func(context.Context, string) (*domain.SagaInstance, error) {
-			return &domain.SagaInstance{ID: "saga-1", CartID: "cart-1", Status: status, CurrentStep: step, Payload: []byte(cart)}, nil
+			return &domain.SagaInstance{ID: "saga-1", CartID: "cart-1", Status: status, CurrentStep: step, Payload: []byte(cart), PaymentMethodToken: testPaymentToken}, nil
 		}
 	}
 	paid := `{"totalPriceAmount":10,"totalPriceCurrency":"EUR"}`
@@ -261,7 +261,7 @@ func TestStatusEventsMatchInterfaceContract(t *testing.T) {
 				create:      capture,
 			}
 			cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-			return NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "")
+			return NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "", testPaymentToken)
 		},
 		"inventory reserved": func() error {
 			repo := &mockSagaRepository{get: saga(domain.SagaStatusInProgress, domain.StepInventory, paid), update: capture}

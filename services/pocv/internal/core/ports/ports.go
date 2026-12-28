@@ -47,10 +47,12 @@ type CartClient interface {
 }
 
 type SagaUseCase interface {
-	StartSaga(ctx context.Context, cartID, sagaID string) error
+	// StartSaga starts the saga of a cart checkout with the provider token of the customer's payment
+	// method (empty only for a free cart; see the usecase).
+	StartSaga(ctx context.Context, cartID, sagaID, paymentMethodToken string) error
 	// StartReferredSaga is StartSaga for a checkout whose credit check was referred: the saga starts
 	// at ORDER_HOLD and its order is stored held until an operator reviews it.
-	StartReferredSaga(ctx context.Context, cartID, sagaID string, referral domain.CreditReferral) error
+	StartReferredSaga(ctx context.Context, cartID, sagaID, paymentMethodToken string, referral domain.CreditReferral) error
 	// HandleOrderHeld handles evt.order.management.held: the saga waits HELD for the review.
 	HandleOrderHeld(ctx context.Context, sagaID, orderID string) error
 	// HandleOrderReviewed handles evt.order.management.reviewed: an approval resumes a HELD saga, a

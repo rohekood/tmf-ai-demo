@@ -34,7 +34,7 @@
       "sagaId": "uuid (required: the idempotency key)",
       "customerId?": "string",
       "amount": "{value, currency}",
-      "paymentMethodToken": "string",
+      "paymentMethodToken?": "string (the provider's token of the customer's method; required unless the cart is free; a card number is declined InvalidRequest)",
       "description": "string"
     }
   },

@@ -157,6 +157,16 @@ for c in */; do
       # Shared mode (the default) renders no HPA; shared + autoscaling.enabled is rejected above.
       [ "$(count HorizontalPodAutoscaler "$tmp/bff.default.yaml")" = 0 ] || fail "bff default (shared) renders an HPA"
       helm template r bff --set env.eventsQueueMode=bogus >/dev/null 2>&1 && fail "bff renders with an unknown eventsQueueMode"
+      # The payment capture settings are forwarded when set and absent (so the BFF defaults to the mock) when not.
+      for v in APP_ENV PAYMENT_CAPTURE_PROVIDER PAYMENT_CAPTURE_PUBLISHABLE_KEY PAYMENT_CAPTURE_ALLOW_MOCK; do
+        grep -q "name: $v\$" "$tmp/bff.default.yaml" && fail "bff default renders $v"
+      done
+      helm template r bff --set env.appEnv=production --set env.paymentCaptureProvider=acme \
+        --set env.paymentCapturePublishableKey=pk_live_x --set env.paymentCaptureAllowMock=true >"$tmp/bff.pay.yaml" || fail "bff payment capture settings do not render"
+      [ "$(env_value "$tmp/bff.pay.yaml" APP_ENV)" = production ] || fail "bff env.appEnv not rendered as APP_ENV"
+      [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_PROVIDER)" = acme ] || fail "bff env.paymentCaptureProvider not rendered"
+      [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_PUBLISHABLE_KEY)" = pk_live_x ] || fail "bff env.paymentCapturePublishableKey not rendered"
+      [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_ALLOW_MOCK)" = true ] || fail "bff env.paymentCaptureAllowMock not rendered"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"
