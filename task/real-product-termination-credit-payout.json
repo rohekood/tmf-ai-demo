@@ -1,0 +1,32 @@
+{
+  "title": "Refund the account credit of a customer on request or account closure",
+  "description": "Priority: P3. Follow-up of real-product-termination-refund-policy. The owner decided on 2026-12-28 that a pro-rata credit larger than what the customer owes is kept as account credit: the balance stays on the account and offsets future bills (built: billing-invoicing carries it to the next bill). It is refunded only when the customer asks or leaves. This task builds that refund: pay the open account credit back through Account Payment's payment gateway port to the original payment method when the customer requests it or closes the account (or is erased, see the GDPR erasure plan). Nothing here is automatic and it is lower priority than the product flows.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "real-product-termination-refund-policy"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record the trigger: a customer or operator request for a refund of the open account credit, and the account closure (and GDPR erasure) flows; depend on whichever of those tasks exists when this is worked",
+      "done": false
+    },
+    {
+      "step": "account-payment: partial refunds. Track the sum refunded per payment (refunds table or refunded_minor) so status refunded means refunded in full; the port, mock and contract test already take an amount and the sum rule; the cancel refunds the remainder",
+      "done": false
+    },
+    {
+      "step": "Link a charge's order to the checkout payment that paid it (payments are keyed by the checkout saga id; Rating and Billing know the order id), with a backfill or a documented dead-letter for older orders; decide how a credit balance larger than the payments or spread over several payments is split",
+      "done": false
+    },
+    {
+      "step": "billing-invoicing: the open account credit of a customer (bills with a negative amount due not yet carried) is settled by a refund: a refund request through the outbox (topology in definitions.json and the topology tests, interface JSON), once per balance (idempotent), marked paid out so it is not carried to a later bill; account-payment consumes it, refunds with its own idempotency key and publishes the result; tests to 100%, a compose smoke",
+      "done": false
+    },
+    {
+      "step": "Customer Engagement tells the customer the account credit and the refund (it ignores creditBalance today)",
+      "done": false
+    }
+  ]
+}

@@ -21,6 +21,8 @@ import (
 const (
 	// BillPath is the TMF678 customerBill collection.
 	BillPath = "/tmf-api/customerBillManagement/v4/customerBill"
+	// CreditNotePath is the credit notes of ended products (not part of TMF678).
+	CreditNotePath = "/tmf-api/customerBillManagement/v4/creditNote"
 	// BillRunPath is the bill run, an on-demand operation that is not part of TMF678.
 	BillRunPath = "/tmf-api/customerBillManagement/v4/billRun"
 
@@ -39,6 +41,8 @@ func NewREST(svc ports.Invoicing) *REST { return &REST{svc: svc} }
 func (h *REST) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+BillPath, h.listBills)
 	mux.HandleFunc("GET "+BillPath+"/{id}", h.getBill)
+	mux.HandleFunc("GET "+CreditNotePath, h.listCreditNotes)
+	mux.HandleFunc("GET "+CreditNotePath+"/{id}", h.getCreditNote)
 	mux.HandleFunc("POST "+BillRunPath, h.runBill)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
@@ -101,6 +105,35 @@ func (h *REST) getBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, fromBill(b))
+}
+
+func (h *REST) listCreditNotes(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
+		return
+	}
+	items, total, err := h.svc.ListCreditNotes(r.Context(), q.Get("billingAccount.id"), offset, limit)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]creditNoteDTO, len(items))
+	for i, c := range items {
+		out[i] = fromCreditNote(c)
+	}
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *REST) getCreditNote(w http.ResponseWriter, r *http.Request) {
+	c, err := h.svc.GetCreditNote(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromCreditNote(c))
 }
 
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause is
