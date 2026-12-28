@@ -31,14 +31,6 @@
     {
       "step": "Owner follow-up from the PR: PR-title lint requiring a conventional prefix, so the minor/patch split becomes meaningful (lives in .claude/, human-merge path)",
       "done": false
-    },
-    {
-      "step": "docs/RELEASING.md rollout step 5 uses kubectl deploy/<service>; with Helm release tmf-platform the chart fullname helper yields deploy/tmf-platform-<service> (verify with kubectl -n tmf get deploy) so rollout status and logs commands currently fail NotFound",
-      "done": false
-    },
-    {
-      "step": "docs/RELEASING.md rollout: note that the tmf-platform HelmRelease takes its chart from the tmf-ai-demo GitRepository (main, 5m), so chart or values changes merged during the staged rollout deploy regardless of the image suspend; consider suspending the HelmRelease too or pinning the chart",
-      "done": false
     }
   ]
 }

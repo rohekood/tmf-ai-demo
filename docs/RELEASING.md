@@ -163,9 +163,17 @@ owner.
      flux suspend image repository $s -n flux-system
    done
    flux get image update -n flux-system                               # expect SUSPENDED True
+   # also freeze the chart and values: see the note below
+   flux suspend helmrelease tmf-platform -n tmf
+   flux get helmrelease tmf-platform -n tmf                           # expect SUSPENDED True
    ```
+   The `tmf-platform` HelmRelease (namespace `tmf`, interval 5m) takes its chart and values from tmf-ai-demo
+   `main`, so chart or values changes merged to main deploy continuously and are not stopped by the image
+   suspends. That is how the self-service rename broke the UI. Suspending the HelmRelease keeps anything merged
+   during the rollout from deploying until you resume it. The Deployments are named `tmf-platform-<service>`
+   (for example `tmf-platform-customer-management`, `tmf-platform-pocv`, `tmf-platform-bff`).
    Without the flux CLI: `kubectl -n flux-system patch imageupdateautomation tmf-gitops-update --type merge -p '{"spec":{"suspend":true}}'`
-   and the same patch on `imagerepository <service>`.
+   and the same patch on `imagerepository <service>` and, with `-n tmf`, on `helmrelease tmf-platform`.
 2. **Merge, then let the releases happen.** Tags and images appear in ghcr; nothing deploys while suspended.
    Check each tag exists (`git ls-remote --tags origin '<service>-v*'`).
 3. **Provision the RabbitMQ topology** from section 3 (apply the missing exchanges, queues and bindings; recreate
@@ -181,15 +189,18 @@ owner.
    flux resume image update tmf-gitops-update -n flux-system   # only for the first service; the other
                                                               # ImageRepositories stay suspended
    flux reconcile image repository <service> -n flux-system
-   kubectl -n tmf rollout status deploy/<service> --timeout=5m
-   kubectl -n tmf logs deploy/<service> --tail=50              # migrations applied, no PRECONDITION_FAILED
+   kubectl -n tmf rollout status deploy/tmf-platform-<service> --timeout=5m
+   kubectl -n tmf logs deploy/tmf-platform-<service> --tail=50              # migrations applied, no PRECONDITION_FAILED
    ```
    Verify `/healthz`, the queue consumers in the RabbitMQ management UI, and a smoke path through the UI before
    resuming the next service.
 6. **Roll back if needed.** Re-suspend the automation, revert the tag in `tmf-gitops` (the ImageUpdateAutomation
    commit) to the previous version, and let Flux redeploy. If the new version applied migrations, the older image
    runs against the newer schema: if that is not compatible, restore the database from the step 4 backup
-   (`docs/BACKUP_RESTORE.md` section 5) instead. Then fix forward.
+   (`docs/BACKUP_RESTORE.md` section 5) instead. Keep the HelmRelease suspended while rolling back so a chart
+   change on main does not redeploy over it; resume it (`flux resume helmrelease tmf-platform -n tmf`) once the
+   cluster is back on the intended versions. Then fix forward.
 
-After all six are rolled and stable, resume the remaining image repositories and, separately, do the
-self-service switch described in section 1.
+After all six are rolled and stable, resume the remaining image repositories, then resume the HelmRelease
+(`flux resume helmrelease tmf-platform -n tmf`; it reconciles to current main, so review what merged while it
+was suspended first) and, separately, do the self-service switch described in section 1.
