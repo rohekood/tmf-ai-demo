@@ -57,6 +57,7 @@ internal/
     - `usecase` depends on `core/domain` and `core/ports`.
     - `core` depends on **NOTHING**.
 - **Isolation**: Domain logic must never import `gorm`, `amqp`, or `gin`.
+- **Personal data**: where it lives and what every service does on `evt.customer.deleted` (erase or anonymise, idempotency, audit and outbox handling, legal retention recommendations): [`docs/architecture/PERSONAL_DATA.md`](architecture/PERSONAL_DATA.md).
 - **External systems**: NMS, notification channel, credit bureau and the other OSS systems are reached through a port and are external to this repository; mocks are for test and staging only. What a provider must implement is in `docs/interfaces/external/README.md` (index and contract template).
 
 ### 2.3 Repo-scanning guard tests in `pkg` need the full checkout

@@ -1,0 +1,566 @@
+# Personal data: inventory and erasure contract
+
+Task `real-gdpr-erasure-contract`. This document is the single place that says **where personal data
+lives** in the platform and **what every service must do when `evt.customer.deleted` is
+published**. It changes no code: the work it defines is split into per-service tasks (section 5).
+
+Evidence base: `origin/main` at `f2ecae83`, read from the migrations and the code, not from memory.
+Two pull requests were in flight when it was written and are **not** in the inventory unless
+marked: #800 (payment method tokenization; adds `saga_instances.payment_method_token` in POCV) and
+#801 (outbox pruning in the remaining services). Where a statement depends on either, it says so.
+
+**What is decided and what is a recommendation.** Rules about *mechanism* (what an erase does,
+idempotency, ordering) are decided by this document. Every *period* (how long legal records are
+kept, how long tombstones live) and every legal basis is a **recommendation that needs owner or legal
+confirmation**; it is labelled **(recommendation)**. The repository does not name the jurisdiction
+the operator is subject to, and no retention period had been decided before this document (no
+`decisions` entry on the board says otherwise). The open questions are listed in section 6 and on the
+task (`questions`).
+
+Related: [POSTGRES_STANDARDS.md](POSTGRES_STANDARDS.md) (audit and outbox rules),
+[../BACKUP_RESTORE.md](../BACKUP_RESTORE.md), [../interfaces/customer-erasure.json](../interfaces/customer-erasure.json)
+(the two event shapes), [../interfaces/external/README.md](../interfaces/external/README.md) (external
+systems).
+
+## 1. Scope and reading guide
+
+* "Personal data" is any data relating to an identified or identifiable person (the customer, a
+  person related to a customer, a person who only qualified an address). An opaque id such as a
+  `customer_id` is **pseudonymous data**: personal while anything in the platform, or a backup, can
+  still map it to a person. That is why this contract also covers tables that hold only a customer id.
+* Migration citations are `<service>/<file>:<line>`; the directory of each service's migrations is
+  in section 3.0. A line is the `CREATE TABLE` (or `ALTER TABLE ... ADD COLUMN`, or
+  `CREATE TRIGGER`) it names. A script check that every citation exists and shows the named
+  object is part of this task's verification.
+* "Retention today" is what the code does on `origin/main`: a search of the non-test Go code for
+  deletes found automatic expiry only for outbox rows (section 3.14), `pricing.pending_carts`,
+  `quote.priced_carts` and `quote.cart_versions`. **Every other table below is kept forever.**
+  `real-data-retention-policy` and `real-audit-log-retention` are open tasks that will set
+  per-table retention; this document does not replace them, it tells them what an erase must
+  additionally do.
+
+## 2. Data classes
+
+| Class | What | Erase action (section 4.6) |
+|---|---|---|
+| **D1** direct identifiers | names, e-mail, phone, postal and structured addresses, birth date, identification numbers, attachments, free text typed by a person or an agent | **Erase** (delete the row or null the column) |
+| **D2** customer-keyed operational data with no legal retention duty | carts, qualification sessions, pending carts, pricing tier, notifications, loyalty, appointments, consent records, free-text tickets | **Erase** (delete the row) |
+| **D3** legal-retention records | bills and bill lines, rated charges, payments, billing accounts, product orders and their totals, accepted quotes, signed agreements | **Anonymise** now (unlink from the person), **delete** when the legal period ends |
+| **D4** payment data | payment-method tokens and details, the provider token stored on payments and on a saga | **Erase** the token here and at the provider; keep the payment record (D3) |
+| **D5** credit data | `credit_history` | Owner decision pending (section 6, question 2) |
+| **D6** audit copies | `audit.logged_actions` rows copying D1 to D5 rows | **Redact** in place (section 4.8) |
+| **D7** messaging copies | `outbox_events` payloads, messages in queues and DLQs | **Scrub** / **purge** (section 4.9) |
+| **D8** logs | structured log lines (customer ids, never names by rule) | Retention bound, no direct identifiers (section 4.11) |
+| **D9** backups | database dumps and WAL | Not rewritten; the erasure is replayed after a restore (section 4.11) |
+
+## 3. Inventory
+
+### 3.0 Migration directories
+
+Each service's migrations live in one directory; `<service>/<file>` below is relative to it.
+
+| Service | Directory |
+|---|---|
+| customer-management, account-payment, credit-check, geo-address, order-decomposition, order-management, party-management, pocv, pricing, qualification, quote, shopping-cart, agreement, product-inventory, service-inventory | `services/<service>/internal/infrastructure/postgres/migrations/` |
+| appointment, assurance, billing-invoicing, customer-engagement, rating, service-ordering, service-activation | `services/<service>/internal/adapter/repository/migrations/` |
+
+### 3.1 customer-management (the customer record; publisher of the event)
+
+| Table | Personal data | Class | Purpose | Erase on delete |
+|---|---|---|---|---|
+| `customers` (`customer-management/000001_init_customer_schema.up.sql:1`) | `name`, `status_reason`, `party_id`, `party_type` | D1 | the customer | deleted by `DeleteCustomer` (hard delete) |
+| `customer_accounts` (`:14`; `bill_format`, `billing_cycle` in `000006_add_missing_tmf_features.up.sql:64`) | account `name`, type, status | D2 | accounts of the customer | cascade |
+| `credit_profiles` (`:24`) | `credit_score`, `credit_risk_score` | D5 | customer-side copy of a score | cascade |
+| `contact_mediums` (`:36`; structured address columns `000004_add_structured_contact_and_chars.up.sql:2`) | e-mail, phone, `street1`, `street2`, `city`, `postcode`, `country` | D1 | contact | cascade |
+| `customer_characteristics` (`000004_add_structured_contact_and_chars.up.sql:10`) | free `name`/`value` pairs (the pricing `tier` lives here) | D1 | extension fields | cascade |
+| `privacy_consents` (`000005_add_tax_and_consent.up.sql:16`) | consent type and status per customer | D2 | proof of consent | cascade; the ledger (4.10) is the proof afterwards |
+| `related_parties` (`000006_add_missing_tmf_features.up.sql:1`) | `related_party_id`, `name` | D1 | contacts of a business customer | cascade |
+| `payment_methods` (`000006_add_missing_tmf_features.up.sql:15`) | `token`, `details` (JSONB) | D4 | stored payment methods | cascade, plus provider-side deletion (4.6) |
+| `market_segments` (`000006_add_missing_tmf_features.up.sql:30`) | segment of the customer | D2 | segmentation | cascade |
+| `customer_interactions` (`000006_add_missing_tmf_features.up.sql:39`) | `description` (free text), `agent_id` | D1 | contact history | cascade |
+| `outbox_events` (`000009_create_outbox_table.up.sql:1`; `headers` `000010_align_outbox_schema.up.sql:8`) | `payload` is the whole customer entity on `evt.customer.created` and `evt.customer.updated` (`handlers.go:267`, `:381`) | D7 | relay | **not deleted by the handler** (section 4.9) |
+| `audit.logged_actions` (`000002_add_audit_log.up.sql:5`) | `original_data`/`new_data` copy every row of the tables above, including the row deleted by `DeleteCustomer` | D6 | audit | **not touched by the handler** (section 4.8) |
+
+Triggers: `000003_enable_auditing.up.sql:9` (the tables that existed then: `customers`,
+`customer_accounts`, `credit_profiles`, `contact_mediums`) and
+`000011_audit_remaining_tables.up.sql:6-22` (the later tables; `outbox_events` is deliberately not
+audited, `:3`). `applied_billing_rates` and `tax_exemptions` were dropped
+(`000007_remove_applied_billing_rates.up.sql:1`, `000008_remove_tax_exemptions.up.sql:1`) but
+their audit copies, including `certificate_number`, are still in `audit.logged_actions`.
+
+Delete path today: `HandleDeleteCustomer` (`services/customer-management/internal/transport/rabbitmq/handlers.go:444`)
+runs `DeleteCustomer` (`.../infrastructure/postgres/customer_repository.go:138`, a hard delete whose
+`ON DELETE CASCADE` foreign keys remove every child row) and publishes `evt.customer.deleted`
+(`handlers.go:457`) in one transaction. The customer's own rows are therefore erased already.
+Not erased: the audit copies and the outbox payloads above. A *party* deletion does not delete the
+customer: `handlePartyDeleted` (`handlers.go:569`) only sets the status to `Closed`.
+
+### 3.2 party-management (the person)
+
+| Table | Personal data | Class | Purpose | Erase |
+|---|---|---|---|---|
+| `parties` (`party-management/000001_init_schema.up.sql:1`; `status` `000002_add_status_column.up.sql:1`) | id, type, status | D1 | the person or organisation | see below |
+| `individuals` (`000001_init_schema.up.sql:9`; `000007_add_individual_details.up.sql:1-3`) | `given_name`, `family_name`, `middle_name`, `birth_date`, `gender` | D1 | the person | erase |
+| `organizations` (`000001_init_schema.up.sql:15`; `000008_add_org_type.up.sql:1`) | `trading_name` (a sole trader is a person) | D1 | organisation | erase |
+| `party_contact_mediums` (`000005_add_party_details.up.sql:2`) | e-mail, phone, address; **unique e-mail index** (`000012_unique_party_email.up.sql:6`) | D1 | contact | erase (frees the e-mail) |
+| `identifications` (`000005_add_party_details.up.sql:21`) | passport or national id number, issuing authority | D1 | KYC | erase |
+| `related_parties` (`000005_add_party_details.up.sql:35`) | `related_party_name`, role, permissions (`000009_party_improvements.up.sql:44`) | D1 | relationships | erase |
+| `party_characteristics` (`000006_add_party_characteristics.up.sql:1`) | free `name`/`value` | D1 | extension | erase |
+| `external_references` (`000009_party_improvements.up.sql:1`) | the person's id in other systems | D1 | integration | erase |
+| `party_tax_exemptions` (`000009_party_improvements.up.sql:12`) | `certificate_number` | D1 | tax | erase |
+| `party_attachments` (`000009_party_improvements.up.sql:31`), `attachment_contents` (`:24`, `data BYTEA`) | uploaded documents, file names, URLs | D1 | documents | erase (bytes included) |
+| `outbox_events` (`000010_create_outbox_table.up.sql:1`) | `payload` is the party entity | D7 | relay | scrub |
+| `audit.logged_actions` (`000003_add_audit_log.up.sql:5`) | copies of `parties`, `individuals`, `organizations` rows (names, birth date, gender) | D6 | audit | redact |
+
+Audit gap: the only trigger attachment is `000004_enable_auditing.up.sql:9`, a loop over the tables
+that existed then (`parties`, `individuals`, `organizations`); no later migration attaches one, so
+contact mediums, identifications and the rest are **not audited** (this is a standards gap, not a
+privacy risk: less is copied).
+
+Retention today: none. Deleting a party is a soft delete: `HandleFinalizeDeletion`
+(`services/party-management/internal/transport/rabbitmq/handlers.go:835`) only sets the status to
+`Deleted` and publishes `evt.party.deleted`; the data stays. A separate manual command,
+`HandlePurgeParty` (`handlers.go:1039`), hard-deletes a party already in `Deleted`; it publishes
+no event and nothing confirms it.
+
+The party is the **person**; a customer is that person's role. This contract therefore does
+**not** make `evt.customer.deleted` erase the party (a person can have another customer, or only
+have ended one relationship). A person's erasure request goes through the party deletion flow
+(section 4.2), and that flow must end in a hard erase.
+
+### 3.3 account-payment (consumes the event today: closes only)
+
+| Table | Personal data | Class | Purpose | Retention today | Erase |
+|---|---|---|---|---|---|
+| `billing_accounts` (`account-payment/000001_init_schema.up.sql:3`; `name_derived` `000003_account_lifecycle.up.sql:11`) | `customer_id`; `name` (made up from the customer's name: "Billing account of <name>"; kept in step by `SyncCustomer`); `description` | D1 (name), D3 | the customer's one account | none | **today only `state = closed`** (`event_handler.go:80`, `ports.go:105`); name and `customer_id` stay: anonymise (gap) |
+| `payments` (`:21`) | `payment_method_id` (the provider token of the customer's method), `name`, `description` (free text), amounts, `gateway_reference` | D3, D4 | payment records | none | anonymise: replace the token and the free text, keep the money fields |
+| `payment_voids` (`000004_payment_void.up.sql:14`) | saga id only | none | dedupe of voids | none | nothing |
+| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61-62`, `000004_payment_void.up.sql:20` copy accounts (name) and payments (token) | D6 | audit | none | redact |
+
+No outbox here (the saga replies are published directly). Payment-method tokens from #800 are
+stored in POCV for the length of a checkout (section 3.10) and arrive here as
+`payments.payment_method_id`; payment data is class D4.
+
+### 3.4 credit-check
+
+| Table | Personal data | Class | Purpose | Retention today | Erase |
+|---|---|---|---|---|---|
+| `credit_history` (`credit-check/000001_init_schema.up.sql:5`) | `customer_id`, `customer_since`, `defaults_last_24_months`, `arrears_amount` | D5 | the credit history the service owns (owner decision `gap-025-credit-history-source`, 2026-12-24, `services/credit-check/docs/ARCHITECTURE.md:13`) | none | **does not consume `evt.customer.deleted`**; it creates and updates this row from `evt.customer.created|updated` (`internal/adapter/handler/customer_event_handler.go:34`), so a late update can recreate it |
+| `audit.logged_actions` | trigger `000002_add_audit.up.sql:61` | D6 | audit | none | redact |
+
+### 3.5 customer-engagement (notifications and loyalty)
+
+| Table | Personal data | Class | Purpose | Retention today | Erase |
+|---|---|---|---|---|---|
+| `communication_messages` (`customer-engagement/000001_init_schema.up.sql:3`; `bill_id` `000006_bill_messages.up.sql:6`) | `customer_id`, `subject`, `content` (order or bill ids, period, amount), `state`, `send_time` | D2 | TMF681 messages; idempotent per order or bill and type | none | delete |
+| `loyalty_accounts` (`:19`) | `customer_id`, `balance` | D2 | TMF658 account | none | delete (the points are forfeited) |
+| `loyalty_accruals` (`:28`; `customer_type` `000005_accrual_customer_type.up.sql:3`) | `customer_id`, `order_id`, points, basis | D2 | legacy ledger | none | delete |
+| `loyalty_transactions` (`000004_loyalty_transactions.up.sql:10`) | `customer_id`, `order_id`, `reference`, points | D2 | the ledger | none (points expire, rows stay) | delete |
+| `audit.logged_actions` | triggers `000002_audit.up.sql:62-66`, `000004_loyalty_transactions.up.sql:32` | D6 | audit | none | redact |
+
+No e-mail or phone is stored: the recipient is resolved from Customer Management at send time
+(`internal/adapter/customer/rpc.go`), and the mock channel logs ids only
+(`services/customer-engagement/docs/ARCHITECTURE.md:312`). No outbox, no processed-event table:
+idempotency is the unique keys (`communication_messages_order_type_key`, `000001_init_schema.up.sql:14`,
+`communication_messages_bill_type_key`, `000006_bill_messages.up.sql:7`). Does **not** consume the event.
+
+### 3.6 appointment
+
+| Table | Personal data | Class | Purpose | Retention today | Erase |
+|---|---|---|---|---|---|
+| `appointments` (`appointment/000001_init_schema.up.sql:13`; `place_city`, `place_postcode` `000005_technician_availability.up.sql:32-33`) | `customer_id`, `order_id`, `place_id` (a geo-address id), city and postcode of the booked place | D1 (location), D2 | the visit | none | delete the `customer_id` link and place fields; keep the slot as an anonymous booking until the work order's retention ends |
+| `work_orders` (`:36`) | `order_id` | D2 | the technician's job | none | follows its appointment |
+| `technicians` (`:3`), `technician_shifts`, `technician_areas` (`000005_technician_availability.up.sql:4`, `:16`) | technician `name` | **staff data**, a different data subject | roster | none | **out of scope** of customer erasure (staff data policy) |
+| `outbox_events` (`000003_outbox_events.up.sql:7`) | event payloads (customer, order, place ids) | D7 | relay | PUBLISHED pruned after 7 days (`cmd/server/main.go:68`) | scrub PENDING, FAILED, DEAD |
+| `audit.logged_actions` | triggers `000002_audit.up.sql:62-66`, `000005_technician_availability.up.sql:35,37` | D6 | audit | none | redact |
+
+Does **not** consume the event.
+
+### 3.7 order-management, quote, shopping-cart (the commercial chain)
+
+| Table | Personal data | Class | Retention today | Erase |
+|---|---|---|---|---|
+| `product_orders` (`order-management/000001_init_schema.up.sql:4`; fulfilment `000005_fulfilment.up.sql:4-8`) | `customer_id`, `cart` JSONB (the snapshot: items, product configuration, ids of the place), `fulfilment_reason` | D3 | none | anonymise: tombstone `customer_id`, strip place and free-text fields from `cart`; keep items and totals |
+| `outbox_events` (`:17`, payload and `headers`) | payload carries `customerId` | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:84`) | scrub |
+| `audit.logged_actions` | trigger `000002_add_audit.up.sql:62` (`product_orders` only) | D6 | none | redact |
+| `quotes` (`quote/000001_init_schema.up.sql:19`) | `customer_id`, `items` JSONB, prices | D3 if accepted (`accepted_at`), else D2 | none | accepted: anonymise; others: delete |
+| `priced_carts` (`:3`) | `customer_id`, `items` | D2 | pruned 30 days after the last cart event (`PruneCartReplicas`, `internal/adapter/repository/postgres_repo.go:263`; default `cmd/server/main.go:52`) | delete now |
+| `cart_versions` (`000003_outbox_and_cart_versions.up.sql:18`) | cart id only | none | same pruner | nothing |
+| `outbox_events` (`000003_outbox_and_cart_versions.up.sql:3`) | payload | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:57`) | scrub |
+| `audit.logged_actions` | trigger `000002_add_audit.up.sql:61` (`quotes` only) | D6 | none | redact |
+| `carts` (`shopping-cart/000001_init_schema.up.sql:1`) | `customer_id`, totals | D2 | none (`valid_for_end` is stored, nothing deletes) | delete |
+| `cart_items` (`:13`) | `product_config` JSONB (configuration chosen, may carry a place id) | D2 | none | delete |
+| `outbox_events` (`:24`; `headers` `000003_outbox_headers.up.sql:5`) | payload (the whole cart on `evt.cart.session.updated`) | D7 | none until #801 | scrub |
+| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61-63` | D6 | none | redact |
+
+None of the three consumes the event.
+
+### 3.8 qualification and geo-address (addresses)
+
+| Table | Personal data | Class | Retention today | Erase |
+|---|---|---|---|---|
+| `qualification_sessions` (`qualification/000001_init_schema.up.sql:4`; `customer_id` nullable `000004_customer_id_nullable.up.sql:3`) | `customer_id`, `address` JSONB (the street address typed), `qualified_offers` | D1, D2 | `expires_at` is set to 24 hours; **no job deletes expired sessions** | delete |
+| `outbox_events` (`000005_create_outbox_events.up.sql:3`) | payload, `headers` | D7 | none until #801 | scrub |
+| `audit.logged_actions` | loop `000003_enable_auditing.up.sql:9` (copies sessions including the address) | D6 | none | redact |
+| `addresses` (`geo-address/000001_init_schema.up.sql:6`) | `street`, `number`, `city`, `zip`, `country`; **shared register keyed by a fingerprint, no customer column** | D1 | none | cannot be driven by a customer id (task `gap-025-geo-address-register-retention` owns the register) |
+| `address_validations` (`000004_stored_checks.up.sql:7`) | the typed address and the validation result | D1 | none | same: no customer link |
+| `service_qualification_items` (`000004_stored_checks.up.sql:37`) | the typed address per item | D1 | none | same |
+| `gazetteer_ranges` (`000003_gazetteer.up.sql:15`) | street ranges (reference data) | none | n/a | nothing |
+| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61`, `000004_stored_checks.up.sql:61-63` | D6 | none | redact |
+
+Geo-address does not consume the event and cannot: nothing in its schema says whose address a row
+is. Its erasure is by retention and by address id (`gap-025-geo-address-register-retention`, and
+this contract's task `real-gdpr-erasure-geo-address`).
+
+### 3.9 billing-invoicing and rating (the legal ledger)
+
+| Table | Personal data | Class | Retention today | Erase |
+|---|---|---|---|---|
+| `charges` (`rating/000001_init_schema.up.sql:7`) | `customer_id`, `order_id`, `item_key`, amounts | D3 | none | anonymise |
+| `audit.logged_actions` | trigger `000002_audit.up.sql:62` | D6 | none | redact |
+| `bills` (`billing-invoicing/000001_init_schema.up.sql:8`) | `billing_account_id` (a UUID; **no customer column**), period, amounts | D3 | none | nothing to unlink here: reached from the person only through account-payment's account, which is anonymised |
+| `bill_lines` (`:25`) | `order_id`, `charge_id`, `description` (offering text) | D3 | none | nothing |
+| `outbox_events` (`000004_outbox_events.up.sql:7`) | `evt.bill.issued` payload carries `customerId` (`internal/adapter/publisher/events.go:18`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:45`) | scrub |
+| `audit.logged_actions` | triggers `000002_audit.up.sql:62,65` | D6 | none | redact (account ids only) |
+
+Neither consumes the event.
+
+### 3.10 pocv (the checkout saga)
+
+| Table | Personal data | Class | Retention today | Erase |
+|---|---|---|---|---|
+| `saga_instances` (`pocv/000001_init_schema.up.sql:4`; `user_id` `000007_saga_user_id.up.sql:6`) | `customer_id`, `payload` JSONB (the cart snapshot, address and product configuration), `history` JSONB, `user_id` (the identity subject of the caller) | D2 | none | anonymise terminal sagas (tombstone `customer_id`, empty `user_id`, strip place data from `payload`); an in-flight saga is finished first (section 4.5) |
+| `saga_instances.payment_method_token` (**#800, `000011_saga_payment_method_token.up.sql:8` on its branch, not on main**) | the provider token of the payment method | D4 | cleared after the PAYMENT step and when the saga ends; excluded from the audit copy by the same migration | nothing to erase when the PR holds; the erase must still null it for a saga that never ended |
+| `saga_aliases` (`000003_saga_aliases.up.sql:13`) | cart and saga ids | none | none | nothing |
+| `outbox_events` (`000001_init_schema.up.sql:16`) | commands and events with the cart | D7 | none until #801 | scrub |
+| `audit.logged_actions` | trigger `000002_add_audit.up.sql:63` copies `saga_instances` | D6 | none | redact |
+
+### 3.11 pricing
+
+| Table | Personal data | Class | Retention today | Erase |
+|---|---|---|---|---|
+| `customer_tiers` (`pricing/000001_init_schema.up.sql:12`; ordering `000003_replica_ordering.up.sql:13`) | `id` is the customer id, `tier` | D2 | none | delete, and leave a tombstone so `evt.customer.created|updated` redelivered later cannot recreate it (`rabbitmq_handler.go:190`) |
+| `pending_carts` (`000004_pending_carts.up.sql:4`) | `customer_id`, `items` JSONB | D2 | pruned 720 hours after the last write (`cmd/server/main.go:119-121`) | delete now |
+| `outbox_events` (`000001_init_schema.up.sql:18`) | payload | D7 | none until #801 | scrub |
+| `audit.logged_actions` | triggers `000002_add_audit.up.sql:63`, `000004_pending_carts.up.sql:15` | D6 | none | redact |
+
+### 3.12 agreement, assurance, order-decomposition, service-ordering, service-inventory, product-inventory, service-activation
+
+| Table | Personal data | Class | Retention today | Erase |
+|---|---|---|---|---|
+| `agreements` (`agreement/000001_init_schema.up.sql:6`) | `customer_id`, `name`, `items`/`terms` JSONB, `signature_state`, `signed_at` | D3 (a signed agreement) | none | anonymise |
+| `trouble_tickets` (`assurance/000001_init_schema.up.sql:2`) | `customer_id`; free text typed by an operator: `name`, `description`, `resolution`, `status_change_reason` | D1, D2 | none | free text erased (a manual ticket can name the person), `customer_id` tombstoned, the ticket kept as an operational record |
+| `decompositions` (`order-decomposition/000001_init_schema.up.sql:6`) | `customer_id`, `service_order` JSONB (a `SiteID` characteristic is the place id, `services/order-decomposition/docs/ARCHITECTURE.md:188`) | D2 | none | anonymise |
+| `service_orders` (`service-ordering/000001_init_schema.up.sql:3`), `service_order_items` (`:27`, `characteristics` JSONB with the place id) | `customer_id`, place id | D2 | none | anonymise |
+| `services` (`service-inventory/000001_init_schema.up.sql:5`) | `customer_id` | D2 | none | anonymise |
+| `products` (`product-inventory/000001_init_schema.up.sql:4`) | `customer_id`, offering, quantity | D2 | none | anonymise |
+| `activations` (`service-activation/000001_init_schema.up.sql:5`) | no customer column; `characteristics` JSONB may hold the place id | D2 (indirect) | none | not keyed by customer: no consumer; the place id dangles once geo-address erases |
+| `outbox_events` (each service: `assurance/000003_outbox_events.up.sql:7`, `order-decomposition/000001_init_schema.up.sql:20`, `service-ordering/000003_outbox_events.up.sql:7`, `service-activation/000003_outbox_events.up.sql:7`) | payloads carry customer or order ids | D7 | PUBLISHED pruned after 7 days in each (`cmd/server/main.go`) | scrub |
+| `audit.logged_actions` | triggers: `agreement/000002_add_audit.up.sql:61`, `assurance/000002_audit.up.sql:62`, `order-decomposition/000002_add_audit.up.sql:61`, `service-ordering/000002_audit.up.sql:62`, `service-ordering/000002_audit.up.sql:64`, `service-inventory/000002_add_audit.up.sql:61`, `product-inventory/000002_add_audit.up.sql:61` | D6 | none | redact |
+
+### 3.13 Services with no personal data
+
+`recommendation` (stateless, no database, `services/recommendation/docs/ARCHITECTURE.md:10`),
+`self-service` BFF (no database: it provisions a party and customer from the identity provider's
+e-mail, `services/self-service/bff/internal/transport/http/me_handlers.go:166`, and stores nothing),
+`product-catalog-management`, `service-catalog`, `product-configurator`, `resource-allocation`,
+`resource-inventory` (catalogue, pool and resource data, no customer or person column: their
+`name` columns are specification or resource names), and `pricing.price_lookup` / `campaigns`.
+The browser holds the access token and nothing else of the platform's data.
+
+### 3.14 Cross-cutting stores
+
+* **Audit** (`audit.logged_actions`, 26 databases): every audited table copies the full old and new
+  row as JSON (`audit.if_modified_func`, for example `customer-management/000002_add_audit_log.up.sql:19`),
+  with `user_name`, timestamp, transaction id and `query` (`current_query()`; GORM sends bound
+  parameters, so values are normally not in it: to be verified per service). Access:
+  `REVOKE ALL ... FROM public` (`:3`, `:17`). **No service deletes or redacts audit rows**, and the
+  retention task `real-audit-log-retention` is open. #800 changes the function in POCV to leave the
+  payment token out of the copy; no other service filters columns.
+* **Outbox** (`outbox_events`): PUBLISHED rows are pruned after 7 days (default) in order-management,
+  quote, order-decomposition and, through `pkg/outbox/pruner.go:18`, in appointment, assurance,
+  billing-invoicing, resource-allocation, service-activation and service-ordering. #801 adds the
+  rest. `PENDING`, `FAILED` and `DEAD` rows are never pruned. Customer Management's own table is
+  covered in 3.1.
+* **Processed-event and dedupe tables**: there is no generic "processed events" table. Idempotency
+  is by unique keys on the business tables (customer-engagement above), by the stored result
+  (account-payment), by `payment_voids` and `cancelled_product_orders` (`service-inventory/000003_cancelled_product_orders.up.sql:5`, `service-ordering/000006_product_order_cancels.up.sql:5`):
+  these hold order or saga ids, no customer id.
+* **Messages in flight**: `customer.events` and `tmf.events` carry the whole customer entity
+  (name, contacts) on `evt.customer.created|updated`; copies wait in consumer queues and in
+  dead-letter queues (`q.*.dlq`) until replayed or purged
+  (`task/gap-006-dlq-operability-and-topology.json`).
+* **Logs**: services log `customerId` (for example `account-payment` `event_handler.go:94`); the
+  convention is ids, not names. Log retention is an infrastructure setting outside this repository.
+* **Backups**: dumps taken by the backup script contain everything above
+  (`docs/BACKUP_RESTORE.md:56`: at least 7 daily and 4 weekly copies recommended).
+* **External systems** (outside the platform's databases): the identity provider (Auth0) holds the
+  user's e-mail and name; the payment provider holds the method behind every token; the notification
+  provider holds delivery logs; the credit bureau holds the enquiries made. Each needs its own
+  erasure request (section 4.6, task `real-gdpr-erasure-external-systems`).
+
+## 4. Erasure contract
+
+### 4.1 The event today
+
+`evt.customer.deleted` is published by Customer Management **through its transactional outbox in
+the same transaction as the delete** (`handlers.go:452-459`), body `{"id": "<customer id>"}`
+(`DeleteCustomerPayload`, `handlers.go:156`; the outbox adds the `user` header only). The relay
+publishes to the topic exchange `customer.events` (`outbox_worker.go`, `EventsExchange`) at least
+once, oldest first, in batches (`outbox_repo.go:41`). `scripts/rabbitmq/definitions.json:2179`
+binds `q.account.payment` to it; `evt.customer.#` is also forwarded to `tmf.events`
+(`services/customer-management/docs/ARCHITECTURE.md:75`). The only consumer is account-payment
+(`event_handler.go:80`). The shape is documented for consumers in
+`docs/interfaces/account-payment.json:25`; this contract adds `docs/interfaces/customer-erasure.json`
+as the platform-wide description.
+
+### 4.2 Meaning (decided)
+
+1. **`evt.customer.deleted` means: erase this customer from every service.** It is published after
+   the customer record is gone, so it is the point of no return; there is no "restore".
+2. The body stays `{"id"}`. It is **not** extended with the party id or a reason: every service
+   keys its data by the customer id, and the id is the only thing a consumer needs.
+3. **The person (party) is a separate subject.** A customer deletion does not erase the party.
+   A person's erasure request is: party deletion (`evt.party.deletion_initiated`, the pre-check by
+   Customer Management, `cmd.party.finalize_deletion`), which must end in the hard erase of the
+   party (today: soft delete, then a manual purge, section 3.2) **and** the deletion of every
+   customer of that party (today: `handlePartyDeleted` only closes them, section 3.1). Both fixes are
+   in the tasks `real-gdpr-erasure-party-management` and `real-gdpr-erasure-customer-management`.
+4. Every service that holds a column that links to a customer (`customer_id`, or a customer id
+   inside JSON) **or** a copy of customer or person data **must consume the event**, even when it
+   holds only an opaque id. One uniform rule is easier to verify than a judgement about
+   re-identifiability, and the id stays re-identifiable while Customer Management's backups and the
+   audit copies exist.
+
+### 4.3 What every consumer does
+
+* Binds its **own durable queue** `q.<service>.customer.erasure` to `customer.events` with the key
+  `evt.customer.deleted`, with the dead-letter exchange and DLQ the other consumers use
+  (`pkg/rabbitmq`; for example `q.account.payment.dlx`). A queue per service, so one service's
+  failure never blocks another's erasure.
+* Validates the body: not a JSON object, an id that is not a string, blank or over 255
+  characters: **dead-letter without retries** (`rabbitmq.Permanent`, as account-payment does). A
+  database failure: **retry** (never acknowledge a failed erase).
+* Runs the erase for that customer id as **one local transaction** that contains: the domain
+  changes (4.6), the redaction of audit rows (4.8), the scrub of its own outbox rows (4.9), the
+  insert of the tombstone (4.5) and the confirmation to publish (4.10). All or nothing, so a crash
+  leaves no half-erased customer.
+* Acknowledges only after the commit.
+
+### 4.4 Idempotency (decided)
+
+The operation is `erase(customerId)`, a set-based delete or update whose result does not depend on
+how many times it ran:
+
+* A second run finds nothing to change and still **succeeds**; it re-publishes the confirmation
+  (4.10), because the first confirmation may have been lost.
+* **Anonymise replaces the customer id by a fresh random tombstone id** (`erased-<uuid v4>`) per
+  service and run, never by a hash or a constant. A hash would be the same in every service and
+  would link an erased subject's records across them (pseudonymisation, not anonymisation); a
+  constant would collide with unique keys (`billing_accounts.customer_id`, `credit_history`'s primary
+  key). A rerun does not match the old id any more, so it creates no second tombstone id.
+* A customer unknown to the service (never ordered, already erased, id from another environment) is
+  `nothing_found` and a success.
+* Within one service the tombstone id is generated once per transaction and applied to every table.
+
+### 4.5 Ordering, redelivery and late writes (decided)
+
+The broker orders messages per queue only, and dead-letter replays, requeues and a second queue
+break even that: `evt.customer.updated` can arrive **after** `evt.customer.deleted`. Customer
+replicas use last-write-wins on `source_updated_at` (`pricing/000003_replica_ordering.up.sql:13`;
+credit-check keeps the earliest date), so a late update **recreates** the row an erase removed.
+
+1. **Tombstone ledger per service**: table `erased_customers(customer_ref text primary key, erased_at
+   timestamptz)`, written in the erase transaction. `customer_ref` is
+   `hex(HMAC-SHA-256(customerId, ERASURE_REF_KEY))`, not the id: customer ids are chosen by the caller
+   on create (`handlers.go:181-183` derives one only when none is given), so they may embed
+   something identifying and the ledger must not become a list of them. The key is a deployment
+   secret (to be added to `docs/PRODUCTION_SECRETS.md` by the kit task).
+2. **Consumers of `evt.customer.created|updated|stateChange` check the ledger first** (pricing,
+   credit-check, account-payment's `SyncCustomer` and account creation, party-management's
+   `evt.customer.created` handler) and acknowledge the event without writing when the customer is
+   erased.
+3. **Late writes**: a command or event that arrives after the erase for an erased customer id (the
+   checkout saga of the customer is still running; `evt.order.management.created` redelivered) must
+   not recreate a row that carries that id. The service stores the record with its own tombstone id
+   when the record is a legal one (D3), and drops it otherwise. A saga in flight when the event
+   arrives is allowed to reach a terminal state first; the erase then anonymises it (POCV), and
+   the compensation commands it still sends carry no personal data.
+4. **Ledger retention (recommendation)**: at least the backup retention plus 30 days and never under
+   90 days. After that the id can no longer come back from a backup or a DLQ replay.
+
+### 4.6 Erase or anonymise, per data class (decided; periods in 4.7)
+
+| Class | Action | Examples |
+|---|---|---|
+| D1 direct identifiers | **Erase**: delete the row, or null the column when the row is a D3 record | contacts, addresses, names, identifications, attachments, free text in tickets, the customer's name in `billing_accounts.name` |
+| D2 operational, no legal duty | **Erase**: delete the row | carts, sessions, pending carts, tiers, messages, loyalty, consent records, appointments of a cancelled visit |
+| D3 legal records | **Anonymise**: keep the row, replace the customer link by the tombstone id, null or replace every D1 and D4 field in it. Delete when the legal period ends (a retention job, owned by `real-data-retention-policy`) | bills, bill lines, charges, payments, billing accounts, product orders, accepted quotes, signed agreements |
+| D4 payment data | **Erase** `payment_methods.token` and `details`, the saga token, and replace `payments.payment_method_id` by `erased`. **Ask the provider to delete the vaulted method** (a port operation, task `real-gdpr-erasure-external-systems`) | |
+| D5 credit | **Owner decision** (4.7, question 2). Until decided: delete | `credit_history` |
+| D6 audit | **Redact** (4.8) | |
+| D7 messaging | **Scrub** and **purge** (4.9) | |
+
+Appointments deserve one note: the visit of an erased customer is kept only as an anonymous slot
+(technician time) until the work order's own retention ends, with `place_id`, city and postcode
+nulled.
+
+### 4.7 What is kept for legal reasons, and for how long
+
+All periods are **recommendations** needing owner or legal confirmation; no period was decided
+before this document and the jurisdiction is not stated in the repository. Two constants of the
+mechanism are decided: a retained record is **anonymised** (never kept under the customer's id), and
+it is **deleted** when its period ends.
+
+| Record | Where | Recommendation | Basis to confirm |
+|---|---|---|---|
+| Invoices (bills, bill lines) and the charges they were built from | `bills`, `bill_lines`, `charges` | **7 years from the end of the financial year of issue** (accounting and tax duties commonly require 6 to 10 years depending on the member state) | accounting and tax law |
+| Payment records (captured, declined and voided payments, the closed billing account) | `payments`, `billing_accounts` | **7 years**, same clock as the invoice they paid | accounting law, payment-scheme rules |
+| Orders and accepted quotes behind an invoice | `product_orders`, `quotes`, `decompositions`, `service_orders` | **7 years**, anonymised; operational copies in services that do not back an invoice (service and product inventory) are anonymised and follow `real-data-retention-policy` | supporting documents |
+| Signed agreements | `agreements` | **7 years after the end of the agreement** (limitation period for contract claims differs widely) | contract and limitation law |
+| Credit history | `credit_history` | **Owner decision** (question 2). Recommendation: delete at erasure when there is no open arrears; keep a row with arrears above zero or a default in the last 24 months, **under the customer id, restricted to debt recovery and fraud checks**, until the debt is settled or 24 months pass, then delete | legitimate interest, local credit-reporting rules |
+| Proof that an erasure happened | the ledger in 4.10 | the same period as the tombstone ledger (4.5) | accountability |
+| Audit rows | `audit.logged_actions` | rows of D3 tables: the table's own period; others: **13 months** (recommendation); in both cases personal columns are redacted first (4.8). The platform-wide figure belongs to `real-audit-log-retention` | security and accountability |
+| Consent records | `privacy_consents` | **deleted with the customer**; the erasure ledger is the proof | n/a |
+
+### 4.8 Audit tables (decided mechanism, recommended periods)
+
+`audit.logged_actions` copies every row, so erasing a table without the audit copies erases
+nothing. The trail of **who did what and when** is wanted; the **content of the rows** is not.
+
+* Erasure **redacts in place** and never deletes: for every audit row of the customer, keep
+  `schema_name`, `table_name`, `user_name`, `action_tstamp_clk`, `transaction_id`, `action`; set
+  `original_data` and `new_data` to the projection of the row that keeps only the whitelisted
+  non-personal keys of that table (ids, state, amounts, timestamps) with `customer_id` replaced by
+  the service's tombstone id, and set `query` to null. A redacted row is marked with
+  `"redacted": true`.
+* The audit rows of a customer are found by `original_data->>'customer_id'` or
+  `new_data->>'customer_id'` (and `'id'` for the `customers` and `customer_tiers` rows); a
+  service with only a person's id uses that column. **Rows of tables dropped since** (customer-management's
+  `tax_exemptions`, `applied_billing_rates`) are matched by `table_name`.
+* The redaction runs as a `SECURITY DEFINER` function in the `audit` schema
+  (`audit.redact_subject(...)`), because the application role has no privilege on the table and
+  must not get one (`REVOKE ALL`, `customer-management/000002_add_audit_log.up.sql:3`). The function is created by a
+  migration in each service from one template (task `real-gdpr-erasure-consumer-kit`).
+* New audit rows for an erased customer's tombstoned rows carry no personal data, because the row
+  no longer has any. Rows written by the erase itself are the whitelist projection too: the audit
+  trigger copies the **old** row on UPDATE, so the redaction runs after the data change in the same
+  transaction.
+* Audit retention itself is `real-audit-log-retention`'s decision. This contract needs only that its
+  prune job keeps working on redacted rows.
+
+### 4.9 Outbox rows, queues and dead letters
+
+* **Outbox**: in the erase transaction, every `outbox_events` row whose payload names the customer is
+  **scrubbed**: `payload` replaced by `{"redacted": true}` for rows still `PENDING`, `FAILED` or
+  `DEAD` (they would be published or replayed with personal data) and for `PUBLISHED` rows younger
+  than the pruner's retention. A scrubbed pending row is **marked `DEAD`** instead, so a relay never
+  publishes the empty body. The `evt.customer.deleted` row itself is never scrubbed (it carries only
+  the id). Customer Management scrubs its own `evt.customer.created|updated` rows by
+  `payload->>'id'`.
+* **Queues and DLQs**: messages already published carry the customer entity. They are not
+  rewritten. The erasure runbook (task `real-gdpr-erasure-customer-management`) lists the
+  queues that can hold `evt.customer.*` and `evt.*` with a customer id (`q.account.payment`,
+  `q.credit.check...`, the party and pricing queues, all `q.*.dlq`) and **purges** the messages of
+  that customer from the DLQs; the live queues are drained by consumption, and tombstone checks (4.5)
+  make a late message harmless.
+
+### 4.10 Confirmation and reporting (decided shape)
+
+* Each service publishes one event when its erase transaction commits, **through its outbox when
+  it has one** (in the same transaction), otherwise directly after the commit and again on every
+  redelivery (idempotent). Exchange `privacy.events`, routing key `evt.privacy.customer.erased`,
+  body in `docs/interfaces/customer-erasure.json`:
+  `{customerRef, service, outcome (erased | nothing_found | retained), erasedAt, counts {table: rows}}`.
+  `customerRef` is the HMAC of 4.5, never the id.
+* **Customer Management owns the completion ledger** (`erasure_requests`: `customer_ref`,
+  `requested_at`, `expected_services`, `confirmed` per service, `completed_at`). `expected_services`
+  is configuration (`ERASURE_EXPECTED_SERVICES`) so a missing consumer is visible. A customer is
+  **complete** when every expected service has confirmed.
+* **Reporting**: metric `customer_erasures_pending` and an alert when a request is not complete
+  after **72 hours** (recommendation; a data subject must be answered within one month at the
+  latest), plus a read-only query by `customer_ref` for the operator who answers the data subject.
+  A service whose queue is dead-lettered is the usual reason: the DLQ depth alert
+  (`gap-006-dlq-operability-and-topology`) is the first signal.
+* The ledger holds the HMAC and the encrypted id (4.11), never the clear id; it is kept as long as the tombstone ledger (4.5).
+
+### 4.11 Backups, logs, external systems
+
+* **Backups are not rewritten.** A restore (`docs/BACKUP_RESTORE.md`) brings erased customers back.
+  Rule (decided): after **any** restore, before the platform serves traffic, the operator replays
+  every erasure recorded after the restored backup was taken. Customer Management's completion ledger
+  (4.10) therefore keeps, next to `customer_ref`, the customer id **encrypted** with a key held
+  outside the database (`ERASURE_LEDGER_KEY`), for the ledger's lifetime (4.5), and offers a replay
+  that republishes `evt.customer.deleted` for those entries. Design details are the first item of
+  `real-gdpr-erasure-customer-management`.
+* **Logs**: no name, e-mail, phone or address in a log line (ids only, as today); retention of
+  application logs **30 days** (recommendation), set where logs are shipped. A check for direct
+  identifiers in log statements is part of each service task.
+* **External systems**: erasure requests to the identity provider, the payment provider (delete the
+  vaulted method behind each erased token), the notification provider (delivery logs) and the credit
+  bureau are port operations that do not exist yet; they are documented in the provider contracts
+  (`docs/interfaces/external/`) by `real-gdpr-erasure-external-systems`.
+
+### 4.12 Failure handling
+
+An erase that cannot complete is never silently dropped: it is retried, then dead-lettered into
+`q.<service>.customer.erasure.dlq`, which pages (DLQ depth alert) and shows as pending in 4.10.
+Replaying a dead letter is safe because the erase is idempotent.
+
+## 5. Coverage and follow-up tasks
+
+"Consumes today" is what `origin/main` does with `evt.customer.deleted`. Every task depends on
+`real-gdpr-erasure-contract`; every service task also on `real-gdpr-erasure-consumer-kit`.
+
+| Service | Personal data | Consumes today | Task |
+|---|---|---|---|
+| customer-management | yes (3.1) | publishes; erases its rows | `real-gdpr-erasure-customer-management` (audit, outbox, ledger, completion, party flow, runbook) |
+| party-management | yes (3.2) | no | `real-gdpr-erasure-party-management` |
+| account-payment | yes (3.3) | closes only | `real-gdpr-erasure-account-payment` |
+| credit-check | yes (3.4) | no | `real-gdpr-erasure-credit-check` |
+| customer-engagement | yes (3.5) | no | `real-gdpr-erasure-customer-engagement` |
+| appointment | yes (3.6) | no | `real-gdpr-erasure-appointment` |
+| order-management | yes (3.7) | no | `real-gdpr-erasure-order-management` |
+| quote | yes (3.7) | no | `real-gdpr-erasure-quote` |
+| shopping-cart | yes (3.7) | no | `real-gdpr-erasure-shopping-cart` |
+| qualification | yes (3.8) | no | `real-gdpr-erasure-qualification` |
+| geo-address | yes, not customer-keyed (3.8) | cannot | `real-gdpr-erasure-geo-address` (with `gap-025-geo-address-register-retention`) |
+| rating | yes (3.9) | no | `real-gdpr-erasure-rating` |
+| billing-invoicing | outbox only (3.9) | no | `real-gdpr-erasure-billing-invoicing` |
+| pocv | yes (3.10) | no | `real-gdpr-erasure-pocv` |
+| pricing | yes (3.11) | no | `real-gdpr-erasure-pricing` |
+| agreement | yes (3.12) | no | `real-gdpr-erasure-agreement` |
+| assurance | yes (3.12) | no | `real-gdpr-erasure-assurance` |
+| order-decomposition | yes (3.12) | no | `real-gdpr-erasure-order-decomposition` |
+| service-ordering | yes (3.12) | no | `real-gdpr-erasure-service-ordering` |
+| service-inventory | yes (3.12) | no | `real-gdpr-erasure-service-inventory` |
+| product-inventory | yes (3.12) | no | `real-gdpr-erasure-product-inventory` |
+| service-activation | indirect place id (3.12) | no customer key | none: covered by geo-address erasure and outbox pruning |
+| recommendation, BFF, catalogues, resource-* | none (3.13) | n/a | none |
+| shared pieces | | | `real-gdpr-erasure-consumer-kit`, `real-gdpr-erasure-external-systems`, `real-gdpr-erasure-e2e` |
+
+The subject access export task `real-gdpr-subject-access-export` depends on this inventory; it
+should reuse the same per-service table list.
+
+## 6. Decisions and open questions
+
+Recorded on the task (`decisions`, `questions`):
+
+* **Decided**: the event means erase from every service (4.2); the person is a separate subject;
+  every service with a customer link consumes; one transaction per service; random per-service
+  tombstone id; HMAC ledger; audit is redacted, not deleted; confirmation event and the completion
+  ledger in Customer Management; backups replay the erasure.
+* **Recommendation, needs owner or legal confirmation**: 7 years for invoices, payments, orders and
+  agreements; 13 months for other audit rows; ledger retention (backup retention + 30 days, at least
+  90); 72 hours completion alert; 30 days log retention.
+* **Questions for the owner**: (1) the jurisdiction and the legal retention periods in 4.7;
+  (2) what Credit Check does with a former customer's history (delete always, or keep open arrears
+  and recent defaults restricted); (3) whether a customer's erasure also requests deletion at the
+  external providers by default.
+
+## 7. Not covered
+
+Staff data (technicians, agents: a different data subject), the subject access export
+(`real-gdpr-subject-access-export`), consent management beyond deleting the record, cookie and
+browser storage, and the retention tasks that implement the periods above
+(`real-data-retention-policy`, `real-audit-log-retention`, `gap-025-geo-address-register-retention`).

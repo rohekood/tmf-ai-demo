@@ -1,0 +1,42 @@
+{
+  "title": "GDPR erasure: customer-management completes the publisher side (audit, outbox, ledger, party flow, runbook)",
+  "description": "Priority: P1. Customer Management hard-deletes the customer and publishes evt.customer.deleted, but leaves the audit copies (including the dropped tax_exemptions) and the evt.customer.created|updated outbox payloads, never tracks whether the other services finished, deletes no customer when a party is deleted (handlePartyDeleted only closes it) and cannot replay erasures after a restore. Evidence: services/customer-management/internal/transport/rabbitmq/handlers.go:444 and :569; docs/architecture/PERSONAL_DATA.md sections 3.1, 4.8 to 4.11. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "HandleDeleteCustomer redacts the customer's audit.logged_actions rows (all tables including dropped ones) and scrubs its own evt.customer.created|updated outbox rows in the delete transaction",
+      "done": false
+    },
+    {
+      "step": "evt.party.deleted deletes the party's customers through the same path (publishing evt.customer.deleted) instead of only closing them",
+      "done": false
+    },
+    {
+      "step": "Completion ledger erasure_requests (customer_ref, encrypted id, requested_at, expected services from ERASURE_EXPECTED_SERVICES, confirmations) fed by evt.privacy.customer.erased; metric customer_erasures_pending and an alert after 72 hours (recommendation)",
+      "done": false
+    },
+    {
+      "step": "Replay after restore: a command or script republishes evt.customer.deleted for ledger entries newer than a given time; the restore procedure in docs/BACKUP_RESTORE.md names it",
+      "done": false
+    },
+    {
+      "step": "Runbook: queues and DLQs that can hold the customer's events, how to purge them, who answers the data subject; docs/interfaces/customer-erasure.json and service ARCHITECTURE.md updated",
+      "done": false
+    },
+    {
+      "step": "Check that customer ids created by callers cannot embed a direct identifier (see real-auth0-customer-id-claim) or document the rule",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

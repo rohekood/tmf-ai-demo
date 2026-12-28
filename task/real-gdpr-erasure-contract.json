@@ -1,22 +1,87 @@
 {
   "title": "GDPR erasure contract: personal data inventory and erase on evt.customer.deleted",
-  "description": "Priority: P1. Only account-payment and customer-management consume evt.customer.deleted; personal data also lives in customer-engagement, appointment, order-management, quote, credit-check, shopping-cart and geo-address. Evidence: services/account-payment/internal/adapter/handler/event_handler.go, services/customer-management/internal/transport/rabbitmq/constants.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "description": "Priority: P1. Only account-payment and customer-management consume evt.customer.deleted; personal data also lives in customer-engagement, appointment, order-management, quote, credit-check, shopping-cart and geo-address. Evidence: services/account-payment/internal/adapter/handler/event_handler.go, services/customer-management/internal/transport/rabbitmq/constants.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Deliverable: docs/architecture/PERSONAL_DATA.md (inventory and contract) and docs/interfaces/customer-erasure.json. Follow-up tasks created: real-gdpr-erasure-account-payment, real-gdpr-erasure-agreement, real-gdpr-erasure-appointment, real-gdpr-erasure-assurance, real-gdpr-erasure-billing-invoicing, real-gdpr-erasure-consumer-kit, real-gdpr-erasure-credit-check, real-gdpr-erasure-customer-engagement, real-gdpr-erasure-customer-management, real-gdpr-erasure-e2e, real-gdpr-erasure-external-systems, real-gdpr-erasure-geo-address, real-gdpr-erasure-order-decomposition, real-gdpr-erasure-order-management, real-gdpr-erasure-party-management, real-gdpr-erasure-pocv, real-gdpr-erasure-pricing, real-gdpr-erasure-product-inventory, real-gdpr-erasure-qualification, real-gdpr-erasure-quote, real-gdpr-erasure-rating, real-gdpr-erasure-service-inventory, real-gdpr-erasure-service-ordering, real-gdpr-erasure-shopping-cart.",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "docs, services/*",
   "depends_on": [],
   "checklist": [
     {
       "step": "Personal-data inventory per service (tables, columns, purpose, retention) in docs",
-      "done": false
+      "done": true
     },
     {
       "step": "Erase/anonymise contract on evt.customer.deleted (idempotent, what is kept for legal reasons e.g. invoices)",
-      "done": false
+      "done": true
     },
     {
       "step": "Per-service follow-up tasks created and listed for each service that holds personal data but does not consume the event",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.customer.deleted means erase from every service, body stays {id}; the person (party) is a separate subject erased through the party deletion flow.",
+      "rationale": "A customer is a role of a person: a person can have another customer, so a customer deletion must not erase the party. Rejected: adding partyId to the event (consumers key by customer id, an extra field widens the contract for no consumer)."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Every service with a customer link or customer data consumes the event, including those holding only an opaque customer id.",
+      "rationale": "One uniform rule is verifiable; a tiering by re-identifiability depends on judgement and the id stays linkable via audit copies and backups. Rejected: no consumer for opaque-id services, which leaves the ids in place."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Anonymise with a fresh random per-service tombstone id; ledger stores an HMAC of the customer id, not the id.",
+      "rationale": "A hash or constant would link records across services or collide with unique keys; customer ids can be caller-supplied. Rejected: plain SHA-256 (guessable if ids embed identifiers)."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit rows are redacted in place (whitelist projection), never deleted; erase runs in one local transaction per service with a confirmation event and a completion ledger in customer-management.",
+      "rationale": "Deleting audit rows loses the who-did-what trail; redaction keeps it. Rejected: leaving audit untouched (copies the full deleted row)."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Legal retention periods are recorded as RECOMMENDATIONS needing owner or legal confirmation: 7 years for invoices, payments, orders, agreements; 13 months other audit; ledger = backup retention + 30 days (min 90); 72 h completion alert; 30 d logs.",
+      "rationale": "The repository does not state the jurisdiction and no period was decided earlier. Rejected: presenting a number as decided."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "geo-address gets a task depending on gap-025-geo-address-register-retention rather than an event consumer; service-activation and resource-* get none.",
+      "rationale": "Geo-address rows have no customer key; service-activation holds only an indirect place id in JSON; resource-* hold no person or customer data."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Created 24 follow-up tasks (kit, e2e, external systems, customer-management, party-management, billing-invoicing, geo-address, 14 consumers) without editing any existing task.",
+      "rationale": "Kit first so 20 services share one implementation; e2e proves the chain."
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "raised_by": "task-worker",
+      "question": "Which jurisdiction and legal retention periods apply to invoices, payment records, orders, signed agreements and audit rows?",
+      "context": "docs/architecture/PERSONAL_DATA.md 4.7 recommends 7 years (financial year end) for invoices, payments, orders and agreements and 13 months for other audit rows; the repo does not name a jurisdiction. The doc and tasks proceed on the recommendation."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "raised_by": "task-worker",
+      "question": "What should Credit Check do with a former customer's credit history on erasure: always delete, or keep rows with open arrears or a default in the last 24 months, restricted to debt recovery and fraud checks?",
+      "context": "Credit Check owns the history (owner decision gap-025-credit-history-source). Recommendation in 4.7; real-gdpr-erasure-credit-check deletes until answered."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "raised_by": "task-worker",
+      "question": "Should a customer's erasure by default also request deletion at the external providers (payment vault, identity provider, notification provider, credit bureau)?",
+      "context": "Section 4.11; task real-gdpr-erasure-external-systems records the answer."
     }
   ]
 }
