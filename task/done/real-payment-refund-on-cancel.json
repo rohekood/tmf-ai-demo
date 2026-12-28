@@ -1,7 +1,7 @@
 {
   "title": "Void or refund the payment when a product order is cancelled",
   "description": "Priority: P1. Cancelling an order leaves the payment captured. Item 4 of gap-025-product-order-cancel-followups names this (not edited). Evidence: services/account-payment/internal/adapter/handler/event_handler.go; evt.order.management.cancelled. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T11:05:05Z",
@@ -69,5 +68,12 @@
     "pr_number": 806,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/806",
     "pushed_at": "2026-12-28T11:08:01Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T11:40:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/806",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. account-payment 100% under -race; cmd/server -count=3 -race and a CPU-loaded -count=2 -cpu 1,2 run did not reproduce the reported flake (not explained); all modules fmt/vet/lint/build, helm lint, check-helm-charts, check-modules-standalone, shellcheck, topology tests, tests/e2e pass; merge-tree with origin/main clean. Own mutations killed: refund UPDATE without status condition, void ignoring refunded, authorize ignoring payment_voids, cancel without void marker. Compose smoke (broker, postgres, account-payment, traffic from a throwaway container): a burst of 6 cancels plus a compensation void gave one refund (mock logged 2 refunds across 2 sagas, one each), already_refunded/already_voided on repeats; cancel before capture declined the late authorize SagaVoided; void then cancel gave already_voided; not_found ignored. Concurrency: authorize, void and cancel share the saga advisory lock; the refund UPDATE is conditional on done; the refund key refund-<payment id> is honoured by the mock. A gateway timeout rolls the transaction back and the retry reuses the key. No outbox judged acceptable (redelivery of the cancel event repairs a lost publish, same as the saga replies, and the docs say so). Four non-blocking findings are in real-payment-refund-on-cancel-followups: empty decline reason when an authorize is replayed after a pure refund, the in-memory mock cannot refund a pre-restart capture (dead-letters), the lost-event dependency note, and the done-until-retry window after a timed-out refund."
   }
 }

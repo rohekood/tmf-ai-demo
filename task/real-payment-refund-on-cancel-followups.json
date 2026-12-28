@@ -27,6 +27,22 @@
     {
       "step": "tmf-gitops mirror of the new binding ex.domain.order -> q.account.payment.saga for evt.order.management.cancelled and the env.gatewayTimeout value (tmf-gitops is on hold; raise when it resumes).",
       "done": false
+    },
+    {
+      "step": "authorizeUnderLock does not handle a payment stored 'refunded': a redelivered cmd.payment.transaction.authorize for a saga whose order was cancelled and refunded (no compensation void, so no payment_voids marker) is answered evt.payment.transaction.declined with an EMPTY reason (seen in a compose smoke). No money moves and pocv ignores a late reply, but the reason should be SagaVoided; add case domain.PaymentRefunded next to PaymentVoided in services/account-payment/internal/usecase/saga.go and a test.",
+      "done": false
+    },
+    {
+      "step": "The mock gateway keeps captures in memory, so after an account-payment restart (or with more than one replica) a cancel of an order captured before the restart fails Refund with 'unknown payment reference', is retried 3 times and dead-lettered (seen in a compose smoke). Make the mock refund any reference it issued (mock- prefix, derive state from the key or reference) or document the limit in payment-gateway.md s.7 and the chart README; a real adapter does not have this.",
+      "done": false
+    },
+    {
+      "step": "No outbox for evt.payment.refunded: a crash between the DB commit of 'refunded' and the publish loses the event only until the cancel event is redelivered, and a normal ack-after-handle consumer does redeliver it, so the loss window is the broker's own at-least-once; if a consumer ever needs a guaranteed refunded notice (customer notification), add an outbox then. Recorded here so the notification follow-up above states the dependency.",
+      "done": false
+    },
+    {
+      "step": "After a timed-out Refund that the provider did complete, the payment stays 'done' until the retry (same refund key) reads the first answer back; between the two, the REST payment status shows done. Mention this window in services/account-payment/docs/ARCHITECTURE.md or surface a 'refund pending' state when the partial-refund ledger task lands.",
+      "done": false
     }
   ]
 }
