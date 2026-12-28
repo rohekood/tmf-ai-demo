@@ -78,7 +78,7 @@ Adhering to TMF629 Notification patterns. The outbox relay publishes them all to
 | :--- | :--- | :--- |
 | `evt.customer.created` | `Customer` | Successfully onboarded a customer. |
 | `evt.customer.updated` | `Customer` | Successfully updated a customer profile. |
-| `evt.customer.deleted` | `CustomerDeleteNotification` | Successfully removed a customer. |
+| `evt.customer.deleted` | `CustomerDeleteNotification` | Successfully removed a customer. Means "erase from every service": contract in [`docs/architecture/PERSONAL_DATA.md`](../../../docs/architecture/PERSONAL_DATA.md) section 4. |
 | `evt.customer.statusChanged` | `CustomerStatusChange` | Customer state changed (e.g., Active -> Suspended). |
 
 ### 3.3 Events (Inputs)

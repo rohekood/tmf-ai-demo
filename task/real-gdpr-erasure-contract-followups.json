@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-contract review",
+  "description": "Non-blocking findings from the round 3 review of PR #804 (https://github.com/rohekood/tmf-ai-demo/pull/804), parent task real-gdpr-erasure-contract.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs, services/*",
+  "depends_on": [
+    "real-gdpr-erasure-contract"
+  ],
+  "checklist": [
+    {
+      "step": "Void versus in-flight retry (PERSONAL_DATA.md 4.11 item 2): state that the durable retry re-reads the erasure_requests state (and the void entry) immediately before the delete transaction and does nothing when the request is voided, and that the erasure-void command is refused once the delete has committed (state past committed), so a late void cannot make replay skip a customer already erased and later restored",
+      "done": false
+    },
+    {
+      "step": "Request entries under requests/ are not signed (only voids are). Anyone holding the append-only credential can plant a request entry for any customer_ref and replay would erase that customer. Sign request entries with ERASURE_LEDGER_KEY too and make replay ignore (and alert on) any object under requests/ or voids/ with a missing or invalid signature or a key_version it does not know; state that a foreign void must not suppress an erasure",
+      "done": false
+    },
+    {
+      "step": "State the acknowledgement point: when the caller of the erase API is told the request is accepted (after the intent transaction, or only after the journal append), so a restore that rolls back an intent row before the append cannot silently drop a request the data subject was told was accepted",
+      "done": false
+    },
+    {
+      "step": "Say how replay treats an unvoided entry whose customer is absent but whose tombstone ledgers do not show every expected service confirmed (re-publish evt.customer.deleted anyway) and cover it in the e2e task",
+      "done": false
+    }
+  ]
+}

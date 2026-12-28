@@ -1,0 +1,169 @@
+{
+  "title": "GDPR erasure contract: personal data inventory and erase on evt.customer.deleted",
+  "description": "Priority: P1. Only account-payment and customer-management consume evt.customer.deleted; personal data also lives in customer-engagement, appointment, order-management, quote, credit-check, shopping-cart and geo-address. Evidence: services/account-payment/internal/adapter/handler/event_handler.go, services/customer-management/internal/transport/rabbitmq/constants.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Deliverable: docs/architecture/PERSONAL_DATA.md (inventory and contract) and docs/interfaces/customer-erasure.json. Follow-up tasks created: real-gdpr-erasure-account-payment, real-gdpr-erasure-agreement, real-gdpr-erasure-appointment, real-gdpr-erasure-assurance, real-gdpr-erasure-billing-invoicing, real-gdpr-erasure-consumer-kit, real-gdpr-erasure-credit-check, real-gdpr-erasure-customer-engagement, real-gdpr-erasure-customer-management, real-gdpr-erasure-e2e, real-gdpr-erasure-external-systems, real-gdpr-erasure-geo-address, real-gdpr-erasure-order-decomposition, real-gdpr-erasure-order-management, real-gdpr-erasure-party-management, real-gdpr-erasure-pocv, real-gdpr-erasure-pricing, real-gdpr-erasure-product-inventory, real-gdpr-erasure-qualification, real-gdpr-erasure-quote, real-gdpr-erasure-rating, real-gdpr-erasure-service-inventory, real-gdpr-erasure-service-ordering, real-gdpr-erasure-shopping-cart.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs, services/*",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Personal-data inventory per service (tables, columns, purpose, retention) in docs",
+      "done": true
+    },
+    {
+      "step": "Erase/anonymise contract on evt.customer.deleted (idempotent, what is kept for legal reasons e.g. invoices)",
+      "done": true
+    },
+    {
+      "step": "Per-service follow-up tasks created and listed for each service that holds personal data but does not consume the event",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.customer.deleted means erase from every service, body stays {id}; the person (party) is a separate subject erased through the party deletion flow.",
+      "rationale": "A customer is a role of a person: a person can have another customer, so a customer deletion must not erase the party. Rejected: adding partyId to the event (consumers key by customer id, an extra field widens the contract for no consumer)."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Every service with a customer link or customer data consumes the event, including those holding only an opaque customer id.",
+      "rationale": "One uniform rule is verifiable; a tiering by re-identifiability depends on judgement and the id stays linkable via audit copies and backups. Rejected: no consumer for opaque-id services, which leaves the ids in place."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Anonymise with a fresh random per-service tombstone id; ledger stores an HMAC of the customer id, not the id.",
+      "rationale": "A hash or constant would link records across services or collide with unique keys; customer ids can be caller-supplied. Rejected: plain SHA-256 (guessable if ids embed identifiers)."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit rows are redacted in place (whitelist projection), never deleted; erase runs in one local transaction per service with a confirmation event and a completion ledger in customer-management.",
+      "rationale": "Deleting audit rows loses the who-did-what trail; redaction keeps it. Rejected: leaving audit untouched (copies the full deleted row)."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Legal retention periods are recorded as RECOMMENDATIONS needing owner or legal confirmation: 7 years for invoices, payments, orders, agreements; 13 months other audit; ledger = backup retention + 30 days (min 90); 72 h completion alert; 30 d logs.",
+      "rationale": "The repository does not state the jurisdiction and no period was decided earlier. Rejected: presenting a number as decided."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "geo-address gets a task depending on gap-025-geo-address-register-retention rather than an event consumer; service-activation and resource-* get none.",
+      "rationale": "Geo-address rows have no customer key; service-activation holds only an indirect place id in JSON; resource-* hold no person or customer data."
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Created 24 follow-up tasks (kit, e2e, external systems, customer-management, party-management, billing-invoicing, geo-address, 14 consumers) without editing any existing task.",
+      "rationale": "Kit first so 20 services share one implementation; e2e proves the chain."
+    },
+    {
+      "timestamp": "2026-12-28T06:46:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answers of 2026-12-28 adopted as decided in docs/architecture/PERSONAL_DATA.md and docs/interfaces/customer-erasure.json: (1) jurisdiction EU/GDPR with the recommended periods: 7 years for invoices, payments, orders and agreements (anonymised), 13 months other audit rows, 30 days logs, ledger retention of backup retention + 30 days (at least 90), 72 hour completion alert; (2) Credit Check deletes credit history unless open arrears or recent defaults, which are kept restricted on legitimate interest for a limited time, then deleted; (3) erasure requests deletion at every external provider by default, with retries and reporting.",
+      "rationale": "Answers given by the owner. The owner fixed no value for 'recent' or 'limited time', so the doc keeps them labelled as recommendations (default within 24 months, hold until settled and at most 24 months after the erasure request) instead of presenting invented figures as decided. Rejected: making provider deletion a flag (owner said default) and editing tasks that existed on main (only the two new follow-up tasks real-gdpr-erasure-credit-check and real-gdpr-erasure-external-systems were changed)."
+    },
+    {
+      "timestamp": "2026-12-28T06:53:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Restore replay source is an append-only erasure journal outside Postgres (entry: customer_ref, id encrypted with ERASURE_LEDGER_KEY, requested_at), appended and confirmed BEFORE the delete transaction; replay takes every entry inside the ledger retention, not only those newer than the backup; PERSONAL_DATA.md 4.11 and BACKUP_RESTORE.md s.5 step 6.",
+      "rationale": "Review round 1: the completion ledger, tombstone ledgers and evt.customer.deleted outbox rows all live in databases a restore rolls back, with an RPO of up to 6h and no PITR. Rejected: the ledger as replay source (rolled back); async shipping from an outbox table (window where the erasure exists only in the rolled-back database); re-deriving from the identity provider alone (not every customer has a login, and the provider is itself erased); 'newer than the backup' filtering (restore points differ per database and single databases are restored; replay is idempotent). The store itself is an owner choice, recorded as a question; until a journal or PITR exists the doc states that erasures after the newest backup are lost in a restore."
+    },
+    {
+      "timestamp": "2026-12-28T06:53:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Review follow-ups folded in and task real-gdpr-erasure-contract-followups removed (it was new in this PR and had no items left): loyalty audit trigger cited at :34; scrubbed pending outbox rows get a terminal never-relayed status per service (DEAD or added, defined in the consumer kit); customer-erasure.json labels the 24 months default a recommendation; the 72h alert is no longer labelled a recommendation. pocv outbox pruning corrected (POCV_OUTBOX_RETENTION on main); only pricing has no outbox pruner.",
+      "rationale": "Review round 1 asked for these; an empty follow-up task would be an invalid board entry, and no task from main was edited."
+    },
+    {
+      "timestamp": "2026-12-28T10:28:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure journal lives in a versioned, append-only, write-once (object lock) bucket next to the off-host backups, one object per entry, with a credential that can append but not read or delete. PITR of the customer-management database is not required. PERSONAL_DATA.md 4.11 and 6, BACKUP_RESTORE.md step 6, and the new tasks consumer-kit and customer-management now state this as decided.",
+      "rationale": "Owner answered 'Write-once bucket' on 2026-12-28. Rejected: requiring PITR/continuous WAL archiving instead, because the owner did not choose it and it would not recreate the consumers' tombstones. No task that existed on main was edited."
+    },
+    {
+      "timestamp": "2026-12-28T10:32:22Z",
+      "recorded_by": "task-worker",
+      "decision": "A journal entry is a committed intent: appended only after authentication, authorisation and eligibility pass, immediately before the delete transaction; a durable retry (erasure_requests ledger plus outbox row) drives it to completion; a non-retryable refusal after the append writes a signed void entry; replay skips voided requests and completes any unvoided entry whose customer is present. Voids are written by the service's append-only credential (automatic) or by an operator through an audited erasure-void command with a second approver (labelled recommendation). Replay uses a separate read-only credential; ERASURE_LEDGER_KEY has versions recorded per entry and escrow; if it is lost, replay falls back to matching the HMAC customer_ref against restored customers and the per-service ledgers. PERSONAL_DATA.md 4.5, 4.10, 4.11 and BACKUP_RESTORE.md s.5, s.8 updated; consumer-kit, customer-management and e2e tasks aligned.",
+      "rationale": "Review round 2: the earlier claim that a failed delete leaves a harmless entry was wrong after a restore, since entries are immutable and replay deletes whatever exists. Rejected: skipping unconfirmed entries on replay (would drop an erasure the service owed the subject, and the entry is only written after eligibility passed); deleting or editing entries (object lock forbids it); giving the service credential read access (a compromised service could read the journal); making operators use the bucket console for voids (unsigned, unaudited). The void authority is a recommendation, not an owner decision. Followups task items folded in and the file removed (new in this PR). BACKUP_RESTORE s.5 now closes ingress and the BFF from step 1."
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "raised_by": "task-worker",
+      "question": "Which jurisdiction and legal retention periods apply to invoices, payment records, orders, signed agreements and audit rows?",
+      "context": "docs/architecture/PERSONAL_DATA.md 4.7 recommends 7 years (financial year end) for invoices, payments, orders and agreements and 13 months for other audit rows; the repo does not name a jurisdiction. The doc and tasks proceed on the recommendation.",
+      "answer": "EU/GDPR, use recommendations",
+      "answered_at": "2026-12-28T06:46:48Z"
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "raised_by": "task-worker",
+      "question": "What should Credit Check do with a former customer's credit history on erasure: always delete, or keep rows with open arrears or a default in the last 24 months, restricted to debt recovery and fraud checks?",
+      "context": "Credit Check owns the history (owner decision gap-025-credit-history-source). Recommendation in 4.7; real-gdpr-erasure-credit-check deletes until answered.",
+      "answer": "Keep if arrears/defaults",
+      "answered_at": "2026-12-28T06:46:48Z"
+    },
+    {
+      "timestamp": "2026-12-28T00:52:59Z",
+      "raised_by": "task-worker",
+      "question": "Should a customer's erasure by default also request deletion at the external providers (payment vault, identity provider, notification provider, credit bureau)?",
+      "context": "Section 4.11; task real-gdpr-erasure-external-systems records the answer.",
+      "answer": "Yes, by default",
+      "answered_at": "2026-12-28T06:46:48Z"
+    },
+    {
+      "timestamp": "2026-12-28T06:53:16Z",
+      "raised_by": "task-worker",
+      "question": "Where should the erasure journal live (the append-only replay record outside Postgres)? Recommended: a versioned write-once (object lock) bucket or prefix next to the off-host backups, with an append-only credential. Alternative: require PITR/continuous WAL archiving of the customer-management database.",
+      "context": "docs/architecture/PERSONAL_DATA.md 4.11. Without a store outside the restored databases (or PITR), an erasure made after the newest backup (up to 6 h) is lost in a restore and cannot be replayed. The contract and tasks fix the required properties and proceed on the recommendation; the store is a new durable dependency only the owner can approve.",
+      "answer": "Write-once bucket",
+      "answered_at": "2026-12-28T10:28:17Z"
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-contract",
+    "pr_number": 804,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/804",
+    "pushed_at": "2026-12-28T00:55:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T10:33:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/804",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Void versus in-flight retry (PERSONAL_DATA.md 4.11 item 2): state that the durable retry re-reads the erasure_requests state (and the void entry) immediately before the delete transaction and does nothing when the request is voided, and that the erasure-void command is refused once the delete has committed (state past committed), so a late void cannot make replay skip a customer already erased and later restored",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 509
+      },
+      {
+        "summary": "Request entries under requests/ are not signed (only voids are). Anyone holding the append-only credential can plant a request entry for any customer_ref and replay would erase that customer. Sign request entries with ERASURE_LEDGER_KEY too and make replay ignore (and alert on) any object under requests/ or voids/ with a missing or invalid signature or a key_version it does not know; state that a foreign void must not suppress an erasure",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 509
+      },
+      {
+        "summary": "State the acknowledgement point: when the caller of the erase API is told the request is accepted (after the intent transaction, or only after the journal append), so a restore that rolls back an intent row before the append cannot silently drop a request the data subject was told was accepted",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 509
+      },
+      {
+        "summary": "Say how replay treats an unvoided entry whose customer is absent but whose tombstone ledgers do not show every expected service confirmed (re-publish evt.customer.deleted anyway) and cover it in the e2e task",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 509
+      }
+    ],
+    "notes": "Round 2 blocker resolved: 4.11 item 2 makes a journal entry a committed intent (intent plus outbox retry row in one transaction, append after auth/eligibility, idempotent fixed key, durable retry, signed void for non-retryable refusal, audited two-approver void command) and item 4 replays voids first and completes unvoided unconfirmed entries. Crash windows (intent not appended, appended not deleted, deleted not confirmed) all converge. HMAC fallback leaks nothing. BACKUP_RESTORE.md diff against main only adds journal content (step 1 ingress, step 6, s.6 bullet, s.8); no other claim changed. No existing main task edited (only this task). Board validator clean, links resolve, merge-tree clean, no code changed so go checks unaffected. Four non-blocking hardening items tracked in real-gdpr-erasure-contract-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T10:34:34Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only PR (three-dot diff: PERSONAL_DATA.md, customer-erasure.json, BACKUP_RESTORE.md journal additions, small doc pointers; no pre-existing task edited except the move to done/). Board validator clean (765 files), markdown links and JSON valid, merge-tree clean. Sampled inventory against migrations of account-payment, credit-check, agreement, service-inventory, service-ordering: tables/columns match. Re-read crash-window reasoning (committed intent, append-first, void entries, replay completes unvoided entries): consistent. Reviewer follow-ups (void vs retry race, unsigned request entries, ack point vs restore, absent customer missing confirmations) are contract refinements filed in task/real-gdpr-erasure-contract-followups.json and judged non-blocking; none reopens the restore hazard."
+  }
+}

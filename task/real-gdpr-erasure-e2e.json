@@ -1,0 +1,63 @@
+{
+  "title": "GDPR erasure: end-to-end test that deleting a customer leaves no personal data",
+  "description": "Priority: P2. The per-service tasks each test their own erase; nothing proves the chain: delete a customer after a full checkout and check every service database, every outbox, the audit tables, the queues and the completion ledger. Evidence: docs/architecture/PERSONAL_DATA.md sections 4 and 5; tests/e2e/e2e_test.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tests/e2e",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit",
+    "real-gdpr-erasure-customer-management",
+    "real-gdpr-erasure-party-management",
+    "real-gdpr-erasure-account-payment",
+    "real-gdpr-erasure-credit-check",
+    "real-gdpr-erasure-customer-engagement",
+    "real-gdpr-erasure-appointment",
+    "real-gdpr-erasure-order-management",
+    "real-gdpr-erasure-quote",
+    "real-gdpr-erasure-shopping-cart",
+    "real-gdpr-erasure-qualification",
+    "real-gdpr-erasure-pocv",
+    "real-gdpr-erasure-pricing",
+    "real-gdpr-erasure-agreement",
+    "real-gdpr-erasure-assurance",
+    "real-gdpr-erasure-rating",
+    "real-gdpr-erasure-order-decomposition",
+    "real-gdpr-erasure-service-ordering",
+    "real-gdpr-erasure-service-inventory",
+    "real-gdpr-erasure-product-inventory",
+    "real-gdpr-erasure-billing-invoicing",
+    "real-gdpr-erasure-geo-address"
+  ],
+  "checklist": [
+    {
+      "step": "Scenario: onboard a customer, check out an order with payment, bill it, then delete the customer; wait for the completion ledger to show every expected service confirmed",
+      "done": false
+    },
+    {
+      "step": "Asserts per database that no row, audit copy or outbox payload still holds the customer id or name, and that legal records exist anonymised",
+      "done": false
+    },
+    {
+      "step": "Replays evt.customer.deleted and a late evt.customer.updated and asserts nothing changes or reappears",
+      "done": false
+    },
+    {
+      "step": "Restore scenario: take a dump, erase a customer, restore customer-management and one consumer database from the dump, run the replay command (read-only credential) against the erasure journal, and assert the customer is gone everywhere again and every expected service confirmed before traffic opens",
+      "done": false
+    },
+    {
+      "step": "Crash-after-append scenario: kill customer-management after the journal append and before the delete transaction, assert the durable retry completes the erasure without the caller; then restore from a dump taken before it and assert replay completes (not skips) an unvoided entry whose customer is present and was never confirmed",
+      "done": false
+    },
+    {
+      "step": "Void scenario: a request refused non-retryably after the append writes a signed void entry; an operator void through erasure-void is audited; after a restore the replay skips the voided request and the customer that still exists is NOT erased, and an unsigned or foreign object under voids/ is ignored",
+      "done": false
+    },
+    {
+      "step": "Run in the e2e suite; documented in tests/e2e and the contract doc",
+      "done": false
+    }
+  ]
+}

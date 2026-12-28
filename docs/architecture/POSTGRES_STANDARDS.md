@@ -46,6 +46,7 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
     *   Local runs: set the same variables on the service, for example `DB_MAX_OPEN_CONNS=4 go run ./cmd/server`, or under a service's `environment:` in `docker-compose.yml` (see the commented example at the top of that file). Unset variables keep the defaults above, which match the Helm `dbPool` values.
 
 ## 5. Security & Auditing
+*   **Personal data**: audit copies and outbox payloads hold personal data and are in scope of erasure: [PERSONAL_DATA.md](PERSONAL_DATA.md) (inventory, redaction of `audit.logged_actions`, outbox scrub).
 *   **Credentials**: Never hardcode. Load from Environment Variables (Secrets).
 *   **Mandatory Auditing**:
     *   All services must implement the standard `audit` schema and `logged_actions` table.

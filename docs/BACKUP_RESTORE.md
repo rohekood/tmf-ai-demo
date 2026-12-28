@@ -75,7 +75,9 @@ off-host copy, then an alert if the run fails or the newest backup is older than
 ## 5. Restore procedure (empty or new cluster)
 
 1. **Stop the services** that use the databases (scale to 0 / `docker compose stop <services>`), so
-   nothing starts against a half-restored cluster and no outbox relay publishes.
+   nothing starts against a half-restored cluster and no outbox relay publishes. **Close ingress and the
+   BFF now** and keep them closed through steps 2 to 5 until step 6 has finished: a customer erased
+   after the backup must not be reachable at any point of the restore, not only inside step 6.
 2. Start an **empty** Postgres of the same major version (or newer). Compose: `docker compose up -d
    postgres`; `db-init.sql` creates the empty databases. **Wait until it accepts TCP connections**
    (`pg_isready -h 127.0.0.1`), not just the socket: the image's entrypoint runs a temporary server
@@ -84,9 +86,22 @@ off-host copy, then an alert if the run fails or the newest backup is older than
 3. `RESTORE_GLOBALS=1 scripts/pg-backup.sh restore <dir>` (drop `RESTORE_GLOBALS` if the roles exist).
    Add `RESTORE_REPLACE=1` only to overwrite databases that hold data, and only on purpose.
    A single database: put only its `.dump` (with its line in a fresh `SHA256SUMS`) in a directory.
-4. **Check** (s.6) before starting any service.
-5. Start the services. Each runs `Up()`: a backup from an older release is migrated forward; a
+4. **Check** (s.6) before starting any service. Ingress and the BFF are still closed (step 1).
+5. Start the services (ingress and the BFF stay closed until step 6 finishes). Each runs `Up()`: a backup from an older release is migrated forward; a
    backup at the current version is a no-op (`no change`).
+6. **Replay the erasure journal before opening traffic.** A restore brings erased customers back and
+   rolls back the ledgers that record the erasures, so every erasure made after the backup is missing
+   from the restored databases. Keep ingress and the BFF closed, then run the replay command of
+   customer-management (task `real-gdpr-erasure-customer-management`) against the **erasure journal**,
+   a write-once (object lock) bucket next to the off-host backups, outside Postgres and untouched by the restore
+   ([architecture/PERSONAL_DATA.md](architecture/PERSONAL_DATA.md) section 4.11). The command uses the
+   separate **read-only replay credential** (the services' append-only credential cannot read) and
+   `ERASURE_LEDGER_KEY`. It first reads the **void entries** and skips every voided request, then
+   re-deletes every other journaled customer that reappeared, including one whose request was
+   journaled but never confirmed (a committed intent is completed, not skipped), republishes
+   `evt.customer.deleted` and returns when every expected service has confirmed. Only then open
+   traffic. Without the journal, erasures after the newest backup cannot be replayed: see section
+   4.11, item 6. PITR is not required for this.
 
 ## 6. Verification after a restore
 
@@ -100,6 +115,9 @@ off-host copy, then an alert if the run fails or the newest backup is older than
   order/customer ids across order-management, order-decomposition, billing and the inventories for
   the window since the backup time, and replay or re-enter what is missing. Purge or recreate the
   RabbitMQ queues if their messages predate the restored state.
+* **Erasures (needs the erasure journal):** every journaled customer that was not voided is gone again in every database
+  (the replay of s.5 step 6 reports it); a customer that was erased after the backup must not be
+  visible through any API before that replay has finished.
 * A code version **older** than the restored database cannot start (`no migration found for version N`, checked on
   golang-migrate 4.20.1): deploy the release that matches the backup's version, or newer.
 
@@ -136,6 +154,9 @@ in that repository for now:
 * continuous WAL archiving and point-in-time recovery, which are what make the 15-minute RPO
   reachable;
 * off-host backup storage, encryption keys, retention and lifecycle rules as code;
+* the **erasure journal bucket** (versioned, object lock, retention of at least 90 days and the ledger
+  retention of PERSONAL_DATA.md 4.5, an append-only service credential, a separate read-only replay
+  credential, the `ERASURE_LEDGER_KEY` secret and its escrow; section 4.11), next to the off-host backup storage;
 * backup-age and failure alerts;
 * a periodic restore drill (for example monthly, into a scratch namespace).
 
