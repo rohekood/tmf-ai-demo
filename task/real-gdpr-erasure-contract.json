@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:52:59Z",
@@ -101,5 +101,23 @@
     "pr_number": 804,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/804",
     "pushed_at": "2026-12-28T00:55:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T06:50:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/804",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Restore replay is unsound: the completion ledger that feeds the replay lives in customer-management's database, which a restore rolls back; erasures after the newest backup are lost (as are the per-service ledgers and the deleted-event outbox rows). Name a replay record that survives a restore of its own database, or require PITR, and say what happens to erasures after the last backup.",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 487
+      },
+      {
+        "summary": "Overclaim: pocv does prune PUBLISHED outbox rows on main (outbox.Pruner, POCV_OUTBOX_RETENTION default 168h); only pricing does not. Fix section 3.10 outbox row and section 3.14.",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 279
+      }
+    ],
+    "notes": "Citations (all checked by script), inventory for 15 services, event shape, owner answers, board rules, merge-tree and go checks pass. Non-blocking findings are in real-gdpr-erasure-contract-followups."
   }
 }

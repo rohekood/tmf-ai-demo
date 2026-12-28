@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-contract review",
+  "description": "Non-blocking findings from the review of PR 804 (https://github.com/rohekood/tmf-ai-demo/pull/804), parent task real-gdpr-erasure-contract.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs, services/*",
+  "depends_on": [
+    "real-gdpr-erasure-contract"
+  ],
+  "checklist": [
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md line 157: loyalty_transactions audit trigger is at 000004_loyalty_transactions.up.sql:34, not :32 (line 32 is the backfill INSERT)",
+      "done": false
+    },
+    {
+      "step": "Section 4.9 and inventory: DEAD status exists only in some services (appointment, assurance, billing-invoicing, pocv, resource-allocation); customer-management and others have PENDING/PUBLISHED/FAILED only. State a terminal never-relayed status per service and have real-gdpr-erasure-consumer-kit define it",
+      "done": false
+    },
+    {
+      "step": "docs/interfaces/customer-erasure.json: label \"recent default (defaults_last_24_months above zero)\" as a recommendation, as PERSONAL_DATA.md and the credit-check task do",
+      "done": false
+    },
+    {
+      "step": "task real-gdpr-erasure-customer-management: the 72 hour completion alert is labelled \"(recommendation)\" but is decided (owner: use the recommendations); make the labelling consistent",
+      "done": false
+    }
+  ]
+}
