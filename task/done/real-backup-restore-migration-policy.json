@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1. MIGRATIONS.md facts checked against the repo: the seven down-less versions (customer-management 000002/3/4/6, party-management 000003/4/5) are exactly the full set; appointment 000004/000005 down comments match the description; #796 (f9d2b830) edited appointment 000001 and 000005 up files and #798 (41a2f233) edited resource-allocation 000001 up only (plus new 000005), neither PR body says edited in place, as the doc now states. Scripts run on a throwaway postgres:15 container (removed): unlisted dump refused by verify and restore, nothing changed; globals replay tolerates existing roles, stops on a non-'exists' error and on an unreachable host before restoring any database. shellcheck clean, pg-backup.test.sh passes, merge-tree with origin/main clean, only this task's JSON files changed under task/. Open non-blocking items stay in real-backup-restore-migration-policy-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T00:38:57Z",
+    "verdict": "merge",
+    "notes": "Re-ran pg-backup.test.sh (pass) and shellcheck (clean); mutation removing the populated-DB refusal failed 3 tests, reverted. Real run on a throwaway postgres:15 container (removed): backup, verify, drop DB, restore with RESTORE_GLOBALS, data back (3 rows), rerun refused. Diff scope docs/scripts/task files only; RPO/RTO labelled recommendations, dumps-only and WAL/PITR on hold stated honestly; spot-checked party db name, rabbitmq definitions, migration log line, advisory lock claim, follow-ups task. Board validator clean, merge-tree clean."
   }
 }
