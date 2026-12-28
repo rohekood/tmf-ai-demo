@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: shared consumer kit (pkg/erasure, audit redaction template, confirmation event)",
   "description": "Priority: P1. Every service must implement the same erase mechanics (docs/architecture/PERSONAL_DATA.md section 4: one transaction, random tombstone id, HMAC ledger, audit redaction, outbox scrub, confirmation). Building it once in pkg keeps 20 service tasks small and uniform. Evidence: docs/architecture/PERSONAL_DATA.md sections 4.3 to 4.10; pkg/outbox/pruner.go and pkg/rabbitmq as the model for a shared helper. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/, scripts/rabbitmq, docs",
   "skill": "service-architecture-review",
@@ -131,8 +131,30 @@
   "review": {
     "reviewed_at": "2026-12-28T13:28:11Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/811",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Checks, race coverage (100% pkg/erasure and s3journal), standalone modules, topology tests, merge-tree all clean; crypto, SECURITY DEFINER and guard semantics verified; mutations killed. MinIO image not pullable, SeaweedFS accepted. Seven non-blocking findings tracked in real-gdpr-erasure-consumer-kit-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Delete markers hide journal entries from replay: List/Get read current versions only. Object lock does not prevent DeleteObject adding a delete marker on a versioned bucket, so replay would not re-erase that customer after a restore. Fix: list versions, fail the replay (or alert and fail) on a delete marker under requests/ or voids/, otherwise read the latest non-marker version; add a test.",
+        "file": "pkg/erasure/s3journal/s3journal.go",
+        "line": 101
+      },
+      {
+        "summary": "LoadKeys accepts ERASURE_REF_KEY equal to ERASURE_LEDGER_KEY or to a previous ledger key. Reject, with a test.",
+        "file": "pkg/erasure/keys.go",
+        "line": 92
+      },
+      {
+        "summary": "Fail open: any APP_ENV other than production/prod, including unset, runs on the public dev keys, and docs/PRODUCTION_SECRETS.md:53-57 claims the service logs this but the kit logs nothing. Fix: dev keys only when APP_ENV is in an explicit allowlist (dev, development, test, local); unset or unknown (staging too) requires real keys; log a warning when dev keys are used; code comments and docs must agree; test the unset case.",
+        "file": "pkg/erasure/keys.go",
+        "line": 58
+      },
+      {
+        "summary": "OutboxStatusMigration: down only drops the constraint and does not restore the previous one; up drops only the default-named constraint, so a differently named CHECK still rejects DEAD; ADD NOT VALID and VALIDATE share one migration transaction, holding ACCESS EXCLUSIVE through the scan. Fix: down restores the prior status list (parameter), allow naming/dropping the existing constraint (parameter or documented requirement with a test), and emit VALIDATE as a separate migration/transaction.",
+        "file": "pkg/erasure/sql/outbox_status.down.sql.tmpl",
+        "line": 1
+      }
+    ],
+    "notes": "Checks, race coverage (100% pkg/erasure and s3journal), standalone modules, topology tests, merge-tree all clean; crypto, SECURITY DEFINER and guard semantics verified; mutations killed. MinIO image not pullable, SeaweedFS accepted. Seven non-blocking findings tracked in real-gdpr-erasure-consumer-kit-followups. OVERRIDE by pr-decision: items 2,3,4,5 of the followups file (delete markers hide journal entries from replay, equal keys, fail-open dev keys with a false logging claim, outbox migration down/constraint name/lock) block; items 1,6,7 stay follow-ups."
+  },
+  "stage": "needs_work"
 }
