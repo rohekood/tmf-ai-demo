@@ -1,0 +1,37 @@
+{
+  "GET /credit-check-api/v1/exemptions": {
+    "description": "Credit Check admin API (services/credit-check/docs/ARCHITECTURE.md section 2c): lists credit exemptions, newest first, at most 500, revoked and expired ones included. Needs a bearer token (pkg/apiauth, docs/architecture/API_AUTH.md) carrying the scope credit-exemption:manage:any: 401 without a valid token (also on an unknown path), 403 with WWW-Authenticate error=\"insufficient_scope\" without the scope. There is no customer-level scope. Optional query customerId filters to one customer. Served on the service's HTTP_PORT next to the probes; not exposed to customers or through the BFF.",
+    "response": "[exemption] (an empty array when there are none)"
+  },
+  "POST /credit-check-api/v1/exemptions": {
+    "description": "Grants an exemption: the customer is approved without scoring (score 0, reason EXEMPT_CUSTOMER) for the currency named, or every currency, inside the validity window. A currency without configured limits is still refused (unsupported_currency) whatever the exemption. Same token and scope as the list. 201 with a Location header; 400 {code: badRequest, reason} for a body that is not JSON, has an unknown field, a blank customerId or reason, a currency that is neither a 3-letter ISO 4217 code nor ALL, a reason over 500 characters, or a validUntil that is not after validFrom or already past; 500 {code: internal} for a store failure. The grantor (grantedBy) and the audit user are the token's sub, never a field of the body.",
+    "payload": {
+      "customerId": "string (required, at most 255 characters)",
+      "currency": "string (optional; a 3-letter ISO 4217 code in any case, or ALL; absent or blank means ALL)",
+      "reason": "string (required, at most 500 characters; free text: it is personal data of class D1 in docs/architecture/PERSONAL_DATA.md)",
+      "validFrom": "date-time (optional, default now; inclusive)",
+      "validUntil": "date-time (optional, default no end; exclusive; must be after validFrom and in the future)"
+    },
+    "response": "exemption"
+  },
+  "POST /credit-check-api/v1/exemptions/{id}/revoke": {
+    "description": "Revokes an exemption: from the next credit check on the customer is scored again. The row is kept (status revoked, revokedAt, revokedBy). Revoking one already revoked is a 200 that changes nothing (the first revocation is kept). 404 {code: notFound} for an unknown or malformed id. Same token and scope as the list.",
+    "response": "exemption"
+  },
+  "exemption": {
+    "description": "The shape of an exemption in the answers above.",
+    "payload": {
+      "id": "uuid",
+      "customerId": "string",
+      "currency": "string (ISO 4217 code, or ALL)",
+      "reason": "string",
+      "grantedBy": "string (the granting operator's token subject)",
+      "validFrom": "date-time",
+      "validUntil": "date-time (absent when there is no end)",
+      "status": "string: active (honoured now), scheduled (validFrom is in the future), expired (validUntil has passed), revoked (wins over the others)",
+      "revokedAt": "date-time (revoked only)",
+      "revokedBy": "string (revoked only)",
+      "createdAt": "date-time"
+    }
+  }
+}

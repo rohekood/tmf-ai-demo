@@ -20,13 +20,20 @@ type billIssued struct {
 	Currency         string `json:"currency"`
 	Gross            string `json:"gross"`
 	AmountDue        string `json:"amountDue"`
-	BillDate         string `json:"billDate"`
+	// CreditBalance is what the bill owes the customer when its credit lines outweigh its charges
+	// (amountDue would be negative); "0.00" otherwise.
+	CreditBalance string `json:"creditBalance"`
+	BillDate      string `json:"billDate"`
 }
+
+// nonNegative is the amount, or zero for a negative one: the consumers read the amounts of this
+// event as non-negative decimals, and what a negative bill owes the customer is CreditBalance.
+func nonNegative(minor int64) int64 { return max(minor, 0) }
 
 func toBillIssued(b domain.Bill) billIssued {
 	return billIssued{
 		BillID: b.ID, BillingAccountID: b.BillingAccountID, CustomerID: b.BillingAccountID, Period: b.Period,
-		Currency: b.Currency, Gross: domain.FormatMinor(b.Gross), AmountDue: domain.FormatMinor(b.AmountDue()),
-		BillDate: b.BillDate.UTC().Format(time.RFC3339),
+		Currency: b.Currency, Gross: domain.FormatMinor(nonNegative(b.Gross)), AmountDue: domain.FormatMinor(nonNegative(b.AmountDue())),
+		CreditBalance: domain.FormatMinor(nonNegative(-b.AmountDue())), BillDate: b.BillDate.UTC().Format(time.RFC3339),
 	}
 }

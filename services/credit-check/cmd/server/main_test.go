@@ -147,6 +147,10 @@ func testEnv(extra map[string]string) func(string) string {
 			return testDBURL
 		case "HTTP_PORT":
 			return testProbePort
+		case "AUTH_ISSUER_URL":
+			return "http://issuer.invalid/"
+		case "AUTH_AUDIENCE":
+			return "http://localhost/api"
 		}
 		return ""
 	}
@@ -181,6 +185,17 @@ func seedHistory(t *testing.T, dbURL string, rows ...string) {
 	for _, r := range rows {
 		require.NoError(t, db.Exec("INSERT INTO credit_history (customer_id, customer_since, defaults_last_24_months, arrears_amount) VALUES "+r).Error)
 	}
+}
+
+// openTestDB opens the database at dbURL, closed on cleanup.
+func openTestDB(t *testing.T, dbURL string) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return db
 }
 
 func TestRun_NoDBURL(t *testing.T) {
@@ -555,6 +570,10 @@ func TestRun_DefaultsTheBrokerURL(t *testing.T) {
 			return testProbePort
 		case "DB_URL":
 			return testDBURL
+		case "AUTH_ISSUER_URL":
+			return "http://issuer.invalid/"
+		case "AUTH_AUDIENCE":
+			return "http://localhost/api"
 		}
 		return ""
 	}))
@@ -622,7 +641,13 @@ func TestRun_AnswersAgainAfterBrokerConnectionLoss(t *testing.T) {
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
 	_ = os.Setenv("DB_URL", testDBURL)
-	t.Cleanup(func() { _ = os.Unsetenv("RABBITMQ_URL"); _ = os.Unsetenv("DB_URL") })
+	_ = os.Setenv("AUTH_ISSUER_URL", "http://issuer.invalid/")
+	_ = os.Setenv("AUTH_AUDIENCE", "http://localhost/api")
+	t.Cleanup(func() {
+		for _, k := range []string{"RABBITMQ_URL", "DB_URL", "AUTH_ISSUER_URL", "AUTH_AUDIENCE"} {
+			_ = os.Unsetenv(k)
+		}
+	})
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)

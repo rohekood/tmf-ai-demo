@@ -6,12 +6,19 @@ account-payment:
   enabled: false
 bff:
   enabled: true
+  env:
+    # Paired with credit-check.enabled (see below): the pre-check needs a deployed Credit Check.
+    creditPrecheckEnabled: false
 # Credit Check needs its own database (the credit-history store), the CREDIT_CHECK_DB_URL secret key,
-# the ex.domain.sales exchange and the q.credit.rpc queue bindings (tmf-gitops) before it can run. The BFF's checkout credit pre-check
-# is OFF by default (bff.env.creditPrecheckEnabled=false: checkout unchanged, no credit RPC). When
-# it is on, checkout asks Credit Check and refuses when there is no answer (fail closed), so set
-# bff.env.creditPrecheckEnabled=true only in an environment where credit-check is enabled and its
-# topology exists.
+# the ex.domain.sales exchange and the q.credit.rpc queue bindings (tmf-gitops) before it can run.
+# The BFF's checkout credit pre-check is ON by default in the bff chart (owner decision 2026-12-28)
+# and fails closed: with no Credit Check to answer, every checkout is refused. The umbrella
+# therefore pairs the two switches below, and they MUST change together:
+#   credit-check.enabled=true  AND  bff.env.creditPrecheckEnabled=true   (pre-check on)
+#   credit-check.enabled=false AND  bff.env.creditPrecheckEnabled=false  (this default)
+# Enabling credit-check also needs a real bureau adapter or credit-check env.bureauAllowStandin=true.
+# Setting creditPrecheckEnabled=false with credit-check on is a valid explicit opt-out.
+# scripts/check-helm-charts.sh fails when the BFF has the pre-check on with no credit-check rendered.
 credit-check:
   enabled: false
 customer-management:

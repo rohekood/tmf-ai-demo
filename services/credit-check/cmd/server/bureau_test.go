@@ -188,7 +188,8 @@ func TestRun_StartsTheStandInInProductionWithTheOverride(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, testEnv(map[string]string{"DB_URL": newDatabase(t, "credit_prod"), "APP_ENV": "production", "CREDIT_BUREAU_ALLOW_STANDIN": "true"}))
+		done <- run(ctx, testEnv(map[string]string{"DB_URL": newDatabase(t, "credit_prod"), "APP_ENV": "production", "CREDIT_BUREAU_ALLOW_STANDIN": "true",
+			"AUTH_ISSUER_URL": "https://issuer.example/"}))
 	}()
 	waitProbe(t, probePort(), "/readyz", http.StatusOK)
 

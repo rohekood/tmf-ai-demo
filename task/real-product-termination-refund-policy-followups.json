@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from real-product-termination-refund-policy",
+  "description": "Non-blocking findings of the review of real-product-termination-refund-policy (PR #809, https://github.com/rohekood/tmf-ai-demo/pull/809). Parent task: task/done/real-product-termination-refund-policy.json. See also real-product-termination-credit-followups (the worker's own known limits).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, docs",
+  "depends_on": [
+    "real-product-termination-refund-policy"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ANALYSIS.md still says the opposite of the built behaviour: row 72 (Product Ordering) ends 'no proration or refund' and row 85 (Billing Invoicing) says 'the period already started stays billed as paid at checkout, with no proration or refund (owner confirmation requested; real-product-termination-order)'. Update both rows to the pro-rata credit note, account credit carried to the next bill, creditBalance in evt.bill.issued and the white-box limit (Rating has no billing cycles)",
+      "done": false
+    },
+    {
+      "step": "Close two weak spots found by reviewer mutations that survive the 100% coverage: (1) creditTax rounding constant 1/2 -> 1/3 in services/billing-invoicing/internal/core/domain/credit.go is not killed, add a table case whose VAT fraction lies in [0.5, 0.667) (net x rate = x.6); (2) UnusedDays clamp 'case used < 0' -> 'used < -1' is not killed, add a termination two or more days before the period start",
+      "done": false
+    },
+    {
+      "step": "The carry of an account credit is proven at repository and use-case level and by mutations, but no test runs it end to end through cmd/server (real broker, database, clock) and none runs two bill runs of the same account concurrently against a real database. Add a cmd/server test: credit-only bill in period N, then a bill with charges in period N+1 takes it exactly once (carriedFrom/carriedTo, evt.bill.issued creditBalance), with concurrent runs. A compose smoke cannot do it today because a bill run refuses a period that has not begun",
+      "done": false
+    },
+    {
+      "step": "real-product-termination-credit-payout depends only on this task. Add depends_on real-gdpr-erasure-billing-invoicing (billing-invoicing must erase or anonymise credit notes and carried balances, and a balance owed to an erased customer needs a rule) and an account-closure task: none exists on the board, so create one (account closure with open account credit) or record the decision that closure is out of scope. The edit is to the payout task, which this PR adds",
+      "done": false
+    },
+    {
+      "step": "Customer Engagement dead-letters negative amounts and ignores creditBalance: gross and amountDue are clamped to 0.00 in evt.bill.issued (documented in docs/interfaces/billing-invoicing.json; there is no AsyncAPI file). The customer is told the amount due is 0.00 while the bill owes them money. Covered by the last item of real-product-termination-credit-payout; make sure it is scheduled together with the payout, and add a Customer Engagement contract test that an event with creditBalance > 0 is accepted",
+      "done": false
+    },
+    {
+      "step": "PR description says the self-service task UI text was updated, but task/real-product-termination-self-service.json is unchanged (correct, it already described the pro-rata credit and the board rule forbids editing another task). Make sure that task's UI confirmation text states the credit as 'pro-rata credit, kept as account credit' when it is worked",
+      "done": false
+    },
+    {
+      "step": "ui-lint and ui-build could not run in the review tree (node_modules not installed, no UI file changed in the PR); no action for this PR, noted so the check is not assumed green by the UI",
+      "done": false
+    }
+  ]
+}

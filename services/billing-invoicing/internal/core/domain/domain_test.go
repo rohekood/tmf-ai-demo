@@ -207,7 +207,7 @@ func TestBill_TaxItemsGroupLinesByRate(t *testing.T) {
 }
 
 func TestFormatMinor(t *testing.T) {
-	for minor, want := range map[int64]string{0: "0.00", 5: "0.05", 10: "0.10", 295: "2.95", 1200: "12.00", 100000: "1000.00"} {
+	for minor, want := range map[int64]string{0: "0.00", 5: "0.05", 10: "0.10", 295: "2.95", 1200: "12.00", 100000: "1000.00", -5: "-0.05", -150: "-1.50", -12345: "-123.45"} {
 		assert.Equal(t, want, domain.FormatMinor(minor), want)
 	}
 }

@@ -57,12 +57,34 @@ func (f *fakeBureau) Lookup(ctx context.Context, q domain.BureauQuery) (domain.B
 	return domain.BureauReport{Currency: q.Currency}, nil
 }
 
+// fakeExemptions is the exemption store: the exemptions by customer id, and err (when set) fails
+// every read. reads counts them.
+type fakeExemptions struct {
+	byCustomer map[string][]domain.Exemption
+	err        error
+	reads      []string
+}
+
+func (f *fakeExemptions) ActiveFor(_ context.Context, customerID string) ([]domain.Exemption, error) {
+	f.reads = append(f.reads, customerID)
+	return f.byCustomer[customerID], f.err
+}
+func (*fakeExemptions) List(context.Context, string, int) ([]domain.Exemption, error) {
+	return nil, nil
+}
+func (*fakeExemptions) Create(context.Context, string, domain.Exemption) (domain.Exemption, error) {
+	return domain.Exemption{}, nil
+}
+func (*fakeExemptions) Revoke(context.Context, string, string, time.Time) (domain.Exemption, error) {
+	return domain.Exemption{}, nil
+}
+
 func newUseCase(store *fakeStore, logger *slog.Logger) *usecase.AssessCredit {
 	return newUseCaseWith(store, &fakeBureau{}, logger)
 }
 
 func newUseCaseWith(store *fakeStore, bureau *fakeBureau, logger *slog.Logger) *usecase.AssessCredit {
-	return usecase.NewAssessCredit(domain.NewPolicy(nil, nil), store, bureau, time.Second, logger, func() time.Time { return now })
+	return usecase.NewAssessCredit(domain.NewPolicy(nil, nil), store, &fakeExemptions{}, bureau, time.Second, logger, func() time.Time { return now })
 }
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -152,7 +174,7 @@ func TestAssessLogsTheCorrelationIDs(t *testing.T) {
 // asked (a call costs money and the customer needs no report), so a bureau outage cannot touch it.
 func TestAssessDoesNotLookAnExemptCustomerUp(t *testing.T) {
 	store, bureau := &fakeStore{}, &fakeBureau{err: errors.New("down")}
-	uc := usecase.NewAssessCredit(domain.NewPolicy([]string{"vip"}, nil), store, bureau, time.Second, discard(), func() time.Time { return now })
+	uc := usecase.NewAssessCredit(domain.NewPolicy([]string{"vip"}, nil), store, &fakeExemptions{}, bureau, time.Second, discard(), func() time.Time { return now })
 
 	got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "vip"})
 
@@ -167,7 +189,7 @@ func TestAssessDoesNotLookAnExemptCustomerUp(t *testing.T) {
 // limits is still refused (the market has no credit policy, whoever asks).
 func TestAssessDoesNotAskTheBureauForARefusedRequest(t *testing.T) {
 	store, bureau := &fakeStore{}, &fakeBureau{}
-	uc := usecase.NewAssessCredit(domain.NewPolicy([]string{"vip"}, nil), store, bureau, time.Second, discard(), func() time.Time { return now })
+	uc := usecase.NewAssessCredit(domain.NewPolicy([]string{"vip"}, nil), store, &fakeExemptions{}, bureau, time.Second, discard(), func() time.Time { return now })
 
 	_, err := uc.Assess(context.Background(), domain.Request{})
 	require.ErrorIs(t, err, domain.ErrInvalidApplication)
@@ -185,7 +207,7 @@ func TestAssessDoesNotAskTheBureauForARefusedRequest(t *testing.T) {
 func TestAssessAsksTheBureauOnceInTheRequestsCurrency(t *testing.T) {
 	limits := map[string]domain.Limits{"GBP": {ArrearsLargeFrom: 85, ArrearsHardLimit: 430, HighCommitmentFrom: 215}}
 	bureau := &fakeBureau{}
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, limits), &fakeStore{}, bureau, 2*time.Second, discard(), func() time.Time { return now })
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, limits), &fakeStore{}, &fakeExemptions{}, bureau, 2*time.Second, discard(), func() time.Time { return now })
 
 	_, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1", Currency: " gbp "})
 	require.NoError(t, err)
@@ -198,7 +220,7 @@ func TestAssessAsksTheBureauOnceInTheRequestsCurrency(t *testing.T) {
 
 func TestAssessGivesTheBureauTheDefaultDeadlineWhenNoneIsConfigured(t *testing.T) {
 	bureau := &fakeBureau{}
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), &fakeStore{}, bureau, 0, discard(), func() time.Time { return now })
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), &fakeStore{}, &fakeExemptions{}, bureau, 0, discard(), func() time.Time { return now })
 	_, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1"})
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now().Add(usecase.DefaultBureauTimeout), bureau.deadline, time.Second)
@@ -305,7 +327,7 @@ func TestAssessReferralWhenTheBureauIsSlow(t *testing.T) {
 		<-ctx.Done()
 		return domain.BureauReport{}, ctx.Err()
 	}}
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), &fakeStore{}, bureau, 20*time.Millisecond, discard(), func() time.Time { return now })
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), &fakeStore{}, &fakeExemptions{}, bureau, 20*time.Millisecond, discard(), func() time.Time { return now })
 
 	start := time.Now()
 	got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1"})

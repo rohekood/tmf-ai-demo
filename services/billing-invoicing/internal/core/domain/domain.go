@@ -31,6 +31,8 @@ var (
 const (
 	TypeRecurring = "recurring"
 	TypeOneTime   = "oneTime"
+	// TypeCredit is the negative line that applies a credit note to a bill (credit.go).
+	TypeCredit = "credit"
 )
 
 // StateNew is the state of a bill that was just generated (TMF678 CustomerBill.state).
@@ -83,17 +85,20 @@ type HeldCharge struct {
 // Line is one line of a bill: one charge. Amounts are in cents; TaxRate is the VAT rate of the
 // charge as a fraction with four decimals ("0.2000").
 type Line struct {
-	ChargeID    string
-	Type        string
-	Description string
-	OrderID     string
-	ItemID      string
-	OfferingID  string
-	Quantity    int64
-	Net         int64
-	TaxRate     string
-	Tax         int64
-	Gross       int64
+	// ChargeID is Rating's id of the charge; empty on a credit line, which has CreditNoteID instead.
+	ChargeID string
+	// CreditNoteID is the credit note a credit line applies; empty on a charge line.
+	CreditNoteID string
+	Type         string
+	Description  string
+	OrderID      string
+	ItemID       string
+	OfferingID   string
+	Quantity     int64
+	Net          int64
+	TaxRate      string
+	Tax          int64
+	Gross        int64
 	// Prepaid is the part of Gross already paid at checkout (see PrepaidAtCheckout): the whole
 	// gross of a recurring line, nothing of the one-time fee.
 	Prepaid int64
@@ -113,25 +118,46 @@ type Bill struct {
 	Tax         int64
 	Gross       int64
 	// Prepaid is the sum of the lines' Prepaid: what checkout already collected.
-	Prepaid  int64
-	State    string
-	BillDate time.Time
-	Lines    []Line
+	Prepaid int64
+	// CarriedCredit is the credit balance of earlier bills this bill takes over (account credit,
+	// owner decision 2026-12-28): money the customer already paid that offsets this bill.
+	CarriedCredit int64
+	// CarriedFrom are the earlier bills whose credit balance this bill takes over; CarriedTo is the
+	// later bill that took over this bill's credit balance (empty while it is still open).
+	CarriedFrom []string
+	CarriedTo   string
+	State       string
+	BillDate    time.Time
+	Lines       []Line
 }
 
 // AmountDue is what the bill still asks the customer to pay: the gross less what was paid at
-// checkout (TMF678 amountDue and remainingAmount).
-func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid }
+// checkout and less the credit balance carried in from earlier bills (TMF678 amountDue and
+// remainingAmount). It is negative when the bill owes the customer: a credit balance.
+func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid - b.CarriedCredit }
 
-// FormatMinor writes an amount in cents as a decimal with two fraction digits ("12.05"), never a
-// float. Amounts of a bill are never negative (the database refuses them).
+// CreditBalance is what the bill owes the customer (the negated amount due), zero otherwise. It
+// stays on the customer's account and offsets a later bill until the customer is paid it back.
+func (b Bill) CreditBalance() int64 {
+	if due := b.AmountDue(); due < 0 {
+		return -due
+	}
+	return 0
+}
+
+// FormatMinor writes an amount in cents as a decimal with two fraction digits ("12.05", "-0.50"),
+// never a float. The totals of a bill that carries credits can be negative.
 func FormatMinor(minor int64) string {
+	sign := ""
+	if minor < 0 {
+		sign, minor = "-", -minor
+	}
 	frac := minor % 100
 	pad := ""
 	if frac < 10 {
 		pad = "0"
 	}
-	return strconv.FormatInt(minor/100, 10) + "." + pad + strconv.FormatInt(frac, 10)
+	return sign + strconv.FormatInt(minor/100, 10) + "." + pad + strconv.FormatInt(frac, 10)
 }
 
 // PrepaidAtCheckout is the part of a charge's gross that checkout already collected. Checkout

@@ -46,7 +46,7 @@ systems).
 | **D2** customer-keyed operational data with no legal retention duty | carts, qualification sessions, pending carts, pricing tier, notifications, loyalty, appointments, consent records, free-text tickets | **Erase** (delete the row) |
 | **D3** legal-retention records | bills and bill lines, rated charges, payments, billing accounts, product orders and their totals, accepted quotes, signed agreements | **Anonymise** now (unlink from the person), **delete** when the legal period ends |
 | **D4** payment data | payment-method tokens and details, the provider token stored on payments and on a saga | **Erase** the token here and at the provider; keep the payment record (D3) |
-| **D5** credit data | `credit_history` | **Delete**, unless open arrears or a recent default: then keep restricted for a limited time, then delete (section 4.7, decided 2026-12-28) |
+| **D5** credit data | `credit_history`, `credit_exemptions` | **Delete**, unless open arrears or a recent default: then keep restricted for a limited time, then delete (section 4.7, decided 2026-12-28) |
 | **D6** audit copies | `audit.logged_actions` rows copying D1 to D5 rows | **Redact** in place (section 4.8) |
 | **D7** messaging copies | `outbox_events` payloads, messages in queues and DLQs | **Scrub** / **purge** (section 4.9) |
 | **D8** logs | structured log lines (customer ids, never names by rule) | Retention bound, no direct identifiers (section 4.11) |
@@ -144,8 +144,9 @@ stored in POCV for the length of a checkout (section 3.10) and arrive here as
 
 | Table | Personal data | Class | Purpose | Retention today | Erase |
 |---|---|---|---|---|---|
-| `credit_history` (`credit-check/000001_init_schema.up.sql:5`) | `customer_id`, `customer_since`, `defaults_last_24_months`, `arrears_amount` | D5 | the credit history the service owns (owner decision `gap-025-credit-history-source`, 2026-12-24, `services/credit-check/docs/ARCHITECTURE.md:13`) | none | **does not consume `evt.customer.deleted`**; it creates and updates this row from `evt.customer.created|updated` (`internal/adapter/handler/customer_event_handler.go:34`), so a late update can recreate it |
-| `audit.logged_actions` | trigger `000002_add_audit.up.sql:61` | D6 | audit | none | redact |
+| `credit_history` (`credit-check/000001_init_schema.up.sql:5`) | `customer_id`, `customer_since`, `defaults_last_24_months`, `arrears_amount` | D5 | the credit history the service owns (owner decision `gap-025-credit-history-source`, 2026-12-24, `services/credit-check/docs/ARCHITECTURE.md:14`) | none | **does not consume `evt.customer.deleted`**; it creates and updates this row from `evt.customer.created|updated` (`internal/adapter/handler/customer_event_handler.go:34`), so a late update can recreate it |
+| `credit_exemptions` (`credit-check/000003_credit_exemptions.up.sql:6`; `real-credit-exemption-and-precheck-config`) | `customer_id`; `reason` (free text an operator types, may name the person: D1); `granted_by`, `revoked_by` (the operator's token subject: staff data, not the customer's) | D5 (the `reason` is D1) | customers approved without scoring, granted and revoked through the admin API (`services/credit-check/docs/ARCHITECTURE.md` section 2c) | none (a revoked or expired row stays as the record of who exempted whom) | **does not consume `evt.customer.deleted`**; at erasure **delete every row of the customer's `customer_id`, revoked and expired ones too**: an exemption is no debt record, so unlike `credit_history` it is never kept for debt recovery, and an erased customer must not stay exempt. The staff identity in `granted_by`/`revoked_by` goes with the row (the staff subject is out of scope, section 7). Nothing recreates the rows after an erase: they are written only by the admin API. `real-gdpr-erasure-credit-check` implements it |
+| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61` (`credit_history`), `000003_credit_exemptions.up.sql:28` (`credit_exemptions`; `user_name` is the operator's token subject) | D6 | audit | none | redact |
 
 ### 3.5 customer-engagement (notifications and loyalty)
 
@@ -398,7 +399,7 @@ credit-check keeps the earliest date), so a late update **recreates** the row an
 | D2 operational, no legal duty | **Erase**: delete the row | carts, sessions, pending carts, tiers, messages, loyalty, consent records, appointments of a cancelled visit |
 | D3 legal records | **Anonymise**: keep the row, replace the customer link by the tombstone id, null or replace every D1 and D4 field in it. Delete when the legal period ends (a retention job, owned by `real-data-retention-policy`) | bills, bill lines, charges, payments, billing accounts, product orders, accepted quotes, signed agreements |
 | D4 payment data | **Erase** `payment_methods.token` and `details`, the saga token, and replace `payments.payment_method_id` by `erased`. **Ask the provider to delete the vaulted method** (a port operation, task `real-gdpr-erasure-external-systems`) | |
-| D5 credit | **Delete**, unless open arrears or a recent default (4.7, decided 2026-12-28) | `credit_history` |
+| D5 credit | **Delete**, unless open arrears or a recent default (4.7, decided 2026-12-28); `credit_exemptions` rows are always deleted (no legal duty, and `reason` is free text) | `credit_history`, `credit_exemptions` |
 | D6 audit | **Redact** (4.8) | |
 | D7 messaging | **Scrub** and **purge** (4.9) | |
 

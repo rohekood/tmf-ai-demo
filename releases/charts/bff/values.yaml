@@ -40,11 +40,14 @@ env:
   #     without bound. The queue disappears with the replica's connection: events published while
   #     a replica is disconnected are lost for its clients (they reconnect and refetch).
   eventsQueueMode: shared
-  # Credit pre-check of the checkout (CREDIT_PRECHECK_ENABLED). false (default): the checkout is
-  # unchanged and makes no credit RPC. true: the checkout asks Credit Check over RPC first and
-  # refuses (fail closed, 504) when it does not answer. Set true only in an environment where the
-  # credit-check chart is enabled and its RabbitMQ topology (ex.domain.sales, q.credit.rpc) exists.
-  creditPrecheckEnabled: false
+  # Credit pre-check of the checkout (CREDIT_PRECHECK_ENABLED). true (default, owner decision
+  # 2026-12-28): the checkout asks Credit Check over RPC first, refuses declined customers (422),
+  # holds referred ones and refuses (fail closed, 504/502) when Credit Check does not answer. So
+  # the credit-check chart must be enabled, with its database and RabbitMQ topology
+  # (ex.domain.sales, q.credit.rpc), and a real bureau adapter (or an explicit
+  # CREDIT_BUREAU_ALLOW_STANDIN=true on credit-check) BEFORE checkout works in production.
+  # false: the checkout is unchanged and makes no credit RPC (an explicit override, per environment).
+  creditPrecheckEnabled: true
   # Payment capture the checkout page loads (GET /api/payment/config; the BFF's PAYMENT_CAPTURE_*).
   # Each is empty by default and then not set in the pod: the provider is the mock capture, which
   # issues test tokens. With appEnv "production" (or "prod") the BFF refuses to start on the mock

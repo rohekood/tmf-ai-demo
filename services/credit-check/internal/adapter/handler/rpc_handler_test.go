@@ -49,6 +49,18 @@ func (f fakeStore) Find(_ context.Context, customerID string) (domain.CreditHist
 	return f.byCustomer[customerID], f.err
 }
 
+// noExemptions is an exemption store that holds nothing.
+type noExemptions struct{}
+
+func (noExemptions) ActiveFor(context.Context, string) ([]domain.Exemption, error) { return nil, nil }
+func (noExemptions) List(context.Context, string, int) ([]domain.Exemption, error) { return nil, nil }
+func (noExemptions) Create(context.Context, string, domain.Exemption) (domain.Exemption, error) {
+	return domain.Exemption{}, nil
+}
+func (noExemptions) Revoke(context.Context, string, string, time.Time) (domain.Exemption, error) {
+	return domain.Exemption{}, nil
+}
+
 var testNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
 // fakeBureau is the credit bureau: a clean report in the asked currency, or err when set.
@@ -63,7 +75,7 @@ func handlerOver(store fakeStore, pub *fakePublisher, exempt ...string) *handler
 }
 
 func handlerWithBureau(store fakeStore, bureau fakeBureau, pub *fakePublisher, exempt ...string) *handler.CreditHandler {
-	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), store, bureau, time.Second, slog.New(slog.DiscardHandler), func() time.Time { return testNow })
+	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), store, noExemptions{}, bureau, time.Second, slog.New(slog.DiscardHandler), func() time.Time { return testNow })
 	return handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 }
 
@@ -256,7 +268,7 @@ func TestBindReportsASubscribeFailure(t *testing.T) {
 // The correlation ids of the command reach the decision log line, whoever asked.
 func TestHandleCreditCheckLogsTheCommandsCorrelationIDs(t *testing.T) {
 	var buf bytes.Buffer
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), fakeStore{}, fakeBureau{}, time.Second, slog.New(slog.NewJSONHandler(&buf, nil)), func() time.Time { return testNow })
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), fakeStore{}, noExemptions{}, fakeBureau{}, time.Second, slog.New(slog.NewJSONHandler(&buf, nil)), func() time.Time { return testNow })
 	pub := &fakePublisher{}
 	h := handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 

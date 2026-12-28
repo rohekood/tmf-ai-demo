@@ -16,7 +16,7 @@ releases/
 │   ├── party-management/            # Party Management service (port 8080)
 │   ├── pocv/                        # POCV consumer service (no HTTP)
 │   ├── pricing/                     # Pricing consumer service (no HTTP)
-│   ├── credit-check/                # Credit Check RPC consumer service (no HTTP)
+│   ├── credit-check/                # Credit Check RPC consumer service (HTTP: probes, exemptions admin API)
 │   ├── service-catalog/             # Service Catalog Management service (REST API, port 8080)
 │   ├── product-catalog-management/  # Product Catalog consumer service (no HTTP)
 │   ├── qualification/               # Qualification consumer + Redis cache (no HTTP)

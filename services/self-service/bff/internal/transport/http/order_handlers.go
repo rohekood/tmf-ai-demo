@@ -43,8 +43,8 @@ const (
 type OrderHandler struct {
 	rpcClient RPCClient
 	me        *MeHandler // resolves the caller's customer from the verified token
-	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). Off, the
-	// checkout is what it was before the pre-check: no credit RPC.
+	// precheckOn turns the credit pre-check of the checkout on (CREDIT_PRECHECK_ENABLED). The BFF config defaults it to
+	// true; the handler's zero value is off. Off, the checkout makes no credit RPC.
 	precheckOn bool
 	// capture is the payment provider capture the browser loads (EnablePaymentCapture); nil = none.
 	capture *paymentCaptureSettings
