@@ -16,7 +16,7 @@ embedded in the binary). The facts below were checked against golang-migrate v4.
 | It does not store or compare a checksum of an applied file. | Editing an applied file changes nothing on databases that ran it and is not detected. New databases get the edited text: the two diverge. |
 | A failed file leaves `dirty = true` at that version and its statements are rolled back (checked: the table created before the failing statement was not left behind; statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`, do not belong in a multi-statement file). `Up` then refuses: `Dirty database version 4. Fix and force version.` | The service does not start until a human has repaired the schema and cleared the flag (`migrate force <version>`, after checking by hand which statements took effect). |
 | A database whose version is above the newest file the binary embeds (older code, newer database) fails: `no migration found for version 9`. | Rolling the code back past a migration, without rolling the database back, stops the service from starting. |
-| Concurrent runs (several replicas starting together) are serialised by the postgres driver's advisory lock (library behaviour, not re-tested here). | Starting N replicas is safe; the first one migrates, the others find `no change`. |
+| Concurrent runs (several replicas starting together) are serialised by the postgres driver's advisory lock (verified in the golang-migrate v4.20.1 source: `Postgres.Lock()` uses `pg_advisory_lock`, and `Up` calls it; not exercised with concurrent runs here). | Starting N replicas is safe; the first one migrates, the others find `no change`. |
 
 ## 2. Never edit or renumber a merged migration
 
@@ -39,10 +39,15 @@ embedded in the binary). The facts below were checked against golang-migrate v4.
 
 ### The one exception: removing fixture data from an applied file
 
-Two merged changes edited `000001_init_schema.up.sql` after it was applied:
-appointment (#796, removed the seeded technicians `TECH-001`/`TECH-002`) and resource-allocation
-(#798, removed the seeded port, VLAN and ONT pools). Editing is acceptable only when **all** of
-these hold:
+Two merged changes edited an applied file in place, before these rules existed:
+appointment (#796) removed the seeded technicians `TECH-001`/`TECH-002` from
+`000001_init_schema.up.sql` and also reworded a comment in `000005_technician_availability.up.sql`
+(its backfill `INSERT` is kept: it still fills the availability of technicians that already exist
+on an upgraded database and inserts nothing on a new one, so it is a backfill, not a seed, and is
+left alone); resource-allocation (#798) removed the seeded port, VLAN and ONT pools from
+`000001_init_schema.up.sql` only. Neither PR description said that a file was edited in place, so
+neither meets condition 5 as worded: they are precedents for conditions 1 to 4, and condition 5
+applies from now on. Editing is acceptable only when **all** of these hold:
 
 1. The edit removes **seed or fixture rows (DML)** that stand-in or demo data inserted. It changes
    no table, column, index, constraint, trigger or function (no DDL): the schema every database ends
@@ -54,7 +59,7 @@ these hold:
 4. The consequence for existing databases is written down as an **operator step** (who removes the
    rows and how) in the service's `docs/ARCHITECTURE.md`, because the edit will never run there. Appointment's
    section "Seeded crew" is the model.
-5. The PR says so in its description.
+5. The PR description says that an applied migration file is edited in place, and names the file.
 
 Everything else, including data fixes that belong in production (a corrected reference row, a
 backfill), is a new migration. A fixture removal that is also wanted on databases that already ran
@@ -101,14 +106,18 @@ maintenance window agreed with the owner, and a note in the PR that rollback mea
 
 ## 4. Down migrations
 
-* Every version has a `.down.sql`, but **services only ever run `Up`**. A down file is a convenience
+* Every new migration has a `.down.sql`. Today not every version does: customer-management
+  `000002`, `000003`, `000004`, `000006` and party-management `000003`, `000004`, `000005` have
+  none, and they are not backfilled. **Services only ever run `Up`**. A down file is a convenience
   for a developer's database and for a tested rollback of an expand step; it is not the way to undo a
   production release.
 * A down file that **drops data** (`DROP TABLE`, `DROP COLUMN`, deleting rows that the older schema
   cannot hold) is allowed, but it must say so: a first-line comment `-- LOSSY: <what is lost>`, and
   the PR and the service's docs say that rolling back past this version needs a backup first.
-  Examples: appointment `000004` (deletes the cancelled appointments and work orders the older schema
-  cannot represent), appointment `000005` (drops the shift and area tables).
+  This convention is new and applies to down files written from now on. Existing lossy down files
+  predate it and carry free-form comments instead: appointment `000004` (line 1 describes that the
+  cancelled appointments are deleted) and `000005` (line 1 starts `-- Lossy:`); both are in effect
+  lossy, and are not examples of the format.
 * A migration that cannot be reversed at all makes its down file fail loudly (pocv raises
   `irreversible` for `000001` and `000003`) rather than doing nothing, so nobody believes it ran. A
   deliberate no-op down (party-management's data cleanup) is stated in the release notes.

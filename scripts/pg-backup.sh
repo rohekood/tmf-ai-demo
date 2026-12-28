@@ -82,6 +82,14 @@ do_verify() {
   local dir="$1"
   [ -f "$dir/SHA256SUMS" ] || die "$dir/SHA256SUMS missing: not a backup directory"
   (cd "$dir" && sha256sum --check --quiet SHA256SUMS) || die "checksum mismatch in $dir"
+  # A dump that SHA256SUMS does not list would be restored unchecked: refuse it.
+  local f name
+  for f in "$dir"/*.dump; do
+    [ -e "$f" ] || continue
+    name="$(basename "$f")"
+    awk -v n="$name" '{ sub(/^[^ ]+  \*?/, ""); if ($0 == n) found = 1 } END { exit !found }' "$dir/SHA256SUMS" \
+      || die "$name is not listed in $dir/SHA256SUMS: refusing an unchecked dump"
+  done
   echo "verified: $dir"
 }
 
@@ -106,9 +114,14 @@ do_restore() {
     fi
   done
   if [ "${RESTORE_GLOBALS:-}" = 1 ] && [ -f "$dir/globals.sql" ]; then
-    # Roles that exist already make psql report an error: expected, not fatal.
-    pg psql -X -q -d postgres <"$dir/globals.sql" >/dev/null || true
-    echo "globals replayed"
+    # Roles that exist already make psql report an error: expected. Any other failure (psql
+    # cannot connect, a statement fails for another reason) stops the restore.
+    local gerr grc=0 other
+    gerr="$(pg psql -X -q -d postgres <"$dir/globals.sql" 2>&1 >/dev/null)" || grc=$?
+    [ "$grc" -eq 0 ] || die "replaying globals.sql failed (psql status $grc): $gerr"
+    other="$(printf '%s\n' "$gerr" | grep 'ERROR' | grep -v 'already exists' || true)"
+    [ -z "$other" ] || die "replaying globals.sql reported errors other than existing roles: $other"
+    echo "globals replayed (roles that already existed were skipped)"
   fi
   for f in "${dumps[@]}"; do
     db="$(basename "$f" .dump)"

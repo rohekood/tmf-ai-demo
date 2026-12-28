@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:26:36Z",
@@ -38,6 +38,12 @@
       "recorded_by": "task-worker",
       "decision": "Migration rules live in a new docs/architecture/MIGRATIONS.md linked from POSTGRES_STANDARDS.md s.1; the in-place edit of an applied migration is allowed only for removing seed/fixture DML under five conditions (precedent #796 and #798).",
       "rationale": "golang-migrate semantics were verified with a throwaway program on Postgres 15 (lower version skipped silently, in-place edits not detected, failed file leaves dirty and is rolled back, database newer than code fails to start). Rejected: forbidding all edits (contradicts the merged precedents) and allowing edits of any comment/DDL (databases would diverge)."
+    },
+    {
+      "timestamp": "2026-12-28T00:36:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: MIGRATIONS.md now states the down-file, LOSSY and in-place-edit rules as applying to new work, lists the real exceptions, and describes #796 (000001 and a comment reword in 000005) and #798 (000001 only) accurately as predating condition 5. verify refuses any .dump not in SHA256SUMS; RESTORE_GLOBALS stops on a psql failure or any error other than an existing role.",
+      "rationale": "Rejected backfilling down files or rewriting the old appointment down comments: that would edit applied migrations for a docs task. Rejected tolerating all globals errors: it printed 'globals replayed' after a failed psql. Verified by grep of the repo, by the stub tests, and by a throwaway postgres container."
     }
   ],
   "git": {

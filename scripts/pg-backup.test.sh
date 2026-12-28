@@ -17,6 +17,7 @@ echo "psql $*" >>"$STUB/calls"
 sqlcmd=""
 while [ $# -gt 0 ]; do case "$1" in -c) sqlcmd="$2"; shift ;; -d) dbname="$2"; shift ;; esac; shift; done
 case "$sqlcmd" in
+  "") [ -f "$STUB/globals_err" ] && cat "$STUB/globals_err" >&2; [ -f "$STUB/globals_rc" ] && exit "$(cat "$STUB/globals_rc")"; exit 0 ;;
   *"FROM pg_database WHERE datname ~"*) cat "$STUB/dbs" ;;
   "SHOW server_version") echo 15.4 ;;
   *"FROM pg_database WHERE datname = '"*)
@@ -49,7 +50,7 @@ SH
 chmod +x "$stub"/bin/*
 export PATH="$stub/bin:$PATH"
 
-reset() { : >"$stub/calls"; printf 'tmf_a_db\ntmf_b_db\n' >"$stub/dbs"; : >"$stub/existing"; rm -f "$stub"/tables.* "$stub/nomigrations"; }
+reset() { : >"$stub/calls"; printf 'tmf_a_db\ntmf_b_db\n' >"$stub/dbs"; : >"$stub/existing"; rm -f "$stub"/tables.* "$stub/nomigrations" "$stub/globals_err" "$stub/globals_rc"; }
 check() { # check <name> <condition exit code 0 = pass>
   if [ "$2" -eq 0 ]; then echo "ok: $1"; else echo "FAIL: $1"; failures=$((failures + 1)); fi
 }
@@ -115,6 +116,17 @@ if [ "$(calls 'DROP DATABASE "tmf_b_db" WITH (FORCE)')" -eq 1 ] && [ "$(calls 'D
 reset; : >"$stub/calls"
 RESTORE_GLOBALS=1 "$script" restore "$tmp/r2" >/dev/null 2>&1
 if [ "$(calls 'psql -X -q -d postgres')" -eq 1 ]; then check "RESTORE_GLOBALS=1 replays globals.sql" 0; else check "RESTORE_GLOBALS=1 replays globals.sql" 1; fi
+# globals: existing roles are tolerated, a failed psql or another error is not
+reset; echo 'psql:globals.sql:3: ERROR:  role "app" already exists' >"$stub/globals_err"
+RESTORE_GLOBALS=1 "$script" restore "$tmp/r2" >"$tmp/out" 2>&1
+check "RESTORE_GLOBALS=1 tolerates roles that already exist" $?
+reset; echo 'psql: error: connection to server failed' >"$stub/globals_err"; echo 2 >"$stub/globals_rc"; : >"$stub/calls"
+RESTORE_GLOBALS=1 "$script" restore "$tmp/r2" >"$tmp/out" 2>&1
+check "RESTORE_GLOBALS=1 fails when psql fails" $((! $? ))
+if ! grep -q 'globals replayed' "$tmp/out" && grep -q 'psql status 2' "$tmp/out" && [ "$(calls pg_restore)" -eq 0 ]; then check "a failed globals replay is not reported as replayed and restores nothing" 0; else check "a failed globals replay is not reported as replayed and restores nothing" 1; fi
+reset; echo 'psql:globals.sql:9: ERROR:  syntax error at or near "x"' >"$stub/globals_err"
+RESTORE_GLOBALS=1 "$script" restore "$tmp/r2" >"$tmp/out" 2>&1
+check "RESTORE_GLOBALS=1 fails on an error other than an existing role" $((! $? ))
 reset; : >"$stub/calls"
 PG_EXEC="wrap" "$script" backup "$tmp/b4" >/dev/null 2>&1
 if [ "$(calls '^wrap ')" -gt 4 ]; then check "PG_EXEC prefixes every client call" 0; else check "PG_EXEC prefixes every client call" 1; fi
@@ -124,6 +136,17 @@ check "restore refuses a dump whose name does not match the pattern" $((! $? ))
 mkdir "$tmp/bad2"; echo x >"$tmp/bad2/tmf_x\"y_db.dump"; (cd "$tmp/bad2" && sha256sum -- *.dump >SHA256SUMS)
 "$script" restore "$tmp/bad2" >/dev/null 2>&1
 check "restore refuses a dump name with quotes" $((! $? ))
+# a dump that SHA256SUMS does not list is refused by verify and restore
+reset
+"$script" backup "$tmp/u1" >/dev/null 2>&1
+echo extra >"$tmp/u1/tmf_zzz_db.dump"
+"$script" verify "$tmp/u1" >"$tmp/out" 2>&1
+check "verify refuses a dump that is not in SHA256SUMS" $((! $? ))
+grep -q 'tmf_zzz_db.dump is not listed' "$tmp/out"; check "the refusal names the unlisted dump" $?
+: >"$stub/calls"
+"$script" restore "$tmp/u1" >/dev/null 2>&1
+check "restore refuses a dump that is not in SHA256SUMS" $((! $? ))
+if [ "$(calls pg_restore)" -eq 0 ] && [ "$(calls 'CREATE DATABASE')" -eq 0 ]; then check "an unlisted dump changes nothing" 0; else check "an unlisted dump changes nothing" 1; fi
 mkdir "$tmp/empty"; (cd "$tmp/empty" && : >SHA256SUMS)
 "$script" restore "$tmp/empty" >/dev/null 2>&1
 check "restore refuses a backup with no dumps" $((! $? ))
