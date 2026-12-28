@@ -257,3 +257,115 @@ func TestRun_TheSagaPaymentStepEndToEnd(t *testing.T) {
 	assert.Equal(t, "not_authorized", c.next(after).body["result"])
 	assertDeadLettered(t, "q.account.payment.saga.dlq")
 }
+
+// nextAny waits for the next reply about sagaID with its body undecoded into strings (the refund
+// event carries a nested amount).
+func (c *sagaClient) nextAny(sagaID string) (string, map[string]any) {
+	c.t.Helper()
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case d := <-c.replies:
+			var body map[string]any
+			require.NoError(c.t, json.Unmarshal(d.Body, &body))
+			if body["sagaId"] == sagaID {
+				return d.RoutingKey, body
+			}
+		case <-timeout:
+			c.t.Fatalf("no reply for saga %s", sagaID)
+		}
+	}
+}
+
+func cancelledEvt(sagaID, orderID, result string) map[string]any {
+	return map[string]any{"sagaId": sagaID, "orderId": orderID, "customerId": "c", "result": result, "reason": "changed my mind"}
+}
+
+// TestRun_ACancelledOrderIsRefundedEndToEnd drives evt.order.management.cancelled through the broker
+// into the real wiring: the captured payment is refunded once and evt.payment.refunded is published,
+// a redelivery is answered again without a second refund, the saga's own compensation afterwards
+// gives nothing back twice, a cancel before the capture leaves no money captured, and a result that
+// is not a cancel moves nothing.
+func TestRun_ACancelledOrderIsRefundedEndToEnd(t *testing.T) {
+	port := boundPort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "cancele2e")})) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + port()
+	c := newSagaClient(t)
+
+	// The queue is bound asynchronously: probe with a cancel of an unknown saga until it is answered.
+	probe := uuid.NewString()
+	require.Eventually(t, func() bool {
+		c.send("evt.order.management.cancelled", cancelledEvt(probe, "o-probe", "cancelled"))
+		select {
+		case d := <-c.replies:
+			return d.RoutingKey == "evt.payment.voided"
+		case <-time.After(300 * time.Millisecond):
+			return false
+		}
+	}, 30*time.Second, 50*time.Millisecond)
+
+	customer := "cust-" + uuid.NewString()
+	code, _, acc := call(t, http.MethodPost, base+"/tmf-api/accountManagement/v4/billingAccount", `{"relatedParty":[{"id":"`+customer+`","role":"customer"}]}`)
+	require.Equal(t, http.StatusCreated, code)
+	accountID := acc["id"].(string)
+	statusOf := func() []string {
+		resp, err := http.Get(base + "/tmf-api/paymentManagement/v4/payment?account.id=" + accountID)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		var s []string
+		for _, p := range out {
+			s = append(s, p["status"].(string))
+		}
+		return s
+	}
+
+	paid := uuid.NewString()
+	c.send("cmd.payment.transaction.authorize", authorizeCmd(paid, customer, 36.3))
+	assert.Equal(t, "evt.payment.transaction.authorized", c.next(paid).key)
+	assert.Equal(t, []string{"done"}, statusOf())
+
+	// A result that is not a cancel moves nothing; the cancel refunds in full.
+	c.send("evt.order.management.cancelled", cancelledEvt(paid, "o-1", "not_found"))
+	c.send("evt.order.management.cancelled", cancelledEvt(paid, "o-1", "cancelled"))
+	key, body := c.nextAny(paid)
+	assert.Equal(t, "evt.payment.refunded", key, "the not_found answer produced nothing: the first reply is the refund")
+	assert.Equal(t, "refunded", body["result"])
+	assert.Equal(t, "o-1", body["orderId"])
+	assert.Equal(t, map[string]any{"value": "36.30", "currency": "EUR"}, body["amount"])
+	assert.Regexp(t, `^mock-refund-[0-9a-f]{16}$`, body["reference"])
+	assert.NotEmpty(t, body["paymentId"])
+	assert.Equal(t, []string{"refunded"}, statusOf())
+
+	// A redelivery (and the repeat the order service queues for an already cancelled order) is
+	// answered again, with the same refund, and refunds nothing more.
+	c.send("evt.order.management.cancelled", cancelledEvt(paid, "o-1", "already_cancelled"))
+	key, again := c.nextAny(paid)
+	assert.Equal(t, "evt.payment.refunded", key)
+	assert.Equal(t, "already_refunded", again["result"])
+	assert.Equal(t, body["reference"], again["reference"])
+	assert.Equal(t, body["paymentId"], again["paymentId"])
+
+	// The saga's compensation after the cancel finds the money already back.
+	c.send("cmd.payment.void", map[string]any{"sagaId": paid, "reason": "SagaTimedOut"})
+	r := c.next(paid)
+	assert.Equal(t, reply{"evt.payment.voided", map[string]string{"sagaId": paid, "result": "already_voided"}}, r)
+	assert.Equal(t, []string{"refunded"}, statusOf())
+
+	// The cancel overtakes the capture: nothing to give back, and the late capture is declined.
+	early := uuid.NewString()
+	c.send("evt.order.management.cancelled", cancelledEvt(early, "o-2", "cancelled"))
+	assert.Equal(t, reply{"evt.payment.voided", map[string]string{"sagaId": early, "result": "not_authorized"}}, c.next(early))
+	c.send("cmd.payment.transaction.authorize", authorizeCmd(early, customer, 20))
+	r = c.next(early)
+	assert.Equal(t, "evt.payment.transaction.declined", r.key)
+	assert.Equal(t, "SagaVoided", r.body["reason"])
+	assert.Equal(t, []string{"refunded"}, statusOf(), "no payment for the cancelled order")
+}

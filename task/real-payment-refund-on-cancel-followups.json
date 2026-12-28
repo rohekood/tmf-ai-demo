@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from real-payment-refund-on-cancel",
+  "description": "Non-blocking items found while implementing task real-payment-refund-on-cancel (account-payment refunds or voids the payment of a cancelled order).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment, services/customer-engagement, docs/interfaces",
+  "depends_on": [
+    "real-payment-refund-on-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Nothing consumes evt.payment.refunded: Customer Engagement (or the notification path) should tell the customer their money is on its way back, once per payment (deduplicate on paymentId: the event is published again on a redelivered cancel).",
+      "done": false
+    },
+    {
+      "step": "A cancel is refused (409) for an order still inside its saga (acknowledged or inProgress), so a customer who changes their mind just after paying cannot get a refund until the order completes; decide with the owner whether order-management should cancel such an order through the saga's compensation (which already voids the payment).",
+      "done": false
+    },
+    {
+      "step": "A refund the gateway definitely refuses is only logged at Error and dead-lettered (q.account.payment.saga.dlq): add an alert or runbook entry (docs/ for operators) naming the log message and how to replay the DLQ message after the operator refunded by hand or fixed the cause.",
+      "done": false
+    },
+    {
+      "step": "When a partial cancel or the termination credit (real-product-termination-refund-policy) needs a partial refund, track the sum refunded per payment (a refunds table or a refunded_minor column) so the status refunded means 'refunded in full' only; the port, mock and contract test already take an amount.",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops mirror of the new binding ex.domain.order -> q.account.payment.saga for evt.order.management.cancelled and the env.gatewayTimeout value (tmf-gitops is on hold; raise when it resumes).",
+      "done": false
+    }
+  ]
+}

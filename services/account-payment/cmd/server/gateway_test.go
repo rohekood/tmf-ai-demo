@@ -5,11 +5,13 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"tmf/services/account-payment/internal/adapter/gateway"
+	"tmf/services/account-payment/internal/usecase"
 )
 
 func gwEnv(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
@@ -71,4 +73,37 @@ func TestRun_RefusesTheMockGatewayInProduction(t *testing.T) {
 	err = run(context.Background(), gwEnv(map[string]string{"GATEWAY_PROVIDER": "acme", "DB_URL": "postgres://unreachable.invalid/x"}))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "is unknown")
+}
+
+func TestGatewayTimeout(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value string
+		want  time.Duration
+		err   string
+	}{
+		"unset is the default":           {"", usecase.DefaultGatewayTimeout, ""},
+		"blank is the default":           {"  ", usecase.DefaultGatewayTimeout, ""},
+		"a duration":                     {"3s", 3 * time.Second, ""},
+		"not a duration":                 {"soon", 0, "GATEWAY_TIMEOUT must be a duration"},
+		"zero":                           {"0s", 0, "GATEWAY_TIMEOUT must be a duration"},
+		"negative":                       {"-1s", 0, "GATEWAY_TIMEOUT must be a duration"},
+		"as long as the message timeout": {"30s", 0, "below 30s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, err := gatewayTimeout(gwEnv(map[string]string{"GATEWAY_TIMEOUT": tc.value}))
+			if tc.err != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, d)
+		})
+	}
+}
+
+func TestRun_RefusesABadGatewayTimeout(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "badtimeout"), "GATEWAY_TIMEOUT": "soon"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GATEWAY_TIMEOUT")
 }

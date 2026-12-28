@@ -69,6 +69,10 @@ func (s *stub) AuthorizeSagaPayment(context.Context, domain.SagaPayment) (domain
 
 func (s *stub) VoidSagaPayment(context.Context, string, string) (string, error) { return "", s.err }
 
+func (s *stub) CancelSagaPayment(context.Context, string, string) (domain.CancelPaymentResult, error) {
+	return domain.CancelPaymentResult{}, s.err
+}
+
 func (s *stub) GetPayment(context.Context, string) (domain.Payment, error) { return s.payment, s.err }
 
 func (s *stub) ListPayments(_ context.Context, accountID string, offset, limit int) ([]domain.Payment, error) {

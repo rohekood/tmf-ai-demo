@@ -2229,6 +2229,14 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.account.payment.saga",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.cancelled",
+      "arguments": {}
+    },
+    {
       "source": "q.account.payment.saga.dlx",
       "vhost": "/",
       "destination": "q.account.payment.saga.dlq",

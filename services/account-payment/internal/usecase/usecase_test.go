@@ -215,6 +215,19 @@ func (r *fakeRepo) VoidPayment(_ context.Context, id string, now time.Time) (boo
 	return true, nil
 }
 
+func (r *fakeRepo) RefundPayment(_ context.Context, id, reference string, now time.Time) (bool, error) {
+	if err := r.fail["RefundPayment"]; err != nil {
+		return false, err
+	}
+	p, ok := r.payments[id]
+	if !ok || p.Status != domain.PaymentDone {
+		return false, nil
+	}
+	p.Status, p.RefundedAt, p.RefundReference, p.UpdatedAt = domain.PaymentRefunded, now, reference, now
+	r.payments[id] = p
+	return true, nil
+}
+
 func (r *fakeRepo) RecordVoid(_ context.Context, key, _ string, _ time.Time) error {
 	if err := r.fail["RecordVoid"]; err != nil {
 		return err
@@ -237,21 +250,45 @@ type fakeGateway struct {
 	err     error
 	voided  []string
 	voidErr error
+	// refunds are the requests the gateway was asked to refund; refundResult and refundErr script
+	// the answer, and hang makes every call wait for its context, as a gateway that never answers.
+	refunds      []domain.RefundRequest
+	refundResult domain.RefundResult
+	refundErr    error
+	hang         bool
 }
 
-func (g *fakeGateway) Void(_ context.Context, reference string) error {
+func (g *fakeGateway) Refund(ctx context.Context, req domain.RefundRequest) (domain.RefundResult, error) {
+	if g.hang {
+		<-ctx.Done()
+		return domain.RefundResult{}, ctx.Err()
+	}
+	g.refunds = append(g.refunds, req)
+	return g.refundResult, g.refundErr
+}
+
+func (g *fakeGateway) Void(ctx context.Context, reference string) error {
+	if g.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	g.voided = append(g.voided, reference)
 	return g.voidErr
 }
 
-func (g *fakeGateway) Capture(context.Context, domain.CaptureRequest) (domain.GatewayResult, error) {
+func (g *fakeGateway) Capture(ctx context.Context, _ domain.CaptureRequest) (domain.GatewayResult, error) {
+	if g.hang {
+		<-ctx.Done()
+		return domain.GatewayResult{}, ctx.Err()
+	}
 	g.calls++
 	return g.result, g.err
 }
 
 func setup() (*fakeRepo, *fakeGateway, *useCase) {
 	repo := newFakeRepo()
-	gw := &fakeGateway{result: domain.GatewayResult{Approved: true, Reference: "ref-1"}}
+	gw := &fakeGateway{result: domain.GatewayResult{Approved: true, Reference: "ref-1"},
+		refundResult: domain.RefundResult{Refunded: true, Reference: "rf-1"}}
 	uc := New(repo, gw).(*useCase)
 	uc.now = func() time.Time { return t0 }
 	return repo, gw, uc

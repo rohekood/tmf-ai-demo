@@ -49,6 +49,9 @@ const (
 	PaymentDone     = "done"
 	PaymentDeclined = "declined"
 	PaymentVoided   = "voided"
+	// PaymentRefunded: a captured payment whose money was given back through a refund (the order it
+	// paid for was cancelled). Only a done payment can be refunded, once, in full.
+	PaymentRefunded = "refunded"
 )
 
 // Limits on the free text and identifiers a request carries; they match the column sizes.
@@ -270,6 +273,10 @@ type Payment struct {
 	UpdatedAt        time.Time
 	// VoidedAt is when a done payment was voided; the zero time otherwise.
 	VoidedAt time.Time
+	// RefundedAt and RefundReference are when a done payment was refunded and the gateway's id
+	// of that refund; zero and empty otherwise.
+	RefundedAt      time.Time
+	RefundReference string
 }
 
 // NewPayment builds the payment that records the gateway's answer to req.
@@ -287,3 +294,52 @@ func NewPayment(req CaptureRequest, res GatewayResult, now time.Time) Payment {
 	}
 	return p
 }
+
+// RefundRequest asks the gateway to give back money of a captured payment. Like a capture it is
+// identified by (AccountID, IdempotencyKey): asking again with the pair returns the first answer
+// and refunds nothing more.
+type RefundRequest struct {
+	AccountID string
+	// IdempotencyKey is the refund's own key (RefundKeyFor), not the capture's.
+	IdempotencyKey string
+	// PaymentReference is the gateway's reference of the capture (Payment.GatewayReference).
+	PaymentReference string
+	Currency         string
+	// AmountMinor is the amount to give back in the minor unit; the sum of the refunds of one
+	// capture must not exceed it. A cancelled order refunds its payment in full.
+	AmountMinor int64
+	// Reason is a short code for the provider's records (domain.RefundReasonOrderCancelled).
+	Reason string
+}
+
+// RefundReasonOrderCancelled is the Reason of the refund a cancelled product order causes.
+const RefundReasonOrderCancelled = "OrderCancelled"
+
+// RefundKeyFor is the idempotency key of the refund of a payment: derived from the payment id, so
+// every repeat of the refund of one payment (a redelivered event, a retry after a failed commit)
+// asks the gateway with the same key.
+func RefundKeyFor(paymentID string) string { return "refund-" + paymentID }
+
+// Hash fingerprints what the refund asks for, so a repeat is told apart from a key reused for
+// another request.
+func (r RefundRequest) Hash() string {
+	b, _ := json.Marshal([]any{r.AccountID, r.PaymentReference, r.Currency, r.AmountMinor, r.Reason})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// RefundResult is what the gateway answers to a refund. A refusal (Refunded false, with a reason)
+// is a definite answer, never an error.
+type RefundResult struct {
+	Refunded      bool
+	Reference     string
+	DeclineReason string
+}
+
+// ErrRefundDeclined is returned (wrapped, with the gateway's reason) when the gateway definitely
+// refuses to give the money back: retrying cannot help, an operator must.
+var ErrRefundDeclined = errors.New("the payment gateway declined the refund")
+
+// FormatAmount is the decimal text of an amount in the minor unit with two fraction digits (3630 is
+// "36.30"), the inverse of ParseAmount.
+func FormatAmount(minor int64) string { return fmt.Sprintf("%d.%02d", minor/100, minor%100) }

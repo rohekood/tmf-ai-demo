@@ -64,6 +64,10 @@ spec:
             - name: GATEWAY_ALLOW_MOCK
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.gatewayTimeout }}
+            - name: GATEWAY_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

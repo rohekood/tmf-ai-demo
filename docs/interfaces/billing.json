@@ -37,7 +37,18 @@
     "description": "Reply to cmd.payment.void, always published once the command is processed. POCV has no handler for it (a timed-out saga stays TIMED_OUT): it is received through q.pocv.saga's '#' binding and discarded (Debug log); it is for operators and audit.",
     "payload": {
       "sagaId": "uuid",
-      "result": "string: voided (the authorisation existed and is now void) | already_voided (redelivered void, nothing changed) | not_authorized (no authorisation is known for the saga, nothing to void)"
+      "result": "string: voided (the authorisation existed and is now void) | already_voided (redelivered void, nothing changed; also a payment already given back by a refund) | not_authorized (no authorisation is known for the saga, nothing to void)"
+    }
+  },
+  "evt.payment.refunded": {
+    "description": "Published by services/account-payment (not by mock-billing) on ex.domain.order when it handles evt.order.management.cancelled (docs/interfaces/account-payment.json) for an order whose payment was captured: the whole payment is given back through the gateway's Refund. Answered again, with result already_refunded and the same reference, for a redelivered cancel (also repairs a lost first publish); there is no outbox, so a consumer must tolerate a duplicate. A cancel with no captured payment, or one the saga's compensation already voided, is answered evt.payment.voided instead (not_authorized or already_voided) and never evt.payment.refunded. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded; it is for operators, audit and the customer's records. Not consumed by any service today.",
+    "payload": {
+      "sagaId": "uuid (the cancelled order's saga, the key of its payment)",
+      "orderId": "string (the cancelled product order)",
+      "paymentId": "uuid (the refunded payment, TMF676 id)",
+      "result": "string: refunded (given back by this delivery) | already_refunded (a repeat of an earlier one)",
+      "amount": "{value: decimal string with two fraction digits such as \"36.30\", currency: ISO 4217}",
+      "reference": "string (the gateway's reference of the refund)"
     }
   }
 }

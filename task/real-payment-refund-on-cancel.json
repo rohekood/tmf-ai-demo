@@ -1,7 +1,7 @@
 {
   "title": "Void or refund the payment when a product order is cancelled",
   "description": "Priority: P1. Cancelling an order leaves the payment captured. Item 4 of gap-025-product-order-cancel-followups names this (not edited). Evidence: services/account-payment/internal/adapter/handler/event_handler.go; evt.order.management.cancelled. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/account-payment",
   "depends_on": [
@@ -10,19 +10,58 @@
   "checklist": [
     {
       "step": "account-payment consumes evt.order.management.cancelled and voids (uncaptured) or refunds (captured), idempotent",
-      "done": false
+      "done": true
     },
     {
       "step": "Refund recorded and event published; tests for retry and late redelivery",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T11:05:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Void versus refund on cancel is decided by the platform from what it stored, never by the caller: a done payment is refunded in full through a new Gateway.Refund (its own idempotency key refund-<payment id>); a payment the saga compensation already voided, or one already refunded, is left alone (no gateway call); when nothing was captured (cancel overtook the capture, declined payment, free cart) the saga id is recorded in payment_voids, with no gateway call, so a late capture is declined SagaVoided.",
+      "rationale": "The platform captures at once, there is no separate authorisation to void, and by the time a completed order is cancelled the capture may have settled, so a Void (whose meaning the provider chooses) cannot tell the platform whether money moved. Both the saga compensation (cmd.payment.void) and the cancel run under the same saga lock and each treats the other's result as already done, so money is never given back twice. Rejected: calling Void and letting the provider decide (ambiguous, would double up with the compensation), refunding an uncaptured saga (nothing to refund and a late capture would be free to take money)."
+    },
+    {
+      "timestamp": "2026-12-28T11:05:05Z",
+      "recorded_by": "task-worker",
+      "decision": "No partial refunds: the refund is always the payment's full amount. The port, mock and contract test support an amount and the sum-must-not-exceed-capture rule, but nothing tracks a refunded sum per payment (one refunded status means all of it).",
+      "rationale": "Checked order-management's cancel (docs/interfaces/order-management.json, ARCHITECTURE s.1.5): cancelProductOrder names an order, no items or amount, and the saga compensation cancels a whole order. The pro-rata credit for terminations is a separate task (real-product-termination-refund-policy) and will need the sum tracked; rejected: a refund ledger table now (no caller)."
+    },
+    {
+      "timestamp": "2026-12-28T11:05:05Z",
+      "recorded_by": "task-worker",
+      "decision": "The refund event is published by the handler right after the use case, with no outbox: evt.payment.refunded {sagaId, orderId, paymentId, result refunded|already_refunded, amount, reference} when money was given back, else the existing evt.payment.voided (not_authorized|already_voided). A redelivery re-publishes, so consumers must tolerate a duplicate.",
+      "rationale": "Account-payment has no outbox and no table for one; the saga replies already work this way (the stored state makes the retry produce and publish the same answer, and the refund key keeps the provider from refunding twice). Rejected: adding an outbox table and relay for one event; a new event for the nothing-captured case (evt.payment.voided already says it)."
+    },
+    {
+      "timestamp": "2026-12-28T11:05:05Z",
+      "recorded_by": "task-worker",
+      "decision": "The event is consumed on the existing queue q.account.payment.saga (new binding ex.domain.order -> q.account.payment.saga for evt.order.management.cancelled in definitions.json), only result cancelled and already_cancelled act. A definite gateway refusal is logged at Error and dead-lettered (Permanent); a gateway timeout or outage is retried.",
+      "rationale": "Same exchange and consumer as the saga commands, so no new queue, DLQ or consumer; SAGA_PAYMENT_CONSUMER=false switches it off with them. A refusal cannot be fixed by a retry and needs an operator, a transient failure can. The gitops mirror of the binding is not raised (tmf-gitops is on hold; the chart keeps sagaPayment.enabled false)."
+    },
+    {
+      "timestamp": "2026-12-28T11:05:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Every gateway call (Capture, Void, Refund) runs under GATEWAY_TIMEOUT (default 10s, Go duration, refused at 30s or more): usecase.WithGatewayTimeout, wired in main, forwarded by compose and the chart (env.gatewayTimeout, account-payment chart 0.4.0, tmf-platform 0.14.0, Chart.lock regenerated on a temp copy).",
+      "rationale": "The calls run inside the payment lock's transaction (advisory lock plus a connection), the pattern #796 applied to WFM calls. 10s is the contract's recommendation and stays below the consumers' 30s message timeout. Rejected: leaving it to each adapter, and a timeout only on the new Refund (Capture and Void hold the same lock)."
+    },
+    {
+      "timestamp": "2026-12-28T11:05:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Edited two lines of services/order-management/docs/ARCHITECTURE.md (s.1.5 'does not refund or void the payment') and the evt.order.management.cancelled description in docs/interfaces/order-management.json, nothing in order-management code.",
+      "rationale": "Both said the cancel leaves the payment alone, which is now false. Doc-only and line-local, so a conflict with the termination PR (#805) is unlikely and trivial to resolve."
     }
   ]
 }

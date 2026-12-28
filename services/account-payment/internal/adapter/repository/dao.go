@@ -34,6 +34,8 @@ type PaymentTable struct {
 	DeclineReason    string `gorm:"not null"`
 	PaymentDate      time.Time
 	VoidedAt         *time.Time
+	RefundedAt       *time.Time
+	RefundReference  string `gorm:"not null"`
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 }

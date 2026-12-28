@@ -59,7 +59,8 @@ func TestDefinitionsBindBFFEventsToDomainExchanges(t *testing.T) {
 
 // TestDefinitionsBindThePaymentCommandsToAccountPayment pins that the saga's payment commands reach
 // Account Payment (the provider of the saga's PAYMENT step) and only it: both the authorize command
-// and the void that compensates a payment of a saga that timed out. The consumer binds its own
+// and the void that compensates a payment of a saga that timed out, and the order's cancelled event
+// that makes it refund a cancelled order's payment. The consumer binds its own
 // routing keys when it subscribes, but the compose and production brokers are provisioned from
 // definitions.json alone (the queue is declared passively), so a missing binding silently drops the
 // void and leaves the payment captured. The mock-billing stand-in's queue is not bound here: it is
@@ -92,7 +93,7 @@ func TestDefinitionsBindThePaymentCommandsToAccountPayment(t *testing.T) {
 			mock = append(mock, b.Key)
 		}
 	}
-	want := []string{CmdPaymentTransactionAuthorize, CmdPaymentVoid}
+	want := []string{CmdPaymentTransactionAuthorize, CmdPaymentVoid, EvtOrderManagementCancelled}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
