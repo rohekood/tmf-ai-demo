@@ -9,6 +9,7 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
 *   **SQL Files**: Store migration files in `internal/infrastructure/postgres/migrations`.
 *   **Naming**: golang-migrate's numeric convention, `<version>_<name>.up.sql` and `<version>_<name>.down.sql` with a zero-padded sequence: `000001_init_schema.up.sql`, `000001_init_schema.down.sql`, `000002_add_audit.up.sql` (every service uses it; the Flyway-style `V1__...` names are not used).
 *   **Execution**: Run migrations on service startup in `main.go`.
+*   **Evolution rules**: [MIGRATIONS.md](MIGRATIONS.md) (golang-migrate version semantics, never edit or renumber a merged migration, expand/contract for rolling deploys, lossy down migrations). Backup, restore and recovery targets: [../BACKUP_RESTORE.md](../BACKUP_RESTORE.md).
 
 ## 2. Repository Pattern
 *   **Separation of Concerns**:

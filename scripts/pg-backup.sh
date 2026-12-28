@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Logical backup and restore of the per-service Postgres databases (docs/BACKUP_RESTORE.md).
+#
+#   pg-backup.sh backup  <dir>   dump every tmf_*_db database and the cluster globals into <dir>
+#   pg-backup.sh verify  <dir>   check the checksums of a backup
+#   pg-backup.sh restore <dir>   verify, then restore every dump found in <dir>
+#
+# Connection: the libpq environment (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGSSLMODE...), user
+# "postgres" by default. The client tools are run through the optional command prefix PG_EXEC, so
+# the server's own version of them can be used, for example
+#   PG_EXEC="docker exec -i -u postgres tmf-postgres" scripts/pg-backup.sh backup backups/2026-12-28
+# (the prefix needs -i, restore feeds the dump to pg_restore on stdin, and -u postgres, because
+# PGUSER does not cross into the container).
+#
+# Settings:
+#   PG_DB_PATTERN    extended regex of the databases handled (default '^tmf_.*_db$')
+#   RESTORE_REPLACE  1 = drop a target database that already holds tables before restoring it;
+#                    unset = refuse, and change nothing, when any target database holds tables
+#   RESTORE_GLOBALS  1 = also replay globals.sql (roles) first; errors for roles that exist are
+#                    expected and ignored. Needed on a new cluster, not on a restored volume.
+#
+# Each database is dumped as one consistent snapshot (pg_dump -Fc), but the databases are dumped
+# one after the other: the backup is not one point in time across databases (see the runbook).
+# The files are written with mode 600 (globals.sql holds role password hashes).
+
+set -euo pipefail
+
+PG_DB_PATTERN="${PG_DB_PATTERN:-^tmf_.*_db\$}"
+export PGUSER="${PGUSER:-postgres}"
+read -r -a pg_exec <<<"${PG_EXEC:-}"
+
+die() { echo "pg-backup: $*" >&2; exit 1; }
+usage() { echo "usage: ${0##*/} backup|verify|restore <dir>" >&2; exit 2; }
+
+# pg runs a postgres client tool, through PG_EXEC when set.
+pg() { "${pg_exec[@]}" "$@"; }
+# sql runs one statement on the maintenance database and prints the bare result.
+sql() { pg psql -X -A -t -q -v ON_ERROR_STOP=1 -d postgres -c "$1"; }
+# dbsql runs one statement on database $1.
+dbsql() { pg psql -X -A -t -q -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
+
+list_databases() {
+  sql "SELECT datname FROM pg_database WHERE datname ~ '${PG_DB_PATTERN//\'/\'\'}' ORDER BY 1"
+}
+
+# migration_version prints "<version>" or "<version> (dirty)" of golang-migrate's table, or "none".
+migration_version() {
+  local v
+  if ! v="$(dbsql "$1" "SELECT version || CASE WHEN dirty THEN ' (dirty)' ELSE '' END FROM schema_migrations" 2>/dev/null)" || [ -z "$v" ]; then
+    echo none
+  else
+    echo "$v"
+  fi
+}
+
+do_backup() {
+  local dir="$1" db n=0
+  [ -e "$dir" ] && [ -n "$(ls -A "$dir")" ] && die "$dir exists and is not empty"
+  mkdir -p "$dir"
+  local dbs
+  dbs="$(list_databases)"
+  [ -n "$dbs" ] || die "no database matches $PG_DB_PATTERN"
+  {
+    echo "created_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "server_version: $(sql 'SHOW server_version')"
+    echo "databases (migration version):"
+  } >"$dir/manifest.txt"
+  for db in $dbs; do
+    pg pg_dump --format=custom --dbname="$db" >"$dir/$db.dump.partial"
+    mv "$dir/$db.dump.partial" "$dir/$db.dump"
+    echo "  $db: $(migration_version "$db")" >>"$dir/manifest.txt"
+    echo "dumped $db"
+    n=$((n + 1))
+  done
+  pg pg_dumpall --globals-only >"$dir/globals.sql"
+  (cd "$dir" && sha256sum -- *.dump globals.sql manifest.txt >SHA256SUMS)
+  chmod 600 "$dir"/*
+  echo "backup complete: $n databases in $dir"
+}
+
+do_verify() {
+  local dir="$1"
+  [ -f "$dir/SHA256SUMS" ] || die "$dir/SHA256SUMS missing: not a backup directory"
+  (cd "$dir" && sha256sum --check --quiet SHA256SUMS) || die "checksum mismatch in $dir"
+  echo "verified: $dir"
+}
+
+do_restore() {
+  local dir="$1" f db tables
+  do_verify "$dir"
+  local dumps=()
+  for f in "$dir"/*.dump; do
+    [ -e "$f" ] || die "no *.dump in $dir"
+    dumps+=("$f")
+  done
+  # Preflight over every target before anything is changed.
+  for f in "${dumps[@]}"; do
+    db="$(basename "$f" .dump)"
+    [[ "$db" =~ $PG_DB_PATTERN ]] || die "$db does not match $PG_DB_PATTERN"
+    [[ "$db" =~ ^[A-Za-z0-9_]+$ ]] || die "$db is not a plain database name"
+    if [ -n "$(sql "SELECT 1 FROM pg_database WHERE datname = '$db'")" ]; then
+      tables="$(dbsql "$db" "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")"
+      if [ "$tables" -gt 0 ] && [ "${RESTORE_REPLACE:-}" != 1 ]; then
+        die "$db already holds $tables tables: refusing (RESTORE_REPLACE=1 drops it first)"
+      fi
+    fi
+  done
+  if [ "${RESTORE_GLOBALS:-}" = 1 ] && [ -f "$dir/globals.sql" ]; then
+    # Roles that exist already make psql report an error: expected, not fatal.
+    pg psql -X -q -d postgres <"$dir/globals.sql" >/dev/null || true
+    echo "globals replayed"
+  fi
+  for f in "${dumps[@]}"; do
+    db="$(basename "$f" .dump)"
+    if [ -n "$(sql "SELECT 1 FROM pg_database WHERE datname = '$db'")" ]; then
+      tables="$(dbsql "$db" "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")"
+      if [ "$tables" -gt 0 ]; then
+        sql "DROP DATABASE \"$db\" WITH (FORCE)" >/dev/null
+        sql "CREATE DATABASE \"$db\"" >/dev/null
+      fi
+    else
+      sql "CREATE DATABASE \"$db\"" >/dev/null
+    fi
+    pg pg_restore --exit-on-error --single-transaction --dbname="$db" <"$f"
+    dbsql "$db" "ANALYZE" >/dev/null
+    echo "restored $db (migration version $(migration_version "$db"))"
+  done
+  echo "restore complete: ${#dumps[@]} databases from $dir"
+}
+
+[ $# -eq 2 ] || usage
+case "$1" in
+  backup) umask 077; do_backup "$2" ;;
+  verify) do_verify "$2" ;;
+  restore) do_restore "$2" ;;
+  *) usage ;;
+esac
