@@ -19,7 +19,7 @@ type SagaTable struct {
 	History     []byte `gorm:"type:jsonb"`
 	// CompensationAttempts: release re-sends by the TimeoutMonitor (migration 000009).
 	CompensationAttempts int `gorm:"type:integer;not null;default:0"`
-	// PaymentMethodToken: the provider token kept until the PAYMENT step uses it (migration 000011);
+	// PaymentMethodToken: the provider token kept until the PAYMENT step uses it (migration 000012);
 	// NULL when there is none. Never in the audit rows (the trigger leaves it out).
 	PaymentMethodToken *string `gorm:"type:text"`
 	CreatedAt          time.Time

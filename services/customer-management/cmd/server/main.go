@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/customer-management/internal/infrastructure/rabbitmq"
@@ -48,7 +50,16 @@ var (
 	rabbitRetryDelay = 2 * time.Second
 	// newConsumerFunc builds the consumers; a variable so tests can record the queues consumed.
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
+	// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test
+	// can observe it. outboxPruneInterval is how often it looks, a variable so a test can
+	// shorten it.
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
 )
+
+// defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
+// unless CUSTOMER_MANAGEMENT_OUTBOX_RETENTION says otherwise.
+const defaultOutboxRetention = 7 * 24 * time.Hour
 
 // Connection names the broker UI lists, so the service's connections can be told apart.
 const (
@@ -137,6 +148,10 @@ func run(ctx context.Context,
 	dbURL := getEnvFn("POSTGRES_URL", "postgres://postgres:password@localhost:5432/tmf_customer_db?sslmode=disable")
 	rabbitURL := getEnvFn("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
 	port, err := httpPort(getEnvFn)
+	if err != nil {
+		return err
+	}
+	retention, err := envconfig.PositiveDuration("CUSTOMER_MANAGEMENT_OUTBOX_RETENTION", getEnvFn("CUSTOMER_MANAGEMENT_OUTBOX_RETENTION", ""), defaultOutboxRetention, "168h")
 	if err != nil {
 		return err
 	}
@@ -246,10 +261,14 @@ func run(ctx context.Context,
 	// run must not return before the outbox worker goroutine has logged its stop and
 	// exited: main exits right after run, which would cut the goroutine (and its log
 	// line) off.
-	outboxDone := make(chan struct{})
+	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(workerCtx)
+	}()
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(workerCtx, outbox.NewPruner(outboxRepo, retention, outboxPruneInterval))
 	}()
 	defer func() {
 		workerCancel()
@@ -260,6 +279,8 @@ func run(ctx context.Context,
 		case <-time.After(outboxStopTimeout):
 			slog.Error("Timed out waiting for outbox worker to stop", "timeout", outboxStopTimeout)
 		}
+		// The pruner's only blocking call is a statement bound to workerCtx, so it ends at once.
+		<-prunerDone
 	}()
 	defer outboxWorker.Stop()
 

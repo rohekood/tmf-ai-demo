@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/configurator"
 	"tmf/services/shopping-cart/internal/adapter/handler"
@@ -46,13 +48,22 @@ var (
 	newPublisher     = func(url string) (rabbitmq.Publisher, error) {
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
-	newRPCClient    = rabbitmq.NewRPCClient
-	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
-	newConsumerFunc = rabbitmq.NewConsumerWithConnection
+	newRPCClient = rabbitmq.NewRPCClient
+	runOutbox    = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
+	// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test
+	// can observe it. outboxPruneInterval is how often it looks, a variable so a test can
+	// shorten it.
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
+	newConsumerFunc     = rabbitmq.NewConsumerWithConnection
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
 )
+
+// defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
+// unless SHOPPING_CART_OUTBOX_RETENTION says otherwise.
+const defaultOutboxRetention = 7 * 24 * time.Hour
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
 // tests can point it at their sentinel port.
@@ -126,6 +137,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("DB_URL environment variable is required")
 	}
 	port, err := portOf(getEnv)
+	if err != nil {
+		return err
+	}
+	retention, err := envconfig.PositiveDuration("SHOPPING_CART_OUTBOX_RETENTION", getEnv("SHOPPING_CART_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
 	if err != nil {
 		return err
 	}
@@ -285,14 +300,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer probes.Close()
 
 	// 10. Start
-	// Run waits for the worker before returning, so no tick is left running against the
+	// Run waits for the worker and the pruner before returning, so no tick is left running against the
 	// pool or the publisher closed by the defers above (deferred last, run first).
-	outboxDone := make(chan struct{})
+	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		runOutbox(ctx, outboxWorker)
 	}()
-	defer func() { <-outboxDone }()
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
+	}()
+	defer func() { <-outboxDone; <-prunerDone }()
 
 	slog.Info("Shopping Cart Service Started")
 	<-ctx.Done()

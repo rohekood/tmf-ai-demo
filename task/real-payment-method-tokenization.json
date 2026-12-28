@@ -101,6 +101,12 @@
       "recorded_by": "task-worker",
       "decision": "This PR addresses the item in task real-payment-gateway-contract-followups that asks to reword payment-gateway.md s.4 'SCA and 3-D Secure' and s.2.1 (the token is no longer a fixed placeholder; a capture flow exists). The owner of that follow-up task can tick it.",
       "rationale": "A task never edits another task's checklist; the earlier tick in that file is reverted to origin/main in this PR. Rejected: leaving the tick (breaks the standing rule), opening a separate task (the work is already done and verified here)."
+    },
+    {
+      "timestamp": "2026-12-28T00:53:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction of decision 11 (outbox retention) and renumbering: main now wires the pocv outbox pruner (real-outbox-pruning-remaining), so the token stays in the PUBLISHED cmd.payment.transaction.authorize outbox row only until POCV_OUTBOX_RETENTION expires (default 168h), not indefinitely. payment-gateway.md s.9 and the follow-ups task say so. This PR's pocv migration is now 000012_saga_payment_method_token (main took 000011_outbox_published_index); decision 1's 'migration 000011' means that file, now 000012.",
+      "rationale": "Decisions are append-only, so decisions 1 and 11 are left as written and this entry supersedes them. Renumbering to 000012 is required because golang-migrate skips a lower version added after a higher one was applied. Rejected: rewriting decision 11 (history); keeping 000011 (collision and skipped migration)."
     }
   ],
   "git": {
@@ -122,5 +128,5 @@
     ],
     "notes": "Round 2: both round-1 fixes verified. Cross-task file diff vs origin/main is empty and no other task checklist differs; decisions only appended (decision 1 untouched, decisions 11-12 added); no 'outbox is pruned'/'until pruned' remains in docs; 37 doc citations checked by script, all in range. go test -race -cover 100% for pkg, account-payment, pocv, BFF; tests/e2e ok; UI vitest 100% (3151/3151 stmts); eslint, build, gofmt, vet, golangci-lint, go build, helm lint, check-helm-charts, check-modules-standalone pass (shellcheck binary absent in this environment; the PR changes no shell script). Verdict is needs_work only because PR 801 merged mid-review: merge-tree against current origin/main conflicts in services/pocv/internal/infrastructure/postgres/migrate_test.go and the pocv docs claim becomes stale. Expected catch-up only; re-review should be quick."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

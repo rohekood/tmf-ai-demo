@@ -2,9 +2,15 @@ package config
 
 import (
 	"os"
+	"time"
 
+	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
 )
+
+// DefaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
+// unless PARTY_MANAGEMENT_OUTBOX_RETENTION says otherwise.
+const DefaultOutboxRetention = 7 * 24 * time.Hour
 
 type Config struct {
 	RabbitMQURL string
@@ -15,6 +21,9 @@ type Config struct {
 	// disabled in production, where the topology is provisioned out-of-band
 	// (e.g. RabbitMQ Operator CRDs) and services must only bind/consume.
 	AutoDeclareTopology bool
+	// OutboxRetention is how long a PUBLISHED outbox row is kept before the pruner deletes it
+	// (PARTY_MANAGEMENT_OUTBOX_RETENTION, a positive Go duration).
+	OutboxRetention time.Duration
 }
 
 // Load reads the configuration from the environment. HTTP_PORT is 8080 when unset or empty (an
@@ -26,11 +35,16 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	retention, err := envconfig.PositiveDuration("PARTY_MANAGEMENT_OUTBOX_RETENTION", getEnv("PARTY_MANAGEMENT_OUTBOX_RETENTION", ""), DefaultOutboxRetention, "168h")
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
 		RabbitMQURL:         getEnv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/"),
 		PostgresURL:         getEnv("POSTGRES_URL", "postgres://postgres:password@localhost:5432/tmf_party_db?sslmode=disable"),
 		HTTPPort:            port,
 		AutoDeclareTopology: getEnv("RABBITMQ_AUTO_DECLARE", "false") == "true",
+		OutboxRetention:     retention,
 	}, nil
 }
 

@@ -1,0 +1,94 @@
+{
+  "title": "Wire the outbox Pruner with retention in the remaining services",
+  "description": "Priority: P2. Published outbox rows grow unbounded in: customer-management, party-management, pocv, product-catalog-management, qualification, service-catalog, shopping-cart. Evidence: pkg/outbox/pruner.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/*",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Pruner wired with configurable retention in each listed service",
+      "done": true
+    },
+    {
+      "step": "Tests per service; docs list the retention env var",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Rework 1: partial index idx_outbox_published (created_at WHERE status=PUBLISHED) migration + up/down test + ARCHITECTURE retention paragraph in all seven services",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Each service reads <SERVICE>_OUTBOX_RETENTION through pkg/envconfig.PositiveDuration (default 168h, hourly pass, startup refusal naming the variable), exactly as quote/resource-allocation do: CUSTOMER_MANAGEMENT_, PARTY_MANAGEMENT_, POCV_, PRODUCT_CATALOG_MANAGEMENT_, QUALIFICATION_, SERVICE_CATALOG_, SHOPPING_CART_OUTBOX_RETENTION.",
+      "rationale": "Mirrors the existing eight users of pkg/outbox.Pruner so operators see one convention. Rejected a shared unprefixed name (two services in one environment would not be tunable apart) and a values-driven chart key (the quote chart already forwards it through env.extra)."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "PruneOutbox lives where each service keeps its outbox writes: on OutboxRepository (customer-management, party-management, which relay through the repository) and on OutboxWorker (the other five, which relay through the worker), deleting status=PUBLISHED AND created_at < cutoff only.",
+      "rationale": "Follows quote/order-management (repository) and resource-allocation (worker). PENDING, FAILED, DEAD, SKIPPED_STALE and IN_FLIGHT rows are never touched. Rejected a new shared SQL helper in pkg/outbox: the table models differ per service (gorm model, database/sql in qualification) and pkg/outbox deliberately only holds the loop."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv is wired in internal/app (Config.OutboxRetention, runOutboxPruner seam) plus the env read in cmd/server, not in cmd/server alone; a zero or negative OutboxRetention means the 168h default, never delete-at-once.",
+      "rationale": "pocv's cmd/server only builds app.Config; the outbox worker is created and started in app.Run, so the pruner has to start there too. saga_lifecycle (touched by real-payment-method-tokenization) is untouched. The zero-means-default rule protects every zero app.Config used by callers and tests from wiping the table; cmd/server still rejects a non-positive env value."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Write-guarded services keep their guard: customer-management and party-management delete inside db.Transaction on the closure handle (as Relay does), pocv deletes through RunAs as the pocv system user with WriteTx, qualification through execAsSystem.",
+      "rationale": "Each of those services has a source scan (write_guard_test) that fails on a delete issued on the bare connection; weakening the scan was rejected. outbox_events has no audit trigger in any of the seven, so no audit attribution is lost."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "run waits for the pruner goroutine on shutdown but without a timeout in customer-management, party-management, product-catalog-management and qualification.",
+      "rationale": "The pruner's only blocking call is a statement bound to the run context, so it ends at once; a timeout would add a branch no test can reach. The outbox worker keeps its existing bounded wait where it had one. In product-catalog-management the worker is still started with a bare `go` (not waited, unchanged); only the new pruner is waited."
+    },
+    {
+      "timestamp": "2026-12-27T23:34:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Charts: each of the seven charts now sets its <SERVICE>_OUTBOX_RETENTION=168h in env.extra (as the quote chart does) and gets a minor version bump (0.3.0 to 0.4.0, service-catalog 0.2.0 to 0.3.0); tmf-platform goes 0.12.0 to 0.13.0 with Chart.lock regenerated by helm dependency update on a temp copy.",
+      "rationale": "extra is the existing forwarding mechanism; a new chart value would need template changes in seven charts for no gain. docker-compose is not touched (the service default applies); the in-flight network-inventory task owns that file. If the other in-flight task also bumps tmf-platform, the later merge has to renumber and regenerate Chart.lock."
+    },
+    {
+      "timestamp": "2026-12-28T00:21:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: each of the seven services gets idx_outbox_published (CREATE INDEX IF NOT EXISTS ... ON outbox_events (created_at) WHERE status = 'PUBLISHED'; down: DROP INDEX IF EXISTS) as the next free migration on origin/main: customer-management 000013, party-management 000016, pocv 000011, product-catalog-management 000009, qualification 000008, service-catalog 000007, shopping-cart 000007. Existing step-count assertions in the qualification outbox down/up test and the service-catalog 000006 down test were adjusted for the extra newest migration (not weakened).",
+      "rationale": "Mirrors quote 000004 with IF NOT EXISTS as the reviewer required. Rejected a combined (status, created_at) index: the review specified the partial form, which holds only the rows the pruner deletes."
+    },
+    {
+      "timestamp": "2026-12-28T00:21:57Z",
+      "recorded_by": "task-worker",
+      "decision": "MIGRATION COLLISION: pocv 000011 here (000011_outbox_published_index) has the same version as open PR #800 (payment tokenization, 000011_saga_payment_method_token). Not renumbered here as instructed. golang-migrate cannot have two files of one version, and silently skips a lower version added after a higher one is applied, so whichever PR merges second must renumber its pocv migration to 000012 (and update the test references: migrate_test.go DownPolicy names 000011 files, and docs ARCHITECTURE.md \"migration 11\").",
+      "rationale": "Flagged for the orchestrator/merger; renumbering to dodge #800 would be a guess about merge order."
+    }
+  ],
+  "git": {
+    "branch": "task/real-outbox-pruning-remaining",
+    "pr_number": 801,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/801",
+    "pushed_at": "2026-12-28T00:22:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T00:36:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/801",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 re-review. idx_outbox_published (created_at) WHERE status='PUBLISHED' is correct in all seven services, each the next free migration on origin/main (cm 13, pm 16, pocv 11, pcm 9, qual 8, sc 7, cart 7) with IF NOT EXISTS up and IF EXISTS down plus up/down tests. EXPLAIN ANALYZE on postgres:15 (200k PUBLISHED rows, status-only index present): the prune DELETE uses idx_outbox_published. Adjusted qualification and service-catalog tests kept their coverage (steps now go one further down, and new assertions cover the index). Mutant (index on id instead of created_at) killed by the shopping-cart migration test. -race tests 100% in all seven modules; gofmt, vet, golangci-lint, build, helm lint, check-helm-charts, check-modules-standalone, tests/e2e pass; merge-tree clean. shellcheck is not installed in this environment (no scripts changed). No visible surface, no smoke run. pocv 000011 collision with #800 is recorded in decisions; tracked as a follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T00:47:33Z",
+    "verdict": "merge",
+    "notes": "Round 1 rework confirmed. Re-ran go test -race -count=1 -cover: pocv, customer-management, shopping-cart, qualification all 100%. Mutant (service-catalog idx_outbox_published predicate PUBLISHED->PENDING) killed by the repository migration test, reverted. Seven partial indexes (created_at) WHERE status='PUBLISHED' are the next free migration in each service, IF NOT EXISTS up / IF EXISTS down. gofmt, vet, golangci-lint over all modules, check-modules-standalone, helm lint, helm dependency build on a temp copy, board validator all clean. merge-tree vs origin/main b2f3d01e clean; main has no pocv 000011 yet (collision with #800 recorded, second merger renumbers). reviewed_at is RFC3339."
+  }
+}

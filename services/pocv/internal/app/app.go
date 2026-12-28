@@ -10,6 +10,7 @@ import (
 	"tmf/pkg/dbpool"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/handler"
 	"tmf/services/pocv/internal/adapter/repository"
@@ -58,7 +59,11 @@ var (
 	newConsumer  = rabbitmq.NewConsumerWithConnection
 	applyPool    = dbpool.Apply
 	runOutbox    = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
-	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test
+	// can observe it. outboxPruneInterval is how often it looks, a variable so a test can shorten it.
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
+	dialRabbit          = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
 	rabbitRetryDelay = 2 * time.Second
 	// listenProbes binds the probe server; tests wrap it to rewrite the porttest Sentinel to port 0
@@ -66,6 +71,10 @@ var (
 	// of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
 )
+
+// DefaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
+// before the pruner deletes it.
+const DefaultOutboxRetention = 7 * 24 * time.Hour
 
 // Config holds all connection configuration for the application.
 type Config struct {
@@ -86,6 +95,10 @@ type Config struct {
 	// CompensationMaxAttempts is how many times the monitor re-sends the inventory
 	// release of a COMPENSATING saga before it marks the saga FAILED.
 	CompensationMaxAttempts int
+	// OutboxRetention is how long a PUBLISHED outbox row is kept before the pruner deletes it.
+	// Zero or negative means DefaultOutboxRetention, never "delete at once": cmd/server rejects a
+	// non-positive POCV_OUTBOX_RETENTION, and the zero Config of a test must not wipe the table.
+	OutboxRetention time.Duration
 	// DBPool bounds the database connection pool (pkg/dbpool). The zero value means the
 	// dbpool defaults, never an unbounded pool.
 	DBPool dbpool.Config
@@ -104,6 +117,8 @@ func DefaultConfig() Config {
 		TimeoutInterval: usecase.DefaultTimeoutInterval,
 
 		CompensationMaxAttempts: usecase.DefaultCompensationMaxAttempts,
+
+		OutboxRetention: DefaultOutboxRetention,
 
 		DBPool: dbpool.DefaultConfig(),
 	}
@@ -174,7 +189,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Outbox Worker
 	outboxWorker := worker.NewOutboxWorker(db, rmqPub, cfg.Exchange)
-	// Both workers stop only on their context. workCtx is cancelled by the single defer below
+	// The workers stop only on their context. workCtx is cancelled by the single defer below
 	// before it waits for them, so an early return (a failed broker dial or Supervise) ends
 	// them instead of blocking on a ctx the caller never cancels.
 	workCtx, cancelWork := context.WithCancel(ctx)
@@ -182,6 +197,18 @@ func Run(ctx context.Context, cfg Config) error {
 	go func() {
 		defer close(outboxDone)
 		runOutbox(workCtx, outboxWorker)
+	}()
+
+	// Outbox pruner: the relay never deletes what it published, so this removes the PUBLISHED
+	// rows older than the retention; it stops with workCtx.
+	retention := cfg.OutboxRetention
+	if retention <= 0 {
+		retention = DefaultOutboxRetention
+	}
+	prunerDone := make(chan struct{})
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(workCtx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
 
 	// Saga timeout monitor: stops with workCtx.
@@ -192,12 +219,13 @@ func Run(ctx context.Context, cfg Config) error {
 		defer close(monitorDone)
 		monitor.Run(workCtx)
 	}()
-	// Run cancels and waits for both workers before returning (deferred after the pool and
+	// Run cancels and waits for all three before returning (deferred after the pool and
 	// publisher closes, so it runs first), so no tick is left running against a closed
 	// publisher or database.
 	defer func() {
 		cancelWork()
 		<-outboxDone
+		<-prunerDone
 		<-monitorDone
 	}()
 

@@ -16,6 +16,7 @@ import (
 
 	"tmf/pkg/dbpool"
 	"tmf/pkg/health"
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
@@ -886,5 +887,144 @@ func TestRun_RejectsAnInvalidHealthPort(t *testing.T) {
 		if err == nil || err.Error() != want {
 			t.Errorf("HealthPort %q: got %v, want %q", bad, err, want)
 		}
+	}
+}
+
+func TestDefaultConfig_OutboxRetention(t *testing.T) {
+	if got := app.DefaultConfig().OutboxRetention; got != 7*24*time.Hour {
+		t.Fatalf("OutboxRetention = %v, want 168h", got)
+	}
+}
+
+// TestRun_WaitsForTheOutboxPruner: Run starts the pruner of published outbox rows and does not
+// return before it has stopped (same channel choreography as TestRun_WaitsForTheOutboxWorker).
+func TestRun_WaitsForTheOutboxPruner(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
+	}
+	amqpURL := rabbitURL(t)
+	started := make(chan struct{})
+	ctxEnded := make(chan struct{})
+	release := make(chan struct{})
+	stopped := make(chan struct{})
+	defer app.SetRunOutboxPruner(func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(ctxEnded)
+		<-release
+		close(stopped)
+	})()
+
+	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.pruner"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- app.Run(ctx, cfg) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox pruner was not started")
+	}
+	cancel()
+	<-ctxEnded
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("Run returned (%v) while the outbox pruner was still running", err)
+	case <-time.After(3 * time.Second):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("Run returned before the outbox pruner stopped")
+	}
+}
+
+// TestRun_PrunesPublishedOutboxRows runs the service against a real database: a published row
+// older than the retention is deleted, while a fresh published row and old rows that are not
+// published stay (DEAD and SKIPPED_STALE: the live relay never touches those, unlike PENDING). A zero OutboxRetention means the default (7 days), never "delete at once".
+func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		retention time.Duration
+	}{
+		{"configured retention", time.Hour},
+		{"zero means the default", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pgConnStr := setupPGForApp(t)
+			if pgConnStr == "" {
+				return
+			}
+			defer app.SetOutboxPruneInterval(100 * time.Millisecond)()
+			cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: rabbitURL(t), Exchange: "ex.domain.order",
+				QueueName: "q.pocv.saga.prune." + strings.ReplaceAll(tc.name, " ", "-"), OutboxRetention: tc.retention}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- app.Run(ctx, cfg) }()
+			defer func() {
+				cancel()
+				if err := <-done; err != nil {
+					t.Errorf("Run: %v", err)
+				}
+			}()
+
+			db, err := sql.Open("postgres", pgConnStr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			insert := func(id, status, age string) {
+				// created_at is set last: the table exists once Run has migrated.
+				q := "INSERT INTO outbox_events (id, topic, payload, status, created_at) VALUES ($1, 'x', '{}', $2, NOW() - $3::interval)"
+				for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+					_, err := db.Exec(q, id, status, age)
+					if err == nil {
+						return
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("insert %s: %v", id, err)
+					}
+				}
+			}
+			const (
+				oldPublished   = "00000000-0000-0000-0000-000000000001"
+				freshPublished = "00000000-0000-0000-0000-000000000002"
+				oldDead        = "00000000-0000-0000-0000-000000000003"
+				oldStale       = "00000000-0000-0000-0000-000000000004"
+			)
+			// The fresh row goes in first so a zero retention that deleted everything would show.
+			insert(freshPublished, "PUBLISHED", "0 seconds")
+			insert(oldDead, "DEAD", "30 days")
+			insert(oldStale, "SKIPPED_STALE", "30 days")
+			insert(oldPublished, "PUBLISHED", "30 days")
+
+			exists := func(id string) bool {
+				var n int
+				if err := db.QueryRow("SELECT count(*) FROM outbox_events WHERE id = $1", id).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				return n == 1
+			}
+			deadline := time.Now().Add(30 * time.Second)
+			for exists(oldPublished) && time.Now().Before(deadline) {
+				time.Sleep(100 * time.Millisecond)
+			}
+			if exists(oldPublished) {
+				t.Fatal("the old published row was not pruned")
+			}
+			// Two more passes, to see what a pass leaves.
+			time.Sleep(500 * time.Millisecond)
+			for id, name := range map[string]string{freshPublished: "fresh published", oldDead: "old dead", oldStale: "old skipped-stale"} {
+				if !exists(id) {
+					t.Errorf("the %s row was pruned", name)
+				}
+			}
+		})
 	}
 }

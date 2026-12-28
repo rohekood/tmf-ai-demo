@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-outbox-pruning-remaining review",
+  "description": "Non-blocking findings from the review of PR #801 (https://github.com/rohekood/tmf-ai-demo/pull/801), parent task real-outbox-pruning-remaining.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/*",
+  "depends_on": [
+    "real-outbox-pruning-remaining"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether PruneOutbox should delete in bounded batches (e.g. LIMIT n in a loop) instead of one DELETE: the first pass after deploy removes the whole unpruned backlog in a single statement and transaction (long lock time, WAL burst). Apply it in pkg/outbox or per service together with the existing users (quote, resource-allocation, order-management and the others) and record the decision.",
+      "done": false
+    },
+    {
+      "step": "Renumber release charts when real-payment-method-tokenization (#800) or any other task bumping releases/charts/tmf-platform merges first: PR #801 sets tmf-platform 0.13.0 and a regenerated Chart.lock, so the later merge must bump again and re-run helm dependency update.",
+      "done": false
+    },
+    {
+      "step": "Whichever of PR #801 and PR #800 merges second must renumber its pocv 000011 migration to 000012 (and update migrate_test.go DownPolicy file names and the ARCHITECTURE.md 'migration 11' reference); golang-migrate cannot hold two files of one version.",
+      "done": false
+    }
+  ]
+}

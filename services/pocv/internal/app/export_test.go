@@ -10,6 +10,7 @@ import (
 
 	"tmf/pkg/dbpool"
 	"tmf/pkg/health"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/worker"
 )
@@ -73,4 +74,18 @@ func SetListenProbes(wrap func(listen func(string, http.Handler) (*health.Server
 	old := listenProbes
 	listenProbes = wrap(old)
 	return func() { listenProbes = old }
+}
+
+// SetRunOutboxPruner swaps the function that runs the outbox pruner and returns a restore func.
+func SetRunOutboxPruner(run func(context.Context, *outbox.Pruner)) (restore func()) {
+	old := runOutboxPruner
+	runOutboxPruner = run
+	return func() { runOutboxPruner = old }
+}
+
+// SetOutboxPruneInterval shortens how often the outbox pruner looks and returns a restore func.
+func SetOutboxPruneInterval(d time.Duration) (restore func()) {
+	old := outboxPruneInterval
+	outboxPruneInterval = d
+	return func() { outboxPruneInterval = old }
 }

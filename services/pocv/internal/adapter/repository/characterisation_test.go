@@ -312,7 +312,7 @@ func TestCharacterisation_AuditRows(t *testing.T) {
 	}
 }
 
-// The payment-method token (migration 000011) is kept while the saga can still send it and gone once
+// The payment-method token (migration 000012) is kept while the saga can still send it and gone once
 // the saga ends: a terminal status drops it on any write, so it never outlives its use. It is not in
 // the audit trail at all, which copies whole rows.
 func TestCharacterisation_PaymentMethodTokenLifecycle(t *testing.T) {

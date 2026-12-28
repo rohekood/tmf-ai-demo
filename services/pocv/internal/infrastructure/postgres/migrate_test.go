@@ -449,7 +449,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010, 000011) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010, 000011, 000012) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -607,33 +607,55 @@ func TestMigrate_DownPolicy(t *testing.T) {
 		t.Errorf("existing rows must have 0 attempts and no retry time, got %s", got)
 	}
 
-	// 000011 adds saga_instances.payment_method_token and keeps it out of the audit trail; down drops the
+	// 000011 adds the partial index the outbox pruner uses to find PUBLISHED rows by age; down drops it and
+	// the up is idempotent over both.
+	const publishedIdx = "SELECT COALESCE(max(indexdef), '') FROM pg_indexes WHERE indexname = 'idx_outbox_published'"
+	def := scalar(t, db, publishedIdx)
+	if !strings.Contains(def, "(created_at)") || !strings.Contains(def, "WHERE") || !strings.Contains(def, "'PUBLISHED'") {
+		t.Errorf("000011 up must index created_at for PUBLISHED rows only, got %q", def)
+	}
+	if err := execMigrationFile(t, db, "000011_outbox_published_index.down.sql"); err != nil {
+		t.Fatalf("000011 down: %v", err)
+	}
+	if def := scalar(t, db, publishedIdx); def != "" {
+		t.Errorf("000011 down must drop the index, got %q", def)
+	}
+	for i := 0; i < 2; i++ {
+		if err := execMigrationFile(t, db, "000011_outbox_published_index.up.sql"); err != nil {
+			t.Fatalf("000011 up (run %d): %v", i, err)
+		}
+	}
+	if got := scalar(t, db, publishedIdx); got != def {
+		t.Errorf("000011 up must recreate the same index, got %q want %q", got, def)
+	}
+
+	// 000012 adds saga_instances.payment_method_token and keeps it out of the audit trail; down drops the
 	// column and restores the audit function of 000002 (whole rows); the up is idempotent.
 	const tokenColumn = `SELECT count(*)::text FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'saga_instances' AND column_name = 'payment_method_token'`
 	const auditFn = "SELECT pg_get_functiondef('audit.if_modified_func'::regproc)"
 	if def := scalar(t, db, auditFn); !strings.Contains(def, "payment_method_token") {
-		t.Error("000011 up must keep payment_method_token out of the audit rows")
+		t.Error("000012 up must keep payment_method_token out of the audit rows")
 	}
-	if err := execMigrationFile(t, db, "000011_saga_payment_method_token.down.sql"); err != nil {
-		t.Fatalf("000011 down: %v", err)
+	if err := execMigrationFile(t, db, "000012_saga_payment_method_token.down.sql"); err != nil {
+		t.Fatalf("000012 down: %v", err)
 	}
 	if n := scalar(t, db, tokenColumn); n != "0" {
-		t.Error("000011 down must drop payment_method_token")
+		t.Error("000012 down must drop payment_method_token")
 	}
 	if def := scalar(t, db, auditFn); strings.Contains(def, "payment_method_token") {
-		t.Error("000011 down must restore the audit function of 000002")
+		t.Error("000012 down must restore the audit function of 000002")
 	}
 	for i := 0; i < 2; i++ {
-		if err := execMigrationFile(t, db, "000011_saga_payment_method_token.up.sql"); err != nil {
-			t.Fatalf("000011 up (run %d): %v", i, err)
+		if err := execMigrationFile(t, db, "000012_saga_payment_method_token.up.sql"); err != nil {
+			t.Fatalf("000012 up (run %d): %v", i, err)
 		}
 	}
 	if n := scalar(t, db, tokenColumn); n != "1" {
-		t.Error("000011 up must add payment_method_token")
+		t.Error("000012 up must add payment_method_token")
 	}
 	if def := scalar(t, db, auditFn); !strings.Contains(def, "payment_method_token") {
-		t.Error("000011 up must exclude payment_method_token from the audit rows")
+		t.Error("000012 up must exclude payment_method_token from the audit rows")
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {

@@ -12,11 +12,14 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	gormPostgres "gorm.io/driver/postgres"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-catalog/internal/adapter/handler"
 	"tmf/services/service-catalog/internal/adapter/health"
@@ -47,6 +50,17 @@ var (
 	}
 )
 
+// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test can
+// observe it. outboxPruneInterval is how often it looks, a variable so a test can shorten it.
+var (
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
+)
+
+// defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
+// unless SERVICE_CATALOG_OUTBOX_RETENTION says otherwise.
+const defaultOutboxRetention = 7 * 24 * time.Hour
+
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
 // at their sentinel port.
 var defaultPort = "8080"
@@ -63,8 +77,8 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080) and the DB_* pool settings of
-// pkg/dbpool.
+// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080),
+// SERVICE_CATALOG_OUTBOX_RETENTION (default 168h) and the DB_* pool settings of pkg/dbpool.
 func run(ctx context.Context, getEnv func(string) string) error {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
@@ -75,6 +89,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
 		return errors.New("RABBITMQ_URL environment variable is required")
+	}
+	retention, err := envconfig.PositiveDuration("SERVICE_CATALOG_OUTBOX_RETENTION", getEnv("SERVICE_CATALOG_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
 	}
 	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
 	// reach. Tests that need a kernel-assigned port rewrite the address in the listen seam.
@@ -119,13 +137,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
-	outboxDone := make(chan struct{})
+	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
 	outboxWorker := worker.NewOutboxWorker(db, pub, eventsExchange)
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(ctx)
 	}()
-	defer func() { <-outboxDone }()
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
+	}()
+	defer func() { <-outboxDone; <-prunerDone }()
 
 	slog.Info("Service Catalog Management Service Started", "addr", srv.Addr())
 	<-ctx.Done()

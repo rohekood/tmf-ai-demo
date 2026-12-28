@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/health"
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 )
@@ -125,9 +126,11 @@ func useInfra(t *testing.T) {
 
 	origDial, origDelay, origMig := dialRabbit, rabbitRetryDelay, migrationsSource
 	origPub, origCons, origExit := newSharedPublisher, newConsumerFunc, exit
+	origPruner, origInterval := runOutboxPruner, outboxPruneInterval
 	t.Cleanup(func() {
 		dialRabbit, rabbitRetryDelay, migrationsSource = origDial, origDelay, origMig
 		newSharedPublisher, newConsumerFunc, exit = origPub, origCons, origExit
+		runOutboxPruner, outboxPruneInterval = origPruner, origInterval
 	})
 	migrationsSource = "file://" + migrations
 	rabbitRetryDelay = time.Millisecond
@@ -253,6 +256,69 @@ func TestRun_StartsServesAndShutsDownOnContextCancel(t *testing.T) {
 	assert.Contains(t, logs.String(), "Shutting down...")
 }
 
+// run starts the pruner of published outbox rows and waits for it to stop before returning.
+func TestRun_StartsAndStopsTheOutboxPruner(t *testing.T) {
+	useInfra(t)
+	logger, _ := newLogger()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, logger) }()
+
+	select {
+	case <-started:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the pruner did not start")
+	}
+	cancel()
+	require.NoError(t, <-done)
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the pruner stopped")
+	}
+}
+
+// With the real pruner, run deletes a published row older than the configured retention and keeps
+// a fresh one.
+func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
+	useInfra(t)
+	t.Setenv("PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION", "1h")
+	outboxPruneInterval = 100 * time.Millisecond
+	logger, logs := newLogger()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, logger) }()
+	require.Eventually(t, func() bool {
+		return strings.Contains(logs.String(), "Product Catalog Management Service Started")
+	}, 60*time.Second, 100*time.Millisecond)
+
+	db, err := gorm.Open(postgres.Open(pgURL), &gorm.Config{})
+	require.NoError(t, err)
+	insert := func(id, age string) {
+		require.NoError(t, db.Exec("INSERT INTO outbox_events (id, routing_key, payload, status, created_at) VALUES (?, 'x', '{}', 'PUBLISHED', NOW() - ?::interval)", id, age).Error)
+	}
+	const oldID, freshID = "00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000a2"
+	insert(freshID, "0 seconds")
+	insert(oldID, "30 days")
+	count := func(id string) (n int64) {
+		require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE id = ?", id).Scan(&n).Error)
+		return n
+	}
+
+	require.Eventually(t, func() bool { return count(oldID) == 0 }, 30*time.Second, 100*time.Millisecond, "the old published row was not pruned")
+	assert.EqualValues(t, 1, count(freshID))
+	cancel()
+	require.NoError(t, <-done)
+}
+
 func TestRun_StartupFailures(t *testing.T) {
 	badMigrations := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(badMigrations, "1_broken.up.sql"), []byte("THIS IS NOT SQL;"), 0o600))
@@ -271,6 +337,16 @@ func TestRun_StartupFailures(t *testing.T) {
 			name:    "health port is not a number",
 			setup:   func(t *testing.T) { t.Setenv("HTTP_PORT", "http") },
 			wantErr: `invalid HTTP_PORT "http"`,
+		},
+		{
+			name:    "outbox retention is not a duration",
+			setup:   func(t *testing.T) { t.Setenv("PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION", "soon") },
+			wantErr: "PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION",
+		},
+		{
+			name:    "outbox retention is not positive",
+			setup:   func(t *testing.T) { t.Setenv("PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION", "0s") },
+			wantErr: "PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION",
 		},
 		{
 			name: "database unreachable",

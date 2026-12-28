@@ -2,7 +2,9 @@ package config
 
 import (
 	"os"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -68,5 +70,31 @@ func TestLoadConfig_EmptyHTTPPortUsesTheDefault(t *testing.T) {
 	cfg, err := Load()
 	if err != nil || cfg.HTTPPort != "8080" {
 		t.Fatalf("HTTP_PORT empty: got %v, %v; want 8080", cfg, err)
+	}
+}
+
+func TestLoadConfig_OutboxRetention(t *testing.T) {
+	os.Clearenv()
+	cfg, err := Load()
+	if err != nil || cfg.OutboxRetention != DefaultOutboxRetention || DefaultOutboxRetention != 168*time.Hour {
+		t.Fatalf("unset: got %v, %v; want the 168h default", cfg, err)
+	}
+
+	t.Setenv("PARTY_MANAGEMENT_OUTBOX_RETENTION", "36h")
+	cfg, err = Load()
+	if err != nil || cfg.OutboxRetention != 36*time.Hour {
+		t.Fatalf("36h: got %v, %v", cfg, err)
+	}
+}
+
+func TestLoadConfig_RejectsInvalidOutboxRetention(t *testing.T) {
+	for _, bad := range []string{"soon", "0s", "-1h", "7"} {
+		t.Setenv("PARTY_MANAGEMENT_OUTBOX_RETENTION", bad)
+		cfg, err := Load()
+		if err == nil || cfg != nil {
+			t.Errorf("retention %q: expected an error, got %v", bad, cfg)
+		} else if !strings.Contains(err.Error(), "PARTY_MANAGEMENT_OUTBOX_RETENTION") {
+			t.Errorf("retention %q: the error must name the variable, got %v", bad, err)
+		}
 	}
 }
