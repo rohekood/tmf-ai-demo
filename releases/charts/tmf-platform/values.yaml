@@ -8,10 +8,11 @@ bff:
   enabled: true
 # Credit Check needs its own database (the credit-history store), the CREDIT_CHECK_DB_URL secret key,
 # the ex.domain.sales exchange and the q.credit.rpc queue bindings (tmf-gitops) before it can run. The BFF's checkout credit pre-check
-# is OFF by default (bff.env.creditPrecheckEnabled=false: checkout unchanged, no credit RPC). When
-# it is on, checkout asks Credit Check and refuses when there is no answer (fail closed), so set
-# bff.env.creditPrecheckEnabled=true only in an environment where credit-check is enabled and its
-# topology exists.
+# is ON by default (bff.env.creditPrecheckEnabled=true, owner decision 2026-12-28): checkout asks
+# Credit Check and refuses when there is no answer (fail closed). So an environment must enable
+# credit-check (credit-check.enabled=true) with its topology, and give it a real bureau adapter or
+# credit-check env.bureauAllowStandin=true, before checkout works; otherwise set
+# bff.env.creditPrecheckEnabled=false explicitly.
 credit-check:
   enabled: false
 customer-management:

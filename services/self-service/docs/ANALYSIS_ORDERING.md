@@ -723,8 +723,9 @@ Response 202:
   `POST /api/qualification/check` forwards a body `customerId` to Qualification (it only stores it on
   the session) instead of deriving it from the token, and, tracked in `gap-010-backend-scope-enforcement`, the staff CRM routes
   `/api/customers/{id}...` and `/api/parties/{id}...` (role/scope enforcement).
-- The **credit pre-check** is switched by the BFF setting `CREDIT_PRECHECK_ENABLED` (default `false`;
-  chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`). Off, there is no
+- The **credit pre-check** is switched by the BFF setting `CREDIT_PRECHECK_ENABLED` (default `true`, owner
+  decision 2026-12-28; chart value `env.creditPrecheckEnabled`, `true` in `docker-compose.yml`; production needs
+  credit-check deployed, see `services/credit-check/docs/ARCHITECTURE.md` s.5). Explicitly `false`: there is no
   customer or credit RPC (the cart read above still happens). The rest of this bullet
   describes the on state.
 - Before publishing, the BFF runs the **credit pre-check**

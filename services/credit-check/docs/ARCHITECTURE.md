@@ -259,25 +259,37 @@ Before the pre-check (and whether or not it is on) the checkout refuses a reques
 Fail closed because a missing answer must not let an unscored order reach the saga, and the
 customer can simply retry. The cost is that checkout needs Credit Check to be deployed and up.
 
-**Rollout switch: `CREDIT_PRECHECK_ENABLED` (BFF).** The pre-check is off by default in code and in
-the `bff` chart (`env.creditPrecheckEnabled: false`) because every main release auto-deploys the
-BFF image (Flux semver policy) while credit-check is not yet deployed in the cluster; fail closed
-would otherwise turn every live checkout into a 504. Off, the checkout is exactly as before: no
-cart, customer or credit RPC and `customerId` stays optional. On (`true` in `docker-compose.yml`,
-where credit-check runs) it behaves as described above. Enable it in the cluster only after the
-credit-check chart and its RabbitMQ topology are live (`raise-gitops-credit-check-deployment-items`).
-An unparsable value stops the BFF at startup.
+**Rollout switch: `CREDIT_PRECHECK_ENABLED` (BFF), on by default.** Owner decision 2026-12-28
+(`real-credit-exemption-and-precheck-config`, "On by default"; the recommendation to keep it off until
+ready was declined): the pre-check is on in code (unset means `true`), in the `bff` chart
+(`env.creditPrecheckEnabled: true`) and in `docker-compose.yml`. On, an `approved` checkout goes on, a
+`referred` one is held for a person and a `declined` one is refused (`422`), so customers with a poor
+history are refused or held at checkout. `false` is an explicit per-environment override: the checkout is
+then as before the pre-check (no cart, customer or credit RPC, `customerId` optional). An unparsable
+value stops the BFF at startup.
 
-**The production default stays `false` and is an open owner decision**
-(`real-credit-exemption-and-precheck-config`, a `questions` entry on the task). The switch is not
-only a rollout guard: on, an `approved` checkout goes on, a `referred` one is held for a person and a
-`declined` one is refused (`422`), so turning it on **changes which customers can buy**, which is a
-commercial rule, not an engineering default. The code default is not changed here, so no deployment
-starts refusing customers by upgrading. The recommendation recorded with the question: keep it
-off in every environment until credit-check is deployed with a real bureau (the stand-in scores only
-the platform's own history), the exemptions of section 2c are loaded for the customers that must never
-be blocked, and the operators have the referral review in place; then switch it on per environment with
-`bff.env.creditPrecheckEnabled=true`. No code change is needed to flip it.
+**Failure behaviour: fail closed.** When Credit Check is unreachable, times out (10 s) or answers an
+error or an unreadable reply, the BFF refuses the checkout (`504` / `502`) and publishes nothing; the
+customer can retry. There is no fail-open path.
+
+**Production prerequisites, because the default is on.** In an environment that keeps the default,
+checkout does not work (every checkout is a `504`) until all of these hold:
+1. the `credit-check` chart is enabled (it is `enabled: false` in the `tmf-platform` umbrella) with its
+   database, the `CREDIT_CHECK_DB_URL` secret key, the `ex.domain.sales` exchange and the `q.credit.rpc`
+   bindings (tmf-gitops: `raise-gitops-credit-check-deployment-items`,
+   `raise-gitops-credit-check-history-database`);
+2. a **real bureau adapter** is configured (`CREDIT_BUREAU_PROVIDER`, section 2b), or the stand-in is
+   explicitly accepted with `CREDIT_BUREAU_ALLOW_STANDIN=true` (chart `env.bureauAllowStandin`): with
+   `APP_ENV=production` credit-check refuses to start on the stand-in without that flag, and no real
+   adapter exists yet, so today production needs the override, which scores only the platform's own
+   history (empty for a new customer);
+3. exemptions (section 2c) are loaded for customers that must never be blocked, and the referral review
+   is staffed.
+Until then an environment must set `bff.env.creditPrecheckEnabled=false` explicitly. Because every main
+release auto-deploys the BFF image (Flux semver policy), upgrading a cluster that does not meet 1 and 2
+turns its checkout off: do not release this to a cluster before they hold, or pin the override first.
+Local compose is unaffected: it runs credit-check with the stand-in bureau and seeded history, so a
+clean customer completes checkout (`scripts/seed/seed-credit-history.sh` drives the other outcomes).
 
 The request: the monthly amount and currency are the cart's total (`query.cart.get`, an unpriced
 cart is 0 EUR; any other currency is sent as the cart has it); the customer id is the caller's.
@@ -322,7 +334,7 @@ resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check
 * Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer, cart and order ids,
   decision, score, reasons, rule set); the history rows themselves are audited in the database.
 * Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella; the BFF
-  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default false). Cluster
+  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default true, section 5). Cluster
   deployment items (the `ex.domain.sales` exchange and `q.credit.rpc` bindings, and now the
   database and the `CREDIT_CHECK_DB_URL` secret key) belong to tmf-gitops
   (`raise-gitops-credit-check-deployment-items`, `raise-gitops-credit-check-history-database`).

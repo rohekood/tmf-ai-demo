@@ -359,3 +359,18 @@ today.
 clear message when the module is missing) besides `helm`. It lints and renders every chart and the
 umbrella with defaults and with all three flags on, asserts the defaults render no
 HPA/PDB/NetworkPolicy, and runs `kubeconform` when it is on `PATH`.
+
+## 5. Credit pre-check of the checkout is on by default
+
+The `bff` chart sets `CREDIT_PRECHECK_ENABLED=true` by default (`env.creditPrecheckEnabled`, owner decision
+2026-12-28). The checkout then asks Credit Check over RabbitMQ and **fails closed**: when Credit Check
+does not answer, checkout returns `504`/`502`. Before a cluster takes this chart version:
+
+1. enable the `credit-check` chart (`credit-check.enabled=true`; it is off in the umbrella) with its
+   database and `CREDIT_CHECK_DB_URL` secret key, the `ex.domain.sales` exchange and the `q.credit.rpc` bindings;
+2. give credit-check a real bureau adapter, or explicitly accept the stand-in with
+   `credit-check.env.bureauAllowStandin=true` (with `appEnv: production` it refuses to start on the stand-in
+   otherwise, and no real adapter exists yet);
+3. otherwise set `bff.env.creditPrecheckEnabled=false` for that environment.
+
+Details and the exemption and referral setup: `services/credit-check/docs/ARCHITECTURE.md` section 5.

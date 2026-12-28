@@ -161,6 +161,12 @@ func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
 		}
 		scanned++
 		for _, banned := range []string{"AUTH_ISSUER_MODE", "AUTH_ISSUER_URL", "devissuer", "token-issuer"} {
+			// credit-check's admin API takes its (real) issuer from AUTH_ISSUER_URL, the name that
+			// service's apiauth uses; the BFF's local-issuer switch is AUTH_ISSUER_MODE, still banned
+			// everywhere, as are the dev issuer's name and package.
+			if banned == "AUTH_ISSUER_URL" && strings.Contains(filepath.ToSlash(path), "/credit-check/") {
+				continue
+			}
 			if strings.Contains(string(data), banned) {
 				t.Errorf("%s mentions %q: the local dev issuer must never be configured in a chart", path, banned)
 			}
@@ -209,7 +215,7 @@ func TestValidate_EventsQueueMode(t *testing.T) {
 }
 
 func TestLoad_CreditPrecheckEnabled(t *testing.T) {
-	for value, want := range map[string]bool{"": false, "false": false, "0": false, "true": true, "1": true, "bogus": false} {
+	for value, want := range map[string]bool{"": true, "false": false, "0": false, "true": true, "1": true, "bogus": false} {
 		t.Setenv("CREDIT_PRECHECK_ENABLED", value)
 		if cfg := Load(); cfg.CreditPrecheckEnabled != want {
 			t.Errorf("CREDIT_PRECHECK_ENABLED=%q: enabled = %v, want %v", value, cfg.CreditPrecheckEnabled, want)
