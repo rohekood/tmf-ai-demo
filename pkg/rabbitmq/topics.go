@@ -44,6 +44,9 @@ const (
 	// Order Decomposition and Billing and Invoicing consume it (docs/interfaces/order-management.json).
 	EvtOrderManagementTerminationRequested = "evt.order.management.termination.requested"
 	EvtPaymentVoided                       = "evt.payment.voided"
+	// EvtPaymentRefunded is Account Payment's notice that the payment of a cancelled product order
+	// was refunded (docs/interfaces/billing.json).
+	EvtPaymentRefunded = "evt.payment.refunded"
 	// EvtQuoteAccepted is published by services/quote (transactional outbox, ex.domain.sales) when
 	// a quote is accepted; docs/interfaces/quote.json.
 	EvtQuoteAccepted = "evt.quote.accepted"

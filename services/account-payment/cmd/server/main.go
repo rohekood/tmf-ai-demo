@@ -46,6 +46,10 @@ const (
 	publisherConnection = connectionName + "-publisher"
 )
 
+// messageTimeout is how long a consumer gives one message, the budget the database work and a
+// gateway call share.
+const messageTimeout = 30 * time.Second
+
 // Seams for tests: the process exit, the RabbitMQ constructors (so run's error paths can be
 // exercised without breaking a live broker), and the HTTP server's bind, which tests wrap to learn
 // the port the kernel assigned to a test port, instead of probing for a free port and racing other
@@ -124,7 +128,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	slog.Info("database migrations applied successfully")
 
 	// 4. Layers. The payment gateway is the adapter newGateway chose.
-	uc := usecase.New(repository.NewRepository(db), gw)
+	gwTimeout, err := gatewayTimeout(getEnv)
+	if err != nil {
+		return err
+	}
+	uc := usecase.New(repository.NewRepository(db), gw, usecase.WithGatewayTimeout(gwTimeout))
 	events := handler.NewEventHandler(uc)
 
 	sagaPayments := getEnv(sagaPaymentEnvFlag) != "false"
@@ -145,7 +153,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
-		c, err := newConsumerFunc(conn, customerEventsExchange, customerEventsQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		c, err := newConsumerFunc(conn, customerEventsExchange, customerEventsQueue, rabbitmq.WithMessageTimeout(messageTimeout))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", customerEventsQueue, err)
 		}
@@ -167,15 +175,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if !sagaPayments {
 			return stop, nil
 		}
-		sc, err := newConsumerFunc(conn, handler.SagaExchange, sagaPaymentQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		sc, err := newConsumerFunc(conn, handler.SagaExchange, sagaPaymentQueue, rabbitmq.WithMessageTimeout(messageTimeout))
 		if err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to create consumer %s: %w", sagaPaymentQueue, err)
 		}
 		stop = func() { _ = c.Close(); _ = sc.Close() }
 		for key, handle := range map[string]rabbitmq.ConsumerHandler{
-			handler.AuthorizeCommand: sagaHandler.HandleAuthorize,
-			handler.VoidCommand:      sagaHandler.HandleVoid,
+			handler.AuthorizeCommand:    sagaHandler.HandleAuthorize,
+			handler.VoidCommand:         sagaHandler.HandleVoid,
+			handler.OrderCancelledEvent: sagaHandler.HandleOrderCancelled,
 		} {
 			if err := sc.Subscribe(key, handle); err != nil {
 				stop()

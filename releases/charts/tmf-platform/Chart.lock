@@ -1,7 +1,7 @@
 dependencies:
 - name: account-payment
   repository: file://../account-payment
-  version: 0.3.0
+  version: 0.4.0
 - name: bff
   repository: file://../bff
   version: 0.7.0
@@ -44,5 +44,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.4.0
-digest: sha256:2e13461a069b538e8ccee5f553822f90b69e59af50d94fd66372662ddd801360
-generated: "2026-12-28T11:52:09.120293525Z"
+digest: sha256:353be40d1157e8b02c34ed94395e780fd87df8e413bb09a3b8b42cb942c6d039
+generated: "2026-12-28T12:05:54.434754699Z"

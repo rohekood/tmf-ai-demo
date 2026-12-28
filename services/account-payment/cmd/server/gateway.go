@@ -5,9 +5,11 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"tmf/services/account-payment/internal/adapter/gateway"
 	"tmf/services/account-payment/internal/core/ports"
+	"tmf/services/account-payment/internal/usecase"
 )
 
 // gatewayMock is the GATEWAY_PROVIDER value of the in-process mock (internal/adapter/gateway).
@@ -56,4 +58,19 @@ func isProduction(env string) bool {
 		return true
 	}
 	return false
+}
+
+// gatewayTimeout is GATEWAY_TIMEOUT: the deadline of each call to the payment gateway (a Go
+// duration such as "10s"; unset it is usecase.DefaultGatewayTimeout). Each call runs inside the
+// payment lock's transaction, so it must stay well below the consumers' 30-second message timeout.
+func gatewayTimeout(getEnv func(string) string) (time.Duration, error) {
+	v := strings.TrimSpace(getEnv("GATEWAY_TIMEOUT"))
+	if v == "" {
+		return usecase.DefaultGatewayTimeout, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 || d >= messageTimeout {
+		return 0, fmt.Errorf("GATEWAY_TIMEOUT must be a duration above 0 and below %s (the message timeout), got %q", messageTimeout, v)
+	}
+	return d, nil
 }

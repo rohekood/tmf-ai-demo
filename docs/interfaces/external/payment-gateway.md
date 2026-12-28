@@ -1,6 +1,6 @@
 # Payment gateway provider contract
 
-Port: `services/account-payment/internal/core/ports/ports.go:73` (`Gateway`). Mock:
+Port: `services/account-payment/internal/core/ports/ports.go:78` (`Gateway`). Mock:
 `services/account-payment/internal/adapter/gateway/mock.go:42` (`Mock`).
 Status: the mock is a test double, for test and staging only. Production runs a real provider's
 adapter; `GATEWAY_PROVIDER` selects the adapter and the service refuses the mock when
@@ -17,22 +17,26 @@ customer's payment method and gives it back. It is built, run and owned outside 
 (a card acquirer, a PSP, or a bank). The port is the platform's only way to it.
 
 The only caller is the Account Payment service (`services/account-payment`). It calls the gateway
-in two situations, both through `ports.Gateway`:
+in three situations, all through `ports.Gateway`:
 
-* **Capture** (`useCase.capture`, `services/account-payment/internal/usecase/usecase.go:160`),
+* **Capture** (`useCase.capture`, `services/account-payment/internal/usecase/usecase.go:190`),
   reached by two routes with one code path: the TMF676 `POST payment` REST call
-  (`CapturePayment`, `services/account-payment/internal/usecase/usecase.go:132`) and the checkout saga's
+  (`CapturePayment`, `services/account-payment/internal/usecase/usecase.go:162`) and the checkout saga's
   `cmd.payment.transaction.authorize` command (`AuthorizeSagaPayment`,
   `services/account-payment/internal/usecase/saga.go:25`), which captures with the saga id as the idempotency key.
-  The answer is stored as a payment (`domain.NewPayment`, `services/account-payment/internal/core/domain/domain.go:276`)
+  The answer is stored as a payment (`domain.NewPayment`, `services/account-payment/internal/core/domain/domain.go:283`)
   before anything is replied: `done` with the gateway's reference, or `declined` with the reason.
 * **Void** (`voidUnderLock`, `services/account-payment/internal/usecase/saga.go:128`): the saga's
   compensation (`cmd.payment.void`, `VoidSagaPayment`, `services/account-payment/internal/usecase/saga.go:111`) gives back
   the capture of a saga that gave up. The call is `Void(reference)` with the reference the
-  capture returned (`services/account-payment/internal/usecase/saga.go:140`).
+  capture returned (`services/account-payment/internal/usecase/saga.go:161`).
+* **Refund** (`refund`, `services/account-payment/internal/usecase/saga.go`, reached by `CancelSagaPayment`): when a
+  product order is cancelled (`evt.order.management.cancelled`), the captured payment of the order's saga is given
+  back in full. The call is `Refund(RefundRequest)` with the reference the capture returned and a key of its own
+  (section 2.3).
 
 The platform asks the gateway only after its own checks: a valid request
-(`CaptureRequest.Validate`, `services/account-payment/internal/core/domain/domain.go:214`), an existing, active billing
+(`CaptureRequest.Validate`, `services/account-payment/internal/core/domain/domain.go:217`), an existing, active billing
 account, and no stored payment for the key. A free cart (amount zero) never reaches the gateway.
 The caller holds a database lock on (account, key) while it asks, so for one key the gateway sees
 one call at a time per platform (`WithPaymentLock`, `services/account-payment/internal/core/ports/ports.go:41`).
@@ -46,27 +50,27 @@ Payment to the external system behind it.
 Every call takes a `context.Context`. The adapter must honour its cancellation and deadline
 (README, "Conventions").
 
-### 2.1 Capture (`Gateway.Capture`, `services/account-payment/internal/core/ports/ports.go:80`)
+### 2.1 Capture (`Gateway.Capture`, `services/account-payment/internal/core/ports/ports.go:85`)
 
 Captures money for one payment. Idempotent on (account id, idempotency key) (section 3). One call
 per distinct key in normal operation; a repeat only after a failed commit or a retry.
 
-Request (`domain.CaptureRequest`, `services/account-payment/internal/core/domain/domain.go:191`), already validated:
+Request (`domain.CaptureRequest`, `services/account-payment/internal/core/domain/domain.go:194`), already validated:
 
 | Field | Type | Required | Constraint |
 |---|---|---|---|
 | AccountID | string | yes | the billing account's UUID; with the key it identifies the capture |
-| IdempotencyKey | string | yes | 1-255 visible ASCII characters, no blanks (`maxID`, `services/account-payment/internal/core/domain/domain.go:56`); for a saga payment the saga id |
-| PaymentMethodID | string | yes | 1-100 visible ASCII characters (`maxMethodID`, `services/account-payment/internal/core/domain/domain.go:57`); the provider's token for the customer's method, never a card number: `Validate` refuses a value that reads as a card number (12 to 19 digits, dashes allowed, `paymenttoken.LooksLikeCardNumber`, `pkg/paymenttoken/paymenttoken.go`) as invalid |
+| IdempotencyKey | string | yes | 1-255 visible ASCII characters, no blanks (`maxID`, `services/account-payment/internal/core/domain/domain.go:59`); for a saga payment the saga id |
+| PaymentMethodID | string | yes | 1-100 visible ASCII characters (`maxMethodID`, `services/account-payment/internal/core/domain/domain.go:60`); the provider's token for the customer's method, never a card number: `Validate` refuses a value that reads as a card number (12 to 19 digits, dashes allowed, `paymenttoken.LooksLikeCardNumber`, `pkg/paymenttoken/paymenttoken.go`) as invalid |
 | Currency | string | yes | ISO 4217 code, three upper-case letters (format checked, not looked up in the list) |
-| AmountMinor | int64 | yes | the amount in the minor unit of the currency (cents), greater than 0 and at most 99,999,999,999 (`MaxAmountMinor`, `services/account-payment/internal/core/domain/domain.go:61`) |
+| AmountMinor | int64 | yes | the amount in the minor unit of the currency (cents), greater than 0 and at most 99,999,999,999 (`MaxAmountMinor`, `services/account-payment/internal/core/domain/domain.go:64`) |
 | Name, Description | string | no | free text for the provider's statement or audit; limits in `Validate` |
 
 The minor unit is cents, a fixed two decimals: the platform does not model currencies with 0 or 3
 decimals. A provider whose currency uses another exponent must be converted by the adapter, or the
 platform extended first (section 11).
 
-Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain/domain.go:245`):
+Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain/domain.go:248`):
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -77,7 +81,7 @@ Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain
 A refusal is a **result**, not an error: `Approved: false` with a reason and a nil error. An error
 means the gateway could not be asked or did not answer, and **nothing was captured**.
 
-### 2.2 Void (`Gateway.Void`, `services/account-payment/internal/core/ports/ports.go:84`)
+### 2.2 Void (`Gateway.Void`, `services/account-payment/internal/core/ports/ports.go:89`)
 
 Gives back the money of an approved capture, named by its `Reference`. Called by the saga's
 compensation only, and only for a payment that is `done`. Idempotent: voiding a reference twice
@@ -87,33 +91,67 @@ still stand; the compensation command is retried.
 For a card provider this is the **cancellation or reversal of an authorisation that has not
 settled**, or a refund when the provider has already settled it. The platform does not know which:
 the provider decides, and the adapter maps `Void` to whichever applies. The platform stores the
-payment as `voided` either way.
+payment as `voided` either way. A cancelled order does **not** call `Void` for its captured payment:
+it calls `Refund` (section 2.3); `Void` stays the saga compensation's operation.
 
-### 2.3 Refund: not on the port
+### 2.3 Refund (`Gateway.Refund`, `services/account-payment/internal/core/ports/ports.go`)
 
-The port has **no refund**, on purpose, and this contract records it as a gap. Nothing in the
-platform asks for one today. The use case is the board task `real-payment-refund-on-cancel` (refund
-of a captured payment when an order is cancelled); the method is added with that task. The saga's compensation is a void (`cmd.payment.void`), there is no
-TMF676 refund endpoint, and no credit-note flow reaches Account Payment. A port method with no
-caller would be code no use case reaches, so the method is added with the use case that needs it
-(a customer-service refund or a post-settlement cancellation), together with the mock and a case in
-`gatewaycontract`. Until then a refund of settled money is done in the provider's own back office.
+Gives money of a settled (or settling) capture back to the customer. Called when a product order is
+cancelled, only for a payment that is `done`. Idempotent on its own key (section 3).
 
-So that a provider can plan, this is the shape a refund will have (a proposal, not a promise):
-`Refund(ctx, RefundRequest{PaymentReference, IdempotencyKey, AmountMinor, Currency, Reason})
-(RefundResult{Reference, Refunded, DeclineReason}, error)`; it must be idempotent on its own key,
-may be partial (the sum of refunds must not exceed the capture, the provider refuses beyond it with
-a definite decline), and uses the same error classes as section 4.
+Request (`domain.RefundRequest`, `services/account-payment/internal/core/domain/domain.go`):
 
-Open questions that `real-payment-refund-on-cancel` must answer before the shape is final:
+| Field | Type | Required | Constraint |
+|---|---|---|---|
+| AccountID | string | yes | the billing account's UUID; with the key it identifies the refund |
+| IdempotencyKey | string | yes | the refund's own key, `refund-<payment id>` (`domain.RefundKeyFor`), derived from the payment's id so every repeat of one payment's refund carries the same key; never the capture's key |
+| PaymentReference | string | yes | the gateway's reference of the capture (`Reference` of section 2.1) |
+| Currency | string | yes | ISO 4217, that of the capture |
+| AmountMinor | int64 | yes | greater than 0; the refunds of one capture must not sum to more than the capture |
+| Reason | string | yes | a short code for the provider's records: `OrderCancelled` (`domain.RefundReasonOrderCancelled`) |
 
-* **Refund versus void on cancel:** section 2.2 lets the provider decide whether a void of a settled
-  capture is a refund. Does a cancelled order call `Void` or `Refund`, and who decides (the platform
-  by the payment's state, or the provider)?
-* **Partial refunds:** whether they are needed (a part of an order cancelled), and how the sum of
-  refunds is tracked against the capture.
-* **How a refund is recorded and published:** the payment's state and history (a refund row or a new
-  status), and the event or response that tells the order and the customer.
+Response (`domain.RefundResult`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| Refunded | bool | true when the money is on its way back to the customer, false for a refusal |
+| Reference | string | the gateway's own id of the refund; required when Refunded; stored as the payment's `refund_reference` and published in `evt.payment.refunded` |
+| DeclineReason | string | why a refusal; required when not Refunded, empty when Refunded |
+
+As for a capture, a refusal is a **result** (`Refunded: false`, a reason, a nil error) and an error
+means the gateway could not be asked or did not answer: the refund may or may not have happened, and
+asking again with the same key is safe (section 3).
+
+**Decisions (`real-payment-refund-on-cancel`).**
+
+* **Refund versus void on cancel: the platform decides, by what it stored.** The platform captures
+  at once (there is no separate authorisation to void; section 2.1 is a capture). A payment that is
+  `done` was captured, and by the time an order is cancelled the capture may have settled, so it is
+  **refunded** (`Refund`), never voided: a void of a settled capture is a provider's choice (section
+  2.2) and the platform would not know whether money moved. A cancel that finds **nothing captured**
+  (the cancel overtook the capture, a declined payment, a free cart) calls the gateway not at all:
+  the saga's key is recorded as voided in the platform's own table, so a capture that arrives later is
+  declined `SagaVoided` and no money is taken for a cancelled order. A payment the saga's own
+  compensation already voided (`cmd.payment.void`) is left alone, and so is one already refunded: the
+  compensation and the cancel never both give the money back. The caller cannot choose, so a provider
+  never sees a `Void` and a `Refund` for one payment.
+* **Whole-order, so full refunds (decision).** Order Management's cancel is whole-order
+  (`cancelProductOrder` names an order, with no item or amount; `services/order-management/docs/ARCHITECTURE.md`
+  s.1.5), so the platform always refunds the payment's full amount. The port still takes an amount and
+  the sum rule above is part of the contract (the contract test checks a refund beyond the capture is
+  refused), so a later partial cancel (a termination credit, an item cancel) needs no change to the
+  port; what it would need is the platform to track the sum refunded per payment (today one
+  `refunded` status means all of it). Rejected: refunding partially now (no caller can ask for it)
+  and a refund ledger table (nothing to put in it).
+* **How it is recorded and published.** The payment moves `done -> refunded` with `refunded_at` and
+  `refund_reference` (one conditional UPDATE, so concurrent refunds change it once), after the gateway
+  answered. Account Payment then publishes `evt.payment.refunded` (`docs/interfaces/billing.json`) on
+  `ex.domain.order`; when nothing was refunded it publishes `evt.payment.voided` (`already_voided` or
+  `not_authorized`). Like the saga's replies there is no outbox: the use case is idempotent, so a
+  publish that fails is retried and the same answer is produced again.
+* **A refusal is for an operator.** A definite refusal (the provider will not refund, for example the
+  sum would exceed the capture) cannot be fixed by retrying: it is logged at Error and the event is
+  dead-lettered (`q.account.payment.saga.dlq`), the payment stays `done`.
 
 ## 3. Idempotency
 
@@ -121,13 +159,13 @@ The key is the pair (`AccountID`, `IdempotencyKey`). The adapter passes it to th
 provider's idempotency key (for example a header), derived the same way on every call, so the
 provider can recognise a repeat across replicas and restarts. The platform repeats a call with the
 same pair when the first answer was lost: a failed commit after a capture
-(the `Gateway` comment, `services/account-payment/internal/core/ports/ports.go:76-79`, states it), or a redelivered saga command.
+(the `Gateway` comment, `services/account-payment/internal/core/ports/ports.go:81-84`, states it), or a redelivered saga command.
 
 * **Same pair, same request:** the provider returns the first answer (approved with the same
   reference, or the same refusal) and captures nothing more. A refusal is also remembered: asking
   again with the key does not try a second time.
 * **Same pair, another request** (another amount, currency, method, name or description; the
-  platform fingerprints them with `CaptureRequest.Hash`, `services/account-payment/internal/core/domain/domain.go:237`): the
+  platform fingerprints them with `CaptureRequest.Hash`, `services/account-payment/internal/core/domain/domain.go:240`): the
   adapter returns an error that wraps `domain.ErrKeyReused` (section 4). It must not capture and
   must not return the first answer.
 * **How long:** the provider must honour a key for at least the longest time a repeat can come.
@@ -136,6 +174,13 @@ same pair when the first answer was lost: a failed commit after a capture
   dead-letter queue (section 5) and a void can follow a late timeout. **Recommendation:** at least
   24 hours. A repeat after the provider forgot the key is a second capture, so this is the number
   to get in writing.
+* **Refund:** the same rules with its own pair (`AccountID`, `refund-<payment id>`): the same request
+  returns the first answer (a refusal included) and refunds nothing more; the same key with another
+  request (another amount, currency, reference or reason, fingerprinted by `RefundRequest.Hash`) is an
+  error wrapping `domain.ErrKeyReused`. The platform repeats a refund with the same key when its first
+  answer was lost (the gateway answered, the commit of `refunded` failed) or the cancel event is
+  redelivered while the payment is still `done`; once the payment is stored `refunded` the gateway is
+  not asked again. Honour the key at least as long as a capture's (below).
 * **Void** has no key of its own: the reference is the key.
 * The key is the saga id for a checkout, so it is unique per order attempt and carries no personal
   data.
@@ -144,7 +189,7 @@ same pair when the first answer was lost: a failed commit after a capture
 
 The port has two kinds of outcome and no more: a **result** (Approved true or false) and an
 **error**. The use case decides what to do from that alone: a result is stored and replied, an
-error stores nothing (`services/account-payment/internal/usecase/usecase.go:179`) and is retried
+error stores nothing (`services/account-payment/internal/usecase/usecase.go:213`) and is retried
 (section 5). `domain.ErrKeyReused` is the one error the platform tells apart, and it is definite.
 
 | Provider outcome | Port result | Class |
@@ -159,6 +204,10 @@ error stores nothing (`services/account-payment/internal/usecase/usecase.go:179`
 | 2xx with a body that is not an answer (no reference on an approval, unknown status) | an error | transient |
 | void of a reference the provider does not know | an error | transient: it may be a lost capture, and an operator must look; the mock does not model it |
 | void of a reference already voided | nil | answer |
+| refund beyond what the capture took, or of a capture that was voided | `RefundResult{Refunded: false, DeclineReason}`, nil error | definite: logged at Error and dead-lettered for an operator, the payment stays `done`, never retried |
+| refund of a reference the provider does not know | an error | transient: retried; an operator must look |
+| refund with a key reused for another request (409 or 422) | an error wrapping `domain.ErrKeyReused` | definite for the platform's code: it never changes a refund's request for a payment, so this is a contract violation to alert on |
+| 401 or 403, 429, 5xx, timeout, connection failure, cancelled context on a refund | an error | transient, as for a capture |
 
 Decline reasons are the provider's codes, short and free of personal data; they are stored and
 sent to the saga and the shop, so the adapter should map a provider's detailed code to a small
@@ -201,10 +250,17 @@ inside a port call. The contract therefore splits it from the capture:
 
 ## 5. Timeouts and retries
 
-* **Per call (recommendation):** the adapter enforces its own deadline of 10 seconds per `Capture`
-  and 10 seconds per `Void`, below the 30-second message timeout the saga consumer sets
-  (`services/account-payment/cmd/server/main.go:170`), because the same budget has to cover the database
+* **Per call (recommendation):** the adapter enforces its own deadline of 10 seconds per `Capture`,
+  10 seconds per `Void` and 10 seconds per `Refund`, below the 30-second message timeout the saga consumer sets
+  (`services/account-payment/cmd/server/main.go:178`), because the same budget has to cover the database
   work and the retries below. A card network can need several seconds; do not set it below 5.
+* **Per call (enforced by the platform):** every `Capture`, `Void` and `Refund` runs inside the payment
+  lock's database transaction (an advisory lock and a connection held for the duration of the call), so the
+  use case bounds each call with a context deadline, `GATEWAY_TIMEOUT` (a Go duration, default 10 s, refused
+  at 30 s or more or when not positive; `usecase.WithGatewayTimeout`, `cmd/server/gateway.go`). A call cut
+  off by it is the context's `DeadlineExceeded` wrapped as `payment gateway: ...`: nothing is stored, the
+  transaction rolls back, and the message or REST client retries with the same key (safe, section 3). An
+  adapter must honour the context it is given (section 2).
 * **Who retries:** the adapter makes **no** retry of a capture on its own, except a retry of a
   connection failure that happened before the request was sent. The platform retries: a saga
   command that fails is redelivered with backoff (`DefaultMaxRetries` 3 and `DefaultRetryBackoff`
@@ -214,7 +270,7 @@ inside a port call. The contract therefore splits it from the capture:
   client retries with the same `Idempotency-Key`.
 * **At the ceiling:** after the last retry the saga command is dead-lettered and the checkout's
   own timeout compensates with a void. The void is called only for payments the platform stored
-  (`services/account-payment/internal/usecase/saga.go:140`), so a capture that timed out at the
+  (`services/account-payment/internal/usecase/saga.go:161`), so a capture that timed out at the
   provider and was never stored is **not** voided by the platform. The provider's idempotency
   window and an operator's reconciliation close that gap (section 11).
 * A circuit breaker in the adapter is recommended so that a down gateway does not hold every
@@ -226,7 +282,7 @@ Authentication is between Account Payment and the gateway, service to service: t
 key, an OAuth 2.0 client-credentials token or mutual TLS, whichever it offers. The credential comes
 from configuration and the secret store (`docs/PRODUCTION_SECRETS.md`), is read at start, and
 rotating it needs a restart or a reload the adapter documents. It is never logged. The credential
-must be limited to capture and void (and refund when it exists), not to reading or listing
+must be limited to capture, void and refund, not to reading or listing
 transactions. Separate credentials for test and production, and the production one only in the
 production secret store. The mock has no credential.
 
@@ -251,8 +307,8 @@ first; the platform ignores fields it does not know. Removing or renaming a fiel
 meaning, is a new major version, announced at least 6 months ahead (recommendation), with both
 versions served in parallel for the notice period. The provider's API version is part of its
 endpoint path or a header the adapter pins in configuration; it is never negotiated per call. A
-new decline reason is additive: the platform stores and forwards the code unchanged. A refund
-(section 2.3) is an additive operation.
+new decline reason is additive: the platform stores and forwards the code unchanged. `Refund` (section
+2.3) was added to version 1 as an additive operation.
 
 ## 9. Personal data
 
@@ -291,7 +347,7 @@ A free cart needs and sends no token. There is no constant fallback anywhere.
 ### Adapter selection
 
 `GATEWAY_PROVIDER` names the adapter. Unset or `mock` it is the in-process mock, the only adapter
-there is; any other value stops the start (`services/account-payment/cmd/server/gateway.go:23`). With
+there is; any other value stops the start (`services/account-payment/cmd/server/gateway.go:25`). With
 `APP_ENV=production` (or `prod`) the mock is refused too, unless `GATEWAY_ALLOW_MOCK=true` says it
 is meant (a pilot that moves no real money), and then a warning is logged at every start. The BFF
 has the same refusal for the hosted capture: `PAYMENT_CAPTURE_PROVIDER` unset or `mock` is the mock
@@ -300,7 +356,7 @@ capture (test tokens), refused under `APP_ENV=production` (or `prod`) unless
 (`services/self-service/bff/internal/config/payment.go`). Name the same provider on both sides: a
 token is only good at the provider that issued it. The
 choice is made before the database or the broker is opened
-(`services/account-payment/cmd/server/main.go:86`). A real adapter is one more case in `newGateway` and one
+(`services/account-payment/cmd/server/main.go:90`). A real adapter is one more case in `newGateway` and one
 more constructor; `docker-compose.yml` forwards `APP_ENV`, `GATEWAY_PROVIDER` and
 `GATEWAY_ALLOW_MOCK` to the service, and so does the Helm chart (`releases/charts/account-payment`:
 values `env.appEnv`, `env.gatewayProvider`, `env.gatewayAllowMock`, each empty by default and then
@@ -317,7 +373,11 @@ with `PaymentMethodDeclined`, so a decline can be provoked with a small amount. 
 `mock-` plus 16 hex characters of a hash of the account and key. It honours the idempotency key in
 memory (a repeat gets the remembered answer, another request is `ErrKeyMismatch`,
 `services/account-payment/internal/adapter/gateway/mock.go:31`), remembers a voided reference, and fails with the
-context's error once the context is done.
+context's error once the context is done. Its `Refund` honours the refund's own key the same way
+(`mock-refund-` plus 16 hex characters of a hash of the account and key), refuses with
+`RefundExceedsCapture` a refund that would take the refunds of a capture above it and with
+`CaptureVoided` a refund of a voided capture (both results), and returns an error for a reference it
+never captured; it supports partial refunds, so the sum rule is exercised.
 
 The mock stands in for the provider at the port, so the platform's own tests (the saga, the REST
 API, the compose smoke) run without a provider. It does not model what makes a real provider hard
@@ -325,10 +385,10 @@ API, the compose smoke) run without a provider. It does not model what makes a r
 
 ### Contract test
 
-`services/account-payment/internal/core/ports/gatewaycontract/contract.go:30` (`Check`, and `Run` for a
+`services/account-payment/internal/core/ports/gatewaycontract/contract.go:33` (`Check`, and `Run` for a
 `*testing.T`) is the test every adapter must pass. It is given the adapter and a `Fixture`
 (`services/account-payment/internal/core/ports/gatewaycontract/contract.go:22`) of two requests the provider is known to answer:
-one it approves and one it declines, each with a key it has not seen. It checks that:
+one it approves and one it declines, and a third approvable request for the refund checks, each with a key it has not seen. It checks that:
 
 1. an approvable request is approved with a non-empty reference and no decline reason;
 2. the same key with the same request gives the first answer again;
@@ -336,7 +396,12 @@ one it approves and one it declines, each with a key it has not seen. It checks 
 4. a declinable request is an answer, not an error: not approved, with a reason, and a repeat
    gives the same answer;
 5. voiding the approved reference twice is not an error;
-6. `Capture` and `Void` fail with the context's error once the context is cancelled.
+6. `Capture`, `Void` and `Refund` fail with the context's error once the context is cancelled;
+7. a captured payment is refunded in full with a non-empty refund reference and no decline reason;
+8. the same refund key with the same request gives the first answer again;
+9. the same refund key with another request is an error that wraps `domain.ErrKeyReused`;
+10. a further refund that takes the refunds above the capture is an answer, not an error: not refunded,
+    with a reason.
 
 The mock passes it (`services/account-payment/internal/adapter/gateway/mock_test.go`). A real
 adapter's tests call `gatewaycontract.Run` with the provider's sandbox and a fixture of test
@@ -370,11 +435,14 @@ applies.
   quote with something to pay now fails at the PAYMENT step with `PaymentMethodMissing`.
 * **No external gateway:** there is no adapter that calls a provider. `GATEWAY_PROVIDER` accepts
   only `mock`. Writing the adapter is the work that follows an agreed provider API.
-* **Refund** (section 2.3): not on the port, the mock or the contract test.
+* **Partial refunds** (section 2.3): the port and the mock support them, but no caller asks for one
+  (a cancel is whole-order) and the platform does not track the sum refunded per payment.
 * **SCA/3DS (section 4):** the shop has no SCA step: a customer whose bank demands 3DS is declined
   and cannot authenticate. The mock never answers `AuthenticationRequired`, and there is no
   pending result or webhook endpoint for a provider that completes a capture later.
-* **Timeouts, retries, circuit breaker (section 5):** none. The mock does not wait, fail or hang.
+* **Retries and circuit breaker (section 5):** none. The per-call deadline is enforced by the platform
+  (`GATEWAY_TIMEOUT`), but the mock does not wait, fail or hang, so the deadline is only exercised by
+  the use case's tests with a gateway that never answers.
 * **A capture that timed out and was never stored** is not voided by the platform (section 5);
   reconciliation against the provider's settlement report does not exist.
 * **Authentication and rate-limit handling (sections 6 and 7):** none.

@@ -59,6 +59,11 @@ type Repository interface {
 	// that is not done (declined, already voided) or unknown is false, not an error. It is one
 	// conditional UPDATE, so two concurrent voids change it once.
 	VoidPayment(ctx context.Context, id string, now time.Time) (bool, error)
+	// RefundPayment moves the payment from done to refunded, storing the gateway's reference of
+	// the refund, and reports whether it did; a payment that is not done (declined, voided,
+	// already refunded) or unknown is false, not an error. It is one conditional UPDATE, so two
+	// concurrent refunds change it once.
+	RefundPayment(ctx context.Context, id, refundReference string, now time.Time) (bool, error)
 	// RecordVoid remembers that the key was voided, whether or not a payment existed, so a capture
 	// for it that arrives later is refused (IsVoided). Recording a key again is not an error.
 	RecordVoid(ctx context.Context, key, reason string, now time.Time) error
@@ -82,6 +87,14 @@ type Gateway interface {
 	// It must be idempotent: voiding a reference twice is not an error and gives back once. An
 	// error means the gateway did not answer, and the capture may still stand.
 	Void(ctx context.Context, reference string) error
+	// Refund gives money of a settled capture back to the customer. The gateway must honour the
+	// refund's own idempotency key (req.AccountID with req.IdempotencyKey): asking again returns
+	// the first answer and refunds nothing more, the same key with another request is an error
+	// wrapping domain.ErrKeyReused. The refunds of one capture must not sum to more than it took:
+	// beyond that the gateway answers a refusal (Refunded false with a reason), which is a result,
+	// not an error, like a declined capture. An error means the gateway did not answer and the
+	// refund may or may not have happened; asking again with the same key is safe.
+	Refund(ctx context.Context, req domain.RefundRequest) (domain.RefundResult, error)
 }
 
 // UseCase is the primary port.
@@ -132,4 +145,15 @@ type UseCase interface {
 	// money stays captured for a saga that gave up. A blank or malformed saga id is
 	// domain.ErrInvalid.
 	VoidSagaPayment(ctx context.Context, sagaID, reason string) (string, error)
+	// CancelSagaPayment is the payment side of a cancelled product order (evt.order.management.
+	// cancelled; sagaId is the idempotency key of the order's capture). Under the saga's lock: a
+	// done payment is refunded in full through the gateway (a cancel is whole-order), a payment
+	// already refunded is domain.CancelAlreadyRefunded (a redelivery), one already voided by the
+	// saga's compensation is domain.VoidResultAlreadyVoided (nothing is refunded twice), and when
+	// nothing was captured (no payment yet, a declined one, a free cart) the saga is remembered as
+	// voided so a capture that arrives later is declined, domain.VoidResultNotAuthorized.
+	// Idempotent. A gateway that does not answer, or answers after the call's deadline, is an
+	// error and the event is retried; a definite refusal is domain.ErrRefundDeclined; a blank or
+	// malformed saga id is domain.ErrInvalid.
+	CancelSagaPayment(ctx context.Context, sagaID, reason string) (domain.CancelPaymentResult, error)
 }

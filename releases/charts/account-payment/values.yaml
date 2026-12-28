@@ -88,9 +88,12 @@ env:
   #   gatewayProvider: GATEWAY_PROVIDER, the adapter name; only "mock" exists today.
   #   gatewayAllowMock: GATEWAY_ALLOW_MOCK; "true" lets the mock run under APP_ENV=production
   #     (a pilot that moves no real money; a warning is logged at every start).
+  #   gatewayTimeout: GATEWAY_TIMEOUT, the deadline of each Capture, Void and Refund call, a Go
+  #     duration below 30s (the consumers' message timeout); empty means the service default, 10s.
   appEnv: ""
   gatewayProvider: ""
   gatewayAllowMock: ""
+  gatewayTimeout: ""
   # Extra container env (list of EnvVar). Nothing is needed by default.
   extra: []
 

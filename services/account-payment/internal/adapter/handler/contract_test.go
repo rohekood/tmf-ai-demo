@@ -37,13 +37,35 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	assert.Contains(t, capture, "503 unavailable", "the deadline/cancel response is documented")
 	assert.Contains(t, capture, "retry with the same Idempotency-Key")
 	assert.Contains(t, capture, "lower-case unit such as eur is 400", "the currency decision is documented")
-	for _, cmd := range []string{AuthorizeCommand, VoidCommand} {
+	for _, cmd := range []string{AuthorizeCommand, VoidCommand, OrderCancelledEvent} {
 		d, ok := doc[cmd]
 		assert.True(t, ok, "account-payment.json documents the consumed %s", cmd)
 		assert.Contains(t, d.Description, "q.account.payment.saga")
 	}
 	assert.Contains(t, doc[VoidCommand].Description, "SagaVoided", "the void-before-authorize decision is documented")
 	assert.Contains(t, doc[AuthorizeCommand].Description, "SAGA_PAYMENT_CONSUMER")
+	cancelled := doc[OrderCancelledEvent].Description
+	for _, decision := range []string{"refund-<payment id>", "evt.payment.refunded", "already_refunded", "already_voided", "SagaVoided", "GATEWAY_TIMEOUT", "dead-lettered"} {
+		assert.Contains(t, cancelled, decision, "the order cancel's decisions are documented")
+	}
 	assert.Contains(t, doc["GET "+AccountPath].Description, CustomerFilter)
 	assert.Contains(t, doc["GET "+PaymentPath].Description, AccountFilter)
+}
+
+// TestBillingContractDocumentsTheRefundEvent pins docs/interfaces/billing.json to the event the
+// handler publishes when a cancelled order's payment is refunded.
+func TestBillingContractDocumentsTheRefundEvent(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "docs", "interfaces", "billing.json"))
+	require.NoError(t, err)
+	var doc map[string]struct {
+		Description string         `json:"description"`
+		Payload     map[string]any `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	refunded, ok := doc["evt.payment.refunded"]
+	require.True(t, ok, "billing.json documents evt.payment.refunded")
+	for _, field := range []string{"sagaId", "orderId", "paymentId", "result", "amount", "reference"} {
+		assert.Contains(t, refunded.Payload, field)
+	}
+	assert.Contains(t, refunded.Description, "duplicate")
 }

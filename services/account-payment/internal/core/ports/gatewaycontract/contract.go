@@ -24,6 +24,9 @@ type Fixture struct {
 	Approve domain.CaptureRequest
 	// Decline is a request the provider refuses (a refusal is an answer, not an error).
 	Decline domain.CaptureRequest
+	// Refund is a second request the provider captures, with a key of its own: the check refunds
+	// its capture, so the captures of the other checks stay untouched.
+	Refund domain.CaptureRequest
 }
 
 // Check runs the contract against g and returns every violation, none when g conforms.
@@ -72,6 +75,8 @@ func Check(ctx context.Context, g ports.Gateway, f Fixture) []string {
 		}
 	}
 
+	v = append(v, checkRefund(ctx, g, f.Refund)...)
+
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	fresh := f.Approve
@@ -81,6 +86,61 @@ func Check(ctx context.Context, g ports.Gateway, f Fixture) []string {
 	}
 	if err := g.Void(cancelled, approved.Reference); !errors.Is(err, context.Canceled) {
 		add("Void must fail with the context's error when the context is cancelled, got %v", err)
+	}
+	if _, err := g.Refund(cancelled, domain.RefundRequest{AccountID: f.Refund.AccountID, IdempotencyKey: "cancelled",
+		PaymentReference: approved.Reference, Currency: f.Refund.Currency, AmountMinor: 1}); !errors.Is(err, context.Canceled) {
+		add("Refund must fail with the context's error when the context is cancelled, got %v", err)
+	}
+	return v
+}
+
+// checkRefund captures the Refund request and refunds it: in full, idempotently on the refund's own
+// key, with another request under that key refused, and with a further refund beyond the capture
+// declined as a result (the refunds of one capture must not sum to more than it took).
+func checkRefund(ctx context.Context, g ports.Gateway, captureReq domain.CaptureRequest) []string {
+	var v []string
+	add := func(format string, args ...any) { v = append(v, fmt.Sprintf(format, args...)) }
+
+	captured, err := g.Capture(ctx, captureReq)
+	if err != nil || !captured.Approved || captured.Reference == "" {
+		add("Capture of the refund fixture's request must be approved with a reference: %+v, %v", captured, err)
+		return v
+	}
+	req := domain.RefundRequest{
+		AccountID: captureReq.AccountID, IdempotencyKey: domain.RefundKeyFor(captureReq.IdempotencyKey),
+		PaymentReference: captured.Reference, Currency: captureReq.Currency, AmountMinor: captureReq.AmountMinor,
+		Reason: domain.RefundReasonOrderCancelled,
+	}
+	refunded, err := g.Refund(ctx, req)
+	switch {
+	case err != nil:
+		add("Refund of a captured payment in full failed: %v", err)
+	case !refunded.Refunded:
+		add("Refund of a captured payment in full was declined (reason %q)", refunded.DeclineReason)
+	case refunded.Reference == "":
+		add("a refund needs the gateway's reference")
+	case refunded.DeclineReason != "":
+		add("a refund has no decline reason, got %q", refunded.DeclineReason)
+	}
+	if again, err := g.Refund(ctx, req); err != nil || !reflect.DeepEqual(again, refunded) {
+		add("the same refund key with the same request must give the first answer: %+v, %v then %+v", refunded, err, again)
+	}
+	other := req
+	other.AmountMinor--
+	if _, err := g.Refund(ctx, other); !errors.Is(err, domain.ErrKeyReused) {
+		add("the same refund key with another request must be an error wrapping domain.ErrKeyReused, got %v", err)
+	}
+	beyond := req
+	beyond.IdempotencyKey += "-beyond"
+	beyond.AmountMinor = 1
+	over, err := g.Refund(ctx, beyond)
+	switch {
+	case err != nil:
+		add("a refund beyond the capture is an answer, not an error: %v", err)
+	case over.Refunded:
+		add("a refund that takes the refunds above the capture was approved")
+	case over.DeclineReason == "":
+		add("a declined refund needs a decline reason")
 	}
 	return v
 }

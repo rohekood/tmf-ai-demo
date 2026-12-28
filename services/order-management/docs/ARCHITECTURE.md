@@ -207,8 +207,8 @@ says why), `500`.
   inventory behind and the saga would go on to complete), `held` (decided by the review: reject it), `rejected` (final), and a
   completed order whose service order completed (that is a return/disconnect, not built), and an **installed** order (a completed
   work order was recorded, s.1.6: "it is installed, a return is not supported").
-Not decided here, left to the owner (nothing silently chosen): cancellation fees, and refunds or voids of the payment the saga authorised. **The cancel does not refund or void the payment**
-(out of scope; the saga's payment stays as it is), and a service order that completes in the instant between the check and
+Not decided here, left to the owner (nothing silently chosen): cancellation fees. **Account Payment gives the payment back** (`real-payment-refund-on-cancel`):
+it consumes this event and refunds the order's captured payment in full, so this service sends no payment command and a partial cancel does not exist (a whole-order cancel is a whole refund; `services/account-payment/docs/ARCHITECTURE.md` s.5, "Order cancelled"). A service order that completes in the instant between the check and
 Service Ordering's handling of the event stays completed while the product order is `cancelled` (Service Ordering leaves a
 final order alone, its s.9): the operator reconciles that case.
 
@@ -224,7 +224,7 @@ Service Ordering, cancels the service order and releases its resources, and noth
 * it does not deactivate the product inventory instances of the order;
 * it does not reverse rating charges (Customer Engagement reverses the loyalty points: `evt.order.management.cancelled` takes back what of the order's points is still unspent);
 * it does not close assurance tickets;
-* it does not void or refund the payment;
+* it does not charge a cancellation fee (the payment itself is refunded by Account Payment, which consumes the event);
 * a product order cancelled while its service order is already completed or failed leaves the service order as it is. **How an
   operator finds that case:** Service Ordering logs at Warn the message `product order cancelled but its service order is final and stays` with the fields `orderId` (the product order),
   `serviceOrderId` and `state` (the final state);

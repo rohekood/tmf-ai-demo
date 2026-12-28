@@ -137,18 +137,114 @@ func (u *useCase) voidUnderLock(ctx context.Context, sagaID, reason string) (str
 	for _, p := range payments {
 		switch p.Status {
 		case domain.PaymentDone:
-			if err := u.gateway.Void(ctx, p.GatewayReference); err != nil {
-				return "", fmt.Errorf("payment gateway: %w", err)
+			if err := u.voidAtGateway(ctx, p.GatewayReference); err != nil {
+				return "", err
 			}
 			if _, err := u.repo.VoidPayment(ctx, p.ID, u.now()); err != nil {
 				return "", err
 			}
 			result = domain.VoidResultVoided
-		case domain.PaymentVoided:
+		case domain.PaymentVoided, domain.PaymentRefunded:
+			// A payment the order's cancel already refunded is given back too: the compensation
+			// does not ask the gateway again.
 			if result != domain.VoidResultVoided {
 				result = domain.VoidResultAlreadyVoided
 			}
 		}
 	}
 	return result, nil
+}
+
+func (u *useCase) voidAtGateway(ctx context.Context, reference string) error {
+	gctx, cancel := u.gatewayCtx(ctx)
+	defer cancel()
+	if err := u.gateway.Void(gctx, reference); err != nil {
+		return fmt.Errorf("payment gateway: %w", err)
+	}
+	return nil
+}
+
+// CancelSagaPayment gives the order's money back, under the same saga lock as the authorisation
+// and the compensating void, so a cancel racing either is serialised with it in whichever order
+// they arrive. Which operation gives the money back is decided by what the platform stored, never
+// by the caller: a done payment was captured, so it is refunded (the order is completed and its
+// capture may have settled); a payment already voided or refunded is left alone, so the saga's own
+// compensation (cmd.payment.void) and this cancel never both give the money back; with nothing
+// captured there is nothing to give back and the saga is remembered as voided instead, so a
+// capture that is still on its way is declined.
+func (u *useCase) CancelSagaPayment(ctx context.Context, sagaID, reason string) (domain.CancelPaymentResult, error) {
+	sagaID, err := domain.CleanSagaID(sagaID)
+	if err != nil {
+		return domain.CancelPaymentResult{}, err
+	}
+	var res domain.CancelPaymentResult
+	err = u.repo.WithPaymentLock(ctx, sagaLockAccount, sagaID, func(ctx context.Context) error {
+		var err error
+		res, err = u.cancelUnderLock(ctx, sagaID, reason)
+		return err
+	})
+	if err != nil {
+		return domain.CancelPaymentResult{}, err
+	}
+	return res, nil
+}
+
+func (u *useCase) cancelUnderLock(ctx context.Context, sagaID, reason string) (domain.CancelPaymentResult, error) {
+	payments, err := u.repo.ListPaymentsByKey(ctx, sagaID)
+	if err != nil {
+		return domain.CancelPaymentResult{}, err
+	}
+	var res domain.CancelPaymentResult
+	voidedBefore := false
+	for _, p := range payments {
+		switch p.Status {
+		case domain.PaymentDone:
+			refunded, err := u.refund(ctx, p)
+			if err != nil {
+				return domain.CancelPaymentResult{}, err
+			}
+			res = domain.CancelPaymentResult{Outcome: domain.CancelRefunded, Payment: refunded}
+		case domain.PaymentRefunded:
+			if res.Outcome == "" {
+				res = domain.CancelPaymentResult{Outcome: domain.CancelAlreadyRefunded, Payment: p}
+			}
+		case domain.PaymentVoided:
+			voidedBefore = true
+		}
+	}
+	switch {
+	case res.Outcome != "":
+		return res, nil
+	case voidedBefore:
+		return domain.CancelPaymentResult{Outcome: domain.VoidResultAlreadyVoided}, nil
+	}
+	if err := u.repo.RecordVoid(ctx, sagaID, reason, u.now()); err != nil {
+		return domain.CancelPaymentResult{}, err
+	}
+	return domain.CancelPaymentResult{Outcome: domain.VoidResultNotAuthorized}, nil
+}
+
+// refund gives the whole of the done payment back and stores that it did. The gateway call comes
+// first and carries the payment's own refund key: when storing fails after it, the retry finds the
+// payment still done and asks again with the same key, so the provider refunds once.
+func (u *useCase) refund(ctx context.Context, p domain.Payment) (domain.Payment, error) {
+	req := domain.RefundRequest{
+		AccountID: p.AccountID, IdempotencyKey: domain.RefundKeyFor(p.ID), PaymentReference: p.GatewayReference,
+		Currency: p.Currency, AmountMinor: p.AmountMinor, Reason: domain.RefundReasonOrderCancelled,
+	}
+	gctx, cancel := u.gatewayCtx(ctx)
+	defer cancel()
+	res, err := u.gateway.Refund(gctx, req)
+	if err != nil {
+		return domain.Payment{}, fmt.Errorf("payment gateway: %w", err)
+	}
+	if !res.Refunded {
+		return domain.Payment{}, fmt.Errorf("%w: %s", domain.ErrRefundDeclined, res.DeclineReason)
+	}
+	now := u.now()
+	if _, err := u.repo.RefundPayment(ctx, p.ID, res.Reference, now); err != nil {
+		return domain.Payment{}, err
+	}
+	p.Status, p.RefundedAt, p.RefundReference, p.UpdatedAt = domain.PaymentRefunded, now, res.Reference, now
+	return p, nil
 }

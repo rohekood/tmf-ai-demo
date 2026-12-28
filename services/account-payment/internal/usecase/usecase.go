@@ -15,14 +15,44 @@ import (
 )
 
 type useCase struct {
-	repo    ports.Repository
-	gateway ports.Gateway
-	now     func() time.Time
+	repo           ports.Repository
+	gateway        ports.Gateway
+	now            func() time.Time
+	gatewayTimeout time.Duration
+}
+
+// DefaultGatewayTimeout is how long one call to the payment gateway may take
+// (docs/interfaces/external/payment-gateway.md s.5: 10 seconds, below the 30-second message
+// timeout the consumers set). Every call is made inside the payment lock's database transaction,
+// which holds an advisory lock and a connection for as long as the call runs, so each is bounded.
+const DefaultGatewayTimeout = 10 * time.Second
+
+// Option configures New.
+type Option func(*useCase)
+
+// WithGatewayTimeout sets the deadline of each Capture, Void and Refund call (DefaultGatewayTimeout
+// when unset or not positive). A call cut off by it fails like any gateway error: nothing is
+// stored, the transaction rolls back and the caller retries with the same key.
+func WithGatewayTimeout(d time.Duration) Option {
+	return func(u *useCase) {
+		if d > 0 {
+			u.gatewayTimeout = d
+		}
+	}
 }
 
 // New returns the use cases over their repository and payment gateway.
-func New(repo ports.Repository, gateway ports.Gateway) ports.UseCase {
-	return &useCase{repo: repo, gateway: gateway, now: time.Now}
+func New(repo ports.Repository, gateway ports.Gateway, opts ...Option) ports.UseCase {
+	u := &useCase{repo: repo, gateway: gateway, now: time.Now, gatewayTimeout: DefaultGatewayTimeout}
+	for _, o := range opts {
+		o(u)
+	}
+	return u
+}
+
+// gatewayCtx bounds one gateway call; the caller defers the cancel.
+func (u *useCase) gatewayCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, u.gatewayTimeout)
 }
 
 func (u *useCase) CreateAccount(ctx context.Context, customerID, name, description string) (domain.Account, error) {
@@ -176,7 +206,9 @@ func (u *useCase) capture(ctx context.Context, req domain.CaptureRequest) (domai
 	if acc.State != domain.AccountActive {
 		return domain.Payment{}, false, domain.ErrAccountNotActive
 	}
-	res, err := u.gateway.Capture(ctx, req)
+	gctx, cancel := u.gatewayCtx(ctx)
+	defer cancel()
+	res, err := u.gateway.Capture(gctx, req)
 	if err != nil {
 		return domain.Payment{}, false, fmt.Errorf("payment gateway: %w", err)
 	}

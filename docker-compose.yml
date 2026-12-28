@@ -1076,6 +1076,8 @@ services:
       - APP_ENV=${APP_ENV:-}
       - GATEWAY_PROVIDER=${GATEWAY_PROVIDER:-}
       - GATEWAY_ALLOW_MOCK=${GATEWAY_ALLOW_MOCK:-}
+      # Deadline of each gateway call (a Go duration, below 30s); empty: the default, 10s.
+      - GATEWAY_TIMEOUT=${GATEWAY_TIMEOUT:-}
     depends_on:
       postgres:
         condition: service_healthy

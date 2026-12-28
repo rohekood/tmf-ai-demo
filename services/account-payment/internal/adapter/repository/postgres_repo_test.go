@@ -477,6 +477,12 @@ func TestDatabaseFailuresAreReported(t *testing.T) {
 		_, err := repository.NewRepository(db).VoidPayment(ctx, uuid.NewString(), t0)
 		assert.ErrorIs(t, err, errInjected)
 	})
+	t.Run("refund payment", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "update", "payments")
+		_, err := repository.NewRepository(db).RefundPayment(ctx, uuid.NewString(), "rf", t0)
+		assert.ErrorIs(t, err, errInjected)
+	})
 	t.Run("record void", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "create", "payment_voids")
@@ -507,6 +513,10 @@ func (g *countingGateway) Capture(context.Context, domain.CaptureRequest) (domai
 }
 
 func (g *countingGateway) Void(context.Context, string) error { return nil }
+
+func (g *countingGateway) Refund(context.Context, domain.RefundRequest) (domain.RefundResult, error) {
+	return domain.RefundResult{Refunded: true, Reference: "rf"}, nil
+}
 
 // Each use case below has its own repository on its own pool, as two replicas would.
 func TestConcurrentSameKeyCapturesAskTheGatewayOnce(t *testing.T) {
@@ -954,4 +964,68 @@ func TestConcurrentSagaAuthorizeAndVoidNeverLeaveMoneyCaptured(t *testing.T) {
 	for _, p := range payments {
 		assert.NotEqual(t, domain.PaymentDone, p.Status, "payment %s of a voided saga is still captured", p.IdempotencyKey)
 	}
+}
+
+func TestRefundPaymentMovesADonePaymentOnce(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+	p := newPayment(acc.ID, "refund-"+uuid.NewString(), 1250, t0)
+	_, _, err := repo.SavePayment(ctx, p)
+	require.NoError(t, err)
+	later := t0.Add(time.Hour)
+
+	refunded, err := repo.RefundPayment(ctx, p.ID, "rf-1", later)
+	require.NoError(t, err)
+	assert.True(t, refunded)
+	got, err := repo.GetPayment(ctx, p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.PaymentRefunded, got.Status)
+	assert.Equal(t, "rf-1", got.RefundReference)
+	assert.Equal(t, later, got.RefundedAt)
+	assert.Equal(t, later, got.UpdatedAt)
+	assert.True(t, got.VoidedAt.IsZero())
+	assert.True(t, p.RefundedAt.IsZero(), "a payment that was never refunded has no refund time")
+
+	again, err := repo.RefundPayment(ctx, p.ID, "rf-2", later.Add(time.Hour))
+	require.NoError(t, err)
+	assert.False(t, again, "a refunded payment is not refunded twice")
+	got, _ = repo.GetPayment(ctx, p.ID)
+	assert.Equal(t, "rf-1", got.RefundReference, "the first refund stays")
+	assert.Equal(t, later, got.RefundedAt)
+
+	voided, err := repo.VoidPayment(ctx, p.ID, later)
+	require.NoError(t, err)
+	assert.False(t, voided, "a refunded payment cannot be voided")
+
+	unknown, err := repo.RefundPayment(ctx, uuid.NewString(), "rf", later)
+	require.NoError(t, err)
+	assert.False(t, unknown)
+}
+
+func TestRefundPaymentLeavesDeclinedAndVoidedPaymentsAlone(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+
+	req := domain.CaptureRequest{AccountID: acc.ID, IdempotencyKey: "declined-" + uuid.NewString(), PaymentMethodID: "pm", Currency: "EUR", AmountMinor: 100}
+	declined := domain.NewPayment(req, domain.GatewayResult{DeclineReason: "no"}, t0)
+	_, _, err := repo.SavePayment(ctx, declined)
+	require.NoError(t, err)
+	changed, err := repo.RefundPayment(ctx, declined.ID, "rf", t0)
+	require.NoError(t, err)
+	assert.False(t, changed)
+
+	voided := newPayment(acc.ID, "voided-"+uuid.NewString(), 100, t0)
+	_, _, err = repo.SavePayment(ctx, voided)
+	require.NoError(t, err)
+	_, err = repo.VoidPayment(ctx, voided.ID, t0)
+	require.NoError(t, err)
+	changed, err = repo.RefundPayment(ctx, voided.ID, "rf", t0)
+	require.NoError(t, err)
+	assert.False(t, changed)
+	got, _ := repo.GetPayment(ctx, voided.ID)
+	assert.Equal(t, domain.PaymentVoided, got.Status)
 }
