@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:26:36Z",
@@ -39,5 +39,11 @@
       "decision": "Migration rules live in a new docs/architecture/MIGRATIONS.md linked from POSTGRES_STANDARDS.md s.1; the in-place edit of an applied migration is allowed only for removing seed/fixture DML under five conditions (precedent #796 and #798).",
       "rationale": "golang-migrate semantics were verified with a throwaway program on Postgres 15 (lower version skipped silently, in-place edits not detected, failed file leaves dirty and is rolled back, database newer than code fails to start). Rejected: forbidding all edits (contradicts the merged precedents) and allowing edits of any comment/DDL (databases would diverge)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy",
+    "pr_number": 803,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/803",
+    "pushed_at": "2026-12-28T00:27:15Z"
+  }
 }
