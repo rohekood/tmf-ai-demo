@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T13:23:12Z",
@@ -122,5 +122,11 @@
       "decision": "docs_test.go in pkg/erasure checks every erasure.X and s3journal.X identifier cited in PERSONAL_DATA.md, customer-erasure.json and PRODUCTION_SECRETS.md against the exported API and the repository paths the kit docs cite.",
       "rationale": "User asked that citations be verified by a script; a test keeps it true after a rename instead of a one-off run."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-consumer-kit",
+    "pr_number": 811,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/811",
+    "pushed_at": "2026-12-28T13:23:38Z"
+  }
 }
