@@ -60,7 +60,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -6))
+	require.NoError(t, repository.Steps(url, -7))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes')`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -413,6 +413,37 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 		_, _, err = repo.ListBills(ctx, "c1", 0, 10)
 		assert.ErrorIs(t, err, boom)
 	})
+	t.Run("open credit balances", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "bills")
+		_, err := repository.NewRepo(db).OpenCreditBalances(ctx, "c1", t0)
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("carry a credit balance", func(t *testing.T) {
+		db := newDB(t)
+		final, n := finalBill("c1")
+		require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+		require.NoError(t, create(t, db, final))
+		boom := failOn(db, "update", "bills")
+		next := bill("c1", "2027-01", "EUR", uuid.NewString())
+		next.CarriedFrom = []string{final.ID}
+		assert.ErrorIs(t, create(t, db, next), boom)
+	})
+	t.Run("the carried bills of a bill", func(t *testing.T) {
+		db := newDB(t)
+		b := bill("c1", "2026-12", "EUR", uuid.NewString())
+		require.NoError(t, create(t, db, b))
+		calls := 0
+		boom := errors.New("carried failed")
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-third", func(tx *gorm.DB) {
+			calls++
+			if calls == 3 {
+				_ = tx.AddError(boom)
+			}
+		}))
+		_, err := repository.NewRepo(db).GetBill(ctx, b.ID)
+		assert.ErrorIs(t, err, boom)
+	})
 	t.Run("the page query after the count", func(t *testing.T) {
 		db := newDB(t)
 		repo := repository.NewRepo(db)
@@ -675,7 +706,7 @@ func TestMigration6_DownRestoresTheNonNegativeSchemaAndTotalsTheRemainingLines(t
 	only.Period = "2027-02"
 	require.NoError(t, create(t, db, mixed, only))
 
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -2))
 
 	var bills []string
 	require.NoError(t, db.Raw(`SELECT id FROM bills`).Scan(&bills).Error)
@@ -685,5 +716,107 @@ func TestMigration6_DownRestoresTheNonNegativeSchemaAndTotalsTheRemainingLines(t
 	require.NoError(t, db.Raw(`SELECT prepaid_minor FROM bills`).Scan(&prepaid).Error)
 	assert.Equal(t, int64(11998), gross, "the charge lines that remain, totalled again")
 	assert.Equal(t, int64(11998), prepaid)
+	require.NoError(t, repository.Migrate(url), "and up again")
+}
+
+// finalBill is a credit-only bill of December 2026 that owes the customer 77.40.
+func finalBill(account string) (domain.Bill, domain.CreditNote) {
+	n := credit(account, uuid.NewString())
+	b := billWithCredit(account, n)
+	b.Period, b.PeriodStart, b.PeriodEnd = "2026-12", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	return b, n
+}
+
+func TestCreditBalance_IsOpenUntilALaterBillTakesItOverOnce(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	final, n := finalBill("c1")
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+	require.NoError(t, create(t, db, final))
+	other, n2 := finalBill("c2")
+	require.NoError(t, saveCredits(t, db, "c2", []domain.CreditNote{n2}))
+	require.NoError(t, create(t, db, other))
+	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	open, err := repo.OpenCreditBalances(ctx, "c1", jan)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.CreditBalance{{BillID: final.ID, Currency: "EUR", Amount: 7740}}, open, "the account's own balance, in cents")
+	early, err := repo.OpenCreditBalances(ctx, "c1", jan.Add(-time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, early, "a bill whose period has not ended is not carried to an earlier period")
+
+	next := bill("c1", "2027-01", "EUR", uuid.NewString())
+	next.PeriodStart, next.PeriodEnd = jan, time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	next.Prepaid = 0
+	next.Lines[0].Prepaid = 0
+	next.CarriedCredit, next.CarriedFrom = 7740, []string{final.ID}
+	require.NoError(t, create(t, db, next))
+
+	got, err := repo.GetBill(ctx, next.ID)
+	require.NoError(t, err)
+	assert.Equal(t, next, got, "the carried balance and its source are stored and read back")
+	assert.Equal(t, int64(11998-7740), got.AmountDue())
+	prior, err := repo.GetBill(ctx, final.ID)
+	require.NoError(t, err)
+	assert.Equal(t, next.ID, prior.CarriedTo)
+	assert.Equal(t, int64(-7740), prior.AmountDue(), "the old bill still shows what it owed")
+	open, err = repo.OpenCreditBalances(ctx, "c1", time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	assert.Empty(t, open, "taken over: not offered again")
+
+	again := bill("c1", "2027-02", "EUR", uuid.NewString())
+	again.CarriedCredit, again.CarriedFrom = 7740, []string{final.ID}
+	assert.ErrorContains(t, create(t, db, again), "already carried", "a balance offsets one bill only")
+	var bills int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM bills WHERE billing_account_id = 'c1'").Scan(&bills).Error)
+	assert.Equal(t, int64(2), bills, "the refused run is rolled back whole")
+	list, _, err := repo.ListBills(ctx, "c1", 0, 10)
+	require.NoError(t, err)
+	assert.Len(t, list, 2)
+}
+
+func TestCreditBalance_ABillThatTakesOverMoreThanItAsksIsCarriedOnAgain(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	final, n := finalBill("c1")
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+	require.NoError(t, create(t, db, final))
+	small := bill("c1", "2027-01", "EUR", uuid.NewString())
+	small.PeriodStart, small.PeriodEnd = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	small.Prepaid, small.Lines[0].Prepaid = 0, 0
+	small.CarriedCredit, small.CarriedFrom = 7740, []string{final.ID}
+	small.Net, small.Tax, small.Gross = 1000, 200, 1200
+	small.Lines[0].Net, small.Lines[0].Tax, small.Lines[0].Gross = 1000, 200, 1200
+	small.CarriedCredit = 7740
+	require.NoError(t, create(t, db, small))
+
+	open, err := repo.OpenCreditBalances(ctx, "c1", time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC))
+
+	require.NoError(t, err)
+	assert.Equal(t, []domain.CreditBalance{{BillID: small.ID, Currency: "EUR", Amount: 7740 - 1200}}, open, "the rest of the balance is still the customer's")
+}
+
+func TestCreditBalance_TheTablesRefuseWhatTheDomainNeverMakes(t *testing.T) {
+	db := newDB(t)
+	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())))
+	assert.Error(t, db.Exec("UPDATE bills SET carried_credit_minor = -1").Error, "a carried credit is not negative")
+	assert.Error(t, db.Exec("UPDATE bills SET carried_to_bill_id = id").Error, "a bill is not carried to itself")
+}
+
+func TestMigration7_DownDropsTheCarryAndKeepsTheBills(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	db := openDB(t, url)
+	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())))
+
+	require.NoError(t, repository.Steps(url, -1))
+
+	var n, cols int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM bills`).Scan(&n).Error)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'bills' AND column_name LIKE 'carried%'`).Scan(&cols).Error)
+	assert.Equal(t, int64(1), n)
+	assert.Zero(t, cols)
 	require.NoError(t, repository.Migrate(url), "and up again")
 }

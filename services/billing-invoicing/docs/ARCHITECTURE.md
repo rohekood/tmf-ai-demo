@@ -156,14 +156,15 @@ each an `AppliedCustomerBillingRate` with the charge's id (Rating's), `type`, `d
 `taxExcludedAmount`, `taxIncludedAmount`, `paidAtCheckoutAmount`, `appliedTax[]`, `isBilled: true`, a `bill` reference and the
 `characteristic`s orderId, itemId, offeringId, quantity. Money is `{unit, value}` with the value a
 decimal number with two fraction digits, never a float. A bill that carries credit lines can have negative totals and a negative
-`amountDue` (a credit balance), shown with its sign; a `credit` line's `id` is its credit note's and its amounts are negative.
+`amountDue` (a credit balance), shown with its sign; a `credit` line's `id` is its credit note's and its amounts are negative. A bill also shows `carriedCreditAmount`, `creditBalance`, `carriedFrom[]` and `carriedTo` (the account credit
+carried between bills, section 9).
 
 ## 6. Data
 `bills` (one per account, period and currency) and `bill_lines` (one per charge), amounts in cents,
 `CHECK`s on gross = net + tax and on the rate range, both tables audited by the
 audit trigger (migration 000002, the acting user from `pkg/audituser`, as in the other Postgres
 services). Every write goes through `TransactionManager.Run` (`WriteTx`; a test scans for a write on
-the bare connection). `credit_notes` (migration 000006, audited; section 9) and, on `bill_lines`, `credit_note_id` (a credit line has no `charge_id`; a
+the bare connection). `credit_notes` (migration 000006, audited; section 9), `bills.carried_credit_minor` and `bills.carried_to_bill_id` (migration 000007: the credit balance a bill took over, and the bill that took over this bill's balance; section 9) and, on `bill_lines`, `credit_note_id` (a credit line has no `charge_id`; a
 `bill_lines_shape` check ties the line type to its columns and its sign) and `terminated_items.credit_settled_at`. A bill's totals may be
 negative and its prepaid amount may exceed its gross (credit lines outweigh the charges): the checks of non-negative totals and of
 `prepaid <= gross` moved to the lines, where `prepaid <= gross` still holds for every charge line. `outbox_events` (migration 000004) is the transactional outbox; it is the one
@@ -272,14 +273,24 @@ A customer ended a product (`services/order-management/docs/ARCHITECTURE.md` s.1
   * **Applied to the next bill.** See section 3: a negative `credit` line on the next bill the account gets, per currency. If that bill
     also has charges the credit reduces what is due; if the credits are worth more than the bill asks (`amountDue` negative: the first
     period was paid at checkout) the customer is owed the difference.
-  * **No next bill (open point; recommendation, not an owner decision).** When the customer has no more charges the credit makes a bill of
-    its own (the "final bill", `amountDue` negative) and the event `evt.bill.issued` says so with `creditBalance`. **Nothing pays that
-    balance out yet.** The recommendation of `real-product-termination-order` is to refund it through the payment gateway port of Account
-    Payment to the original payment method, which needs (1) refunds that are partial (Account Payment refunds a payment in full only and
-    tracks no refunded sum: follow-ups of `real-payment-refund-on-cancel`), (2) a way from the charge's order to the payment that paid it
-    (payments are keyed by the checkout saga id, Rating and Billing know the order id), and (3) a billing to account-payment event; it is
-    moving money to a card, so it waits for the owner's answer (question on `real-product-termination-refund-policy`) and is tracked in
-    `real-product-termination-credit-payout`.
+  * **A credit larger than the bill: kept as account credit (owner decision 2026-12-28).** When the credits are worth more than what a bill
+    asks (the customer ended their last product, or the first period was paid at checkout), the bill's `amountDue` is negative and the
+    difference is a **credit balance on the customer's account**: `creditBalance` on the bill (API) and in `evt.bill.issued`. It is **not
+    refunded to the card by default**; it offsets future bills and is refunded only when the customer asks or leaves (account closure),
+    which is `real-product-termination-credit-payout` (not built). Rejected: refunding to the original payment method automatically (the
+    worker's recommendation, declined by the owner).
+    * **Carried forward.** `domain.ApplyBalances`: the next bill run of a later period takes over, whole, the credit balance of every earlier
+      bill of the account and currency that no bill has taken over yet (`OpenCreditBalances`: `period_end <= period start`, `amountDue < 0`,
+      `carried_to_bill_id IS NULL`), as `carriedCredit` on the new bill, taken off its `amountDue` (migration `000007`: `bills.carried_credit_minor`,
+      `bills.carried_to_bill_id`). It is money, not a charge: no line, no VAT effect (the VAT was reversed by the credit note's line). A
+      balance larger than the new bill leaves that bill with a negative `amountDue`, which is carried on by the run after it: **a balance is
+      never lost**. A run never makes a bill only to carry a balance (nothing to bill, nothing carried: it stays open on its bill, visible).
+    * **Idempotent.** A balance is marked taken over by a conditional update (`carried_to_bill_id IS NULL`, one row or the run rolls back whole)
+      in the transaction of the bill that takes it, under the account's lock, so a retried or raced run offsets one bill only, and the period's
+      unique key keeps a re-run from making a second bill. A re-run of a billed period changes nothing.
+    * **Visible through the API.** `customerBill` shows `carriedCreditAmount`, `creditBalance` (what that bill owes the customer, `0.00` when it
+      asks money), `carriedFrom[]` (the bills whose balance it took over) and `carriedTo` (the bill that took over its balance, absent while the
+      balance is open); `amountDue`/`remainingAmount` already include the carried credit and are negative for a balance.
   * **What works end to end today, and what is white-box.** Works with the real broker, database and HTTP (`cmd/server` tests): the
     termination event makes the note, a redelivery changes nothing, a Rating outage still records the termination and the bill run
     settles the credit, the run applies the credit as a negative line with the reversed VAT, a credit-only run makes the final bill with a
@@ -287,8 +298,8 @@ A customer ended a product (`services/order-management/docs/ARCHITECTURE.md` s.1
     completes and has no cycles, so a customer with a product that has no other charge gets the credit on a bill of its own, and there is
     no "next period's bill with charges" in the platform yet (it comes with `gap-025-rating-usage` and recurring cycles; the code applies
     credits to such a bill and the tests exercise it with charges rated by a stand-in Rating). Bill runs are on demand (section 3), so
-    the "next bill" is whenever one is run. The credit-balance payout, and telling the customer the balance (Customer Engagement ignores
-    `creditBalance`), are not built.
+    the "next bill" is whenever one is run. The payout of a credit balance on request or account closure
+    (`real-product-termination-credit-payout`), and telling the customer the balance (Customer Engagement ignores `creditBalance`), are not built.
 * **Today no charge is held.** Rating books the first period at the order (it has no billing cycles yet), so a termination, which only
   happens after the sale, finds nothing rated at or after its date: the first-period charge is still invoiced (paid at checkout, amount due 0)
   and the hold is the guard for the periodic charges Rating will book (`gap-025-rating-usage` and recurring cycles). The behaviour is covered by the

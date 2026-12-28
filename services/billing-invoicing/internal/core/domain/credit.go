@@ -222,3 +222,30 @@ func ApplyCredits(bills []Bill, credits []CreditNote, accountID string, p Period
 	sort.Slice(out, func(i, j int) bool { return out[i].Currency < out[j].Currency })
 	return out
 }
+
+// CreditBalance is the credit balance of an earlier bill that no later bill has taken over yet:
+// Amount (positive, in cents) is what that bill owes the customer.
+type CreditBalance struct {
+	BillID   string
+	Currency string
+	Amount   int64
+}
+
+// ApplyBalances carries the credit balances of earlier bills onto the bills of the run, each on the
+// bill of its currency: the balance is account credit that offsets the next bill. A balance is
+// taken over whole; if it outweighs the bill the new bill's amount due is negative again and that
+// balance is carried on by a later run, so no balance is ever lost. A currency with no bill in the
+// run takes nothing (a run never makes a bill just to carry a balance): the balance stays open on
+// its bill. The balances must be in the order they should be listed.
+func ApplyBalances(bills []Bill, balances []CreditBalance) []Bill {
+	for i := range bills {
+		for _, bal := range balances {
+			if bal.Currency != bills[i].Currency || bal.Amount <= 0 {
+				continue
+			}
+			bills[i].CarriedCredit += bal.Amount
+			bills[i].CarriedFrom = append(bills[i].CarriedFrom, bal.BillID)
+		}
+	}
+	return bills
+}

@@ -36,11 +36,17 @@ type Repository interface {
 	// UnappliedCredits returns the issued credit notes of the billing account made before
 	// the instant, oldest first.
 	UnappliedCredits(ctx context.Context, billingAccountID string, before time.Time) ([]domain.CreditNote, error)
+	// OpenCreditBalances returns the bills of the billing account that ended before the instant and
+	// owe the customer money (a negative amount due) that no later bill has taken over, oldest
+	// first, with what each owes.
+	OpenCreditBalances(ctx context.Context, billingAccountID string, before time.Time) ([]domain.CreditBalance, error)
 	GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error)
 	// ListCreditNotes returns the billing account's credit notes, newest first, and their total.
 	ListCreditNotes(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.CreditNote, int64, error)
 	// CreateBills stores the bills and their lines and marks the credit notes their credit lines
 	// apply as applied; a credit note that is not issued any more is an error (the run rolls back).
+	// It also marks the bills whose credit balance a new bill takes over (CarriedFrom) as carried
+	// to it; a balance that is already carried is an error too.
 	CreateBills(ctx context.Context, bills []domain.Bill) error
 	GetBill(ctx context.Context, id string) (domain.Bill, error)
 	// ListBills returns the billing account's bills, newest first, and their total.

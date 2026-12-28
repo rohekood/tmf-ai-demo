@@ -326,8 +326,9 @@ and Invoicing consumes the termination event and makes a credit note per ended i
 calendar-month period (the day of the termination counts as used), VAT reversed at the rate of the credited charge, applied to the next
 bill as a negative line (billing-invoicing s.9). The recurring charge of the first period was prepaid at the checkout and stays invoiced as
 paid at checkout, so the credit is what the customer gets back. Billing stops: no charge rated at or after the termination date for the
-product is billed. **Not built yet:** paying out the credit when there is no further bill to take it (a refund to the original payment
-method, `real-product-termination-credit-payout`; awaiting the owner). Rejected: voiding the unbilled prepaid charge (money was
+product is billed. A credit larger than the bill is **kept as account credit** (owner decision 2026-12-28): it stays on the
+customer's account and offsets future bills; it is not refunded to the card by default. **Not built yet:** refunding the account credit when
+the customer asks or leaves (`real-product-termination-credit-payout`). Rejected: voiding the unbilled prepaid charge (money was
 collected at checkout, so it would leave collected money without a VAT invoice).
 
 **Known limitations.** An offering with no decomposition rule yields no service order, and a service order whose original never left

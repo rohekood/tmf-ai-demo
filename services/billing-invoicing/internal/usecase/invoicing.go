@@ -80,6 +80,11 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 			return err
 		}
 		bills = domain.ApplyCredits(bills, credits, accountID, period, now, uuid.NewString)
+		balances, err := s.repo.OpenCreditBalances(ctx, accountID, period.Start)
+		if err != nil {
+			return err
+		}
+		bills = domain.ApplyBalances(bills, balances)
 		result = domain.BillRunResult{Period: period.Label, State: domain.RunNothingToBill, Held: held}
 		switch {
 		case len(existing) > 0:

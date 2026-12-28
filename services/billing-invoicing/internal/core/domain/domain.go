@@ -118,15 +118,32 @@ type Bill struct {
 	Tax         int64
 	Gross       int64
 	// Prepaid is the sum of the lines' Prepaid: what checkout already collected.
-	Prepaid  int64
-	State    string
-	BillDate time.Time
-	Lines    []Line
+	Prepaid int64
+	// CarriedCredit is the credit balance of earlier bills this bill takes over (account credit,
+	// owner decision 2026-12-28): money the customer already paid that offsets this bill.
+	CarriedCredit int64
+	// CarriedFrom are the earlier bills whose credit balance this bill takes over; CarriedTo is the
+	// later bill that took over this bill's credit balance (empty while it is still open).
+	CarriedFrom []string
+	CarriedTo   string
+	State       string
+	BillDate    time.Time
+	Lines       []Line
 }
 
 // AmountDue is what the bill still asks the customer to pay: the gross less what was paid at
-// checkout (TMF678 amountDue and remainingAmount).
-func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid }
+// checkout and less the credit balance carried in from earlier bills (TMF678 amountDue and
+// remainingAmount). It is negative when the bill owes the customer: a credit balance.
+func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid - b.CarriedCredit }
+
+// CreditBalance is what the bill owes the customer (the negated amount due), zero otherwise. It
+// stays on the customer's account and offsets a later bill until the customer is paid it back.
+func (b Bill) CreditBalance() int64 {
+	if due := b.AmountDue(); due < 0 {
+		return -due
+	}
+	return 0
+}
 
 // FormatMinor writes an amount in cents as a decimal with two fraction digits ("12.05", "-0.50"),
 // never a float. The totals of a bill that carries credits can be negative.

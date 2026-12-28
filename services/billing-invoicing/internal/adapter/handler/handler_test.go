@@ -252,6 +252,26 @@ func TestWriteJSON_ALostClientIsLoggedNotPanicked(t *testing.T) {
 	assert.NotPanics(t, func() { h.ServeHTTP(failingWriter{httptest.NewRecorder()}, req) })
 }
 
+func TestABillShowsTheAccountCreditItCarriedAndTheCreditBalanceItLeaves(t *testing.T) {
+	taken := bill()
+	taken.CarriedCredit, taken.CarriedFrom = 1000, []string{"b0"}
+	left := bill()
+	left.ID, left.Gross, left.Prepaid, left.CarriedTo = "b0", 0, 7740, "b1"
+	left.Net, left.Tax, left.Lines = 0, 0, nil
+
+	got := decode[map[string]any](t, do(serve(&fakeSvc{get: taken}), http.MethodGet, handler.BillPath+"/b1", ""))
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 10.0}, got["carriedCreditAmount"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 0.0}, got["creditBalance"], "it still asks money")
+	assert.Equal(t, []any{map[string]any{"id": "b0", "href": "/tmf-api/customerBillManagement/v4/customerBill/b0", "@referredType": "CustomerBill"}}, got["carriedFrom"])
+	assert.NotContains(t, got, "carriedTo")
+
+	got = decode[map[string]any](t, do(serve(&fakeSvc{get: left}), http.MethodGet, handler.BillPath+"/b0", ""))
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": -77.4}, got["amountDue"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 77.4}, got["creditBalance"], "what the customer is owed, kept as account credit")
+	assert.Equal(t, []any{}, got["carriedFrom"])
+	assert.Equal(t, map[string]any{"id": "b1", "href": "/tmf-api/customerBillManagement/v4/customerBill/b1", "@referredType": "CustomerBill"}, got["carriedTo"])
+}
+
 func TestAnEmptyOrNegativeAmountIsADecimalWithSign(t *testing.T) {
 	b := bill()
 	b.Lines = []domain.Line{{CreditNoteID: "cn-1", Type: domain.TypeCredit, Description: "credit", OrderID: "o1", ItemID: "i1", Quantity: 1,

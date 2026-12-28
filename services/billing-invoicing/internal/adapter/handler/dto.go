@@ -79,7 +79,16 @@ type billDTO struct {
 	TaxIncludedAmount money  `json:"taxIncludedAmount"`
 	// PaidAtCheckoutAmount is the part of taxIncludedAmount checkout already collected (an
 	// addition to TMF678); amountDue and remainingAmount are the rest.
-	PaidAtCheckoutAmount       money     `json:"paidAtCheckoutAmount"`
+	PaidAtCheckoutAmount money `json:"paidAtCheckoutAmount"`
+	// CarriedCreditAmount is the credit balance of earlier bills this bill took over (account
+	// credit), already taken off amountDue. CreditBalance is what this bill owes the customer (the
+	// negated amountDue when negative, else zero): it stays on the account and offsets the next
+	// bill. CarriedFrom are the bills whose balance this one took over, CarriedTo the later bill
+	// that took over this bill's balance (absent while it is open). Additions to TMF678.
+	CarriedCreditAmount        money     `json:"carriedCreditAmount"`
+	CreditBalance              money     `json:"creditBalance"`
+	CarriedFrom                []ref     `json:"carriedFrom"`
+	CarriedTo                  *ref      `json:"carriedTo,omitempty"`
 	TaxItem                    []tax     `json:"taxItem"`
 	BillingAccount             ref       `json:"billingAccount"`
 	AppliedCustomerBillingRate []lineDTO `json:"appliedCustomerBillingRate"`
@@ -136,6 +145,14 @@ func fromBill(b domain.Bill) billDTO {
 		taxItems[i] = tax{TaxCategory: "VAT", TaxRate: json.Number(ti.Rate), TaxAmount: decimal(ti.Tax, b.Currency),
 			TaxableAmount: decimal(ti.Taxable, b.Currency)}
 	}
+	carriedFrom := make([]ref, len(b.CarriedFrom))
+	for i, id := range b.CarriedFrom {
+		carriedFrom[i] = ref{ID: id, Href: BillPath + "/" + id, ReferredType: "CustomerBill"}
+	}
+	var carriedTo *ref
+	if b.CarriedTo != "" {
+		carriedTo = &ref{ID: b.CarriedTo, Href: BillPath + "/" + b.CarriedTo, ReferredType: "CustomerBill"}
+	}
 	return billDTO{
 		ID: b.ID, Href: BillPath + "/" + b.ID, BillDate: b.BillDate.Format(time.RFC3339),
 		LastUpdate: b.BillDate.Format(time.RFC3339), Category: "normal", State: b.State,
@@ -143,6 +160,10 @@ func fromBill(b domain.Bill) billDTO {
 		AmountDue:                  decimal(b.AmountDue(), b.Currency),
 		RemainingAmount:            decimal(b.AmountDue(), b.Currency),
 		PaidAtCheckoutAmount:       decimal(b.Prepaid, b.Currency),
+		CarriedCreditAmount:        decimal(b.CarriedCredit, b.Currency),
+		CreditBalance:              decimal(b.CreditBalance(), b.Currency),
+		CarriedFrom:                carriedFrom,
+		CarriedTo:                  carriedTo,
 		TaxExcludedAmount:          decimal(b.Net, b.Currency),
 		TaxIncludedAmount:          decimal(b.Gross, b.Currency),
 		TaxItem:                    taxItems,

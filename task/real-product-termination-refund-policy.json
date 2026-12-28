@@ -27,6 +27,10 @@
     {
       "step": "harness:run-checks and scripts/coverage-gate.sh go pass",
       "done": true
+    },
+    {
+      "step": "Owner answer 'Keep as account credit' implemented: the credit balance of a bill is carried to the next bill (whole, idempotent, never lost, visible in the API), docs updated (billing-invoicing ARCHITECTURE s.9, docs/interfaces/billing-invoicing.json), tests to 100% with mutations on the carry",
+      "done": true
     }
   ],
   "stage": "in_review",
@@ -90,6 +94,18 @@
       "recorded_by": "task-worker",
       "decision": "No chart or umbrella bump.",
       "rationale": "billing-invoicing has no Helm chart yet (gap-025-invoicing-chart is open) and the change adds no configuration, so tmf-platform stays at 0.14.0."
+    },
+    {
+      "timestamp": "2026-12-28T13:04:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answer 2026-12-28 ('Keep as account credit'): a credit larger than what the customer owes stays on the account as a credit balance and offsets future bills; it is refunded only when the customer asks or leaves. The earlier decision that payout is not built here stands, but its recommendation (refund to the original payment method) is declined. The task real-product-termination-credit-payout is rewritten to 'refund the account credit on customer request or account closure'.",
+      "rationale": "Supersedes the no-next-bill recommendation. Rejected: automatic refund to the card (declined by the owner)."
+    },
+    {
+      "timestamp": "2026-12-28T13:04:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Implementation: the credit-only final bill already had a negative amountDue but nothing carried it, so a later bill ignored it. Added carry-forward: the next run of a later period takes over, whole, every open credit balance of the account and currency (bills.carried_credit_minor, bills.carried_to_bill_id, migration 000007), reducing amountDue; a balance larger than the new bill is carried on again by that bill's negative amountDue. A run makes no bill just to carry a balance. API: carriedCreditAmount, creditBalance, carriedFrom, carriedTo on customerBill. Idempotent by a conditional update (carried_to_bill_id IS NULL, exactly one row or the run rolls back) under the account lock.",
+      "rationale": "Never lose a balance and keep the VAT summary right. Rejected: a negative bill line (it would put a negative taxable amount in the VAT summary of money that is not a charge, and the credit note's own line already reversed the VAT), applying only up to the amount due (leaves a partly used balance on the old bill and needs a partial-consumption ledger), and creating a bill only to carry (a bill with no charge and no credit is noise)."
     }
   ],
   "questions": [
@@ -97,7 +113,9 @@
       "timestamp": "2026-12-28T12:35:51Z",
       "raised_by": "task-worker",
       "question": "When a customer has no further bill to take the pro-rata credit (they ended their last product), should the negative balance of the final bill be refunded automatically through Account Payment's payment gateway to the original payment method (the recommendation of real-product-termination-order), or left as a credit balance, or handled by an operator?",
-      "context": "The credit note, the final bill with a negative balance and creditBalance in evt.bill.issued are built and need no answer. Automatic refund is not built: it needs partial refunds in account-payment, an order-to-payment link and a billing to account-payment event (task real-product-termination-credit-payout), and it moves money to the customer's card. If the owner confirms the recommendation, that task implements it; the credit note part is unaffected either way."
+      "context": "The credit note, the final bill with a negative balance and creditBalance in evt.bill.issued are built and need no answer. Automatic refund is not built: it needs partial refunds in account-payment, an order-to-payment link and a billing to account-payment event (task real-product-termination-credit-payout), and it moves money to the customer's card. If the owner confirms the recommendation, that task implements it; the credit note part is unaffected either way.",
+      "answer": "Keep as account credit",
+      "answered_at": "2026-12-28T13:04:22Z"
     }
   ],
   "git": {

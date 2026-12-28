@@ -47,6 +47,12 @@ type fakeRepo struct {
 	creditGet    domain.CreditNote
 	creditList   []domain.CreditNote
 	savedCalls   int
+	// balances is what OpenCreditBalances returns.
+	balances []domain.CreditBalance
+}
+
+func (f *fakeRepo) OpenCreditBalances(context.Context, string, time.Time) ([]domain.CreditBalance, error) {
+	return f.balances, f.step("balances")
 }
 
 func (f *fakeRepo) SaveCredits(_ context.Context, _ string, notes []domain.CreditNote, settled []domain.Termination, _ time.Time) error {
@@ -444,4 +450,36 @@ func TestListCreditNotes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, notes, 1)
 	assert.Equal(t, int64(3), total)
+}
+
+func TestRunBill_CarriesTheCreditBalanceOfAnEarlierBillToTheNextBill(t *testing.T) {
+	repo := &fakeRepo{balances: []domain.CreditBalance{{BillID: "final", Currency: "EUR", Amount: 7740}}}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{soldCharge()}}, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, res.Bills, 1)
+	b := res.Bills[0]
+	assert.Equal(t, int64(7740), b.CarriedCredit)
+	assert.Equal(t, []string{"final"}, b.CarriedFrom)
+	assert.Equal(t, b.Gross-b.Prepaid-7740, b.AmountDue())
+	assert.Equal(t, repo.created, res.Bills, "the carry is stored with the bill")
+}
+
+func TestRunBill_ACreditBalanceAloneMakesNoBill(t *testing.T) {
+	repo := &fakeRepo{balances: []domain.CreditBalance{{BillID: "final", Currency: "EUR", Amount: 7740}}}
+
+	res, err := newService(&fakeSource{}, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunNothingToBill, res.State)
+	assert.Empty(t, repo.created, "the balance stays open on its bill")
+}
+
+func TestRunBill_AFailedBalanceReadFailsTheRun(t *testing.T) {
+	repo := &fakeRepo{fail: "balances"}
+
+	_, err := newService(&fakeSource{charges: []domain.RatedCharge{soldCharge()}}, repo).RunBill(context.Background(), "c1", "")
+
+	assert.EqualError(t, err, "balances failed")
 }

@@ -276,7 +276,7 @@ topology carries the queue.
   No service consumes `evt.payment.refunded` yet (a customer notice is a follow-up). The cluster does
   not run this path until `sagaPayment.enabled` is on and the tmf-gitops topology carries the queue
   and this binding (tmf-gitops is on hold). Not done: a cancellation fee, and the pro-rata credit for
-  a terminated product (Billing credits the unused days on the next bill, `real-product-termination-refund-policy`; paying a credit balance out as a partial refund is `real-product-termination-credit-payout`).
+  a terminated product (Billing credits the unused days on the next bill, `real-product-termination-refund-policy`; a credit balance stays as account credit; refunding it on request or account closure, as a partial refund, is `real-product-termination-credit-payout`).
 * **Missing billing account (decision).** Declined `BillingAccountNotFound`, not an error and not a
   retry: accounts come from `evt.customer.created` (and its backfill), so a missing one is a customer
   the service does not know, which a retry cannot fix. The saga takes its decline path.

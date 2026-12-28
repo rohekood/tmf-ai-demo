@@ -18,8 +18,12 @@ type BillModel struct {
 	TaxMinor         int64
 	GrossMinor       int64
 	PrepaidMinor     int64
-	State            string
-	BillDate         time.Time
+	// CarriedCreditMinor is the credit balance of earlier bills this bill takes over; CarriedToBillID
+	// is the later bill that took over this bill's own credit balance.
+	CarriedCreditMinor int64
+	CarriedToBillID    *string `gorm:"type:uuid"`
+	State              string
+	BillDate           time.Time
 }
 
 // TableName is the table of the model.
@@ -54,7 +58,7 @@ func billModel(b domain.Bill) BillModel {
 	return BillModel{
 		ID: b.ID, BillingAccountID: b.BillingAccountID, Period: b.Period, PeriodStart: b.PeriodStart,
 		PeriodEnd: b.PeriodEnd, Currency: b.Currency, NetMinor: b.Net, TaxMinor: b.Tax, GrossMinor: b.Gross,
-		PrepaidMinor: b.Prepaid, State: b.State, BillDate: b.BillDate,
+		PrepaidMinor: b.Prepaid, CarriedCreditMinor: b.CarriedCredit, State: b.State, BillDate: b.BillDate,
 	}
 }
 
@@ -94,11 +98,15 @@ func (m LineModel) toDomain() domain.Line {
 }
 
 func (m BillModel) toDomain(lines []domain.Line) domain.Bill {
-	return domain.Bill{
+	b := domain.Bill{
 		ID: m.ID, BillingAccountID: m.BillingAccountID, Period: m.Period, PeriodStart: m.PeriodStart.UTC(),
 		PeriodEnd: m.PeriodEnd.UTC(), Currency: m.Currency, Net: m.NetMinor, Tax: m.TaxMinor, Gross: m.GrossMinor, Prepaid: m.PrepaidMinor,
-		State: m.State, BillDate: m.BillDate.UTC(), Lines: lines,
+		CarriedCredit: m.CarriedCreditMinor, State: m.State, BillDate: m.BillDate.UTC(), Lines: lines,
 	}
+	if m.CarriedToBillID != nil {
+		b.CarriedTo = *m.CarriedToBillID
+	}
+	return b
 }
 
 // TerminatedItemModel is the terminated_items row.

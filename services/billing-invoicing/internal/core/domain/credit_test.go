@@ -295,3 +295,41 @@ func TestSettleCredits_NamesTheProductWhenTheChargeHasNoDescription(t *testing.T
 	require.Len(t, notes, 1)
 	assert.Contains(t, notes[0].Description, "unused days of the product (")
 }
+
+func TestApplyBalances_CarriesTheBalanceOntoTheBillOfItsCurrencyAndNothingIsLost(t *testing.T) {
+	p := december(t)
+	usd := rated(2)
+	usd.Currency = "USD"
+	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1), usd}, nil, nil, now, ids())
+	require.Len(t, bills, 2)
+	eurDue := bills[0].AmountDue()
+
+	out := domain.ApplyBalances(bills, []domain.CreditBalance{
+		{BillID: "old-1", Currency: "EUR", Amount: 500},
+		{BillID: "old-2", Currency: "EUR", Amount: 300},
+		{BillID: "old-3", Currency: "GBP", Amount: 900},
+		{BillID: "zero", Currency: "EUR", Amount: 0},
+	})
+
+	require.Len(t, out, 2)
+	assert.Equal(t, int64(800), out[0].CarriedCredit)
+	assert.Equal(t, []string{"old-1", "old-2"}, out[0].CarriedFrom)
+	assert.Equal(t, eurDue-800, out[0].AmountDue())
+	assert.Zero(t, out[1].CarriedCredit, "another currency is not touched")
+	assert.Empty(t, out[1].CarriedFrom)
+	assert.Equal(t, out[0].Gross, bills[0].Gross, "the VAT and totals of the bill do not change")
+}
+
+func TestApplyBalances_ABalanceLargerThanTheBillLeavesANegativeAmountDueThatIsCarriedOn(t *testing.T) {
+	p := december(t)
+	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1)}, nil, nil, now, ids())
+	bills[0].Prepaid = 0
+	due := bills[0].AmountDue()
+
+	out := domain.ApplyBalances(bills, []domain.CreditBalance{{BillID: "old", Currency: "EUR", Amount: due + 1000}})
+
+	assert.Equal(t, int64(-1000), out[0].AmountDue())
+	assert.Equal(t, int64(1000), out[0].CreditBalance(), "what remains is a credit balance again")
+	assert.Zero(t, domain.Bill{Gross: 10, Prepaid: 4}.CreditBalance(), "a bill that asks money owes nothing")
+	assert.Empty(t, domain.ApplyBalances(nil, []domain.CreditBalance{{BillID: "old", Currency: "EUR", Amount: 5}}))
+}

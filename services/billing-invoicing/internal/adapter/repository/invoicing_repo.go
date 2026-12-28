@@ -130,6 +130,21 @@ func (r *Repo) UnappliedCredits(ctx context.Context, billingAccountID string, be
 	return creditNotesOf(rows), nil
 }
 
+// OpenCreditBalances returns the bills that ended before the instant, owe the customer money and
+// were not taken over by a later bill, oldest first.
+func (r *Repo) OpenCreditBalances(ctx context.Context, billingAccountID string, before time.Time) ([]domain.CreditBalance, error) {
+	var rows []BillModel
+	if err := GetTx(ctx, r.db).Where("billing_account_id = ? AND period_end <= ? AND carried_to_bill_id IS NULL AND gross_minor - prepaid_minor - carried_credit_minor < 0",
+		billingAccountID, before).Order("period_start, currency, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.CreditBalance, len(rows))
+	for i, m := range rows {
+		out[i] = domain.CreditBalance{BillID: m.ID, Currency: m.Currency, Amount: m.PrepaidMinor + m.CarriedCreditMinor - m.GrossMinor}
+	}
+	return out, nil
+}
+
 // GetCreditNote returns one credit note or domain.ErrNotFound.
 func (r *Repo) GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error) {
 	var m CreditNoteModel
@@ -178,6 +193,15 @@ func (r *Repo) CreateBills(ctx context.Context, bills []domain.Bill) error {
 		}
 		if err := tx.Create(lineModels(b, uuid.NewString)).Error; err != nil {
 			return err
+		}
+		for _, from := range b.CarriedFrom {
+			res := tx.Model(&BillModel{}).Where("id = ? AND carried_to_bill_id IS NULL", from).Update("carried_to_bill_id", b.ID)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return fmt.Errorf("the credit balance of bill %s is already carried: it cannot be carried to bill %s", from, b.ID)
+			}
 		}
 		for _, l := range b.Lines {
 			if l.CreditNoteID == "" {
@@ -241,9 +265,18 @@ func (r *Repo) withLines(ctx context.Context, rows []BillModel) ([]domain.Bill, 
 	for _, l := range lines {
 		byBill[l.BillID] = append(byBill[l.BillID], l.toDomain())
 	}
+	var carried []BillModel
+	if err := GetTx(ctx, r.db).Select("id, carried_to_bill_id").Where("carried_to_bill_id IN ?", ids).Order("period_start, currency, id").Find(&carried).Error; err != nil {
+		return nil, err
+	}
+	from := map[string][]string{}
+	for _, c := range carried {
+		from[*c.CarriedToBillID] = append(from[*c.CarriedToBillID], c.ID)
+	}
 	out := make([]domain.Bill, len(rows))
 	for i, m := range rows {
 		out[i] = m.toDomain(byBill[m.ID])
+		out[i].CarriedFrom = from[m.ID]
 	}
 	return out, nil
 }

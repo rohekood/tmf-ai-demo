@@ -27,6 +27,10 @@
     {
       "step": "No auth on the creditNote read API (gap-025-invoicing-api-auth) and no customer-facing credit note document (PDF); the customer is not told a credit note was issued, only a bill",
       "done": false
+    },
+    {
+      "step": "Self-service UI text (real-product-termination-self-service): the confirmation and outcome texts must describe the credit as account credit on the next bill, not a refund (owner decision 2026-12-28: a credit larger than the bill is kept as account credit; paying it back to the card is only on request or account closure, real-product-termination-credit-payout)",
+      "done": false
     }
   ]
 }
