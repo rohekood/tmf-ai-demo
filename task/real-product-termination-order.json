@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-28T02:18:31Z",
@@ -87,5 +87,48 @@
     "pr_number": 805,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/805",
     "pushed_at": "2026-12-28T02:20:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T07:03:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/805",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Owner decision 2026-12-28: ending a product part-way through a paid period gives a pro-rata credit for the unused days on the next bill (not 'no proration, no refund'). The PR need not build the credit-note flow (it stays in real-product-termination-refund-policy), but no doc may present 'no proration' as the policy. Reword to: owner decided a pro-rata credit for unused days, not built yet, tracked in real-product-termination-refund-policy. Billing s.9 bullet 'Proration and refund (decision, owner confirmation requested): none' and its 'Rejected: ... pro-rata credit notes'.",
+        "file": "services/billing-invoicing/docs/ARCHITECTURE.md",
+        "line": 207
+      },
+      {
+        "summary": "Same: 'Proration and refund (decision, owner confirmation requested). There is none ... the period already started is charged in full ... pro-rata credits (a commercial policy the owner has not set)'. Reword to the owner's pro-rata credit decision, not built yet. Also the 'billing-invoicing s.4' citation in this section should be s.9 (s.4 is VAT).",
+        "file": "services/order-management/docs/ARCHITECTURE.md",
+        "line": 323
+      },
+      {
+        "summary": "Interface doc says 'no proration, no refund: owner confirmation requested' for the termination event; reword to the owner's pro-rata credit for unused days, not built yet (real-product-termination-refund-policy).",
+        "file": "docs/interfaces/billing-invoicing.json",
+        "line": 16
+      },
+      {
+        "summary": "Go comment states 'an ended product is never refunded or prorated here (a commercial policy, see docs/ARCHITECTURE.md)'; reword so it does not state no-proration as policy (the held-back charges are the guard; the credit for unused days is owed by a later credit-note flow).",
+        "file": "services/billing-invoicing/internal/core/domain/termination.go",
+        "line": 22
+      },
+      {
+        "summary": "Decisions are append-only: add a new decision recording the owner's answer (pro-rata credit for unused days on the next bill, built later in real-product-termination-refund-policy) that supersedes the 'Proration and refund (policy A): none' decision (do not edit the old entry).",
+        "file": "task/real-product-termination-order.json",
+        "line": 51
+      },
+      {
+        "summary": "Follow-up real-product-termination-refund-policy: description and checklist still say 'policy A, no refund' and 'owner has not confirmed'. Rewrite them to describe implementing the pro-rata credit for unused days on the next bill (credit note document in billing-invoicing with VAT reversed at the original rate, computation of unused days from the termination date and the period, applied to the next bill, events, tests to 100%); drop the 'keep policy A or choose' question item.",
+        "file": "task/real-product-termination-refund-policy.json",
+        "line": 3
+      },
+      {
+        "summary": "Follow-up real-product-termination-self-service: the UI step says the confirmation states 'no refund, the started period is charged'; change to the owner's pro-rata credit for unused days (not built yet) so the screen does not promise the wrong policy.",
+        "file": "task/real-product-termination-self-service.json",
+        "line": 16
+      }
+    ],
+    "notes": "Only the owner-policy documentation is blocking. Verified on this head: 100% statement coverage under -race for order-management, billing-invoicing, order-decomposition, product-inventory, service-activation, service-ordering, service-inventory, service-catalog and pkg/rabbitmq (all pass); gofmt, vet, build, golangci-lint (7 touched modules, 0 issues), shellcheck, helm lint, check-modules-standalone, tests/e2e and topology tests pass; merge-tree against origin/main is clean. Own mutations killed: billing boundary (!Before -> After), delete filter inverted, terminated_items ON CONFLICT DO NOTHING removed (redelivery). File:line citations in the changed docs (nms.md, rest_handler.go:306 etc.) checked by script and correct, except the 's.4' section cite above. Compose smoke was NOT run by the reviewer this round (verdict is needs_work on documentation; rerun it with the next round); the author's smoke is reported in the PR. Non-blocking findings are in real-product-termination-order-followups."
   }
 }
