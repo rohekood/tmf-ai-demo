@@ -14,6 +14,8 @@ migrations, the transactional outbox of Order Management for publishing.
 ```
 ex.domain.order    evt.order.management.completed {sagaId, orderId, cartId, customerId, items}
                    -> q.order.decomposition -> Decompose -> decompositions row + outbox row (one tx)
+                   evt.order.management.termination.requested {sagaId, orderId, customerId, terminationDate, items[delete]}
+                   -> q.order.decomposition -> Decompose (delete items, s.1.1) -> the same row and command
 ex.domain.service  evt.service.specification.created|updated|deleted
                    -> q.order.decomposition.catalog -> replica of the service catalog (the rules)
 outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, orderId, sagaId,
@@ -237,6 +239,27 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
 
 Queues, dead-letter exchanges/queues and bindings (`q.order.decomposition` and `q.order.decomposition.catalog`) are provisioned by `scripts/rabbitmq/definitions.json`
 (pinned by `cmd/server/topology_test.go`).
+
+### 1.1 Termination (`evt.order.management.termination.requested`, `real-product-termination-order`)
+The termination order of a product (`services/order-management/docs/ARCHITECTURE.md` s.1.7) is decomposed into a service order of
+**delete** items, so that Service Ordering can take the service down and release its resources.
+* **Trigger.** The event is bound to the same queue `q.order.decomposition` (`scripts/rabbitmq/definitions.json`) and handled by
+  `HandleTerminationRequested` through the shared handler of the completed event: same idempotency (one decomposition per `orderId`),
+  same dead-letter rules, same retry while the catalog replica is not loaded. Its items carry `action: delete`, `offeringId`,
+  `originalOrderId` and `originalItemId`: the order item the product was sold with. A delete item without either original id, like an
+  event that is not JSON, is `ErrInvalidEvent` and dead-lettered.
+* **The rule.** `Catalog.TerminationRuleFor(offeringId)` finds the offering's rule like `RuleFor` but **ignores the lifecycle status**
+  of the specification: a service whose specification was retired since the sale can still be taken down. A specification that was
+  deleted (the replica's tombstone) gives no rule: the item is recorded in `decompositions.unmapped_items` and yields no service item
+  (nothing is taken down for it; logged).
+* **Output.** The same `cmd.service.order.create` (`externalId` = the **termination** order id), whose items have `action: delete`
+  and, besides the service specification, `terminates: {orderId, itemId}`: the product order that sold the service
+  (`originalOrderId`, which is the original service order's `externalId`) and its service order item. Items are numbered exactly as the
+  sale numbered them, `<original item id>.<n>`, `n=1` the CFS and then its RFSs in the rule's order, so the pair identifies the service
+  item the sale created. A termination order has only delete items (it never mixes with adds).
+* **Rejected.** Reading the original service order here to find its items (a synchronous call to Service Ordering): the numbering is
+  deterministic, and Service Ordering checks the target exists and is of that specification, failing the delete order with a reason
+  otherwise.
 
 ## 2. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; `/healthz`, `/readyz`, `/health`),

@@ -31,6 +31,12 @@ type fakeUC struct {
 	limit    int
 	listErr  error
 	total    int
+	ends     []domain.TerminationRequestedEvent
+}
+
+func (f *fakeUC) TerminationRequested(_ context.Context, e domain.TerminationRequestedEvent) error {
+	f.ends = append(f.ends, e)
+	return f.err
 }
 
 func (f *fakeUC) OrderCompleted(_ context.Context, e domain.OrderCompletedEvent) error {
@@ -297,4 +303,45 @@ func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, handler.BasePath, nil)
 	req.Header.Set("Authorization", "Bearer "+tokOperator)
 	assert.NotPanics(t, func() { h.ServeHTTP(&failingWriter{header: http.Header{}}, req) })
+}
+
+func TestHandleTerminationRequested_PassesTheEventToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	payload := []byte(`{"orderId":"o1","customerId":"c1","terminationDate":"2026-12-28T10:00:00Z","items":[{"action":"delete"}]}`)
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleTerminationRequested(context.Background(), payload))
+
+	require.Len(t, uc.ends, 1)
+	assert.Equal(t, "o1", uc.ends[0].OrderID)
+	assert.Equal(t, "c1", uc.ends[0].CustomerID)
+	assert.True(t, uc.ends[0].Date.Equal(time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)))
+	assert.JSONEq(t, `[{"action":"delete"}]`, string(uc.ends[0].Items))
+}
+
+func TestHandleTerminationRequested_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	for name, tc := range map[string]struct {
+		payload   string
+		err       error
+		permanent bool
+	}{
+		"not JSON":        {"{", nil, true},
+		"invalid event":   {`{}`, domain.ErrInvalidEvent, true},
+		"unknown product": {`{}`, domain.ErrNotFound, true},
+		"transient":       {`{}`, boom, false},
+	} {
+		err := handler.NewEventHandler(&fakeUC{err: tc.err}).HandleTerminationRequested(context.Background(), []byte(tc.payload))
+		require.Error(t, err, name)
+		assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), name)
+	}
+}
+
+func TestRest_AnEndedProductShowsItsTerminationDate(t *testing.T) {
+	ended := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	uc := &fakeUC{product: domain.Product{ID: "p1", Status: domain.StatusTerminated, TerminationDate: &ended}}
+
+	_, body := get(t, rest(uc), handler.BasePath+"/p1")
+
+	assert.Contains(t, body, `"status":"terminated"`)
+	assert.Contains(t, body, `"terminationDate":"2026-12-28T10:00:00Z"`)
 }

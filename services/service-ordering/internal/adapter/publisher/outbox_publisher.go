@@ -43,6 +43,11 @@ func (p *OutboxPublisher) PublishActivationCreate(ctx context.Context, a domain.
 	return p.save(ctx, domain.CmdServiceActivationCreate, toActivationCreate(a))
 }
 
+// PublishDeactivationCreate records cmd.service.deactivation.create, the take-down of one RFS item.
+func (p *OutboxPublisher) PublishDeactivationCreate(ctx context.Context, a domain.Activation) error {
+	return p.save(ctx, domain.CmdServiceDeactivationCreate, toDeactivationCreate(a))
+}
+
 // save writes one row. Only the acting user and the correlation id are stored: the caller's
 // credentials never are (a token at rest in outbox_events could be replayed by anyone with
 // database access while it is valid, GAP-012). The relay re-attaches them as the X-User-ID and

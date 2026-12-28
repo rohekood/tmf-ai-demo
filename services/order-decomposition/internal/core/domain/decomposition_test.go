@@ -144,3 +144,48 @@ func TestDecompose_AnOfferingLinkedToAnRFSYieldsAnRFSItem(t *testing.T) {
 	assert.Empty(t, d.ServiceOrder.Items[0].Relationships)
 	assert.Empty(t, d.UnmappedItems)
 }
+
+func TestDecompose_ADeleteItemTakesDownTheServicesItsProductWasSoldWith(t *testing.T) {
+	e := event(`[{"id":"1","action":"delete","offeringId":"PO_FIBER_1G_BUNDLE","product":{"id":"p1"},"originalOrderId":"o-sold","originalItemId":"item-7"}]`)
+
+	d, err := domain.Decompose(e, broadband(), now)
+
+	require.NoError(t, err)
+	assert.Empty(t, d.UnmappedItems)
+	require.Len(t, d.ServiceOrder.Items, 2)
+	cfs, rfs := d.ServiceOrder.Items[0], d.ServiceOrder.Items[1]
+	assert.Equal(t, "1.1", cfs.ID)
+	assert.Equal(t, "delete", cfs.Action)
+	assert.Equal(t, "1", cfs.ProductOrderItemID)
+	assert.Equal(t, &domain.ItemTarget{OrderID: "o-sold", ItemID: "item-7.1"}, cfs.Terminates)
+	assert.Equal(t, domain.ServiceSpecificationRef{ID: "CFS_HSI", ReferredType: domain.TypeCFS}, cfs.Service.ServiceSpecification)
+	assert.Empty(t, cfs.Relationships)
+	assert.Equal(t, "1.2", rfs.ID)
+	assert.Equal(t, &domain.ItemTarget{OrderID: "o-sold", ItemID: "item-7.2"}, rfs.Terminates, "the same numbering as the sale's service items")
+	assert.Equal(t, domain.ServiceSpecificationRef{ID: "RFS_GPON", ReferredType: domain.TypeRFS}, rfs.Service.ServiceSpecification)
+
+	raw, err := json.Marshal(d.ServiceOrder)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"terminates":{"orderId":"o-sold","itemId":"item-7.1"}`)
+}
+
+func TestDecompose_AnAddItemHasNoTarget(t *testing.T) {
+	d, err := domain.Decompose(event(`[{"id":"i","offeringId":"PO_FIBER_1G_BUNDLE"}]`), broadband(), now)
+	require.NoError(t, err)
+	assert.Nil(t, d.ServiceOrder.Items[0].Terminates)
+}
+
+func TestDecompose_ADeleteItemWithoutARuleIsUnmappedAndOneThatNamesNothingIsInvalid(t *testing.T) {
+	d, err := domain.Decompose(event(`[{"id":"1","action":"delete","offeringId":"PO_UNKNOWN","originalOrderId":"o","originalItemId":"i"}]`), broadband(), now)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1"}, d.UnmappedItems)
+	assert.Empty(t, d.ServiceOrder.Items)
+
+	for _, items := range []string{
+		`[{"id":"1","action":"delete","offeringId":"PO_FIBER_1G_BUNDLE","originalItemId":"i"}]`,
+		`[{"id":"1","action":"delete","offeringId":"PO_FIBER_1G_BUNDLE","originalOrderId":"o"}]`,
+	} {
+		_, err := domain.Decompose(event(items), broadband(), now)
+		assert.ErrorIs(t, err, domain.ErrInvalidEvent, items)
+	}
+}

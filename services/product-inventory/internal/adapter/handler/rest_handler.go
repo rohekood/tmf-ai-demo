@@ -63,10 +63,12 @@ func (h *RestHandler) Handler() http.Handler {
 
 // product is the TMF637 representation of a product.
 type product struct {
-	ID              string           `json:"id"`
-	Href            string           `json:"href"`
-	Status          string           `json:"status"`
-	CreationDate    time.Time        `json:"creationDate"`
+	ID           string    `json:"id"`
+	Href         string    `json:"href"`
+	Status       string    `json:"status"`
+	CreationDate time.Time `json:"creationDate"`
+	// TerminationDate is when the product ended; absent unless its status is terminated.
+	TerminationDate *time.Time       `json:"terminationDate,omitempty"`
 	ProductOffering *ref             `json:"productOffering,omitempty"`
 	Party           []relatedParty   `json:"relatedParty,omitempty"`
 	OrderItem       []orderItem      `json:"productOrderItem"`
@@ -98,7 +100,7 @@ func fromDomain(p domain.Product) product {
 		ID: p.ID, Href: BasePath + "/" + p.ID, Status: p.Status, CreationDate: p.CreatedAt,
 		OrderItem:      []orderItem{{OrderID: p.OrderID, OrderItemID: p.OrderItemID}},
 		Characteristic: []characteristic{{Name: "quantity", Value: p.Quantity}},
-		Type:           "Product",
+		Type:           "Product", TerminationDate: p.TerminationDate,
 	}
 	if p.OfferingID != "" {
 		out.ProductOffering = &ref{ID: p.OfferingID}

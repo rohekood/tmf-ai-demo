@@ -60,6 +60,7 @@ func TestDefinitionsBindTheProductFlow(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ex.domain.order -> q.product.inventory : evt.order.management.completed",
+		"ex.domain.order -> q.product.inventory : evt.order.management.termination.requested",
 		"q.product.inventory.dlx -> q.product.inventory.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)

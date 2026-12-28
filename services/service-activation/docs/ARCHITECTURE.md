@@ -18,7 +18,10 @@ ex.domain.service  cmd.service.activation.create -> q.service.activation -> stor
                    -> NMS.Apply (outside any transaction) -> service test -> [failed test: NMS.Rollback]
                    -> result + outbox row (one tx, under the activation's row lock)
                    (dead letters: q.service.activation.dlx -> q.service.activation.dlq)
+ex.domain.service  cmd.service.deactivation.create -> q.service.activation -> store a deactivation (requested)
+                   -> NMS.Rollback of the original activation's configuration -> result + outbox row (s.9)
 outbox relay       -> ex.domain.service   evt.service.activation.completed | evt.service.activation.failed
+                   -> ex.domain.service   evt.service.deactivation.completed | evt.service.deactivation.failed
 REST (read only)   GET monitor, GET serviceTest
 ```
 
@@ -122,6 +125,26 @@ Two consequences for this service:
 * The command's `externalId` is the same `<service order id>:<item id>` as the item's resource order; its
   characteristics are the item's (names over 128 characters are left out by the sender, so the command is never
   dead-lettered for them).
+
+## 9. Deactivation (`real-product-termination-order`)
+When a product is terminated, Service Ordering takes each of its resource facing services down with `cmd.service.deactivation.create`
+(`docs/interfaces/service-activation.json`; `services/service-ordering/docs/ARCHITECTURE.md`, Termination). The same queue
+`q.service.activation` carries it (one more binding, pinned by `cmd/server/topology_test.go`); `HandleDeactivate` is the handler.
+* **A separate aggregate.** A `Deactivation` and its table `deactivations` (migration `000004`, audited like the others), not a state of
+  an activation: the activation's history stays what it was and a delete order's key (`<delete order id>:<item id>`) cannot collide with
+  an activation's. Idempotent on `externalId`: a redelivery returns the stored result and announces nothing again.
+* **Flow** (`usecase.Service.Deactivate`). Store the deactivation (`requested`); find the original activation by `activationExternalId`
+  (`<original service order id>:<item id>`); take its `configurationRef` back with `Network.Rollback` (outside any transaction, the same
+  port the post-activation test failure uses; the mock NMS implements it); record the result and the outbox row in one transaction under
+  the deactivation's row lock. A network refusal (`ErrRejected`) is a **failed** result; any other error means the network could not be
+  asked and is returned so the command is retried (the deactivation stays `requested`). An activation that does not exist or is not
+  `completed` (nothing applied, or already rolled back) is a **failed** result too, so a service order never completes on a
+  configuration that may still run.
+* **Events.** `evt.service.deactivation.completed` or `.failed`, body `{serviceDeactivation: {id, externalId, serviceOrderId, itemId,
+  sagaId?, activationExternalId, state, reason?, configurationRef?, startDate, completionDate}}`, on `ex.domain.service` through the outbox.
+* **Mock NMS.** `SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK` is a comma-separated list of configuration-reference fragments whose rollback the mock
+  refuses (a failed deactivation, for tests and smoke runs); empty by default.
+* Not here: a real NMS adapter (`docs/interfaces/external/nms.md` describes the port).
 
 ## 7. Persistence and operations
 * Table `activations` (audit trigger `audit.logged_actions`) and `outbox_events` (not audited); migrations

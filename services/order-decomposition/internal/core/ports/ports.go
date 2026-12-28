@@ -25,6 +25,10 @@ type DecompositionUseCase interface {
 	// queues cmd.service.order.create (idempotent per order). domain.ErrInvalidEvent marks an
 	// event that can never succeed.
 	OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error
+	// TerminationRequested handles evt.order.management.termination.requested: it decomposes the
+	// delete items into a service order whose items take the products' services down and queues
+	// cmd.service.order.create (idempotent per order). The event has the shape of the completed one.
+	TerminationRequested(ctx context.Context, evt domain.OrderCompletedEvent) error
 }
 
 // CatalogStore is the replica of the service catalog (TMF633 ServiceSpecification) the

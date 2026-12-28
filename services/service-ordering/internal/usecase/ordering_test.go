@@ -311,6 +311,14 @@ func (p *fakePub) PublishActivationCreate(_ context.Context, a domain.Activation
 	return nil
 }
 
+func (p *fakePub) PublishDeactivationCreate(_ context.Context, a domain.Activation) error {
+	if p.cmdErr != nil {
+		return p.cmdErr
+	}
+	p.commands = append(p.commands, command{routingKey: domain.CmdServiceDeactivationCreate, activation: a})
+	return nil
+}
+
 func (p *fakePub) PublishStateChanged(_ context.Context, o domain.Order, previous string) error {
 	if p.err != nil && (p.failEvent == 0 || p.failEvent == len(p.events)+1) {
 		return p.err

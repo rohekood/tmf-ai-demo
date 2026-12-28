@@ -1,22 +1,85 @@
 {
   "title": "Product termination order (TMF622 action=delete)",
   "description": "Priority: P2. A customer cannot end a product. Evidence: services/order-management, order-decomposition, product-inventory, billing-invoicing. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/order-management, services/order-decomposition",
   "depends_on": [],
   "checklist": [
     {
       "step": "TMF622 items with action=delete flow through decomposition to deactivation; the product ends in inventory and its billing stops",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "A new event evt.order.management.termination.requested, not a reuse of evt.order.management.completed, carries a termination. Payload {sagaId, orderId, customerId, terminationDate, items:[{id, action:delete, product:{id}, offeringId, originalOrderId, originalItemId}]}. The termination order is stored completed with kind termination at acceptance and gets its own saga uuid (no saga runs).",
+      "rationale": "Rating, Agreement, Customer Engagement and Product Inventory's creation all consume the completed event and would create charges, agreements, notifications or products for an ended product. A separate event leaves them unchanged; Product Inventory, Order Decomposition and Billing bind their own queues to it. Rejected: a delete branch in every completed consumer (five services changed, one regression away from charging an ended product), and a saga for the termination (nothing to compensate: the steps are idempotent and have no reservation to roll back)."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Ownership: Order Management reads each product from Product Inventory over HTTP through a ProductDirectory port with its own client-credentials token (product:read:any). A customer token (order:create plus the customer claim) reaches only its own products; a foreign, ownerless or unknown product is the same 404. An operator (order:create:any) may end the products of one customer per order. Product Inventory checks the customer again when it applies the event.",
+      "rationale": "docs/architecture/API_AUTH.md requires scoping by the token's customer claim and no existence leak. Order Management holds no product data, and the event must not be accepted for a product the caller does not own. Rejected: trusting a customerId in the body (forgeable), copying products into Order Management (a second source of truth), and checking only at the API (a forged event on the broker could end any product, hence the second check in Product Inventory)."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "One termination per product: product_terminations(product_id primary key, order_id) is claimed in the order's own transaction; the order that sold the product must be at the end of its fulfilment (CheckOriginal: completed with fulfilment completed, failed or cancelled, or cancelled), else 409. A termination order cannot be cancelled (409).",
+      "rationale": "A termination that overtakes a sale still being fulfilled would leave a service and resources nobody owns, and two requests for one product (retry, double click, operator plus customer) must make one order. A cancelled termination would mean un-ending a product, which is a new purchase. Rejected: queueing the termination until the fulfilment ends (a hidden state with no owner) and an advisory lock only (does not survive a second replica's restart of the request)."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Known limitation accepted and filed as a follow-up: an offering without a decomposition rule, or a service order whose original never leaves acknowledged (no resource items), cannot be terminated through the API (409, the sale has not reported a final fulfilment).",
+      "rationale": "Deciding that such a sale has 'no fulfilment to wait for' needs a signal from Order Decomposition or Service Ordering that does not exist and a product decision; guessing it would risk ending a product whose service is still being built. Filed as real-product-termination-without-fulfilment."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Proration and refund (policy A): none. The period already started is charged in full: the first-period recurring charge was prepaid at checkout, stays billable and shows as paid at checkout. Billing stops for any charge Rating rated at or after the termination date: it is held back with reason productTerminated and reported in the bill run's heldCharge.",
+      "rationale": "Voiding the unbilled prepaid charge was rejected: the money was collected at checkout, so voiding it would keep it with no VAT invoice behind it. Pro-rata credit or refund was rejected: it is a commercial policy the owner has not set and billing-invoicing has no credit note document. Rating has no billing cycles yet, so no charge is rated after a termination today: the hold is the guard for the cycles that will come, proven by unit, repository and broker-level tests and by a smoke that inserts a later charge. Not raised as a blocking question; the owner can change the policy through real-product-termination-refund-policy."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Ordering handles a service order of delete items: every item deletes (no mixing with adds) and names terminates {orderId, itemId}, the original service order's externalId and item. startTermination resolves the targets, publishes cmd.service.deactivation.create per activated target, and when every deactivation completed releases the resources (cmd.resource.order.cancel, reason 'the product was terminated') and completes. A failed deactivation fails the order and keeps the resources. An original that failed or was cancelled is skipped; a missing original, one not at the end of its fulfilment, a missing item or another specification fails the delete order at creation with a reason.",
+      "rationale": "Reuses the cancel path for the release (the network inventory port added by #798 frees the resources through resource-allocation's cancel), so no new release mechanism exists. A configuration that may still run must not free its port, hence keeping the resources on a failed deactivation. Rejected: a new 'terminate' endpoint on Resource Allocation (a second release path to keep consistent) and best-effort release before the rollback (frees resources of a service that is still configured)."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Activation takes a service down with a separate Deactivation aggregate and deactivations table (migration 4), not a state on the activations table. Deactivate finds the original activation's configurationRef and calls Network.Rollback; ErrRejected and a missing or not-completed activation are a failed result, any other error is retried. The mock NMS refuses the references in SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK.",
+      "rationale": "Keeps the activation history intact and avoids a key collision between a delete order's <order>:<item> key and an activation's. Reuses the Rollback port method and its documented idempotency, so no provider contract changes (docs/interfaces/external/nms.md extended). Rejected: a new Network method (every adapter would have to implement it for the same effect)."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Inventory terminates the services a completed delete service order names, matched by (product_order_id, service_order_item_id), and remembers the pair in terminated_service_items so a service created after its termination is born terminated (idempotent, audited, advisory lock per product order). Order Decomposition decomposes a delete item with Catalog.TerminationRuleFor, which ignores the specification's lifecycle status (a retired specification can still be taken down; a deleted one gives no rule), numbering the items <originalItemId>.<n> like the sale did.",
+      "rationale": "The queues are independent, so the delete order's completed event can overtake the original's: remembering the pair is the same remedy the cancel path uses (cancelled_product_orders). Deterministic numbering avoids a synchronous read of the original service order from Decomposition. Rejected: reading the original service order over REST (a coupling and an outage dependency) and applying the lifecycle filter to a termination (a customer could not end a product whose specification was retired)."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Billing Invoicing becomes a consumer: queue q.billing.invoicing (dlx and dlq, bound to the termination event), supervised like the other services (rabbitmq.Supervise), readiness now covers the broker connection and the consumer. Ended items are stored in terminated_items(billing_account_id, order_id, item_key) under the account's advisory lock so an event takes turns with a bill run; item_key matches Rating's item id or '#'+position.",
+      "rationale": "The bill run reads the charges from Rating, so the end must be known to Billing, not Rating (Rating books charges at the order and has no cycles). Taking the account lock closes the race between a run that read the charges and an event that arrives meanwhile. Rejected: asking Order Management at bill time (a sync dependency in the bill run) and marking Rating's charges (Rating would need a termination consumer and a billed-state semantics it does not have)."
+    },
+    {
+      "timestamp": "2026-12-28T02:18:31Z",
+      "recorded_by": "task-worker",
+      "decision": "The self-service BFF and UI 'end product' screen is out of scope and filed as real-product-termination-self-service; the gitops topology mirror (tmf-gitops) was not touched because gitops work is on hold.",
+      "rationale": "PR #800 is changing the BFF and UI, so touching services/self-service here would conflict; the owner paused tmf-gitops work. The backend and API stand alone: the flow is exercised end to end through the API in the compose smoke."
     }
   ]
 }

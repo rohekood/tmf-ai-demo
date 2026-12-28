@@ -78,8 +78,10 @@ func TestDefinitionsBindTheActivationCommand(t *testing.T) {
 		}
 		dead = dead || (b.Source == activationQueue+".dlx" && b.Destination == activationQueue+".dlq" && b.Key == "" && b.DestinationType == "queue")
 	}
-	assert.Equal(t, map[string]bool{"ex.domain.service : cmd.service.activation.create": true}, fed,
-		"the queue is bound to the activation command and nothing else")
+	assert.Equal(t, map[string]bool{
+		"ex.domain.service : cmd.service.activation.create":   true,
+		"ex.domain.service : cmd.service.deactivation.create": true,
+	}, fed, "the queue is bound to the activation and deactivation commands and nothing else")
 	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
 
 	queues := map[string]map[string]any{}

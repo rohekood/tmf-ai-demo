@@ -495,3 +495,33 @@ func TestProductCancel_StorageFailures(t *testing.T) {
 	err = f.run(func(ctx context.Context) error { return f.repo.LockExternalID(ctx, "po-9") })
 	assert.ErrorIs(t, err, lockBoom)
 }
+
+func TestCreateOrder_ADeleteItemKeepsTheItemItTerminates(t *testing.T) {
+	f := newFixture(t)
+	req := domain.OrderRequest{ExternalID: "term-1", Items: []domain.ItemRequest{
+		{ID: "1.1", Action: domain.ActionDelete, SpecificationID: "CFS_HSI", Terminates: &domain.Target{OrderID: "po-1", ItemID: "i1.1"}}}}
+	o := domain.NewOrder(req, t0)
+	create(t, f.repo, f.run, o)
+
+	got, err := f.repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
+
+	require.NoError(t, err)
+	assert.True(t, got.IsTermination())
+	assert.Equal(t, &domain.Target{OrderID: "po-1", ItemID: "i1.1"}, got.Items[0].Terminates)
+}
+
+func TestServiceOrderItems_OnlyADeleteTerminatesAndAlwaysNamesItsTarget(t *testing.T) {
+	f := newFixture(t)
+	o := domain.NewOrder(request("ext-1"), t0)
+	create(t, f.repo, f.run, o)
+	insert := func(item, action, order, target string) error {
+		return f.db.Exec(`INSERT INTO service_order_items (service_order_id, item_id, position, action, specification_id, state, terminates_order_id, terminates_item_id)
+			VALUES (?, ?, 9, ?, 'S', 'acknowledged', ?, ?)`, o.ID, item, action, order, target).Error
+	}
+
+	assert.NoError(t, insert("d1", "delete", "po-1", "i1.1"))
+	assert.Error(t, insert("d2", "delete", "", ""), "a delete names what it terminates")
+	assert.Error(t, insert("d3", "add", "po-1", "i1.1"), "an add terminates nothing")
+	assert.Error(t, insert("d4", "update", "", ""), "only add and delete")
+	assert.NoError(t, insert("a1", "add", "", ""))
+}

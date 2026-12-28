@@ -34,17 +34,22 @@ func TestOrderRequestValidate(t *testing.T) {
 
 	long := func(n int) string { return strings.Repeat("x", n) }
 	cases := map[string]func(r *domain.OrderRequest){
-		"no external id":            func(r *domain.OrderRequest) { r.ExternalID = "" },
-		"external id too long":      func(r *domain.OrderRequest) { r.ExternalID = long(129) },
-		"order id too long":         func(r *domain.OrderRequest) { r.OrderID = long(129) },
-		"saga id too long":          func(r *domain.OrderRequest) { r.SagaID = long(129) },
-		"customer id too long":      func(r *domain.OrderRequest) { r.CustomerID = long(129) },
-		"no items":                  func(r *domain.OrderRequest) { r.Items = nil },
-		"too many items":            func(r *domain.OrderRequest) { r.Items = make([]domain.ItemRequest, 51) },
-		"item without id":           func(r *domain.OrderRequest) { r.Items[0].ID = "" },
-		"item id too long":          func(r *domain.OrderRequest) { r.Items[0].ID = long(129) },
-		"duplicate item id":         func(r *domain.OrderRequest) { r.Items[0].Relationships, r.Items[1].ID = nil, "i1.1" },
-		"unsupported action":        func(r *domain.OrderRequest) { r.Items[0].Action = "delete" },
+		"no external id":           func(r *domain.OrderRequest) { r.ExternalID = "" },
+		"external id too long":     func(r *domain.OrderRequest) { r.ExternalID = long(129) },
+		"order id too long":        func(r *domain.OrderRequest) { r.OrderID = long(129) },
+		"saga id too long":         func(r *domain.OrderRequest) { r.SagaID = long(129) },
+		"customer id too long":     func(r *domain.OrderRequest) { r.CustomerID = long(129) },
+		"no items":                 func(r *domain.OrderRequest) { r.Items = nil },
+		"too many items":           func(r *domain.OrderRequest) { r.Items = make([]domain.ItemRequest, 51) },
+		"item without id":          func(r *domain.OrderRequest) { r.Items[0].ID = "" },
+		"item id too long":         func(r *domain.OrderRequest) { r.Items[0].ID = long(129) },
+		"duplicate item id":        func(r *domain.OrderRequest) { r.Items[0].Relationships, r.Items[1].ID = nil, "i1.1" },
+		"unsupported action":       func(r *domain.OrderRequest) { r.Items[0].Action = "update" },
+		"an add that terminates":   func(r *domain.OrderRequest) { r.Items[0].Terminates = &domain.Target{OrderID: "o", ItemID: "i"} },
+		"a delete that names none": func(r *domain.OrderRequest) { r.Items[0].Action, r.Items[1].Action = "delete", "delete" },
+		"adds mixed with deletes": func(r *domain.OrderRequest) {
+			r.Items[0].Action, r.Items[0].Terminates = "delete", &domain.Target{OrderID: "o", ItemID: "i"}
+		},
 		"no specification":          func(r *domain.OrderRequest) { r.Items[0].SpecificationID = "" },
 		"specification too long":    func(r *domain.OrderRequest) { r.Items[0].SpecificationID = long(129) },
 		"specification type":        func(r *domain.OrderRequest) { r.Items[0].SpecificationType = "Other" },
@@ -192,4 +197,39 @@ func TestTransitionRequestValidate(t *testing.T) {
 		require.Error(t, err, name)
 		assert.True(t, errors.Is(err, domain.ErrInvalidRequest), name)
 	}
+}
+
+func deleteRequest() domain.OrderRequest {
+	return domain.OrderRequest{ExternalID: "term-1", Items: []domain.ItemRequest{
+		{ID: "1.1", Action: domain.ActionDelete, SpecificationID: "CFS_HSI", Terminates: &domain.Target{OrderID: "ord-1", ItemID: "i1.1"}},
+		{ID: "1.2", Action: domain.ActionDelete, SpecificationID: "RFS_GPON", Terminates: &domain.Target{OrderID: "ord-1", ItemID: "i1.2"}},
+	}}
+}
+
+func TestOrderRequestValidate_DeleteItems(t *testing.T) {
+	require.NoError(t, deleteRequest().Validate())
+
+	long := strings.Repeat("x", 200)
+	for name, mutate := range map[string]func(*domain.OrderRequest){
+		"no target":         func(r *domain.OrderRequest) { r.Items[0].Terminates = nil },
+		"no target order":   func(r *domain.OrderRequest) { r.Items[0].Terminates.OrderID = "" },
+		"no target item":    func(r *domain.OrderRequest) { r.Items[0].Terminates.ItemID = "" },
+		"target order long": func(r *domain.OrderRequest) { r.Items[0].Terminates.OrderID = long },
+		"target item long":  func(r *domain.OrderRequest) { r.Items[0].Terminates.ItemID = long },
+		"an add among them": func(r *domain.OrderRequest) { r.Items[1].Action, r.Items[1].Terminates = "", nil },
+	} {
+		r := deleteRequest()
+		mutate(&r)
+		assert.ErrorIs(t, r.Validate(), domain.ErrInvalidRequest, name)
+	}
+}
+
+func TestNewOrder_ADeleteOrderIsATermination(t *testing.T) {
+	o := domain.NewOrder(deleteRequest(), now)
+
+	assert.True(t, o.IsTermination())
+	assert.Equal(t, domain.ActionDelete, o.Items[0].Action)
+	assert.Equal(t, &domain.Target{OrderID: "ord-1", ItemID: "i1.2"}, o.Items[1].Terminates)
+	assert.False(t, domain.NewOrder(validRequest(), now).IsTermination())
+	assert.False(t, domain.Order{}.IsTermination())
 }

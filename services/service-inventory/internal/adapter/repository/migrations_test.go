@@ -84,6 +84,14 @@ func TestMigrations_RoundTripWithTheAuditTrigger(t *testing.T) {
 	assert.True(t, hasCancelTrigger(), "and audits them")
 	assert.Error(t, db.Exec(`INSERT INTO cancelled_product_orders (product_order_id) VALUES ('po'), ('po')`).Error, "one row per product order")
 
+	hasTerminatedTable := func() bool {
+		return count(`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'terminated_service_items'`) == 1
+	}
+	assert.True(t, hasTerminatedTable(), "000004 remembers terminated service items")
+	assert.Error(t, db.Exec(`INSERT INTO terminated_service_items (product_order_id, service_order_item_id) VALUES ('po', 'i'), ('po', 'i')`).Error, "one row per item")
+
+	require.NoError(t, m.Steps(-1), "000004 down")
+	assert.False(t, hasTerminatedTable())
 	require.NoError(t, m.Steps(-1), "000003 down")
 	assert.False(t, hasCancelTable())
 	assert.False(t, hasCancelTrigger())
@@ -98,4 +106,5 @@ func TestMigrations_RoundTripWithTheAuditTrigger(t *testing.T) {
 	assert.True(t, hasTable())
 	assert.True(t, hasTrigger())
 	assert.True(t, hasCancelTable())
+	assert.True(t, hasTerminatedTable())
 }

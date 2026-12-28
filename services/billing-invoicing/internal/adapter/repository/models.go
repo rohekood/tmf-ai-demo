@@ -83,3 +83,15 @@ func (m BillModel) toDomain(lines []domain.Line) domain.Bill {
 		State: m.State, BillDate: m.BillDate.UTC(), Lines: lines,
 	}
 }
+
+// TerminatedItemModel is the terminated_items row.
+type TerminatedItemModel struct {
+	BillingAccountID   string `gorm:"primaryKey"`
+	OrderID            string `gorm:"primaryKey"`
+	ItemKey            string `gorm:"primaryKey"`
+	TerminatedAt       time.Time
+	TerminationOrderID string
+}
+
+// TableName is the table of the model.
+func (TerminatedItemModel) TableName() string { return "terminated_items" }

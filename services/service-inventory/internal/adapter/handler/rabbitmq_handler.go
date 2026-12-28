@@ -33,8 +33,12 @@ func (h *EventHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 			CustomerID       string `json:"customerId"`
 			State            string `json:"state"`
 			ServiceOrderItem []struct {
-				ID      string `json:"id"`
-				Action  string `json:"action"`
+				ID         string `json:"id"`
+				Action     string `json:"action"`
+				Terminates *struct {
+					OrderID string `json:"orderId"`
+					ItemID  string `json:"itemId"`
+				} `json:"terminates"`
 				Service struct {
 					ServiceSpecification struct {
 						ID string `json:"id"`
@@ -50,6 +54,9 @@ func (h *EventHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 	items := make([]domain.ServiceOrderItem, len(so.ServiceOrderItem))
 	for i, it := range so.ServiceOrderItem {
 		items[i] = domain.ServiceOrderItem{ID: it.ID, Action: it.Action, SpecificationID: it.Service.ServiceSpecification.ID}
+		if it.Terminates != nil {
+			items[i].Terminates = &domain.Target{ProductOrderID: it.Terminates.OrderID, ServiceOrderItemID: it.Terminates.ItemID}
+		}
 	}
 	domainEvt := domain.ServiceOrderEvent{
 		ServiceOrderID: so.ID, ProductOrderID: so.OrderID, SagaID: so.SagaID, CustomerID: so.CustomerID,

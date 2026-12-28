@@ -262,6 +262,20 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.service.activation")
 	})
 
+	t.Run("subscribe the deactivation", func(t *testing.T) {
+		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.activation to cmd.service.deactivation.create")
+	})
+
 	t.Run("subscribe", func(t *testing.T) {
 		calls, failOn := 0, 1
 		orig := newConsumerFunc
@@ -568,4 +582,101 @@ func TestRun_EndToEnd(t *testing.T) {
 		t.Fatalf("unexpected event %s", d.RoutingKey)
 	case <-time.After(300 * time.Millisecond):
 	}
+}
+
+// TestRun_DeactivatesAnActivatedServiceEndToEnd: a service is activated, then
+// cmd.service.deactivation.create takes its configuration back and evt.service.deactivation.completed
+// is published; the mock NMS refuses one configuration, which is a failed deactivation, and a
+// deactivation of an activation that does not exist is failed too.
+func TestRun_DeactivatesAnActivatedServiceEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "activation_deactivate")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{
+			"DB_URL": dbURL, "HTTP_PORT": testProbePort, "SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK": "stuck",
+		}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	probePort()
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool {
+		return ch.ExchangeDeclarePassive("ex.domain.service", "topic", true, false, false, false, nil) == nil
+	}, 30*time.Second, 100*time.Millisecond)
+	evq, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(evq.Name, "evt.service.#", "ex.domain.service", false, nil))
+	events, err := ch.Consume(evq.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	send := func(key string, body map[string]any) {
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.service", key, false, false,
+			amqp.Publishing{ContentType: "application/json", Body: raw}))
+	}
+	activate := func(externalID string) {
+		send("cmd.service.activation.create", map[string]any{
+			"externalId": externalID, "serviceOrderId": "so", "itemId": externalID, "serviceSpecification": map[string]any{"id": "RFS_GPON"}})
+	}
+	deactivate := func(externalID, activationID string) {
+		send("cmd.service.deactivation.create", map[string]any{
+			"externalId": externalID, "serviceOrderId": "term", "itemId": externalID, "activationExternalId": activationID,
+			"serviceSpecification": map[string]any{"id": "RFS_GPON"}})
+	}
+	next := func() (string, map[string]any) {
+		t.Helper()
+		select {
+		case d := <-events:
+			var body map[string]map[string]any
+			require.NoError(t, json.Unmarshal(d.Body, &body))
+			for _, v := range body {
+				return d.RoutingKey, v
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("no event within 30s")
+		}
+		return "", nil
+	}
+
+	okID, stuckID := "ok-"+uuid.NewString(), "stuck-"+uuid.NewString()
+	// The consumer binds its queue asynchronously: the first command is republished until answered.
+	require.Eventually(t, func() bool {
+		activate(okID)
+		select {
+		case <-events:
+			return true
+		case <-time.After(500 * time.Millisecond):
+			return false
+		}
+	}, 30*time.Second, 10*time.Millisecond)
+	activate(stuckID)
+	key, _ := next()
+	require.Equal(t, "evt.service.activation.completed", key)
+
+	deactivate("d-"+okID, okID)
+	key, evt := next()
+	assert.Equal(t, "evt.service.deactivation.completed", key)
+	assert.Equal(t, "d-"+okID, evt["externalId"])
+	assert.Equal(t, "mock-nms:"+okID, evt["configurationRef"])
+
+	deactivate("d-"+stuckID, stuckID)
+	key, evt = next()
+	assert.Equal(t, "evt.service.deactivation.failed", key)
+	assert.Contains(t, evt["reason"], "deactivation rejected by the network")
+
+	deactivate("d-nothing", "nothing")
+	key, evt = next()
+	assert.Equal(t, "evt.service.deactivation.failed", key)
+	assert.Equal(t, "no activation nothing to take down", evt["reason"])
 }

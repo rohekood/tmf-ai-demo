@@ -22,6 +22,29 @@
       "serviceActivation": "{id, externalId, serviceOrderId, itemId, sagaId?, state: failed, reason, configurationRef?, rolledBack?, serviceTest?: {result: failed, detail}, startDate, completionDate}"
     }
   },
+  "cmd.service.deactivation.create": {
+    "description": "Consumed by services/service-activation from q.service.activation (also bound to cmd.service.activation.create; one consumer, one handler per routing key). Take down the configuration an earlier activation applied, for one RFS item of a service order of delete items (a terminated product): the service looks the original activation up by activationExternalId and asks the network to roll its configurationRef back (the mock NMS in the first slice), then publishes evt.service.deactivation.completed or .failed. Stored apart from the activations (table deactivations), idempotent on externalId: a redelivery after the result returns it unchanged and announces nothing again. A refusal by the network, an activation that does not exist and one that is not completed (nothing applied, or already rolled back) are a failed result; a network that cannot be reached is retried with the consumer's backoff. A command that is not JSON or invalid (a missing id, a text over 128 characters) is dead-lettered. Published by services/service-ordering (docs/interfaces/service-ordering.json).",
+    "payload": {
+      "externalId": "string (required, at most 128 characters): the idempotency key, <delete service order id>:<item id>",
+      "serviceOrderId": "string (required)",
+      "itemId": "string (required)",
+      "sagaId": "string (optional)",
+      "activationExternalId": "string (required): the external id of the activation to take down, <original service order id>:<item id>",
+      "serviceSpecification": "{id (required), @referredType?}"
+    }
+  },
+  "evt.service.deactivation.completed": {
+    "description": "Published by services/service-activation on ex.domain.service through its transactional outbox, once per deactivation, when the network took the configuration back. Not published mandatory (as the activation results). Service Ordering consumes it from q.service.ordering.activation (bound to this routing key) and, when every deactivation of the delete order completed, releases the resources and completes the order.",
+    "payload": {
+      "serviceDeactivation": "{id, externalId, serviceOrderId, itemId, sagaId?, activationExternalId, state: completed, configurationRef, startDate, completionDate}"
+    }
+  },
+  "evt.service.deactivation.failed": {
+    "description": "Published like evt.service.deactivation.completed when the deactivation failed: the network refused the rollback, or there was no completed activation to take down. reason says why (at most 256 characters); the delete service order fails with it and keeps the resources.",
+    "payload": {
+      "serviceDeactivation": "{id, externalId, serviceOrderId, itemId, sagaId?, activationExternalId, state: failed, reason, startDate, completionDate}"
+    }
+  },
   "rest": {
     "description": "Read-only API of services/service-activation (activations are created by the command, never through REST). Unauthenticated until gap-025-service-activation-api-auth. Lists are newest first with offset (>= 0), limit (1-500, default 100), X-Total-Count and X-Result-Count; filters serviceOrderId and state (requested, completed, failed; anything else is 400). An id that is not a canonical lower-case UUID is a 404. TMF640 monitor state: inProgress (requested), done (completed), failed. TMF653 serviceTest: planned until the test ran, then completed (passed) or terminatedWithError (failed), testMeasure [{metricName: result, value, detail}]; its id is the activation's.",
     "payload": {

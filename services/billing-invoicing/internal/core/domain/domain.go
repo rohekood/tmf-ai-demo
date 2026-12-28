@@ -217,8 +217,9 @@ type billable struct {
 // bills (one per currency, lines oldest first), and the ones held back. A charge Rating marks as
 // billed, and one rated after the end of the period, is for another bill and is not mentioned. A
 // charge with an unknown VAT rate, or one that cannot be read, is held, never billed on a guess.
-// alreadyBilled is the set of charge ids on a bill of this service: those are not billed again.
-func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map[string]bool, now time.Time, newID func() string) (bills []Bill, held []HeldCharge) {
+// alreadyBilled is the set of charge ids on a bill of this service: those are not billed again. A
+// charge of a product that ended (ended) and rated at or after its end is held back, never billed.
+func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map[string]bool, ended []Termination, now time.Time, newID func() string) (bills []Bill, held []HeldCharge) {
 	byCurrency := map[string][]Line{}
 	for _, rc := range charges {
 		if rc.IsBilled || alreadyBilled[rc.ID] {
@@ -230,6 +231,10 @@ func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map
 			continue
 		}
 		if !b.line.RatedAt.Before(p.End) {
+			continue
+		}
+		if terminated(ended, rc, b.line.RatedAt) {
+			held = append(held, HeldCharge{ChargeID: rc.ID, Reason: HeldProductTerminated})
 			continue
 		}
 		byCurrency[b.currency] = append(byCurrency[b.currency], b.line)
@@ -306,4 +311,13 @@ func cents(s string) (int64, bool) {
 		return 0, false
 	}
 	return r.Num().Int64(), true
+}
+
+func terminated(ended []Termination, rc RatedCharge, ratedAt time.Time) bool {
+	for _, t := range ended {
+		if t.Covers(rc, ratedAt) {
+			return true
+		}
+	}
+	return false
 }

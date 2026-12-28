@@ -15,6 +15,8 @@ type ProductTable struct {
 	Status      string `gorm:"not null"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// TerminationDate is set together with status terminated (a CHECK constraint).
+	TerminationDate *time.Time
 }
 
 // TableName is the product table.

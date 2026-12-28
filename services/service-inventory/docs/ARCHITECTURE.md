@@ -14,6 +14,7 @@ there is no outbox.
 ```
 ex.domain.service  evt.service.order.state.changed {serviceOrder: {id, orderId, sagaId, customerId, state, serviceOrderItem[]}}
                    -> q.service.inventory -> one Service (state active) per "add" item, when state is completed
+                   -> a completed service order of delete items: the services it names become terminated (s.1.1)
 ex.domain.order    evt.order.management.cancelled {sagaId, orderId, customerId, result}
                    -> q.service.inventory.cancel -> the services of product order orderId become terminated
                    (dead letters: q.service.inventory.cancel.dlx -> q.service.inventory.cancel.dlq)
@@ -81,6 +82,20 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by `scripts/ra
 and this one are the only queues bound to the service order event, and the cancel queue's binding). The tmf-gitops topology (on hold) must carry `q.service.inventory.cancel`, its `.dlx`/`.dlq` and the `ex.domain.order` binding before the service is deployed from a chart. The contract is
 `docs/interfaces/service-inventory.json` (pinned by `internal/usecase/contract_test.go` against
 `docs/interfaces/service-ordering.json`).
+
+### 1.1 Termination (`real-product-termination-order`)
+A `completed` `evt.service.order.state.changed` whose items have `action: delete` (the service order Service Ordering ran to take a terminated
+product down, `services/service-ordering/docs/ARCHITECTURE.md`) **terminates** services instead of creating them. Each delete item carries
+`terminates: {orderId, itemId}`: the product order that sold the service and the item of its service order. The consumer sets
+`state = terminated` on the service whose stored `(product_order_id, service_order_item_id)` equals that pair, `updated_at` moved and audited.
+* **Idempotent**: a service already terminated is left alone, so a redelivery changes nothing.
+* **Order of arrival.** The two queues are independent and the original service order's `completed` event may be handled after the delete's
+  (a product ended while its sale is still being recorded): every terminated pair is remembered in `terminated_service_items`
+  (migration `000004`), and `CreateServices` creates a service that is in it as `terminated` at once, exactly as the cancel does with
+  `cancelled_product_orders`. Advisory locks per product order serialise the two paths.
+* A delete order that is `failed` or `cancelled` terminates nothing (a failed take-down keeps the service `active`: the configuration may
+  still run). A delete item that names no service (`terminates` missing or incomplete) or an item without an id makes the event
+  invalid: it is dead-lettered (`q.service.inventory.dlq`).
 
 ## 2. REST API (read only)
 `GET /tmf-api/serviceInventory/v4/service` (`offset`, `limit` <= 500 default 100, newest first,

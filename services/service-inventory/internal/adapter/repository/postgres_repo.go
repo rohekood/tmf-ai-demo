@@ -65,10 +65,11 @@ func (r *postgresRepo) CreateServices(ctx context.Context, services []domain.Ser
 		if len(orderIDs) == 0 {
 			return nil
 		}
-		// A cancel that overtook this event is remembered: its services are born terminated.
-		return tx.Exec(`UPDATE services SET state = ?, updated_at = ? WHERE state <> ? AND product_order_id IN
-			(SELECT product_order_id FROM cancelled_product_orders WHERE product_order_id IN ?)`,
-			domain.StateTerminated, services[0].CreatedAt.UTC(), domain.StateTerminated, orderIDs).Error
+		// A cancel or a termination that overtook this event is remembered: its services are born terminated.
+		return tx.Exec(`UPDATE services SET state = ?, updated_at = ? WHERE state <> ? AND product_order_id IN ? AND (
+			product_order_id IN (SELECT product_order_id FROM cancelled_product_orders WHERE product_order_id IN ?)
+			OR (product_order_id, service_order_item_id) IN (SELECT product_order_id, service_order_item_id FROM terminated_service_items WHERE product_order_id IN ?))`,
+			domain.StateTerminated, services[0].CreatedAt.UTC(), domain.StateTerminated, orderIDs, orderIDs, orderIDs).Error
 	})
 	if err != nil {
 		return fmt.Errorf("db create services failed: %w", err)
@@ -122,6 +123,46 @@ func (r *postgresRepo) TerminateForProductOrder(ctx context.Context, productOrde
 			domain.StateTerminated, at.UTC(), productOrderID, domain.StateTerminated)
 		terminated = res.RowsAffected
 		return res.Error
+	})
+	if err != nil {
+		return 0, fmt.Errorf("db terminate services failed: %w", err)
+	}
+	return int(terminated), nil
+}
+
+// TerminateServices records the terminations and terminates the services in one transaction, audited
+// like the creation, under the advisory lock of each product order (so it takes turns with the
+// creation of the services and with a cancel). The conditional update makes a redelivery a no-op.
+func (r *postgresRepo) TerminateServices(ctx context.Context, targets []domain.Target, at time.Time) (int, error) {
+	user := audituser.FromContext(ctx, systemUser)
+	orderIDs := make([]string, 0, len(targets))
+	for _, t := range targets {
+		if !slices.Contains(orderIDs, t.ProductOrderID) {
+			orderIDs = append(orderIDs, t.ProductOrderID)
+		}
+	}
+	slices.Sort(orderIDs)
+	var terminated int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
+		}
+		if err := lockProductOrders(tx, orderIDs); err != nil {
+			return err
+		}
+		for _, t := range targets {
+			if err := tx.Exec(`INSERT INTO terminated_service_items (product_order_id, service_order_item_id, terminated_at)
+				VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, t.ProductOrderID, t.ServiceOrderItemID, at.UTC()).Error; err != nil {
+				return err
+			}
+			res := tx.Exec("UPDATE services SET state = ?, updated_at = ? WHERE product_order_id = ? AND service_order_item_id = ? AND state <> ?",
+				domain.StateTerminated, at.UTC(), t.ProductOrderID, t.ServiceOrderItemID, domain.StateTerminated)
+			if res.Error != nil {
+				return res.Error
+			}
+			terminated += res.RowsAffected
+		}
+		return nil
 	})
 	if err != nil {
 		return 0, fmt.Errorf("db terminate services failed: %w", err)

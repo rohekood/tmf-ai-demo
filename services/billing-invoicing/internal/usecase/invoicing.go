@@ -67,7 +67,11 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 		if err != nil {
 			return err
 		}
-		bills, held := domain.Select(accountID, period, charges, billed, now, uuid.NewString)
+		ended, err := s.repo.Terminations(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		bills, held := domain.Select(accountID, period, charges, billed, ended, now, uuid.NewString)
 		result = domain.BillRunResult{Period: period.Label, State: domain.RunNothingToBill, Held: held}
 		switch {
 		case len(existing) > 0:
@@ -110,4 +114,26 @@ func (s *Service) ListBills(ctx context.Context, accountID string, offset, limit
 		return nil, 0, domain.ErrInvalidRequest
 	}
 	return s.repo.ListBills(ctx, accountID, offset, limit)
+}
+
+// ProductsTerminated records the end of the products the termination order names, under the
+// account's lock so it takes turns with a bill run: a run that read the charges before the event
+// finishes first, one after it holds the terminated product's later charges back.
+func (s *Service) ProductsTerminated(ctx context.Context, evt domain.TerminationEvent) error {
+	account, ended, err := evt.Terminations()
+	if err != nil {
+		return err
+	}
+	err = s.tm.Run(ctx, func(ctx context.Context) error {
+		if err := s.repo.LockAccount(ctx, account); err != nil {
+			return err
+		}
+		return s.repo.RecordTerminations(ctx, account, ended, evt.OrderID)
+	})
+	if err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "products terminated: their later charges are not billed", "billingAccountId", account,
+		"terminationOrderId", evt.OrderID, "items", len(ended))
+	return nil
 }

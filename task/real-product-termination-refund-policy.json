@@ -1,0 +1,28 @@
+{
+  "title": "Decide and implement the commercial policy for ending a product part-way through a period (refund, credit, pro-rata)",
+  "description": "Priority: P2. real-product-termination-order implemented policy A, recorded in its decisions: no proration and no refund; the period already started is charged in full (the first-period recurring charge was prepaid at checkout and stays billed as paid at checkout), and billing stops for charges rated at or after the termination date (held back with reason productTerminated). Rejected there: voiding the unbilled prepaid charge (it would leave money collected with no VAT invoice) and pro-rata credit notes (an owner commercial policy, and billing-invoicing has no credit note document). The owner has not confirmed the policy. This task records the owner decision and implements it if it differs.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment, services/rating",
+  "depends_on": [
+    "real-product-termination-order"
+  ],
+  "checklist": [
+    {
+      "step": "Owner decision recorded as a question and its answer: keep policy A, or refund the unused part of the prepaid period (full / pro-rata / none), or credit it to the next bill; and for which termination reasons (customer request, failed fulfilment, operator)",
+      "done": false
+    },
+    {
+      "step": "If a refund or credit is chosen: a credit note document in billing-invoicing (VAT reversed with the original rate), a refund through the payment provider port in account-payment, and the events between them, with tests to 100%",
+      "done": false
+    },
+    {
+      "step": "Docs: billing-invoicing ARCHITECTURE s.9, order-management ARCHITECTURE s.1.7 and the interface docs updated to the chosen policy",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks and scripts/coverage-gate.sh go pass",
+      "done": false
+    }
+  ]
+}

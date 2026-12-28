@@ -227,9 +227,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", decomposeQueue, err)
 		}
-		if err := orders.Subscribe(rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted); err != nil {
-			_ = orders.Close()
-			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", decomposeQueue, rabbitmq.EvtOrderManagementCompleted, err)
+		for _, sub := range []struct {
+			key    string
+			handle rabbitmq.ConsumerHandler
+		}{
+			{rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted},
+			{rabbitmq.EvtOrderManagementTerminationRequested, events.HandleTerminationRequested},
+		} {
+			if err := orders.Subscribe(sub.key, sub.handle); err != nil {
+				_ = orders.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", decomposeQueue, sub.key, err)
+			}
 		}
 		specs, err := newConsumerFunc(conn, serviceExchange, catalogQueue, rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {

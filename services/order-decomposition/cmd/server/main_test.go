@@ -426,8 +426,22 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to subscribe q.order.decomposition to evt.order.management.completed")
 	})
 
-	t.Run("subscribe the catalog events", func(t *testing.T) {
+	t.Run("subscribe the termination", func(t *testing.T) {
 		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.order.decomposition to evt.order.management.termination.requested")
+	})
+
+	t.Run("subscribe the catalog events", func(t *testing.T) {
+		calls, failOn := 0, 3
 		orig := newConsumerFunc
 		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
 			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
@@ -815,6 +829,86 @@ func TestRun_DecomposesAFiberOrderEndToEnd(t *testing.T) {
 	var unmapped string
 	require.NoError(t, db.Table("decompositions").Select("unmapped_items").Where("order_id = ?", orderID).Scan(&unmapped).Error)
 	assert.JSONEq(t, `[]`, unmapped, "the router is no longer unmapped")
+}
+
+// TestRun_DecomposesATerminationEndToEnd: evt.order.management.termination.requested published to
+// ex.domain.order becomes a cmd.service.order.create whose items are deletes naming the service
+// items the product was sold with.
+func TestRun_DecomposesATerminationEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "decomposition_termination")
+	orderID, sold := uuid.NewString(), uuid.NewString()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.service", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, domain.TopicServiceOrderCreate, "ex.domain.service", false, nil))
+	msgs, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	publish := func() {
+		_ = pub.Publish(context.Background(), "ex.domain.order", prabbit.EvtOrderManagementTerminationRequested, map[string]any{
+			"sagaId": uuid.NewString(), "orderId": orderID, "customerId": "cust-1", "terminationDate": "2026-12-28T10:00:00Z",
+			"items": []map[string]any{{"id": "1", "action": "delete", "offeringId": "PO_FIBER_1G_BUNDLE",
+				"product": map[string]string{"id": uuid.NewString()}, "originalOrderId": sold, "originalItemId": "i1"}},
+		})
+	}
+	var msg amqp.Delivery
+	require.Eventually(t, func() bool {
+		publish()
+		select {
+		case msg = <-msgs:
+			return true
+		case <-time.After(500 * time.Millisecond):
+			return false
+		}
+	}, 30*time.Second, 100*time.Millisecond, "cmd.service.order.create was not published")
+
+	var cmd struct {
+		OrderID string `json:"orderId"`
+		Items   []struct {
+			ID         string `json:"id"`
+			Action     string `json:"action"`
+			Terminates struct {
+				OrderID string `json:"orderId"`
+				ItemID  string `json:"itemId"`
+			} `json:"terminates"`
+		} `json:"serviceOrderItem"`
+	}
+	require.NoError(t, json.Unmarshal(msg.Body, &cmd))
+	assert.Equal(t, orderID, cmd.OrderID)
+	require.Len(t, cmd.Items, 2)
+	for n, it := range cmd.Items {
+		assert.Equal(t, "delete", it.Action)
+		assert.Equal(t, fmt.Sprintf("1.%d", n+1), it.ID)
+		assert.Equal(t, sold, it.Terminates.OrderID)
+		assert.Equal(t, fmt.Sprintf("i1.%d", n+1), it.Terminates.ItemID)
+	}
 }
 
 // An order that carries items the service cannot decompose is dead-lettered, not retried.

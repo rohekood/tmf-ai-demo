@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -64,4 +65,41 @@ func TestOrderCompletedEvent_Validate(t *testing.T) {
 	err := domain.OrderCompletedEvent{OrderID: "nope"}.Validate()
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
+}
+
+func TestTerminationRequestedEvent_Terminations(t *testing.T) {
+	a, b := uuid.NewString(), uuid.NewString()
+	at := time.Date(2026, 12, 28, 10, 0, 0, 0, time.FixedZone("x", 3600))
+	ev := domain.TerminationRequestedEvent{OrderID: uuid.NewString(), CustomerID: "c1", Date: at,
+		Items: []byte(`[{"action":"delete","product":{"id":"` + a + `"}},{"action":"delete","product":{"id":"` + b + `"}}]`)}
+
+	got, err := ev.Terminations()
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{a, b}, got.ProductIDs)
+	assert.Equal(t, "c1", got.CustomerID)
+	assert.Equal(t, time.UTC, got.Date.Location())
+	assert.True(t, got.Date.Equal(at))
+
+	bad := func(mut func(*domain.TerminationRequestedEvent)) error {
+		e := ev
+		mut(&e)
+		_, err := e.Terminations()
+		return err
+	}
+	for name, mut := range map[string]func(*domain.TerminationRequestedEvent){
+		"orderId not a UUID": func(e *domain.TerminationRequestedEvent) { e.OrderID = "x" },
+		"no customer":        func(e *domain.TerminationRequestedEvent) { e.CustomerID = "" },
+		"no date":            func(e *domain.TerminationRequestedEvent) { e.Date = time.Time{} },
+		"items not a list":   func(e *domain.TerminationRequestedEvent) { e.Items = []byte(`{}`) },
+		"no items":           func(e *domain.TerminationRequestedEvent) { e.Items = []byte(`[]`) },
+		"an add": func(e *domain.TerminationRequestedEvent) {
+			e.Items = []byte(`[{"action":"add","product":{"id":"` + a + `"}}]`)
+		},
+		"product not a UUID": func(e *domain.TerminationRequestedEvent) {
+			e.Items = []byte(`[{"action":"delete","product":{"id":"x"}}]`)
+		},
+	} {
+		assert.ErrorIs(t, bad(mut), domain.ErrInvalidEvent, name)
+	}
 }

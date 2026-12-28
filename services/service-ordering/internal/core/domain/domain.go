@@ -50,8 +50,12 @@ const (
 // its product order was.
 const CancellationReasonProductOrder = "the product order was cancelled"
 
-// ActionAdd is the only service order item action of the first slice.
-const ActionAdd = "add"
+// Service order item actions: add brings a service into being, delete takes down the service an
+// earlier add created (a terminated product). An order is all adds or all deletes.
+const (
+	ActionAdd    = "add"
+	ActionDelete = "delete"
+)
 
 const (
 	typeCustomerFacingSpec = "CustomerFacingServiceSpecification"
@@ -114,10 +118,19 @@ type Relationship struct {
 	ItemID string
 }
 
+// Target names the service item a delete item takes down: the item of the service order whose
+// external id is OrderID (the product order that sold the service).
+type Target struct {
+	OrderID string
+	ItemID  string
+}
+
 // OrderItem is one TMF641 service order item.
 type OrderItem struct {
-	ID                 string
-	Action             string
+	ID     string
+	Action string
+	// Terminates is set on a delete item.
+	Terminates         *Target
 	ProductOrderItemID string
 	OfferingID         string
 	SpecificationID    string
@@ -153,6 +166,7 @@ type Order struct {
 type ItemRequest struct {
 	ID                 string
 	Action             string
+	Terminates         *Target
 	ProductOrderItemID string
 	OfferingID         string
 	SpecificationID    string
@@ -190,8 +204,15 @@ func (r OrderRequest) Validate() error {
 		return invalid("a service order needs 1 to %d service order items", maxItems)
 	}
 	ids := map[string]bool{}
+	deletes := 0
 	for _, it := range r.Items {
 		ids[it.ID] = true
+		if it.Action == ActionDelete {
+			deletes++
+		}
+	}
+	if deletes != 0 && deletes != len(r.Items) {
+		return invalid("a service order is either all add items or all delete items")
 	}
 	seen := map[string]bool{}
 	for _, it := range r.Items {
@@ -209,8 +230,13 @@ func (it ItemRequest) validate(seen, ids map[string]bool) error {
 		return invalid("a service order item needs an id of at most %d characters", maxIDLen)
 	case seen[it.ID]:
 		return invalid("service order item id %q is used twice", it.ID)
-	case it.Action != "" && it.Action != ActionAdd:
-		return invalid("service order item %q: action %q is not supported (only %q)", it.ID, it.Action, ActionAdd)
+	case it.Action != "" && it.Action != ActionAdd && it.Action != ActionDelete:
+		return invalid("service order item %q: action %q is not supported (add or delete)", it.ID, it.Action)
+	case it.Action == ActionDelete && (it.Terminates == nil || it.Terminates.OrderID == "" || it.Terminates.ItemID == "" ||
+		tooLong(it.Terminates.OrderID, maxExternalIDLen) || tooLong(it.Terminates.ItemID, maxIDLen)):
+		return invalid("service order item %q: a delete item names the item it terminates (terminates.orderId, terminates.itemId)", it.ID)
+	case it.Action != ActionDelete && it.Terminates != nil:
+		return invalid("service order item %q: only a delete item terminates another", it.ID)
 	case it.SpecificationID == "" || tooLong(it.SpecificationID, maxIDLen):
 		return invalid("service order item %q needs a serviceSpecification id of at most %d characters", it.ID, maxIDLen)
 	case it.SpecificationType != "" && it.SpecificationType != typeCustomerFacingSpec && it.SpecificationType != typeResourceFacingSpec:
@@ -249,13 +275,22 @@ func NewOrder(r OrderRequest, now time.Time) Order {
 		State: StateAcknowledged, CreatedAt: stamp(now), UpdatedAt: stamp(now),
 	}
 	for _, it := range r.Items {
+		action := ActionAdd
+		if it.Action == ActionDelete {
+			action = ActionDelete
+		}
 		o.Items = append(o.Items, OrderItem{
-			ID: it.ID, Action: ActionAdd, ProductOrderItemID: it.ProductOrderItemID, OfferingID: it.OfferingID,
+			ID: it.ID, Action: action, Terminates: it.Terminates, ProductOrderItemID: it.ProductOrderItemID, OfferingID: it.OfferingID,
 			SpecificationID: it.SpecificationID, SpecificationType: it.SpecificationType,
 			Characteristics: it.Characteristics, Relationships: it.Relationships, State: StateAcknowledged,
 		})
 	}
 	return o
+}
+
+// IsTermination reports whether the order takes services down: its items are deletes.
+func (o Order) IsTermination() bool {
+	return len(o.Items) > 0 && o.Items[0].Action == ActionDelete
 }
 
 // Transition moves the order, and with it every item, to the state to. It returns false and

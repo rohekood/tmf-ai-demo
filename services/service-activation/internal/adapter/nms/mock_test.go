@@ -53,3 +53,11 @@ func TestMock_FailsTheConfiguredTestsWithoutAnError(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, res.Passed)
 }
+
+func TestMock_RefusesToTakeBackTheConfiguredConfigurations(t *testing.T) {
+	m := nms.NewMock("", "").RefusingRollbackOf(" stuck , ")
+
+	err := m.Rollback(context.Background(), "mock-nms:so:stuck.1")
+	assert.ErrorIs(t, err, domain.ErrRejected, "a definite refusal, not a transient error")
+	assert.NoError(t, m.Rollback(context.Background(), "mock-nms:so:1"))
+}

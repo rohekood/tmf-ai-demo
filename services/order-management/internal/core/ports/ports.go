@@ -14,6 +14,13 @@ type Repository interface {
 	// transaction queues the outbox event built by created for the order that holds that saga:
 	// the new one, or the existing one on a redelivery (the reply is repeated, at-least-once, unless an earlier reply for the saga is still unpublished).
 	CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error)
+	// CreateTermination stores the termination order (state completed, kind termination) and, in the
+	// same transaction, claims every product it ends and queues the event built by created. For each
+	// product it reads the order that sold it (domain.CheckOriginal decides: a service order that is
+	// not at its end, or an order unknown here, is domain.ErrNotTerminable) and refuses, with
+	// domain.ErrNotTerminable, a product another termination order already claimed. Nothing is stored
+	// on a refusal.
+	CreateTermination(ctx context.Context, order domain.ProductOrder, products []domain.OwnedProduct, created func(domain.ProductOrder) domain.OutboxEvent) error
 	// CancelOrder cancels the order with the id and in the same transaction queues the outbox
 	// event built by answer for the stored order and the result: CancelResultCancelled (it was not
 	// cancelled and is now), CancelResultAlreadyCancelled (nothing changed) or CancelResultNotFound
@@ -66,6 +73,13 @@ type Repository interface {
 	PruneOutbox(ctx context.Context, before time.Time) (int64, error)
 }
 
+// ProductDirectory is the secondary port to Product Inventory: what a termination needs to know of a
+// product before it is accepted (who owns it, what it was sold as, whether it is still alive).
+type ProductDirectory interface {
+	// Product returns the product, domain.ErrProductNotFound when Product Inventory has none with the id.
+	Product(ctx context.Context, id string) (domain.OwnedProduct, error)
+}
+
 // OrderUseCase is the primary port.
 type OrderUseCase interface {
 	// CreateOrder handles cmd.order.management.create: it stores the order and queues
@@ -103,6 +117,12 @@ type OrderUseCase interface {
 	// no product order is ignored (nil). An unknown order is domain.ErrNotFound, an event that can
 	// never be processed domain.ErrInvalidCommand.
 	RecordInstallation(ctx context.Context, cmd domain.InstallationCommand) error
+	// TerminateProducts handles the TMF622 order whose items have action delete: it checks that every
+	// product exists and belongs to the caller (req.OwnerID; empty for an operator), stores the
+	// termination order and queues evt.order.management.termination.requested. Errors:
+	// domain.ErrInvalidRequest, domain.ErrProductNotFound (also another customer's product),
+	// domain.ErrNotTerminable, domain.ErrTerminationUnavailable (no product inventory configured).
+	TerminateProducts(ctx context.Context, req domain.TerminationRequest) (domain.ProductOrder, error)
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
 }

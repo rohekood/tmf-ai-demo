@@ -27,6 +27,11 @@ func (p *OutboxPublisher) PublishResult(ctx context.Context, a domain.Activation
 	return p.save(ctx, a.EventKey(), toResult(a))
 }
 
+// PublishDeactivationResult records evt.service.deactivation.completed or .failed for the final deactivation.
+func (p *OutboxPublisher) PublishDeactivationResult(ctx context.Context, d domain.Deactivation) error {
+	return p.save(ctx, d.EventKey(), toDeactivationResult(d))
+}
+
 // save writes one row. Only the acting user and the correlation id are stored: the caller's
 // credentials never are (a token at rest in outbox_events could be replayed by anyone with
 // database access while it is valid, GAP-012). The relay re-attaches them as the X-User-ID and

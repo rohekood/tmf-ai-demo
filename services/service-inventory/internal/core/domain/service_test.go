@@ -91,3 +91,30 @@ func TestProductOrderCancelledEvent_Validate(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrInvalidEvent))
 }
+
+func TestTerminationsOf_OneTargetPerDeleteItem(t *testing.T) {
+	evt := domain.ServiceOrderEvent{ServiceOrderID: uuid.NewString(), Items: []domain.ServiceOrderItem{
+		{ID: "1", Action: "add", SpecificationID: "CFS_HSI"},
+		{ID: "2", Action: "delete", Terminates: &domain.Target{ProductOrderID: "po-1", ServiceOrderItemID: "i1.1"}},
+		{ID: "3", Action: "delete", Terminates: &domain.Target{ProductOrderID: "po-1", ServiceOrderItemID: "i1.2"}},
+	}}
+
+	got, err := domain.TerminationsOf(evt)
+
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Target{{ProductOrderID: "po-1", ServiceOrderItemID: "i1.1"}, {ProductOrderID: "po-1", ServiceOrderItemID: "i1.2"}}, got)
+	none, err := domain.TerminationsOf(domain.ServiceOrderEvent{})
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
+func TestTerminationsOf_ADeleteItemThatNamesNothingIsInvalid(t *testing.T) {
+	for name, target := range map[string]*domain.Target{
+		"no target":        nil,
+		"no product order": {ServiceOrderItemID: "i1"},
+		"no item":          {ProductOrderID: "po"},
+	} {
+		_, err := domain.TerminationsOf(domain.ServiceOrderEvent{ServiceOrderID: "so", Items: []domain.ServiceOrderItem{{ID: "1", Action: "delete", Terminates: target}}})
+		assert.True(t, errors.Is(err, domain.ErrInvalidEvent), name)
+	}
+}

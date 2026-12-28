@@ -1,0 +1,28 @@
+{
+  "title": "Self-service: end a product (BFF route and UI screen)",
+  "description": "Priority: P2. Follow-up of real-product-termination-order, which added the backend and API only: POST /tmf-api/productOrderingManagement/v4/productOrder with action delete (scopes order:create / order:create:any, services/order-management/docs/ARCHITECTURE.md s.1.7). A customer still has no way to end a product in the UI. Left out of that task on purpose because the BFF and UI were being changed by another open PR (#800): start this one after it has merged.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-product-termination-order"
+  ],
+  "checklist": [
+    {
+      "step": "BFF: POST /api/me/products/{id}/terminate (or the route the BFF conventions give) that resolves the customer from the verified JWT, checks the product belongs to them and calls Order Management with its own client credential (a new order:create:any scope on the BFF service credential, or the customer scope once real-auth0-customer-id-claim lands), mapping 404/409/501/502; tests to 100%",
+      "done": false
+    },
+    {
+      "step": "UI: an end-product action on the customer products page with a confirmation that states the commercial rule (no refund, the started period is charged, docs/ARCHITECTURE s.1.7 of order-management) and the outcome (terminated, or why not); tests to 100%",
+      "done": false
+    },
+    {
+      "step": "Docs: services/self-service docs, docs/interfaces for the BFF, and the compose smoke with screenshots of the flow (order a product, end it, see it terminated)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks, scripts/coverage-gate.sh all and a compose smoke pass",
+      "done": false
+    }
+  ]
+}

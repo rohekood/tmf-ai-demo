@@ -136,9 +136,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// The only network adapter of the first slice is the mock: deterministic, with configurable
 	// failures for tests and smoke runs.
-	mock := nms.NewMock(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST"))
+	mock := nms.NewMock(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST")).
+		RefusingRollbackOf(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"))
 	slog.Warn("using the mock NMS: no network is configured",
-		"failApply", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), "failTest", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST"))
+		"failApply", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), "failTest", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST"),
+		"failRollback", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"))
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), mock, mock)
 	events := handler.NewEvents(uc)
 
@@ -149,9 +151,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", activationQueue, err)
 		}
-		if err := c.Subscribe(domain.CmdServiceActivationCreate, events.HandleCreate); err != nil {
-			_ = c.Close()
-			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", activationQueue, domain.CmdServiceActivationCreate, err)
+		for _, sub := range []struct {
+			key    string
+			handle rabbitmq.ConsumerHandler
+		}{
+			{domain.CmdServiceActivationCreate, events.HandleCreate},
+			{domain.CmdServiceDeactivationCreate, events.HandleDeactivate},
+		} {
+			if err := c.Subscribe(sub.key, sub.handle); err != nil {
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", activationQueue, sub.key, err)
+			}
 		}
 		return func() { _ = c.Close() }, nil
 	}

@@ -40,7 +40,7 @@ func (r *postgresRepo) withUser(ctx context.Context, fn func(tx *gorm.DB) error)
 func toDomain(row OrderTable) domain.ProductOrder {
 	o := domain.ProductOrder{
 		ID: row.ID, SagaID: row.SagaID, CartID: row.CartID, CustomerID: row.CustomerID,
-		State: row.State, Cart: row.Cart, CreatedAt: row.CreatedAt.UTC(),
+		State: row.State, Kind: row.Kind, Cart: row.Cart, CreatedAt: row.CreatedAt.UTC(),
 	}
 	// The columns are set together (a CHECK constraint), so the state tells whether there is one.
 	if row.FulfilmentState != nil {
@@ -105,6 +105,51 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 		return domain.ProductOrder{}, fmt.Errorf("db create order failed: %w", err)
 	}
 	return toDomain(stored), nil
+}
+
+// CreateTermination stores the termination order, the claim on each product it ends and the event
+// built for it, in one transaction. Under a share lock it reads the order that sold each product and
+// lets domain.CheckOriginal decide (a fulfilment that is not final refuses the termination), and the
+// primary key of product_terminations refuses a product that another order already ends.
+func (r *postgresRepo) CreateTermination(ctx context.Context, order domain.ProductOrder, products []domain.OwnedProduct, created func(domain.ProductOrder) domain.OutboxEvent) error {
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		row := OrderTable{
+			ID: order.ID, SagaID: order.SagaID, CustomerID: order.CustomerID, State: order.State, Kind: order.Kind,
+			Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		for _, p := range products {
+			var original OrderTable
+			found := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id::text = ?", p.OrderID).Limit(1).Find(&original)
+			if found.Error != nil {
+				return found.Error
+			}
+			if err := domain.CheckOriginal(toDomain(original), found.RowsAffected > 0, p); err != nil {
+				return err
+			}
+			claim := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&TerminationTable{ProductID: p.ID, OrderID: order.ID, CreatedAt: order.CreatedAt})
+			if claim.Error != nil {
+				return claim.Error
+			}
+			if claim.RowsAffected == 0 {
+				return fmt.Errorf("%w: product %s is being terminated by another order", domain.ErrNotTerminable, p.ID)
+			}
+		}
+		evt := created(order)
+		return tx.Create(&OutboxTable{
+			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
+			Headers: outboxHeaders(ctx),
+		}).Error
+	})
+	if errors.Is(err, domain.ErrNotTerminable) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("db create termination failed: %w", err)
+	}
+	return nil
 }
 
 func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) error {

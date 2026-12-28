@@ -312,3 +312,16 @@ func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
 		h.ServeHTTP(&failingWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.BasePath, nil))
 	})
 }
+
+func TestHandleStateChanged_ADeleteItemCarriesTheItemItTerminates(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"serviceOrder":{"id":"so2","orderId":"term-1","customerId":"cust-1","state":"completed","serviceOrderItem":[
+		{"id":"1.1","action":"delete","service":{"serviceSpecification":{"id":"CFS_HSI"}},"terminates":{"orderId":"po1","itemId":"1.1"}}]}}`
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleServiceOrderStateChanged(context.Background(), []byte(payload)))
+
+	require.Len(t, uc.events, 1)
+	assert.Equal(t, []domain.ServiceOrderItem{
+		{ID: "1.1", Action: "delete", SpecificationID: "CFS_HSI", Terminates: &domain.Target{ProductOrderID: "po1", ServiceOrderItemID: "1.1"}},
+	}, uc.events[0].Items)
+}

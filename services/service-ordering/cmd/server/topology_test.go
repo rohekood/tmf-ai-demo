@@ -287,12 +287,16 @@ func TestDefinitionsBindTheActivationResults(t *testing.T) {
 		dead = dead || (b.Source == activationResultQueue+".dlx" && b.Destination == activationResultQueue+".dlq" && b.Key == "" && b.DestinationType == "queue")
 	}
 	assert.Equal(t, map[string]bool{
-		"ex.domain.service : evt.service.activation.completed": true,
-		"ex.domain.service : evt.service.activation.failed":    true,
-	}, fed, "bound to the two results and nothing else")
-	assert.Equal(t, []string{"cmd.service.activation.create"}, commandKeys, "the command this service sends is bound to Service Activation's queue")
+		"ex.domain.service : evt.service.activation.completed":   true,
+		"ex.domain.service : evt.service.activation.failed":      true,
+		"ex.domain.service : evt.service.deactivation.completed": true,
+		"ex.domain.service : evt.service.deactivation.failed":    true,
+	}, fed, "bound to the activation and deactivation results and nothing else")
+	assert.Equal(t, []string{"cmd.service.activation.create", "cmd.service.deactivation.create"}, commandKeys,
+		"the commands this service sends are bound to Service Activation's queue")
 	for _, k := range commandKeys {
-		assert.True(t, strings.HasPrefix(k, activationCommandPrefix), k)
+		// The relay publishes every key but the resource commands to the service exchange.
+		assert.True(t, strings.HasPrefix(k, activationCommandPrefix) || strings.HasPrefix(k, "cmd.service.deactivation."), k)
 	}
 	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
 

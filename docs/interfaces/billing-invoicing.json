@@ -11,5 +11,14 @@
       "amountDue": "decimal string with two fraction digits (gross less what checkout already collected; 0.00 when the bill is fully prepaid)",
       "billDate": "date-time (RFC 3339, UTC)"
     }
+  },
+  "evt.order.management.termination.requested": {
+    "description": "Consumed by services/billing-invoicing from q.billing.invoicing (bound to ex.domain.order with this routing key; dead letters q.billing.invoicing.dlx -> q.billing.invoicing.dlq); published by Order Management when a termination order is accepted (docs/interfaces/order-management.json). For every delete item the order item the product was sold with (originalOrderId, originalItemId) is recorded as ended on the customer's billing account (the customer id) at terminationDate, once per item (the first date stands, so a redelivery changes nothing), under the account's lock. From then on a bill run holds back every charge of that item that Rating rated at or after terminationDate: it is not billed and the run reports it as a heldCharge with reason productTerminated. The charges rated before the termination date are the period the customer started and, for the recurring charge, paid at checkout: they stay billed as they are (no proration, no refund: owner confirmation requested). A payload that is not JSON, or an event without customerId or terminationDate, with no delete item, or whose delete item names no original order or item, is dead-lettered; a database failure is retried.",
+    "payload": {
+      "orderId": "string (the termination order)",
+      "customerId": "string (required: the billing account)",
+      "terminationDate": "RFC 3339 (required)",
+      "items": "[{action: 'delete' (other actions are ignored), originalOrderId (required), originalItemId (required: the item id, or its position when it had none), ...}] (at least one delete item)"
+    }
   }
 }

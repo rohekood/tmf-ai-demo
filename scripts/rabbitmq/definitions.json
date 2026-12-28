@@ -596,6 +596,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.billing.invoicing.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -1428,6 +1437,22 @@
     },
     {
       "name": "q.service.activation.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.billing.invoicing",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.billing.invoicing.dlx"
+      }
+    },
+    {
+      "name": "q.billing.invoicing.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2633,6 +2658,62 @@
       "destination": "q.service.activation.dlq",
       "destination_type": "queue",
       "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.product.inventory",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.termination.requested",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.order.decomposition",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.termination.requested",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.activation",
+      "destination_type": "queue",
+      "routing_key": "cmd.service.deactivation.create",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.ordering.activation",
+      "destination_type": "queue",
+      "routing_key": "evt.service.deactivation.completed",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.service.ordering.activation",
+      "destination_type": "queue",
+      "routing_key": "evt.service.deactivation.failed",
+      "arguments": {}
+    },
+    {
+      "source": "q.billing.invoicing.dlx",
+      "vhost": "/",
+      "destination": "q.billing.invoicing.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.billing.invoicing",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.termination.requested",
       "arguments": {}
     }
   ]

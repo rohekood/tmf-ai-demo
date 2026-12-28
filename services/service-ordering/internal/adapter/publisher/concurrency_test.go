@@ -227,3 +227,8 @@ func eventState(t *testing.T, row repository.OutboxEventModel) string {
 	require.NoError(t, json.Unmarshal(row.Payload, &evt))
 	return evt.ServiceOrder.State
 }
+
+// PublishDeactivationCreate passes through: the races of a termination are not staged.
+func (g *gate) PublishDeactivationCreate(ctx context.Context, a domain.Activation) error {
+	return g.inner.PublishDeactivationCreate(ctx, a)
+}

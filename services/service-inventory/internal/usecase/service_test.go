@@ -27,6 +27,16 @@ type fakeRepo struct {
 	termAt     time.Time
 	termCount  int
 	termErr    error
+	// endedItems records TerminateServices's arguments.
+	endedItems []domain.Target
+	endedAt    time.Time
+	endCount   int
+	endErr     error
+}
+
+func (f *fakeRepo) TerminateServices(_ context.Context, targets []domain.Target, at time.Time) (int, error) {
+	f.endedItems, f.endedAt = targets, at
+	return f.endCount, f.endErr
 }
 
 func (f *fakeRepo) CreateServices(_ context.Context, s []domain.Service) error {
@@ -161,4 +171,47 @@ func TestProductOrderCancelled_Failures(t *testing.T) {
 		err := newUC(&fakeRepo{termErr: boom}).ProductOrderCancelled(context.Background(), domain.ProductOrderCancelledEvent{OrderID: "po", Result: "cancelled"})
 		assert.Equal(t, boom, err)
 	})
+}
+
+func deleteOrder(id string) domain.ServiceOrderEvent {
+	return domain.ServiceOrderEvent{
+		ServiceOrderID: id, ProductOrderID: "term-1", CustomerID: "c1", State: "completed",
+		Items: []domain.ServiceOrderItem{
+			{ID: "1.1", Action: "delete", SpecificationID: "CFS_HSI", Terminates: &domain.Target{ProductOrderID: "po-1", ServiceOrderItemID: "i1.1"}},
+			{ID: "1.2", Action: "delete", SpecificationID: "RFS_GPON", Terminates: &domain.Target{ProductOrderID: "po-1", ServiceOrderItemID: "i1.2"}},
+		},
+	}
+}
+
+func TestStateChanged_ACompletedOrderOfDeleteItemsTerminatesTheServicesItNames(t *testing.T) {
+	repo := &fakeRepo{endCount: 2}
+
+	require.NoError(t, newUC(repo).ServiceOrderStateChanged(context.Background(), deleteOrder(uuid.NewString())))
+
+	assert.Equal(t, []domain.Target{{ProductOrderID: "po-1", ServiceOrderItemID: "i1.1"}, {ProductOrderID: "po-1", ServiceOrderItemID: "i1.2"}}, repo.endedItems)
+	assert.Equal(t, fixed, repo.endedAt)
+	assert.Empty(t, repo.created, "a delete creates no service")
+}
+
+func TestStateChanged_ATerminationThatCannotBeAppliedIsAnError(t *testing.T) {
+	boom := errors.New("boom")
+	err := newUC(&fakeRepo{endErr: boom}).ServiceOrderStateChanged(context.Background(), deleteOrder(uuid.NewString()))
+	assert.Equal(t, boom, err)
+
+	evt := deleteOrder(uuid.NewString())
+	evt.Items[1].Terminates = nil
+	repo := &fakeRepo{}
+	err = newUC(repo).ServiceOrderStateChanged(context.Background(), evt)
+	assert.True(t, errors.Is(err, domain.ErrInvalidEvent), "a delete item naming no service can never be matched")
+	assert.Empty(t, repo.endedItems)
+}
+
+func TestStateChanged_OtherStatesTerminateNothing(t *testing.T) {
+	for _, state := range []string{"acknowledged", "inProgress", "failed", "cancelled"} {
+		repo := &fakeRepo{}
+		evt := deleteOrder(uuid.NewString())
+		evt.State = state
+		require.NoError(t, newUC(repo).ServiceOrderStateChanged(context.Background(), evt), state)
+		assert.Empty(t, repo.endedItems, state)
+	}
 }

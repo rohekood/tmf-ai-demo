@@ -12,6 +12,12 @@ const (
 	CmdServiceActivationCreate    = "cmd.service.activation.create"
 	EvtServiceActivationCompleted = "evt.service.activation.completed"
 	EvtServiceActivationFailed    = "evt.service.activation.failed"
+
+	// The deactivation of a terminated service: the command to Service Activation, and its two
+	// results, consumed from the same queue as the activation results.
+	CmdServiceDeactivationCreate    = "cmd.service.deactivation.create"
+	EvtServiceDeactivationCompleted = "evt.service.deactivation.completed"
+	EvtServiceDeactivationFailed    = "evt.service.deactivation.failed"
 )
 
 // Activation request states. An activation is the configuration and post-activation test this
@@ -45,7 +51,10 @@ type Activation struct {
 	// Characteristics are the item's, sent with the command. They are only set on the plan (the
 	// order keeps them), never read back from the table.
 	Characteristics []Characteristic
-	State           string
+	// TargetExternalID is set on a deactivation (the activation of a delete item): the ExternalID
+	// of the activation it undoes. It is only set on the plan, never read back from the table.
+	TargetExternalID string
+	State            string
 	// Reason is why the activation failed, as Service Activation stated it.
 	Reason    string
 	CreatedAt time.Time
@@ -91,9 +100,24 @@ func PlanActivations(o Order, now time.Time) []Activation {
 	return out
 }
 
-// ActivationResult is evt.service.activation.completed or .failed as this service reads it.
+// PlanDeactivation returns the deactivation of the delete item it of the order o, which undoes the
+// activation target of the service it terminates. It is stored in the activation table, keyed
+// like an activation, so the result is applied the same way.
+func PlanDeactivation(o Order, it OrderItem, target Activation, now time.Time) Activation {
+	return Activation{
+		ExternalID: ResourceExternalID(o.ID, it.ID), ServiceOrderID: o.ID, ItemID: it.ID, SagaID: o.SagaID,
+		SpecificationID: it.SpecificationID, SpecificationType: it.SpecificationType,
+		TargetExternalID: target.ExternalID,
+		State:            ActivationRequested, CreatedAt: stamp(now), UpdatedAt: stamp(now),
+	}
+}
+
+// ActivationResult is evt.service.activation.completed or .failed (or the deactivation's) as this
+// service reads it.
 type ActivationResult struct {
 	ExternalID string
+	// Deactivation is set on the result of a deactivation.
+	Deactivation bool
 	// State is ActivationCompleted or ActivationFailed.
 	State  string
 	Reason string
@@ -110,6 +134,9 @@ func (r ActivationResult) Validate() error {
 // FailureReason is the reason of a service order that failed because an activation did.
 func (r ActivationResult) FailureReason() string {
 	reason := "service activation failed"
+	if r.Deactivation {
+		reason = "service deactivation failed"
+	}
 	if r.Reason != "" {
 		reason += ": " + strings.TrimSpace(r.Reason)
 	}

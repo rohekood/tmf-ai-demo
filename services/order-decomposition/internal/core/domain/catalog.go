@@ -126,15 +126,23 @@ type Rule struct {
 // offering is not linked, when its specification (or an RFS it depends on) is missing or not
 // Active or Launched: an order must not be decomposed into half a service. A dependency that is
 // not an RFS is not decomposed (this slice goes one level down).
-func (c Catalog) RuleFor(offeringID string) (Rule, bool) {
+func (c Catalog) RuleFor(offeringID string) (Rule, bool) { return c.rule(offeringID, true) }
+
+// TerminationRuleFor is RuleFor for a product that ends: the services it was sold with must be taken
+// down whatever the catalog says of them today, so a specification that has since been retired (no
+// longer Active or Launched) still counts. A specification the replica does not hold at all (deleted)
+// is still no rule.
+func (c Catalog) TerminationRuleFor(offeringID string) (Rule, bool) { return c.rule(offeringID, false) }
+
+func (c Catalog) rule(offeringID string, onlyUsable bool) (Rule, bool) {
 	root, ok := c.specs[c.byOffering[offeringID]]
-	if !ok || !root.usable() {
+	if !ok || (onlyUsable && !root.usable()) {
 		return Rule{}, false
 	}
 	rule := Rule{Service: ServiceRef{ID: root.ID, Type: root.Type}, Characteristics: root.Characteristics}
 	for _, id := range root.Dependencies {
 		dep, ok := c.specs[id]
-		if !ok || !dep.usable() {
+		if !ok || (onlyUsable && !dep.usable()) {
 			return Rule{}, false
 		}
 		if dep.Type == TypeRFS {

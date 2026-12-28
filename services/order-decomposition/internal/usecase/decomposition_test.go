@@ -363,3 +363,29 @@ func TestCatalogSync_ResyncFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestTerminationRequested_QueuesAServiceOrderOfDeleteItems(t *testing.T) {
+	repo := &fakeRepo{stored: true}
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
+
+	err := uc.TerminationRequested(context.Background(), evt(
+		`[{"id":"1","action":"delete","offeringId":"PO_FIBER_1G_BUNDLE","originalOrderId":"o-sold","originalItemId":"item-7"}]`))
+
+	require.NoError(t, err)
+	require.Len(t, repo.events, 1)
+	require.NotNil(t, repo.events[0])
+	assert.Equal(t, "cmd.service.order.create", repo.events[0].Topic)
+	var so struct {
+		Items []struct {
+			Action     string
+			Terminates struct{ OrderID, ItemID string }
+		} `json:"serviceOrderItem"`
+	}
+	require.NoError(t, json.Unmarshal(repo.events[0].Payload, &so))
+	require.Len(t, so.Items, 2)
+	assert.Equal(t, "delete", so.Items[0].Action)
+	assert.Equal(t, "o-sold", so.Items[0].Terminates.OrderID)
+	assert.Equal(t, "item-7.1", so.Items[0].Terminates.ItemID)
+
+	assert.ErrorIs(t, uc.TerminationRequested(context.Background(), domain.OrderCompletedEvent{OrderID: "x"}), domain.ErrInvalidEvent)
+}

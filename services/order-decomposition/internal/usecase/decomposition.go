@@ -29,6 +29,16 @@ func NewDecompositionUseCase(repo ports.Repository, catalog ports.CatalogStore) 
 // command when at least one item decomposed (idempotent per order: the repository keeps the first
 // decomposition and queues the command with it only).
 func (u *decompositionUseCase) OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error {
+	return u.decompose(ctx, evt)
+}
+
+// TerminationRequested decomposes the delete items of a termination order the same way: the service
+// order it queues has delete items, each naming the service item it takes down.
+func (u *decompositionUseCase) TerminationRequested(ctx context.Context, evt domain.OrderCompletedEvent) error {
+	return u.decompose(ctx, evt)
+}
+
+func (u *decompositionUseCase) decompose(ctx context.Context, evt domain.OrderCompletedEvent) error {
 	if err := evt.Validate(); err != nil {
 		return err
 	}

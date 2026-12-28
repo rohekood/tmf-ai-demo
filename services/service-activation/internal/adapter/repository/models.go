@@ -63,3 +63,44 @@ func (m ActivationModel) toDomain() domain.Activation {
 	}
 	return a
 }
+
+// DeactivationModel is a row of deactivations.
+type DeactivationModel struct {
+	ID                   string `gorm:"primaryKey;type:uuid"`
+	ExternalID           string
+	ServiceOrderID       string
+	ItemID               string
+	SagaID               string
+	ActivationExternalID string
+	SpecificationID      string
+	State                string
+	Reason               string
+	ConfigurationRef     string
+	CreatedAt            time.Time
+	CompletedAt          *time.Time
+	UpdatedAt            time.Time
+}
+
+// TableName is deactivations.
+func (DeactivationModel) TableName() string { return "deactivations" }
+
+func toDeactivationModel(d domain.Deactivation) DeactivationModel {
+	return DeactivationModel{
+		ID: d.ID, ExternalID: d.ExternalID, ServiceOrderID: d.ServiceOrderID, ItemID: d.ItemID, SagaID: d.SagaID,
+		ActivationExternalID: d.ActivationExternalID, SpecificationID: d.SpecificationID, State: d.State,
+		Reason: d.Reason, ConfigurationRef: d.ConfigurationRef, CreatedAt: d.CreatedAt, CompletedAt: d.CompletedAt, UpdatedAt: d.UpdatedAt,
+	}
+}
+
+func (m DeactivationModel) toDomain() domain.Deactivation {
+	d := domain.Deactivation{
+		ID: m.ID, ExternalID: m.ExternalID, ServiceOrderID: m.ServiceOrderID, ItemID: m.ItemID, SagaID: m.SagaID,
+		ActivationExternalID: m.ActivationExternalID, SpecificationID: m.SpecificationID, State: m.State,
+		Reason: m.Reason, ConfigurationRef: m.ConfigurationRef, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+	}
+	if m.CompletedAt != nil {
+		t := m.CompletedAt.UTC()
+		d.CompletedAt = &t
+	}
+	return d
+}

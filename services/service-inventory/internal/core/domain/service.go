@@ -10,9 +10,10 @@ import (
 )
 
 // Service states (TMF638 ServiceStateType). A service is created active when its service order
-// completes and becomes terminated when its product order is cancelled (ProductOrderCancelled); the
-// other states are valid filter values, and the transitions to them (inactive and the rest with
-// activation, terminated by a service order delete action) are follow-ups.
+// completes and becomes terminated when its product order is cancelled (ProductOrderCancelled) or
+// when a completed service order of delete items takes it down (TerminationsOf); the other states
+// are valid filter values, and the transitions to them (inactive and the rest with activation) are
+// follow-ups.
 const (
 	StateFeasibilityChecked = "feasibilityChecked"
 	StateDesigned           = "designed"
@@ -84,11 +85,24 @@ type ServiceOrderEvent struct {
 	Items          []ServiceOrderItem
 }
 
+// ActionDelete is the service order item action that takes a service down: it names the item of the
+// service order that created the service (Terminates).
+const ActionDelete = "delete"
+
+// Target names the service a delete item terminates: the item of the service order of the product
+// order that created it. (ProductOrderID, ServiceOrderItemID) is how the service is found.
+type Target struct {
+	ProductOrderID     string
+	ServiceOrderItemID string
+}
+
 // ServiceOrderItem is one item of the service order.
 type ServiceOrderItem struct {
 	ID              string
 	Action          string
 	SpecificationID string
+	// Terminates is set on a delete item.
+	Terminates *Target
 }
 
 // Completed reports whether the event announces a completed service order, the only state that
@@ -142,4 +156,21 @@ func ServicesOf(e ServiceOrderEvent, now time.Time) ([]Service, error) {
 		})
 	}
 	return services, nil
+}
+
+// TerminationsOf returns the services a completed service order of delete items takes down, one per
+// delete item. A delete item that names no service (or an item without an id) cannot be matched, so
+// the event is invalid (ErrInvalidEvent).
+func TerminationsOf(e ServiceOrderEvent) ([]Target, error) {
+	var targets []Target
+	for i, it := range e.Items {
+		if it.Action != ActionDelete {
+			continue
+		}
+		if it.Terminates == nil || it.Terminates.ProductOrderID == "" || it.Terminates.ServiceOrderItemID == "" {
+			return nil, fmt.Errorf("%w: service order %s delete item %d names no service item it terminates", ErrInvalidEvent, e.ServiceOrderID, i)
+		}
+		targets = append(targets, *it.Terminates)
+	}
+	return targets, nil
 }

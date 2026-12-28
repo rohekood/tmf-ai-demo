@@ -35,6 +35,18 @@ type fakeRepo struct {
 	created  []domain.Bill
 	get      domain.Bill
 	list     []domain.Bill
+	// ended is what Terminations returns; recorded keeps what RecordTerminations was given.
+	ended                   []domain.Termination
+	recorded                []domain.Termination
+	recordedFor, recordedBy string
+}
+
+func (f *fakeRepo) RecordTerminations(_ context.Context, account string, ended []domain.Termination, by string) error {
+	f.recorded, f.recordedFor, f.recordedBy = ended, account, by
+	return f.step("record")
+}
+func (f *fakeRepo) Terminations(context.Context, string) ([]domain.Termination, error) {
+	return f.ended, f.step("terminations")
 }
 
 func (f *fakeRepo) step(name string) error {
@@ -199,7 +211,7 @@ func TestRunBill_Failures(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
 	assert.Empty(t, repo.locked, "nothing is locked or written when rating cannot be read")
 
-	for _, step := range []string{"lock", "period", "billed", "create"} {
+	for _, step := range []string{"lock", "period", "billed", "terminations", "create"} {
 		repo := &fakeRepo{fail: step}
 		res, err := newService(&fakeSource{charges: ok}, repo).RunBill(ctx, "c1", "")
 		assert.EqualError(t, err, step+" failed", step)
@@ -232,4 +244,45 @@ func TestListBills(t *testing.T) {
 
 func TestNew_UsesTheClock(t *testing.T) {
 	assert.WithinDuration(t, time.Now(), New(nil, nil, nil, nil).now(), time.Second)
+}
+
+func TestRunBill_AProductThatEndedHasItsLaterChargesHeldBack(t *testing.T) {
+	c := charge()
+	c.OrderID, c.ItemID = "po-1", "i1"
+	repo := &fakeRepo{ended: []domain.Termination{{OrderID: "po-1", ItemKey: "i1", At: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}}}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{c}}, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunNothingToBill, res.State)
+	assert.Equal(t, []domain.HeldCharge{{ChargeID: c.ID, Reason: domain.HeldProductTerminated}}, res.Held)
+	assert.Empty(t, repo.created)
+}
+
+func terminationEvent() domain.TerminationEvent {
+	return domain.TerminationEvent{
+		OrderID: "term-1", CustomerID: "c1", Date: now,
+		Items: []byte(`[{"id":"1","action":"delete","originalOrderId":"po-1","originalItemId":"i1"}]`),
+	}
+}
+
+func TestProductsTerminated_RecordsTheEndedItemsUnderTheAccountLock(t *testing.T) {
+	repo := &fakeRepo{}
+
+	require.NoError(t, newService(&fakeSource{}, repo).ProductsTerminated(context.Background(), terminationEvent()))
+
+	assert.Equal(t, []string{"c1"}, repo.locked)
+	assert.Equal(t, "c1", repo.recordedFor)
+	assert.Equal(t, "term-1", repo.recordedBy)
+	assert.Equal(t, []domain.Termination{{OrderID: "po-1", ItemKey: "i1", At: now}}, repo.recorded)
+}
+
+func TestProductsTerminated_Failures(t *testing.T) {
+	err := newService(&fakeSource{}, &fakeRepo{}).ProductsTerminated(context.Background(), domain.TerminationEvent{OrderID: "term-1"})
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent)
+
+	for _, step := range []string{"lock", "record"} {
+		err := newService(&fakeSource{}, &fakeRepo{fail: step}).ProductsTerminated(context.Background(), terminationEvent())
+		assert.EqualError(t, err, step+" failed", step)
+	}
 }

@@ -43,3 +43,30 @@ func toResult(a domain.Activation) resultEvent {
 	}
 	return resultEvent{ServiceActivation: p}
 }
+
+// deactivationEvent is evt.service.deactivation.completed|failed (docs/interfaces/service-activation.json).
+type deactivationEvent struct {
+	ServiceDeactivation deactivationPayload `json:"serviceDeactivation"`
+}
+
+type deactivationPayload struct {
+	ID                   string     `json:"id"`
+	ExternalID           string     `json:"externalId"`
+	ServiceOrderID       string     `json:"serviceOrderId"`
+	ItemID               string     `json:"itemId"`
+	SagaID               string     `json:"sagaId,omitempty"`
+	ActivationExternalID string     `json:"activationExternalId"`
+	State                string     `json:"state"`
+	Reason               string     `json:"reason,omitempty"`
+	ConfigurationRef     string     `json:"configurationRef,omitempty"`
+	StartDate            time.Time  `json:"startDate"`
+	CompletionDate       *time.Time `json:"completionDate,omitempty"`
+}
+
+func toDeactivationResult(d domain.Deactivation) deactivationEvent {
+	return deactivationEvent{ServiceDeactivation: deactivationPayload{
+		ID: d.ID, ExternalID: d.ExternalID, ServiceOrderID: d.ServiceOrderID, ItemID: d.ItemID, SagaID: d.SagaID,
+		ActivationExternalID: d.ActivationExternalID, State: d.State, Reason: d.Reason, ConfigurationRef: d.ConfigurationRef,
+		StartDate: d.CreatedAt, CompletionDate: d.CompletedAt,
+	}}
+}

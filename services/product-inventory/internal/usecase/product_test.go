@@ -22,6 +22,16 @@ type fakeRepo struct {
 	list      []domain.Product
 	listArgs  [3]any
 	listTotal int
+
+	terminateErr error
+	terminated   []string
+	terminatedBy string
+	terminatedAt time.Time
+}
+
+func (f *fakeRepo) TerminateProducts(_ context.Context, customer string, ids []string, at time.Time) error {
+	f.terminated, f.terminatedBy, f.terminatedAt = ids, customer, at
+	return f.terminateErr
 }
 
 func (f *fakeRepo) CreateProducts(_ context.Context, p []domain.Product) error {
@@ -105,4 +115,33 @@ func TestListProducts_PassesTheFilterAndPaging(t *testing.T) {
 	assert.Len(t, got, 1)
 	assert.Equal(t, 9, total)
 	assert.Equal(t, [3]any{"c1", 5, 10}, repo.listArgs)
+}
+
+func termination(items string) domain.TerminationRequestedEvent {
+	return domain.TerminationRequestedEvent{OrderID: uuid.NewString(), CustomerID: "c1", Date: fixed, Items: []byte(items)}
+}
+
+func TestTerminationRequested_EndsTheProductsOfTheDeleteItems(t *testing.T) {
+	a, b := uuid.NewString(), uuid.NewString()
+	repo := &fakeRepo{}
+
+	err := newUC(repo).TerminationRequested(context.Background(),
+		termination(`[{"action":"delete","product":{"id":"`+a+`"}},{"action":"delete","product":{"id":"`+b+`"}}]`))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{a, b}, repo.terminated)
+	assert.Equal(t, "c1", repo.terminatedBy)
+	assert.Equal(t, fixed, repo.terminatedAt)
+}
+
+func TestTerminationRequested_FailuresArePropagated(t *testing.T) {
+	boom := errors.New("db down")
+	err := newUC(&fakeRepo{terminateErr: boom}).TerminationRequested(context.Background(),
+		termination(`[{"action":"delete","product":{"id":"`+uuid.NewString()+`"}}]`))
+	assert.ErrorIs(t, err, boom)
+
+	repo := &fakeRepo{}
+	err = newUC(repo).TerminationRequested(context.Background(), termination(`[]`))
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent)
+	assert.Empty(t, repo.terminated)
 }

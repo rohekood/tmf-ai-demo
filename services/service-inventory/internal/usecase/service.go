@@ -33,6 +33,18 @@ func (u *serviceUseCase) ServiceOrderStateChanged(ctx context.Context, evt domai
 	if err != nil {
 		return err
 	}
+	targets, err := domain.TerminationsOf(evt)
+	if err != nil {
+		return err
+	}
+	if len(targets) > 0 {
+		n, err := u.repo.TerminateServices(ctx, targets, u.now())
+		if err != nil {
+			return err
+		}
+		slog.InfoContext(ctx, "service order of delete items completed: services terminated", "serviceOrderId", evt.ServiceOrderID,
+			"productOrderId", evt.ProductOrderID, "terminated", n)
+	}
 	return u.repo.CreateServices(ctx, services)
 }
 

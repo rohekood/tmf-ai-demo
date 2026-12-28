@@ -11,6 +11,7 @@ type OrderTable struct {
 	CartID     string `gorm:"not null"`
 	CustomerID string `gorm:"not null"`
 	State      string `gorm:"not null"`
+	Kind       string `gorm:"not null;default:purchase"`
 	Cart       []byte `gorm:"type:jsonb;not null"`
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
@@ -41,3 +42,13 @@ type OutboxTable struct {
 
 // TableName is the outbox table.
 func (OutboxTable) TableName() string { return "outbox_events" }
+
+// TerminationTable is the product a termination order ends; product_id is unique.
+type TerminationTable struct {
+	ProductID string `gorm:"primaryKey;type:uuid"`
+	OrderID   string `gorm:"type:uuid;not null"`
+	CreatedAt time.Time
+}
+
+// TableName is the termination table.
+func (TerminationTable) TableName() string { return "product_terminations" }

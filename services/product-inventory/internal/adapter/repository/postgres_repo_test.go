@@ -57,6 +57,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+needle, fn)
 	case "query":
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
+	case "update":
+		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -202,4 +204,67 @@ func TestListProducts_PageQueryFailure(t *testing.T) {
 	_, _, err := repository.NewRepository(db).ListProducts(context.Background(), "", 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 	assert.Contains(t, err.Error(), "list products")
+}
+
+func TestTerminateProducts_EndsTheProductsOnceAndKeepsTheFirstDate(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	customer := "cust-" + uuid.NewString()
+	a, b := newProduct(uuid.NewString(), "i1", customer, t0), newProduct(uuid.NewString(), "i1", customer, t0)
+	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{a, b}))
+	later := t0.Add(48 * time.Hour)
+
+	require.NoError(t, repo.TerminateProducts(context.Background(), customer, []string{a.ID, b.ID}, later))
+	require.NoError(t, repo.TerminateProducts(context.Background(), customer, []string{a.ID}, later.Add(time.Hour)), "a redelivery changes nothing")
+
+	got, err := repo.GetProduct(context.Background(), a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StatusTerminated, got.Status)
+	require.NotNil(t, got.TerminationDate)
+	assert.True(t, got.TerminationDate.Equal(later), "the first date stands")
+	var audited int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'products' AND action = 'U' AND new_data->>'id' = ?`, a.ID).Scan(&audited).Error)
+	assert.Equal(t, 1, audited, "one audited update, the redelivery wrote none")
+	live := newProduct(uuid.NewString(), "i1", customer, t0)
+	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{live}))
+	got, err = repo.GetProduct(context.Background(), live.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.TerminationDate)
+}
+
+func TestTerminateProducts_RefusalsChangeNothing(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	customer := "cust-" + uuid.NewString()
+	mine := newProduct(uuid.NewString(), "i1", customer, t0)
+	foreign := newProduct(uuid.NewString(), "i1", "cust-"+uuid.NewString(), t0)
+	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{mine, foreign}))
+
+	err := repo.TerminateProducts(context.Background(), customer, []string{mine.ID, foreign.ID}, t0)
+	assert.ErrorIs(t, err, domain.ErrInvalidEvent, "another customer's product")
+	err = repo.TerminateProducts(context.Background(), customer, []string{mine.ID, uuid.NewString()}, t0)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	got, _ := repo.GetProduct(context.Background(), mine.ID)
+	assert.Equal(t, domain.StatusCreated, got.Status, "the whole call rolled back")
+}
+
+func TestTerminateProducts_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, needle string }{
+		{"user setting", "raw", "set_config"},
+		{"lookup", "query", "products"},
+		{"update", "update", "products"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db)
+			p := newProduct(uuid.NewString(), "i1", "c", t0)
+			require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{p}))
+			failWhen(t, db, tc.kind, tc.needle)
+
+			err := repo.TerminateProducts(context.Background(), "c", []string{p.ID}, t0)
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db terminate products failed")
+		})
+	}
 }

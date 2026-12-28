@@ -8,13 +8,24 @@
       "items": "[{id?, offeringId, quantity?}] (one product each; [] creates none)"
     }
   },
+  "evt.order.management.termination.requested": {
+    "description": "Consumed by services/product-inventory from q.product.inventory (bound to ex.domain.order with this routing key, next to evt.order.management.completed on the same consumer, which subscribes the completed event first); published by Order Management through its outbox when a termination order is accepted (docs/interfaces/order-management.json). Every item names a product (action delete): in one transaction each product is locked and set to status terminated with termination_date = terminationDate (the status and the date are set together, a CHECK constraint keeps them so), audited. A product that is terminated already is left as it is, so a redelivery or a second termination changes nothing and the first date stands; the row is kept. The customer is checked again: a product of another customer, an unknown product, a payload that is not JSON, an orderId or product id that is not a UUID, no customerId or terminationDate, no items or an item that is not a delete is dead-lettered (q.product.inventory.dlq) and nothing of the event is applied; a database failure is retried.",
+    "payload": {
+      "orderId": "uuid (required, the termination order)",
+      "customerId": "string (required: the customer who must own every product)",
+      "terminationDate": "RFC 3339 (required)",
+      "items": "[{action: 'delete' (required), product: {id: uuid (required)}, ...}] (non-empty; the other keys are not read here)",
+      "sagaId": "uuid (not read)"
+    }
+  },
   "GET /tmf-api/productInventory/v4/product": {
     "description": "TMF637 Product collection (read only; there is no POST). Needs a bearer token: product:read:any lists every product or, with relatedParty.id=<customerId>, one customer's; product:read plus the customer claim lists the token's own products (relatedParty.id may be omitted; naming another customer is 403); 401 without a valid token. Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count and X-Result-Count headers.",
     "response": {
       "id": "uuid",
       "href": "string",
-      "status": "string (created)",
+      "status": "string (created | terminated)",
       "creationDate": "date-time",
+      "terminationDate": "date-time (only on a terminated product: when its termination order was accepted)",
       "productOffering": "{id} (the cart item's offeringId)",
       "relatedParty": "[{id, role: customer}]",
       "productOrderItem": "[{productOrderId, orderItemId}]",

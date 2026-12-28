@@ -14,8 +14,14 @@ import (
 )
 
 type fakeUC struct {
-	got domain.OrderCompletedEvent
-	err error
+	got       domain.OrderCompletedEvent
+	err       error
+	terminate []domain.OrderCompletedEvent
+}
+
+func (f *fakeUC) TerminationRequested(_ context.Context, e domain.OrderCompletedEvent) error {
+	f.terminate = append(f.terminate, e)
+	return f.err
 }
 
 func (f *fakeUC) OrderCompleted(_ context.Context, e domain.OrderCompletedEvent) error {
@@ -51,4 +57,27 @@ func TestHandleOrderCompleted_FailureClasses(t *testing.T) {
 		assert.ErrorIs(t, err, boom)
 		assert.False(t, rabbitmq.IsPermanent(err))
 	})
+}
+
+func TestHandleTerminationRequested_PassesTheEventToTheTerminationUseCase(t *testing.T) {
+	uc := &fakeUC{}
+
+	err := handler.NewEventHandler(uc).HandleTerminationRequested(context.Background(),
+		[]byte(`{"sagaId":"s","orderId":"o","customerId":"c","items":[{"id":"1","action":"delete"}]}`))
+
+	require.NoError(t, err)
+	require.Len(t, uc.terminate, 1)
+	assert.Equal(t, "o", uc.terminate[0].OrderID)
+	assert.JSONEq(t, `[{"id":"1","action":"delete"}]`, string(uc.terminate[0].Items))
+	assert.Empty(t, uc.got.OrderID, "the completed path was not taken")
+}
+
+func TestHandleTerminationRequested_FailureClasses(t *testing.T) {
+	h := func(err error) *handler.EventHandler { return handler.NewEventHandler(&fakeUC{err: err}) }
+	assert.True(t, rabbitmq.IsPermanent(h(nil).HandleTerminationRequested(context.Background(), []byte(`{`))))
+	assert.True(t, rabbitmq.IsPermanent(h(domain.ErrInvalidEvent).HandleTerminationRequested(context.Background(), []byte(`{}`))))
+	boom := errors.New("db down")
+	err := h(boom).HandleTerminationRequested(context.Background(), []byte(`{}`))
+	assert.ErrorIs(t, err, boom)
+	assert.False(t, rabbitmq.IsPermanent(err))
 }

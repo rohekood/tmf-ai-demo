@@ -838,6 +838,9 @@ services:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - SERVICE_ACTIVATION_MOCK_FAIL_APPLY=${SERVICE_ACTIVATION_MOCK_FAIL_APPLY:-}
       - SERVICE_ACTIVATION_MOCK_FAIL_TEST=${SERVICE_ACTIVATION_MOCK_FAIL_TEST:-}
+      # Configuration references (mock-nms:<externalId>) whose rollback the mock NMS refuses: a failed deactivation
+      # of a terminated product (real-product-termination-order).
+      - SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK=${SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -941,6 +944,16 @@ services:
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
       - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
       - APP_ENV=${APP_ENV:-}
+      # POST /productOrder with delete items (ending a product) checks, before it accepts the order,
+      # that the product exists and belongs to the caller: the service reads Product Inventory as
+      # itself (OAuth2 client credentials, scope product:read:any). Dev-auth runs:
+      # AUTH_TOKEN_URL=http://token-issuer:9000/token (any client id, no secret); Auth0: the token
+      # endpoint of the tenant and the id and secret of a machine-to-machine application. An empty
+      # PRODUCT_INVENTORY_URL turns the termination off (the API answers 501).
+      - PRODUCT_INVENTORY_URL=${ORDER_MANAGEMENT_PRODUCT_INVENTORY_URL-http://product-inventory:8080}
+      - AUTH_TOKEN_URL=${AUTH_TOKEN_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/oauth/token}
+      - PRODUCT_INVENTORY_CLIENT_ID=${ORDER_MANAGEMENT_PRODUCT_CLIENT_ID:-order-management}
+      - PRODUCT_INVENTORY_CLIENT_SECRET=${ORDER_MANAGEMENT_PRODUCT_CLIENT_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy

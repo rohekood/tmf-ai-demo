@@ -14,10 +14,11 @@ GET customerBill?billingAccount.id= | customerBill/{id}
 ```
 
 Hexagonal like `services/rating` (`internal/core`, `internal/usecase`, `internal/adapter`),
-PostgreSQL via GORM and golang-migrate. The service **consumes nothing** and publishes one event,
-`evt.bill.issued`, through the transactional outbox (section 8). The probes report the database
-only (`/healthz` liveness, `/readyz` and `/health` readiness): a broker outage delays the event, it
-never stops a bill run.
+PostgreSQL via GORM and golang-migrate. The service publishes one event, `evt.bill.issued`, through the
+transactional outbox (section 8), and consumes one, `evt.order.management.termination.requested` from
+`q.billing.invoicing` (section 9). The probes report the database, the broker connection and the consumer
+(`/healthz` liveness, `/readyz` and `/health` readiness): a broker outage makes the service not ready and
+delays the event, it never makes a bill run wrong, because the termination is applied under the account's lock.
 
 ## 1. Where the charges come from (decision)
 Rating publishes no event (its charge-created event is `gap-025-rating-charge-created-event`) and
@@ -190,11 +191,36 @@ Customer Engagement turns it into a notification (its `ARCHITECTURE.md` section 
 * **Known limit.** The bills made before this change (and any made while the relay is `DEAD`) are
   not announced; there is no backfill, as no customer asked to be told late about an old bill.
 
+## 9. Ended products: `evt.order.management.termination.requested` (`real-product-termination-order`)
+A customer ended a product (`services/order-management/docs/ARCHITECTURE.md` s.1.7). **Billing stops** for it:
+* **The event** (queue `q.billing.invoicing` on `ex.domain.order`, dead letters `q.billing.invoicing.dlx` -> `.dlq`, pinned by
+  `cmd/server/topology_test.go`; consumer wired with `rabbitmq.Supervise` like the other services, `RABBITMQ_URL` now also used to
+  consume) carries the customer, the termination date and, per delete item, the order item the product was sold with
+  (`originalOrderId`, `originalItemId`). The use case `ProductsTerminated` records them in `terminated_items(billing_account_id,
+  order_id, item_key, terminated_at, termination_order_id)` (migration `000005`, audited, primary key on the first three so a redelivery,
+  or a second end of the same item, keeps the first date), under the account's advisory lock so it takes turns with a bill run.
+  The billing account is the customer id, as everywhere in this service (section 2).
+* **The bill run** (`RunBill`) reads the account's terminated items and `domain.Select` **holds back** every charge of an ended item that
+  Rating rated **at or after** the termination date: it is not billed and is reported in the run's `heldCharge` with reason
+  `productTerminated` (like `taxRateUnknown`). Rating's item key is the item id, or `#<position>` when the item had no id; the termination
+  names the item as Product Inventory does (id or position), so both forms match.
+* **Proration and refund (decision, owner confirmation requested): none.** The charges rated before the termination date are the
+  period the customer started and, for the recurring charge, **already paid at checkout** (section 4a): they stay on their bill, with the
+  prepaid amount, and nothing is credited or refunded for the unused rest of the period. Rejected: voiding the unbilled prepaid charge
+  (the customer paid at checkout, so voiding it would keep money with no VAT invoice behind it) and pro-rata credit notes (a commercial
+  policy that the owner has not set, and this service has no credit note document yet). Follow-up `real-product-termination-refund-policy`.
+* **Today no charge is held.** Rating books the first period at the order (it has no billing cycles yet), so a termination, which only
+  happens after the sale, finds nothing rated at or after its date: the first-period charge is still invoiced (paid at checkout, amount due 0)
+  and the hold is the guard for the periodic charges Rating will book (`gap-025-rating-usage` and recurring cycles). The behaviour is covered by the
+  unit, repository and broker-level tests and by a smoke that rates a later charge.
+* **Errors.** A payload that is not JSON, or an event without customer or date, with no delete item, or one that names no order item, is
+  dead-lettered (`rabbitmq.Permanent`); a database failure is retried.
+
 ## 7. Operation
 Environment: `DB_URL`, `RATING_URL` (an http(s) URL) and `RABBITMQ_URL` (all required), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
-Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL` and `RABBITMQ_URL`; the
+The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL` and `RABBITMQ_URL`; the
 broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
 provisioned in tmf-gitops too, as the queue is declared passively in production).

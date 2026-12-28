@@ -24,9 +24,11 @@ const (
 // TMF641 order item action and relationship type used by the first slice: every service is added,
 // and a customer facing service relies on the resource facing service that realises it.
 const (
-	ActionAdd   = "add"
-	RelReliesOn = "reliesOn"
-	idSeparator = "."
+	ActionAdd = "add"
+	// ActionDelete takes down the services of a product that ends (evt.order.management.termination.requested).
+	ActionDelete = "delete"
+	RelReliesOn  = "reliesOn"
+	idSeparator  = "."
 )
 
 // ErrInvalidEvent marks an event that can never be processed, however often it is redelivered:
@@ -83,11 +85,21 @@ type OrderItemRelationship struct {
 	OrderItem        OrderItemRef `json:"orderItem"`
 }
 
+// ItemTarget names the existing service a delete item takes down: the product order that sold it and
+// the id its service order item had in that order's service order (<product order item id>.<n>, the
+// numbering Decompose gives, so the same rule finds the same service).
+type ItemTarget struct {
+	OrderID string `json:"orderId"`
+	ItemID  string `json:"itemId"`
+}
+
 // ServiceOrderItem is one TMF641 ServiceOrderItem, derived from one product order item.
 type ServiceOrderItem struct {
 	ID string `json:"id"`
-	// Action is always add in the first slice.
+	// Action is add (a sold product) or delete (a terminated one).
 	Action string `json:"action"`
+	// Terminates is set on a delete item: the service it takes down.
+	Terminates *ItemTarget `json:"terminates,omitempty"`
 	// ProductOrderItemID and OfferingID name the product order item the service item came from.
 	ProductOrderItemID string                  `json:"productOrderItemId"`
 	OfferingID         string                  `json:"offeringId"`
@@ -132,6 +144,10 @@ func Decompose(o OrderCompletedEvent, catalog Catalog, now time.Time) (Decomposi
 		ID         string         `json:"id"`
 		OfferingID string         `json:"offeringId"`
 		Config     map[string]any `json:"productConfig"`
+		Action     string         `json:"action"`
+		// OriginalOrderID and OriginalItemID name, on a delete item, the order item that sold the product.
+		OriginalOrderID string `json:"originalOrderId"`
+		OriginalItemID  string `json:"originalItemId"`
 	}
 	if len(o.Items) > 0 {
 		if err := json.Unmarshal(o.Items, &raw); err != nil {
@@ -147,6 +163,18 @@ func Decompose(o OrderCompletedEvent, catalog Catalog, now time.Time) (Decomposi
 		id := it.ID
 		if id == "" {
 			id = strconv.Itoa(i)
+		}
+		if it.Action == ActionDelete {
+			if it.OriginalOrderID == "" || it.OriginalItemID == "" {
+				return Decomposition{}, fmt.Errorf("%w: order %s delete item %s names no order item it ends", ErrInvalidEvent, o.OrderID, id)
+			}
+			rule, ok := catalog.TerminationRuleFor(it.OfferingID)
+			if !ok {
+				unmapped = append(unmapped, id)
+				continue
+			}
+			so.Items = append(so.Items, deleteItems(id, it.OfferingID, rule, ItemTarget{OrderID: it.OriginalOrderID, ItemID: it.OriginalItemID})...)
+			continue
 		}
 		rule, ok := catalog.RuleFor(it.OfferingID)
 		if !ok {
@@ -178,6 +206,23 @@ func serviceItems(productItemID, offeringID string, rule Rule, config map[string
 		items[0].Relationships = append(items[0].Relationships,
 			OrderItemRelationship{RelationshipType: RelReliesOn, OrderItem: OrderItemRef{ID: rfs.ID}})
 		items = append(items, rfs)
+	}
+	return items
+}
+
+// deleteItems expands one terminated product by its rule: a delete item for the service (a CFS) and
+// one per RFS, numbered like serviceItems numbers them, each naming the service item it takes down
+// (the original order item's id and the same number).
+func deleteItems(productItemID, offeringID string, rule Rule, original ItemTarget) []ServiceOrderItem {
+	refs := append([]ServiceRef{rule.Service}, rule.RFS...)
+	items := make([]ServiceOrderItem, len(refs))
+	for n, ref := range refs {
+		items[n] = ServiceOrderItem{
+			ID: productItemID + idSeparator + strconv.Itoa(n+1), Action: ActionDelete,
+			ProductOrderItemID: productItemID, OfferingID: offeringID,
+			Service:    ServiceRefOrValue{ServiceSpecification: ServiceSpecificationRef{ID: ref.ID, ReferredType: ref.Type}},
+			Terminates: &ItemTarget{OrderID: original.OrderID, ItemID: original.ItemID + idSeparator + strconv.Itoa(n+1)},
+		}
 	}
 	return items
 }

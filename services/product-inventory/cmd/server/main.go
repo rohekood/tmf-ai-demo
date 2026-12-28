@@ -124,9 +124,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", productQueue, err)
 		}
-		if err := c.Subscribe(rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted); err != nil {
-			_ = c.Close()
-			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", productQueue, rabbitmq.EvtOrderManagementCompleted, err)
+		for _, r := range []struct {
+			key    string
+			handle rabbitmq.ConsumerHandler
+		}{
+			{rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted},
+			{rabbitmq.EvtOrderManagementTerminationRequested, events.HandleTerminationRequested},
+		} {
+			if err := c.Subscribe(r.key, r.handle); err != nil {
+				_ = c.Close()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", productQueue, r.key, err)
+			}
 		}
 		return func() { _ = c.Close() }, nil
 	}
