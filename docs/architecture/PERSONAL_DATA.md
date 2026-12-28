@@ -8,12 +8,12 @@ Evidence base: `origin/main` at `f2ecae83` (outbox facts: `fb9db945`), read from
 Code facts were read at `f2ecae83` and the outbox facts re-read after #801 (outbox pruning in the remaining services) merged as `fb9db945`. #800 (payment method tokenization; adds `saga_instances.payment_method_token` in POCV) was still open and is **not** in the inventory unless marked. Where a statement depends on #800, it says so.
 
 **What is decided and what is a recommendation.** Rules about *mechanism* (what an erase does,
-idempotency, ordering) are decided by this document. Every *period* (how long legal records are
-kept, how long tombstones live) and every legal basis is a **recommendation that needs owner or legal
-confirmation**; it is labelled **(recommendation)**. The repository does not name the jurisdiction
-the operator is subject to, and no retention period had been decided before this document (no
-`decisions` entry on the board says otherwise). The open questions are listed in section 6 and on the
-task (`questions`).
+idempotency, ordering) are decided by this document. On 2026-12-28 the owner answered the three open
+questions (section 6): the deployment is treated as **EU / GDPR**, the recommended legal periods
+(7 years, 13 months, 30 days, ledger, 72 hours) are **decided**, Credit Check keeps a history only
+while there are open arrears or recent defaults, and an erasure **requests deletion at the external
+providers by default**. Two figures the owner did not fix (what counts as a "recent" default and how
+long a kept credit row is held) remain labelled **(recommendation)**. Nothing is open.
 
 Related: [POSTGRES_STANDARDS.md](POSTGRES_STANDARDS.md) (audit and outbox rules),
 [../BACKUP_RESTORE.md](../BACKUP_RESTORE.md), [../interfaces/customer-erasure.json](../interfaces/customer-erasure.json)
@@ -45,7 +45,7 @@ systems).
 | **D2** customer-keyed operational data with no legal retention duty | carts, qualification sessions, pending carts, pricing tier, notifications, loyalty, appointments, consent records, free-text tickets | **Erase** (delete the row) |
 | **D3** legal-retention records | bills and bill lines, rated charges, payments, billing accounts, product orders and their totals, accepted quotes, signed agreements | **Anonymise** now (unlink from the person), **delete** when the legal period ends |
 | **D4** payment data | payment-method tokens and details, the provider token stored on payments and on a saga | **Erase** the token here and at the provider; keep the payment record (D3) |
-| **D5** credit data | `credit_history` | Owner decision pending (section 6, question 2) |
+| **D5** credit data | `credit_history` | **Delete**, unless open arrears or a recent default: then keep restricted for a limited time, then delete (section 4.7, decided 2026-12-28) |
 | **D6** audit copies | `audit.logged_actions` rows copying D1 to D5 rows | **Redact** in place (section 4.8) |
 | **D7** messaging copies | `outbox_events` payloads, messages in queues and DLQs | **Scrub** / **purge** (section 4.9) |
 | **D8** logs | structured log lines (customer ids, never names by rule) | Retention bound, no direct identifiers (section 4.11) |
@@ -383,7 +383,7 @@ credit-check keeps the earliest date), so a late update **recreates** the row an
    when the record is a legal one (D3), and drops it otherwise. A saga in flight when the event
    arrives is allowed to reach a terminal state first; the erase then anonymises it (POCV), and
    the compensation commands it still sends carry no personal data.
-4. **Ledger retention (recommendation)**: at least the backup retention plus 30 days and never under
+4. **Ledger retention (decided 2026-12-28)**: at least the backup retention plus 30 days and never under
    90 days. After that the id can no longer come back from a backup or a DLQ replay.
 
 ### 4.6 Erase or anonymise, per data class (decided; periods in 4.7)
@@ -394,7 +394,7 @@ credit-check keeps the earliest date), so a late update **recreates** the row an
 | D2 operational, no legal duty | **Erase**: delete the row | carts, sessions, pending carts, tiers, messages, loyalty, consent records, appointments of a cancelled visit |
 | D3 legal records | **Anonymise**: keep the row, replace the customer link by the tombstone id, null or replace every D1 and D4 field in it. Delete when the legal period ends (a retention job, owned by `real-data-retention-policy`) | bills, bill lines, charges, payments, billing accounts, product orders, accepted quotes, signed agreements |
 | D4 payment data | **Erase** `payment_methods.token` and `details`, the saga token, and replace `payments.payment_method_id` by `erased`. **Ask the provider to delete the vaulted method** (a port operation, task `real-gdpr-erasure-external-systems`) | |
-| D5 credit | **Owner decision** (4.7, question 2). Until decided: delete | `credit_history` |
+| D5 credit | **Delete**, unless open arrears or a recent default (4.7, decided 2026-12-28) | `credit_history` |
 | D6 audit | **Redact** (4.8) | |
 | D7 messaging | **Scrub** and **purge** (4.9) | |
 
@@ -404,23 +404,24 @@ nulled.
 
 ### 4.7 What is kept for legal reasons, and for how long
 
-All periods are **recommendations** needing owner or legal confirmation; no period was decided
-before this document and the jurisdiction is not stated in the repository. Two constants of the
+**Decided by the owner on 2026-12-28**: the deployment is subject to **EU law and the GDPR**, and the
+periods below marked decided are adopted as proposed. Only the two credit-history figures are still
+labelled **(recommendation)** because the owner gave no value. Two constants of the
 mechanism are decided: a retained record is **anonymised** (never kept under the customer's id), and
 it is **deleted** when its period ends.
 
-| Record | Where | Recommendation | Basis to confirm |
+| Record | Where | Period | Basis |
 |---|---|---|---|
-| Invoices (bills, bill lines) and the charges they were built from | `bills`, `bill_lines`, `charges` | **7 years from the end of the financial year of issue** (accounting and tax duties commonly require 6 to 10 years depending on the member state) | accounting and tax law |
-| Payment records (captured, declined and voided payments, the closed billing account) | `payments`, `billing_accounts` | **7 years**, same clock as the invoice they paid | accounting law, payment-scheme rules |
-| Orders and accepted quotes behind an invoice | `product_orders`, `quotes`, `decompositions`, `service_orders` | **7 years**, anonymised; operational copies in services that do not back an invoice (service and product inventory) are anonymised and follow `real-data-retention-policy` | supporting documents |
-| Signed agreements | `agreements` | **7 years after the end of the agreement** (limitation period for contract claims differs widely) | contract and limitation law |
-| Credit history | `credit_history` | **Owner decision** (question 2). Recommendation: delete at erasure when there is no open arrears; keep a row with arrears above zero or a default in the last 24 months, **under the customer id, restricted to debt recovery and fraud checks**, until the debt is settled or 24 months pass, then delete | legitimate interest, local credit-reporting rules |
+| Invoices (bills, bill lines) and the charges they were built from | `bills`, `bill_lines`, `charges` | **7 years from the end of the financial year of issue, decided** (accounting and tax duties commonly require 6 to 10 years depending on the member state) | accounting and tax law |
+| Payment records (captured, declined and voided payments, the closed billing account) | `payments`, `billing_accounts` | **7 years, decided**, same clock as the invoice they paid | accounting law, payment-scheme rules |
+| Orders and accepted quotes behind an invoice | `product_orders`, `quotes`, `decompositions`, `service_orders` | **7 years, decided**, anonymised; operational copies in services that do not back an invoice (service and product inventory) are anonymised and follow `real-data-retention-policy` | supporting documents |
+| Signed agreements | `agreements` | **7 years after the end of the agreement, decided** (limitation period for contract claims differs widely) | contract and limitation law |
+| Credit history | `credit_history` | **Decided 2026-12-28: delete at erasure unless there are open arrears (`arrears_amount` above zero) or a recent default (`defaults_last_24_months` above zero); those rows are kept** on legitimate interest, **under the customer id, restricted to debt recovery and fraud checks, for a limited time, then deleted**. What "recent" means and how long: **(recommendation)** a default in the last 24 months; hold until the arrears are settled, and in any case at most 24 months after the erasure request, then delete. A kept row stops being updated from `evt.customer.created\|updated` and is deleted by a retention job. Confirmation outcome: `retained` when kept, `erased` otherwise | legitimate interest (GDPR Art. 6(1)(f), Art. 17(3)(e)), local credit-reporting rules |
 | Proof that an erasure happened | the ledger in 4.10 | the same period as the tombstone ledger (4.5) | accountability |
-| Audit rows | `audit.logged_actions` | rows of D3 tables: the table's own period; others: **13 months** (recommendation); in both cases personal columns are redacted first (4.8). The platform-wide figure belongs to `real-audit-log-retention` | security and accountability |
+| Audit rows | `audit.logged_actions` | rows of D3 tables: the table's own period; others: **13 months, decided**; in both cases personal columns are redacted first (4.8). The platform-wide figure belongs to `real-audit-log-retention` | security and accountability |
 | Consent records | `privacy_consents` | **deleted with the customer**; the erasure ledger is the proof | n/a |
 
-### 4.8 Audit tables (decided mechanism, recommended periods)
+### 4.8 Audit tables (decided mechanism and periods)
 
 `audit.logged_actions` copies every row, so erasing a table without the audit copies erases
 nothing. The trail of **who did what and when** is wanted; the **content of the rows** is not.
@@ -475,7 +476,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   is configuration (`ERASURE_EXPECTED_SERVICES`) so a missing consumer is visible. A customer is
   **complete** when every expected service has confirmed.
 * **Reporting**: metric `customer_erasures_pending` and an alert when a request is not complete
-  after **72 hours** (recommendation; a data subject must be answered within one month at the
+  after **72 hours** (decided 2026-12-28; a data subject must be answered within one month at the
   latest), plus a read-only query by `customer_ref` for the operator who answers the data subject.
   A service whose queue is dead-lettered is the usual reason: the DLQ depth alert
   (`gap-006-dlq-operability-and-topology`) is the first signal.
@@ -491,12 +492,16 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   that republishes `evt.customer.deleted` for those entries. Design details are the first item of
   `real-gdpr-erasure-customer-management`.
 * **Logs**: no name, e-mail, phone or address in a log line (ids only, as today); retention of
-  application logs **30 days** (recommendation), set where logs are shipped. A check for direct
+  application logs **30 days** (decided 2026-12-28), set where logs are shipped. A check for direct
   identifiers in log statements is part of each service task.
-* **External systems**: erasure requests to the identity provider, the payment provider (delete the
+* **External systems (decided 2026-12-28: deletion is requested by default)**: an erasure sends a
+  delete request to each external provider: the identity provider, the payment provider (delete the
   vaulted method behind each erased token), the notification provider (delivery logs) and the credit
-  bureau are port operations that do not exist yet; they are documented in the provider contracts
-  (`docs/interfaces/external/`) by `real-gdpr-erasure-external-systems`.
+  bureau. This is a default step of every erasure, not an opt-in. A failed request is **retried**
+  with backoff and, when it still fails, **reported** (it keeps the request pending in 4.10 and
+  raises the alert, so it is never silently dropped). Each is a port operation that does not exist
+  yet; they are documented in the provider contracts (`docs/interfaces/external/`) by
+  `real-gdpr-erasure-external-systems`. Data a provider must keep by law is named in its contract.
 
 ### 4.12 Failure handling
 
@@ -547,13 +552,15 @@ Recorded on the task (`decisions`, `questions`):
   every service with a customer link consumes; one transaction per service; random per-service
   tombstone id; HMAC ledger; audit is redacted, not deleted; confirmation event and the completion
   ledger in Customer Management; backups replay the erasure.
-* **Recommendation, needs owner or legal confirmation**: 7 years for invoices, payments, orders and
-  agreements; 13 months for other audit rows; ledger retention (backup retention + 30 days, at least
-  90); 72 hours completion alert; 30 days log retention.
-* **Questions for the owner**: (1) the jurisdiction and the legal retention periods in 4.7;
-  (2) what Credit Check does with a former customer's history (delete always, or keep open arrears
-  and recent defaults restricted); (3) whether a customer's erasure also requests deletion at the
-  external providers by default.
+* **Decided by the owner on 2026-12-28**: jurisdiction EU / GDPR; 7 years for invoices, payments,
+  orders and agreements (anonymised); 13 months for other audit rows; 30 days for logs; ledger
+  retention of backup retention + 30 days (at least 90); 72 hours completion alert; Credit Check
+  deletes a former customer's history unless there are open arrears or recent defaults, which it
+  keeps restricted for a limited time and then deletes; an erasure requests deletion at the external
+  providers by default, with retries and reporting.
+* **Recommendation (no value decided)**: "recent default" = within 24 months; kept credit rows are
+  held until the arrears are settled and at most 24 months after the erasure request.
+* **Open questions**: none.
 
 ## 7. Not covered
 

@@ -62,6 +62,12 @@
       "recorded_by": "task-worker",
       "decision": "Created 24 follow-up tasks (kit, e2e, external systems, customer-management, party-management, billing-invoicing, geo-address, 14 consumers) without editing any existing task.",
       "rationale": "Kit first so 20 services share one implementation; e2e proves the chain."
+    },
+    {
+      "timestamp": "2026-12-28T06:46:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answers of 2026-12-28 adopted as decided in docs/architecture/PERSONAL_DATA.md and docs/interfaces/customer-erasure.json: (1) jurisdiction EU/GDPR with the recommended periods: 7 years for invoices, payments, orders and agreements (anonymised), 13 months other audit rows, 30 days logs, ledger retention of backup retention + 30 days (at least 90), 72 hour completion alert; (2) Credit Check deletes credit history unless open arrears or recent defaults, which are kept restricted on legitimate interest for a limited time, then deleted; (3) erasure requests deletion at every external provider by default, with retries and reporting.",
+      "rationale": "Answers given by the owner. The owner fixed no value for 'recent' or 'limited time', so the doc keeps them labelled as recommendations (default within 24 months, hold until settled and at most 24 months after the erasure request) instead of presenting invented figures as decided. Rejected: making provider deletion a flag (owner said default) and editing tasks that existed on main (only the two new follow-up tasks real-gdpr-erasure-credit-check and real-gdpr-erasure-external-systems were changed)."
     }
   ],
   "questions": [
@@ -69,19 +75,25 @@
       "timestamp": "2026-12-28T00:52:59Z",
       "raised_by": "task-worker",
       "question": "Which jurisdiction and legal retention periods apply to invoices, payment records, orders, signed agreements and audit rows?",
-      "context": "docs/architecture/PERSONAL_DATA.md 4.7 recommends 7 years (financial year end) for invoices, payments, orders and agreements and 13 months for other audit rows; the repo does not name a jurisdiction. The doc and tasks proceed on the recommendation."
+      "context": "docs/architecture/PERSONAL_DATA.md 4.7 recommends 7 years (financial year end) for invoices, payments, orders and agreements and 13 months for other audit rows; the repo does not name a jurisdiction. The doc and tasks proceed on the recommendation.",
+      "answer": "EU/GDPR, use recommendations",
+      "answered_at": "2026-12-28T06:46:48Z"
     },
     {
       "timestamp": "2026-12-28T00:52:59Z",
       "raised_by": "task-worker",
       "question": "What should Credit Check do with a former customer's credit history on erasure: always delete, or keep rows with open arrears or a default in the last 24 months, restricted to debt recovery and fraud checks?",
-      "context": "Credit Check owns the history (owner decision gap-025-credit-history-source). Recommendation in 4.7; real-gdpr-erasure-credit-check deletes until answered."
+      "context": "Credit Check owns the history (owner decision gap-025-credit-history-source). Recommendation in 4.7; real-gdpr-erasure-credit-check deletes until answered.",
+      "answer": "Keep if arrears/defaults",
+      "answered_at": "2026-12-28T06:46:48Z"
     },
     {
       "timestamp": "2026-12-28T00:52:59Z",
       "raised_by": "task-worker",
       "question": "Should a customer's erasure by default also request deletion at the external providers (payment vault, identity provider, notification provider, credit bureau)?",
-      "context": "Section 4.11; task real-gdpr-erasure-external-systems records the answer."
+      "context": "Section 4.11; task real-gdpr-erasure-external-systems records the answer.",
+      "answer": "Yes, by default",
+      "answered_at": "2026-12-28T06:46:48Z"
     }
   ],
   "git": {

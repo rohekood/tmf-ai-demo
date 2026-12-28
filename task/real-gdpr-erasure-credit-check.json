@@ -1,6 +1,6 @@
 {
   "title": "GDPR erasure: credit-check erases or anonymises a customer's data on evt.customer.deleted",
-  "description": "Priority: P2. credit-check holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Credit Check owns the credit history (owner decision gap-025-credit-history-source) and consumes only evt.customer.created|updated. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "description": "Priority: P2. credit-check holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Credit Check owns the credit history (owner decision gap-025-credit-history-source) and consumes only evt.customer.created|updated. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Owner decision 2026-12-28 (question 2 of real-gdpr-erasure-contract, 'Keep if arrears/defaults'): on erasure delete the credit history unless there are open arrears (arrears_amount above zero) or a recent default (defaults_last_24_months above zero); those rows are kept on legitimate interest, restricted to debt recovery and fraud checks, for a limited time and then deleted. 'Recent' and 'limited time' have no decided value; the recommendation is a default within 24 months and a hold until settled, at most 24 months after the erasure request.",
   "status": "open",
   "milestone": "M5",
   "area": "services/credit-check",
@@ -15,7 +15,7 @@
       "done": false
     },
     {
-      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: credit_history: per the owner's answer to question 2 on real-gdpr-erasure-contract (recommendation: delete when no open arrears and no default in 24 months; otherwise keep, restricted, until settled or 24 months); a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md sections 4.6 and 4.7: credit_history is deleted unless arrears_amount > 0 or defaults_last_24_months > 0 (owner decision 2026-12-28); a kept row stays under the customer id, is restricted to debt recovery and fraud checks, is no longer updated from evt.customer.created|updated, and is deleted by a retention job when the arrears are settled or 24 months after the erasure request (recommendation, no decided value; make it configuration); outcome is erased, retained (row kept) or nothing_found; a second delivery changes nothing and still confirms",
       "done": false
     },
     {
@@ -31,7 +31,7 @@
       "done": false
     },
     {
-      "step": "Blocked in practice on the owner's answer to question 2 of real-gdpr-erasure-contract; until answered the implementation deletes the row",
+      "step": "Tests cover: no arrears and no default (deleted); open arrears (kept, restricted); recent default (kept, restricted); kept row deleted when settled or after the period; late customer.updated does not change a kept row; replay is idempotent",
       "done": false
     },
     {
