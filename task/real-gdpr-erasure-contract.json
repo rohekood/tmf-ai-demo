@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "Review follow-ups folded in and task real-gdpr-erasure-contract-followups removed (it was new in this PR and had no items left): loyalty audit trigger cited at :34; scrubbed pending outbox rows get a terminal never-relayed status per service (DEAD or added, defined in the consumer kit); customer-erasure.json labels the 24 months default a recommendation; the 72h alert is no longer labelled a recommendation. pocv outbox pruning corrected (POCV_OUTBOX_RETENTION on main); only pricing has no outbox pruner.",
       "rationale": "Review round 1 asked for these; an empty follow-up task would be an invalid board entry, and no task from main was edited."
+    },
+    {
+      "timestamp": "2026-12-28T10:28:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure journal lives in a versioned, append-only, write-once (object lock) bucket next to the off-host backups, one object per entry, with a credential that can append but not read or delete. PITR of the customer-management database is not required. PERSONAL_DATA.md 4.11 and 6, BACKUP_RESTORE.md step 6, and the new tasks consumer-kit and customer-management now state this as decided.",
+      "rationale": "Owner answered 'Write-once bucket' on 2026-12-28. Rejected: requiring PITR/continuous WAL archiving instead, because the owner did not choose it and it would not recreate the consumers' tombstones. No task that existed on main was edited."
     }
   ],
   "questions": [
@@ -111,7 +117,9 @@
       "timestamp": "2026-12-28T06:53:16Z",
       "raised_by": "task-worker",
       "question": "Where should the erasure journal live (the append-only replay record outside Postgres)? Recommended: a versioned write-once (object lock) bucket or prefix next to the off-host backups, with an append-only credential. Alternative: require PITR/continuous WAL archiving of the customer-management database.",
-      "context": "docs/architecture/PERSONAL_DATA.md 4.11. Without a store outside the restored databases (or PITR), an erasure made after the newest backup (up to 6 h) is lost in a restore and cannot be replayed. The contract and tasks fix the required properties and proceed on the recommendation; the store is a new durable dependency only the owner can approve."
+      "context": "docs/architecture/PERSONAL_DATA.md 4.11. Without a store outside the restored databases (or PITR), an erasure made after the newest backup (up to 6 h) is lost in a restore and cannot be replayed. The contract and tasks fix the required properties and proceed on the recommendation; the store is a new durable dependency only the owner can approve.",
+      "answer": "Write-once bucket",
+      "answered_at": "2026-12-28T10:28:17Z"
     }
   ],
   "git": {

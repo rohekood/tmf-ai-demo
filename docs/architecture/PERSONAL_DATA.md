@@ -12,7 +12,8 @@ idempotency, ordering) are decided by this document. On 2026-12-28 the owner ans
 questions (section 6): the deployment is treated as **EU / GDPR**, the recommended legal periods
 (7 years, 13 months, 30 days, ledger, 72 hours) are **decided**, Credit Check keeps a history only
 while there are open arrears or recent defaults, and an erasure **requests deletion at the external
-providers by default**. Two figures the owner did not fix (what counts as a "recent" default and how
+providers by default**. The erasure journal is a versioned write-once bucket next to the off-host
+backups (4.11); PITR is not required. Two figures the owner did not fix (what counts as a "recent" default and how
 long a kept credit row is held) remain labelled **(recommendation)**. Nothing is open.
 
 Related: [POSTGRES_STANDARDS.md](POSTGRES_STANDARDS.md) (audit and outbox rules),
@@ -501,10 +502,10 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      Management appends one entry per erasure request: `customer_ref` (4.5), the customer id
      **encrypted** with `ERASURE_LEDGER_KEY` (a key held outside the database and outside the
      journal), `requested_at`. Entries are never updated or deleted before the ledger retention of
-     4.5 ends (backup retention + 30 days, at least 90). Recommended store: a versioned, write-once
-     (object lock) bucket or prefix next to the off-host backups, one object per entry, with a
-     credential that can append but not read or delete. Which store is an owner choice (question
-     recorded on the task); the contract only fixes the properties above.
+     4.5 ends (backup retention + 30 days, at least 90). Store (decided by the owner on 2026-12-28): a versioned, write-once
+     (object lock) bucket next to the off-host backups, one object per entry, with a credential
+     that can append but not read or delete. PITR of the customer-management database is not
+     required.
   2. **Append first, then delete.** The journal entry is written and confirmed **before** the delete
      transaction runs. If the journal cannot be written, the erasure request fails and is retried
      (never silently skipped); an entry whose delete later fails is harmless, because replay is
@@ -519,13 +520,11 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      consumer re-erases, re-writes its tombstone and confirms, and the external providers are asked
      again (a provider answering `nothing_found` is a success). The command exits when the ledger shows
      every expected service confirmed for every replayed entry; only then is traffic opened.
-  4. **Gap until the journal exists, stated plainly.** Until the journal (or PITR of the databases,
-     which also keeps the ledgers) is operated, an erasure made after the newest backup **is lost in
+  4. **Gap until the journal exists, stated plainly.** Until the journal bucket is operated, an erasure made after the newest backup **is lost in
      a restore and cannot be replayed by the platform**. The operator then has only the identity
      provider's records of deleted users and the support requests that triggered erasures, and must
-     re-issue those by hand; this is a known compliance gap, not a supported path. PITR for the
-     customer-management database alone is enough to keep the ledger; it does not bring back the
-     consumers' tombstones, which the replay recreates.
+     re-issue those by hand; this is a known compliance gap, not a supported path. PITR is not required: it would keep only the
+     customer-management ledger, not the consumers' tombstones, which the replay recreates.
 * **Logs**: no name, e-mail, phone or address in a log line (ids only, as today); retention of
   application logs **30 days** (decided 2026-12-28), set where logs are shipped. A check for direct
   identifiers in log statements is part of each service task.
@@ -593,7 +592,7 @@ Recorded on the task (`decisions`, `questions`):
   deletes a former customer's history unless there are open arrears or recent defaults, which it
   keeps restricted for a limited time and then deletes; an erasure requests deletion at the external
   providers by default, with retries and reporting.
-* **Open, owner choice**: where the erasure journal lives (4.11); the contract fixes its properties and recommends the off-host backup storage.
+* **Decided 2026-12-28**: the erasure journal lives in a versioned write-once (object lock) bucket next to the off-host backups (4.11); PITR is not required.
 * **Recommendation (no value decided)**: "recent default" = within 24 months; kept credit rows are
   held until the arrears are settled and at most 24 months after the erasure request.
 * **Open questions**: none.

@@ -91,11 +91,11 @@ off-host copy, then an alert if the run fails or the newest backup is older than
    rolls back the ledgers that record the erasures, so every erasure made after the backup is missing
    from the restored databases. Keep ingress and the BFF closed, then run the replay command of
    customer-management (task `real-gdpr-erasure-customer-management`) against the **erasure journal**,
-   which lives outside Postgres and is not touched by the restore
+   a write-once (object lock) bucket next to the off-host backups, outside Postgres and untouched by the restore
    ([architecture/PERSONAL_DATA.md](architecture/PERSONAL_DATA.md) section 4.11). It re-deletes every
    journaled customer that reappeared, republishes `evt.customer.deleted` and returns when every expected
-   service has confirmed. Only then open traffic. Without the journal (or PITR), erasures after the newest
-   backup cannot be replayed: see section 4.11, item 4.
+   service has confirmed. Only then open traffic. Without the journal, erasures after the newest
+   backup cannot be replayed: see section 4.11, item 4. PITR is not required for this.
 
 ## 6. Verification after a restore
 
