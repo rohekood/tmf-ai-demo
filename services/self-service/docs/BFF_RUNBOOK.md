@@ -95,7 +95,7 @@ image are versioned independently: chart versions are bumped by hand in `Chart.y
 `self-service-v<semver>-bff` image tags come from semantic-release on `main` and are picked up by the
 tmf-gitops ImagePolicy (`^self-service-v(.*)-bff$`, `>=0.0.0-0`). Rollout order:
 
-1. Release a self-service version containing the endpoints (a `feat:`/`fix:` merge to `main`); wait for
+1. Release a self-service version containing the endpoints (any merge to `main` touching `services/self-service/**` or `pkg/**` releases at least a patch; see `docs/RELEASING.md`); wait for
    its `-bff` image.
 2. Confirm tmf-gitops has moved the bff image tag to it.
 3. Only then set `bff.probes.enabled: true` in the tmf-gitops values.

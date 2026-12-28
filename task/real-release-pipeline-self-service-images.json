@@ -1,0 +1,60 @@
+{
+  "title": "Real release pipeline: release on plain-titled merges and publish the self-service images",
+  "description": "Priority: P1. Owner approved 2026-12-28. Every service CI releases with semantic-release's default Angular analyzer, which only releases on feat:/fix:/breaking commits. The harness squash-merges with plain-English PR titles (for example 'Payment method tokenization end to end (#800)'), so every run since the titles lost their prefixes logs 'No releasable commits found. Skipping Docker build.' (self-service run 52299738535; qualification run 52291166140 finds no release in 660 commits). ghcr.io/rohekood/self-service has never been published (self-service-v0.24.0 was pushed by hand, no build), so the self-service and bff charts, whose image.repository now defaults to it, cannot pull in Kubernetes. Owner decision 2026-12-26: this is a real production system, not a demo, so the release path must work. Fix: one shared commit-analyzer config (.github/semantic-release/base.json) that releases a patch on any commit and keeps minor for feat: and major for breaking, used by self-service-ci.yml and _service-ci-template.yml; plus a force_release workflow_dispatch input on self-service (the template already forces a patch on dispatch). Not done here: a PR-title lint (needs the harness agents to title PRs conventionally, which lives in .claude/, a human-merge path; recommended as an owner follow-up). Touches .github/workflows/, a human-merge path.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "milestone": "M5",
+  "area": ".github/workflows, docs",
+  "depends_on": [],
+  "skill": null,
+  "checklist": [
+    {
+      "step": "Diagnosis confirmed with evidence: no commit in the last 300 has a feat:/fix: prefix; the last release run logs show no release for self-service and qualification; a dry run with the old config reports 'Analysis of 660 commits complete: no release'",
+      "done": true
+    },
+    {
+      "step": ".github/semantic-release/base.json holds the one release config (breaking=major, feat=minor, everything else=patch); self-service-ci.yml and _service-ci-template.yml both build .releaserc.json from it with jq",
+      "done": true
+    },
+    {
+      "step": "Dry run of the generated config in a scratch clone of main: self-service gives 'next release version is 0.24.1', qualification (monorepo) gives 0.7.1; no tags pushed",
+      "done": true
+    },
+    {
+      "step": "self-service-ci.yml gets a force_release workflow_dispatch input (patch tag + images); the template's existing dispatch force-release is kept; actionlint passes on all workflows",
+      "done": true
+    },
+    {
+      "step": "Merging this PR publishes ghcr.io/rohekood/self-service:self-service-v0.24.1-bff and :self-service-v0.24.1-ui (plus latest-bff, latest-ui): stated in the PR; the hand-pushed v0.24.0 tag does not block it because semantic-release only needs it as the last release in main's history",
+      "done": true
+    },
+    {
+      "step": "docs/RELEASING.md describes the process (triggers, rules, forcing, local dry run, open recommendation); README and BFF_RUNBOOK point to it",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks and the board validator pass",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T13:02:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Option (a) with a shared base.json, releasing a patch on any commit, plus (b) a force_release input on self-service only.",
+      "rationale": "A catch-all releaseRules entry makes plain-titled squash merges release without touching .claude/ (a human-merge path), and the path filters on the workflows already limit it to service changes. Rejected (c) PR-title lint alone: it depends on the harness agents changing their titling, so it is only an owner follow-up. Rejected a custom parser preset: more code, same result. Rejected duplicating the JSON in both workflows: it drifted before; one file merged with jq keeps them identical. The template already had a dispatch force-release, so only self-service needed (b)."
+    },
+    {
+      "timestamp": "2026-12-28T13:02:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep self-service on root-level semantic-release (no semantic-release-monorepo) and keep chore/docs commits releasing too (no release:false rules).",
+      "rationale": "Self-service images also depend on pkg/, which the monorepo plugin would not count, and its workflow path filter already scopes triggers. A release:false rule cannot suppress a catch-all patch rule because the analyzer takes the highest matching rule, and a docs-only image rebuild is harmless."
+    },
+    {
+      "timestamp": "2026-12-28T13:02:34Z",
+      "recorded_by": "task-worker",
+      "decision": "The hand-pushed self-service-v0.24.0 tag is left as it is; the first automatic release is self-service-v0.24.1.",
+      "rationale": "The tag is an ancestor of main, so semantic-release treats it as the last release and bumps the patch. Moving or deleting it would rewrite a tag consumers may already reference. Dry run on a clone of main confirms 0.24.1."
+    }
+  ]
+}

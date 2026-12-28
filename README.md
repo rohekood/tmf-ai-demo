@@ -171,7 +171,7 @@ For production-like environments, the services are designed to be deployed on Ku
 - **Deployments**: Each service is deployed as a stateless `Deployment` with a corresponding `Service`.
 - **Configuration**: Environment variables (`DB_URL`, `RABBIT_URL`) are used to inject configuration.
 
-*See `docs/KUBERNETES.md` for detailed manifest examples.*
+*See `docs/KUBERNETES.md` for detailed manifest examples and `docs/RELEASING.md` for how services are released and their images published.*
 
 ## 5. Contribution
 
