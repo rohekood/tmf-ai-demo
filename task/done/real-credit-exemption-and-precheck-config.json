@@ -1,7 +1,7 @@
 {
   "title": "Credit exemptions as data via admin API; decide CREDIT_PRECHECK_ENABLED default",
   "description": "Priority: P3. Exemptions come from env today. Evidence: services/credit-check/internal/core/domain/credit.go (Policy). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [],
@@ -23,7 +23,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T11:10:18Z",
@@ -103,16 +102,10 @@
     "pushed_at": "2026-12-28T12:25:20Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T12:19:40Z",
+    "reviewed_at": "2026-12-28T12:31:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/807",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING: the umbrella chart is internally inconsistent. helm template of releases/charts/tmf-platform with default values renders the BFF with CREDIT_PRECHECK_ENABLED=\"true\" while credit-check.enabled is false (no credit-check Deployment is rendered). The BFF fails closed (504) on every checkout, so any environment that takes this chart without separately deploying credit-check loses checkout out of the box. Owner wants the pre-check on by default; that does not require shipping an umbrella that breaks checkout. Fix: set bff.env.creditPrecheckEnabled to match credit-check.enabled in the umbrella (e.g. false in tmf-platform/values.yaml next to credit-check.enabled: false, with the comment telling operators to flip both together), or make the umbrella derive it; keep the BFF chart and config default true. A startup refusal is not feasible in the BFF (it has no credit-check URL, the dependency is RPC over RabbitMQ). Bump the chart version if values change, and add a test or check-helm-charts rule that the rendered umbrella has no pre-check without credit-check.",
-        "file": "releases/charts/tmf-platform/values.yaml",
-        "line": 16
-      }
-    ],
-    "notes": "Verified: credit-check 100% statements under -race (all packages) and BFF 100% (one unrelated stress test, TestDebugSubscriber_ConcurrentReconcile_StressNoLeak, flaked once under load and passed on rerun, 100%); own compiling mutations on Covers/StatusAt (customer, status, ALL, currency, both window edges, revoked) and on the admin scope check, grantor subject and unknown-field rejection: all killed. go fmt/vet/lint/build, helm lint, shellcheck, check-modules-standalone, check-helm-charts, tests/e2e pass. Compose smoke (isolated project, dev-auth, unique images, throwaway client, torn down): 401 without token, 403 for a non-admin on every route including unknown paths; grant by admin (grantedBy = token sub, a body grantedBy is rejected as unknown field); declined customer approved (EXEMPT_CUSTOMER) in EUR while exempt; an exempt customer in USD (no limits) still refused; invalid currency, reason over 500 or empty, from after until, until in the past all 400; scheduled exemption not honoured; revoke 200 then declined again; second revoke by another operator idempotent and keeps the first revoker; unknown and malformed id 404; audit.logged_actions rows I/I/U with user_name = operator. TestHelmChartsNeverEnableLocalIssuer exception is limited to the AUTH_ISSUER_URL token for paths under /credit-check/ (AUTH_ISSUER_MODE, devissuer, token-issuer still banned everywhere); the chart default is empty and the service refuses http issuers in Kubernetes, so it is a production issuer setting; acceptable, tightening filed as follow-up. PERSONAL_DATA citations checked with my own script (000003 up.sql:6 and :28, 000002:61, 000001:5, ARCHITECTURE.md:14 all hold). Default compose stack keeps CREDIT_PRECHECK_ENABLED true with credit-check in the default profile, so checkout still works there (BFF checkout itself not run; covered by the 100% transport tests). Merge-tree against origin/main is clean. Non-blocking findings are in task/real-credit-exemption-and-precheck-config-followups.json."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 re-review at 31d4cd41. Umbrella rendered with helm template in a temp copy: defaults give BFF CREDIT_PRECHECK_ENABLED=false and no credit-check workload; credit-check on gives a credit-check workload (the BFF stays false unless the pre-check is also switched on, as documented); the opt-out render is consistent; the inconsistent combination (pre-check on, credit-check off) renders pre-check true with no credit-check. Mutating the umbrella default to true makes check-helm-charts fail with 'r-bff has CREDIT_PRECHECK_ENABLED=true but no credit-check workload is rendered'. The pairing honours 'On by default': bff chart, BFF code and docker-compose default to on, and the umbrella is off only where credit-check is not deployed. KUBERNETES.md section 5 and credit-check ARCHITECTURE say this plainly. Passed: check-helm-charts, helm lint on all charts, BFF config and transport/http tests under -race, credit-check tests under -race, check-modules-standalone, tests/e2e. merge-tree against origin/main is clean (main has no new commits). Only this task's own task files were edited. Non-blocking follow-ups were filed in real-credit-exemption-and-precheck-config-followups."
   }
 }
