@@ -374,7 +374,9 @@ credit-check keeps the earliest date), so a late update **recreates** the row an
    `hex(HMAC-SHA-256(customerId, ERASURE_REF_KEY))`, not the id: customer ids are chosen by the caller
    on create (`handlers.go:181-183` derives one only when none is given), so they may embed
    something identifying and the ledger must not become a list of them. The key is a deployment
-   secret (to be added to `docs/PRODUCTION_SECRETS.md` by the kit task).
+   secret (to be added to `docs/PRODUCTION_SECRETS.md` by the kit task). The tombstone is written
+   only by an erase that ran; a journal entry (4.11) is not a tombstone and is never a reason for a
+   consumer to reject an event, so an intent that is still pending or was voided blocks nothing.
 2. **Consumers of `evt.customer.created|updated|stateChange` check the ledger first** (pricing,
    credit-check, account-payment's `SyncCustomer` and account creation, party-management's
    `evt.customer.created` handler) and acknowledge the event without writing when the customer is
@@ -480,7 +482,9 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
 * **Customer Management owns the completion ledger** (`erasure_requests`: `customer_ref`,
   `requested_at`, `expected_services`, `confirmed` per service, `completed_at`). `expected_services`
   is configuration (`ERASURE_EXPECTED_SERVICES`) so a missing consumer is visible. A customer is
-  **complete** when every expected service has confirmed.
+  **complete** when every expected service has confirmed. A row is created (state `committed`) only
+  after authentication, authorisation and eligibility pass, is the durable retry record of the
+  erasure journal's committed intent (4.11 item 2), and ends `completed` or `voided`.
 * **Reporting**: metric `customer_erasures_pending` and an alert when a request is not complete
   after **72 hours** (decided 2026-12-28; a data subject must be answered within one month at the
   latest), plus a read-only query by `customer_ref` for the operator who answers the data subject.
@@ -499,28 +503,89 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   therefore live outside the restored databases. Rule (decided):
   1. **Erasure journal (the replay record).** An append-only log written **outside Postgres**, in
      durable storage that a restore does not touch and that is copied off the Postgres host. Customer
-     Management appends one entry per erasure request: `customer_ref` (4.5), the customer id
-     **encrypted** with `ERASURE_LEDGER_KEY` (a key held outside the database and outside the
-     journal), `requested_at`. Entries are never updated or deleted before the ledger retention of
-     4.5 ends (backup retention + 30 days, at least 90). Store (decided by the owner on 2026-12-28): a versioned, write-once
-     (object lock) bucket next to the off-host backups, one object per entry, with a credential
-     that can append but not read or delete. PITR of the customer-management database is not
-     required.
-  2. **Append first, then delete.** The journal entry is written and confirmed **before** the delete
-     transaction runs. If the journal cannot be written, the erasure request fails and is retried
-     (never silently skipped); an entry whose delete later fails is harmless, because replay is
-     idempotent. Rejected: writing the entry to a table and shipping it asynchronously, which
-     leaves a window in which the erasure exists only in the database a restore rolls back.
-  3. **After any restore, before the platform serves traffic**, the operator replays the journal
-     (`docs/BACKUP_RESTORE.md` s.5, step 6). The replay takes **every entry still inside the
+     Management appends one **request entry** per erasure request: `request_id`, `customer_ref` (4.5),
+     the customer id **encrypted** with `ERASURE_LEDGER_KEY` (a key held outside the database and
+     outside the journal), `key_version`, `requested_at`. Entries are never updated or deleted before
+     the ledger retention of 4.5 ends (backup retention + 30 days, at least 90). Store (decided by the
+     owner on 2026-12-28): a versioned, write-once (object lock) bucket next to the off-host backups,
+     one object per entry (key `requests/<customer_ref>/<request_id>`, so a retried append is
+     idempotent). PITR of the customer-management database is not required.
+  2. **A journal entry is a committed intent (decided).** Because the bucket is immutable and replay
+     deletes what it finds, an entry must never describe a request that was not going to be carried out:
+     * **When to append.** Only after authentication, authorisation and the existence/eligibility
+       checks have passed (the customer exists, the caller may erase it, nothing refuses the erasure),
+       and immediately before the delete transaction. A request that fails any of those checks writes
+       no entry. If the journal cannot be written the request fails and is retried; it is never
+       silently skipped.
+     * **Order inside Customer Management.** (a) one local transaction records the intent in
+       `erasure_requests` (4.10, state `committed`) and, in the same transaction, a retry row in the
+       service's outbox; (b) the entry is appended and confirmed; (c) the delete transaction runs.
+       Steps (b) and (c) are driven by a **durable retry** (the outbox relay or a worker over
+       `erasure_requests` rows not yet `completed`), not by the caller's HTTP request. A caller that
+       gives up, or a crash after the append, therefore does not leave an orphan: the retry finishes
+       the erasure. The append is idempotent (fixed object key), so retrying it is safe. A restore
+       that rolls back the intent row loses the retry row but not the journal entry, which is then
+       completed by replay (item 4).
+     * **Non-retryable refusal after the append.** If the delete is refused for a reason that will not
+       go away (for example the customer was meanwhile found not eligible), the service appends a
+       **void entry** (next point) and marks the request `voided`. Transient failures (database,
+       broker, provider) are retried, never voided; they keep the request pending and raise the 72 hour
+       alert of 4.10.
+     * **Void entries.** The bucket is write-once, so a mistaken or refused entry cannot be edited or
+       removed; it is cancelled by appending a **void entry** `voids/<customer_ref>/<request_id>`
+       that references the request (`request_id`, `reason`, `voided_by`, `voided_at`, `key_version`)
+       and carries an HMAC signature under `ERASURE_LEDGER_KEY` so replay can tell it from a
+       planted object. Who may write one: (i) Customer Management's own append-only credential,
+       automatically, for a non-retryable refusal after the append; (ii) an **operator** through the
+       `erasure-void` command, which needs a named reason and a second approver, runs under the same
+       append-only credential and logs `request_id`, operator id and reason to the audit log (4.8,
+       ids only) and to the completion ledger. Recommendation (not an owner decision): operators
+       use the command rather than a bucket console, so every void is signed and audited; a void is
+       itself immutable and is never undone, a wrongly voided request is re-issued as a new request
+       with a new `request_id`.
+  3. **Append first, then delete.** The entry is written and confirmed **before** the delete
+     transaction runs. Rejected: writing the entry to a table and shipping it asynchronously, which
+     leaves a window in which the erasure exists only in the database a restore rolls back. An
+     entry whose delete has not yet finished is **not harmless by itself**: it is only safe because of
+     item 2 (committed intent, retried to completion, or voided).
+  4. **After any restore, before the platform serves traffic**, the operator replays the journal
+     (`docs/BACKUP_RESTORE.md` s.5, step 6). The replay takes **every request entry still inside the
      retention, not only those newer than the backup**: backups are taken database by database,
      one database may be restored alone, and an entry costs one idempotent erase, so no restore-time
-     comparison is needed. For each entry Customer Management deletes the customer if the restored
-     database has it again, restores the ledger row, and publishes `evt.customer.deleted`, so every
+     comparison is needed. First it reads the void entries and **skips every voided request**. For
+     each remaining entry Customer Management deletes the customer if the restored database has it
+     again, restores the ledger row, and publishes `evt.customer.deleted`, so every
      consumer re-erases, re-writes its tombstone and confirms, and the external providers are asked
      again (a provider answering `nothing_found` is a success). The command exits when the ledger shows
      every expected service confirmed for every replayed entry; only then is traffic opened.
-  4. **Gap until the journal exists, stated plainly.** Until the journal bucket is operated, an erasure made after the newest backup **is lost in
+     * **An unvoided entry whose customer is present and was never confirmed erased** (the request
+       crashed after the append, or the restored database predates the retry) is **completed** by
+       replay, not skipped. Reasoning: the entry was only written after authentication,
+       authorisation and eligibility passed, and the service owed the data subject that erasure; an
+       unvoided entry is by construction a committed intent that has not been cancelled. Skipping it
+       would leave a requested erasure undone. The reverse mistake (erasing a customer who still
+       exists because a request was abandoned) is excluded by item 2, which voids every refused
+       request and retries every other one to completion.
+  5. **Credentials and key (decided unless marked).**
+     * **Two credentials.** The runtime credential of the services can **append** (create objects
+       under `requests/` and `voids/`) and cannot read, overwrite or delete, so a compromised service
+       cannot read or alter the journal. The **replay command** uses a separate **read-only
+       credential** that can list and read the bucket and write nothing; it is issued to the operator
+       for a restore and revoked afterwards (recommendation: short-lived, issued per restore).
+     * **`ERASURE_LEDGER_KEY` custody.** A key outside the database and outside the bucket, in the
+       deployment's secret store, readable by Customer Management (to encrypt ids) and by the replay
+       command (to decrypt), with an offline escrow copy held separately from the backups. Rotation
+       (recommendation: yearly and on suspicion): a new key version is added; **each entry records
+       its `key_version`**, so entries written under an old key stay decryptable; old versions are
+       kept until the last entry encrypted under them leaves the retention.
+     * **Losing the key.** The entries can no longer be decrypted. Decided fallback: replay does not
+       need the clear id to find a customer that reappeared, because `customer_ref` is a deterministic
+       HMAC (4.5, key `ERASURE_REF_KEY`, a different key): it recomputes the ref for the restored
+       database's customers, matches them against the entries' `customer_ref` and the per-service
+       tombstone ledgers, and deletes the matches. That is slower and needs `ERASURE_REF_KEY`; if that
+       key is lost too, replay is impossible and item 6 applies. A lost key must be treated as an
+       incident: rotate, record it, and re-derive the refs at once.
+  6. **Gap until the journal exists, stated plainly.** Until the journal bucket is operated, an erasure made after the newest backup **is lost in
      a restore and cannot be replayed by the platform**. The operator then has only the identity
      provider's records of deleted users and the support requests that triggered erasures, and must
      re-issue those by hand; this is a known compliance gap, not a supported path. PITR is not required: it would keep only the

@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:52:59Z",
@@ -86,6 +86,12 @@
       "recorded_by": "task-worker",
       "decision": "The erasure journal lives in a versioned, append-only, write-once (object lock) bucket next to the off-host backups, one object per entry, with a credential that can append but not read or delete. PITR of the customer-management database is not required. PERSONAL_DATA.md 4.11 and 6, BACKUP_RESTORE.md step 6, and the new tasks consumer-kit and customer-management now state this as decided.",
       "rationale": "Owner answered 'Write-once bucket' on 2026-12-28. Rejected: requiring PITR/continuous WAL archiving instead, because the owner did not choose it and it would not recreate the consumers' tombstones. No task that existed on main was edited."
+    },
+    {
+      "timestamp": "2026-12-28T10:32:22Z",
+      "recorded_by": "task-worker",
+      "decision": "A journal entry is a committed intent: appended only after authentication, authorisation and eligibility pass, immediately before the delete transaction; a durable retry (erasure_requests ledger plus outbox row) drives it to completion; a non-retryable refusal after the append writes a signed void entry; replay skips voided requests and completes any unvoided entry whose customer is present. Voids are written by the service's append-only credential (automatic) or by an operator through an audited erasure-void command with a second approver (labelled recommendation). Replay uses a separate read-only credential; ERASURE_LEDGER_KEY has versions recorded per entry and escrow; if it is lost, replay falls back to matching the HMAC customer_ref against restored customers and the per-service ledgers. PERSONAL_DATA.md 4.5, 4.10, 4.11 and BACKUP_RESTORE.md s.5, s.8 updated; consumer-kit, customer-management and e2e tasks aligned.",
+      "rationale": "Review round 2: the earlier claim that a failed delete leaves a harmless entry was wrong after a restore, since entries are immutable and replay deletes whatever exists. Rejected: skipping unconfirmed entries on replay (would drop an erasure the service owed the subject, and the entry is only written after eligibility passed); deleting or editing entries (object lock forbids it); giving the service credential read access (a compromised service could read the journal); making operators use the bucket console for voids (unsigned, unaudited). The void authority is a recommendation, not an owner decision. Followups task items folded in and the file removed (new in this PR). BACKUP_RESTORE s.5 now closes ingress and the BFF from step 1."
     }
   ],
   "questions": [

@@ -22,7 +22,7 @@
       "done": false
     },
     {
-      "step": "Erasure journal writer port (pkg/erasure): append-only entry {customer_ref, id encrypted with ERASURE_LEDGER_KEY, requested_at} to a store outside Postgres, confirmed before the delete transaction; a failed append fails the request; adapter for the decided store, a versioned write-once (object lock) bucket next to the off-host backups, one object per entry, append-only credential (PERSONAL_DATA.md 4.11)",
+      "step": "Erasure journal writer port (pkg/erasure): append-only request entry {request_id, customer_ref, id encrypted with ERASURE_LEDGER_KEY, key_version, requested_at} to a store outside Postgres under an idempotent key, confirmed before the delete transaction and only after authentication, authorisation and eligibility passed; a failed append fails the request; a signed void entry (HMAC under ERASURE_LEDGER_KEY, references request_id, reason, voided_by) writer for a refused or mistaken request; a separate read-only reader for the replay command (list requests and voids, decrypt by key_version); adapter for the decided store, a versioned write-once (object lock) bucket next to the off-host backups, one object per entry, append-only service credential (PERSONAL_DATA.md 4.11)",
       "done": false
     },
     {

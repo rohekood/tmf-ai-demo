@@ -44,7 +44,15 @@
       "done": false
     },
     {
-      "step": "Restore scenario: take a dump, erase a customer, restore customer-management and one consumer database from the dump, run the replay command against the erasure journal, and assert the customer is gone everywhere again and every expected service confirmed before traffic opens",
+      "step": "Restore scenario: take a dump, erase a customer, restore customer-management and one consumer database from the dump, run the replay command (read-only credential) against the erasure journal, and assert the customer is gone everywhere again and every expected service confirmed before traffic opens",
+      "done": false
+    },
+    {
+      "step": "Crash-after-append scenario: kill customer-management after the journal append and before the delete transaction, assert the durable retry completes the erasure without the caller; then restore from a dump taken before it and assert replay completes (not skips) an unvoided entry whose customer is present and was never confirmed",
+      "done": false
+    },
+    {
+      "step": "Void scenario: a request refused non-retryably after the append writes a signed void entry; an operator void through erasure-void is audited; after a restore the replay skips the voided request and the customer that still exists is NOT erased, and an unsigned or foreign object under voids/ is ignored",
       "done": false
     },
     {
