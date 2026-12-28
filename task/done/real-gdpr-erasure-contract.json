@@ -160,5 +160,10 @@
       }
     ],
     "notes": "Round 2 blocker resolved: 4.11 item 2 makes a journal entry a committed intent (intent plus outbox retry row in one transaction, append after auth/eligibility, idempotent fixed key, durable retry, signed void for non-retryable refusal, audited two-approver void command) and item 4 replays voids first and completes unvoided unconfirmed entries. Crash windows (intent not appended, appended not deleted, deleted not confirmed) all converge. HMAC fallback leaks nothing. BACKUP_RESTORE.md diff against main only adds journal content (step 1 ingress, step 6, s.6 bullet, s.8); no other claim changed. No existing main task edited (only this task). Board validator clean, links resolve, merge-tree clean, no code changed so go checks unaffected. Four non-blocking hardening items tracked in real-gdpr-erasure-contract-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T10:34:34Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only PR (three-dot diff: PERSONAL_DATA.md, customer-erasure.json, BACKUP_RESTORE.md journal additions, small doc pointers; no pre-existing task edited except the move to done/). Board validator clean (765 files), markdown links and JSON valid, merge-tree clean. Sampled inventory against migrations of account-payment, credit-check, agreement, service-inventory, service-ordering: tables/columns match. Re-read crash-window reasoning (committed intent, append-first, void entries, replay completes unvoided entries): consistent. Reviewer follow-ups (void vs retry race, unsigned request entries, ack point vs restore, absent customer missing confirmations) are contract refinements filed in task/real-gdpr-erasure-contract-followups.json and judged non-blocking; none reopens the restore hazard."
   }
 }
