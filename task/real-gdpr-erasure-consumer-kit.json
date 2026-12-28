@@ -18,6 +18,14 @@
       "done": false
     },
     {
+      "step": "Terminal never-relayed outbox status for scrubbed pending rows: reuse DEAD where the service's relay has it, add it (migration snippet and a relay that never selects it) where the service has only PENDING, PUBLISHED, FAILED; the outbox scrub statement uses it (PERSONAL_DATA.md 4.9)",
+      "done": false
+    },
+    {
+      "step": "Erasure journal writer port (pkg/erasure): append-only entry {customer_ref, id encrypted with ERASURE_LEDGER_KEY, requested_at} to a store outside Postgres, confirmed before the delete transaction; a failed append fails the request; adapters for the store the owner picks (PERSONAL_DATA.md 4.11)",
+      "done": false
+    },
+    {
       "step": "Confirmation publisher for evt.privacy.customer.erased on exchange privacy.events (topology in scripts/rabbitmq/definitions.json, a queue owned by customer-management), usable from an outbox transaction or directly after commit",
       "done": false
     },

@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T00:52:59Z",
@@ -68,6 +68,18 @@
       "recorded_by": "task-worker",
       "decision": "Owner answers of 2026-12-28 adopted as decided in docs/architecture/PERSONAL_DATA.md and docs/interfaces/customer-erasure.json: (1) jurisdiction EU/GDPR with the recommended periods: 7 years for invoices, payments, orders and agreements (anonymised), 13 months other audit rows, 30 days logs, ledger retention of backup retention + 30 days (at least 90), 72 hour completion alert; (2) Credit Check deletes credit history unless open arrears or recent defaults, which are kept restricted on legitimate interest for a limited time, then deleted; (3) erasure requests deletion at every external provider by default, with retries and reporting.",
       "rationale": "Answers given by the owner. The owner fixed no value for 'recent' or 'limited time', so the doc keeps them labelled as recommendations (default within 24 months, hold until settled and at most 24 months after the erasure request) instead of presenting invented figures as decided. Rejected: making provider deletion a flag (owner said default) and editing tasks that existed on main (only the two new follow-up tasks real-gdpr-erasure-credit-check and real-gdpr-erasure-external-systems were changed)."
+    },
+    {
+      "timestamp": "2026-12-28T06:53:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Restore replay source is an append-only erasure journal outside Postgres (entry: customer_ref, id encrypted with ERASURE_LEDGER_KEY, requested_at), appended and confirmed BEFORE the delete transaction; replay takes every entry inside the ledger retention, not only those newer than the backup; PERSONAL_DATA.md 4.11 and BACKUP_RESTORE.md s.5 step 6.",
+      "rationale": "Review round 1: the completion ledger, tombstone ledgers and evt.customer.deleted outbox rows all live in databases a restore rolls back, with an RPO of up to 6h and no PITR. Rejected: the ledger as replay source (rolled back); async shipping from an outbox table (window where the erasure exists only in the rolled-back database); re-deriving from the identity provider alone (not every customer has a login, and the provider is itself erased); 'newer than the backup' filtering (restore points differ per database and single databases are restored; replay is idempotent). The store itself is an owner choice, recorded as a question; until a journal or PITR exists the doc states that erasures after the newest backup are lost in a restore."
+    },
+    {
+      "timestamp": "2026-12-28T06:53:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Review follow-ups folded in and task real-gdpr-erasure-contract-followups removed (it was new in this PR and had no items left): loyalty audit trigger cited at :34; scrubbed pending outbox rows get a terminal never-relayed status per service (DEAD or added, defined in the consumer kit); customer-erasure.json labels the 24 months default a recommendation; the 72h alert is no longer labelled a recommendation. pocv outbox pruning corrected (POCV_OUTBOX_RETENTION on main); only pricing has no outbox pruner.",
+      "rationale": "Review round 1 asked for these; an empty follow-up task would be an invalid board entry, and no task from main was edited."
     }
   ],
   "questions": [
@@ -94,6 +106,12 @@
       "context": "Section 4.11; task real-gdpr-erasure-external-systems records the answer.",
       "answer": "Yes, by default",
       "answered_at": "2026-12-28T06:46:48Z"
+    },
+    {
+      "timestamp": "2026-12-28T06:53:16Z",
+      "raised_by": "task-worker",
+      "question": "Where should the erasure journal live (the append-only replay record outside Postgres)? Recommended: a versioned write-once (object lock) bucket or prefix next to the off-host backups, with an append-only credential. Alternative: require PITR/continuous WAL archiving of the customer-management database.",
+      "context": "docs/architecture/PERSONAL_DATA.md 4.11. Without a store outside the restored databases (or PITR), an erasure made after the newest backup (up to 6 h) is lost in a restore and cannot be replayed. The contract and tasks fix the required properties and proceed on the recommendation; the store is a new durable dependency only the owner can approve."
     }
   ],
   "git": {
@@ -118,6 +136,6 @@
         "line": 279
       }
     ],
-    "notes": "Citations (all checked by script), inventory for 15 services, event shape, owner answers, board rules, merge-tree and go checks pass. Non-blocking findings are in real-gdpr-erasure-contract-followups."
+    "notes": "Citations (all checked by script), inventory for 15 services, event shape, owner answers, board rules, merge-tree and go checks pass. Non-blocking findings were folded in on rework round 1."
   }
 }

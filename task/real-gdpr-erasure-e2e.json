@@ -44,6 +44,10 @@
       "done": false
     },
     {
+      "step": "Restore scenario: take a dump, erase a customer, restore customer-management and one consumer database from the dump, run the replay command against the erasure journal, and assert the customer is gone everywhere again and every expected service confirmed before traffic opens",
+      "done": false
+    },
+    {
       "step": "Run in the e2e suite; documented in tests/e2e and the contract doc",
       "done": false
     }

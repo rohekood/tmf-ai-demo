@@ -154,7 +154,7 @@ stored in POCV for the length of a checkout (section 3.10) and arrive here as
 | `loyalty_accounts` (`:19`) | `customer_id`, `balance` | D2 | TMF658 account | none | delete (the points are forfeited) |
 | `loyalty_accruals` (`:28`; `customer_type` `000005_accrual_customer_type.up.sql:3`) | `customer_id`, `order_id`, points, basis | D2 | legacy ledger | none | delete |
 | `loyalty_transactions` (`000004_loyalty_transactions.up.sql:10`) | `customer_id`, `order_id`, `reference`, points | D2 | the ledger | none (points expire, rows stay) | delete |
-| `audit.logged_actions` | triggers `000002_audit.up.sql:62-66`, `000004_loyalty_transactions.up.sql:32` | D6 | audit | none | redact |
+| `audit.logged_actions` | triggers `000002_audit.up.sql:62-66`, `000004_loyalty_transactions.up.sql:34` | D6 | audit | none | redact |
 
 No e-mail or phone is stored: the recipient is resolved from Customer Management at send time
 (`internal/adapter/customer/rpc.go`), and the mock channel logs ids only
@@ -230,7 +230,7 @@ Neither consumes the event.
 | `saga_instances` (`pocv/000001_init_schema.up.sql:4`; `user_id` `000007_saga_user_id.up.sql:6`) | `customer_id`, `payload` JSONB (the cart snapshot, address and product configuration), `history` JSONB, `user_id` (the identity subject of the caller) | D2 | none | anonymise terminal sagas (tombstone `customer_id`, empty `user_id`, strip place data from `payload`); an in-flight saga is finished first (section 4.5) |
 | `saga_instances.payment_method_token` (**#800, `000011_saga_payment_method_token.up.sql:8` on its branch, not on main**) | the provider token of the payment method | D4 | cleared after the PAYMENT step and when the saga ends; excluded from the audit copy by the same migration | nothing to erase when the PR holds; the erase must still null it for a saga that never ended |
 | `saga_aliases` (`000003_saga_aliases.up.sql:13`) | cart and saga ids | none | none | nothing |
-| `outbox_events` (`000001_init_schema.up.sql:16`) | commands and events with the cart | D7 | none | scrub |
+| `outbox_events` (`000001_init_schema.up.sql:16`) | commands and events with the cart | D7 | PUBLISHED pruned after 7 days (`POCV_OUTBOX_RETENTION`, default 168h: `cmd/server/main.go:70`, `internal/app/app.go:77`) | scrub |
 | `audit.logged_actions` | trigger `000002_add_audit.up.sql:63` copies `saga_instances` | D6 | none | redact |
 
 ### 3.11 pricing
@@ -276,9 +276,10 @@ The browser holds the access token and nothing else of the platform's data.
   retention task `real-audit-log-retention` is open. #800 changes the function in POCV to leave the
   payment token out of the copy; no other service filters columns.
 * **Outbox** (`outbox_events`): PUBLISHED rows are pruned after 7 days (default,
-  `<SERVICE>_OUTBOX_RETENTION`) in every service that has an outbox except pocv and pricing, whose
-  PUBLISHED rows are kept (#801, `fb9db945`, wired the pruner in the last ones; the shared
-  `pkg/outbox/pruner.go:18`). `PENDING`, `FAILED` and `DEAD` rows are never pruned anywhere.
+  `<SERVICE>_OUTBOX_RETENTION`) in every service that has an outbox **except pricing**, whose
+  PUBLISHED rows are kept (pocv prunes: `POCV_OUTBOX_RETENTION`, `internal/app/app.go:77`; #801,
+  `fb9db945`, wired the pruner in the last ones; the shared `pkg/outbox/pruner.go:18`). `PENDING`,
+  `FAILED` and `DEAD` rows are never pruned anywhere.
 * **Processed-event and dedupe tables**: there is no generic "processed events" table. Idempotency
   is by unique keys on the business tables (customer-engagement above), by the stored result
   (account-payment), by `payment_voids` and `cancelled_product_orders` (`service-inventory/000003_cancelled_product_orders.up.sql:5`, `service-ordering/000006_product_order_cancels.up.sql:5`):
@@ -452,8 +453,12 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
 * **Outbox**: in the erase transaction, every `outbox_events` row whose payload names the customer is
   **scrubbed**: `payload` replaced by `{"redacted": true}` for rows still `PENDING`, `FAILED` or
   `DEAD` (they would be published or replayed with personal data) and for `PUBLISHED` rows younger
-  than the pruner's retention. A scrubbed pending row is **marked `DEAD`** instead, so a relay never
-  publishes the empty body. The `evt.customer.deleted` row itself is never scrubbed (it carries only
+  than the pruner's retention. A scrubbed pending row is moved to **a terminal, never-relayed status**
+  instead, so a relay never publishes the empty body. That status is per service: `DEAD` where the
+  service's relay already has it (for example appointment, assurance, billing-invoicing, pocv,
+  service-ordering), **added where missing** (customer-management, shopping-cart, quote and others
+  have only `PENDING`, `PUBLISHED`, `FAILED` as a status value);
+  `real-gdpr-erasure-consumer-kit` defines it and its migration snippet. The `evt.customer.deleted` row itself is never scrubbed (it carries only
   the id). Customer Management scrubs its own `evt.customer.created|updated` rows by
   `payload->>'id'`.
 * **Queues and DLQs**: messages already published carry the customer entity. They are not
@@ -484,13 +489,43 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
 
 ### 4.11 Backups, logs, external systems
 
-* **Backups are not rewritten.** A restore (`docs/BACKUP_RESTORE.md`) brings erased customers back.
-  Rule (decided): after **any** restore, before the platform serves traffic, the operator replays
-  every erasure recorded after the restored backup was taken. Customer Management's completion ledger
-  (4.10) therefore keeps, next to `customer_ref`, the customer id **encrypted** with a key held
-  outside the database (`ERASURE_LEDGER_KEY`), for the ledger's lifetime (4.5), and offers a replay
-  that republishes `evt.customer.deleted` for those entries. Design details are the first item of
-  `real-gdpr-erasure-customer-management`.
+* **Backups are not rewritten.** A restore (`docs/BACKUP_RESTORE.md`) brings erased customers back,
+  and it also rolls back everything that records the erasure **inside the restored databases**: the
+  customer-management completion ledger (4.10), every service's tombstone ledger (4.5) and the
+  `evt.customer.deleted` outbox rows. Dumps are taken at least every 6 hours and PITR does not exist
+  yet (`docs/BACKUP_RESTORE.md` s.2 and s.8), so **an erasure made after the newest backup would be
+  lost with the restore and could not be replayed from any of those tables.** The replay record must
+  therefore live outside the restored databases. Rule (decided):
+  1. **Erasure journal (the replay record).** An append-only log written **outside Postgres**, in
+     durable storage that a restore does not touch and that is copied off the Postgres host. Customer
+     Management appends one entry per erasure request: `customer_ref` (4.5), the customer id
+     **encrypted** with `ERASURE_LEDGER_KEY` (a key held outside the database and outside the
+     journal), `requested_at`. Entries are never updated or deleted before the ledger retention of
+     4.5 ends (backup retention + 30 days, at least 90). Recommended store: a versioned, write-once
+     (object lock) bucket or prefix next to the off-host backups, one object per entry, with a
+     credential that can append but not read or delete. Which store is an owner choice (question
+     recorded on the task); the contract only fixes the properties above.
+  2. **Append first, then delete.** The journal entry is written and confirmed **before** the delete
+     transaction runs. If the journal cannot be written, the erasure request fails and is retried
+     (never silently skipped); an entry whose delete later fails is harmless, because replay is
+     idempotent. Rejected: writing the entry to a table and shipping it asynchronously, which
+     leaves a window in which the erasure exists only in the database a restore rolls back.
+  3. **After any restore, before the platform serves traffic**, the operator replays the journal
+     (`docs/BACKUP_RESTORE.md` s.5, step 6). The replay takes **every entry still inside the
+     retention, not only those newer than the backup**: backups are taken database by database,
+     one database may be restored alone, and an entry costs one idempotent erase, so no restore-time
+     comparison is needed. For each entry Customer Management deletes the customer if the restored
+     database has it again, restores the ledger row, and publishes `evt.customer.deleted`, so every
+     consumer re-erases, re-writes its tombstone and confirms, and the external providers are asked
+     again (a provider answering `nothing_found` is a success). The command exits when the ledger shows
+     every expected service confirmed for every replayed entry; only then is traffic opened.
+  4. **Gap until the journal exists, stated plainly.** Until the journal (or PITR of the databases,
+     which also keeps the ledgers) is operated, an erasure made after the newest backup **is lost in
+     a restore and cannot be replayed by the platform**. The operator then has only the identity
+     provider's records of deleted users and the support requests that triggered erasures, and must
+     re-issue those by hand; this is a known compliance gap, not a supported path. PITR for the
+     customer-management database alone is enough to keep the ledger; it does not bring back the
+     consumers' tombstones, which the replay recreates.
 * **Logs**: no name, e-mail, phone or address in a log line (ids only, as today); retention of
   application logs **30 days** (decided 2026-12-28), set where logs are shipped. A check for direct
   identifiers in log statements is part of each service task.
@@ -551,13 +586,14 @@ Recorded on the task (`decisions`, `questions`):
 * **Decided**: the event means erase from every service (4.2); the person is a separate subject;
   every service with a customer link consumes; one transaction per service; random per-service
   tombstone id; HMAC ledger; audit is redacted, not deleted; confirmation event and the completion
-  ledger in Customer Management; backups replay the erasure.
+  ledger in Customer Management; backups replay the erasure from an erasure journal kept outside the restored databases (4.11).
 * **Decided by the owner on 2026-12-28**: jurisdiction EU / GDPR; 7 years for invoices, payments,
   orders and agreements (anonymised); 13 months for other audit rows; 30 days for logs; ledger
   retention of backup retention + 30 days (at least 90); 72 hours completion alert; Credit Check
   deletes a former customer's history unless there are open arrears or recent defaults, which it
   keeps restricted for a limited time and then deletes; an erasure requests deletion at the external
   providers by default, with retries and reporting.
+* **Open, owner choice**: where the erasure journal lives (4.11); the contract fixes its properties and recommends the off-host backup storage.
 * **Recommendation (no value decided)**: "recent default" = within 24 months; kept credit rows are
   held until the arrears are settled and at most 24 months after the erasure request.
 * **Open questions**: none.

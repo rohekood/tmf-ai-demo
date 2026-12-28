@@ -87,6 +87,15 @@ off-host copy, then an alert if the run fails or the newest backup is older than
 4. **Check** (s.6) before starting any service.
 5. Start the services. Each runs `Up()`: a backup from an older release is migrated forward; a
    backup at the current version is a no-op (`no change`).
+6. **Replay the erasure journal before opening traffic.** A restore brings erased customers back and
+   rolls back the ledgers that record the erasures, so every erasure made after the backup is missing
+   from the restored databases. Keep ingress and the BFF closed, then run the replay command of
+   customer-management (task `real-gdpr-erasure-customer-management`) against the **erasure journal**,
+   which lives outside Postgres and is not touched by the restore
+   ([architecture/PERSONAL_DATA.md](architecture/PERSONAL_DATA.md) section 4.11). It re-deletes every
+   journaled customer that reappeared, republishes `evt.customer.deleted` and returns when every expected
+   service has confirmed. Only then open traffic. Without the journal (or PITR), erasures after the newest
+   backup cannot be replayed: see section 4.11, item 4.
 
 ## 6. Verification after a restore
 
@@ -100,6 +109,9 @@ off-host copy, then an alert if the run fails or the newest backup is older than
   order/customer ids across order-management, order-decomposition, billing and the inventories for
   the window since the backup time, and replay or re-enter what is missing. Purge or recreate the
   RabbitMQ queues if their messages predate the restored state.
+* **Erasures (needs the erasure journal):** every journaled customer is gone again in every database
+  (the replay of s.5 step 6 reports it); a customer that was erased after the backup must not be
+  visible through any API before that replay has finished.
 * A code version **older** than the restored database cannot start (`no migration found for version N`, checked on
   golang-migrate 4.20.1): deploy the release that matches the backup's version, or newer.
 
