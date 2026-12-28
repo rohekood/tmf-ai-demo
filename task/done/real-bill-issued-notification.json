@@ -1,7 +1,7 @@
 {
   "title": "Notify the customer when a bill is issued",
   "description": "Priority: P2. Customers are not told about new bills. Evidence: services/billing-invoicing outbox, services/customer-engagement. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/customer-engagement",
   "depends_on": [],
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T23:37:40Z",
@@ -71,16 +70,10 @@
     "pushed_at": "2026-12-27T23:38:17Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T00:00:35Z",
+    "reviewed_at": "2026-12-28T00:04:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/802",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/ANALYSIS.md Customer Engagement row says the service 'sends one bill-issued message per bill through the same log channel, exactly once per bill (UNIQUE (bill_id, type))'. Overclaim: the record is exactly-once but the send is at-least-once (crash between send and mark repeats it; provider dedups by Message.ID), per customer-engagement ARCHITECTURE section 3 and notification-channel.md section 3. Reword, e.g. 'one message record per bill (UNIQUE (bill_id, type)); the send is at-least-once, the provider deduplicates by Message.ID'. Optionally retitle the 'Exactly once per bill' bullet in services/customer-engagement/docs/ARCHITECTURE.md line 124 the same way (exactly-once record).",
-        "file": "docs/ANALYSIS.md",
-        "line": 86
-      }
-    ],
-    "notes": "Round 2: first-round findings fixed (Billing row now has the outbox/ex.domain.billing/RABBITMQ_URL; gap-025-invoicing-chart checklist byte-identical to main, description corrected; new gap-025-invoicing-chart-broker well-formed, depends_on resolve, checklist verifiable; 000006 down-migration warning and ARCHITECTURE note accurate). Verified: board validator clean, customer-engagement tests pass, gofmt clean, merge-tree clean, no other task checklist edited. Only the exactly-once delivery wording blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review at 4cb96dbd. The reworded sentences (ANALYSIS.md, customer-engagement ARCHITECTURE section 2.1, ports.go BillIssued comment) match the code (deliver: store, send, mark; a crash between send and mark leaves the row initial, so a redelivery sends again with the same stored Message.ID) and ARCHITECTURE section 3 and notification-channel.md section 3. All ports.go/domain.go/engagement.go/main.go/log.go line citations in notification-channel.md and ARCHITECTURE re-verified. go test -race at 100% coverage for customer-engagement and billing-invoicing, gofmt, vet, golangci-lint clean, merge-tree clean against origin/main. No visible surface (log channel, no UI)."
   }
 }

@@ -15,6 +15,10 @@
     {
       "step": "Add a test (or a CI step) that every exchange a service publishes to in code (for example eventsExchange in billing-invoicing cmd/server/main.go) exists in scripts/rabbitmq/definitions.json: billing has no topology test of its own, only the consumer side is checked",
       "done": false
+    },
+    {
+      "step": "Tidy the wording of the BillIssued comment in services/customer-engagement/internal/core/ports/ports.go (a redelivery sends nothing more, but a crash after the send may repeat it): state the crash exception first, and wrap the long line 124 of services/customer-engagement/docs/ARCHITECTURE.md. Keep every line citation in docs/interfaces/external/notification-channel.md valid",
+      "done": false
     }
   ]
 }
